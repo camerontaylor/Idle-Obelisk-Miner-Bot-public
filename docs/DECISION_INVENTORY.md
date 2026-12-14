@@ -395,7 +395,7 @@ toggle (`temp/workflow_auto.json`). Triggered runs ignore the toggle (2.2,
 | `exp_gain_rush` (282) | Craft + Buy every 2 min from floor 49 until Exp Gain | 120 s | on / **off** (owner 12-11 16:58) | exp_gain_rush | prestige runs |
 | `contracts_buy` (301) | Complete, buy contract rows by CONTRACT_PLAN, contract floor jump | 600 s | on / **off** (owner 12-11 15:50: no prestige rows in a deep dive) | contract_plan_*, last_step_ok, target_farming, floor_free + contract_follow_on | prestige runs; deep plan for deep runs |
 | `contracts_delve` (394) | Deep Delve: Complete + jump (hold 45 s) + auto-fire; **its toggle is a bomb-policy mode** | 30 s | off / off (on 16:30-17:48) | delve_active | deep runs with overflowing resource bombs |
-| `event_collect` (433) | seasonal event ores | 60 s | on / on | - | all |
+| `event_collect` (433) | seasonal event ores | 150 s | on / on | - | all |
 | `target_upgrade` (684) | targeted upgrades (Workshop, Construct, gilds, challenge); **its toggle banks bombs** | 60 s, watch | on / on | per-step queue | resource goals |
 | `floor_manager` (655) | `star_floor` (mode setting), `exp_autofire`, `floor_confirm` | 30 s, watch; urgent triggers from the buff watchers | on / on | - | all |
 | `bomb_basic_rotation_all` (810) | Fire All rotation | 600 s, yield_urgent | on / on | template (panel) | all |

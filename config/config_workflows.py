@@ -434,7 +434,9 @@ WORKFLOWS = {
         'description': 'Open the seasonal event, tap every ore on its Fight page, return to the mine (skips itself when no event button is shown)',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 60,  # owner 2026-12-06: 18-20 of ~22 slots full after ~130 s (was 120; ~8 ores/min 2026-12-04)
+        # owner 2026-12-14: 150 (Auto Mine 78.5 %: hand-collected spawns slowed right down; was 60
+        # from 2026-12-06, when 18-20 of ~22 slots were full after ~130 s); a full field on arrival logs an error
+        'interval_s': 150,
         'interval_variance_pct': None,
         'log_level': None,
         'log_level_busy': None,
@@ -447,16 +449,16 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Event button on the mine HUD: the template is the "Event" label, '
                      'which does not react; the tap goes 50 px up onto the seasonal icon',
              'template': 'event/event_button_tpl', 'roi': [780, 940, 900, 1120], 'threshold': 0.85,
-             'offset_x': 0, 'offset_y': -50, 'optional': True, 'sleep_after': 1.5},
-            {'type': 'click_template', 'note': '"While you were away..." summary after time outside the event: tap anywhere closes it',
-             'template': 'event/event_away_popup_tpl', 'roi': [250, 450, 700, 600], 'threshold': 0.85,
-             'optional': True, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'Fight tab (the event remembers its last tab)',
-             'template': 'event/event_fight_tab_tpl', 'roi': [20, 1415, 175, 1475], 'threshold': 0.85,
-             'optional': True, 'sleep_after': 1.0},
-            # owner 2026-12-09: the event's 100% auto-collect was bought -> no snowflake taps
-            {'type': 'event_collect', 'mode': 'path', 'dwell_ms': 260, 'hold_ms': 500, 'max_holds': 6, 'max_hold_ms': 2000,
-             'max_passes': 8, 'max_seconds': 60, 'threshold': 0.3, 'optional': True, 'snowflakes': False},
+             'offset_x': 0, 'offset_y': -50, 'optional': True, 'sleep_after': 0},
+            # owner 2026-12-09: the event's 100% auto-collect was bought -> no snowflake taps.
+            # arrive_s (2026-12-14): polls for the Fight page instead of the old fixed waits (1.5 s after
+            # the Event tap, a Fight tab tap and 1.0 s on every visit); closes the "While you were
+            # away" summary and taps the Fight tab only on a frame that shows them.
+            # mode 'click' (owner 2026-12-14): one ordinary tap per ore per round (40 ms press and gap);
+            # max_holds caps the clicks per ore.
+            {'type': 'event_collect', 'mode': 'click', 'dwell_ms': 260, 'hold_ms': 500, 'max_holds': 6, 'max_hold_ms': 2000,
+             'max_passes': 8, 'max_seconds': 60, 'threshold': 0.3, 'optional': True, 'snowflakes': False,
+             'arrive_s': 4.0, 'field_cap': 20},
             {'type': 'click_template', 'note': 'back to the mine', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],

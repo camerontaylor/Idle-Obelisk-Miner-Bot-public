@@ -41,6 +41,13 @@ closes) are never in a path; each gets a single hold after its own fresh
 page check. Every segment starts only after a frame that showed the Fight
 page, captured during the end of the previous action.
 
+With mode "click" (the workflow default since 2026-12-14, owner) every
+occupied slot gets one ordinary tap (TAP_HOLD_MS press, INPUT_MIN_GAP_MS
+between taps) per round, top to bottom with RISKY_SLOTS last; a fresh frame
+then judges the round and the next round clicks what remains. Each round logs
+its clicks and cleared slots, and a round whose clicks clear nothing is a
+warning: the taps probably do not register.
+
 The step only works on the event's Fight page; the workflow opens it.
 Another event (every other month) can use another grid or background; check
 `occupied_slots` on a screenshot of it before relying on this step.
@@ -53,6 +60,7 @@ import numpy as np
 
 import config.app_state as state
 from core.file_logger import bot_log
+from core import tapper
 from core.screen_cache import get_screen
 from core.tapper import path as tap_path, tap
 from core.vision import find_template
@@ -70,7 +78,17 @@ FIELD_BORDER_MIN = 0.8    # Fight frames 0.91-1.0, other pages <= 0.66 (2026-12-
 FIGHT_TAB_TPL = "workflows/event/event_fight_tab_tpl.png"
 FIGHT_TAB_ROI = (20, 1415, 175, 1475)     # the obelisk page has its own Fight tab at x 250
 SCREEN_SLOT = "wf_scr"
-CAPTURE_S = 0.22          # PNG screencap ~0.19 s (bot.log "elapsed", 2026-12-04)
+CAPTURE_S = 0.22          # first estimate of a capture (adb PNG screencap ~0.19 s, 2026-12-04);
+                          # replaced by the measured time of the last capture (_frame): gRPC ~0.01-0.04 s
+_capture_s = None         # measured duration of the last capture, None before the first
+CAPTURE_MARGIN_S = 0.02   # the frame ends this much before the action's estimated end (thread start, jitter)
+ADB_PATH_STOP_S, ADB_PATH_START_S = 0.03, 0.08   # adb shell overhead per path stop and per gesture (none over gRPC)
+FIELD_CAP = 20            # "Max On Field" (owner screenshot 2026-12-14; event upgrades raise it)
+ARRIVE_POLL_S = 0.1       # frame poll while the event page opens (collect's arrive_s)
+ARRIVE_TAB_TAPS, ARRIVE_TAB_RETRY_S = 2, 0.8   # Fight tab taps per arrival, least time between them
+ARRIVE_MINE_S = 1.5       # still on the mine this long after the Event tap: the page is not opening
+AWAY_POPUP_TPL = "workflows/event/event_away_popup_tpl.png"
+AWAY_POPUP_ROI = (250, 450, 700, 600)
 FLAKE_SPECS = (("blue", catcher.FLAKE), ("gold", catcher.GOLD_FLAKE))
 FLAKE_FIELD = catcher.FLAKE["field"]
 # Flakes fall across the whole page width (owner 2026-12-05, frame
@@ -116,6 +134,12 @@ _candidate_saved = 0.0
 RISKY_SLOTS = frozenset({(250, 1077), (650, 1077), (250, 1157), (650, 1157)})
 SEGMENT_MAX_SLOTS = 4
 SEGMENT_MAX_MS = 1000     # dwell per gesture; with shell overhead ~1.2 s
+# Click mode (owner 2026-12-14): one default tap (TAP_HOLD_MS press, INPUT_MIN_GAP_MS
+# after the last lift; 40 ms each) per occupied slot, then a fresh frame and
+# another round with what remains. ~0.1 s per click over gRPC.
+CLICK_CHECK_EVERY = 4     # a fresh Fight-page frame after this many blind clicks (the page can close)
+CLICK_SETTLE_S = 0.1      # wait after a round's last click before the frame that judges it
+CLICK_DUD_MIN = 2         # a round of at least this many clicks that clears nothing is logged as a warning
 _last_visit_end = None    # time the previous collect() finished
 
 # Page layouts (v2.2.62, 2026-12-06): the "Seasonal (Christmas)" bar moved from
@@ -249,9 +273,24 @@ def _screen():
 
 
 def _frame():
-    """(image, capture end time); image is None when the capture failed."""
+    """(image, capture end time); image is None when the capture failed. A
+    successful capture's duration becomes the estimate the hold and path
+    frames are timed by (_capture_estimate)."""
+    global _capture_s
+    began = time.time()
     img = _screen()
-    return img, time.time()
+    ended = time.time()
+    if img is not None:
+        _capture_s = ended - began
+    return img, ended
+
+
+def _capture_estimate():
+    """Seconds a capture takes: the last measured one, CAPTURE_S before the
+    first. The adb-era constant 0.22 took the "end of hold" frame ~0.18 s
+    before the finger lifted over gRPC (captures ~0.01-0.04 s), so ores broken
+    by the hold's last hit read as occupied and were held again."""
+    return CAPTURE_S if _capture_s is None else _capture_s
 
 
 class _Window:
@@ -304,7 +343,7 @@ def _act_then_frame(act, duration_s):
     done = {}
     worker = threading.Thread(target=lambda: done.__setitem__("ok", act()), daemon=True)
     worker.start()
-    time.sleep(max(0.0, duration_s - CAPTURE_S))
+    time.sleep(max(0.0, duration_s - _capture_estimate() - CAPTURE_MARGIN_S))
     img, ts = _frame()
     worker.join()
     return bool(done.get("ok")), img, ts
@@ -318,9 +357,12 @@ def _hold_then_frame(x, y, hold_ms):
 
 def _path_then_frame(points):
     """Walk one path segment [(x, y, dwell_ms)] and capture a frame during
-    its end (duration estimated on the long side: shell overhead ~30 ms per
-    stop plus the ADB round trip)."""
-    duration = sum(ms for _x, _y, ms in points) / 1000.0 + 0.03 * len(points) + 0.08
+    its end. Over adb the duration is estimated on the long side (shell
+    overhead ~30 ms per stop plus the ADB round trip); gRPC touches have
+    none, so there it is the dwell alone."""
+    duration = sum(ms for _x, _y, ms in points) / 1000.0
+    if tapper.input_method() != "grpc":
+        duration += ADB_PATH_STOP_S * len(points) + ADB_PATH_START_S
     return _act_then_frame(lambda: tap_path(points), duration)
 
 
@@ -679,18 +721,146 @@ def hold_duration(n, hold_ms, max_hold_ms):
     return int(min(max(hold_ms, max_hold_ms), hold_ms * (n + 1)))
 
 
+def _tab_bar(gray):
+    """The event's Fight tab template (it matches every event page: they
+    share the tab bar) or None."""
+    m = find_template(gray, FIGHT_TAB_TPL, roi=FIGHT_TAB_ROI, threshold=0.85)
+    return m if m.get("found") else None
+
+
+def arrive(arrive_s, cancelled=lambda: False, log=print):
+    """Wait for the Fight page after the Event tap: poll fresh frames every
+    ARRIVE_POLL_S for up to arrive_s, instead of fixed sleeps (the workflow
+    slept 1.5 s after the Event tap and tapped the Fight tab with 1.0 s after
+    it on every visit). On a frame that shows the "While you were away"
+    summary, tap it closed; on one that shows the event's tab bar but another
+    page, tap the Fight tab (the summary once, the tab up to ARRIVE_TAB_TAPS
+    times ARRIVE_TAB_RETRY_S apart). Every tap goes out on the
+    frame that showed its target. Returns (image, capture end time) of the
+    last frame; the caller checks it (on_fight_page). Ends early when the
+    frame still shows the mine ARRIVE_MINE_S after the start (the Event tap
+    did not open the page, or no event is running)."""
+    from features import floors
+    started = time.time()
+    tapped = set()
+    tab_taps = []
+    while True:
+        img, ts = _frame()
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+        # the summary lies over the field: a frame that shows it is never the
+        # Fight page to collect on, even when the page check passes (CRQ 8783c307)
+        popup = (find_template(gray, AWAY_POPUP_TPL, roi=AWAY_POPUP_ROI, threshold=0.85)
+                 if gray is not None else {})
+        if img is not None and not popup.get("found") and on_fight_page(img):
+            return img, ts
+        waited = time.time() - started
+        if waited >= arrive_s or cancelled():
+            if popup.get("found"):
+                log("[EVENT] \"While you were away\" summary still open -> nothing collected")
+                return None, ts
+            return img, ts
+        if img is not None:
+            tab = _tab_bar(gray)
+            if popup.get("found") and "away" not in tapped:
+                tapped.add("away")
+                log("[EVENT] \"While you were away\" summary -> closed")
+                tap(popup["cx"], popup["cy"])
+            elif tab and len(tab_taps) < ARRIVE_TAB_TAPS and (not tab_taps or time.time() - tab_taps[-1] >= ARRIVE_TAB_RETRY_S):
+                # the tab bar without the Fight field: another event page (the
+                # event remembers its last tab) or the page still drawing; a
+                # Fight tab tap on the Fight page changes nothing
+                tab_taps.append(time.time())
+                log("[EVENT] event page without the Fight field -> Fight tab")
+                tap(tab["cx"], tab["cy"])
+            elif not tab and waited >= ARRIVE_MINE_S and floors.on_mine(gray):
+                return img, ts
+        time.sleep(ARRIVE_POLL_S)
+
+
+def _click_visit(img, win, threshold, max_passes, max_clicks, out_of_time, snowflakes, log):
+    """Click mode: rounds of one default tap per occupied slot (HUD-row
+    RISKY_SLOTS last, each after a fresh frame that shows the page and the
+    ore), a fresh Fight-page frame after every CLICK_CHECK_EVERY clicks, and
+    a judging frame CLICK_SETTLE_S after the round. Each round logs its
+    clicks, how many of the clicked slots emptied and which did not; a round
+    of CLICK_DUD_MIN or more clicks that empties none is a warning (frame
+    saved, rate-limited): the clicks are probably not registering.
+    Returns a stats dict for collect's summary line."""
+    clicks = {}            # slot -> clicks this visit
+    st = {"sent": 0, "failed": 0, "cleared": 0, "rounds": 0, "duds": 0, "flakes": 0,
+          "tally": {}, "page": True, "img": img, "clicks": clicks}
+    started = time.time()
+    for r in range(max(1, int(max_passes))):
+        targets = [xy for xy in occupied_slots(img, threshold) if clicks.get(xy, 0) < max_clicks]
+        if not targets or out_of_time():
+            break
+        order = [xy for xy in targets if xy not in RISKY_SLOTS] + [xy for xy in targets if xy in RISKY_SLOTS]
+        clicked = []
+        blind = 0          # clicks since the last frame that showed the page
+        for xy in order:
+            if out_of_time():
+                break
+            risky = xy in RISKY_SLOTS
+            if risky or blind >= CLICK_CHECK_EVERY:
+                img, ts = _frame()
+                st["page"] = img is not None and on_fight_page(img)
+                if not st["page"]:
+                    break
+                win.add(img, ts)
+                blind = 0
+                if risky and xy not in occupied_slots(img, threshold):
+                    continue
+            if tap(xy[0], xy[1], jitter=6):
+                clicks[xy] = clicks.get(xy, 0) + 1
+                st["sent"] += 1
+                clicked.append(xy)
+                blind += 1
+            else:
+                st["failed"] += 1
+        if st["page"]:
+            time.sleep(CLICK_SETTLE_S)
+            img, ts = _frame()
+            st["page"] = img is not None and on_fight_page(img)
+        if not st["page"]:
+            log("[EVENT] left the Fight page during collection -> stopping")
+            break
+        win.add(img, ts)
+        st["img"] = img
+        st["rounds"] = r + 1
+        now = set(occupied_slots(img, threshold))
+        cleared = [xy for xy in clicked if xy not in now]
+        missed = sorted(xy for xy in clicked if xy in now)
+        st["cleared"] += len(cleared)
+        log(f"[EVENT] round {r + 1}: {len(clicked)} click(s) -> {len(cleared)} cleared"
+            f"{f', still there {missed}' if missed else ''}, {len(now)} occupied now, "
+            f"{time.time() - started:.1f}s")
+        if len(clicked) >= CLICK_DUD_MIN and not cleared:
+            st["duds"] += 1
+            note = _save_rate_limited("eventdud_", [img])
+            bot_log(f"[EVENT] WARNING: round {r + 1}: {len(clicked)} click(s) cleared no ore: the clicks may "
+                    f"not register (press TAP_HOLD_MS, gap INPUT_MIN_GAP_MS){note}", "FULL")
+        if snowflakes:
+            st["flakes"] += _tap_flakes(win, st["tally"])
+    return st
+
+
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             cancelled=lambda: False, log=print, mode="hold", dwell_ms=260,
-            max_holds=6, max_hold_ms=2000, snowflakes=True):
+            max_holds=6, max_hold_ms=2000, snowflakes=True, arrive_s=0.0, field_cap=FIELD_CAP):
     """Run collection passes. `snowflakes` False: no snowflake taps (owner
     2026-12-09: the event's 100% auto-collect was bought). Returns (ok, held): ok is False when the Fight
-    page was not visible or a screenshot failed. mode "path" walks each
+    page was not visible or a screenshot failed. mode "click" (_click_visit)
+    sends one default tap per occupied slot per round and repeats with what
+    remains; max_holds caps the clicks per slot. mode "path" walks each
     column with one finger in short segments (RISKY_SLOTS still get single
     holds); "hold" holds every occupied slot. A held slot that still shows
     an ore is held again at once, each hold longer (hold_duration), until it
-    empties, it had max_holds holds this visit, or max_seconds is up."""
+    empties, it had max_holds holds this visit, or max_seconds is up.
+    `arrive_s` > 0 waits up to that long for the Fight page (arrive); 0
+    checks one frame. `field_cap` (Max On Field): an error is logged when at
+    least that many slots are occupied on arrival; 0 = no check."""
     global _last_visit_end
-    img, ts = _frame()
+    img, ts = arrive(float(arrive_s), cancelled, log) if arrive_s and arrive_s > 0 else _frame()
     if img is None:
         log("[EVENT] no screenshot")
         return False, 0
@@ -702,6 +872,12 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     win = _Window()
     win.add(img, ts)
     arrived = len(occupied_slots(img, threshold))
+    if field_cap and arrived >= int(field_cap):
+        # Owner 2026-12-14: visits every 150 s; a full field means ores were
+        # lost since the last visit (the field holds field_cap, Max On Field).
+        note = _save_rate_limited("eventfull_", [img])
+        bot_log(f"[EVENT] ERROR: the field was full on arrival ({arrived} occupied, cap {int(field_cap)})"
+                f"{gap}: ores were lost; shorten the event_collect interval{note}", "FULL")
     max_holds = max(1, int(max_holds))
     holds = {}
     tally = {}
@@ -721,6 +897,25 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             log(f"[EVENT] urgent workflow(s) waiting {sorted(urgent)} -> ending the visit")
         return (cancelled() or bool(getattr(state, "automation_paused", False)) or bool(urgent)
                 or time.time() - started > float(max_seconds))
+
+    if mode == "click":
+        st = _click_visit(img, win, threshold, max_passes, max_holds, out_of_time, snowflakes, log)
+        img = st["img"]
+        if st["page"] and not cancelled() and snowflakes:
+            st["flakes"] += _catch_flakes(win, st["tally"])
+        clicks = st["clicks"]
+        final = occupied_slots(img, threshold) if st["page"] else None
+        left = len(final) if final is not None else -1
+        gave_up = len([xy for xy in clicks if clicks[xy] >= max_holds and final is not None and xy in final])
+        _last_visit_end = time.time()
+        kinds = ", ".join(f"{k} {n}" for k, n in sorted(st["tally"].items()))
+        rate = f"{st['cleared'] / st['sent']:.0%}" if st["sent"] else "-"
+        log(f"[EVENT] collected: {st['sent']} click(s) on {len(clicks)} slot(s) in {st['rounds']} round(s), "
+            f"{time.time() - started:.1f}s, {arrived} slot(s) occupied on arrival{gap}, "
+            f"{st['cleared']} cleared ({rate} of clicks), {left} still occupied ({gave_up} after {max_holds} clicks), "
+            f"{st['duds']} round(s) clearing nothing, {st['failed']} click(s) not sent, "
+            f"{st['flakes']} snowflake tap(s){f' ({kinds})' if kinds else ''}")
+        return True, st["sent"]
 
     gestures = 0
     for p in range(max(1, int(max_passes))):

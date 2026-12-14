@@ -12,6 +12,68 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Event collect: every 150 s, an error on a full field, timing for gRPC (owner)
+
+- Owner 2026-12-14: "Looks like I have increased auto mine enough that non auto spawns have slowed
+  right down. Switch to 150s. However log an error if there is 20 present on arrival. Look through
+  the timing code to see if any of it can be reduced." Event stats (owner screenshot): spawn time
+  3.2 s, Max On Field 20, Tap Damage 213, Auto Mine 78.50 %. The live visits (2026-12-14) found a
+  median of about 6.5 ores per ~71 s and took about 8 s each (4.6 s collecting); every visit switched
+  the drones on and off, interrupting transmute+pulse (296 of 552 drone switch-ons, 2026-12-13
+  23:50 - 2026-12-14 09:45).
+- `config/config_workflows.py` `event_collect`: `interval_s` 60 -> 150. The steps "While you were
+  away" (1.0 s after a hit) and Fight tab (tapped on every visit, then 1.0 s) are gone, and the Event
+  tap's `sleep_after` 1.5 -> 0: the `event_collect` step's new `arrive_s` (4.0) polls fresh frames
+  every 0.1 s until the Fight page shows (`event_collect.arrive`). The summary is closed, and the
+  Fight tab tapped (at most twice, 0.8 s apart), only on a frame that shows them; a frame still on the
+  mine 1.5 s after the start ends the wait (the tap did not open the page, or no event runs).
+- New step key `field_cap` (20, the event's Max On Field; 0 = off): at least that many occupied slots
+  on arrival log `[EVENT] ERROR: the field was full on arrival ...` (bot.log and dashboard) and save
+  the frame as `temp/catch_debug/eventfull_*` (at most one set a minute, shared limit).
+- Hold and path frames: `CAPTURE_S` 0.22 (the adb screencap) was the lead of the frame taken at the
+  end of each hold. Over gRPC a capture takes ~0.01-0.04 s, so that frame came ~0.18 s before the
+  lift and an ore broken by the last hit read as occupied (held again). Now the last measured capture
+  time (`_capture_estimate`) plus a 20 ms margin; the path estimate adds the adb shell overhead
+  (30 ms per stop + 80 ms) only when input goes over adb.
+- Not changed: `dwell_ms` 260 (a held or walked finger hits on touch-down, then every ~200-250 ms:
+  a shorter dwell would miss the second stop's hit) and `hold_ms` 500. Whether one hit of 213 breaks
+  every ore is not measured; the re-hold rate after this change (holds per slot in `[EVENT]
+  collected`) says whether `hold_ms` can drop.
+- Dashboard: the workflow editor has "Wait for Fight Page (s)" and "Max On Field" for the step;
+  validation accepts `arrive_s` (0-30) and `field_cap` (0-100).
+- Verified on triton: tests/test_autoplay.py (new `EventTimingTest`: config, full-field error, arrival
+  poll on the first Fight frame, Fight tab on another event page, no tap on the mine, measured
+  capture, path estimate per input method), the workflow and stuck-guard tests, the config tests and
+  tests/test_dashboard_editors.cjs. Not verified in game: the page-open time under the poll, the
+  re-hold rate with the new frame timing, and whether 150 s ever fills the field.
+
+### Event collect: click mode, one ordinary tap per ore per round (owner)
+
+- Owner 2026-12-14: "Switch to normal minimum length clicks with normal time between (I think the new
+  setting is 40ms.). Send a single click to each resource detected, sequentially. Then repeat with
+  what remains. Log enough information that we can detect if the clicks aren't working."
+- New `event_collect` mode `click`, now the workflow default (was `path`): each round sends one
+  `tapper.tap` with the default press (`TAP_HOLD_MS` 40 ms, humanized) to every occupied slot, top to
+  bottom with the HUD-row slots last; `tapper` keeps `INPUT_MIN_GAP_MS` (40 ms) between taps. A fresh
+  Fight-page frame comes after every 4 blind clicks and before each HUD-row slot (its ore must still
+  show), as the old holds did. 0.1 s after the round a fresh frame judges it, and the next round
+  clicks what remains; `max_holds` (6) caps the clicks per slot, `max_passes` (8) the rounds.
+- Logs: per round `[EVENT] round N: C click(s) -> K cleared, still there [...]` with the slots that
+  kept their ore; a round of 2 or more clicks that clears nothing logs `[EVENT] WARNING: ... cleared no
+  ore: the clicks may not register` (dashboard too) and saves `temp/catch_debug/eventdud_*` (shared
+  one-a-minute limit). The visit line gives clicks, cleared and the share of clicks that cleared an
+  ore, rounds that cleared nothing, and clicks the tapper failed to send.
+- Hold and path modes stay as options (dashboard Mode select: click, hold, path).
+- CRQ c345fc2f (head b701c23) finding F1: the capture-time test now uses a controlled clock.
+- CRQ 8783c307 (head 34e3d5c) finding F1: `arrive` never accepts a frame that shows the "While you were
+  away" summary, even when the page check passes; still open at the time limit, the visit collects nothing.
+- Verified on triton: tests/test_autoplay.py (169 OK; new `EventClickModeTest`: one default tap per
+  ore then the survivors, the warning on rounds that clear nothing, HUD-row slots last after their
+  own frame, a closed page stops the clicks), test_workflow_* (53), test_config* (14, 1 skipped),
+  tests/test_dashboard_editors.cjs (9). Not verified in game: that a 40 ms tap breaks each ore with
+  one hit (Tap Damage 213), and whether 0.1 s is enough for a broken ore to leave the judging frame
+  (an ore still shown would be clicked again and logged as "still there").
+
 ### Upgrades: the swipes up stop at the World 2 heading
 
 - Owner 2026-12-14: "Why is the upgrades page not detecting the W2 and W3 lines and stopping?"
