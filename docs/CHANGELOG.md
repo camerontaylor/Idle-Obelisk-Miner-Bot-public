@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Tests: the input probe's simulated clock no longer patches the time module
+
+- `test_main_sweeps_cycle_gaps_and_restores_the_selection` failed once on CI (run 49253666190,
+  Windows 3.14, full suite): the 8 ms cycle gap read "final right 3/3". The test replaced
+  `time.sleep`/`time.perf_counter` on the `time` module with the FakeGame clock, which is
+  process-wide: a thread left over by another test that sleeps between a lift and the next DOWN
+  stretched the simulated gap past the game's 30 ms (the reviewer reproduced this with a thread
+  sleeping 50 ms after every lift).
+- Change: `tools/input_timing_probe.main()` takes `clock`/`sleep` (defaults the real functions, so
+  the tool behaves as before) and passes them to the Probe and `recover_pending_lift`; the test
+  injects the FakeGame clock. PR #68. Verified: tests/test_input_timing_probe.py and
+  tests/test_frame_stream_probe.py; CI.
+
 ### World 2: Craft + Buy every 2 minutes; Exp Gain gate off (owner)
 
 Owner 2026-12-14 ~20:20: "Switch off the limited exp buy mode for now. Always buy all. Keep logic
