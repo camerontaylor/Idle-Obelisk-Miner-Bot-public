@@ -2474,14 +2474,15 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         deepest = econ.deepest_floor()
     except Exception:
         deepest = None
+    level = metrics.latest("level", max_age_s=600)
     maxed = {}
     if complete:   # owner 2026-12-14: rows hidden at their cap still count
         try:
             from features import run_tracker
-            maxed = upgrade_rows.maxed_rows(rows, caps, run_tracker.run_start_ts())
+            maxed = upgrade_rows.maxed_rows(rows, caps, run_tracker.run_start_ts(), level=level)
         except Exception:
             maxed = {}
-    rec = upgrade_rows.record(rows, label, level=metrics.latest("level", max_age_s=600),
+    rec = upgrade_rows.record(rows, label, level=level,
                               floor=metrics.latest("floor", max_age_s=600), deepest=deepest,
                               complete=complete, caps=caps, maxed=maxed,
                               gold=metrics.latest("gold", max_age_s=600))

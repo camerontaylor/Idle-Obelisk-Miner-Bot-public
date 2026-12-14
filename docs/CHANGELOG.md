@@ -23,8 +23,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   same run saw and a complete scan no longer shows, at its read cap (else its last level);
   `world2_total` includes them. Records gain `caps`, `maxed` and `gold` (HUD gold, metric `gold`);
   the `[UPGRADES]` line shows `level/cap` and the maxed rows. Run start unknown: nothing carried.
-- Verified: `tests/test_upgrade_rows.py` (35 OK; new: caps read from the list-top frame, a row gone
-  from a complete scan counts at its cap, an earlier run's rows do not).
+- Verified: `tests/test_upgrade_rows.py` (37 OK; new: caps read from the list-top frame, a row gone
+  from a complete scan counts at its cap, an earlier run's rows (by time or by a higher player
+  level) do not, a partial scan infers none).
 
 ### World 2: Craft + Buy every 2 minutes; Exp Gain gate off (owner)
 

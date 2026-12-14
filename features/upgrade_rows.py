@@ -252,12 +252,14 @@ def world2_total(rows, maxed=None):
     return sum(level or 0 for name, level in rows.items() if name.startswith("w2_"))
 
 
-def maxed_rows(rows, caps, since, path=None):
+def maxed_rows(rows, caps, since, path=None, level=None):
     """{name: level} for the World 2 rows an earlier reading of this run
     (ts >= `since`) saw that a complete scan no longer shows: the game hides a
     row at its cap (2026-12-14 20:45 Pickaxe Ultra Crit 12, gone at 20:47).
     The level is the row's cap when one was read this run, else its last
-    level. Rows are never locked again within a run, so absent = maxed."""
+    level. Rows are never locked again within a run, so absent = maxed.
+    A record with a higher player `level` than now is an earlier run's (the
+    run start is detected a few readings after a prestige; review P3)."""
     if not since:   # run start unknown (0.0): earlier runs' rows must not count
         return {}
     path = Path(path) if path else Path(s.TEMP_DIR) / LOG_NAME
@@ -270,6 +272,8 @@ def maxed_rows(rows, caps, since, path=None):
                 except ValueError:
                     continue
                 if (rec.get("ts") or 0) < since:
+                    continue
+                if level is not None and rec.get("level") is not None and rec["level"] > level:
                     continue
                 for name, level in {**(rec.get("maxed") or {}), **(rec.get("rows") or {})}.items():
                     if level is not None:

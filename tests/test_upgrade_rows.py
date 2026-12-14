@@ -155,6 +155,13 @@ class MergeRecordTest(unittest.TestCase):
             self.assertEqual(maxed, {"w2_ultra": 12, "w2_golden": 3})
             self.assertEqual(ur.world2_total({"w2_exp": 30}, maxed), 45)
             self.assertEqual(ur.maxed_rows({"w2_exp": 30}, {}, since=0.0, path=path), {})   # run start unknown
+            # just after a prestige, before the run start moved: the old run's
+            # records have a higher player level and do not count
+            lines = [{"ts": 300.0, "level": 163, "rows": {"w2_ultra": 12}}, {"ts": 400.0, "level": 120, "rows": {}}]
+            path.write_text("".join(json.dumps(r) + "\n" for r in lines))
+            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, level=120), {})
+            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, level=164), {"w2_ultra": 12})
+
 
     def test_merge_prefers_a_read_level_and_the_higher_one(self):
         rows = ur.merge([[("w2_a", None, 300), ("w2_b", 3, 500)],
@@ -321,6 +328,14 @@ class StepTest(unittest.TestCase):
             path = Path(tmp) / ur.LOG_NAME
             rec = json.loads(path.read_text()) if path.exists() else None
         return scroll, rec, recorded
+
+    def test_a_partial_scan_counts_no_hidden_row(self):
+        # review P3: a scan cut short never infers maxed rows
+        with mock.patch.object(ur, "maxed_rows", return_value={"w2_hidden": 5}) as maxed:
+            _scroll, rec, _recorded = self.run_cut_short(cancel_after=3)
+        self.assertFalse(rec["complete"])
+        maxed.assert_not_called()
+        self.assertEqual(rec["maxed"], {})
 
     def test_without_the_heading_nothing_is_recorded(self):
         # early in a run the list may hold no World 2 heading in reach: no record
