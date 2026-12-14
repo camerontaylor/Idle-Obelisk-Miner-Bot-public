@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: the swipes up stop at the World 2 heading
+
+- Owner 2026-12-14: "Why is the upgrades page not detecting the W2 and W3 lines and stopping?"
+  The swipes to the list top did not look for the "World 2 Upgrades" heading; they ran until the
+  list stood still (two still views), one or two swipes and two frames past the heading.
+- `_upgrades_to_top()` now returns as soon as a frame shows the heading; the top-down scan reads
+  from there (a fling that carries the heading off the bottom is caught by the scan's next frame).
+  Downwards nothing changes: the scan stops at the first frame without unlocked World 2 rows,
+  above World 3, while any World 2 row is locked by level (all are until level 200).
+- Verified: `tests/test_upgrade_rows.py` (32 OK; new: the swipes stop once the heading is in view;
+  the still-list tests use frames without the heading). Live: pending.
+
 ### Run review: the sample at the prestige second belongs to the old run
 
 - The 17:53 run's review read "best level 171, minutes to level 100@0 ... 160@0" and the Exp Bomb
