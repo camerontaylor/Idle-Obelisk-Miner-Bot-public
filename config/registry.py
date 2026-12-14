@@ -406,7 +406,7 @@ SETTINGS = (
             unit="ms", min=300, max=60000),
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "transmute_hold", 100, "int",
             hint='inverted: length of one hand press on Fire; 0 or anything shorter than the minimum '
-                 'effective press (core/tapper.MIN_EFFECTIVE_PRESS_MS) sends that minimum',
+                 'press for the input backend (core/tapper.min_press_ms: adb 100, gRPC 20) sends that minimum',
             unit="ms", min=0, max=3000),
     # Owner 2026-12-12 (docs/INVERTED_HOLD.md 12): the hand press phase-locked to
     # the auto-fire timer bar. Measured window on floor 2: the hand bomb must land
