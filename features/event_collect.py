@@ -746,14 +746,20 @@ def arrive(arrive_s, cancelled=lambda: False, log=print):
     tab_taps = []
     while True:
         img, ts = _frame()
-        if img is not None and on_fight_page(img):
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+        # the summary lies over the field: a frame that shows it is never the
+        # Fight page to collect on, even when the page check passes (CRQ 8783c307)
+        popup = (find_template(gray, AWAY_POPUP_TPL, roi=AWAY_POPUP_ROI, threshold=0.85)
+                 if gray is not None else {})
+        if img is not None and not popup.get("found") and on_fight_page(img):
             return img, ts
         waited = time.time() - started
         if waited >= arrive_s or cancelled():
+            if popup.get("found"):
+                log("[EVENT] \"While you were away\" summary still open -> nothing collected")
+                return None, ts
             return img, ts
         if img is not None:
-            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            popup = find_template(gray, AWAY_POPUP_TPL, roi=AWAY_POPUP_ROI, threshold=0.85)
             tab = _tab_bar(gray)
             if popup.get("found") and "away" not in tapped:
                 tapped.add("away")

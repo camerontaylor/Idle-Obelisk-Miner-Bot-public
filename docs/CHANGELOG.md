@@ -65,6 +65,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   ore, rounds that cleared nothing, and clicks the tapper failed to send.
 - Hold and path modes stay as options (dashboard Mode select: click, hold, path).
 - CRQ c345fc2f (head b701c23) finding F1: the capture-time test now uses a controlled clock.
+- CRQ 8783c307 (head 34e3d5c) finding F1: `arrive` never accepts a frame that shows the "While you were
+  away" summary, even when the page check passes; still open at the time limit, the visit collects nothing.
 - Verified on triton: tests/test_autoplay.py (169 OK; new `EventClickModeTest`: one default tap per
   ore then the survivors, the warning on rounds that clear nothing, HUD-row slots last after their
   own frame, a closed page stops the clicks), test_workflow_* (53), test_config* (14, 1 skipped),

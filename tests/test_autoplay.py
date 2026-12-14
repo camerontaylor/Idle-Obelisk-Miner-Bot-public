@@ -502,6 +502,33 @@ class EventTimingTest(unittest.TestCase):
         x1, y1, x2, y2 = event_collect.FIGHT_TAB_ROI
         self.assertTrue(x1 <= x <= x2 and y1 <= y <= y2, taps)
 
+    def test_arrive_never_accepts_a_frame_with_the_away_summary(self):
+        frames = [self.event, self.event]
+        shown = [True, False]                      # the summary over the first frame only
+        real = event_collect.find_template
+        def find(gray, tpl, **k):
+            if tpl == event_collect.AWAY_POPUP_TPL:
+                return {"found": shown.pop(0), "cx": 475, "cy": 525}
+            return real(gray, tpl, **k)
+        taps = []
+        with mock.patch.object(event_collect, "_screen", side_effect=lambda: frames.pop(0)), \
+                mock.patch.object(event_collect, "find_template", side_effect=find), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "ARRIVE_POLL_S", 0.0):
+            img, _ts = event_collect.arrive(5.0, log=lambda m: None)
+        self.assertIs(img, self.event)
+        self.assertEqual(taps, [(475, 525)])        # closed, then the next clear frame accepted
+        self.assertEqual(frames, [])
+
+    def test_arrive_returns_no_frame_while_the_summary_stays_open(self):
+        with mock.patch.object(event_collect, "_screen", return_value=self.event), \
+                mock.patch.object(event_collect, "find_template",
+                                  return_value={"found": True, "cx": 475, "cy": 525}), \
+                mock.patch.object(event_collect, "tap", return_value=True), \
+                mock.patch.object(event_collect, "ARRIVE_POLL_S", 0.0):
+            img, _ts = event_collect.arrive(0.05, log=lambda m: None)
+        self.assertIsNone(img)
+
     def test_arrive_gives_up_on_the_mine_and_never_taps_it(self):
         taps = []
         with mock.patch.object(event_collect, "_screen", return_value=self.mine), \
