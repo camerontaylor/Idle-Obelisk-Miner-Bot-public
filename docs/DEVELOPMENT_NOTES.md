@@ -93,7 +93,7 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   "16 ms". **The short labels are not the real durations:** that head slept to
   2 ms before each deadline, and `time.sleep` in a process spawned from a
   Claude Code session on saturn overshoots 16-40 ms (2-8 ms from an
-  `ssh localhost` shell; measured 2026-12-14). Since d66fb0f+1 the probe sleeps
+  `ssh localhost` shell; measured 2026-12-14). Since 4ac41cf the probe sleeps
   only to 50 ms before a deadline and spins the rest. Frame-timed results with
   accurate durations: see "Touch timing is per frame" (frame stream probe).
 
