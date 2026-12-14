@@ -12,6 +12,59 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Workflow timing: read-only `settle` waits and polled feature waits
+
+- Problem: the workflow audit (owner request after the event-collect delay went
+  from 8 s to 3 s) found that most workflow time was fixed sleeps after
+  navigation taps: 0.4-1.5 s `sleep_after` in the definitions and hard-coded
+  `sleep(0.4-1.6)` in `features/`. Median run times in saturn's `bot.log`
+  (3 812 `[WF]` lines, sampled 2026-12-14): `prestige` 61 s, `contracts_buy`
+  32.5 s, `craft_and_buy` 28 s, `event_collect` 8 s, `bomb_gem_chain` 6 s; a
+  fresh frame costs 6-40 ms over gRPC. Full numbers and the table of replaced
+  waits: [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md).
+- `core/poll.py` (new): `poll_frames(screen, predicate, timeout_s, step_s=0.1,
+  sleep, now) -> (last_frame, matched)`. Fresh frames, a failed capture skipped
+  (never an older frame), the poll count and the wall clock bounded so a
+  timeout costs at most the old fixed sleep plus one capture. Read only: no
+  tap, no failure path.
+- Workflow `settle` (engine, schema, editor): `tap_roi`, `tap_xy`, `swipe`,
+  `click_template` and `click_rotating` take `settle` (one condition) and
+  `settle_timeout_s` (default 1.0). After the step's taps the engine polls the
+  condition and continues either way - it never re-taps and never fails, unlike
+  `expect`. Validation rejects `"changed"` and `use_prev_screenshot` inside a
+  settle. The WebUI editor has Settle (JSON condition) and Settle Timeout
+  fields on the five step types; blanks stay out of the saved step.
+- Built-in definitions: `_close_menu(note, timeout_s)` replaces all 17
+  close-the-X steps (continue as soon as the shared X is gone; the old sleep
+  0.3-0.8 s is the timeout); `_open_page`, the Sell tile and the Contracts
+  tiles poll for the shared X appearing (old 1.0-1.2 s); `_menu_open` dropped
+  its trailing 0.4 s (its `expect` already proves the tile is visible).
+  `BuiltInSettleTests` pins an explicit timeout and no `sleep_after` on every
+  built-in settle.
+- Feature waits now polled instead of slept: bomb panel open (1.0 s), bomb slot
+  confirmation (3 x 0.8 s), auto-fire off/on confirms (0.8/0.7/0.6 s), panel
+  close (0.4 s), Floor Select open/close (1.2/0.8/0.6 s), floor Auto toggle
+  (0.8 s, `floor_auto` and the floor actuator), targets page open/close and the
+  purchase confirmation (0.9-1.5 s), `ui_nav.back_to_mine` page change (0.8 s),
+  bomb-slot verification (0.4 s), and the `buy_rows` / `exp_gain` /
+  `sell_surplus` / `_upgrades_to_top` settles (0.8-1.2 s). Each keeps its old
+  duration as the timeout, so the worst case is unchanged and the usual case is
+  one or two frames.
+- Verified: `tests/test_poll.py` (new), `tests/test_workflow_engine.py`
+  (`SettleTests`, `SettleValidationTests`, `BuiltInSettleTests`),
+  `tests/test_ui_nav.py`, `tests/test_floor_auto.py` (polling harness),
+  `tests/test_dashboard_workflow_conditions.cjs` (settle field round-trip, bad
+  JSON blocks Save), plus test_targets, test_floor_actuator, test_workflow_safety,
+  test_config_safety, test_settings_patch_api, test_settings_migration,
+  test_bomb_chain, test_drone_suits, test_screenshot_consumers, test_screen_cache
+  and all 79 JS tests. `config.config_workflows.load_workflow_definitions()`
+  validates the edited defaults. Not verified in game: the live frame cost
+  after the change and whether the shared-X condition holds on every page the
+  built-ins open; both show up as `[WF] settle: ...` lines in `bot.log`.
+- Note: this work was moved from the live checkout to the worktree
+  `~/repos/obelisk-settle` (branch `feat/settle-step`) on 2026-12-14 so the
+  automator could deploy #69/#70; the live checkout was restored clean.
+
 ### Buff zone: reopen the stats panel when it is collapsed (owner)
 
 - Owner 2026-12-14 ~21:00: the stats panel on the left of the mine was collapsed (arrow ">", not

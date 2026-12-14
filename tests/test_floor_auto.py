@@ -1,5 +1,6 @@
 """Floor Auto guard: switch auto-descend back on, never during trips, pauses or busy locks."""
 import importlib.util
+import itertools
 from pathlib import Path
 import sys
 import threading
@@ -41,7 +42,9 @@ class FloorAutoTests(unittest.TestCase):
         self.f._target_restored = False
 
     def reads(self, *values):
-        it = iter(values)
+        # The toggle confirm polls fresh frames (2026-12-14), so further reads
+        # after the listed ones repeat the last value.
+        it = itertools.chain(values, itertools.repeat(values[-1]))
         self.f._read = Mock(side_effect=lambda img: (next(it), (843, 867)))
 
     def test_on_or_unknown_takes_no_lock_and_no_tap(self):

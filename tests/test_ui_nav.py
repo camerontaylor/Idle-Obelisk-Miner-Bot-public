@@ -1,6 +1,7 @@
 """ui_nav: where() names the fixture screens; back_to_mine closes pages,
 re-checks after each tap and never taps an unknown screen; targets'
 close helper keeps its one-tap behaviour."""
+import itertools
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -45,11 +46,19 @@ class WhereTests(unittest.TestCase):
                          ui_nav.floors.PANEL_CLOSE)
 
 
+def frames(*imgs):
+    """A screen() that returns `imgs` in order and then repeats the last one:
+    back_to_mine polls for the page change (2026-12-14), so a closed page stays
+    as it is on every further read."""
+    shots = itertools.chain(imgs, itertools.repeat(imgs[-1]))
+    return lambda: next(shots)
+
+
 class BackToMineTests(unittest.TestCase):
     def run_nav(self, screens, max_steps=4):
-        shots = iter(screens)
+        shots = frames(*screens)
         tap, log = Mock(), Mock()
-        page = ui_nav.back_to_mine(lambda: next(shots), tap, lambda _s: None, log, max_steps=max_steps)
+        page = ui_nav.back_to_mine(shots, tap, lambda _s: None, log, max_steps=max_steps)
         return page, tap, log
 
     def test_closes_a_page_and_verifies(self):
@@ -91,12 +100,14 @@ class TargetsCloseTests(unittest.TestCase):
         for first, taps in (("targets/workshop_page.png", 1), ("targets/main_menu.png", 1),
                             ("floors/mine_deepest_floor.png", 0), ("lootbug/bank_popup_overlay.png", 0)):
             with self.subTest(first=first):
-                shots = iter([frame(first), frame("targets/main_menu.png")])
+                shots = frames(frame(first), frame("targets/main_menu.png"))
                 tap, sleep = Mock(), Mock()
-                targets._close_page(lambda: next(shots), tap, sleep)
+                targets._close_page(shots, tap, sleep)
                 self.assertEqual(tap.call_count, taps)
                 if taps:
-                    sleep.assert_called_once_with(0.8)
+                    # back_to_mine polls for the page change in 0.15 s steps
+                    # instead of one 0.8 s sleep (2026-12-14).
+                    sleep.assert_called_with(0.15)
 
 
 if __name__ == "__main__":

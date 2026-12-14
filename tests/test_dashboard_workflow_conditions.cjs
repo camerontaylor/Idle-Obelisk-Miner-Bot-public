@@ -181,3 +181,40 @@ test('verified tap fields: expect renders as text, round-trips, blanks are not s
   const xy = ed.run(`renderStep({type:'tap_xy', x:1, y:2, expect:'changed'}, '1', 'wf')`);
   assert.match(xy, /data-path="1\.expect" data-ftype="expect" value="changed"/);
 });
+
+test('settle fields: a read-only wait renders as JSON, round-trips, and bad JSON blocks Save', () => {
+  const COND = {kind:'template_visible', template:'menu/close_menu_tpl', roi:[405,1471,658,1546], threshold:0.9};
+  const settle = {dataset:{path:'0.settle', ftype:'cond'}, value:'', tagName:'INPUT'};
+  const timeout = {dataset:{path:'0.settle_timeout_s', ftype:'num'}, value:'', tagName:'INPUT'};
+  const body = {dataset:{wfkey:'wf'}, querySelectorAll(sel){
+    return sel.startsWith('input[data-path]') ? [settle, timeout] : [];
+  }};
+  const ed = editor([body]);
+  ed.run(`function _renderTplPicker(val, attrs){ return '<input ' + attrs + '>'; }`);   /* editor-tpl.js is not loaded */
+  ed.run(`wfeData = {wf:{steps:[{type:'click_template', template:'menu/close_menu_tpl'}]}}`);
+  const html = ed.run(`renderStep(wfeData.wf.steps[0], '0', 'wf')`);
+  for(const k of ['settle', 'settle_timeout_s']) assert.match(html, new RegExp(`data-path="0\\.${k}"`));
+  assert.match(html, /data-path="0\.settle" data-ftype="cond"/);
+  assert.match(html, /Settle \(wait for, read only\)/);
+  assert.match(html, /polls fresh frames until it holds/);
+  settle.value = JSON.stringify(COND); timeout.value = '1.5';
+  let step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.deepEqual(step.settle, COND);
+  assert.equal(step.settle_timeout_s, 1.5);
+  settle.value = ''; timeout.value = '';
+  step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.equal('settle' in step, false);
+  assert.equal('settle_timeout_s' in step, false);
+  ed.run(`wfeData.wf.steps[0].settle = ${JSON.stringify(COND)}`);
+  for(const bad of ['changed', '{"kind":', '[]', '{"template":"x"}']){
+    settle.value = bad;
+    ed.run('collectWorkflows()');
+    assert.match(ed.run('wfeCondJsonError'), /wf 0\.settle: settle: a JSON condition object/);
+    assert.deepEqual(JSON.parse(ed.run('JSON.stringify(wfeData.wf.steps[0].settle)')), COND);
+  }
+  ed.run('saveWorkflows()');
+  assert.equal(ed.posts.length, 0);
+  for(const kind of ['tap_roi', 'tap_xy', 'swipe', 'click_template', 'click_rotating'])
+    assert.ok(ed.run(`STEP_FIELDS[${JSON.stringify(kind)}].some(f=>f.k==='settle')`), kind);
+  assert.equal(ed.run(`Object.keys(STEP_FIELDS).filter(k=>STEP_FIELDS[k].some(f=>f.k==='settle')).length`), 5);
+});

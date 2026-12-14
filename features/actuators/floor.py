@@ -22,6 +22,7 @@ other workflow action; the module does not acquire it again.
 from dataclasses import dataclass
 
 import config.app_state as state
+from core.poll import poll_frames
 from features.policy.activities import FREE, HOLD, remember as remember_claim
 
 AUTO = "auto"
@@ -154,14 +155,20 @@ def _auto(on, screen, tap, sleep, log):
     if current is None or pos is None:
         return "floor Auto toggle not visible"
     tap(int(pos[0]), int(pos[1]))
-    sleep(0.8)
-    img = screen()
     after = None
-    if img is not None:
+
+    def _switched(frame):
+        nonlocal after
+        if frame is None:
+            return False
         try:
-            after, _ = floor_auto._read(img)
+            after, _ = floor_auto._read(frame)
         except Exception:
             after = None
+        return after is on
+
+    # 2026-12-14: poll the toggle read (0.8 s in all before); timeout unchanged.
+    poll_frames(screen, _switched, 0.8, sleep=sleep)
     want = "on" if on else "off"
     if after is on:
         log(f"[FLOOR] floor Auto switched {want}")

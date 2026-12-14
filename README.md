@@ -173,6 +173,8 @@ Blank per-workflow variance uses the global setting. **Inactive** excludes a def
 
 **Sleep After** adds a delay after a step. Explicit **Hold (ms)** overrides the global duration, including `0` for a plain tap. Keep sequences manageable: a normal workflow holds the shared game-action lock throughout execution, so other features wait.
 
+**Settle** is the read-only alternative to a fixed **Sleep After** on a tap or swipe. Give it one condition as JSON, for example the menu close button or the page row the tap should open, and the engine polls fresh frames until it holds, then continues. It never taps again and never fails the step; **Settle Timeout** is the old sleep it replaces, so a condition that never holds costs the same and a normal page costs one or two frames. Use it on navigation taps; a colour, an animation or a server answer with no template still needs a fixed wait. The built-in definitions use it for the menu closes and page opens, and docs/WORKFLOW_TIMING_AUDIT.md lists the measured waits it replaced.
+
 **Ignore Action Lock** is an advanced exception for tiny, defensively checked workflows. It permits interleaving with feature actions and can disrupt them. It does not interrupt another running workflow.
 
 ### Conditions and templates

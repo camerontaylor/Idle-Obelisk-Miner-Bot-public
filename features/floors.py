@@ -46,6 +46,7 @@ import config.app_state as state
 import config.settings as s
 from core import stuck_guard
 from core.file_logger import bot_log
+from core.poll import poll_frames
 from core.vision import IMG_DIR, find_template
 from game.bombs import BOMB_NAMES
 from game.zones import MIN_SIGN_FLOOR, WORLD1_LAST
@@ -556,6 +557,20 @@ def _found(gray, tpl, roi, thr):
     return find_template(gray, tpl, roi=roi, threshold=thr)
 
 
+def _gray(img):
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+
+
+def _wait_template(screen, sleep, tpl, roi, timeout_s, want=True, thr=0.85):
+    """Fresh frames until `tpl` is (want) or is no longer (not want) in `roi`,
+    at most `timeout_s` - the old fixed wait, so a slow game is no slower.
+    READ ONLY: never taps, never fails. Returns (last frame, matched)."""
+    def state(img):
+        gray = _gray(img)
+        return gray is not None and bool(_found(gray, tpl, roi, thr)["found"]) == bool(want)
+    return poll_frames(screen, state, timeout_s, sleep=sleep)
+
+
 def on_mine(gray):
     return (_found(gray, HUD_UP, HUD_ROI, 0.85)["found"]
             or _found(gray, HUD_UP_TOP, HUD_ROI, 0.85)["found"])
@@ -688,7 +703,7 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     _note_panel(img)
     value = panel_max_floor(img)
     tap(*PANEL_CLOSE)
-    sleep(0.6)
+    poll_frames(screen, lambda frame: on_mine(_gray(frame)), 0.6, sleep=sleep)
     # owner 2026-12-09 19:56: Floor Select stayed open (a tap dropped during the
     # floor Auto climb); check and close once more.
     again = screen()
@@ -2034,8 +2049,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
         if closed["found"]:
             tap(closed["cx"], closed["cy"])
-            sleep(1.0)
-            fresh = screen()
+            fresh, _ = _wait_template(screen, sleep, EXP_BOMB, BOMB_ROI, 1.0)
             if fresh is not None:
                 img, gray = fresh, cv2.cvtColor(fresh, cv2.COLOR_BGR2GRAY)
                 panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
@@ -2225,10 +2239,10 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
     if closed["found"]:
         tap(closed["cx"], closed["cy"])
-        sleep(1.0)
+        img, _ = _wait_template(screen, sleep, EXP_BOMB, BOMB_ROI, 1.0)
         opened = True
     try:
-        img = screen()
+        img = img if opened else screen()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
             return _settled("bomb panel not visible")
@@ -2236,9 +2250,14 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             stop = _found(gray, AF_STOP, AF_ROI, 0.85)
             if stop["found"]:
                 tap(stop["cx"], stop["cy"])
-                sleep(0.8)
-                img = screen()
-                if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
+                # The Auto face is the positive "switched off" signal; the stop
+                # template missing on a transition frame is not.
+                img, off = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.8)
+                # Auto appearing is the fast path; if it never does within the
+                # old 0.8 s, fall back to the old check (Stop gone on the last
+                # frame) so a slow draw is not reported as unconfirmed.
+                gone = img is not None and not _found(_gray(img), AF_STOP, AF_ROI, 0.85)["found"]
+                if img is None or not (off or gone):
                     return _settled("switch off not confirmed")
                 why = off_reason(floor, parked, hunting, resource_bombs, saving)
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
@@ -2261,29 +2280,30 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             return _settled(f"{want} already on auto-fire")
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
             tap(stop["cx"], stop["cy"])
-            sleep(0.7)
+            _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.7)
         tap(*AF_BOMBS[want])
-        sleep(0.6)
-        img = screen()
+        img, _ = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.6)
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         auto = _found(gray, AF_AUTO, AF_ROI, 0.85)
         if not auto["found"]:
             return _settled("Auto button not found")
         tap(auto["cx"], auto["cy"])
-        ok = False
-        for _ in range(3):  # the slot icon brightens a moment after the tap
-            sleep(0.8)
-            img = screen()
-            if img is None:
-                continue
-            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        seen = {"img": None, "ok": False}
+
+        def _confirmed(frame):
+            # The slot icon brightens a moment after the tap (up to 2.4 s in all
+            # before the change; polled).
+            if frame is None:
+                return False
+            seen["img"] = frame
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             shown = slot_bomb(gray)
-            # Veinmorpher: an unsure slot read is accepted too (its template is
-            # from one live frame); no other bomb's icon is.
-            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and (
+            seen["ok"] = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and (
                 shown == want or (want == "veinmorph" and shown is None))
-            if ok:
-                break
+            return seen["ok"]
+
+        poll_frames(screen, _confirmed, 2.4, step_s=0.15, sleep=sleep)
+        img, ok = seen["img"], seen["ok"]
         if want == "veinmorph" and img is not None:
             try:   # live slot frames to cut the real slot template from
                 cv2.imwrite(str(s.TEMP_DIR / "veinmorph_autofire_slot.png"), img)
@@ -2313,7 +2333,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                 m = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
                 if m["found"]:
                     tap(m["cx"], m["cy"])
-                    sleep(0.4)
+                    _wait_template(screen, sleep, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.4)
 
 
 def farm_pulse(screen, tap, sleep, log, farming, force=False):
@@ -2342,10 +2362,10 @@ def _farm_pulse(screen, tap, sleep, log, farming, force):
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
     if closed["found"]:
         tap(closed["cx"], closed["cy"])
-        sleep(1.0)
+        img, _ = _wait_template(screen, sleep, EXP_BOMB, BOMB_ROI, 1.0)
         opened = True
     try:
-        img = screen()
+        img = img if opened else screen()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
             return "bomb panel not visible"
@@ -2360,8 +2380,7 @@ def _farm_pulse(screen, tap, sleep, log, farming, force):
             if counts[name] == 0:
                 continue
             tap(*AF_BOMBS[name])
-            sleep(0.6)
-            img = screen()
+            img, _ = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.6)
             auto = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_AUTO, AF_ROI, 0.85) if img is not None else None
             if not auto or not auto["found"]:
                 continue
@@ -2383,7 +2402,7 @@ def _farm_pulse(screen, tap, sleep, log, farming, force):
                 m = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
                 if m["found"]:
                     tap(m["cx"], m["cy"])
-                    sleep(0.4)
+                    _wait_template(screen, sleep, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.4)
 
 
 def _auto_fire_off(screen, tap, sleep):
@@ -2396,7 +2415,9 @@ def _auto_fire_off(screen, tap, sleep):
         if not stop["found"]:
             return True
         tap(stop["cx"], stop["cy"])
-        sleep(0.7)
+        _img, off = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.7)
+        if off:
+            return True
     return False
 
 
@@ -2407,10 +2428,10 @@ def close_floor_select(gray, screen, tap, sleep):
         return False
     for _ in range(2):
         tap(*PANEL_CLOSE)
-        sleep(0.8)
-        img = screen()
-        if img is not None and not _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), PANEL_TITLE,
-                                          PANEL_TITLE_ROI, 0.85)["found"]:
+        # The mine HUD back is the positive "panel closed" signal (a transition
+        # frame with the title template missing is not).
+        _img, closed = poll_frames(screen, lambda frame: on_mine(_gray(frame)), 0.8, sleep=sleep)
+        if closed:
             return True
     return False
 
@@ -2424,9 +2445,9 @@ def _open_panel(screen, tap, sleep):
     leave-the-mine tap boxes (core.tapper.LEAVE_MINE_BOXES)."""
     restore_for_hold("opening Floor Select", screen, tap, sleep)
     tap(*PANEL_BUTTON)
-    sleep(1.2)
-    img = screen()
-    if img is None or not _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), PANEL_TITLE, PANEL_TITLE_ROI, 0.85)["found"]:
+    # 2026-12-14: poll the panel title (1.2 s in all before); timeout unchanged.
+    img, opened = _wait_template(screen, sleep, PANEL_TITLE, PANEL_TITLE_ROI, 1.2)
+    if img is None or not opened:
         return None
     return img
 

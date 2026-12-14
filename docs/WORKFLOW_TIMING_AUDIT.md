@@ -1,0 +1,141 @@
+# Workflow timing audit (2026-12-14)
+
+Owner request: after the event-collect resource delay went from 8 s to 3 s,
+audit every workflow for delays that are longer than the game needs. This note
+records what was measured, what changed, and what is still a fixed wait on
+purpose.
+
+## What was measured
+
+Source: `bot.log` on saturn (the live bot), 3.3 MB, 3 812 `[WF]` lines,
+sampled 2026-12-14. Timing comes from the engine's own run and step lines; it
+is what the bot spent, not an estimate.
+
+| Workflow (median run) | Time |
+| --- | --- |
+| `prestige` | 61 s |
+| `contracts_buy` | 32.5 s |
+| `craft_and_buy` | 28 s |
+| `event_collect` (129 runs) | 8 s |
+| `bomb_gem_chain` | 6 s |
+| `floor_manager` | ~0 s |
+
+Input counts in the same window: 1 074 scrolls, 997 click-template hits,
+378 `buy_rows` taps, 106 swipes, 67 `wait` steps. Runs started and completed in
+pairs; only 5 postponements.
+
+Pattern: almost all slack sat after a navigation tap. A fixed `sleep_after` of
+0.4-1.5 s (or a hard-coded `sleep(0.8)` in `features/`) covered the worst case
+the game ever took, while a fresh frame costs about 6-40 ms over gRPC
+(docs/GRPC_MODE.md) and the page is usually drawn well before the old sleep
+ended. The menu/close, page-open, floor-panel, auto-fire and purchase waits were
+therefore waiting on a template that was already on screen.
+
+## The rule that was kept
+
+A new wait may not make any step slower in the worst case, must never tap, and
+must never fail a workflow. Every replaced wait kept its old duration as a
+timeout:
+
+```text
+old: sleep(T) then read            worst case T + capture
+new: poll every step until seen    worst case min(T, cap) + capture
+```
+
+`T` is the old fixed sleep, passed as the timeout. If the condition never
+holds, the caller continues exactly as after the old sleep.
+
+## What changed
+
+### `core/poll.py` (new)
+
+`poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep,
+now=time.monotonic) -> (last_frame, matched)`
+
+- Reads fresh frames through the caller's `screen()`; a failed capture is
+  skipped, never replaced by an older frame.
+- The number of polls is capped at `timeout_s / step_s` (floor) and the wall
+  clock stops the loop before a sleep that would overrun `timeout_s`, so a slow
+  capture cannot stretch the wait. A virtual clock (tools/replay.py, tests)
+  ends on schedule too.
+- Read only: it has no tap and no failure path.
+
+### `settle` step field (engine + schema + editor)
+
+`features/workflows.py` gained a per-step `settle` condition on `tap_roi`,
+`tap_xy`, `swipe`, `click_template` and `click_rotating`:
+
+- After the step's own taps, the engine polls the condition on fresh frames up
+  to `settle_timeout_s` (default 1.0) and continues either way.
+- Unlike `expect` it never re-taps and never fails the step, so it is safe on
+  optional, non-verifiable taps. `expect` stays for taps that must be proven
+  taken (it re-taps and can fail).
+- `config/validation.py` accepts both keys on those five step types, rejects
+  `changed` (a settle needs a condition), and rejects `use_prev_screenshot`
+  inside the condition (it must look at frames after the tap).
+- The WebUI editor renders it as a JSON condition field plus a timeout; blank
+  values stay out of the saved step. See README "Available step types".
+
+### Built-in definitions
+
+`config/config_workflows.py` now uses the helper `_close_menu(note, timeout_s)`:
+tap the shared X, then continue as soon as it is gone. All 17 "close a menu /
+close the page" steps use it, with the old sleep (0.3-0.8 s) as the timeout. The
+page-open steps (`_open_page`, Sell tile, Contracts tile) poll for the shared X
+appearing. `_menu_open` dropped its trailing 0.4 s: its `expect` already proves
+the tile is visible.
+
+`BuiltInSettleTests` pins that every built-in `settle` carries an explicit
+`settle_timeout_s` and no `sleep_after`, so nobody can leave a step waiting on
+the 1.0 s default where the old wait was longer.
+
+### Code-level waits (`features/`)
+
+All of these were fixed sleeps inside feature code that holds the action lock:
+
+| Where | Old | Now |
+| --- | --- | --- |
+| `floors._manage_autofire` / `_farm_pulse`: bomb panel open | 1.0 s | poll `EXP_BOMB` |
+| bomb slot confirmed after Auto | 3 x 0.8 s | poll the slot/Auto pair, same 2.4 s cap |
+| auto-fire off confirm | 0.8 s | poll `AF_AUTO` (fallback: Stop gone) |
+| switch-select waits | 0.7 / 0.6 s | poll `AF_AUTO` |
+| panel close after a slot tap | 0.4 s | poll `BOMB_CLOSED` |
+| `close_floor_select` | 0.8 s | poll the mine HUD |
+| `_open_panel` title | 1.2 s | poll the panel title |
+| `_read_max_floor` close | 0.6 s | poll the mine HUD |
+| `floor_auto` toggle re-read | 0.8 s | poll the toggle (lock held) |
+| `actuators/floor` toggle confirm | 0.8 s | poll the toggle |
+| `targets._open_page` tile / page row | 0.9 / 1.2 / 1.0 s | poll the tile / row |
+| `targets.check_page` purchase | 1.0 s | poll row gone / lit / costs / arm |
+| `targets.move_to` tab, close, move | 0.8 / 0.5 / 1.5 s | poll the floor buttons / mine HUD |
+| `ui_nav.back_to_mine` | 0.8 s | poll for the page change (0.15 s steps) |
+| `workflows._verify_bomb_selected` | 0.4 s | 4 polls of 0.1 s |
+| `buy_rows` purchase + scroll settles | 0.8-0.9 s | poll `_wait_row_bought` / `_wait_frames_stable` |
+| `exp_gain` list settles, per-buy confirm | 0.8-1.0 s | polled |
+| `sell_surplus` locks, World 2 jump, unlock, scroll | 0.8-1.2 s | polled |
+| `_upgrades_to_top` swipes | 1.0 s | polled |
+
+## What is still a fixed wait, and why
+
+- Colours, animations and server answers with no template: `FARM_PULSE_ON_S`
+  (auto-fire must be on for a moment), the HUD gold lag after a purchase
+  (`wait` steps), prestige's post-tap holds, `tap_while_lit`'s interval.
+- The `wait` step itself: a workflow author's explicit pause.
+- The row-swipe intervals (`count_interval_s`) inside `buy_rows`: they give the
+  list time to come to rest, and `_wait_frames_stable` already ends the wait as
+  soon as the rows stop moving; the interval only bounds how often a swipe is
+  re-issued.
+
+## How to verify
+
+- `OBELISK_NO_DEVICE=1 python -B -m unittest tests.test_poll
+  tests.test_workflow_engine tests.test_ui_nav tests.test_targets
+  tests.test_floor_auto tests.test_floor_actuator tests.test_workflow_safety`
+- `node --test tests/test_dashboard_workflow_conditions.cjs`
+- Live: compare `[WF] run` / `[WF] step` timings and the new `[WF] settle: ...`
+  lines in `bot.log` for a few hours. The settle line names the condition and
+  the time it took, so a condition that is always wrong shows up as
+  "not seen within T" instead of silently succeeding.
+- Not verified in game: the gRPC frame cost after these changes, and whether
+  the shared-X condition holds on every page the built-ins open. Both are
+  visible in `[WF] settle` lines on a live run.

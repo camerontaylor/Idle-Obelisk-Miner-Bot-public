@@ -14,6 +14,7 @@ Callers must hold the action lock (this navigates).
 """
 import cv2
 
+from core.poll import poll_frames
 from features import floors
 
 CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
@@ -75,8 +76,19 @@ def back_to_mine(screen, tap, sleep, log=None, max_steps=4, settle_s=0.8):
         if page == "mine" or close is None:
             break
         tap(*close)
-        sleep(settle_s)
-        page, close = locate(screen())
+        # 2026-12-14: poll for the page to change instead of the fixed settle
+        # (0.8 s in all before); a close that did nothing costs the old wait.
+        state = {"page": page, "close": close}
+
+        def _changed(img):
+            state["page"], state["close"] = locate(img)
+            return state["page"] != page
+
+        img, _matched = poll_frames(screen, _changed, settle_s, step_s=0.15, sleep=sleep)
+        if img is None:
+            page, close = "no screenshot", None     # a failed capture is not a page: never tap again
+        else:
+            page, close = state["page"], state["close"]
     # A single-step caller (one close before navigating) often leaves a page
     # over the main menu; "out of steps" is expected there and not logged.
     if page != "mine" and (close is None or max_steps > 1):

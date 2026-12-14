@@ -399,6 +399,122 @@ class WaitStableTests(_Engine):
         self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(step, required=False)]}), "ok")
 
 
+class SettleTests(_Engine):
+    """`settle` (2026-12-14): a post-step wait that polls fresh frames until a
+    condition holds. Read only: it never taps again and never fails the step;
+    `settle_timeout_s` replaces the old fixed sleep, so the worst case is the
+    old wait and the usual case is one or two frames."""
+
+    def run_tap(self, step, results):
+        clock = {"t": 0.0}
+        conds = iter(results)
+        evals = []
+        fake_time = types.SimpleNamespace(monotonic=lambda: clock["t"])
+
+        def sleep(seconds):
+            clock["t"] += seconds
+
+        def evaluate(condition, wf, last_ok, on_missing):
+            evals.append(condition)
+            return next(conds), False
+
+        with patch.object(self.w, "time", fake_time), patch.object(self.w, "_interruptible_sleep", sleep), \
+                patch.object(self.w, "_eval_condition", evaluate):
+            ok = self.w._step_tap_xy(step, {})
+        return ok, evals, clock["t"], self.w.tap.call_count
+
+    def test_settle_polls_until_the_condition_holds(self):
+        ok, evals, elapsed, taps = self.run_tap(
+            {"type": "tap_xy", "x": 1, "y": 1, "settle": {"kind": "floor_free"}},
+            [False, False, True])
+        self.assertTrue(ok)
+        self.assertEqual(taps, 1)                     # never tapped again
+        self.assertEqual(len(evals), 3)               # polls at 0.1 s
+        self.assertAlmostEqual(elapsed, 0.3)
+        self.assertEqual(evals[0], {"kind": "floor_free"})
+
+    def test_settle_timeout_continues_and_never_fails(self):
+        ok, evals, elapsed, taps = self.run_tap(
+            {"type": "tap_xy", "x": 1, "y": 1, "settle": {"kind": "floor_free"},
+             "settle_timeout_s": 0.5},
+            [False] * 20)
+        self.assertTrue(ok)
+        self.assertEqual(taps, 1)
+        self.assertEqual(len(evals), 5)               # the timeout is the old sleep
+        self.assertAlmostEqual(elapsed, 0.5)
+
+    def test_no_settle_keeps_the_old_behaviour(self):
+        ok, evals, elapsed, taps = self.run_tap({"type": "tap_xy", "x": 1, "y": 1}, [])
+        self.assertTrue(ok)
+        self.assertEqual((taps, evals, elapsed), (1, [], 0.0))
+
+    def test_settle_spec_accepts_only_conditions(self):
+        self.assertIsNone(self.w._settle_spec({"settle": None}))
+        self.assertIsNone(self.w._settle_spec({"settle": ""}))
+        self.assertIsNone(self.w._settle_spec({"settle": {}}))
+        spec = self.w._settle_spec({"settle": {"kind": "floor_free"}, "settle_timeout_s": ""})
+        self.assertEqual(spec["timeout"], self.w.SETTLE_TIMEOUT_S)
+        self.assertEqual(self.w._settle_spec({"settle": {"kind": "floor_free"},
+                                             "settle_timeout_s": "2.5"})["timeout"], 2.5)
+        self.assertEqual(self.w._settle_spec({"settle": {"kind": "floor_free"},
+                                             "settle_timeout_s": "bad"})["timeout"],
+                         self.w.SETTLE_TIMEOUT_S)
+
+
+class SettleValidationTests(unittest.TestCase):
+    def test_settle_is_allowed_on_the_action_steps(self):
+        for step in ({"type": "tap_roi", "roi": [0, 0, 10, 10]},
+                     {"type": "tap_xy", "x": 1, "y": 1},
+                     {"type": "swipe"},
+                     {"type": "click_template", "template": "menu/close_menu_tpl"},
+                     {"type": "click_rotating", "template": "menu/close_menu_tpl"}):
+            with self.subTest(kind=step["type"]):
+                validate_workflows({"wf": {"steps": [dict(
+                    step, settle={"kind": "floor_free"}, settle_timeout_s=1.5)]}})
+
+    def test_settle_rejects_bad_values(self):
+        good = {"type": "tap_xy", "x": 1, "y": 1}
+        for settle in ("changed", "x", 5, [], {"kind": "floor_free", "settle_timeout_s": 2},
+                       {"kind": "template_visible", "template": "menu/close_menu_tpl",
+                        "use_prev_screenshot": True}):
+            with self.subTest(settle=settle), self.assertRaises(ValueError):
+                validate_workflows({"wf": {"steps": [dict(good, settle=settle)]}})
+        for step in (dict(good, settle_timeout_s=-1), dict(good, settle_timeout_s="x"),
+                     {"type": "wait", "seconds": 1, "settle": {"kind": "floor_free"}}):
+            with self.subTest(step=step), self.assertRaises(ValueError):
+                validate_workflows({"wf": {"steps": [step]}})
+
+
+class BuiltInSettleTests(unittest.TestCase):
+    """The built-in definitions use `settle` only with an explicit timeout: the
+    timeout is the fixed sleep it replaced, so no step can get slower."""
+
+    def walk(self, steps):
+        for step in steps or ():
+            if not isinstance(step, dict):
+                continue
+            yield step
+            for branch in step.get("branches") or ():
+                yield from self.walk(branch.get("steps"))
+            yield from self.walk(step.get("else_steps"))
+
+    def test_every_built_in_settle_pins_its_timeout(self):
+        from config.config_workflows import WORKFLOWS
+        settles = [s for wf in WORKFLOWS.values() for s in self.walk(wf.get("steps")) if "settle" in s]
+        self.assertTrue(settles, "the close/page-open steps use settle")
+        for step in settles:
+            self.assertIn("settle_timeout_s", step, step.get("note"))
+            self.assertNotIn("sleep_after", step, step.get("note"))
+
+    def test_the_close_helper_states_its_condition(self):
+        from config import config_workflows as cw
+        step = cw._close_menu("x")
+        self.assertEqual(step["settle"]["kind"], "not")
+        self.assertEqual(step["settle"]["condition"]["template"], "menu/close_menu_tpl")
+        self.assertEqual(step["settle_timeout_s"], 0.8)
+        self.assertEqual(cw._menu_page_open()["template"], "menu/close_menu_tpl")
+
+
 class YieldUrgentTests(_Engine):
     """Owner 2026-12-05: the bomb rotation gives way to a queued Grainbow."""
 

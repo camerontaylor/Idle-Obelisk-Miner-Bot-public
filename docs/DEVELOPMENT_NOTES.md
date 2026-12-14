@@ -2694,6 +2694,46 @@ Behaviour and fields: [RELIABILITY.md](RELIABILITY.md) "Verified Taps".
 - **Unverified:** nothing ran in game; the poll interval and timeout are
   not measured against real menu animation times.
 
+## Read-only waits: `core/poll.py` and the `settle` step field (2026-12-14)
+
+Measurements, the table of replaced waits and the rule: see
+[WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). Behaviour: README
+"Available step types", [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) workflow steps.
+
+- **The rule.** A replaced wait keeps its old fixed sleep as the timeout, never
+taps and never fails the step. `poll_frames` caps the poll count at
+`timeout_s / step_s` (floor) and stops before a sleep that would overrun the
+timeout, so a slow capture costs the old sleep plus at most one capture. A
+virtual clock (replay, tests) ends on schedule.
+- **`settle` vs `expect`.** `expect` proves the tap was taken: it re-taps and
+fails with an incident bundle. `settle` only waits: no re-tap, no failure, so
+it is safe on optional taps and on steps whose effect cannot be verified.
+Choose `expect` where a dropped tap must be recovered, `settle` where the next
+step is required anyway (the workflow fails there as before).
+- **Pitfalls.**
+  - A settle condition is checked on fresh frames only, so `use_prev_screenshot`
+    is rejected inside it. The step's own `use_prev_screenshot` (for the match)
+    is fine.
+  - Prefer a positive signal over "template absent": a transition frame can
+    miss the old template too. Examples: the shared X appears (`_menu_page_open`)
+    or disappears (`not`), the Auto face appears (`AF_AUTO`) when auto-fire is
+    off, the mine HUD returns after a panel closes.
+  - `_wait_template(..., want=True)` only proves the template appeared; where
+    the old code accepted "the other template is gone" as success (`_auto_fire_off`,
+    the auto-fire off confirm) the caller keeps that fallback for a slow draw.
+  - `panel_current_floor` is not a "panel is drawn" signal when the current
+    floor sits on the other world tab; use `panel_max_floor` for that.
+  - In tests, a `screen()` built from a finite iterator now needs the last
+    frame repeated (a poll reads more often); `tests/test_ui_nav.py` has a
+    `frames(*imgs)` helper for it.
+- **Tests:** `tests/test_poll.py`, `SettleTests` / `SettleValidationTests` /
+  `BuiltInSettleTests` in `tests/test_workflow_engine.py`, the polling harnesses
+  in `tests/test_ui_nav.py` and `tests/test_floor_auto.py`, and the Settle case
+  in `tests/test_dashboard_workflow_conditions.cjs`.
+- **Unverified:** nothing ran in game. Watch `[WF] settle: <condition> after Xs`
+  and `not seen within Ts` in `bot.log`: a condition that is always wrong
+  shows up as a timeout on every run, not as a silent pass.
+
 ## Morning report (branch `exp/morning-report`, 2026-12-05, not deployed)
 
 Read-only summary of the last N hours from files the bot already writes:
