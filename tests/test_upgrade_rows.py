@@ -19,14 +19,8 @@ FRAME_A = DATA / "upgrades_w2_rows_gold_1.33e9.png"     # level 148: P.Dmg Per S
 FRAME_B = DATA / "upgrades_w2_exp_gain_1_97.png"         # level 141: Experience Gain 1/97
 FRAME_BOTTOM = DATA / "upgrades_bottom_world3_divider.png"   # list bottom: locked rows, World 3 heading
 FRAME_LOCKED = DATA / "upgrades_w2_unlocked_above_locked.png"  # level 153: 4 unlocked rows over locked ones
-
-
-def with_heading(img, y):
-    """A copy with a "World N Upgrades" heading's green lines at y."""
-    out = img.copy()
-    for x1, x2 in ((78, 305), (595, 825)):
-        cv2.line(out, (x1, y), (x2, y), ur.DIVIDER_BGR, 3)
-    return out
+FRAME_TOP = DATA / "upgrades_top_world2_heading.png"     # level 161: list top, World 1 maxed, World 2 heading
+FRAME_MID = DATA / "upgrades_w2_rows_lootbug_statue2_caps.png"  # level 161: the rest of the unlocked rows
 
 
 class FrameTest(unittest.TestCase):
@@ -97,32 +91,31 @@ class FrameTest(unittest.TestCase):
 
 
 class HeadingTest(unittest.TestCase):
-    def test_the_world3_heading_is_found_and_locked_rows_are_not_read(self):
-        bottom = cv2.imread(str(FRAME_BOTTOM))
-        self.assertEqual(ur.find_dividers(bottom), [792])
-        self.assertEqual(ur.find_rows(bottom), [])
-        self.assertEqual(ur.find_rows(cv2.imread(str(FRAME_LOCKED))), [203, 377, 550, 723])
+    def test_the_world2_heading_is_found_only_where_it_is(self):
+        self.assertEqual(ur.find_heading(cv2.imread(str(FRAME_TOP))), 632)
+        for frame in (FRAME_BOTTOM, FRAME_A, FRAME_B, FRAME_LOCKED, FRAME_MID):   # World 3 heading 0.78
+            self.assertIsNone(ur.find_heading(cv2.imread(str(frame))), frame.name)
+        self.assertIsNone(ur.find_heading(None))
 
-    def test_a_heading_before_any_row_does_not_stop_the_scan(self):
-        self.assertIsNone(ur.heading_above([], [792], rows_before=False))
-
-    def test_a_heading_below_the_rows_does_not_stop_the_scan(self):
-        # level 200+: every World 2 row unlocked, the World 3 heading under them
-        self.assertIsNone(ur.heading_above([318, 492], [1300], rows_before=False))
-
-    def test_the_heading_above_the_rows_stops_and_cuts(self):
-        img = with_heading(cv2.imread(str(FRAME_A)), 600)
-        self.assertEqual(ur.find_dividers(img), [598])
-        # rows read above the line: it is not above the frame's top row, no stop
-        self.assertIsNone(ur.heading_above(ur.find_rows(img), ur.find_dividers(img), False))
-        # only rows below it (World 1 rows above are not red-framed World 2 rows here, but the rule is by y)
-        self.assertEqual(ur.heading_above([665, 838], [598], False), 598)
-        self.assertEqual(ur.heading_above([], [598], rows_before=True), 598)
+    def test_the_list_top_reads_the_rows_below_the_heading(self):
         with tempfile.TemporaryDirectory() as tmp:
             lib = ur.Library(learned_dir=tmp)
-            self.assertEqual([top for _n, _lv, top in ur.read_frame(img, lib, below=598)],
-                             [665, 838, 1012, 1185])
-            self.assertEqual(list(Path(tmp).glob("row_*.png")), [])   # nothing above the heading learned
+            top = cv2.imread(str(FRAME_TOP))
+            self.assertEqual([(n, lv) for n, lv, _ in ur.read_frame(top, lib, below=632)],
+                             [("w2_bomb_damage", 30), ("w2_pdmg_per_statue", 33), ("w2_exp_gain", 39),
+                              ("w2_bomb_ultra_crit", 0)])
+            self.assertEqual([(n, lv) for n, lv, _ in ur.read_frame(cv2.imread(str(FRAME_MID)), lib)],
+                             [("w2_exp_gain", 39), ("w2_bomb_ultra_crit", 0), ("w2_lootbug_loot_multi", 0),
+                              ("w2_pdmg_per_statue_2", 0), ("w2_increase_upgrade_caps", 0)])
+            self.assertEqual(list(Path(tmp).glob("row_*.png")), [])   # every row named
+
+    def test_two_rows_with_one_icon_stay_apart(self):
+        # both "P.Dmg Per Statue Owned": the bar icon (star / pink gem) tells them apart
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = ur.Library(learned_dir=tmp)
+            self.assertEqual(lib.name(ur.icon_crop(cv2.imread(str(FRAME_TOP)), 908), learn=False), "w2_pdmg_per_statue")
+            self.assertEqual(lib.name(ur.icon_crop(cv2.imread(str(FRAME_MID)), 802), learn=False),
+                             "w2_pdmg_per_statue_2")
 
 
 class MergeRecordTest(unittest.TestCase):
@@ -148,8 +141,10 @@ class MergeRecordTest(unittest.TestCase):
 class StepTest(unittest.TestCase):
     def test_step_scrolls_reads_and_records(self):
         from features import workflows, metrics, econ
-        frames = [cv2.imread(str(FRAME_BOTTOM)), cv2.imread(str(FRAME_A)),
-                  with_heading(cv2.imread(str(FRAME_B)), 200)]
+        # a frame above the heading (no heading, no rows), the list top with
+        # the heading, the rest of the unlocked rows, then the locked region
+        frames = [cv2.imread(str(FRAME_LOCKED)), cv2.imread(str(FRAME_TOP)), cv2.imread(str(FRAME_MID)),
+                  cv2.imread(str(FRAME_BOTTOM))]
         logs, recorded = [], []
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
@@ -165,19 +160,38 @@ class StepTest(unittest.TestCase):
             self.assertTrue(workflows._step_read_upgrade_rows({"label": "after_buy_all"},
                                                               {"name": "t", "steps": []}))
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
-        # 4 swipes to the bottom, a step up after each frame until the World 2
-        # heading (third frame) ends the scan; the World 3 heading in the first
-        # frame does not; never a tap
-        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["up"] * 4 + ["down"] * 2)
-        self.assertEqual(rec["rows"]["w2_pdmg_per_statue"], 14)     # the higher of 14 and 0
-        self.assertEqual(rec["rows"]["w2_exp_gain"], 1)
-        self.assertEqual(rec["rows"]["w2_golden_vein_chance"], 0)
-        self.assertEqual((rec["level"], rec["floor"], rec["deepest"], rec["w2_total"]), (148, 48, 49, 15))
+        # 4 swipes to the top, a step down after each frame until a frame
+        # past the heading shows no unlocked row; never a tap. The first
+        # frame's rows (above the heading) are not read.
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] * 4 + ["up"] * 3)
+        self.assertEqual(rec["rows"], {"w2_bomb_damage": 30, "w2_pdmg_per_statue": 33, "w2_exp_gain": 39,
+                                       "w2_bomb_ultra_crit": 0, "w2_lootbug_loot_multi": 0,
+                                       "w2_pdmg_per_statue_2": 0, "w2_increase_upgrade_caps": 0})
+        self.assertEqual((rec["level"], rec["floor"], rec["deepest"], rec["w2_total"]), (148, 48, 49, 102))
         self.assertTrue(rec["complete"])
-        self.assertIn(("w2_upgrade_levels", 15), recorded)
-        self.assertIn("World 2 levels 15 at level 148, floor 48", logs[-1])
+        self.assertIn(("w2_upgrade_levels", 102), recorded)
+        self.assertIn("World 2 levels 102 at level 148, floor 48", logs[-1])
 
-    def run_cut_short(self, cancel_after):
+    def test_the_list_end_without_a_locked_row_completes_the_scan(self):
+        # every World 2 row unlocked: the swipe stops moving the list
+        from features import workflows, metrics, econ
+        top, mid = cv2.imread(str(FRAME_TOP)), cv2.imread(str(FRAME_MID))
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll"), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(top, None), (mid, None), (mid.copy(), None)]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        self.assertTrue(rec["complete"])
+        self.assertEqual(rec["w2_total"], 102)
+
+    def run_cut_short(self, cancel_after, frame=FRAME_TOP):
         from features import workflows, metrics, econ
         calls, recorded = [0], []
 
@@ -189,7 +203,7 @@ class StepTest(unittest.TestCase):
                 mock.patch.object(workflows, "scroll") as scroll, \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", side_effect=cancelled), \
-                mock.patch.object(workflows, "_fresh_gray", return_value=(cv2.imread(str(FRAME_A)), None)), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=lambda: (cv2.imread(str(frame)), None)), \
                 mock.patch.object(workflows, "_log_step"), \
                 mock.patch.object(metrics, "latest", return_value=None), \
                 mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.append(k)), \
@@ -199,9 +213,10 @@ class StepTest(unittest.TestCase):
             rec = json.loads(path.read_text()) if path.exists() else None
         return scroll, rec, recorded
 
-    def test_without_the_heading_the_scan_is_partial(self):
-        _scroll, rec, recorded = self.run_cut_short(cancel_after=99)
-        self.assertFalse(rec["complete"])
+    def test_without_the_heading_nothing_is_recorded(self):
+        # early in a run the list may hold no World 2 heading in reach: no record
+        _scroll, rec, recorded = self.run_cut_short(cancel_after=99, frame=FRAME_A)
+        self.assertIsNone(rec)
         self.assertNotIn("w2_upgrade_levels", recorded)
 
     def test_a_cancel_during_the_swipes_sends_no_more_swipes(self):
@@ -214,7 +229,7 @@ class StepTest(unittest.TestCase):
         # 4 checks pass the swipes and the first frame, the 5th (before the next scroll) cancels
         scroll, rec, recorded = self.run_cut_short(cancel_after=5)
         self.assertFalse(rec["complete"])
-        self.assertEqual(rec["rows"]["w2_pdmg_per_statue"], 14)
+        self.assertEqual(rec["rows"]["w2_exp_gain"], 39)
         self.assertNotIn("w2_upgrade_levels", recorded)
 
     def test_a_tracked_name_wins_over_a_learned_one(self):

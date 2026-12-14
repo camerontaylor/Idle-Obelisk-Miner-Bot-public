@@ -2351,48 +2351,64 @@ def _save_unread_frame(img):
 
 def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     """Upgrades page open (owner 2026-12-14, Dwarf quest data): scroll to the
-    bottom of the list, then read frames upwards (each ~4 rows higher) until
-    the "World 2 Upgrades" heading, at most `frames` (default 10); name every
-    full row by its icon and read its level box
-    (features/upgrade_rows.py). One record per call in
+    top of the list, read frames downwards (each ~4 rows lower) until the
+    "World 2 Upgrades" heading, then the unlocked World 2 rows below it until
+    a frame shows none (the locked rows follow) or the list ends; at most
+    `frames` (default 12). Names every full row by its icon and bar icon and
+    reads its level box (features/upgrade_rows.py). One record per call in
     temp/upgrade_rows.jsonl with the level and the floor, metric
     w2_upgrade_levels (the named World 2 rows' summed levels) and a log line.
     Read-only (scrolls, never taps a Buy); never fails."""
     from features import econ, metrics, upgrade_rows
-    frames = max(1, int(step.get("frames") or 10))
+    frames = max(1, int(step.get("frames") or 12))
     label = str(step.get("label") or "")
     if _cancelled():
         return True
-    scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+    scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     for _ in range(3):
         _interruptible_sleep(0.3)
         if _cancelled():
             return True   # CodeRabbit: no swipe after a cancel
-        scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+        scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     _interruptible_sleep(1.0)
     library = upgrade_rows.Library()
-    seen, images, reached = [], [], False
+    seen, images = [], []
+    found, complete, previous = False, False, None
     for i in range(frames):
         if _cancelled():
             break
         img, _gray = _fresh_gray()
         if img is None:
             break
-        heading = upgrade_rows.heading_above(upgrade_rows.find_rows(img), upgrade_rows.find_dividers(img),
-                                             any(seen))
-        reached = heading is not None
-        seen.append(upgrade_rows.read_frame(img, library, below=heading))
         images.append(img)
-        if reached:   # 2026-12-14: the "World 2 Upgrades" heading ends the scan
+        if previous is not None and img.shape == previous.shape and \
+                float(np.abs(img[150:1390].astype(np.int16) - previous[150:1390]).mean()) < 2.0:
+            complete = found        # the list ended (the swipe moved nothing)
             break
+        previous = img
+        if not found:
+            heading = upgrade_rows.find_heading(img)
+            if heading is not None:
+                found = True
+                rows = upgrade_rows.read_frame(img, library, below=heading)
+                seen.append(rows)
+                if not rows and heading < 1390 - 2 * upgrade_rows.ROW_MIN_H:
+                    complete = True  # room for a row below the heading, none unlocked
+                    break
+        else:
+            rows = upgrade_rows.read_frame(img, library)
+            seen.append(rows)
+            if not rows:
+                complete = True      # past the unlocked rows: the locked ones follow
+                break
         if i + 1 < frames:
             if _cancelled():
                 break
-            scroll("down", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
+            scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
             _interruptible_sleep(0.9)
-    # complete: the World 2 heading was reached (a cancel, a failed frame or
-    # running out of frames leaves the scan partial and uncounted)
-    complete = reached
+    # complete: the heading was found and the unlocked rows below it were all
+    # passed (a cancel, a failed frame or running out of frames leaves the
+    # scan partial and uncounted)
     if not upgrade_rows.save_scan(images):
         _log_step("[UPGRADES] the scan frames could not be kept (temp/upgrade_rows)", wf)
     rows = upgrade_rows.merge(seen)

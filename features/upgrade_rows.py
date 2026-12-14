@@ -11,10 +11,19 @@ frames.
 - Its level box ("14/97") sits above the row's top edge and is drawn only from
   level 1: a pure black outline 40-49 px above the top marks it. No outline
   means level 0; an outline whose digits do not read means unread (None).
-- The row is named by its icon (x 74-140): the library in `ICON_DIR`
-  (tracked, `<name>.png`, World 2 rows named `w2_*`) and, for icons not in it
-  yet, crops learned at run time in `TEMP_DIR/upgrade_rows/` (`row_<n>.png`)
-  so that a later commit can name them.
+- The row is named by its identity crop: its icon (x 74-140) beside the icon
+  of its bar cost (x 158-208); two rows share the "P.Dmg Per Statue Owned"
+  icon but not the bar (2026-12-14). The library in `ICON_DIR` (tracked,
+  `<name>.png`, World 2 rows named `w2_*`) and, for crops not in it yet,
+  crops learned at run time in `TEMP_DIR/upgrade_rows/` (`row_<n>.png`) so
+  that a later commit can name them.
+- The list (2026-12-14 frames): "All Worlds Upgrade" (the pickaxe), "World 1
+  Upgrades" (collapsed to "All World 1 Upgrades Maxed!" once bought out),
+  "World 2 Upgrades" with the unlocked rows, the World 2 rows still locked at
+  the run's level ("Unlock At Level 155" ... 200, greyed, not read), then
+  World 3. Maxed rows are hidden. The scan starts at the top, finds the
+  "World 2 Upgrades" heading (`HEADING_TPL`) and reads downwards until a
+  frame shows no unlocked row.
 """
 
 import json
@@ -30,11 +39,15 @@ ROW_X = (820, 832)          # the red frame on the row's right edge
 ROW_MIN_H = 85              # a full row is ~97 px; a clipped one is skipped
 ROW_SCAN = (150, 1390)      # below the HUD, above the Buy All bar
 HEADER_BOTTOM = 162         # the page header hides a level box above this y
-ICON_BOX = (74, 140, 12, 82)  # x1, x2, dy1, dy2 from the row top
+ICON_BOX = (74, 140, 12, 82)  # x1, x2, dy1, dy2 from the row top: the row icon
+BAR_BOX = (158, 208)          # x1, x2 of the bar-cost icon (same dy)
 LEVEL_X = (690, 815)
 ICON_MATCH = 0.8            # same row >= 0.89, different rows <= 0.61 (2026-12-14 frames)
 ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "workflows" / "menu" / "this_prestige" / "upgrades" / "rows"
 LOG_NAME = "upgrade_rows.jsonl"
+HEADING_TPL = ICON_DIR.parent / "world2_heading_tpl.png"   # "World 2 Upgrades" (pink text)
+HEADING_X = (280, 620)
+HEADING_MATCH = 0.9         # World 2 heading 0.98-1.0, World 3 heading <= 0.79 (2026-12-14 frames)
 
 
 def find_rows(img):
@@ -79,8 +92,9 @@ def level_at(img, top):
 
 
 def icon_crop(img, top):
+    """The row's identity: its icon beside its bar-cost icon."""
     x1, x2, dy1, dy2 = ICON_BOX
-    return img[top + dy1:top + dy2, x1:x2].copy()
+    return np.hstack([img[top + dy1:top + dy2, x1:x2], img[top + dy1:top + dy2, BAR_BOX[0]:BAR_BOX[1]]]).copy()
 
 
 def _learned_dir():
@@ -170,43 +184,30 @@ def save_scan(images, folder=None):
         return False
 
 
-DIVIDER_BGR = (86, 142, 86)   # the "World N Upgrades" heading's green lines (2026-12-14 frames)
+_heading_tpl = []
 
 
-def find_dividers(img):
-    """y of every section heading ("World N Upgrades": a green line each side
-    of the label), top to bottom."""
+def find_heading(img):
+    """y (top) of the "World 2 Upgrades" heading in the frame, or None."""
     if img is None or img.ndim != 3:
-        return []
-    near = (np.abs(img.astype(np.int16) - np.array(DIVIDER_BGR, dtype=np.int16)) < 25).all(axis=2)
-    left, right = near[:, 90:290].mean(axis=1), near[:, 610:810].mean(axis=1)
-    ys, last = [], -10
-    for y in range(ROW_SCAN[0], min(ROW_SCAN[1], img.shape[0])):
-        if left[y] > 0.9 and right[y] > 0.9:
-            if y - last > 10:
-                ys.append(y)
-            last = y
-    return ys
-
-
-def heading_above(tops, dividers, rows_before):
-    """The "World 2 Upgrades" heading's y, or None. The scan runs from the
-    bottom of the list upwards: World 3, the locked World 2 rows (no red
-    frame, not read), the unlocked World 2 rows, then the heading above them.
-    A heading counts once rows were read: above this frame's top row, or
-    anywhere in a frame without rows after earlier ones. The World 3 heading
-    sits below every World 2 row, so it never stops a scan that has read
-    rows."""
-    if tops:
-        above = [y for y in dividers if y < min(tops)]
-    else:
-        above = list(dividers) if rows_before else []
-    return max(above) if above else None
+        return None
+    if not _heading_tpl:
+        _heading_tpl.append(cv2.imread(str(HEADING_TPL)))
+    tpl = _heading_tpl[0]
+    if tpl is None:
+        return None
+    y1, y2 = ROW_SCAN[0], min(ROW_SCAN[1], img.shape[0])
+    band = img[y1:y2, HEADING_X[0]:HEADING_X[1]]
+    if band.shape[0] < tpl.shape[0] or band.shape[1] < tpl.shape[1]:
+        return None
+    _min, best, _minloc, loc = cv2.minMaxLoc(cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED))
+    return y1 + loc[1] if best >= HEADING_MATCH else None
 
 
 def read_frame(img, library, below=None):
     """[(name, level, top)] for the full rows in one frame (only those below
-    y `below`, the World 2 heading, when given)."""
+    y `below`, the World 2 heading, when given: the rows above it are World 1
+    rows)."""
     out = []
     for top in find_rows(img):
         if below is not None and top <= below:
