@@ -620,6 +620,83 @@ class BuiltInSettleTests(unittest.TestCase):
                 self.assertEqual(len(roi), 4)
                 self.assertTrue(0.5 <= thr <= 0.95)
 
+    # Frames of the page, one per state we ever captured: the marker has to be
+    # drawn in every one of them. The Craft page has no fixture, so its marker
+    # is only checked by existence above.
+    PAGE_FIXTURES = {
+        'contracts': (
+            'contracts/contracts_after_prestige_locked.png',
+            'contracts/contracts_exp_gain_maxed.png',
+            'contracts/contracts_first_row_bought.png',
+            'contracts/contracts_game_speed_unaffordable.png',
+            'contracts/contracts_ore_sell_price_5_12.png',
+            'contracts/contracts_super_star_gate.png',
+            'contracts/contracts_w2_lit.png',
+            'metrics/contracts_exp_gain_6_6.png',
+            'pins/contracts_page_pins_craft_upgrades_drones.png',
+        ),
+        'sell': (
+            'prestige_prep/sell_page.png',
+            'prestige_prep/sell_page_armed.png',
+            'sell/after_quick_jump_w2.png',
+            'sell/w2_rows_all_locked.png',
+            'sell/w2_rows_all_unlocked.png',
+            'sell/w2_rows_sandcasium_locked.png',
+        ),
+        'upgrades': (
+            'lootbug/bank_counter_on_upgrades_page.png',
+            'metrics/upgrades_bottom_world3_divider.png',
+            'metrics/upgrades_early_world1_heading.png',
+            'metrics/upgrades_early_world2_heading_dimmed.png',
+            'metrics/upgrades_pickaxe_55_171_gems_309.png',
+            'metrics/upgrades_top_world2_heading.png',
+            'metrics/upgrades_w2_exp_gain_1_97.png',
+            'metrics/upgrades_w2_rows_gold_1.33e9.png',
+            'metrics/upgrades_w2_rows_lootbug_statue2_caps.png',
+            'metrics/upgrades_w2_unlocked_above_locked.png',
+        ),
+    }
+
+    def test_page_marker_matches_every_frame_of_its_page(self):
+        """Live 2026-12-14 23:51 and 00:02: the Contracts settle never matched:
+        its marker was the optional Complete button, which is drawn only while a
+        contract is ready to complete. A marker must be drawn in every captured
+        state of its page (this test fails for complete_tpl)."""
+        import cv2
+        from pathlib import Path
+        from config import config_workflows as cw
+        from core.vision import find_template
+        data = Path(__file__).resolve().parent / 'data'
+        for page, names in self.PAGE_FIXTURES.items():
+            tpl, roi, thr = cw.PAGE_MARKERS[page]
+            for name in names:
+                with self.subTest(page=page, name=name):
+                    img = cv2.imread(str(data / name))
+                    self.assertIsNotNone(img, name)
+                    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                    m = find_template(gray, f'workflows/{tpl}.png', roi=tuple(roi), threshold=thr)
+                    self.assertTrue(m['found'], f"{page} marker {tpl} not on {name} "
+                                                f"(score {m.get('score')})")
+
+    def test_page_markers_do_not_match_other_pages(self):
+        """The other half: a marker must not fire on a page it does not belong to."""
+        import cv2
+        from pathlib import Path
+        from config import config_workflows as cw
+        from core.vision import find_template
+        data = Path(__file__).resolve().parent / 'data'
+        others = [n for page, names in self.PAGE_FIXTURES.items() for n in names
+                  if page != 'contracts'] + ['targets/workshop_page.png', 'targets/main_menu.png',
+                                             'floors/mine_deepest_floor.png']
+        tpl, roi, thr = cw.PAGE_MARKERS['contracts']
+        for name in others:
+            with self.subTest(name=name):
+                img = cv2.imread(str(data / name))
+                self.assertIsNotNone(img, name)
+                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                self.assertFalse(find_template(gray, f'workflows/{tpl}.png', roi=tuple(roi),
+                                               threshold=thr)['found'], name)
+
 
 class BombVerifyTests(_Engine):
     """_verify_bomb_selected is bounded by a deadline as well as by its poll
