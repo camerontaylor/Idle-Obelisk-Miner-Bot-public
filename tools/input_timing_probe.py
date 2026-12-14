@@ -156,6 +156,7 @@ class LiftRetried(RuntimeError):
 def lift(client, x, y, sleep=time.sleep):
     """UP with a bounded retry; raises (and records PENDING_LIFT) when every try failed,
     and raises LiftRetried after a retry succeeded (the hold was longer than measured)."""
+    PENDING_LIFT[:] = [(client, x, y)]      # recorded first: an interrupt mid-try still leaves it for main()
     for i in range(LIFT_TRIES):
         try:
             client.touch(x, y, False)
@@ -387,6 +388,7 @@ def restore(probe, original, log=print):
     """Reselect the original slot (Fire fires the selection; the transmute hold
     presses Fire). Never taps without a fresh frame that shows the bomb panel;
     a failed capture or press is retried, never raised. True when verified."""
+    probe.sleep(SETTLE_S)               # a touch that just ended must reach the screen before the first read
     for attempt in range(4):            # up to 3 presses, each followed by a verifying read
         try:
             img = probe.shot()
@@ -489,10 +491,12 @@ def main(argv=None):
                 rows = [probe.cycle_trial(press_ms, gap, args.rounds, recorder.screenshot)
                         for _ in range(args.cycle_reps)]
                 ok = sum(r["final_ok"] for r in rows)
-                seen = sum(len(r["observed"]) for r in rows)
-                taps = sum(len(r["sent"]) for r in rows)
+                recorded = [r for r in rows if not r["recorder_error"]]   # failed recordings count no frames
+                seen = sum(len(r["observed"]) for r in recorded)
+                taps = sum(len(r["sent"]) for r in recorded)
                 print(f"=> cycle gap {gap:>4} ms (press {press_ms} ms): final right {ok}/{len(rows)}; "
-                      f"frames saw {seen} selections for {taps} taps (lower bound)")
+                      f"frames saw {seen} selections for {taps} taps in {len(recorded)}/{len(rows)} "
+                      f"recorded cycles (lower bound)")
     except PanelGone as e:
         print(f"STOPPED: {e}; no further trial touches (the restore taps only on a fresh frame that shows the panel)")
         return 3

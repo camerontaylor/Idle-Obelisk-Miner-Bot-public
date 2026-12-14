@@ -62,8 +62,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   `--cycle-gaps` / `--cycle-reps` sweep the sustained gap (share of cycles ending right).
 - Guards (review of 20de570): the run starts only on the bomb panel (`panel_open`: the open bomb
   toggle `floors.BOMB_OPENED` and no Floor Select title; the gold frame alone also matched the
-  floor panel's theme label and the bag's card borders), every read re-checks it and a closed
-  panel stops the run before the next touch (exit 3); an unreadable end state is its own outcome;
+  floor panel's theme label and the bag's card borders); every panel check (each trial read, the
+  pre-trial settle check, the cycle recorder's frames) stops the run before the next touch when the
+  panel is gone (exit 3). The two gap-trial touches (<= 120 ms apart) have no check between them; an unreadable end state is its own outcome;
   a failed recorder is reported; every trial starts >= 0.4 s after the probe's last lift; the
   restore retries a failed capture and never taps without the panel. Measured facts:
   [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#how-to-click-settled-2026-12-12).
@@ -73,7 +74,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   `--cycle-gaps` are rejected; exit 4 when the trials ran but the restore is not verified; the cycle's "frames saw" count excludes the selection seen before the first tap (the 11:02 sweep's "90 selections for 80 taps" counted it); negative `--press-ms` / `--gap-ms` and unknown `--phases` are rejected; every trial re-reads the
   panel and its start selection after the settle, before its first touch (`settled_on`); a failed
   lift is retried (3 tries; a press that needed a retry stops the run, its hold ran long), and a
-  lift that still failed is tried once more before and after the restore. A recorder still running 2 s after
+  lift that still failed is tried once more before and after the restore (the pending lift is
+  recorded before the first try); the restore settles 0.4 s before its first read; the cycle
+  summary counts frames only from cycles whose recording worked. A recorder still running 2 s after
   a cycle's stop marks the cycle's counts incomplete. Exit codes: 0 done, 1 an unexpected error
   (traceback; e.g. a lift failed every try), 2 not started (panel not open / bad arguments), 3 the
   panel left the screen, 4 trials done but the restore not verified, 5 stopped (a selection changed

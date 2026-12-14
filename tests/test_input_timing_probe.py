@@ -390,15 +390,23 @@ class ProbeTest(unittest.TestCase):
     def test_a_recorder_still_alive_after_the_join_marks_the_cycle_incomplete(self):
         import threading
         from unittest import mock
-        _game, p = self.make(min_press=0, min_gap=0)
-        release = threading.Event()
+        game, p = self.make(min_press=0, min_gap=0)
+        release, blocking = threading.Event(), threading.Event()
         calls = []
 
         def recorder():                         # the second frame hangs until the test ends
             calls.append(1)
             if len(calls) > 1:
+                blocking.set()
                 release.wait(5)
             return panel_frame(probe.SLOTS["gem"])
+        real = game.touch
+
+        def touch(x, y, down):                  # handshake: the cycle goes on only once the recorder hangs
+            real(x, y, down)
+            if not down and game.touches == 2:
+                self.assertTrue(blocking.wait(2))
+        game.touch = touch
         try:
             with mock.patch.object(probe, "RECORDER_JOIN_S", 0.05):
                 row = p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
