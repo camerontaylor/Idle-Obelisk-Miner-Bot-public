@@ -1,0 +1,178 @@
+"""features/upgrade_rows.py: World 2 upgrade levels read from the Upgrades
+page (owner 2026-12-14, Dwarf quest data) and the read_upgrade_rows step."""
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("OBELISK_NO_DEVICE", "1")
+
+import cv2
+
+from features import upgrade_rows as ur
+
+DATA = Path(__file__).resolve().parent / "data" / "metrics"
+FRAME_A = DATA / "upgrades_w2_rows_gold_1.33e9.png"     # level 148: P.Dmg Per Statue 14/97
+FRAME_B = DATA / "upgrades_w2_exp_gain_1_97.png"         # level 141: Experience Gain 1/97
+
+
+class FrameTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = ur.Library(learned_dir=self.tmp.name)
+        self.a, self.b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_rows_are_found_by_their_red_frame(self):
+        # the clipped top row and the greyed locked row are skipped
+        self.assertEqual(ur.find_rows(self.a), [318, 492, 665, 838, 1012, 1185])
+        self.assertEqual(ur.find_rows(self.b), [252, 425, 598, 772, 945, 1118])
+
+    def test_frame_a_names_and_levels(self):
+        self.assertEqual([(n, lv) for n, lv, _ in ur.read_frame(self.a, self.lib)],
+                         [("w2_pdmg_per_statue", 14), ("w2_exp_gain", 0), ("w2_pickaxe_ultra_crit", 0),
+                          ("w2_bar_output", 0), ("w2_omega_crit", 0), ("w2_bomb_ultra_crit", 0)])
+
+    def test_frame_b_names_and_levels(self):
+        self.assertEqual([(n, lv) for n, lv, _ in ur.read_frame(self.b, self.lib)],
+                         [("w2_golden_vein_chance", 0), ("w2_pdmg_per_statue", 0), ("w2_exp_gain", 1),
+                          ("w2_pickaxe_ultra_crit", 0), ("w2_bar_output", 0), ("w2_omega_crit", 0)])
+
+    def test_an_unknown_icon_is_learned_once(self):
+        lib = ur.Library(named_dir=self.tmp.name + "/none", learned_dir=self.tmp.name)
+        names = [n for n, _, _ in ur.read_frame(self.a, lib)]
+        self.assertEqual(names, [f"row_{i}" for i in range(1, 7)])
+        self.assertEqual(len(list(Path(self.tmp.name).glob("row_*.png"))), 6)
+        # the same frame again matches the learned crops; a fresh library loads them
+        self.assertEqual([n for n, _, _ in ur.read_frame(self.a, lib)], names)
+        again = ur.Library(named_dir=self.tmp.name + "/none", learned_dir=self.tmp.name)
+        self.assertEqual([n for n, _, _ in ur.read_frame(self.a, again)], names)
+
+    def test_a_box_that_does_not_read_is_unread_not_zero(self):
+        img = self.a.copy()
+        img[318 - 38:318 - 14, 700:805] = (200, 200, 200)   # box outline kept, digits gone
+        self.assertIsNone(ur.level_at(img, 318))
+        self.assertEqual(ur.level_at(self.a, 492), 0)        # no box at all
+
+    def test_a_box_hidden_under_the_header_is_unread(self):
+        # frame A's top row edge at 318 shows its box; one at 200 could not
+        self.assertIsNone(ur.level_at(self.a, 200))
+
+    def test_gray_or_missing_frame_reads_nothing(self):
+        self.assertEqual(ur.find_rows(None), [])
+        self.assertEqual(ur.find_rows(cv2.cvtColor(self.a, cv2.COLOR_BGR2GRAY)), [])
+
+
+class MergeRecordTest(unittest.TestCase):
+    def test_merge_prefers_a_read_level_and_the_higher_one(self):
+        rows = ur.merge([[("w2_a", None, 300), ("w2_b", 3, 500)],
+                         [("w2_a", 5, 600), ("w2_b", 4, 800), ("row_1", 0, 900)]])
+        self.assertEqual(rows, {"w2_a": 5, "w2_b": 4, "row_1": 0})
+        self.assertEqual(ur.merge([[("w2_a", 5, 1)], [("w2_a", None, 2)]]), {"w2_a": 5})
+
+    def test_world2_total_counts_named_world2_rows_only(self):
+        self.assertEqual(ur.world2_total({"w2_a": 5, "w2_b": None, "row_1": 9}), 5)
+
+    def test_record_appends_one_json_line(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ur.s, "TEMP_DIR", tmp):
+            rec = ur.record({"w2_a": 2, "row_1": 1}, "craft_and_buy", level=150, floor=51, deepest=52, now=0)
+            lines = (Path(tmp) / ur.LOG_NAME).read_text().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(json.loads(lines[0]), rec)
+        self.assertEqual((rec["w2_total"], rec["level"], rec["floor"], rec["deepest"], rec["label"]),
+                         (2, 150, 51, 52, "craft_and_buy"))
+
+
+class StepTest(unittest.TestCase):
+    def test_step_scrolls_reads_and_records(self):
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))]
+        logs, recorded = [], []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step", side_effect=lambda m, w=None: logs.append(m)), \
+                mock.patch.object(metrics, "latest", side_effect=lambda k, d=None, max_age_s=None:
+                                  {"level": 148, "floor": 48}.get(k, d)), \
+                mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.append((k, v))), \
+                mock.patch.object(econ, "deepest_floor", return_value=49):
+            self.assertTrue(workflows._step_read_upgrade_rows({"frames": 2, "label": "after_buy_all"},
+                                                              {"name": "t", "steps": []}))
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        # 4 swipes to the bottom, then one step up between the two frames; never a tap
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["up"] * 4 + ["down"])
+        self.assertEqual(rec["rows"]["w2_pdmg_per_statue"], 14)     # the higher of 14 and 0
+        self.assertEqual(rec["rows"]["w2_exp_gain"], 1)
+        self.assertEqual(rec["rows"]["w2_golden_vein_chance"], 0)
+        self.assertEqual((rec["level"], rec["floor"], rec["deepest"], rec["w2_total"]), (148, 48, 49, 15))
+        self.assertTrue(rec["complete"])
+        self.assertIn(("w2_upgrade_levels", 15), recorded)
+        self.assertIn("World 2 levels 15 at level 148, floor 48", logs[-1])
+
+    def run_cut_short(self, cancel_after):
+        from features import workflows, metrics, econ
+        calls, recorded = [0], []
+
+        def cancelled():
+            calls[0] += 1
+            return calls[0] > cancel_after
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", side_effect=cancelled), \
+                mock.patch.object(workflows, "_fresh_gray", return_value=(cv2.imread(str(FRAME_A)), None)), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.append(k)), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({"frames": 3}, {"name": "t", "steps": []})
+            path = Path(tmp) / ur.LOG_NAME
+            rec = json.loads(path.read_text()) if path.exists() else None
+        return scroll, rec, recorded
+
+    def test_a_cancel_during_the_swipes_sends_no_more_swipes(self):
+        scroll, rec, recorded = self.run_cut_short(cancel_after=2)
+        self.assertEqual(scroll.call_count, 2)
+        self.assertIsNone(rec)
+        self.assertEqual(recorded, [])
+
+    def test_a_scan_cut_short_is_marked_partial_and_not_counted(self):
+        # 4 checks pass the swipes and the first frame, the 5th (before the next scroll) cancels
+        scroll, rec, recorded = self.run_cut_short(cancel_after=5)
+        self.assertFalse(rec["complete"])
+        self.assertEqual(rec["rows"]["w2_pdmg_per_statue"], 14)
+        self.assertNotIn("w2_upgrade_levels", recorded)
+
+    def test_a_tracked_name_wins_over_a_learned_one(self):
+        with tempfile.TemporaryDirectory() as named, tempfile.TemporaryDirectory() as learned:
+            a = cv2.imread(str(FRAME_A))
+            crop = ur.icon_crop(a, 492)
+            cv2.imwrite(f"{learned}/row_1.png", crop)          # learned first, then named
+            cv2.imwrite(f"{named}/w2_exp_gain.png", crop)
+            self.assertEqual(ur.Library(named_dir=named, learned_dir=learned).name(crop), "w2_exp_gain")
+
+    def test_step_is_in_the_buy_cycle_and_the_prestige_pre_buy(self):
+        from config import config_workflows as cw
+
+        def walk(steps):
+            for st in steps:
+                yield st
+                for br in st.get("branches", []) or []:
+                    yield from walk(br.get("steps", []))
+                yield from walk(st.get("else_steps", []) or [])
+        for slug, label in (("craft_and_buy", "craft_and_buy"), ("prestige", "before_prestige")):
+            found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
+            self.assertEqual([st.get("label") for st in found], [label], slug)
+
+
+if __name__ == "__main__":
+    unittest.main()

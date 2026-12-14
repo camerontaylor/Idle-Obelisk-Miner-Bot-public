@@ -57,6 +57,7 @@ const STEP_TYPES = [
   {value:'buy_rows',        label:'Buy Rows (scroll list, buy by label)'},
   {value:'sell_surplus',    label:'Sell Surplus (Sell page: lock all, unlock crafted World 2 ores, Sell All)'},
   {value:'exp_gain',        label:'Exp Gain (Upgrades page: buy Experience Gain to EXP_GAIN_TARGET)'},
+  {value:'read_upgrade_rows', label:'Read Upgrade Rows (Upgrades page: row levels from the bottom, temp/upgrade_rows.jsonl)'},
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, gold, pickaxe)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
@@ -199,6 +200,11 @@ const STEP_FIELDS = {
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'exp_gain': [
+    {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
+  ],
+  'read_upgrade_rows': [
+    {k:'frames',           label:'Frames',            type:'num', step:1, hint:'Frames read upwards from the bottom of the list, ~3 rows apart (default 4).'},
+    {k:'label',            label:'Label',             type:'text', hint:'Names the reading in temp/upgrade_rows.jsonl and the log (e.g. after_buy_all).'},
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'mark_prestige': [

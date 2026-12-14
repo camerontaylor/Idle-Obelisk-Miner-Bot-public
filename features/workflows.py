@@ -2349,6 +2349,60 @@ def _save_unread_frame(img):
         pass
 
 
+def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
+    """Upgrades page open (owner 2026-12-14, Dwarf quest data): scroll to the
+    bottom of the list, then read `frames` frames upwards (each ~3 rows
+    higher), name every full row by its icon and read its level box
+    (features/upgrade_rows.py). One record per call in
+    temp/upgrade_rows.jsonl with the level and the floor, metric
+    w2_upgrade_levels (the named World 2 rows' summed levels) and a log line.
+    Read-only (scrolls, never taps a Buy); never fails."""
+    from features import econ, metrics, upgrade_rows
+    frames = max(1, int(step.get("frames") or 4))
+    label = str(step.get("label") or "")
+    if _cancelled():
+        return True
+    scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+    for _ in range(3):
+        _interruptible_sleep(0.3)
+        if _cancelled():
+            return True   # CodeRabbit: no swipe after a cancel
+        scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+    _interruptible_sleep(1.0)
+    library = upgrade_rows.Library()
+    seen = []
+    for i in range(frames):
+        if _cancelled():
+            break
+        img, _gray = _fresh_gray()
+        if img is None:
+            break
+        seen.append(upgrade_rows.read_frame(img, library))
+        if i + 1 < frames:
+            if _cancelled():
+                break
+            scroll("down", area=_UPGRADES_SCROLL_AREA, distance=520, duration_ms=600)
+            _interruptible_sleep(0.9)
+    complete = len(seen) == frames   # CodeRabbit: a cut-short scan is marked, not counted
+    rows = upgrade_rows.merge(seen)
+    if not rows:
+        _log_step("[UPGRADES] no upgrade rows read", wf)
+        return True
+    try:
+        deepest = econ.deepest_floor()
+    except Exception:
+        deepest = None
+    rec = upgrade_rows.record(rows, label, level=metrics.latest("level", max_age_s=600),
+                              floor=metrics.latest("floor", max_age_s=600), deepest=deepest,
+                              complete=complete)
+    if complete:
+        metrics.record("w2_upgrade_levels", rec["w2_total"], log=False)
+    listed = ", ".join(f"{n} {'?' if v is None else v}" for n, v in sorted(rows.items()))
+    _log_step(f"[UPGRADES] {label or 'read'}{'' if complete else ' (partial)'}: World 2 levels {rec['w2_total']} at level {rec['level']}, "
+              f"floor {rec['floor']} (deepest {deepest}); {listed}", wf)
+    return True
+
+
 def _step_exp_gain(step: dict, wf: dict) -> bool:
     """Upgrades page open (settings EXP_GAIN_TARGET): scroll to the bottom,
     find the Experience Gain row (scrolling back up), read its level and tap
@@ -2491,6 +2545,7 @@ _STEP_EXECUTORS = {
     "buy_rows": _step_buy_rows,
     "sell_surplus": _step_sell_surplus,
     "exp_gain": _step_exp_gain,
+    "read_upgrade_rows": _step_read_upgrade_rows,
     "read_metrics": _step_read_metrics,
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,

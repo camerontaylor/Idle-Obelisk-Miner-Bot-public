@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: World 2 row levels recorded after every buy cycle (Dwarf quest data)
+
+- Owner 2026-12-14: "Start collecting w2 upgrade data after every craft and upgrade cycle. Recording
+  alongside level and floor." (to find the prestige level that levels the Dwarf pet quest fastest).
+- Change: `features/upgrade_rows.py` reads the Upgrades page: a row is found by the red frame on its
+  right edge (x 820-832; locked grey rows and clipped rows are skipped), its level from the level box
+  above it (drawn from level 1; a pure black outline 40-49 px above the row top, digits via
+  `core.digit_reader` "hud"; no outline = 0, an outline that does not read = unread), its name from
+  its icon (TM_CCOEFF_NORMED >= 0.8; same row 0.89-0.97, different rows <= 0.61 on the two test
+  frames). Library: `images/workflows/menu/this_prestige/upgrades/rows/` (7 World 2 rows named from
+  `tests/data/metrics/upgrades_w2_*.png`); unknown icons are saved as `temp/upgrade_rows/row_<n>.png`
+  for naming later. New step `read_upgrade_rows` (`frames` default 4, `label`): 4 fast swipes to the
+  bottom, then frames ~3 rows apart upwards, merged per row (a read level beats an unread one, the
+  higher read wins); one JSON line per call in `temp/upgrade_rows.jsonl` (`level`, `floor`,
+  `deepest`, `w2_total`, `rows`), metric `w2_upgrade_levels`, log `[UPGRADES]`. Read-only: scrolls,
+  never taps a Buy. Added at the end of the `craft_and_buy` buy branch (every Buy All, pickaxe-only
+  and Exp Gain cycle, also via `exp_gain_rush`) and after the pets prestige's Buy All.
+- Floor and level over time were already recorded: `temp/metrics.csv` keys `level` and `floor`
+  (about once a minute since 2026-12-03).
+- Verified: tests/test_upgrade_rows.py (both frames read row by row, learning, unread box, merge,
+  record, the step with mocked frames, the step's places); workflow engine, safety, verified taps,
+  econ, autoplay, config safety and dashboard JS suites. Live: pending (the first records name
+  World 1 and other rows `row_<n>` until their icons are named).
+
 ### Frame stream probe: the game samples touches once per frame (tool + findings)
 
 - Owner 2026-12-14: "make the stream based probe, experimenting with that. (Leave notes on key
