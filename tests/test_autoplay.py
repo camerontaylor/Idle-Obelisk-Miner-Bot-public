@@ -1025,6 +1025,16 @@ class BombFireModeTest(unittest.TestCase):
         self.assertIn("bomb_fire_mode_all", [s.get("target") for s in cherry[1]["else_steps"]])
 
 
+    def test_basic_and_mega_fire_above_excess_without_the_clear_switch(self):
+        # Owner 2026-12-15: Basic and Mega back in the rotation like Chain and
+        # Infinity, above BOMB_EXCESS without needing BOMB_EXCESS_CLEAR.
+        from config import config_workflows as cw
+        steps = cw.WORKFLOWS["bomb_rotation_fire"]["steps"]
+        conds = {s["branches"][0]["condition"]["bomb"]: s["branches"][0]["condition"]
+                 for s in steps if s["type"] == "if" and "bomb" in s["branches"][0]["condition"]}
+        for bomb in ("chain", "infinity", "basic", "mega"):
+            self.assertEqual(conds[bomb].get("value"), "excess", bomb)
+
     def test_chain_fires_after_the_gem_chain(self):
         # Owner 2026-12-08: Battery first spends any free Cherry charges,
         # Chain comes after D20.

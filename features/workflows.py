@@ -2594,9 +2594,9 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
         # exp_gain step no longer runs, so the scan's reading is the source
         econ.note_exp_gain(rows["w2_exp_gain"])
-    elif complete and "w2_exp_gain" not in rows:
-        # review P3 (PR #79): a whole World 2 list without the row counts as a
-        # miss, so EXP_GAIN_GIVE_UP such scans release the gate (a row hidden
+    elif complete and not isinstance(rows.get("w2_exp_gain"), int):
+        # review P3 (PR #79): a whole World 2 list without the row (or with it
+        # unreadable) counts as a miss, so EXP_GAIN_GIVE_UP such scans release the gate (a row hidden
         # at its cap, an icon the library does not know) instead of holding
         # the Exp Bomb all run
         econ.note_exp_gain(None)

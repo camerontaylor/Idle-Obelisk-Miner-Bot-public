@@ -35,6 +35,21 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_autoplay` (pets gate names 24), `test_upgrade_rows` (the scan feeds the level); the
   gate and feed tests fail without the change.
 - Unverified live: the first run with the bomb waiting while Buy All runs.
+||||||| 08113bf
+### Bomb-Rotation: Basic and Mega back in (above BOMB_EXCESS)
+
+- Owner request: "In the bomb rotation workflow turn back on auto fire for
+  basic bombs and mega bombs." `bomb_rotation_fire`: the Basic and Mega Fire
+  All steps now run when their count is above BOMB_EXCESS (`bomb_count_gt`
+  value "excess", as Chain since 2026-12-06 and Infinity since 2026-12-11),
+  no longer only with BOMB_EXCESS_CLEAR on. Fire All spends every charge.
+  BOMB_EXCESS_CLEAR stays for custom workflows and no-value `bomb_count_gt`
+  conditions; the built-in rotation no longer depends on it.
+- Updated descriptions, registry hints and docs (AUTOPLAY, DECISION_INVENTORY).
+- Verified: new test
+  `test_basic_and_mega_fire_above_excess_without_the_clear_switch`;
+  test_autoplay, test_registry, test_workflow_engine, test_config_safety
+  pass. Live: next rotation run.
 
 ## 2026-12-14
 

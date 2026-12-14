@@ -460,7 +460,7 @@ class StepTest(unittest.TestCase):
         self.assertIn("[UPGRADES] Exp Bomb gate: Exp Gain 10/24 -> held",
                       [c.args[0] for c in log.call_args_list])
 
-    def test_a_whole_list_without_the_exp_gain_row_counts_as_a_miss(self):
+    def _miss(self, unreadable):
         # review P3 (PR #79): a complete scan that never names w2_exp_gain
         # counts toward releasing the Exp Bomb's gate
         from features import workflows, metrics, econ
@@ -468,8 +468,9 @@ class StepTest(unittest.TestCase):
         real_merge = ur.merge
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
-                mock.patch.object(ur, "merge", side_effect=lambda seen: {k: v for k, v in real_merge(seen).items()
-                                                                         if k != "w2_exp_gain"}), \
+                mock.patch.object(ur, "merge", side_effect=lambda seen: {k: (None if unreadable else v)
+                                                                         for k, v in real_merge(seen).items()
+                                                                         if unreadable or k != "w2_exp_gain"}), \
                 mock.patch.object(workflows, "scroll"), \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", return_value=False), \
@@ -481,6 +482,13 @@ class StepTest(unittest.TestCase):
                 mock.patch.object(econ, "note_exp_gain") as note:
             workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
         note.assert_called_once_with(None)
+
+    def test_a_whole_list_without_the_exp_gain_row_counts_as_a_miss(self):
+        self._miss(False)
+
+    def test_a_whole_list_with_an_unreadable_exp_gain_row_counts_as_a_miss(self):
+        # CodeRabbit (PR #79): "w2_exp_gain": None is a present key, still a miss
+        self._miss(True)
 
     def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
         # CodeRabbit: below the heading, one still view (a dropped swipe) and a
