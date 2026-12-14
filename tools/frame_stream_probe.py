@@ -54,6 +54,7 @@ from features import bomb_select  # noqa: E402
 import input_timing_probe as itp  # noqa: E402
 
 W, H = 900, 1600
+FRAME_MAX_AGE_S = 0.25     # an older stream frame (static screen, or a dead stream) is replaced by a fresh capture
 GOLD_RGB = np.array(bomb_select.GOLD[::-1], np.int16)     # the stream is RGB888
 X1, Y1, X2, Y2 = bomb_select.PANEL
 
@@ -132,10 +133,11 @@ class FrameStream:
     """A server stream of RGB888 frames on its own channel; a reader thread
     keeps (seq, ts, recv, slot, sig) per frame and the latest raw frame."""
 
-    def __init__(self, client, keep=20000):
+    def __init__(self, client, keep=20000, fallback=None):
         self.client = client
+        self.fallback = fallback            # fresh unary capture when the newest stream frame is stale
         self.frames = deque(maxlen=keep)    # (seq, ts_s, recv_s, slot, sig)
-        self.latest = None                  # (ts_s, bytes, off, w, h)
+        self.latest = None                  # (ts_s, bytes, off, w, h, recv_s)
         self.error = None
         self.cpu_s = 0.0                    # reader thread time (thread_time)
         self._call = None
@@ -162,7 +164,7 @@ class FrameStream:
                 sig = bytes(px[::40009])                       # ~108 samples: changed content
                 with self.cond:
                     self.frames.append((seq, ts / 1e6, recv, slot, sig))
-                    self.latest = (ts / 1e6, msg, off, w, h)
+                    self.latest = (ts / 1e6, msg, off, w, h, recv)
                     self.cond.notify_all()
                 self.cpu_s = time.thread_time() - t0
         except Exception as e:                                 # cancelled on close, or a real error
@@ -179,11 +181,16 @@ class FrameStream:
             self._thread.join(2)
 
     def latest_bgr(self):
-        """The newest frame as a BGR array (for the panel gate and restore)."""
+        """A fresh frame as a BGR array (for the panel gate, settle check and restore):
+        the newest stream frame when it arrived within FRAME_MAX_AGE_S and the stream is
+        alive, else a fresh capture from `fallback`; never a stale picture."""
         with self.cond:
-            if self.latest is None:
-                raise RuntimeError(f"no stream frame yet ({self.error})")
-            _ts, msg, off, w, h = self.latest
+            latest, error = self.latest, self.error
+        if latest is None or error or time.time() - latest[5] > FRAME_MAX_AGE_S:
+            if self.fallback is None:
+                raise RuntimeError(f"no fresh stream frame (stream error: {error})")
+            return self.fallback()
+        _ts, msg, off, w, h, _recv = latest
         rgb = np.frombuffer(memoryview(msg)[off:off + w * h * 3], np.uint8).reshape(h, w, 3)
         return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
@@ -286,6 +293,11 @@ class Experiment:
         self.probe = itp.Probe(client, stream.latest_bgr, log=log, out=None,
                                clock=time.time, sleep=time.sleep)
 
+    def check_stream(self):
+        """A dead stream must stop the run, not turn every trial into 'unreadable'."""
+        if self.stream.error:
+            raise RuntimeError(f"frame stream failed: {self.stream.error}")
+
     def record(self, row):
         if self.out is not None:
             self.out.write(json.dumps(row) + "\n")
@@ -308,6 +320,7 @@ class Experiment:
         fr = [f for f in self.stream.frames if f[2] >= since]
         if len(fr) < 3:
             return {"frames": len(fr), "error": self.stream.error}
+        # (the error is also reported below for longer runs)
         ts = [f[1] for f in fr]
         iv = [(b - a) * 1000 for a, b in zip(ts, ts[1:])]
         lat = [(f[2] - f[1]) * 1000 for f in fr]
@@ -323,12 +336,13 @@ class Experiment:
                 "latency_ms_p50_95": [round(pct(lat, q), 1) for q in (50, 95)],
                 "changed_share": round(changed / (len(fr) - 1), 3),
                 "phase_spread": round(statistics.pstdev([min(r, 1 - r) for r in resid]), 3),
-                "seq_span": seqs[-1] - seqs[0]}
+                "seq_span": seqs[-1] - seqs[0], "error": self.stream.error}
 
     def react(self, reps, hold_ms):
         """Hold a slot: when does the selection appear relative to DOWN and UP?"""
         rows = []
         for r in range(reps):
+            self.check_stream()
             start = self.probe.selected() or self.probe.names[0]
             self.probe.ensure(start)
             target = self.probe.others(start, 1)[0]
@@ -340,7 +354,7 @@ class Experiment:
                 itp.wait_until(t_down + hold_ms / 1000.0, time.time, time.sleep)
             finally:
                 t_up0 = time.time()
-                self.client.touch(x, y, False)
+                itp.lift(self.client, x, y, time.sleep)
                 t_up = time.time()
             self.probe.last_lift = t_up
             self.stream.wait_until_ts(t_up + 0.4, 1.5)
@@ -373,6 +387,7 @@ class Experiment:
         0.35 s later."""
         rows = []
         for r in range(reps):
+            self.check_stream()
             start = self.probe.selected() or self.probe.names[0]
             self.probe.ensure(start)
             a, b = self.probe.others(start, 2)
@@ -456,12 +471,16 @@ def main(argv=None):
     args = ap.parse_args(argv)
     sys.setswitchinterval(0.0002)        # the spinning toucher must get the GIL back from the reader fast
     phases = [p.strip() for p in args.phases.split(",") if p.strip()]
+    if not phases or any(p not in ("stream", "react", "phase", "gap") for p in phases):
+        ap.error(f"--phases must list stream, react, phase and/or gap, got {args.phases!r}")
+    if args.reps < 1 or min(args.hold_ms, args.press_ms, args.gap_press_ms, args.gap_ms) < 0:
+        ap.error("--reps must be >= 1 and the durations >= 0")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)
     stream_client = emu_grpc.Client(client.endpoint, emu_grpc._import_grpc())
     out = open(Path(args.out).expanduser(), "a") if args.out else None
-    stream = FrameStream(stream_client)
+    stream = FrameStream(stream_client, fallback=client.screenshot)
     exp = Experiment(client, stream, log=lambda m: print(m), out=out)
     pid = qemu_pid()
     touching = any(p != "stream" for p in phases)
@@ -503,16 +522,22 @@ def main(argv=None):
     except itp.PanelGone as e:
         print(f"STOPPED: {e}; no further touches")
         return 3
+    except RuntimeError as e:            # a changed selection, a retried lift, a dead stream
+        print(f"STOPPED: {e}; no further trial touches")
+        return 5
     finally:
+        restored = True
         try:
+            itp.recover_pending_lift(lambda m: print(m))
             if original is not None:
-                itp.restore(exp.probe, original, log=lambda m: print(m))
+                restored = itp.restore(exp.probe, original, log=lambda m: print(m))
         finally:
+            itp.recover_pending_lift(lambda m: print(m))
             stream.close()
             stream_client.close()
             if out:
                 out.close()
-    return 0
+    return 0 if restored else 4
 
 
 if __name__ == "__main__":

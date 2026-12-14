@@ -28,12 +28,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   16-40 ms in processes spawned from Claude Code shells on saturn (the live bot very likely too).
   Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#touch-timing-is-per-frame-grpc-measured-2026-12-14).
 - Under artificial load (window 11:19-11:25: guest busy loops via `adb shell`, host busy loops) the
-  game fell to 30-45 fps and the 25/25 and 33/33 ms results dropped to 57-77 % and 77-95 %: thresholds
+  game fell to 30-45 fps and the 25/25 and 33/33 ms results dropped to 57-78 % and 77-95 %: thresholds
   scale with the frame interval. Theory (web research) and the APK (GameMaker: `game.droid`,
   `libyoyo.so`) agree with a per-step state-flag input model.
 - Not changed: `MIN_EFFECTIVE_PRESS_MS`, `INPUT_MIN_GAP_MS`, how the bot is started.
-- Verified: `tests/test_frame_stream_probe.py` (scan, RGB slot reader, grid, stream stats, ps time
-  parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs
+- Review fixes (PR #54 r1): frames for the panel gate, settle check and restore are never stale (a
+  stream frame older than 0.25 s, or from a failed stream, is replaced by a fresh `getScreenshot`);
+  a dead stream stops the trials (exit 5); `react` lifts through `itp.lift`; main recovers a pending
+  lift before and after the restore, exits 4 when the restore is not verified, 5 on a stop;
+  `--phases` and durations are validated.
+- Verified: `tests/test_frame_stream_probe.py` (8 tests: scan, RGB slot reader, grid, stream stats,
+  stale/dead-frame fallback, dead-stream stop, argument checks, ps time parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs
   used an equivalent 80 ms-margin spin).
 
 ### Founders: a claim runs the whole bomb rotation at once

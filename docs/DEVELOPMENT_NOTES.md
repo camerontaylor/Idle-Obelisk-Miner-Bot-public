@@ -110,20 +110,29 @@ Durations below are the measured ones (spin waits), not labels.
   finger up between the two. Success therefore rises linearly with duration
   / 16.7 ms and is certain from about one frame plus jitter:
 
-  | press alone | registered | gap between two 20-33 ms presses | second registered |
+  | press alone | registered | gap (each press) | second registered |
   |---|---|---|---|
-  | 4.5 ms | 15/50 (30 %) | 4 ms | 15/62 (24 %) |
-  | 8.5 ms | 37/69 (54 %) | 12 ms | 33/50 (66 %) |
-  | 12.6 ms | 39/50 (78 %) | 20 ms | 47/50 (94 %) |
-  | 20.5 ms | 49/50 (98 %) | 25 ms | 60/60 |
-  |  |  | 33 ms | 60/60 |
+  | 4.5 ms | 15/50 (30 %) | 4 ms (33 ms presses) | 15/62 (24 %) |
+  | 8.5 ms | 37/69 (54 %) | 12 ms (33 ms) | 33/50 (66 %) |
+  | 12.6 ms | 39/50 (78 %) | 20 ms (20 ms) | 47/50 (94 %) |
+  | 20.5 ms | 49/50 (98 %) | 25 ms (25 ms) | 60/60 |
+  |  |  | 33 ms (33 ms) | 60/60 |
 
 - The bomb selection acts on the DOWN: it showed before the UP in 20/20
-  300 ms holds, 33-47 ms after the DOWN (1-3 changed frames).
+  300 ms holds, 33-47 ms after the DOWN (1-3 changed frames). Measured to
+  the emulator's frame timestamp (when the guest produced the frame). The
+  63 ms "press to first changed frame" in GRPC_MODE.md is a different
+  measure: it polled `getScreenshot` (~7 ms per capture, host receive time)
+  and watched another screen change, so it adds capture and poll delay.
 - The display frame grid from the stream predicts success only loosely
   (8 ms presses: 12/34 with no display boundary inside the press, 20/26 with
   one): the game's input sampling has its own phase and jitter, so timing a
   press against the display grid does not make short presses reliable.
+  Caveat: the boundaries were counted on a grid extrapolated from the median
+  interval of the last 90 frames up to ~0.4 s ahead, not on the recorded
+  frame timestamps around each touch; a direct analysis against the recorded
+  frames (not kept per trial) is open. The duration result does not depend
+  on it.
 - Frame intervals: p5 13 ms, p95 22 ms, max 63-92 ms (occasional stalls). A
   stall or a lower frame rate (load, heavy scenes) widens the window a touch
   must cover; keep margin over one frame.

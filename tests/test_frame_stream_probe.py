@@ -65,6 +65,37 @@ class StreamProbeTest(unittest.TestCase):
         self.assertEqual(out["changed_share"], 1.0)
         self.assertEqual(out["latency_ms_p50_95"][0], 5.0)
 
+    def test_a_stale_or_dead_stream_frame_is_never_handed_out(self):
+        import time
+        fresh = np.zeros((1600, 900, 3), np.uint8)
+        msg = image_msg(rgb_frame(itp.SLOTS["gem"]), seq=1, ts_us=1)
+        _seq, _ts, off, _size, w, h = fsp.scan_image(msg)
+        s = fsp.FrameStream(client=None, fallback=lambda: fresh)
+        s.latest = (0.0, msg, off, w, h, time.time() - 30)          # a 30 s old frame
+        self.assertIs(s.latest_bgr(), fresh)
+        s.latest = (0.0, msg, off, w, h, time.time())                # fresh, but the stream died
+        s.error = "StatusCode.UNAVAILABLE"
+        self.assertIs(s.latest_bgr(), fresh)
+        s.error = None                                                # fresh and alive: the stream frame
+        self.assertEqual(itp.slot_of(itp.frame_centre(s.latest_bgr())), "gem")
+        s.fallback = None
+        s.latest = (0.0, msg, off, w, h, time.time() - 30)
+        with self.assertRaises(RuntimeError):
+            s.latest_bgr()
+
+    def test_a_dead_stream_stops_the_trials(self):
+        s = fsp.FrameStream(client=None)
+        s.error = "StatusCode.CANCELLED"
+        exp = fsp.Experiment.__new__(fsp.Experiment)
+        exp.stream = s
+        with self.assertRaises(RuntimeError):
+            exp.check_stream()
+
+    def test_main_rejects_bad_phases(self):
+        for bad in (["--phases", ""], ["--phases", "stream,warp"], ["--reps", "0"], ["--gap-ms", "-1"]):
+            with self.assertRaises(SystemExit):
+                fsp.main(bad)
+
     def test_proc_cpu_parses_ps_time(self):
         from unittest import mock
         for text, want in (("1:02.50", 62.5), ("1-00:00:01.00", 86401.0), ("01:00:00", 3600.0)):
