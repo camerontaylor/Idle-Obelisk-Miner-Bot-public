@@ -36,7 +36,7 @@ def settings_defaults():
             "TAP_HOLD_VARIANCE_PCT": s.TAP_HOLD_VARIANCE_PCT,
             "TAP_JITTER_PX": s.TAP_JITTER_PX,
             "INPUT_METHOD": getattr(s, "INPUT_METHOD", "adb"),
-            "INPUT_MIN_GAP_MS": getattr(s, "INPUT_MIN_GAP_MS", 120),
+            "INPUT_MIN_GAP_MS": getattr(s, "INPUT_MIN_GAP_MS", 40),
         },
         "adb": {
             "DEVICE": s.DEVICE,

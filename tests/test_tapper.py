@@ -139,6 +139,20 @@ class GrpcInputTests(unittest.TestCase):
         self.assertTrue(self.tapper.tap(1, 2))                       # no second start-up lift
         self.assertEqual(self.client.events, [(1, 2, True), (1, 2, False)])
 
+    def test_grpc_presses_use_the_per_frame_minimum_not_the_adb_one(self):
+        # The game reads touch state once per frame: over gRPC a 40 ms press
+        # goes out as 40 ms; only anything under GRPC_MIN_PRESS_MS is raised.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        for hold, sent in ((None, 40), (0, 20), (5, 20), (20, 20), (40, 40), (150, 150)):
+            with self.subTest(hold=hold):
+                self.tapper.s.TAP_HOLD_MS = 40
+                self.sleeps.clear()
+                self.assertTrue(self.tapper.tap(100, 200, hold_ms=hold))
+                self.assertIn(sent / 1000.0, self.sleeps)
+        self.assertEqual(self.tapper.min_press_ms(), self.tapper.GRPC_MIN_PRESS_MS)
+        self.tapper._grpc_input_disabled = True                  # fell back to adb: the adb floor
+        self.assertEqual(self.tapper.min_press_ms(), self.tapper.MIN_EFFECTIVE_PRESS_MS)
+
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
         clock = iter([0.0, 0.0, 0.05, 0.1, 0.2, 0.2])   # the last: the lift time (INPUT_MIN_GAP_MS)

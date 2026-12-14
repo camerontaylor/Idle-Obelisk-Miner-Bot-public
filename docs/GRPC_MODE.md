@@ -165,7 +165,9 @@ Not verified:
 
 - That the game accepts gRPC touches like the zero-distance swipe of at least
   100 ms ([docs/DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md), "How to click
-  (settled 2026-12-12)"). That is the first in-game check.
+  (settled 2026-12-12)"). That is the first in-game check. (Since checked:
+  the game reads touches once per frame; gRPC presses and gaps default to
+  40 ms since 2026-12-14, DEVELOPMENT_NOTES.md "Touch timing is per frame".)
 - That detection still works on gRPC frames. They are not pixel-identical to
   screencap frames, and the gray image changes a lot (section "Frame parity").
 

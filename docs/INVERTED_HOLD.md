@@ -74,7 +74,8 @@ code (AUTOPLAY "bomb panel"; `floors.manage_autofire`):
 Owner 2026-12-12: one quick click fires one charge (the same short tap the
 bot uses for other UI), it lands at once, and only a hold then fires per
 tick. `TRANSMUTE_HOLD_HAND_PRESS_MS` stays a setting but defaults to a normal
-UI tap (`TAP_HOLD_MS`, 100 ms).
+UI tap (100 ms, `TAP_HOLD_MS` at the time; `TAP_HOLD_MS` is 40 ms since
+2026-12-14, this setting kept its own 100 ms).
 
 How to click (what fires, how to judge it) is in DEVELOPMENT_NOTES.md "How to
 click"; core/tapper enforces it for every press, this worker's included.

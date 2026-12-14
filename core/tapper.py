@@ -9,10 +9,13 @@ Why `input swipe x y x y <ms>` instead of `input tap`:
     that `input tap` emits. A zero-distance swipe with a real duration
     produces a proper press-and-release the game registers.
 
-    Every press is such a swipe of at least MIN_EFFECTIVE_PRESS_MS (100 ms,
-    the known effective press): hold_ms None, 0 or anything shorter sends
-    the minimum; longer holds go out as given. Never a plain `input tap`.
-    See docs/DEVELOPMENT_NOTES.md "How to click".
+    Every press is such a swipe of at least the backend's minimum press
+    (min_press_ms(): MIN_EFFECTIVE_PRESS_MS, 100 ms, over adb, the known
+    effective press; GRPC_MIN_PRESS_MS, 20 ms, over gRPC, where the game
+    reads touch state once per frame): hold_ms None, 0 or anything shorter
+    sends the minimum; longer holds go out as given. Never a plain
+    `input tap`. See docs/DEVELOPMENT_NOTES.md "How to click" and "Touch
+    timing is per frame".
 
     Default holds use bounded triangular variation when TAP_HUMANIZE_ENABLED
     is enabled (never below the minimum). Explicit hold_ms values are never
@@ -325,7 +328,7 @@ def _pace():
     right behind another input goes out up to the gap later."""
     if _input_sink is not None or input_method() != "grpc":
         return
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
     if gap <= 0:
         return
     wait = _last_lift + gap - time.monotonic()
@@ -339,7 +342,7 @@ def next_free_at() -> float:
     (the transmute phase press) that plan around the gap instead of queueing."""
     if _input_sink is not None or input_method() != "grpc":
         return 0.0                      # as _pace(): no pacing under the sink or over adb
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
     return _last_lift + gap if gap > 0 else 0.0
 
 
@@ -394,12 +397,22 @@ def send_input(*args) -> None:
             flight_recorder.note_input("input", args, result)
 
 
-MIN_EFFECTIVE_PRESS_MS = 100   # a zero-distance swipe this long fires; `input tap` does not
+MIN_EFFECTIVE_PRESS_MS = 100   # adb: a zero-distance swipe this long fires; `input tap` does not
+# gRPC: the game samples touch state once per frame (~17 ms at 58 fps); a
+# 20.5 ms press registered 98% unloaded (tools/frame_stream_probe.py,
+# docs/DEVELOPMENT_NOTES.md "Touch timing is per frame"). Floor only: the
+# default press is TAP_HOLD_MS (40 ms).
+GRPC_MIN_PRESS_MS = 20
+
+
+def min_press_ms() -> int:
+    """Shortest press the current input backend sends."""
+    return GRPC_MIN_PRESS_MS if input_method() == "grpc" else MIN_EFFECTIVE_PRESS_MS
 
 
 def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     j = int(jitter) if jitter is not None else int(getattr(s, "TAP_JITTER_PX", 4))
-    hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 100))
+    hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 40))
     if hold_ms is None and hold > 0 and getattr(s, "TAP_HUMANIZE_ENABLED", True):
         variance = float(getattr(s, "TAP_HOLD_VARIANCE_PCT", 30.0)) / 100.0
         if variance > 0:
@@ -407,7 +420,7 @@ def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
             hold = max(1, round(random.triangular(
                 hold * (1.0 - variance), hold * (1.0 + variance), hold)))
 
-    hold = max(MIN_EFFECTIVE_PRESS_MS, hold)   # None / 0 / short -> the minimum effective press
+    hold = max(min_press_ms(), hold)   # None / 0 / short -> the backend's minimum press
 
     tx = int(x) + random.randint(-j, j)
     ty = int(y) + random.randint(-j, j)
