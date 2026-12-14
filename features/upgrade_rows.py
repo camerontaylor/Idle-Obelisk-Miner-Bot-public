@@ -29,6 +29,7 @@ import config.settings as s
 ROW_X = (820, 832)          # the red frame on the row's right edge
 ROW_MIN_H = 85              # a full row is ~97 px; a clipped one is skipped
 ROW_SCAN = (150, 1390)      # below the HUD, above the Buy All bar
+HEADER_BOTTOM = 162         # the page header hides a level box above this y
 ICON_BOX = (74, 140, 12, 82)  # x1, x2, dy1, dy2 from the row top
 LEVEL_X = (690, 815)
 ICON_MATCH = 0.8            # same row >= 0.89, different rows <= 0.61 (2026-12-14 frames)
@@ -61,9 +62,11 @@ def has_level_box(img, top):
 
 
 def level_at(img, top):
-    """The row's level: 0 without a level box, None when the box is unreadable."""
+    """The row's level: 0 without a level box, None when the box is unreadable
+    or hidden under the page header (review P3: a hidden box is not level 0;
+    the frames above read the row again)."""
     if not has_level_box(img, top):
-        return 0
+        return None if top - 50 < HEADER_BOTTOM else 0
     from core.digit_reader import read_text
     for min_score in (0.8, 0.6):
         for dy in (41, 38, 44, 35, 47):

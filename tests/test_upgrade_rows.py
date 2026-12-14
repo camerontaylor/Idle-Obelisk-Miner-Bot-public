@@ -59,6 +59,10 @@ class FrameTest(unittest.TestCase):
         self.assertIsNone(ur.level_at(img, 318))
         self.assertEqual(ur.level_at(self.a, 492), 0)        # no box at all
 
+    def test_a_box_hidden_under_the_header_is_unread(self):
+        # frame A's top row edge at 318 shows its box; one at 200 could not
+        self.assertIsNone(ur.level_at(self.a, 200))
+
     def test_gray_or_missing_frame_reads_nothing(self):
         self.assertEqual(ur.find_rows(None), [])
         self.assertEqual(ur.find_rows(cv2.cvtColor(self.a, cv2.COLOR_BGR2GRAY)), [])

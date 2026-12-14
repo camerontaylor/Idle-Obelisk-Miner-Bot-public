@@ -601,8 +601,13 @@ WORKFLOWS = {
                  {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
                  {'type': 'read_metrics', 'note': 'HUD gold after (metrics gold_spent_prestige_buy)',
                   'kind': 'gold', 'label': 'after_prestige_buy'},
-                 {'type': 'read_upgrade_rows', 'note': 'upgrade row levels before the prestige (temp/upgrade_rows.jsonl)',
-                  'label': 'before_prestige'},
+                 {'type': 'if', 'on_missing_template': 'false',
+                  'note': 'only on the Upgrades page (the taps above are optional; review P3)',
+                  'branches': [{'condition': {'kind': 'template_visible', 'template': 'menu/this_prestige/upgrades/buy_all_tpl',
+                                              'roi': [600, 1395, 880, 1470], 'threshold': 0.85}, 'steps': [
+                      {'type': 'read_upgrade_rows', 'note': 'upgrade row levels before the prestige (temp/upgrade_rows.jsonl)',
+                       'label': 'before_prestige'},
+                  ]}]},
                  # no close: the Drones pin below is tapped from a menu page, as from the Sell page
              ]}]},
             {'type': 'click_template', 'note': 'Drones pin (bottom bar)', 'template': 'pins/drones_pin_tpl',
