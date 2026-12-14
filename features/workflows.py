@@ -2379,7 +2379,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     _interruptible_sleep(1.0)
     library = upgrade_rows.Library()
     seen, images = [], []
-    found, complete, previous = False, False, None
+    found, complete, previous, swiped = False, False, None, True
     for i in range(frames):
         if _cancelled():
             break
@@ -2393,13 +2393,15 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             # (review P3).
             if _cancelled():
                 break
-            scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
+            retried = scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
             _interruptible_sleep(0.9)
+            if _cancelled() or retried is False or not swiped:
+                break               # CodeRabbit: a failed swipe or a cancel is no list end (partial)
             again, _gray = _fresh_gray()
             if again is None:
                 break
             if _same_list_view(again, previous):
-                complete = found    # the list ended
+                complete = found    # the list ended (two submitted swipes moved nothing)
                 break
             img = again
             images[-1] = img
@@ -2422,7 +2424,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         if i + 1 < frames:
             if _cancelled():
                 break
-            scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
+            swiped = scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600) is not False
             _interruptible_sleep(0.9)
     # complete: the heading was found and the unlocked rows below it were all
     # passed (a cancel, a failed frame or running out of frames leaves the

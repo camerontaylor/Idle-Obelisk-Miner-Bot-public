@@ -215,6 +215,51 @@ class StepTest(unittest.TestCase):
         self.assertIn("w2_increase_upgrade_caps", rec["rows"])
         self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] * 4 + ["up"] * 3)
 
+    def run_list_end(self, scroll_result=True, cancel_at_retry=False):
+        """Heading frame, then the same view twice (a still list)."""
+        from features import workflows, metrics, econ
+        top = cv2.imread(str(FRAME_TOP))
+        state = {"retry": False}
+
+        def scroll(direction, **kw):
+            if direction == "up" and kw.get("distance") == 650 and state.get("step_done"):
+                state["retry"] = True
+            if direction == "up" and kw.get("distance") == 650:
+                state["step_done"] = True
+            return scroll_result if direction == "up" else True
+
+        def cancelled():
+            return cancel_at_retry and state["retry"]
+        recorded = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll", side_effect=scroll), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", side_effect=cancelled), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=lambda: (top.copy(), None)), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.append(k)), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        return rec, recorded
+
+    def test_a_still_list_after_submitted_swipes_is_the_end(self):
+        rec, recorded = self.run_list_end()
+        self.assertTrue(rec["complete"])
+        self.assertIn("w2_upgrade_levels", recorded)
+
+    def test_a_failed_swipe_is_no_list_end(self):
+        rec, recorded = self.run_list_end(scroll_result=False)
+        self.assertFalse(rec["complete"])
+        self.assertNotIn("w2_upgrade_levels", recorded)
+
+    def test_a_cancel_during_the_retry_is_no_list_end(self):
+        rec, recorded = self.run_list_end(cancel_at_retry=True)
+        self.assertFalse(rec["complete"])
+        self.assertNotIn("w2_upgrade_levels", recorded)
+
     def run_cut_short(self, cancel_after, frame=FRAME_TOP):
         from features import workflows, metrics, econ
         calls, recorded = [0], []
