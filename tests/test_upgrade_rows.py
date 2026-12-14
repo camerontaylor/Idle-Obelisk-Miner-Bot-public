@@ -164,6 +164,7 @@ class StepTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
                 mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_upgrades_to_top", return_value=True), \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", return_value=False), \
                 mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
@@ -175,10 +176,10 @@ class StepTest(unittest.TestCase):
             self.assertTrue(workflows._step_read_upgrade_rows({"label": "after_buy_all"},
                                                               {"name": "t", "steps": []}))
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
-        # 4 swipes to the top, a step down after each frame until a frame
-        # past the heading shows no unlocked row; never a tap. The first
+        # (the swipes to the top are tested below) a step down after each
+        # frame until a frame past the heading shows no unlocked row; never a tap. The first
         # frame's rows (above the heading) are not read.
-        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] * 4 + ["up"] * 3)
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["up"] * 3)
         self.assertEqual(rec["rows"], {"w2_bomb_damage": 30, "w2_pdmg_per_statue": 33, "w2_exp_gain": 39,
                                        "w2_bomb_ultra_crit": 0, "w2_lootbug_loot_multi": 0,
                                        "w2_pdmg_per_statue_2": 0, "w2_increase_upgrade_caps": 0})
@@ -194,6 +195,7 @@ class StepTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
                 mock.patch.object(workflows, "scroll"), \
+                mock.patch.object(workflows, "_upgrades_to_top", return_value=True), \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", return_value=False), \
                 mock.patch.object(workflows, "_fresh_gray",
@@ -215,6 +217,7 @@ class StepTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
                 mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_upgrades_to_top", return_value=True), \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", return_value=False), \
                 mock.patch.object(workflows, "_fresh_gray",
@@ -228,7 +231,7 @@ class StepTest(unittest.TestCase):
         self.assertTrue(rec["complete"])
         self.assertIn("w2_lootbug_loot_multi", rec["rows"])        # read only from the retry's frame
         self.assertIn("w2_increase_upgrade_caps", rec["rows"])
-        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] * 4 + ["up"] * 3)
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["up"] * 3)
 
     def run_list_end(self, scroll_result=True, cancel_at_retry=False):
         """Heading frame, then the same view twice (a still list)."""
@@ -304,17 +307,72 @@ class StepTest(unittest.TestCase):
         self.assertNotIn("w2_upgrade_levels", recorded)
 
     def test_a_cancel_during_the_swipes_sends_no_more_swipes(self):
+        # the step's check and the first swipe's pass, the second swipe's cancels
         scroll, rec, recorded = self.run_cut_short(cancel_after=2)
-        self.assertEqual(scroll.call_count, 2)
+        self.assertEqual(scroll.call_count, 1)
         self.assertIsNone(rec)
         self.assertEqual(recorded, [])
 
     def test_a_scan_cut_short_is_marked_partial_and_not_counted(self):
-        # 4 checks pass the swipes and the first frame, the 5th (before the next scroll) cancels
+        # the step's check and three swipes' to the top (two still views), the
+        # first frame's pass; the 6th (before the next scroll) cancels
         scroll, rec, recorded = self.run_cut_short(cancel_after=5)
         self.assertFalse(rec["complete"])
         self.assertEqual(rec["rows"]["w2_exp_gain"], 39)
         self.assertNotIn("w2_upgrade_levels", recorded)
+
+    def run_to_top(self, frames, cancel_after=99):
+        from features import workflows
+        calls = [0]
+
+        def cancelled():
+            calls[0] += 1
+            return calls[0] > cancel_after
+        with mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", side_effect=cancelled), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]):
+            done = workflows._upgrades_to_top()
+        return done, [c.args[0] for c in scroll.call_args_list]
+
+    def test_the_list_is_swiped_up_until_it_stops_moving(self):
+        # from the bottom (World 4) past World 3 to the top: more than the
+        # four fixed swipes of before, and one more to see it still
+        moving = [cv2.imread(str(f)) for f in (FRAME_BOTTOM, FRAME_LOCKED, FRAME_MID, FRAME_A, FRAME_B)]
+        top = cv2.imread(str(FRAME_TOP))
+        done, swipes = self.run_to_top(moving + [top, top.copy(), top.copy()])
+        self.assertTrue(done)
+        self.assertEqual(swipes, ["down"] * 8)
+
+    def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
+        # CodeRabbit: below the heading, one still view (a dropped swipe) and a
+        # failed capture must not end the swipes; two still views do
+        a, b, top = (cv2.imread(str(f)) for f in (FRAME_A, FRAME_B, FRAME_TOP))
+        frames = [(a, None), (a.copy(), None), (None, None), (b, None), (top, None),
+                  (top.copy(), None), (top.copy(), None)]
+        from features import workflows
+        with mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=frames):
+            self.assertTrue(workflows._upgrades_to_top())
+        self.assertEqual(scroll.call_count, 7)
+
+    def test_a_list_that_never_stops_is_swiped_at_most_the_cap(self):
+        from features import workflows
+        a, b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))
+        frames = [a if i % 2 else b for i in range(workflows._UPGRADES_TOP_SWIPES)]
+        with mock.patch.object(workflows, "_log_step") as log:
+            done, swipes = self.run_to_top(frames)
+        self.assertTrue(done)
+        self.assertEqual(len(swipes), workflows._UPGRADES_TOP_SWIPES)
+        self.assertIn("not confirmed", log.call_args.args[0])
+
+    def test_a_cancel_on_the_way_up_stops_the_swipes(self):
+        a, b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))
+        done, swipes = self.run_to_top([a, b, a], cancel_after=2)
+        self.assertFalse(done)
+        self.assertEqual(swipes, ["down"] * 2)
 
     def test_a_tracked_name_wins_over_a_learned_one(self):
         with tempfile.TemporaryDirectory() as named, tempfile.TemporaryDirectory() as learned:

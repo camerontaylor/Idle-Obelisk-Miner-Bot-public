@@ -46,6 +46,33 @@ Local, unversioned changes (`config/user_workflows.json`,
   capture, path estimate per input method), the workflow and stuck-guard tests, the config tests and
   tests/test_dashboard_editors.cjs. Not verified in game: the page-open time under the poll, the
   re-hold rate with the new frame timing, and whether 150 s ever fills the field.
+||||||| 5e68609
+### Upgrades: the row scan swipes to the list top until the list stops
+
+- The 17:24 and 17:25 scans (level 149-164) read nothing: their first frame showed World 3 and 4
+  locked rows. The game keeps the list where the previous scan left it (the bottom), about 7500 px
+  from the top late in a run, and the four fixed 1000 px swipes fell short of the heading.
+- `_upgrades_to_top()` in `features/workflows.py` now swipes towards the top until two frames in a
+  row match the one before (a single still view may be a dropped swipe; a failed capture counts as
+  no view), at most 12 swipes with a fresh frame 0.6 s after each, and logs when the top is not
+  confirmed; then the top-down scan runs as before. A cancel stops the swipes.
+- Verified: `tests/test_upgrade_rows.py` (31 OK; new: eight swipes from the bottom, a dropped swipe
+  and a missing frame are no top, the cap with its log line, a cancel on the way up). Live: pending
+  the next buy cycle.
+
+### Perf logger: machine load and the game's frame rate every 15 s
+
+- Owner 2026-12-14: "Can we easily keep logs of the load on the machine and the frame rate over
+  time?" ... "Build and set that up to collect some timings under activity." Touch reliability
+  follows the game's frame interval, so press/gap settings (now 40 ms) are judged against it.
+- Change: `tools/perf_logger.py` (no bot imports): host load, free memory and swap, qemu and bot
+  CPU % (cputime delta), guest load and CPU % (/proc/stat delta), and the game's frame timings
+  from `dumpsys SurfaceFlinger --latency` (fps, interval p50/p95/max, frames over 33/50 ms, only
+  frames not counted before). `--report` buckets the log. Set up on saturn as the launchd job
+  `local.obelisk-perf-logger` (not in git; nice 10, Background), writing
+  `logs/perf/perf-YYYY-MM-DD.jsonl` in the live checkout, 14 days kept.
+- Verified: tests/test_perf_logger.py; live `--once` and the first launchd samples (59 fps, p95
+  20 ms). Not verified: behaviour across an emulator restart (the layer is re-found by name).
 
 ### Taps: 40 ms press and 40 ms gap over gRPC (dashboard settings)
 
