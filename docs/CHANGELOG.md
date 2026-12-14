@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### ws-scrcpy froze on the phone: HTTPS at obelisk-screen.wedrifid.dev, use WebCodecs
+
+- Problem (owner): the ws-scrcpy view on the phone froze over time and needed
+  frequent refreshes.
+- Cause: the MSE ("H264 Converter") player's stall check uses limits in
+  seconds (0.2 s buffer on non-Mac Chrome). Our patch's 10 fps (fd6da2d,
+  2026-12-08; upstream 60) leaves two frames of slack, so the player seeks to
+  the buffer end about once a second and drops nearly every frame. Since
+  2026-12-10 the phone also gets the full 896x1600 stream. The WebCodecs
+  player has no such timeline but needs HTTPS, which `http://saturn:8000`
+  lacked.
+- Change (outside this repo): Caddy on ceres serves ws-scrcpy at
+  <https://obelisk-screen.wedrifid.dev/> (dotfiles e1c3529c, infra 8d0b74b,
+  DNS by `ensure-fleet-dns --apply`). AUTOPLAY.md says to use WebCodecs on
+  phones. ws-scrcpy itself is unchanged.
+- Verified: headless Chrome probe on saturn (Android UA/platform), see
+  AUTOPLAY.md; WebCodecs over the new hostname ran 3 min clean (10 fps in and
+  decoded, no drops). `caddy validate`, `render-fleet-page --check-caddy` (36
+  == 36). Not verified: the owner's real phone.
+
 ### Founders: a claim runs the whole bomb rotation at once
 
 - Owner 2026-12-14: "Alter the founders workflow to immediately run the bomb rotation. (This is so the

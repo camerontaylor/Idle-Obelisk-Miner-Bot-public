@@ -52,6 +52,24 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   uses saturn's adb server (port 5037) and starts its own scrcpy server on
   every listed device, also a phone attached by wireless debugging. Taps
   from the viewer reach the game while the bot plays.
+- Phones: open <https://obelisk-screen.wedrifid.dev/> (since 2026-12-14; Caddy
+  on ceres, tailnet only, proxies to the tailnet IP `100.104.76.127:8000` with
+  `header_up Host saturn.tail58546e.ts.net:8000`, because `tailscale serve`
+  routes by Host and answers 404 to a bare IP; vhost in dotfiles
+  `configs/caddy/Caddyfile`, card in infra `web/catalog.toml`) and pick the
+  **WebCodecs** player. Do not use "H264 Converter" (MSE) on a phone: its
+  stall check runs on every frame with limits in seconds (`MAX_BUFFER` 0.2 s
+  outside Mac Chrome and Safari, recover 200 ms), which is two frames at 10
+  fps, so it seeks to the buffer end about once a second and Chrome drops
+  nearly every frame; the picture freezes and needs a refresh. Measured
+  2026-12-14 with a headless Chrome probe (Android UA and platform): MSE 55
+  of 55 frames dropped per 5 s; MSE with 0.9 s / 300 ms clean for 2.5 min,
+  then stuck in the same loop after a stutter; WebCodecs 10 fps in, 10
+  decoded, queue 0, no drops, also through Caddy. WebCodecs (VideoDecoder)
+  needs a secure context, so the plain-HTTP `http://saturn:8000` never offers
+  it on a phone. Desktop Mac Chrome gets `MAX_BUFFER` 0.9 s and hides the
+  problem. The probe is `~/tmp/wsprobe/probe.js` on saturn (read-only viewer,
+  no input).
 - From a Linux machine: scrcpy through an SSH tunnel to saturn's adb server
   (quaoar: `~/bin/saturn-scrcpy`). Never let a remote client run
   `adb kill-server` or use a mismatched adb version against the tunnel: it
