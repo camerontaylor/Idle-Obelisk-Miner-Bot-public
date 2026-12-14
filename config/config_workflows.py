@@ -129,8 +129,12 @@ def _menu_page_open():
 # A template only the named page shows, at the roi/threshold it is used with in
 # the live steps (all four are drawn on every visit, which is why the steps
 # below already rely on them).
+# Owner 2026-12-14: the Contracts marker was the optional Complete button, which
+# is only drawn while a contract is ready to complete, so the settle never met
+# its condition live (two runs); the Auto Complete label is always on the page
+# (1.000 on all 9 Contracts fixtures, no other fixture matches it).
 PAGE_MARKERS = {
-    'contracts': ('menu/this_prestige/contracts/complete_tpl', [300, 410, 600, 520], 0.9),
+    'contracts': ('menu/this_prestige/contracts/auto_complete_tpl', [40, 150, 330, 235], 0.9),
     'craft': ('menu/this_prestige/craft/craft_all_tpl', [480, 1395, 780, 1470], 0.85),
     'sell': ('menu/this_prestige/sell/sell_all_label_tpl', [380, 1380, 640, 1480], 0.9),
     'upgrades': ('menu/this_prestige/upgrades/buy_all_tpl', [600, 1395, 880, 1470], 0.85),

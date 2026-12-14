@@ -12,6 +12,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Contracts page-open settle: the Auto Complete label is the marker
+
+- Branch `fix/contracts-page-marker` off `462f289` (PR #72 merged). Owner report
+  from the automator, live on 462f289 since 23:40:47: 17 settles met their
+  condition after 0.13 s on average (max 0.14 s) and no failures, but the
+  Contracts page-open settle never matched - `[WF] settle: ...complete_tpl...
+  not seen within 1.0s` in both runs (23:51:20, 00:02:08). `complete_tpl` is the
+  optional Complete button, drawn only while a contract is ready to complete,
+  so it cannot mark the page; the cost was only the old 1.0 s wait.
+- New marker `menu/this_prestige/contracts/auto_complete_tpl` (a crop of the
+  Auto Complete label box, 226x40 at x 54-280, y 166-206, from
+  `tests/data/contracts/contracts_w2_lit.png`), roi `[40, 150, 330, 235]`, the
+  same 0.9 threshold; `settle_timeout_s` stays 1.0. The label is drawn on every
+  visit; the checkbox state below it is outside the crop.
+- Measured on the 9 Contracts page fixtures (7 in `tests/data/contracts/`, plus
+  `metrics/contracts_exp_gain_6_6.png` and
+  `pins/contracts_page_pins_craft_upgrades_drones.png`): score 1.000 on all 9 at
+  the configured roi. A whole-frame scan of all 918 fixtures at 0.9 matches
+  only those 9 - no other page. `complete_tpl` scored 0.62-0.90 and matched
+  none. Row and heading templates were rejected: `exp_gain_tpl` matches 1 of 7,
+  `base_game_speed_tpl` 3 of 7 (they depend on the list scroll), and the bottom
+  Buy 1 / Buy Max buttons have four different selected/greyed appearances
+  (`buy_1_tpl` 1.000 on 2 of 7, 0.956 on the rest).
+- Tests: `test_workflow_engine.BuiltInSettleTests.PAGE_FIXTURES` plus
+  `test_page_marker_matches_every_frame_of_its_page` (every configured marker
+  against every captured frame of its own page: Contracts 9, Sell 6, Upgrades
+  10; the Craft page has no fixture and stays existence-only) and
+  `test_page_markers_do_not_match_other_pages`. The first fails for the old
+  `complete_tpl` marker on all 9 Contracts frames.
+
 ### Workflow timing: read-only `settle` waits and polled feature waits
 
 - Commits 74c621a, 222e520 (the second drops the step-level poll conversions
