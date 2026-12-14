@@ -446,10 +446,10 @@ def _save_near_miss(frames, spec, dt):
                 f"{[len(_blobs(f, spec)) for f in frames]}) -> saved temp/catch_debug/{name}_*.png", "TXT")
 
 
-def _save_set(prefix, frames):
+def _save_set(prefix, frames, keep=None):
     """Write three frames to temp/catch_debug/<prefix><stamp>_<i>.png and keep
     only the newest DEBUG_KEEP files of that prefix (the folder reached 219 MB
-    in a day). Returns the set name, or "" on a write error."""
+    in a day; `keep` overrides it for one prefix). Returns the set name, or "" on a write error."""
     try:
         out = s.TEMP_DIR / "catch_debug"
         out.mkdir(parents=True, exist_ok=True)
@@ -457,7 +457,7 @@ def _save_set(prefix, frames):
         for i, img in enumerate(frames):
             cv2.imwrite(str(out / f"{name}_{i}.png"), img)
         mine = sorted((f for f in out.glob(f"{prefix}2*.png")), key=lambda f: f.name)
-        for old in mine[:-DEBUG_KEEP]:
+        for old in mine[:-(keep or DEBUG_KEEP)]:
             old.unlink()
         return name
     except OSError:
