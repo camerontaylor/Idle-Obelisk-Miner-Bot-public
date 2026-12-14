@@ -79,11 +79,11 @@ LOG_BACKUP_COUNT = 3
 
 # ========= Tap =========
 TAP_JITTER_PX = 4   # default +/- pixel jitter for tap()
-TAP_HOLD_MS = 100   # press duration; 0 or under 100 = the minimum effective press (core/tapper)
+TAP_HOLD_MS = 40    # press duration; 0 or under the backend minimum (adb 100, gRPC 20) = that minimum (core/tapper)
 TAP_HUMANIZE_ENABLED = True  # vary default hold duration; explicit workflow holds stay exact
 TAP_HOLD_VARIANCE_PCT = 30.0  # bounded +/- duration variation, concentrated near TAP_HOLD_MS
 INPUT_METHOD = "adb"  # adb: `adb shell input`; grpc: touches over the emulator gRPC API (docs/GRPC_MODE.md)
-INPUT_MIN_GAP_MS = 120  # least time from one finger lift to the next touch; gRPC input only: the game drops a touch sent at once after another
+INPUT_MIN_GAP_MS = 40  # least time from one finger lift to the next touch; gRPC input only: the game drops a touch sent at once after another
 
 # ========= Game-running detection (game_state.py) =========
 RUNNING_TEMPLATE = "game_running.png"

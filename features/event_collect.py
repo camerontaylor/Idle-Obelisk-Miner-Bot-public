@@ -91,7 +91,7 @@ OFF_LANES = ((5, 120), (780, 895))       # page background beside the field
 # false rainbows (09:10 and 09:18 taps on the player, 2026-12-05).
 PLAYER_RADIUS = 110
 WHITE_CORE_MIN = 40        # white px within 22 px of a flake's centre (seen 147-494)
-FLAKE_TAP_MS = 40          # press per snowflake tap (default taps ~100 ms +-30%)
+FLAKE_TAP_MS = 40          # press per snowflake tap (default taps 40 ms +-30%; adb raises it to 100)
 FLAKE_ORDER = ("rainbow", "gold", "blue", "purple")   # tap order: most valuable first
 CORRUPT_HUES = (125, 165)  # ground hue of the corrupted stage (pink ~140; snow ~107)
 # Basic snowflake of the corrupted stage (purple_mask): 2391-2669 px per

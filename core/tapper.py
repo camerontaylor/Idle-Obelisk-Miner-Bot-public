@@ -9,10 +9,13 @@ Why `input swipe x y x y <ms>` instead of `input tap`:
     that `input tap` emits. A zero-distance swipe with a real duration
     produces a proper press-and-release the game registers.
 
-    Every press is such a swipe of at least MIN_EFFECTIVE_PRESS_MS (100 ms,
-    the known effective press): hold_ms None, 0 or anything shorter sends
-    the minimum; longer holds go out as given. Never a plain `input tap`.
-    See docs/DEVELOPMENT_NOTES.md "How to click".
+    Every press is such a swipe of at least the backend's minimum press
+    (min_press_ms(): MIN_EFFECTIVE_PRESS_MS, 100 ms, over adb, the known
+    effective press; GRPC_MIN_PRESS_MS, 20 ms, over gRPC, where the game
+    reads touch state once per frame): hold_ms None, 0 or anything shorter
+    sends the minimum; longer holds go out as given. Never a plain
+    `input tap`. See docs/DEVELOPMENT_NOTES.md "How to click" and "Touch
+    timing is per frame".
 
     Default holds use bounded triangular variation when TAP_HUMANIZE_ENABLED
     is enabled (never below the minimum). Explicit hold_ms values are never
@@ -245,7 +248,8 @@ def _int_args(values):
 
 def _send_input_command(args):
     """One `input` command over the configured backend (caller holds the
-    gate). Raises on failure; a failed gRPC press is never re-sent."""
+    gate). Raises on failure; a failed gRPC press is never re-sent. Returns
+    the args as sent (an adb press may be raised to the adb minimum)."""
     numbers = _int_args(args[1:]) if args[:1] == ("swipe",) and len(args) == 6 else None
     if numbers is not None and isinstance(args[5], float):
         numbers = None      # `input swipe` parses the duration as an int ("100.0" fails): adb decides
@@ -257,8 +261,23 @@ def _send_input_command(args):
             except Exception as exc:
                 _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}", _gesture_at(client))
                 raise
-            return
+            return args
+    args = _adb_press_floor(args, numbers)
     adb("shell", "input", *[str(a) for a in args])
+    return args
+
+
+def _adb_press_floor(args, numbers):
+    """A press (zero-distance swipe) that ends up on adb goes out at least
+    MIN_EFFECTIVE_PRESS_MS long. Its hold was chosen for the backend in use
+    when the tap was built (gRPC: 20 ms floor); gRPC that fails to set up
+    switches to adb inside the send, so the adb floor is applied here too.
+    Swipes that move keep their duration."""
+    if numbers is None or numbers[0] != numbers[2] or numbers[1] != numbers[3]:
+        return args
+    if not 0 <= numbers[4] < MIN_EFFECTIVE_PRESS_MS:   # negative: adb's own default, unchanged
+        return args
+    return tuple(args[:5]) + (MIN_EFFECTIVE_PRESS_MS,)
 
 
 def _hold_target(x, y):
@@ -325,7 +344,7 @@ def _pace():
     right behind another input goes out up to the gap later."""
     if _input_sink is not None or input_method() != "grpc":
         return
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
     if gap <= 0:
         return
     wait = _last_lift + gap - time.monotonic()
@@ -339,7 +358,7 @@ def next_free_at() -> float:
     (the transmute phase press) that plan around the gap instead of queueing."""
     if _input_sink is not None or input_method() != "grpc":
         return 0.0                      # as _pace(): no pacing under the sink or over adb
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
     return _last_lift + gap if gap > 0 else 0.0
 
 
@@ -385,7 +404,7 @@ def send_input(*args) -> None:
             if _input_sink is not None:
                 _input_sink("input", args)
             else:
-                _send_input_command(args)
+                args = _send_input_command(args)   # as sent: the recorder notes that
             result = "sent"
         finally:
             _lifted()
@@ -394,12 +413,22 @@ def send_input(*args) -> None:
             flight_recorder.note_input("input", args, result)
 
 
-MIN_EFFECTIVE_PRESS_MS = 100   # a zero-distance swipe this long fires; `input tap` does not
+MIN_EFFECTIVE_PRESS_MS = 100   # adb: a zero-distance swipe this long fires; `input tap` does not
+# gRPC: the game samples touch state once per frame (~17 ms at 58 fps); a
+# 20.5 ms press registered 98% unloaded (tools/frame_stream_probe.py,
+# docs/DEVELOPMENT_NOTES.md "Touch timing is per frame"). Floor only: the
+# default press is TAP_HOLD_MS (40 ms).
+GRPC_MIN_PRESS_MS = 20
+
+
+def min_press_ms() -> int:
+    """Shortest press the current input backend sends."""
+    return GRPC_MIN_PRESS_MS if input_method() == "grpc" else MIN_EFFECTIVE_PRESS_MS
 
 
 def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     j = int(jitter) if jitter is not None else int(getattr(s, "TAP_JITTER_PX", 4))
-    hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 100))
+    hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 40))
     if hold_ms is None and hold > 0 and getattr(s, "TAP_HUMANIZE_ENABLED", True):
         variance = float(getattr(s, "TAP_HOLD_VARIANCE_PCT", 30.0)) / 100.0
         if variance > 0:
@@ -407,7 +436,7 @@ def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
             hold = max(1, round(random.triangular(
                 hold * (1.0 - variance), hold * (1.0 + variance), hold)))
 
-    hold = max(MIN_EFFECTIVE_PRESS_MS, hold)   # None / 0 / short -> the minimum effective press
+    hold = max(min_press_ms(), hold)   # None / 0 / short -> the backend's minimum press
 
     tx = int(x) + random.randint(-j, j)
     ty = int(y) + random.randint(-j, j)
@@ -601,7 +630,7 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
             return "tapped"
         _pace()
         try:
-            _send_input_command(args)
+            args = _send_input_command(args)   # as sent: the recorder notes that
         except Exception:
             flight_recorder.note_input("passive_tap", args, "failed")
             return "failed"

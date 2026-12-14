@@ -25,6 +25,36 @@ Local, unversioned changes (`config/user_workflows.json`,
   and a missing frame are no top, the cap with its log line, a cancel on the way up). Live: pending
   the next buy cycle.
 
+### Perf logger: machine load and the game's frame rate every 15 s
+
+- Owner 2026-12-14: "Can we easily keep logs of the load on the machine and the frame rate over
+  time?" ... "Build and set that up to collect some timings under activity." Touch reliability
+  follows the game's frame interval, so press/gap settings (now 40 ms) are judged against it.
+- Change: `tools/perf_logger.py` (no bot imports): host load, free memory and swap, qemu and bot
+  CPU % (cputime delta), guest load and CPU % (/proc/stat delta), and the game's frame timings
+  from `dumpsys SurfaceFlinger --latency` (fps, interval p50/p95/max, frames over 33/50 ms, only
+  frames not counted before). `--report` buckets the log. Set up on saturn as the launchd job
+  `local.obelisk-perf-logger` (not in git; nice 10, Background), writing
+  `logs/perf/perf-YYYY-MM-DD.jsonl` in the live checkout, 14 days kept.
+- Verified: tests/test_perf_logger.py; live `--once` and the first launchd samples (59 fps, p95
+  20 ms). Not verified: behaviour across an emulator restart (the layer is re-found by name).
+
+### Taps: 40 ms press and 40 ms gap over gRPC (dashboard settings)
+
+- Owner 2026-12-14: "change the time holding and between to 40ms. But make that configurable in
+  the UI." The frame probes showed the game reads touches once per frame (~17 ms at 58 fps): 20 ms
+  presses and 25 ms gaps registered 98-100 % at normal load (DEVELOPMENT_NOTES.md "Touch timing is
+  per frame").
+- Change: `TAP_HOLD_MS` 100 -> 40 and `INPUT_MIN_GAP_MS` 120 -> 40 (both already in the dashboard's
+  tapping section; hints updated). `core/tapper` raises a short press to the backend's minimum,
+  `min_press_ms()`: 100 ms over adb as before, 20 ms over gRPC (`GRPC_MIN_PRESS_MS`), where it was
+  100 for both. Explicit holds of 20-99 ms now go out as given over gRPC (snowflake taps, 40 ms).
+  `TRANSMUTE_HOLD_HAND_PRESS_MS` keeps its own 100 ms. The transmute phase press plans around the
+  gap (`next_free_at`), so it gets up to 80 ms less pacing delay.
+- Verified: tests/test_tapper.py (new gRPC floor test), settings/config/registry, transmute hold,
+  autoplay, workflow engine and JavaScript tests. Not verified in game yet: whether 40 ms misses
+  anything live; next are the perf log and 40/30 ms tests under normal play.
+
 ### Upgrades: header-clipped rows skipped; Pickaxe Super Crit named
 
 - Live check of the top-down scan (17:18 and 17:23, both complete): the heading was found, the 12

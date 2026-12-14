@@ -621,6 +621,12 @@ account supports none of the codex models, checked 2026-12-03.) Stop it by delet
 the agent.
 
 
+Load and frame rate over time: `python3 tools/perf_logger.py --report --hours 6
+--bucket 30` (log written by the launchd job `local.obelisk-perf-logger`,
+`~/Library/LaunchAgents/local.obelisk-perf-logger.plist`; stop it with
+`launchctl bootout gui/$(id -u)/local.obelisk-perf-logger`). See
+DEVELOPMENT_NOTES.md "Load and frame-rate log".
+
 `grep -v SCREENSHOT ~/repos/Idle-Obelisk-Miner-Bot/bot.log | tail -100`, or
 the dashboard log. Healthy signs:
 
