@@ -328,7 +328,7 @@ def _wf_screen(force: bool = False, color: bool = False):
 # flight-recorder incident is requested (rate limited by the recorder).
 EXPECT_TIMEOUT_S = 2.0
 EXPECT_RETRIES = 1
-EXPECT_POLL_S = 0.1
+EXPECT_POLL_S = 0.3
 
 # `settle` (2026-12-14): a READ-ONLY wait after a step's own taps, for the page
 # or panel the tap opens. Unlike `expect` it never taps again and never fails:
@@ -2068,66 +2068,6 @@ def _record_row_level(name, img, cy, row_state):
         bot_log(f"[METRIC] contract level not recorded: {exc}", "TXT")
 
 
-def _wait_frames_stable(before, max_s, box=None, min_move=2.0, same=2.0):
-    """Fresh colour frames until the view moved from `before` and then stopped
-    (two consecutive frames match in `box`). The scroll settle: the game's
-    fling can run for a moment after a drag, and a frame taken too early is a
-    half-scrolled list. `max_s` is the old fixed sleep, so a list already at
-    its end (no move) costs exactly the old wait; a normal scroll returns in
-    about 0.2-0.4 s. Returns the last frame (or None when every capture
-    failed)."""
-    def band(img):
-        if img is None:
-            return None
-        if box:
-            x1, y1, x2, y2 = box
-            return img[y1:y2, x1:x2].astype(np.int16)
-        return img.astype(np.int16)
-
-    started = time.monotonic()
-    prev, moved, last = before, False, None
-    while time.monotonic() - started < max_s and not _cancelled():
-        _interruptible_sleep(0.1)
-        img = _wf_screen(force=True, color=True)
-        if img is None:
-            continue
-        b, pb = band(img), band(prev)
-        if b is not None and pb is not None and b.shape == pb.shape:
-            diff = float(np.abs(b - pb).mean())
-            if diff >= min_move:
-                moved = True
-            elif moved and diff < same:
-                return img
-        prev, last = img, img
-    return last
-
-
-def _wait_row_bought(img, tpl_path, roi, thr, cy, before_state, before_level, bx1, bx2, min_red,
-                     locked_path, wait_s):
-    """Fresh frames after a Buy 1 tap until the purchase shows: the button
-    state changed (dark, locked, Maxed), the level box changed, or the row
-    went (bought to its max, hidden). Bounded by `wait_s`, the old fixed
-    wait, so a tap that registered nothing costs exactly the old wait and the
-    caller taps again as before. Returns the last frame (or None)."""
-    started = time.monotonic()
-    last = None
-    while time.monotonic() - started < wait_s and not _cancelled():
-        _interruptible_sleep(0.1)
-        img = _wf_screen(force=True, color=True)
-        if img is None:
-            continue
-        last = img
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        if not find_template(gray, tpl_path, roi=roi, threshold=thr)["found"]:
-            return img                      # hidden after its last level
-        if _row_state(img, gray, cy, bx1, bx2, min_red, locked_path) != before_state:
-            return img
-        level = _row_level(img, cy)
-        if before_level is not None and level is not None and level != before_level:
-            return img
-    return last
-
-
 # Bomb panel slots (centre of the icon) for the counts read by read_metrics.
 _BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131), "d20": (411, 1131),
                "basic": (140, 1231), "chain": (232, 1231), "exp": (412, 1231), "mega": (501, 1231),
@@ -2305,19 +2245,14 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             if state_ == "lit" and row_taps < max_taps:
                 _log_step(f"[WF] buy_rows: '{name}'{' (unlock)' if unlock else ''} -> tap", wf)
                 x, y = _lit_buttons(img, (bx1, cy - 60, bx2, cy + 60), min_red)[0]
-                before_level = _row_level(img, cy)
                 if tap(x, y, jitter=4, name=f"buy_rows:{name}"):
                     taps += 1
                 row_taps += 1
                 # 2026-12-09 20:09: a row bought to its max vanishes at once
                 # (hidden maxed); gone after our own tap is not "scrolled past"
                 seen.discard(i)
-                # 2026-12-14: poll for the purchase (state, level or row gone)
-                # instead of the fixed wait; a tap that registered nothing
-                # costs the old wait and the loop taps again, as before.
-                img = _wait_row_bought(img, tpl(name), (rx1, ry1, rx2, ry2), thr, cy, state_,
-                                       before_level, bx1, bx2, min_red, locked_path, wait_s)
-                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+                _interruptible_sleep(wait_s)
+                img = None
                 continue
             if not unlock:
                 _record_row_level(name, img, cy, state_)
@@ -2335,8 +2270,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             scroll("down", area=area, distance=distance // 2, duration_ms=duration)
             scrolls += 1
             prev = None
-            img = _wait_frames_stable(img, 0.8, box=(rx1, ry1, rx2, ry2))
-            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+            _interruptible_sleep(0.8)
+            img = None
             continue
         if hidden_maxed and not m["found"] and any(find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
                                 for later, _u in entries[i + 1:]):
@@ -2356,8 +2291,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
         prev = band
         scroll("up", area=area, distance=distance // 2 if short else distance, duration_ms=duration)
         scrolls += 1
-        img = _wait_frames_stable(img, 0.8, box=(rx1, ry1, rx2, ry2))
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+        _interruptible_sleep(0.8)
+        img = None
     tail = f"; stopped: {stop}" if stop else ""
     _log_step(f"[WF] buy_rows: {taps} purchase(s), {scrolls} scroll(s){tail}", wf)
     if stop or _cancelled():
@@ -2410,18 +2345,13 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     if not _tap_template(gray, _SELL_TPL + "lock_all_tpl.png", (100, 1380, 330, 1470), 0.85, "sell:lock_all"):
         _log_step("[SELL] Lock All button not found: nothing sold", wf)
         return True
-    img = _wait_frames_stable(img, 0.8, box=_SELL_LIST_ROI)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+    _interruptible_sleep(0.8)
     if not ores:
         _log_step(f"[SELL] rows locked; nothing to sell yet ({econ.summary()})", wf)
         return True
+    img, gray = _fresh_gray()
     if _tap_template(gray, _SELL_TPL + "quick_jump_w2_tpl.png", (420, 95, 600, 175), 0.85, "sell:quick_jump_w2"):
-        # the quick jump scrolls to the World 2 rows: wait for one of them
-        def _row_visible(frame):
-            g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            return any(find_template(g, f"{_SELL_TPL}row_{ore.lower()}_tpl.png", roi=_SELL_LIST_ROI,
-                                     threshold=0.88)["found"] for ore in ores)
-        poll_frames(lambda: _fresh_gray()[0], _row_visible, 1.0, sleep=_interruptible_sleep)
+        _interruptible_sleep(1.0)
     todo, unlocked = list(ores), []
     for page in range(3):
         img, gray = _fresh_gray()
@@ -2433,16 +2363,11 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
                 tap(80, m["cy"] + _SELL_LOCK_DY, jitter=3, name=f"sell:unlock_{ore.lower()}")
                 todo.remove(ore)
                 unlocked.append(ore)
-                y = max(0, m["cy"])
-                img = _wait_frames_stable(img, 0.4, box=(60, y, 115, y + 45))
-                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
-                if gray is None:
-                    break
+                _interruptible_sleep(0.4)
         if not todo or _cancelled():
             break
         scroll("up", area=(850, 420, 900, 1350), distance=500, duration_ms=600)
-        img = _wait_frames_stable(img, 0.9, box=_SELL_LIST_ROI)
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+        _interruptible_sleep(0.9)
     if not unlocked:
         _log_step(f"[SELL] no surplus row found ({', '.join(ores)})", wf)
         return True
@@ -2494,26 +2419,6 @@ def _exp_gain_level_at(img, ly):
     return None
 
 
-def _wait_exp_gain_level(ly, before_level, max_s):
-    """Fresh frames after one Exp Gain Buy tap until its level box changes (or
-    the row goes), at most `max_s` - the old fixed wait, so an unreadable box
-    costs exactly what it did. Returns the last frame (or None)."""
-    started = time.monotonic()
-    last = None
-    while time.monotonic() - started < max_s and not _cancelled():
-        _interruptible_sleep(0.1)
-        img = _wf_screen(force=True, color=True)
-        if img is None:
-            continue
-        last = img
-        now = _exp_gain_level_at(img, ly)
-        if now is not None and now != before_level:
-            return img
-        if not _find_exp_gain(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)).get("found"):
-            return img                     # the row went (maxed)
-    return last
-
-
 def _save_unread_frame(img):
     """Keep the frame of an unreadable Exp Gain box for new digit templates."""
     try:
@@ -2545,12 +2450,13 @@ def _upgrades_to_top():
     find it on the way down, as when the swipes end at the top.
     False when cancelled (CodeRabbit: no swipe after a cancel)."""
     from features import upgrade_rows
-    top, still = _fresh_gray()[0], 0
+    top, still = None, 0
     for _ in range(_UPGRADES_TOP_SWIPES):
         if _cancelled():
             return False
         scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
-        img = _wait_frames_stable(top, 0.6, box=_UPGRADES_LIST_ROI)
+        _interruptible_sleep(0.6)
+        img, _gray = _fresh_gray()
         if img is None:
             continue   # CodeRabbit: a missing frame is no top; the cap bounds it
         if upgrade_rows.find_heading(img) is not None:
@@ -2601,9 +2507,10 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             if _cancelled():
                 break
             retried = scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
+            _interruptible_sleep(0.9)
             if _cancelled() or retried is False or not swiped:
                 break               # CodeRabbit: a failed swipe or a cancel is no list end (partial)
-            again = _wait_frames_stable(previous, 0.9, box=_UPGRADES_LIST_ROI)
+            again, _gray = _fresh_gray()
             if again is None:
                 break
             if _same_list_view(again, previous):
@@ -2631,7 +2538,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             if _cancelled():
                 break
             swiped = scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600) is not False
-            _wait_frames_stable(img, 0.9, box=_UPGRADES_LIST_ROI)
+            _interruptible_sleep(0.9)
     # complete: the heading was found and the unlocked rows below it were all
     # passed (a cancel, a failed frame or running out of frames leaves the
     # scan partial and uncounted)
@@ -2676,12 +2583,11 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
     Never fails."""
     from features import econ, metrics
     target = econ.target()
-    before, _ = _fresh_gray()
     scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     for _ in range(3):
         _interruptible_sleep(0.3)
         scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
-    _wait_frames_stable(before, 1.0, box=_UPGRADES_LIST_ROI)
+    _interruptible_sleep(1.0)
     m, img = {"found": False}, None
     for _ in range(7):
         img, gray = _fresh_gray()
@@ -2694,7 +2600,7 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         if _cancelled():
             break
         scroll("down", area=_UPGRADES_SCROLL_AREA, distance=600, duration_ms=600)
-        img = _wait_frames_stable(img, 0.9, box=_UPGRADES_LIST_ROI)
+        _interruptible_sleep(0.9)
     if not m.get("found") or img is None:
         econ.note_exp_gain(None)
         _log_step(f"[ECON] Exp Gain row not found ({econ.summary()})", wf)
@@ -2714,10 +2620,10 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         # one tap per level: name it by the level, or the stuck guard sees a click loop (20:41)
         tap(*lit[0], jitter=4, name=f"exp_gain:buy_level_{level + 1}")
         taps += 1
-        img = _wait_exp_gain_level(ly, level, 0.5)
-        if img is None:
+        _interruptible_sleep(0.5)
+        img, gray = _fresh_gray()
+        if gray is None:
             break
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         m = _find_exp_gain(gray)
         if not m.get("found"):
             break

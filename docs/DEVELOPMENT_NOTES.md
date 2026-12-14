@@ -2726,6 +2726,11 @@ step is required anyway (the workflow fails there as before).
   - In tests, a `screen()` built from a finite iterator now needs the last
     frame repeated (a poll reads more often); `tests/test_ui_nav.py` has a
     `frames(*imgs)` helper for it.
+  - Poll only waits that a single template or colour decides. The `buy_rows` /
+    `exp_gain` / `sell_surplus` / `_upgrades_to_top` settles were converted and
+    reverted before merge: a scrolling row list has no "settled" template, the
+    poll consumed frames their fixture tests pin one by one, and a wrong guess
+    re-taps a purchase. Those stay fixed sleeps.
 - **Tests:** `tests/test_poll.py`, `SettleTests` / `SettleValidationTests` /
   `BuiltInSettleTests` in `tests/test_workflow_engine.py`, the polling harnesses
   in `tests/test_ui_nav.py` and `tests/test_floor_auto.py`, and the Settle case

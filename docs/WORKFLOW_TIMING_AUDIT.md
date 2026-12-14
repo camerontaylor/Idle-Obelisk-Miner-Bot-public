@@ -28,8 +28,9 @@ Pattern: almost all slack sat after a navigation tap. A fixed `sleep_after` of
 0.4-1.5 s (or a hard-coded `sleep(0.8)` in `features/`) covered the worst case
 the game ever took, while a fresh frame costs about 6-40 ms over gRPC
 (docs/GRPC_MODE.md) and the page is usually drawn well before the old sleep
-ended. The menu/close, page-open, floor-panel, auto-fire and purchase waits were
-therefore waiting on a template that was already on screen.
+ended. The menu/close, page-open, floor-panel and auto-fire waits were therefore
+waiting on a template that was already on screen; the list-settling waits after
+a purchase are not of that kind (see "What is still a fixed wait").
 
 ## The rule that was kept
 
@@ -110,10 +111,13 @@ All of these were fixed sleeps inside feature code that holds the action lock:
 | `targets.move_to` tab, close, move | 0.8 / 0.5 / 1.5 s | poll the floor buttons / mine HUD |
 | `ui_nav.back_to_mine` | 0.8 s | poll for the page change (0.15 s steps) |
 | `workflows._verify_bomb_selected` | 0.4 s | 4 polls of 0.1 s |
-| `buy_rows` purchase + scroll settles | 0.8-0.9 s | poll `_wait_row_bought` / `_wait_frames_stable` |
-| `exp_gain` list settles, per-buy confirm | 0.8-1.0 s | polled |
-| `sell_surplus` locks, World 2 jump, unlock, scroll | 0.8-1.2 s | polled |
-| `_upgrades_to_top` swipes | 1.0 s | polled |
+
+A first pass also polled the `buy_rows`, `exp_gain`, `sell_surplus` and
+`_upgrades_to_top` settles. That was dropped before merge: their tests pin the
+exact frame sequence these helpers read, the polls consumed frames those tests
+do not provide, and the "moved then stopped" signal for a scrolling row list
+was not reliable enough to be worth the risk. They keep their fixed waits (see
+below).
 
 ## What is still a fixed wait, and why
 
@@ -121,10 +125,13 @@ All of these were fixed sleeps inside feature code that holds the action lock:
   (auto-fire must be on for a moment), the HUD gold lag after a purchase
   (`wait` steps), prestige's post-tap holds, `tap_while_lit`'s interval.
 - The `wait` step itself: a workflow author's explicit pause.
-- The row-swipe intervals (`count_interval_s`) inside `buy_rows`: they give the
-  list time to come to rest, and `_wait_frames_stable` already ends the wait as
-  soon as the rows stop moving; the interval only bounds how often a swipe is
-  re-issued.
+- The step helpers `buy_rows`, `exp_gain`, `sell_surplus` and `_upgrades_to_top`
+  (2026-12-14, reverted from the first pass): their purchase and scroll settles
+  stay fixed. The row list has no single template that means "settled", the
+  frame-sequence tests pin how many frames each helper reads, and a wrong guess
+  here re-taps a purchase or scrolls a list that was already in place. The
+  `count_interval_s` swipe intervals inside `buy_rows` are in the same group:
+  they bound how often a swipe is re-issued while the list comes to rest.
 
 ## How to verify
 

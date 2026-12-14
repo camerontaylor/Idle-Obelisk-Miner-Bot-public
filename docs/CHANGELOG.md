@@ -51,6 +51,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   and bomb-slot verification (0.4 s). Each keeps its old duration as the
   timeout, so the worst case is unchanged and the usual case is one or two
   frames.
+- Dropped before merge: the same treatment for the `buy_rows`, `exp_gain`,
+  `sell_surplus` and `_upgrades_to_top` settles (0.8-1.2 s). Their tests pin
+  the exact frame sequence the helpers read, the polls consumed frames those
+  tests do not provide, and the "rows stopped moving" signal for a scrolling
+  list was not reliable enough to re-tap a purchase or a swipe on it. Those
+  waits stay fixed. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md)
+  "What is still a fixed wait".
 - Verified: `tests/test_poll.py` (new), `tests/test_workflow_engine.py`
   (`SettleTests`, `SettleValidationTests`, `BuiltInSettleTests`),
   `tests/test_ui_nav.py`, `tests/test_floor_auto.py` (polling harness),
@@ -59,7 +66,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_config_safety, test_settings_patch_api, test_settings_migration,
   test_bomb_chain, test_drone_suits, test_screenshot_consumers, test_screen_cache
   and all 79 JS tests. `config.config_workflows.load_workflow_definitions()`
-  validates the edited defaults. Not verified in game: the live frame cost
+  validates the edited defaults; `tests/test_autoplay.py` also clears the kept
+  charge memory (`floors._last_early`, `_last_exp_count`) it was inheriting from
+  another test. Not verified in game: the live frame cost
   after the change and whether the shared-X condition holds on every page the
   built-ins open; both show up as `[WF] settle: ...` lines in `bot.log`.
 
