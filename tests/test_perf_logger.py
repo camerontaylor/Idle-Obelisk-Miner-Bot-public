@@ -66,7 +66,21 @@ class ParsingTests(unittest.TestCase):
     def test_ps_finds_qemu_and_the_bot_only(self):
         found = pl.parse_ps(FakeRun().ps)
         self.assertEqual(set(found), {"qemu", "bot"})
-        self.assertEqual(found["bot"][1], 361472)
+        self.assertEqual(found["bot"], {"74902": (59.26, 361472)})
+
+    def test_cpu_deltas_pair_up_per_pid(self):
+        run = FakeRun()
+        run.ps = "1 0:10.00 1024 qemu-system-a\n2 0:50.00 1024 qemu-system-b\n"
+        clock = iter([0.0, 10.0])
+        sampler = pl.Sampler("adb", "s", "p", run=run, clock=lambda: next(clock))
+        sampler.sample()
+        run.ps = "1 0:15.00 2048 qemu-system-a\n3 0:01.00 1024 qemu-system-c\n"   # 2 exited, 3 new
+        qemu = sampler.sample()["procs"]["qemu"]
+        self.assertEqual(qemu, {"rss_mb": 3, "cpu_pct": 50.0})      # only pid 1: 5 s in 10 s
+
+    def test_non_finite_interval_is_rejected(self):
+        with self.assertRaises(SystemExit):
+            pl.main(["--interval", "nan", "--report"])
 
     def test_the_blast_surfaceview_layer_is_chosen(self):
         self.assertEqual(pl.find_layer(LIST, "com.checkbox.minershminer"), LAYER)

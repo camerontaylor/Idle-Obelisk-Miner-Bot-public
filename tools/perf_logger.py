@@ -74,8 +74,9 @@ def parse_cputime(text):
 
 
 def parse_ps(text):
-    """`ps -axo pid=,time=,rss=,command=` -> {name: (cpu_s, rss_kb, pid)} for
-    PROCS; several matches add up (the bot has one process, qemu one)."""
+    """`ps -axo pid=,time=,rss=,command=` -> {name: {pid: (cpu_s, rss_kb)}}
+    for PROCS (the bot has one process, qemu one; several are kept apart so
+    CPU deltas pair up per pid)."""
     found = {}
     for line in text.splitlines():
         parts = line.split(None, 3)
@@ -88,8 +89,7 @@ def parse_ps(text):
                     cpu, kb = parse_cputime(cputime), int(rss)
                 except ValueError:
                     continue
-                old = found.get(name, (0.0, 0, pid))
-                found[name] = (old[0] + cpu, old[1] + kb, pid)
+                found.setdefault(name, {})[pid] = (cpu, kb)
     return found
 
 
@@ -207,17 +207,16 @@ class Sampler:
     def procs(self, now):
         found = parse_ps(self._cmd(["ps", "-axo", "pid=,time=,rss=,command="], 5))
         out = {}
-        if self.last_ps:
-            then, old = self.last_ps
-            wall = now - then
-            for name, (cpu, kb, pid) in found.items():
-                entry = {"rss_mb": round(kb / 1024)}
-                prev = old.get(name)
-                if prev and prev[2] == pid and wall > 0 and cpu >= prev[0]:
-                    entry["cpu_pct"] = round(100.0 * (cpu - prev[0]) / wall, 1)
-                out[name] = entry
-        else:
-            out = {name: {"rss_mb": round(kb / 1024)} for name, (_c, kb, _p) in found.items()}
+        then, old = self.last_ps if self.last_ps else (None, {})
+        for name, pids in found.items():
+            entry = {"rss_mb": round(sum(kb for _c, kb in pids.values()) / 1024)}
+            prev = old.get(name, {})
+            # CPU only over pids seen in both samples (a new or exited pid has no delta)
+            deltas = [cpu - prev[pid][0] for pid, (cpu, _kb) in pids.items()
+                      if pid in prev and cpu >= prev[pid][0]]
+            if deltas and then is not None and now > then:
+                entry["cpu_pct"] = round(100.0 * sum(deltas) / (now - then), 1)
+            out[name] = entry
         self.last_ps = (now, found)
         return out
 
@@ -351,12 +350,13 @@ def main(argv=None):
     ap.add_argument("--serial", default=os.environ.get("OBELISK_PERF_SERIAL", DEFAULT_SERIAL))
     ap.add_argument("--package", default=DEFAULT_PACKAGE)
     ap.add_argument("--adb", default=None)
-    ap.add_argument("--once", action="store_true", help="take two samples 2 s apart (CPU % needs a delta), print the second, exit")
+    ap.add_argument("--once", action="store_true", help="take two samples 2 s apart (CPU %% needs a delta), print the second, exit")
     ap.add_argument("--report", action="store_true", help="summarise the log instead of sampling")
     ap.add_argument("--hours", type=float, default=24.0)
     ap.add_argument("--bucket", type=int, default=60, help="report bucket in minutes")
     args = ap.parse_args(argv)
-    if args.interval < 1 or args.keep_days < 1 or args.bucket < 1 or args.hours <= 0:
+    if not math.isfinite(args.interval) or not math.isfinite(args.hours) \
+            or args.interval < 1 or args.keep_days < 1 or args.bucket < 1 or args.hours <= 0:
         ap.error("--interval >= 1, --keep-days >= 1, --bucket >= 1, --hours > 0")
     if args.report:
         print(report(args.out_dir, args.hours, args.bucket))
