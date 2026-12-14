@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### event_collect: snowflake taps follow the default press
+
+- Owner request: "Make it follow the default timing and remove the redundant variable."
+  `FLAKE_TAP_MS` (a fixed 40 ms from 2026-12-06, when the default was about the same) is gone;
+  `_tap_flakes` taps with the default press (`TAP_HOLD_MS`, 30 ms live, 40 repo default), so
+  it follows the setting like every other tap. The owner believes snowflake taps are off in
+  practice (the game's auto capture was bought).
+- Verified: `test_autoplay` (the flake-tap test now expects no `hold_ms`).
+
 ### Upgrades: the two cost lines of every row are read and logged
 
 - Request (owner via the automator, 2026-12-15 04:25: "Log the resource and

@@ -109,7 +109,6 @@ OFF_LANES = ((5, 120), (780, 895))       # page background beside the field
 # false rainbows (09:10 and 09:18 taps on the player, 2026-12-05).
 PLAYER_RADIUS = 110
 WHITE_CORE_MIN = 40        # white px within 22 px of a flake's centre (seen 147-494)
-FLAKE_TAP_MS = 40          # press per snowflake tap (default taps 40 ms +-30%; adb raises it to 100)
 FLAKE_ORDER = ("rainbow", "gold", "blue", "purple")   # tap order: most valuable first
 CORRUPT_HUES = (125, 165)  # ground hue of the corrupted stage (pink ~140; snow ~107)
 # Basic snowflake of the corrupted stage (purple_mask): 2391-2669 px per
@@ -672,8 +671,7 @@ def _tap_flakes(win, tally):
     a flake falls 35-130 px/s and is ~60 px wide). Every aim is therefore
     moved down by its own fall speed times the time since the aims were
     computed, just before its tap; a flake predicted below FLAKE_AREA or
-    onto a HUD box is skipped. Taps press FLAKE_TAP_MS (short: the press
-    time adds to every later tap's delay)."""
+    onto a HUD box is skipped. Taps use the default press (TAP_HOLD_MS)."""
     if not win.full():
         return 0
     lead = catcher.lead_s() + max(0.0, time.time() - win.stamps[2])
@@ -685,7 +683,7 @@ def _tap_flakes(win, tally):
         y = int(round(y0 + vy * (time.time() - aimed_at)))
         if y >= FLAKE_AREA[3] or _no_tap(x, y):
             continue
-        if tap(x, y, jitter=0, hold_ms=FLAKE_TAP_MS):
+        if tap(x, y, jitter=0):
             taps += 1
             tally[kind] = tally.get(kind, 0) + 1
             done.setdefault(kind, []).append((x, y))
