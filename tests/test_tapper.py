@@ -153,6 +153,17 @@ class GrpcInputTests(unittest.TestCase):
         self.tapper._grpc_input_disabled = True                  # fell back to adb: the adb floor
         self.assertEqual(self.tapper.min_press_ms(), self.tapper.MIN_EFFECTIVE_PRESS_MS)
 
+    def test_a_grpc_press_that_falls_back_to_adb_gets_the_adb_minimum(self):
+        # Review (crq #59): the hold is chosen for gRPC (40 ms) before the
+        # send; gRPC failing to set up there sends it over adb, which needs 100.
+        self.emu.get_client.side_effect = RuntimeError("no emulator")
+        self.assertTrue(self.tapper.tap(100, 200, hold_ms=40))
+        self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200",
+                                         str(self.tapper.MIN_EFFECTIVE_PRESS_MS))
+        self.adb.reset_mock()
+        self.tapper.send_input("swipe", 450, 1000, 450, 600, 30)   # a moving swipe keeps its time
+        self.adb.assert_called_once_with("shell", "input", "swipe", "450", "1000", "450", "600", "30")
+
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
         clock = iter([0.0, 0.0, 0.05, 0.1, 0.2, 0.2])   # the last: the lift time (INPUT_MIN_GAP_MS)

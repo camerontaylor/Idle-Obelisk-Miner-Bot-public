@@ -261,7 +261,20 @@ def _send_input_command(args):
                 _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}", _gesture_at(client))
                 raise
             return
-    adb("shell", "input", *[str(a) for a in args])
+    adb("shell", "input", *[str(a) for a in _adb_press_floor(args, numbers)])
+
+
+def _adb_press_floor(args, numbers):
+    """A press (zero-distance swipe) that ends up on adb goes out at least
+    MIN_EFFECTIVE_PRESS_MS long. Its hold was chosen for the backend in use
+    when the tap was built (gRPC: 20 ms floor); gRPC that fails to set up
+    switches to adb inside the send, so the adb floor is applied here too.
+    Swipes that move keep their duration."""
+    if numbers is None or numbers[0] != numbers[2] or numbers[1] != numbers[3]:
+        return args
+    if numbers[4] >= MIN_EFFECTIVE_PRESS_MS:
+        return args
+    return tuple(args[:5]) + (MIN_EFFECTIVE_PRESS_MS,)
 
 
 def _hold_target(x, y):
