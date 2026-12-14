@@ -297,6 +297,27 @@ class ProbeTest(unittest.TestCase):
         self.assertIsNone(row["missing"])
         self.assertIn("recorder failed", lines[-1])
 
+    def test_a_selection_seen_again_after_an_unreadable_frame_counts_once(self):
+        _game, p = self.make(min_press=0, min_gap=0)
+        seq = iter([probe.SLOTS["gem"], probe.SLOTS["cherry"], None, probe.SLOTS["cherry"]])
+
+        def recorder():                         # gem (before the taps), cherry, unreadable, cherry again
+            return panel_frame(next(seq, probe.SLOTS["cherry"]))
+        row = p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
+        self.assertEqual(row["observed"], ["cherry"])
+
+    def test_a_trial_stops_when_the_selection_changes_during_the_settle(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        real = p.idle
+
+        def idle():
+            real()
+            game.selected = probe.SLOTS["d20"]          # foreign input during the settle
+        p.idle = idle
+        with self.assertRaises(RuntimeError):
+            p.press_trials((50,), reps=1)
+        self.assertEqual(game.touches, 0)               # no trial touch was sent
+
     def test_the_cycle_count_excludes_the_selection_before_the_first_tap(self):
         _game, p = self.make(min_press=0, min_gap=0)
         row = p.cycle_trial(50, 50, rounds=1, recorder_shot=lambda: panel_frame(probe.SLOTS["gem"]))

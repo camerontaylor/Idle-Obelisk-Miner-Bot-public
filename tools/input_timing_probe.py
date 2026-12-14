@@ -185,6 +185,14 @@ class Probe:
         self.sleep(SETTLE_S)
         return self.selected()
 
+    def settled_on(self, start):
+        """idle(), then a fresh read: the panel and `start` must still be there
+        before the trial's first touch (anything else means other input)."""
+        self.idle()
+        now = self.selected()                   # raises PanelGone
+        if now != start:
+            raise RuntimeError(f"selection changed to {now} during the settle (other input?)")
+
     def ensure(self, name):
         """Select `name` with safe presses and verify; raises when it will not."""
         for _ in range(3):
@@ -208,7 +216,7 @@ class Probe:
                 start = self.selected() or self.names[0]
                 self.ensure(start)
                 target = self.others(start, 1)[0]
-                self.idle()
+                self.settled_on(start)
                 self.tap(target, p)
                 end = self.settle()
                 hit = end == target
@@ -229,7 +237,7 @@ class Probe:
                 start = self.selected() or self.names[0]
                 self.ensure(start)
                 y, z = self.others(start, 2)
-                self.idle()
+                self.settled_on(start)
                 lift = self.tap(y, press_ms)
                 wait_until(lift + g / 1000.0, self.clock, self.sleep)
                 self.tap(z, press_ms)
@@ -276,7 +284,7 @@ class Probe:
                     baseline.set()
 
         rec = threading.Thread(target=record_frames, daemon=True) if recorder_shot else None
-        self.idle()
+        self.settled_on(start)
         if rec:
             rec.start()
             if not baseline.wait(BASELINE_WAIT_S):  # real time: the first tap waits for a named frame
@@ -300,7 +308,11 @@ class Probe:
         # Everything up to the first named entry is the state before the first tap (the taps
         # wait for it): not a tap result. Unreadable (None) entries are never counted.
         first_named = next((i for i, (_t, n) in enumerate(seen) if n is not None), len(seen))
-        observed = [n for _t, n in seen[first_named + 1:] if n is not None]
+        observed, last = [], seen[first_named][1] if first_named < len(seen) else None
+        for _t, n in seen[first_named + 1:]:
+            if n is not None and n != last:     # a new selection; unreadable frames in between are not one
+                observed.append(n)
+                last = n
         missing = [n for n in order if n not in observed] if rec and not rec_error else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
                "sent": [n for _t, n in sent], "observed": observed, "missing": missing, "end": end,
