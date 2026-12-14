@@ -129,7 +129,7 @@ def _menu_page_open():
 # A template only the named page shows, at the roi/threshold it is used with in
 # the live steps (all four are drawn on every visit, which is why the steps
 # below already rely on them).
-# Owner 2026-12-14: the Contracts marker was the optional Complete button, which
+# 2026-12-14 (live bot.log, automator): the Contracts marker was the optional Complete button, which
 # is only drawn while a contract is ready to complete, so the settle never met
 # its condition live (two runs); the Auto Complete label is always on the page
 # (1.000 on all 9 Contracts fixtures, no other fixture matches it).
