@@ -305,6 +305,25 @@ WORKFLOWS = {
              ]}]},
         ],
     },
+    'world2_craft_buy': {
+        'description': 'On World 2 floors (43 and deeper), run Craft + Buy every 2 minutes instead of every 5 (owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
+        'enabled_default': True,
+        'inactive': False,
+        'interval_s': 120,
+        'interval_variance_pct': 0,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'World 2: Craft + Buy every 2 min',
+        'order': 6,
+        'steps': [
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'On a World 2 floor (game/zones.py WORLD2_FIRST = 43); the floor must be known',
+             'branches': [{'condition': {'kind': 'floor_gte', 'value': 43}, 'steps': [
+                 {'type': 'call_workflow', 'target': 'craft_and_buy'},
+             ]}]},
+        ],
+    },
     'contracts_buy': {
         'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them (settings CONTRACT_PLAN prestige); CONTRACT_PLAN deep: the deep-farm build, fight: damage first, then deep (docs/CONTRACTS.md)',
         'enabled_default': True,
