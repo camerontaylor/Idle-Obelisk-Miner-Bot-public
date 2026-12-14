@@ -29,8 +29,9 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   `~/apps/ws-scrcpy`, built with mise node 24; `node-pty` rebuilt with
   `npm rebuild node-pty`). Local patch
   [`tools/ws-scrcpy/local-settings.patch`](../tools/ws-scrcpy/local-settings.patch)
-  (against upstream `cd6cea6`): `server.listen(port, "127.0.0.1", ...)` in
-  `src/server/services/HttpServer.ts`, and every player's default video
+  (against upstream `cd6cea6`): `server.listen(port, process.env.WS_SCRCPY_HOST
+  || "127.0.0.1", ...)` in `src/server/services/HttpServer.ts` (one address
+  only), and every player's default video
   settings set to full size (bounds 1600x1600, so 900x1600 is not scaled),
   10 fps and 8 Mbit/s like `obelisk-bot screen` (owner 2026-12-08: the
   upstream 480 px / 512 kbit default was unreadable and came back on every
@@ -43,15 +44,36 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   (`StreamClientScrcpy.ts`), and a joining viewer adopts the running stream. Re-apply after an
   upstream update with `git apply <repo>/tools/ws-scrcpy/local-settings.patch`,
   then `npm run dist` (mise node 24 on PATH) and `launchctl kickstart -k
-  gui/$(id -u)/local.ws-scrcpy`. With the patch, it is not on the LAN; exposed to
-  the tailnet only by `tailscale serve --bg --http 8000 http://127.0.0.1:8000`
-  -> `http://saturn.<tailnet>.ts.net:8000/`. launchd agent
-  `~/Library/LaunchAgents/local.ws-scrcpy.plist` (log
-  `~/apps/ws-scrcpy/ws-scrcpy.log`); stop with `launchctl bootout
-  gui/$(id -u)/local.ws-scrcpy` and `tailscale serve --http=8000 off`. It
+  gui/$(id -u)/local.ws-scrcpy` (kickstart does not re-read the plist; after a
+  plist edit use `launchctl bootout` then `launchctl bootstrap gui/$(id -u)
+  <plist>`, and retry the bootstrap if it fails with error 5 right after the
+  bootout). Since 2026-12-14 it binds saturn's tailnet IP only: the launchd
+  agent `~/Library/LaunchAgents/local.ws-scrcpy.plist` sets `WS_SCRCPY_HOST`
+  `100.104.76.127` (not the LAN or loopback: no auth, and it offers an adb
+  shell). If the tailnet IP is not up at boot, the bind fails and `KeepAlive`
+  restarts it. Before that it bound loopback behind `tailscale serve --http
+  8000`, which is now off (one proxy hop less, and serve routed by Host). Log
+  `~/apps/ws-scrcpy/ws-scrcpy.log`; stop with `launchctl bootout
+  gui/$(id -u)/local.ws-scrcpy`. It
   uses saturn's adb server (port 5037) and starts its own scrcpy server on
   every listed device, also a phone attached by wireless debugging. Taps
   from the viewer reach the game while the bot plays.
+- Phones: open <https://obelisk-screen.wedrifid.dev/> (since 2026-12-14; Caddy
+  on ceres, tailnet only, proxies straight to `100.104.76.127:8000`; vhost in dotfiles
+  `configs/caddy/Caddyfile`, card in infra `web/catalog.toml`) and pick the
+  **WebCodecs** player. Do not use "H264 Converter" (MSE) on a phone: its
+  stall check runs on every frame with limits in seconds (`MAX_BUFFER` 0.2 s
+  outside Mac Chrome and Safari, recover 200 ms), which is two frames at 10
+  fps, so it seeks to the buffer end about once a second and Chrome drops
+  nearly every frame; the picture freezes and needs a refresh. Measured
+  2026-12-14 with a headless Chrome probe (Android UA and platform): MSE 55
+  of 55 frames dropped per 5 s; MSE with 0.9 s / 300 ms clean for 2.5 min,
+  then stuck in the same loop after a stutter; WebCodecs 10 fps in, 10
+  decoded, queue 0, no drops, also through Caddy. WebCodecs (VideoDecoder)
+  needs a secure context, so plain-HTTP `http://saturn:8000` (still reachable
+  on the tailnet) never offers it on a phone. Desktop Mac Chrome gets `MAX_BUFFER` 0.9 s and hides the
+  problem. The probe is `~/tmp/wsprobe/probe.js` on saturn (read-only viewer,
+  no input).
 - From a Linux machine: scrcpy through an SSH tunnel to saturn's adb server
   (quaoar: `~/bin/saturn-scrcpy`). Never let a remote client run
   `adb kill-server` or use a mismatched adb version against the tunnel: it
