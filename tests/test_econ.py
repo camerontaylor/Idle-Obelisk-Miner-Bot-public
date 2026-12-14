@@ -98,8 +98,14 @@ class EconStateTest(unittest.TestCase):
             econ.note_exp_gain(24)
             self.assertTrue(econ.exp_gain_at_least(24))
             self.assertTrue(econ.exp_gain_at_least(0))             # no level: no gate
+            econ.note_exp_gain(3)                                  # a low misread (review P3)
+            self.assertEqual(econ.exp_gain_level(), 24)            # a run's level only rises
+            self.assertTrue(econ.exp_gain_at_least(24))
             econ.reset_after_prestige()
             self.assertFalse(econ.exp_gain_at_least(24))           # a new run waits again
+            for _ in range(econ.EXP_GAIN_GIVE_UP):                 # the row never found
+                econ.note_exp_gain(None)
+            self.assertTrue(econ.exp_gain_at_least(24))            # released, not held all run
 
     def test_deepest_floor_follows_exact_floor_readings(self):
         # the floor panel stops reading the deepest floor after World 1 (floors._max_floor)

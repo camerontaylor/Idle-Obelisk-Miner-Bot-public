@@ -123,7 +123,10 @@ def note_exp_gain(level):
                 _released = True
         else:
             _exp_gain_misses = 0
-            _exp_gain_level = int(level)
+            # a run's Exp Gain only rises: a low misread must not hold the Exp
+            # Bomb back again (review P3, PR #79); reset_after_prestige clears it
+            lvl = int(level)
+            _exp_gain_level = lvl if _exp_gain_level is None else max(_exp_gain_level, lvl)
     _save()
 
 

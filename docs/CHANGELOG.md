@@ -27,6 +27,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The level comes from the Upgrades scan (`w2_exp_gain`, every Craft + Buy pass): with Buy All the
   `exp_gain` step does not run. Unread (World 1) means the bomb waits, as under the old gate.
 - After deploy: `EXP_GAIN_TARGET` back to 0 so Buy All runs every pass again.
+- Review (Sonnet, PASS at 8236440) P3s fixed: a complete scan without the Exp Gain row counts as a
+  miss (`EXP_GAIN_GIVE_UP` such scans release the gate instead of holding the bomb all run); a
+  run's Exp Gain level only rises (a low misread cannot close the gate again); the scan logs
+  `[UPGRADES] Exp Bomb gate: Exp Gain N/24 -> open|held`.
 - Tests: `test_econ` (own level vs buying target), `test_policy_autofire.ExpGateLevelTests`,
   `test_autoplay` (pets gate names 24), `test_upgrade_rows` (the scan feeds the level); the
   gate and feed tests fail without the change.

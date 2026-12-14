@@ -451,6 +451,28 @@ class StepTest(unittest.TestCase):
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
         note.assert_called_once_with(rec["rows"]["w2_exp_gain"])
 
+    def test_a_whole_list_without_the_exp_gain_row_counts_as_a_miss(self):
+        # review P3 (PR #79): a complete scan that never names w2_exp_gain
+        # counts toward releasing the Exp Bomb's gate
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
+        real_merge = ur.merge
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(ur, "merge", side_effect=lambda seen: {k: v for k, v in real_merge(seen).items()
+                                                                         if k != "w2_exp_gain"}), \
+                mock.patch.object(workflows, "scroll"), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None), \
+                mock.patch.object(econ, "note_exp_gain") as note:
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+        note.assert_called_once_with(None)
+
     def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
         # CodeRabbit: below the heading, one still view (a dropped swipe) and a
         # failed capture must not end the swipes; two still views do

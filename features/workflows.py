@@ -2594,6 +2594,21 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
         # exp_gain step no longer runs, so the scan's reading is the source
         econ.note_exp_gain(rows["w2_exp_gain"])
+    elif complete and "w2_exp_gain" not in rows:
+        # review P3 (PR #79): a whole World 2 list without the row counts as a
+        # miss, so EXP_GAIN_GIVE_UP such scans release the gate (a row hidden
+        # at its cap, an icon the library does not know) instead of holding
+        # the Exp Bomb all run
+        econ.note_exp_gain(None)
+    try:
+        from features.policy import strategy as _policy
+        gate = int(_policy.current().bombs.exp.after_exp_gain or 0)
+    except Exception:
+        gate = 0
+    if gate > 0:
+        _log_step(f"[UPGRADES] Exp Bomb gate: Exp Gain {econ.exp_gain_level()}/{gate} -> "
+                  f"{'open' if econ.exp_gain_at_least(gate) else 'held'}"
+                  f"{' (released after misses)' if econ.released() else ''}", wf)
     try:
         deepest = econ.deepest_floor()
     except Exception:
