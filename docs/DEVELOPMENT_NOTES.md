@@ -138,8 +138,24 @@ Durations below are the measured ones (spin waits), not labels.
   (`taskpolicy -t 0 -l 0`, `-c utility`) did not change it. The live bot is
   started by the automator's `obelisk-bot restart`, so its short sleeps
   (gap pacing, gRPC hold lengths, transmute phase presses) very likely carry
-  the same slack (inferred; reading the bot's QoS needs root). Starting the
-  bot from an `ssh localhost` shell would avoid it (not done; owner decision).
+  the same slack. Confirmed from the bot's own transmute phase traces
+  (`press` events, kind `phase`; saturn `~/scratch/obs/phase_trace.pr47.jsonl`,
+  15,652 presses, and `pr30b`, 4,439):
+
+  | measure (ms) | p5 | p25 | p50 | p75 | p95 | max |
+  |---|---|---|---|---|---|---|
+  | press call after its `due` (sleep overshoot), pr47 | -1.7 | 2.7 | 9.3 | 19.6 | 36.1 | 60.9 |
+  | same, pr30b | -1.9 | 2.9 | 10.3 | 21.0 | 36.7 | 46.3 |
+  | press call vs its target after the lateness correction, pr47 |  -13.4 |  | -2.1 |  | 20.2 |  |
+  | `tap_dur` of a 100 ms gRPC hold, pr47 (includes any gap wait) | 102.8 | 110.6 | 125.5 | 151.8 | 175.1 |  |
+
+  The adaptive correction (`phase_late`) centres the median but cannot remove
+  the ~34 ms p5-p95 spread of the call time; with the 16.7 ms frame sampling
+  that accounts for most of the [48, 107] ms landing bracket (TRANSMUTE_HOLD_PHASE_LATENCY_MS
+  70 is its middle). Holds run ~25-35 ms long at the median (harmless: longer
+  than needed). `_pace` gaps (INPUT_MIN_GAP_MS 120) likewise run long.
+  Starting the bot from an `ssh localhost` shell (2-8 ms slack) would narrow
+  the bracket (not done; owner decision; re-fit the phase latency after).
   The probes sleep only to 50 ms before a deadline and spin the rest.
 - **Implication (not changed):** the gRPC minimum press (100 ms,
   `MIN_EFFECTIVE_PRESS_MS`) and `INPUT_MIN_GAP_MS` (120) are 3-5x the ~25 ms
