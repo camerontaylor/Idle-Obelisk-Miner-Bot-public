@@ -170,6 +170,7 @@ class Sampler:
         self.adb, self.serial, self.package = adb, serial, package
         self.run, self.clock = run, clock
         self.layer = None
+        self.counted_layer = None       # layer whose frames last_present refers to
         self.last_present = 0
         self.last_stat = None
         self.last_ps = None             # (wall, {name: (cpu_s, rss_kb, pid)})
@@ -220,8 +221,12 @@ class Sampler:
         return out
 
     def _resolve_layer(self):
+        """Find the game's layer. The count watermark survives when the same
+        layer comes back (after an adb error); a new layer starts afresh."""
         self.layer = find_layer(self._shell("dumpsys SurfaceFlinger --list"), self.package)
-        self.last_present = 0
+        if self.layer is not None and self.layer != self.counted_layer:
+            self.counted_layer = self.layer
+            self.last_present = 0
         return self.layer
 
     def guest_and_frames(self):
@@ -248,6 +253,8 @@ class Sampler:
         if not presents:                        # layer gone (activity restarted) or idle
             self.layer = None
             return guest, {"frames": 0, "note": "no frame timings; layer re-resolved next sample"}
+        if presents[-1] < self.last_present:   # guest clock restarted (emulator reboot)
+            self.last_present = 0
         frames = frame_stats(presents, self.last_present)
         frames["newest_age_ms"] = round(max(0, uptime_ns - presents[-1]) / 1e6)
         self.last_present = presents[-1]

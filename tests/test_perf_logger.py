@@ -112,6 +112,18 @@ class SamplerTests(unittest.TestCase):
         self.assertEqual(sampler.sample()["frames"]["frames"], 6)
         self.assertEqual(sum(1 for c in run.calls if c[-1].endswith("--list")), 2)
 
+    def test_an_adb_error_does_not_recount_frames_of_the_same_layer(self):
+        # Review (crq #60): the layer is looked up again after an error; the
+        # same layer keeps its watermark, so overlapping windows count once.
+        run = FakeRun()
+        run.frames = [list(range(1000, 1170, 17)), list(range(1000, 1300, 17))]
+        sampler = pl.Sampler("adb", "s", "com.checkbox.minershminer", run=run)
+        self.assertEqual(sampler.sample()["frames"]["frames"], 10)
+        sampler.layer = None                                 # as after an adb error
+        self.assertEqual(sampler.sample()["frames"]["frames"], 8)
+        run.frames = [list(range(10, 100, 17))]              # clock went back: count all
+        self.assertEqual(sampler.sample()["frames"]["frames"], 6)
+
     def test_adb_failure_is_logged_not_raised(self):
         def run(args, **_kw):
             if args[0] == "adb":
