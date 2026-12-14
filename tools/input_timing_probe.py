@@ -254,6 +254,7 @@ class Probe:
         order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
         order += self.others(start, 2)
         seen, stop, rec_error, gone = [], threading.Event(), [], threading.Event()
+        baseline = threading.Event()            # the recorder has its pre-tap frame (seen[0])
 
         def record_frames():
             while not stop.is_set():
@@ -261,18 +262,23 @@ class Probe:
                     img = recorder_shot()
                     if not self.is_open(img):   # stops the remaining taps; no read between taps
                         gone.set()
+                        baseline.set()
                         return
                     name = slot_of(frame_centre(img), self.slots)
                 except Exception as e:          # a dead recorder must not pass as "frames saw"
                     rec_error.append(repr(e))
+                    baseline.set()
                     return
                 if not seen or seen[-1][1] != name:
                     seen.append((self.clock(), name))
+                baseline.set()
 
         rec = threading.Thread(target=record_frames, daemon=True) if recorder_shot else None
         self.idle()
         if rec:
             rec.start()
+            if not baseline.wait(2.0):          # real time: the first tap waits for seen[0]
+                rec_error.append("recorder: no frame within 2 s")
             self.sleep(0.1)
         lift = None
         sent = []
@@ -289,7 +295,8 @@ class Probe:
             if rec:
                 stop.set()
                 rec.join(2)
-        observed = [n for _t, n in seen if n is not None]
+        # seen[0] is the selection before the first tap (the taps wait for it): not a tap result
+        observed = [n for _t, n in seen[1:] if n is not None]
         missing = [n for n in order if n not in observed] if rec and not rec_error else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
                "sent": [n for _t, n in sent], "observed": observed, "missing": missing, "end": end,
@@ -366,6 +373,8 @@ def main(argv=None):
         ap.error(f"--cycle-gaps must be a comma list of integers (ms), got {args.cycle_gaps!r}")
     if any(g < 0 for g in cycle_gaps):
         ap.error("--cycle-gaps values must be >= 0")
+    if (args.press_ms is not None and args.press_ms < 0) or (args.gap_ms is not None and args.gap_ms < 0):
+        ap.error("--press-ms and --gap-ms must be >= 0")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)

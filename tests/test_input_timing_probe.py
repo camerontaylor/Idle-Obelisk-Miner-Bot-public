@@ -272,6 +272,14 @@ class ProbeTest(unittest.TestCase):
         for bad in ("8,x", "8,-5"):
             with self.assertRaises(SystemExit):
                 probe.main(["--phases", "cycle", "--cycle-gaps", bad])
+        for args in (["--press-ms", "-1"], ["--gap-ms", "-1"]):
+            with self.assertRaises(SystemExit):
+                probe.main(["--phases", "cycle"] + args)
+
+    def test_the_cycle_count_excludes_the_selection_before_the_first_tap(self):
+        _game, p = self.make(min_press=0, min_gap=0)
+        row = p.cycle_trial(50, 50, rounds=1, recorder_shot=lambda: panel_frame(probe.SLOTS["gem"]))
+        self.assertEqual(row["observed"], [])     # only the pre-tap gem was ever recorded
 
     def test_main_rejects_nonpositive_reps(self):
         with self.assertRaises(SystemExit):
