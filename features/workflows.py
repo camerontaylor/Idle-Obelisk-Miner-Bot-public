@@ -2349,10 +2349,34 @@ def _save_unread_frame(img):
         pass
 
 
+_UPGRADES_TOP_SWIPES = 10
+
+
 def _same_list_view(img, previous):
     """Two frames of the Upgrades list show the same rows (no scroll between)."""
     return img.shape == previous.shape and \
         float(np.abs(img[150:1390].astype(np.int16) - previous[150:1390]).mean()) < 2.0
+
+
+def _upgrades_to_top():
+    """Swipe the Upgrades list to its top: until a frame matches the one
+    before, at most _UPGRADES_TOP_SWIPES. The game keeps the list where the
+    last scan left it (the bottom, past Worlds 3 and 4), ~7500 px from the
+    top late in a run, where four fixed swipes fell short (2026-12-14 17:24).
+    False when cancelled (CodeRabbit: no swipe after a cancel)."""
+    top = None
+    for _ in range(_UPGRADES_TOP_SWIPES):
+        if _cancelled():
+            return False
+        scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+        _interruptible_sleep(0.6)
+        img, _gray = _fresh_gray()
+        if img is None:
+            break
+        if top is not None and _same_list_view(img, top):
+            break
+        top = img
+    return True
 
 
 def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
@@ -2370,13 +2394,9 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     label = str(step.get("label") or "")
     if _cancelled():
         return True
-    scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
-    for _ in range(3):
-        _interruptible_sleep(0.3)
-        if _cancelled():
-            return True   # CodeRabbit: no swipe after a cancel
-        scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
-    _interruptible_sleep(1.0)
+    if not _upgrades_to_top():
+        return True
+    _interruptible_sleep(0.4)
     library = upgrade_rows.Library()
     seen, images = [], []
     found, complete, previous, swiped = False, False, None, True

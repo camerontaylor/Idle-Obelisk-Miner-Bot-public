@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: the row scan swipes to the list top until the list stops
+
+- The 17:24 and 17:25 scans (level 149-164) read nothing: their first frame showed World 3 and 4
+  locked rows. The game keeps the list where the previous scan left it (the bottom), about 7500 px
+  from the top late in a run, and the four fixed 1000 px swipes fell short of the heading.
+- `_upgrades_to_top()` in `features/workflows.py` now swipes towards the top until a frame matches
+  the one before (at most 10 swipes, a fresh frame 0.6 s after each), then the top-down scan runs as
+  before. A cancel stops the swipes.
+- Verified: `tests/test_upgrade_rows.py` (30 OK; new: seven swipes from the bottom, the cap, a
+  cancel on the way up). Live: pending the next buy cycle.
+
 ### Upgrades: header-clipped rows skipped; Pickaxe Super Crit named
 
 - Live check of the top-down scan (17:18 and 17:23, both complete): the heading was found, the 12
