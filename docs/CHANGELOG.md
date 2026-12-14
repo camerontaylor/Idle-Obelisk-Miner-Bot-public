@@ -51,7 +51,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   close; the restore reads once more after its last press; holds run from the DOWN call's return;
   waits sleep only to 50 ms before a deadline and spin the rest (`SPIN_S`); bad `--reps` /
   `--cycle-gaps` are rejected; exit 4 when the trials ran but the restore is not verified; the cycle's "frames saw" count excludes the selection seen before the first tap (the 11:02 sweep's "90 selections for 80 taps" counted it); negative `--press-ms` / `--gap-ms` are rejected.
-- Verified: `tests/test_input_timing_probe.py` (29 tests) recovers simulated thresholds, the cycle
+- Verified: `tests/test_input_timing_probe.py` (31 tests) recovers simulated thresholds, the cycle
   sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)

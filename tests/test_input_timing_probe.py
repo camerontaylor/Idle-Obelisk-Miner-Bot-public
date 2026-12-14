@@ -276,6 +276,27 @@ class ProbeTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 probe.main(["--phases", "cycle"] + args)
 
+    def test_an_unreadable_first_frame_does_not_let_the_start_selection_count(self):
+        _game, p = self.make(min_press=0, min_gap=0)
+        frames = iter([panel_frame(None)])
+
+        def recorder():                                  # one unreadable frame, then the start (gem)
+            return next(frames, panel_frame(probe.SLOTS["gem"]))
+        row = p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
+        self.assertEqual(row["observed"], [])
+        self.assertIsNone(row["recorder_error"])
+
+    def test_no_readable_frame_before_the_first_tap_is_a_recorder_failure(self):
+        from unittest import mock
+        _game, p = self.make(min_press=0, min_gap=0)
+        lines = []
+        p.log = lines.append
+        with mock.patch.object(probe, "BASELINE_WAIT_S", 0.05):
+            row = p.cycle_trial(50, 50, rounds=1, recorder_shot=lambda: panel_frame(None))
+        self.assertIn("no readable selection frame", row["recorder_error"])
+        self.assertIsNone(row["missing"])
+        self.assertIn("recorder failed", lines[-1])
+
     def test_the_cycle_count_excludes_the_selection_before_the_first_tap(self):
         _game, p = self.make(min_press=0, min_gap=0)
         row = p.cycle_trial(50, 50, rounds=1, recorder_shot=lambda: panel_frame(probe.SLOTS["gem"]))

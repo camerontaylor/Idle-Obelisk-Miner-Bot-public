@@ -67,6 +67,7 @@ GAP_MS = (0, 8, 16, 25, 33, 50, 80, 120)
 SAFE_PRESS_MS = 100        # the measured adb minimum: certain to register
 SETTLE_S = 0.4             # after the last touch, before the end-state frame
 RESTORE_PRESS_MS = 150
+BASELINE_WAIT_S = 2.0      # a cycle's first tap waits this long (real time) for the recorder's first named frame
 NEAR_PX = bomb_select.NEAR_PX
 
 
@@ -254,7 +255,7 @@ class Probe:
         order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
         order += self.others(start, 2)
         seen, stop, rec_error, gone = [], threading.Event(), [], threading.Event()
-        baseline = threading.Event()            # the recorder has its pre-tap frame (seen[0])
+        baseline = threading.Event()            # the recorder has seen the pre-tap selection by name
 
         def record_frames():
             while not stop.is_set():
@@ -271,14 +272,15 @@ class Probe:
                     return
                 if not seen or seen[-1][1] != name:
                     seen.append((self.clock(), name))
-                baseline.set()
+                if name is not None:
+                    baseline.set()
 
         rec = threading.Thread(target=record_frames, daemon=True) if recorder_shot else None
         self.idle()
         if rec:
             rec.start()
-            if not baseline.wait(2.0):          # real time: the first tap waits for seen[0]
-                rec_error.append("recorder: no frame within 2 s")
+            if not baseline.wait(BASELINE_WAIT_S):  # real time: the first tap waits for a named frame
+                rec_error.append(f"no readable selection frame within {BASELINE_WAIT_S:g} s before the first tap")
             self.sleep(0.1)
         lift = None
         sent = []
@@ -295,8 +297,10 @@ class Probe:
             if rec:
                 stop.set()
                 rec.join(2)
-        # seen[0] is the selection before the first tap (the taps wait for it): not a tap result
-        observed = [n for _t, n in seen[1:] if n is not None]
+        # Everything up to the first named entry is the state before the first tap (the taps
+        # wait for it): not a tap result. Unreadable (None) entries are never counted.
+        first_named = next((i for i, (_t, n) in enumerate(seen) if n is not None), len(seen))
+        observed = [n for _t, n in seen[first_named + 1:] if n is not None]
         missing = [n for n in order if n not in observed] if rec and not rec_error else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
                "sent": [n for _t, n in sent], "observed": observed, "missing": missing, "end": end,
@@ -306,7 +310,7 @@ class Probe:
         self.log(f"cycle press {press_ms} ms gap {gap_ms} ms: final "
                  f"{'ok' if end == order[-1] else 'UNREADABLE' if end is None else 'WRONG'}"
                  f" ({end} vs {order[-1]})"
-                 + (f"; recorder died ({rec_error[0]}), frame counts incomplete" if rec_error
+                 + (f"; recorder failed ({rec_error[0]}), frame counts incomplete" if rec_error
                     else f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else "")
                  + (f"; never seen: {sorted(set(missing))}" if missing else ""))
         return row
