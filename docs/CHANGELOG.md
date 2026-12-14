@@ -12,6 +12,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Frame stream probe: the game samples touches once per frame (tool + findings)
+
+- Owner 2026-12-14: "make the stream based probe, experimenting with that. (Leave notes on key
+  findings so that future testing may consider the mechanism.) ... Make a note of performance load".
+- New `tools/frame_stream_probe.py`: watches every frame through the emulator's `streamScreenshot`
+  (seq + frame timestamp, zero-copy scan, panel-crop slot read) while touching bomb slots over
+  gRPC with spin-timed presses. Phases: `stream` (frame rate, jitter, drops, latency, qemu and
+  own CPU against a baseline), `react` (selection on DOWN or UP), `phase` (short press at a random
+  offset to the frame grid), `gap` (two presses G ms apart). Reuses input_timing_probe's panel
+  gate, settle and restore.
+- Findings (window 2026-12-14 11:06-11:14, bot stopped, original selection restored each run): touch
+  state is sampled per frame; press and gap success ~ duration / 16.7 ms; 25 ms press + 25 ms gap
+  60/60; selection acts on DOWN; stream costs no measurable qemu CPU. `time.sleep` overshoots
+  16-40 ms in processes spawned from Claude Code shells on saturn (the live bot very likely too).
+  Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#touch-timing-is-per-frame-grpc-measured-2026-12-14).
+- Under artificial load (window 11:19-11:25: guest busy loops via `adb shell`, host busy loops) the
+  game fell to 30-45 fps and the 25/25 and 33/33 ms results dropped to 57-78 % and 77-95 %: thresholds
+  scale with the frame interval. Theory (web research) and the APK (GameMaker: `game.droid`,
+  `libyoyo.so`) agree with a per-step state-flag input model.
+- Not changed: `MIN_EFFECTIVE_PRESS_MS`, `INPUT_MIN_GAP_MS`, how the bot is started.
+- Review fixes (PR #54 r1): frames for the panel gate, settle check and restore are never stale (a
+  stream frame older than 0.25 s, or from a failed stream, is replaced by a fresh `getScreenshot`);
+  a dead stream stops the trials (exit 5); `react` lifts through `itp.lift`; main recovers a pending
+  lift before and after the restore, exits 3 when the panel left the screen, 4 when the restore is not verified, 5 on any other stop (a changed selection, a retried lift, a dead stream);
+  `--phases` and durations are validated.
+- Verified: `tests/test_frame_stream_probe.py` (8 tests: scan, RGB slot reader, grid, stream stats,
+  stale/dead-frame fallback, dead-stream stop, argument checks, ps time parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs
+  used an equivalent 80 ms-margin spin).
+
 ### Prestige: the forced bomb is a choice, pets prestiges on Plenty
 
 - Owner 2026-12-14 (pets mode): "Make it switch to bop instead of transmute". The prestige workflow

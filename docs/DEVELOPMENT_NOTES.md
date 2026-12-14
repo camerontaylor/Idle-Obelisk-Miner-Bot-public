@@ -97,6 +97,144 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   only to 50 ms before a deadline and spins the rest. Frame-timed results with
   accurate durations: see "Touch timing is per frame" (frame stream probe).
 
+### Touch timing is per frame (gRPC, measured 2026-12-14)
+
+Measured with `tools/frame_stream_probe.py` (bot stopped, window 11:06-11:14,
+bomb-slot selections, touches over gRPC, every frame watched through
+`streamScreenshot`; raw rows in saturn `~/scratch/obs/frame_probe.jsonl`).
+Durations below are the measured ones (spin waits), not labels.
+
+- **Mechanism:** the game reads touch state once per frame (~60 fps,
+  median frame interval 16.7 ms). A press registers only if a frame samples
+  the finger down; a second touch registers only if a frame samples the
+  finger up between the two. Success therefore rises linearly with duration
+  / 16.7 ms and is certain from about one frame plus jitter:
+
+  | press alone | registered | gap (each press) | second registered |
+  |---|---|---|---|
+  | 4.5 ms | 15/50 (30 %) | 4 ms (33 ms presses) | 15/62 (24 %) |
+  | 8.5 ms | 37/69 (54 %) | 12 ms (33 ms) | 33/50 (66 %) |
+  | 12.6 ms | 39/50 (78 %) | 20 ms (20 ms) | 47/50 (94 %) |
+  | 20.5 ms | 49/50 (98 %) | 25 ms (25 ms) | 60/60 |
+  |  |  | 33 ms (33 ms) | 60/60 |
+
+- The bomb selection acts on the DOWN: it showed before the UP in 20/20
+  300 ms holds, 33-47 ms after the DOWN (1-3 changed frames). Measured to
+  the emulator's frame timestamp (when the guest produced the frame). The
+  63 ms "press to first changed frame" in GRPC_MODE.md is a different
+  measure: it polled `getScreenshot` (~7 ms per capture, host receive time)
+  and watched another screen change, so it adds capture and poll delay.
+- The display frame grid from the stream predicts success only loosely
+  (8 ms presses: 12/34 with no display boundary inside the press, 20/26 with
+  one): the game's input sampling has its own phase and jitter, so timing a
+  press against the display grid does not make short presses reliable.
+  Caveat: the boundaries were counted on a grid extrapolated from the median
+  interval of the last 90 frames up to ~0.4 s ahead, not on the recorded
+  frame timestamps around each touch; a direct analysis against the recorded
+  frames (not kept per trial) is open. The duration result does not depend
+  on it.
+- Frame intervals: p5 13 ms, p95 22 ms, max 63-92 ms (occasional stalls). A
+  stall or a lower frame rate (load, heavy scenes) widens the window a touch
+  must cover; keep margin over one frame.
+- **For future tests:** treat press and gap results as probabilities of
+  "a frame sampled it"; record the measured hold and gap of every trial
+  (`frame_stream_probe` does; `input_timing_probe` records only the
+  requested durations, now spin-timed, so its rows cannot reveal a trial a
+  scheduler delay stretched); never trust a short duration produced by `time.sleep`
+  (next bullet); and re-measure if the frame rate changes.
+- **Timer slack:** on saturn, `time.sleep` in a process spawned from a Claude
+  Code session (this coordinator's and the automator's shells) overshoots
+  16-40 ms (`sleep(0.01)` p50 +16-25 ms, max +40 ms, Python and Perl alike);
+  from an `ssh localhost` shell it overshoots 2-8 ms. QoS clamps
+  (`taskpolicy -t 0 -l 0`, `-c utility`) did not change it. The live bot is
+  started by the automator's `obelisk-bot restart`, so its short sleeps
+  (gap pacing, gRPC hold lengths, transmute phase presses) very likely carry
+  the same slack. Confirmed from the bot's own transmute phase traces
+  (`press` events, kind `phase`; saturn `~/scratch/obs/phase_trace.pr47.jsonl`,
+  15,652 presses, and `pr30b`, 4,439):
+
+  | measure (ms) | p5 | p25 | p50 | p75 | p95 | max |
+  |---|---|---|---|---|---|---|
+  | press call after its `due` (sleep overshoot), pr47 | -1.7 | 2.7 | 9.3 | 19.6 | 36.1 | 60.9 |
+  | same, pr30b | -1.9 | 2.9 | 10.3 | 21.0 | 36.7 | 46.3 |
+  | press call vs its target after the lateness correction, pr47 |  -13.4 |  | -2.1 |  | 20.2 |  |
+  | `tap_dur` of a 100 ms gRPC hold, pr47 (includes any gap wait) | 102.8 | 110.6 | 125.5 | 151.8 | 175.1 |  |
+
+  The adaptive correction (`phase_late`) centres the median but cannot remove
+  the ~34 ms p5-p95 spread of the call time; with the 16.7 ms frame sampling
+  that accounts for most of the [48, 107] ms landing bracket (TRANSMUTE_HOLD_PHASE_LATENCY_MS
+  70 is its middle). Holds run ~25-35 ms long at the median (harmless: longer
+  than needed). `_pace` gaps (INPUT_MIN_GAP_MS 120) likewise run long.
+  Cause (automator): launchd starts the Paseo daemon as a background
+  "daemon" spawn type, which macOS lets coalesce timers; every child
+  inherits it; `sshd` children start `Interactive`. **Fixed 2026-12-14
+  11:25:** the bot now runs as its own launchd job with `ProcessType =
+  Interactive` (infra 8f67e29 + d96e0db; `launchctl print
+  gui/502/local.obelisk-bot.run` shows spawn type interactive (4)); a copy of
+  the job measured `sleep(0.01)` overshoot p50 1.9 ms, max 6.3 ms. The
+  [48, 107] ms bracket and the 126/175 ms hold times above are from before
+  the fix. The transmute phase latency (70 ms) re-fit is on hold: since
+  12:19 the low-floor bands run Plenty first (`TRANSMUTE_HOLD_BANDS`
+  `60:long,1:pulse`), so the Transmuter-on-auto-fire mode it measures does
+  not run; re-fit from `~/scratch/obs/phase_trace.interactive.jsonl` if that
+  mode returns.
+  The probes sleep only to 50 ms before a deadline and spin the rest.
+- **Under load the thresholds scale with the frame interval** (window
+  2026-12-14 11:19-11:25, `~/scratch/obs/load_run.sh`, rows in
+  `frame_probe_load.jsonl`). Guest load = busy loops inside the emulator (4
+  vCPUs); host load = 10 busy loops on saturn (10 cores). The game's frame
+  rate fell and missed vsyncs (intervals jump to 33 and 50 ms):
+
+  | load | fps | frame interval p5/p50/p95 ms | 20 ms press | 25 ms press + 25 ms gap | 33 + 33 ms |
+  |---|---|---|---|---|---|
+  | none | 58 | 13 / 16.7 / 22 | 49/50 | 60/60 | 60/60 |
+  | guest 4 loops | 42-45 | 16 / 16.8 / 34 | 42/50 | 47/60 | 57/60 |
+  | guest 8 loops | 34-37 | 16 / 33 / 50 | 33/50 | 41/60 | 53/60 |
+  | host 10 loops | 28-32 | 12 / 30 / 66 | 32/50* | 34/60* | 46/60* |
+
+  Failures are almost all `second_dropped` (the gap merged), a few
+  `neither`. *Under host load about half the trials ran longer than planned
+  (the probe itself was starved, as the bot would be), so those rows mix
+  durations. The numbers do not hold under load: a press or gap must cover
+  the worst frame interval of the moment, not 16.7 ms. At 30 fps the same
+  linear model predicts ~25 ms -> ~75 %, 33 ms -> ~90 % (stalls of 50-67 ms
+  at p95), close to what was measured.
+- **Theory check** (Sonnet web research 2026-12-14; engine confirmed in the
+  APK: `assets/game.droid` in base.apk, `lib/arm64-v8a/libyoyo.so` in the
+  arm64 split = GameMaker runner, `RunnerActivity`): GameMaker reads input
+  once per step (Begin Step/Step/End Step/Draw;
+  `device_mouse_check_button_pressed` is true only in the step where the
+  state changed). The runner is closed source, so whether it latches a DOWN
+  that ends before the next step was open; the research predicted P = d/T
+  for a state-flag runner and ~1 for a latching one, and the same for gaps
+  (merge vs one-edge-per-step queue). **The measurements fit the state-flag
+  model** for both press and gap (linear in d/T and g/T), i.e. this runner
+  does not latch short presses and merges an UP+DOWN inside one step.
+  Research also flags GameMaker's touch double-tap -> `mb_right` mapping
+  (`device_mouse_dbclick_enable`): two quick taps at the same point could be
+  read as a right click; the probes tap different slots, so untested.
+  Sources: manual.gamemaker.io `device_mouse_check_button_pressed`,
+  manual.yoyogames.com Event Order, awakewiki.org reversing/frameworks/gamemaker
+  (`RunnerActivity`, `libyoyo.so`, `game.droid`), dev.to "lost clicks and key
+  presses on low FPS" (generic per-frame polling).
+- **Implication (not changed):** at a steady 60 fps ~25 ms press and gap
+  suffice, but load drops the game to 30-40 fps with 50-70 ms stalls, where
+  33 ms already fails 5-23 %. The current gRPC minimum press (100 ms,
+  `MIN_EFFECTIVE_PRESS_MS`) and `INPUT_MIN_GAP_MS` (120) cover stalls up to
+  ~100 ms. Lowering them trades reliability under load for speed; untested
+  middle values (50-80 ms) under load are the next measurement if wanted.
+
+**Load of the frame stream** (`streamScreenshot`, RGB888 900x1600, 2026-12-14,
+bot stopped): 57.5-58 fps delivered, no dropped `seq`, delivery 3.6 ms after
+the emulator's frame timestamp (p95 4-6 ms). qemu CPU 124 % without the stream,
+116 % with it (no measurable rise; the guest already renders every frame).
+The Python reader used ~25 % of one core (process), ~15 % in the reader thread
+(protobuf scan + a panel-crop read per frame; the 4.3 MB pixels are not
+copied). Compare scrcpy at full size: ~170 % of the guest's CPU in the
+software H.264 encoder (2026-12-06). The stream holds the GIL often: a timing
+thread in the same process needs `sys.setswitchinterval(0.0002)` and spin
+waits.
+
 ### Core timings (2026-12-12)
 
 - **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
