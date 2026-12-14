@@ -103,6 +103,9 @@ class EconStateTest(unittest.TestCase):
             self.assertTrue(econ.exp_gain_at_least(24))
             econ.reset_after_prestige()
             self.assertFalse(econ.exp_gain_at_least(24))           # a new run waits again
+            econ.note_exp_gain(5)                                  # review P3: after the reset a
+            self.assertEqual(econ.exp_gain_level(), 5)             # lower level is the new run's
+            econ.reset_after_prestige()
             for _ in range(econ.EXP_GAIN_GIVE_UP):                 # the row never found
                 econ.note_exp_gain(None)
             self.assertTrue(econ.exp_gain_at_least(24))            # released, not held all run

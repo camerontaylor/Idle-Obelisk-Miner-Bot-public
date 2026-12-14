@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
@@ -446,10 +447,18 @@ class StepTest(unittest.TestCase):
                 mock.patch.object(metrics, "latest", return_value=None), \
                 mock.patch.object(metrics, "record"), \
                 mock.patch.object(econ, "deepest_floor", return_value=None), \
-                mock.patch.object(econ, "note_exp_gain") as note:
+                mock.patch.object(econ, "note_exp_gain") as note, \
+                mock.patch.object(econ, "exp_gain_level", return_value=10), \
+                mock.patch.object(econ, "exp_gain_at_least", return_value=False), \
+                mock.patch("features.policy.strategy.current",
+                           return_value=SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=24)))):
+            log = workflows._log_step
             workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
         note.assert_called_once_with(rec["rows"]["w2_exp_gain"])
+        # review P3: the scan says why the Exp Bomb waits
+        self.assertIn("[UPGRADES] Exp Bomb gate: Exp Gain 10/24 -> held",
+                      [c.args[0] for c in log.call_args_list])
 
     def test_a_whole_list_without_the_exp_gain_row_counts_as_a_miss(self):
         # review P3 (PR #79): a complete scan that never names w2_exp_gain
