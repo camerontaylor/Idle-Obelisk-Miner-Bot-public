@@ -247,15 +247,18 @@ class FlightRecorderTests(unittest.TestCase):
         written = []
 
         def slow(path, *_args):
-            gate.wait(10)
+            gate.wait()                                        # the test releases it, never a timeout
             os.makedirs(path)
             written.append(path)
-        with mock.patch.object(flight_recorder, "_write_bundle", slow):
-            path = flight_recorder.dump_incident("manual")
-            self.assertFalse(flight_recorder.wait_for_bundle(0))         # still writing
-            self.assertFalse(os.path.exists(path))
-            gate.set()
-            self.assertTrue(flight_recorder.wait_for_bundle(10))
+        try:
+            with mock.patch.object(flight_recorder, "_write_bundle", slow):
+                path = flight_recorder.dump_incident("manual")
+                self.assertFalse(flight_recorder.wait_for_bundle(0))         # still writing
+                self.assertFalse(os.path.exists(path))
+                gate.set()
+                self.assertTrue(flight_recorder.wait_for_bundle(10))
+        finally:
+            gate.set()                                         # a failed assertion never leaves it blocked
         self.assertEqual(written, [path])
 
     def test_snapshot_while_other_threads_append(self):

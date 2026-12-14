@@ -39,6 +39,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   Python suite, plus CI on the PR head. The gated-writer test fails without
   the `wait_for_bundle` call (`AttributeError`) and the endpoint test fails
   when the writer is patched to raise, so the assertion is still real.
+- Review fixes (CodeRabbit): the thread is published only after `start()`, so a
+  concurrent `wait_for_bundle` never joins an unstarted thread (that raised
+  `RuntimeError`); the gated writer in the test has no timeout and a `finally`
+  releases it, so a paused test thread can no longer see the directory early and
+  a failed assertion cannot leave the writer blocked.
 
 ### Contracts page-open settle: the Auto Complete label is the marker
 

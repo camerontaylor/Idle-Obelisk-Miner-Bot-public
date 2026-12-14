@@ -343,8 +343,8 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
     snap = _state_snapshot()
     worker = threading.Thread(target=_write_bundle, args=(path, manifest, frames, inputs, logs, snap),
                               name="incident-writer", daemon=True)
-    _last_writer = worker
     worker.start()
+    _last_writer = worker                 # published running: a concurrent wait never joins an unstarted thread
     if wait:
         worker.join()
     return path
@@ -357,7 +357,8 @@ def wait_for_bundle(timeout: float = 30.0) -> bool:
     path before the directory exists. A caller that must see the files (the
     incident endpoint's test, a script) waits here instead of sleeping for a
     guessed time: the thread itself is the signal, so a loaded host cannot
-    turn a slow write into a failure."""
+    turn a slow write into a failure. `dump_incident` publishes the thread only
+    after starting it, so this never joins one that has not started."""
     worker = _last_writer
     if worker is None:
         return True
