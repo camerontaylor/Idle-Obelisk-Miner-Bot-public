@@ -503,10 +503,8 @@ WORKFLOWS = {
                            'steps': [{'type': 'call_workflow', 'target': 'prestige'}]}]},
         ],
     },
-    # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile
-    # means the current challenge is ready. Triggered by the challenge_ready watcher
-    # (features/challenges.py, passive on the mine frames); taps nothing unless the
-    # Complete Challenge button is on the page.
+    # Owner 2026-12-14: the stats panel (buff rows) collapsed -> one tap on its arrow.
+    # Triggered by the stats_panel_closed watcher (features/buff_zone.py).
     'stats_panel_open': {
         'description': 'Stats panel collapsed (arrow ">" on the left of the mine): tap the arrow once to open it. Triggered by the stats_panel_closed watcher (owner 2026-12-14)',
         'enabled_default': False,
@@ -524,6 +522,10 @@ WORKFLOWS = {
              'threshold': 0.85, 'optional': True, 'clicks': 1, 'sleep_after': 0.5},
         ],
     },
+    # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile
+    # means the current challenge is ready. Triggered by the challenge_ready watcher
+    # (features/challenges.py, passive on the mine frames); taps nothing unless the
+    # Complete Challenge button is on the page.
     'challenge_claim': {
         'description': 'Challenge ready (yellow dot on the menu button): menu -> Challenges -> Complete Challenge -> close. Triggered by the challenge_ready watcher',
         'enabled_default': False,
