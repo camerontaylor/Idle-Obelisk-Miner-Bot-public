@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### World 2: Craft + Buy every 2 minutes; Exp Gain gate off (owner)
+
+Owner 2026-12-14 ~20:20: "Switch off the limited exp buy mode for now. Always buy all. Keep logic
+that sells resources selectively. Increase the craft/buy timer to once per 2m when in W2. For data
+collection purposes."
+
+- New workflow `world2_craft_buy` (`config/config_workflows.py`, every 120 s, on by default): on a
+  known floor of 43 or deeper (`floor_gte` 43, `game/zones.py` WORLD2_FIRST) it calls
+  `craft_and_buy`. Its own 300 s timer keeps running on every floor (no floor gate), so on World 2
+  a pass comes every 2 min plus the odd extra one. Toggle: dashboard workflows.
+- Verified: `tests/test_econ.py` (new: the workflow, its condition at floors unknown/42/43/51),
+  `test_config_safety`, `test_workflow_*`, `test_strategy_store`, `test_policy_activities`.
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `prestige.EXP_GAIN_TARGET` | 24 | **0** (patched 20:20:58, live key, no restart): Buy All every pass, Sandcasium no longer kept from the surplus sale, the Exp Bomb no longer held back until Exp Gain; `buy.sell_surplus` stays on |
+| `config/user_settings.json` | `tapping.TAP_HOLD_MS`, `tapping.INPUT_MIN_GAP_MS` | 40, 40 | **30, 30** (patched 19:30:32, restart 19:30:34; window from the 19:40:24 restart) for the owner's 40/30 tap test; back to 40/40 at ~21:10 |
+
 ### Event collect: every 150 s, an error on a full field, timing for gRPC (owner)
 
 - Owner 2026-12-14: "Looks like I have increased auto mine enough that non auto spawns have slowed
