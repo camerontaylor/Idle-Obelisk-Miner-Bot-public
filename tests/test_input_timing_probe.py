@@ -202,24 +202,28 @@ class ProbeTest(unittest.TestCase):
         self.assertIn("restored", lines[-1])
 
     def test_a_cycle_stops_its_taps_when_the_recorder_sees_the_panel_close(self):
+        import threading
         game, p = self.make(min_press=0, min_gap=0)
-        calls = []
+        closed, rec = threading.Event(), []
 
         def recorder():
-            calls.append(1)
-            game.panel = len(calls) < 2 or game.touches == 0
+            rec[:] = [threading.current_thread()]
+            if game.touches >= 2:                # the first tap is done: the panel goes
+                game.panel = False
+                closed.set()
             return game.shot()
-        real = game.sleep
+        real = game.touch
 
-        def sleep(sec):                      # let the recorder thread run during waits
-            real(sec)
-            import time as _t
-            _t.sleep(0.002)
-        game.sleep = sleep
-        p.sleep = sleep
+        def touch(x, y, down):
+            real(x, y, down)
+            if not down and game.touches == 2:   # handshake: the recorder has seen it and stopped
+                self.assertTrue(closed.wait(2))
+                rec[0].join(2)
+                self.assertFalse(rec[0].is_alive())
+        game.touch = touch
         with self.assertRaises(probe.PanelGone):
             p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
-        self.assertLess(game.touches, 2 * (len(probe.SLOTS) + 2))
+        self.assertEqual(game.touches, 2)        # only the first tap went out
 
     def test_wait_until_sleeps_only_to_spin_s_before_the_deadline(self):
         now = [0.0]
@@ -255,6 +259,14 @@ class ProbeTest(unittest.TestCase):
         (_d, t_down), (_u, t_up) = events
         self.assertGreaterEqual(t_up - t_down, 0.020)    # held 20 ms after the DOWN returned
         self.assertLess(t_up - t_down, 0.021)
+
+    def test_main_exits_nonzero_when_the_restore_is_not_verified(self):
+        from unittest import mock
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        with mock.patch.object(probe, "restore", return_value=False):
+            rc, _lines = self.run_main(game, ["--phases", "press", "--reps", "1"])
+        self.assertEqual(rc, 4)
+        self.assertEqual(game.closed, 1)
 
     def test_main_rejects_bad_cycle_gaps(self):
         for bad in ("8,x", "8,-5"):

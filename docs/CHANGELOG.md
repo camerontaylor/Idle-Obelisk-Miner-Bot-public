@@ -50,8 +50,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Review fixes since 489d278: a cycle stops its remaining taps when the recorder sees the panel
   close; the restore reads once more after its last press; holds run from the DOWN call's return;
   waits sleep only to 50 ms before a deadline and spin the rest (`SPIN_S`); bad `--reps` /
-  `--cycle-gaps` are rejected.
-- Verified: `tests/test_input_timing_probe.py` (27 tests) recovers simulated thresholds, the cycle
+  `--cycle-gaps` are rejected; exit 4 when the trials ran but the restore is not verified.
+- Verified: `tests/test_input_timing_probe.py` (28 tests) recovers simulated thresholds, the cycle
   sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)

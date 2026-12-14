@@ -39,10 +39,11 @@ Usage (saturn, the bot's venv):
   python tools/input_timing_probe.py --phases cycle --press-ms 33 --rounds 1 \
       --cycle-gaps 8,16,25,33,50,80,120 --cycle-reps 10
 
-A cycle's end state proves only its LAST tap; over many cycles the share
-ending wrong estimates the per-tap drop rate in a back-to-back sequence (the
-frame recorder's "seen" count is a lower bound: a short selection can fall
-between two recorded frames).
+A cycle's `final_ok` only says whether the end state matches the last
+target. It is not a per-tap drop rate: a dropped tap earlier in the sequence
+does not change the end state, and a dropped last tap can still end on a
+wrong slot either way. The frame recorder's "seen" count is a lower bound (a
+short selection can fall between two recorded frames).
 """
 import argparse
 import json
@@ -425,10 +426,10 @@ def main(argv=None):
         return 3
     finally:
         try:
-            restore(probe, original, log=lambda m: print(m))
+            restored = restore(probe, original, log=lambda m: print(m))
         finally:
             close()
-    return 0
+    return 0 if restored else 4          # 4: the trials ran but the original selection is not verified
 
 
 if __name__ == "__main__":
