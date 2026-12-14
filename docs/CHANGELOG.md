@@ -42,8 +42,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `features/workflows.py` `_step_read_upgrade_rows`: passes `costs` through and
   names the shortfall in the `[UPGRADES]` line, e.g. "...; next level short of
   w2_bomb_damage (bars+gold), w2_bomb_ultra_crit (bars)" (gold compared
-  against the record's HUD gold; a side that did not read is not judged).
-- Verified: `tests/test_upgrade_rows.py` (55 OK; new CostTest: the exact bar and
+  against the record's gold; a side that did not read is not judged).
+- Review fix (CodeRabbit, 2026-12-15): the record's `gold` was
+  `metrics.latest("gold", 600 s)`, written by the level scan and so possibly
+  from before the Buy All that the scan follows; the step now reads the HUD
+  gold off the scan frames themselves (`read_gold`, which reads every Upgrades
+  fixture, the dimmed one too) and falls back to the metric only when no
+  frame's HUD reads. The stored gold and the cost lines come from the same
+  screen.
+- Verified: `tests/test_upgrade_rows.py` (56 OK; new CostTest: the exact bar and
   gold lines of all six fixtures, 56/56 lines, including the World 2 frames,
   the dimmed level-132 frame and the e-notation values; costs as amounts;
   unreadable and garbled boxes are None; `record` costs and an older record

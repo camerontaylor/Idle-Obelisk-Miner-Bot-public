@@ -2524,8 +2524,10 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     record per call in temp/upgrade_rows.jsonl with the level, the floor and
     the costs (owner 2026-12-15), metric w2_upgrade_levels (the named World 2
     rows' summed levels) and a log line that names the rows whose next level
-    the costs show short of bars or of gold. Read-only (scrolls, never taps a
-    Buy); never fails."""
+    the costs show short of bars or of gold (the record's gold is the scan
+    frame's HUD gold, the screen the cost lines were read from). Read-only
+    (scrolls, never taps a Buy); never fails."""
+    from core.digit_reader import read_gold
     from features import econ, metrics, upgrade_rows
     frames = max(1, int(step.get("frames") or 12))
     label = str(step.get("label") or "")
@@ -2536,7 +2538,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     _interruptible_sleep(0.4)
     library, caps = upgrade_rows.Library(), {}
     seen, images, costs = [], [], {}
-    found, complete, previous, swiped = False, False, None, True
+    found, complete, previous, swiped, gold = False, False, None, True, None
     for i in range(frames):
         if _cancelled():
             break
@@ -2563,6 +2565,13 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             img = again
             images[-1] = img
         previous = img
+        # the frame's own HUD gold (review, CodeRabbit 2026-12-15): the record's
+        # `gold` used to be metrics.latest("gold", 600 s), written by the level
+        # scan and so possibly from before Buy All; the cost lines are read off
+        # this screen, so the balance that judged them is read off it too
+        hud = read_gold(img)
+        if hud is not None:
+            gold = hud
         if not found:
             heading = upgrade_rows.find_heading(img)
             if heading is not None:
@@ -2597,6 +2606,8 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     except Exception:
         deepest = None
     level = metrics.latest("level", max_age_s=600)
+    if gold is None:
+        gold = metrics.latest("gold", max_age_s=600)   # every scan frame's HUD gold unread
     maxed = {}
     if complete:   # owner 2026-12-14: rows hidden at their cap still count
         try:
@@ -2607,7 +2618,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     rec = upgrade_rows.record(rows, label, level=level,
                               floor=metrics.latest("floor", max_age_s=600), deepest=deepest,
                               complete=complete, caps=caps, maxed=maxed,
-                              gold=metrics.latest("gold", max_age_s=600), costs=costs)
+                              gold=gold, costs=costs)
     if complete:
         metrics.record("w2_upgrade_levels", rec["w2_total"], log=False)
     listed = ", ".join(f"{n} {'?' if v is None else v}{'/' + str(caps[n]) if n in caps else ''}"

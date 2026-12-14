@@ -401,7 +401,9 @@ def record(rows, label, level=None, floor=None, deepest=None, now=None, complete
     """Append one reading to TEMP_DIR/upgrade_rows.jsonl; returns the record.
     `complete` false marks a scan cut short (cancel or a failed frame): its
     rows are partial. `caps` (read caps), `maxed` (hidden rows at their cap,
-    counted in w2_total), `gold` (HUD gold) and `costs` ({name: {"bar_have",
+    counted in w2_total), `gold` (the scan frame's HUD gold, owner 2026-12-15:
+    the same screen as the cost lines; the step falls back to the gold metric
+    when the HUD does not read) and `costs` ({name: {"bar_have",
     "bar_need", "gold_need"}}, owner 2026-12-15) go along when given; a record
     from before then has no "costs" key and still reads."""
     now = time.time() if now is None else now

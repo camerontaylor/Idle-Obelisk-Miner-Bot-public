@@ -365,13 +365,16 @@ class StepTest(unittest.TestCase):
         self.assertIn(("w2_upgrade_levels", 102), recorded)
         self.assertIn("World 2 levels 102 at level 148, floor 48", logs[-1])
 
-    def test_the_log_names_the_rows_short_of_bars_or_gold(self):
-        # owner 2026-12-15 (Dwarf quest data): the record carries the costs and
-        # the log line names, per row, whether the bars or the gold are short
+    def run_upgrade_step(self, gold=None):
+        """Run read_upgrade_rows over the list frames (an unheaded frame, the
+        World 2 heading, the mid rows, the locked region); `gold` patches the
+        HUD gold reader, by default the frames' own HUD gold is used."""
         from features import workflows, metrics, econ
         frames = [cv2.imread(str(FRAME_LOCKED)), cv2.imread(str(FRAME_TOP)), cv2.imread(str(FRAME_MID)),
                   cv2.imread(str(FRAME_BOTTOM))]
         logs = []
+        hud_gold = mock.patch("core.digit_reader.read_gold", return_value=gold) if gold is not None \
+            else mock.patch("core.digit_reader.read_gold", wraps=dr.read_gold)
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
                 mock.patch.object(workflows, "scroll"), \
@@ -380,21 +383,38 @@ class StepTest(unittest.TestCase):
                 mock.patch.object(workflows, "_cancelled", return_value=False), \
                 mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
                 mock.patch.object(workflows, "_log_step", side_effect=lambda m, w=None: logs.append(m)), \
+                hud_gold, \
                 mock.patch.object(metrics, "latest", side_effect=lambda k, d=None, max_age_s=None:
-                                  {"level": 161, "floor": 48, "gold": 1.0e9}.get(k, d)), \
+                                  {"level": 161, "floor": 48}.get(k, d)), \
                 mock.patch.object(metrics, "record"), \
                 mock.patch.object(econ, "deepest_floor", return_value=49):
             workflows._step_read_upgrade_rows({"label": "after_buy_all"}, {"name": "t", "steps": []})
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
-        self.assertEqual(rec["gold"], 1.0e9)
+        return logs, rec
+
+    def test_the_log_names_the_rows_short_of_bars_or_gold(self):
+        # owner 2026-12-15 (Dwarf quest data): the record carries the costs and
+        # the log line names, per row, whether the bars or the gold are short;
+        # the gold is the scan frame's own HUD gold (review, CodeRabbit)
+        logs, rec = self.run_upgrade_step()
+        self.assertEqual(rec["gold"], 11.8e12)   # the last frame's HUD gold, not a metric
         self.assertEqual(rec["costs"]["w2_exp_gain"],
                          {"bar_have": 90500000.0, "bar_need": 169000000.0, "gold_need": 916000000000.0})
         self.assertAlmostEqual(rec["costs"]["w2_increase_upgrade_caps"]["bar_need"], 4.03e6, delta=1.0)
         self.assertEqual(list(rec["costs"])[:4], ["w2_bomb_damage", "w2_bomb_ultra_crit",
                                                    "w2_exp_gain", "w2_increase_upgrade_caps"])
+        for part in ("next level short of w2_bomb_damage (bars)",
+                     "w2_exp_gain (bars)",
+                     "w2_increase_upgrade_caps (bars)"):
+            self.assertIn(part, logs[-1])
+        self.assertNotIn("(bars+gold)", logs[-1])     # 11.8e12 gold covers every need
+
+    def test_a_short_hud_gold_marks_the_rows_short_of_both(self):
+        logs, rec = self.run_upgrade_step(gold=1.0e9)
+        self.assertEqual(rec["gold"], 1.0e9)
         for part in ("next level short of w2_bomb_damage (bars+gold)",
-                     "w2_bomb_ultra_crit (bars)",
-                     "w2_increase_upgrade_caps (bars+gold)"):
+                     "w2_exp_gain (bars+gold)",
+                     "w2_bomb_ultra_crit (bars)"):      # 68.2e6 gold is covered
             self.assertIn(part, logs[-1])
         self.assertNotIn("w2_bomb_ultra_crit (bars+gold)", logs[-1])
 
