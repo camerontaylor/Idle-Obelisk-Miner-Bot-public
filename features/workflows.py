@@ -2374,8 +2374,10 @@ def _upgrades_to_top():
         if img is None:
             break
         if top is not None and _same_list_view(img, top):
-            break
+            return True
         top = img
+    if top is not None:   # review P3: make a scan that starts short of the top visible
+        _log_step(f"[UPGRADES] list still moving after {_UPGRADES_TOP_SWIPES} swipes to the top")
     return True
 
 

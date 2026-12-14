@@ -348,9 +348,11 @@ class StepTest(unittest.TestCase):
         from features import workflows
         a, b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))
         frames = [a if i % 2 else b for i in range(workflows._UPGRADES_TOP_SWIPES)]
-        done, swipes = self.run_to_top(frames)
+        with mock.patch.object(workflows, "_log_step") as log:
+            done, swipes = self.run_to_top(frames)
         self.assertTrue(done)
         self.assertEqual(len(swipes), workflows._UPGRADES_TOP_SWIPES)
+        self.assertIn("still moving", log.call_args.args[0])
 
     def test_a_cancel_on_the_way_up_stops_the_swipes(self):
         a, b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))
