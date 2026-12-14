@@ -175,6 +175,23 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertLess(self.w.state.workflows["other"]["next_due_ts"], before + 120)   # not affected
         self.assertEqual(self.w._defer_until, 0.0)
 
+    def test_urgent_run_does_not_yield_to_itself_in_a_called_helper(self):
+        """CodeRabbit PR #52: a Founders-queued (urgent) rotation stays in the
+        urgent snapshot while it runs; its helper must not yield to it, but a
+        different urgent trigger still ends the run."""
+        child = {"yield_urgent": True, "steps": [{"type": "tap_xy", "x": 1, "y": 2},
+                                                  {"type": "tap_xy", "x": 3, "y": 4}]}
+        parent = {"yield_urgent": True, "steps": [{"type": "call_workflow", "target": "child"}]}
+        self.w.cfg_wf.WORKFLOWS = {"parent": parent, "child": child}
+        self.w.state.workflows_waiting_urgent = frozenset({"parent"})
+        self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.assertEqual(self.w.tap.call_count, 2)
+        self.assertIsNone(self.w._run_top[0])
+        self.w.tap.reset_mock()
+        self.w.state.workflows_waiting_urgent = frozenset({"parent", "grainbow_fire"})
+        self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.assertEqual(self.w.tap.call_count, 0)      # a different urgent trigger: yields before its steps
+
     def test_defer_step_is_validated(self):
         from config.validation import validate_workflows
         validate_workflows({"wf": {"steps": [{"type": "defer", "seconds": 600}]}})
