@@ -273,6 +273,7 @@ collection purposes."
 |---|---|---|---|
 | `config/user_settings.json` | `prestige.EXP_GAIN_TARGET` | 24 | **0** (patched 20:20:58, live key, no restart): Buy All every pass, Sandcasium no longer kept from the surplus sale, the Exp Bomb no longer held back until Exp Gain; `buy.sell_surplus` stays on |
 | `config/user_settings.json` | `tapping.TAP_HOLD_MS`, `tapping.INPUT_MIN_GAP_MS` | 40, 40 | **30, 30** (patched 19:30:32, restart 19:30:34; window from the 19:40:24 restart) for the owner's 40/30 tap test; back to 40/40 at ~21:10 |
+| `config/user_settings.json` | `tapping.TAP_HOLD_MS`, `tapping.INPUT_MIN_GAP_MS` | 40, 40 | **30, 30** again (patched 22:41, restart 22:41:32): the standing setting by owner direction 2026-12-14 ("switch to the 30ms delay setting, which has been confirmed working") after the 40/40 comparison window 21:10:14-22:40:19 (required template misses 1/418, the one covered by a star buff; event clicks still there 4.9 % at 40 ms vs 8.6 % at 30 ms; 0 duds either way) |
 
 ### Event collect: every 150 s, an error on a full field, timing for gRPC (owner)
 
