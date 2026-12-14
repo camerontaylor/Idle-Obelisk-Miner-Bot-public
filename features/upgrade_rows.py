@@ -92,24 +92,35 @@ class Library:
 
     def __init__(self, named_dir=ICON_DIR, learned_dir=None):
         self.learned_dir = Path(learned_dir) if learned_dir else _learned_dir()
-        self.icons = []   # (name, crop)
-        for folder in (Path(named_dir), self.learned_dir):
+        self.named, self.learned = [], []   # (name, crop)
+        for folder, into in ((Path(named_dir), self.named), (self.learned_dir, self.learned)):
             if folder.is_dir():
                 for path in sorted(folder.glob("*.png")):
                     crop = cv2.imread(str(path))
                     if crop is not None:
-                        self.icons.append((path.stem, crop))
+                        into.append((path.stem, crop))
 
-    def name(self, crop, learn=True):
-        """The library name of the icon; a new icon is saved as row_<n>."""
-        big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+    @property
+    def icons(self):
+        return self.named + self.learned
+
+    @staticmethod
+    def _best(big, crop, icons):
         best, best_score = None, ICON_MATCH
-        for name, icon in self.icons:
+        for name, icon in icons:
             if icon.shape != crop.shape:
                 continue
             score = float(cv2.matchTemplate(big, icon, cv2.TM_CCOEFF_NORMED).max())
             if score >= best_score:
                 best, best_score = name, score
+        return best
+
+    def name(self, crop, learn=True):
+        """The library name of the icon: a tracked name first (CodeRabbit: a
+        learned row_<n> kept after its icon was named must not shadow the
+        name), then a learned one; a new icon is saved as row_<n>."""
+        big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+        best = self._best(big, crop, self.named) or self._best(big, crop, self.learned)
         if best is not None or not learn:
             return best
         taken = {n for n, _ in self.icons}
@@ -122,7 +133,7 @@ class Library:
             cv2.imwrite(str(self.learned_dir / f"{name}.png"), crop)
         except Exception:
             pass
-        self.icons.append((name, crop))
+        self.learned.append((name, crop))
         return name
 
 
@@ -154,12 +165,14 @@ def world2_total(rows):
     return sum(level or 0 for name, level in rows.items() if name.startswith("w2_"))
 
 
-def record(rows, label, level=None, floor=None, deepest=None, now=None):
-    """Append one reading to TEMP_DIR/upgrade_rows.jsonl; returns the record."""
+def record(rows, label, level=None, floor=None, deepest=None, now=None, complete=True):
+    """Append one reading to TEMP_DIR/upgrade_rows.jsonl; returns the record.
+    `complete` false marks a scan cut short (cancel or a failed frame): its
+    rows are partial."""
     now = time.time() if now is None else now
     rec = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
            "label": label, "level": level, "floor": floor, "deepest": deepest,
-           "w2_total": world2_total(rows), "rows": rows}
+           "w2_total": world2_total(rows), "complete": bool(complete), "rows": rows}
     try:
         with open(Path(s.TEMP_DIR) / LOG_NAME, "a") as fh:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")

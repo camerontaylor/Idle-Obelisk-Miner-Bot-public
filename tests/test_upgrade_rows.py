@@ -113,8 +113,52 @@ class StepTest(unittest.TestCase):
         self.assertEqual(rec["rows"]["w2_exp_gain"], 1)
         self.assertEqual(rec["rows"]["w2_golden_vein_chance"], 0)
         self.assertEqual((rec["level"], rec["floor"], rec["deepest"], rec["w2_total"]), (148, 48, 49, 15))
+        self.assertTrue(rec["complete"])
         self.assertIn(("w2_upgrade_levels", 15), recorded)
         self.assertIn("World 2 levels 15 at level 148, floor 48", logs[-1])
+
+    def run_cut_short(self, cancel_after):
+        from features import workflows, metrics, econ
+        calls, recorded = [0], []
+
+        def cancelled():
+            calls[0] += 1
+            return calls[0] > cancel_after
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", side_effect=cancelled), \
+                mock.patch.object(workflows, "_fresh_gray", return_value=(cv2.imread(str(FRAME_A)), None)), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.append(k)), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({"frames": 3}, {"name": "t", "steps": []})
+            path = Path(tmp) / ur.LOG_NAME
+            rec = json.loads(path.read_text()) if path.exists() else None
+        return scroll, rec, recorded
+
+    def test_a_cancel_during_the_swipes_sends_no_more_swipes(self):
+        scroll, rec, recorded = self.run_cut_short(cancel_after=2)
+        self.assertEqual(scroll.call_count, 2)
+        self.assertIsNone(rec)
+        self.assertEqual(recorded, [])
+
+    def test_a_scan_cut_short_is_marked_partial_and_not_counted(self):
+        # 4 checks pass the swipes and the first frame, the 5th (before the next scroll) cancels
+        scroll, rec, recorded = self.run_cut_short(cancel_after=5)
+        self.assertFalse(rec["complete"])
+        self.assertEqual(rec["rows"]["w2_pdmg_per_statue"], 14)
+        self.assertNotIn("w2_upgrade_levels", recorded)
+
+    def test_a_tracked_name_wins_over_a_learned_one(self):
+        with tempfile.TemporaryDirectory() as named, tempfile.TemporaryDirectory() as learned:
+            a = cv2.imread(str(FRAME_A))
+            crop = ur.icon_crop(a, 492)
+            cv2.imwrite(f"{learned}/row_1.png", crop)          # learned first, then named
+            cv2.imwrite(f"{named}/w2_exp_gain.png", crop)
+            self.assertEqual(ur.Library(named_dir=named, learned_dir=learned).name(crop), "w2_exp_gain")
 
     def test_step_is_in_the_buy_cycle_and_the_prestige_pre_buy(self):
         from config import config_workflows as cw

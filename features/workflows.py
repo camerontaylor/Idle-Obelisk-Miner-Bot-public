@@ -2360,9 +2360,13 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     from features import econ, metrics, upgrade_rows
     frames = max(1, int(step.get("frames") or 4))
     label = str(step.get("label") or "")
+    if _cancelled():
+        return True
     scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     for _ in range(3):
         _interruptible_sleep(0.3)
+        if _cancelled():
+            return True   # CodeRabbit: no swipe after a cancel
         scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     _interruptible_sleep(1.0)
     library = upgrade_rows.Library()
@@ -2375,8 +2379,11 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             break
         seen.append(upgrade_rows.read_frame(img, library))
         if i + 1 < frames:
+            if _cancelled():
+                break
             scroll("down", area=_UPGRADES_SCROLL_AREA, distance=520, duration_ms=600)
             _interruptible_sleep(0.9)
+    complete = len(seen) == frames   # CodeRabbit: a cut-short scan is marked, not counted
     rows = upgrade_rows.merge(seen)
     if not rows:
         _log_step("[UPGRADES] no upgrade rows read", wf)
@@ -2386,10 +2393,12 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     except Exception:
         deepest = None
     rec = upgrade_rows.record(rows, label, level=metrics.latest("level", max_age_s=600),
-                              floor=metrics.latest("floor", max_age_s=600), deepest=deepest)
-    metrics.record("w2_upgrade_levels", rec["w2_total"], log=False)
+                              floor=metrics.latest("floor", max_age_s=600), deepest=deepest,
+                              complete=complete)
+    if complete:
+        metrics.record("w2_upgrade_levels", rec["w2_total"], log=False)
     listed = ", ".join(f"{n} {'?' if v is None else v}" for n, v in sorted(rows.items()))
-    _log_step(f"[UPGRADES] {label or 'read'}: World 2 levels {rec['w2_total']} at level {rec['level']}, "
+    _log_step(f"[UPGRADES] {label or 'read'}{'' if complete else ' (partial)'}: World 2 levels {rec['w2_total']} at level {rec['level']}, "
               f"floor {rec['floor']} (deepest {deepest}); {listed}", wf)
     return True
 
