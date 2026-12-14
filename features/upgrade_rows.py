@@ -227,11 +227,14 @@ def heading_is_pink(box):
     """The heading text's colour is World 2's pink: the brightest pixels of
     the box (the text) have a pink/magenta hue and real saturation."""
     hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
-    text = hsv[..., 2] > np.percentile(hsv[..., 2], 85)
+    text = hsv[..., 2] >= np.percentile(hsv[..., 2], 85)
     if not text.any():
         return False
-    hue, sat = float(np.median(hsv[..., 0][text])), float(np.median(hsv[..., 1][text]))
-    return sat >= HEADING_MIN_SAT and (hue >= 150 or hue <= 5)
+    hue, sat = hsv[..., 0][text], hsv[..., 1][text]
+    # the share of pink text pixels, not a median hue: pink straddles the
+    # 0/180 wrap of OpenCV's hue (review P3)
+    pink = ((hue >= 150) | (hue <= 5)) & (sat >= HEADING_MIN_SAT)
+    return float(pink.mean()) >= 0.5
 
 
 def read_frame(img, library, below=None, caps=None):
