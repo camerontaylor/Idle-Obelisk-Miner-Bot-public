@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: the row scan swipes to the list top until the list stops
+
+- The 17:24 and 17:25 scans (level 149-164) read nothing: their first frame showed World 3 and 4
+  locked rows. The game keeps the list where the previous scan left it (the bottom), about 7500 px
+  from the top late in a run, and the four fixed 1000 px swipes fell short of the heading.
+- `_upgrades_to_top()` in `features/workflows.py` now swipes towards the top until two frames in a
+  row match the one before (a single still view may be a dropped swipe; a failed capture counts as
+  no view), at most 12 swipes with a fresh frame 0.6 s after each, and logs when the top is not
+  confirmed; then the top-down scan runs as before. A cancel stops the swipes.
+- Verified: `tests/test_upgrade_rows.py` (31 OK; new: eight swipes from the bottom, a dropped swipe
+  and a missing frame are no top, the cap with its log line, a cancel on the way up). Live: pending
+  the next buy cycle.
+
 ### Perf logger: machine load and the game's frame rate every 15 s
 
 - Owner 2026-12-14: "Can we easily keep logs of the load on the machine and the frame rate over
