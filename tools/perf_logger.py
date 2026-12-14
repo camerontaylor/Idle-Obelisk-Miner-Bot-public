@@ -157,8 +157,9 @@ def frame_stats(presents, after_ns=0):
 
 
 def parse_proc_stat(line):
-    """First /proc/stat line -> (busy, total) jiffies."""
-    vals = [int(v) for v in line.split()[1:]]
+    """First /proc/stat line -> (busy, total) jiffies. Only the first eight
+    columns: guest and guest_nice are already inside user and nice."""
+    vals = [int(v) for v in line.split()[1:9]]
     idle = vals[3] + (vals[4] if len(vals) > 4 else 0)      # idle + iowait
     return sum(vals) - idle, sum(vals)
 
@@ -266,8 +267,8 @@ class Sampler:
         rec["host"] = self.host()
         try:
             rec["procs"] = self.procs(now)
-        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-            rec["procs"] = {"error": str(exc)}
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            rec["procs"] = {"error": str(exc)[:200]}
         try:
             rec["guest"], rec["frames"] = self.guest_and_frames()
         except (RuntimeError, OSError, ValueError, IndexError, subprocess.SubprocessError) as exc:
@@ -350,7 +351,7 @@ def main(argv=None):
     ap.add_argument("--serial", default=os.environ.get("OBELISK_PERF_SERIAL", DEFAULT_SERIAL))
     ap.add_argument("--package", default=DEFAULT_PACKAGE)
     ap.add_argument("--adb", default=None)
-    ap.add_argument("--once", action="store_true", help="print one sample (two for CPU deltas) and exit")
+    ap.add_argument("--once", action="store_true", help="take two samples 2 s apart (CPU % needs a delta), print the second, exit")
     ap.add_argument("--report", action="store_true", help="summarise the log instead of sampling")
     ap.add_argument("--hours", type=float, default=24.0)
     ap.add_argument("--bucket", type=int, default=60, help="report bucket in minutes")
@@ -379,11 +380,15 @@ def main(argv=None):
         next_at += args.interval
         if next_at < time.monotonic():                  # slept through (machine asleep): no burst
             next_at = time.monotonic() + args.interval
-        rec = sampler.sample()
-        append(day_path(args.out_dir, rec["ts"]), rec)
-        if rec["ts"] - last_prune > 3600:
-            prune(args.out_dir, args.keep_days, rec["ts"])
-            last_prune = rec["ts"]
+        try:
+            rec = sampler.sample()
+            append(day_path(args.out_dir, rec["ts"]), rec)
+            if rec["ts"] - last_prune > 3600:
+                prune(args.out_dir, args.keep_days, rec["ts"])
+                last_prune = rec["ts"]
+        except Exception as exc:                        # one bad sample never ends the log
+            print("%s sample failed: %s: %s" % (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                 type(exc).__name__, exc), file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

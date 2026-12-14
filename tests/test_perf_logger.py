@@ -20,7 +20,8 @@ LIST = "\n".join([
 
 
 def latency(presents_ms):
-    rows = ["16666666"] + ["%d\t%d\t%d" % (t * 1e6, t * 1e6, t * 1e6) for t in presents_ms]
+    # desired present 5 ms before, frame ready 3 ms before the actual present
+    rows = ["16666666"] + ["%d\t%d\t%d" % ((t - 5) * 1e6, t * 1e6, (t - 3) * 1e6) for t in presents_ms]
     rows += ["0\t0\t0", "0\t%d\t0" % pl.PENDING]
     return "\n".join(rows)
 
@@ -38,6 +39,7 @@ class FakeRun:
                   "74902 0:59.26 361472 /repo/.venv/bin/python main.py 6001\n" \
                   "1 0:01.00 100 /sbin/launchd\n"
         self.calls = []
+        self.uptime = "1.20"
 
     def __call__(self, args, **_kw):
         self.calls.append(args)
@@ -48,7 +50,8 @@ class FakeRun:
         script = args[-1]
         if script.endswith("--list"):
             return Proc(LIST)
-        head = "3.43 2.92 2.60 2/2249 24705\ncpu  %s\n1.20 4.0\n4\n@@\n" % " ".join(map(str, self.stat))
+        head = "3.43 2.92 2.60 2/2249 24705\ncpu  %s\n%s 4.0\n4\n@@\n" % (
+            " ".join(map(str, self.stat)), self.uptime)
         self.stat = [v + d for v, d in zip(self.stat, (100, 0, 100, 200, 0))]
         frames = self.frames.pop(0) if self.frames else []
         return Proc(head + (latency(frames) if "--latency" in script else ""))
@@ -72,7 +75,10 @@ class ParsingTests(unittest.TestCase):
     def test_latency_drops_empty_and_pending_rows(self):
         refresh, presents = pl.parse_latency(latency([10, 27, 44]))
         self.assertEqual(refresh, 16666666)
-        self.assertEqual(presents, [10e6, 27e6, 44e6])
+        self.assertEqual(presents, [10e6, 27e6, 44e6])           # the actual-present column
+
+    def test_proc_stat_ignores_the_guest_columns(self):
+        self.assertEqual(pl.parse_proc_stat("cpu 100 0 100 800 0 0 0 0 50 10"), (200, 1000))
 
     def test_frame_stats_and_skip_of_counted_frames(self):
         presents = [int(t * 1e6) for t in (1, 18, 35, 52, 121, 138)]
@@ -91,8 +97,10 @@ class SamplerTests(unittest.TestCase):
         clock = iter([100.0, 115.0])
         sampler = pl.Sampler("adb", "127.0.0.1:5555", "com.checkbox.minershminer",
                              run=run, clock=lambda: next(clock))
+        run.uptime = "1.20"                                  # newest present 1.153 s
         first = sampler.sample()
         self.assertEqual(first["frames"]["frames"], 10)
+        self.assertEqual(first["frames"]["newest_age_ms"], 47)   # actual-present column
         self.assertNotIn("cpu_pct", first["guest"])
         second = sampler.sample()
         self.assertEqual(second["frames"]["frames"], 8)      # 1153 was counted already
