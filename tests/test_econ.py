@@ -143,6 +143,21 @@ class EconStateTest(unittest.TestCase):
         self.assertEqual(wf["interval_s"], 120)
         self.assertEqual(wf["steps"][0]["branches"][0]["steps"][0]["target"], "craft_and_buy")
 
+    def test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor(self):
+        # owner 2026-12-14: "Increase the craft/buy timer to once per 2m when in W2"
+        from config.config_workflows import WORKFLOWS as W
+        from game.zones import WORLD2_FIRST
+        from features import workflows
+        wf = W["world2_craft_buy"]
+        self.assertTrue(wf["enabled_default"])
+        self.assertEqual(wf["interval_s"], 120)
+        branch = wf["steps"][0]["branches"][0]
+        self.assertEqual(branch["condition"], {"kind": "floor_gte", "value": WORLD2_FIRST})
+        self.assertEqual(branch["steps"][0], {"type": "call_workflow", "target": "craft_and_buy"})
+        for floor, due in ((None, False), (42, False), (43, True), (51, True)):
+            with mock.patch("features.detect_floor.known_floor", return_value=floor):
+                self.assertEqual(workflows._cond_floor(branch["condition"], "floor_gte", {})[0], due, floor)
+
     def test_one_record_decides_the_limit_and_the_unlimited_flag(self):
         """A preset switch between the two reads must not combine (CR F9):
         the limit and the unlimited flag come from one Buy record."""
