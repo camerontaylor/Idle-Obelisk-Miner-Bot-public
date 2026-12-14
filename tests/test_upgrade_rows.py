@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
@@ -430,6 +431,64 @@ class StepTest(unittest.TestCase):
         self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] + ["up"] * 3)
         self.assertTrue(rec["complete"])
         self.assertEqual(rec["w2_total"], 102)
+
+    def test_the_scan_feeds_the_exp_gain_level_to_the_exp_bomb_gate(self):
+        # owner 2026-12-15: with Buy All every pass the exp_gain step does not
+        # run, so the scan's Exp Gain reading opens the Exp Bomb's gate
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll"), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None), \
+                mock.patch.object(econ, "note_exp_gain") as note, \
+                mock.patch.object(econ, "exp_gain_level", return_value=10), \
+                mock.patch.object(econ, "exp_gain_at_least", return_value=False), \
+                mock.patch("features.policy.strategy.current",
+                           return_value=SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=24)))):
+            log = workflows._log_step
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        note.assert_called_once_with(rec["rows"]["w2_exp_gain"])
+        # review P3: the scan says why the Exp Bomb waits
+        self.assertIn("[UPGRADES] Exp Bomb gate: Exp Gain 10/24 -> held",
+                      [c.args[0] for c in log.call_args_list])
+
+    def _miss(self, unreadable):
+        # review P3 (PR #79): a complete scan that never names w2_exp_gain
+        # counts toward releasing the Exp Bomb's gate
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
+        real_merge = ur.merge
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(ur, "merge", side_effect=lambda seen: {k: (None if unreadable else v)
+                                                                         for k, v in real_merge(seen).items()
+                                                                         if unreadable or k != "w2_exp_gain"}), \
+                mock.patch.object(workflows, "scroll"), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None), \
+                mock.patch.object(econ, "note_exp_gain") as note:
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+        note.assert_called_once_with(None)
+
+    def test_a_whole_list_without_the_exp_gain_row_counts_as_a_miss(self):
+        self._miss(False)
+
+    def test_a_whole_list_with_an_unreadable_exp_gain_row_counts_as_a_miss(self):
+        # CodeRabbit (PR #79): "w2_exp_gain": None is a present key, still a miss
+        self._miss(True)
 
     def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
         # CodeRabbit: below the heading, one still view (a dropped swipe) and a

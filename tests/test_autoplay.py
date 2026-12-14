@@ -253,9 +253,11 @@ class RunTrackerTest(unittest.TestCase):
                 self.assertEqual(floors.parse_tiers("0:38, excess:1"), [(0, 38), ("excess", 1)])
                 self.assertEqual(floors.parse_tiers("900:1, 0:40"), [(0, 40), (900, 1)])
             with patch.object(floors.s, "FLOOR_PRIORITY", "pets", create=True), \
-                    patch.object(econ, "exp_gain_ready", return_value=False):
+                    patch.object(econ, "exp_gain_at_least", return_value=False) as at_least:
                 floors._last_exp_count = 2500
                 self.assertFalse(floors.exp_gate_open(40))      # pets: the Exp Gain gate
+                # owner 2026-12-15: the strategy's level (24), not EXP_GAIN_TARGET
+                self.assertEqual(at_least.call_args.args[0], 24)
         finally:
             floors._last_exp_count, floors._applied = saved
 

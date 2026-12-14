@@ -228,7 +228,13 @@ def exp_gate_open(floor, record=None):
         hyst = bp.EXP_TIER_HYST if _applied == "exp" else 0
         return floor >= exp_min_floor(_last_exp_count, happybot_tiers(), hyst)
     from features import econ
-    return econ.exp_gain_ready()
+    # owner 2026-12-15: the strategy's Exp Gain level gates the bomb, not the
+    # buying target EXP_GAIN_TARGET
+    try:
+        after = record.bombs.exp.after_exp_gain
+    except AttributeError:
+        after = econ.target()
+    return econ.exp_gain_at_least(after)
 
 
 def active_priority(log=None):
