@@ -318,7 +318,7 @@ def report(out_dir, hours, bucket_min, now=None):
     for key in sorted(buckets):
         recs = buckets[key]
         fr = [r.get("frames", {}) for r in recs]
-        fps = [f["fps"] for f in fr if f.get("fps")]
+        fps = [f["fps"] for f in fr if f.get("fps") is not None]
         p95 = [f["p95_ms"] for f in fr if "p95_ms" in f]
         mx = [f["max_ms"] for f in fr if "max_ms" in f]
         load = [r["host"]["load"][0] for r in recs if r.get("host", {}).get("load")]
