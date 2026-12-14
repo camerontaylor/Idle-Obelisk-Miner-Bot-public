@@ -35,7 +35,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Review fixes (PR #54 r1): frames for the panel gate, settle check and restore are never stale (a
   stream frame older than 0.25 s, or from a failed stream, is replaced by a fresh `getScreenshot`);
   a dead stream stops the trials (exit 5); `react` lifts through `itp.lift`; main recovers a pending
-  lift before and after the restore, exits 4 when the restore is not verified, 5 on a stop;
+  lift before and after the restore, exits 3 when the panel left the screen, 4 when the restore is not verified, 5 on any other stop (a changed selection, a retried lift, a dead stream);
   `--phases` and durations are validated.
 - Verified: `tests/test_frame_stream_probe.py` (8 tests: scan, RGB slot reader, grid, stream stats,
   stale/dead-frame fallback, dead-stream stop, argument checks, ps time parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs
