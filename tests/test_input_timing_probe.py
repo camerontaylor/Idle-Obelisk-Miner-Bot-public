@@ -182,6 +182,47 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(game.selected, original)
         self.assertIn("capture failed", lines[0])
 
+    def test_restore_verifies_after_its_last_press(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        presses = []
+        real = game.touch
+
+        def touch(x, y, down):
+            real(x, y, down)
+            if not down:
+                presses.append(1)
+                if len(presses) < 3:
+                    game.selected = probe.SLOTS["gem"]      # the first two presses do not stick
+        game.touch = touch
+        lines = []
+        self.assertTrue(probe.restore(p, probe.SLOTS["basic"], log=lines.append))
+        self.assertEqual(len(presses), 3)
+        self.assertIn("restored", lines[-1])
+
+    def test_a_cycle_stops_its_taps_when_the_recorder_sees_the_panel_close(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        calls = []
+
+        def recorder():
+            calls.append(1)
+            game.panel = len(calls) < 2 or game.touches == 0
+            return game.shot()
+        real = game.sleep
+
+        def sleep(sec):                      # let the recorder thread run during waits
+            real(sec)
+            import time as _t
+            _t.sleep(0.002)
+        game.sleep = sleep
+        p.sleep = sleep
+        with self.assertRaises(probe.PanelGone):
+            p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
+        self.assertLess(game.touches, 2 * (len(probe.SLOTS) + 2))
+
+    def test_main_rejects_nonpositive_reps(self):
+        with self.assertRaises(SystemExit):
+            probe.main(["--reps", "0"])
+
     def test_restore_never_taps_when_the_panel_is_gone(self):
         game, p = self.make(min_press=0, min_gap=0)
         game.panel = False

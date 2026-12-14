@@ -127,12 +127,12 @@ def wait_until(t, clock=time.perf_counter, sleep=time.sleep):
 
 
 def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):
-    """DOWN, hold press_ms, UP. Returns the perf_counter time of the UP call's end."""
+    """DOWN, hold press_ms from the DOWN call's return (as core/tapper's
+    gRPC hold), UP. Returns the perf_counter time of the UP call's end."""
     x, y = xy
-    t0 = clock()
     try:
         client.touch(x, y, True)        # inside the try: a DOWN that raised may still have landed
-        wait_until(t0 + press_ms / 1000.0, clock, sleep)
+        wait_until(clock() + press_ms / 1000.0, clock, sleep)
     finally:
         client.touch(x, y, False)       # never leave the finger down (it holds the touch slot)
     return clock()
@@ -248,12 +248,16 @@ class Probe:
         # differ from the start, so an all-dropped cycle cannot pass.
         order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
         order += self.others(start, 2)
-        seen, stop, rec_error = [], threading.Event(), []
+        seen, stop, rec_error, gone = [], threading.Event(), [], threading.Event()
 
         def record_frames():
             while not stop.is_set():
                 try:
-                    name = slot_of(frame_centre(recorder_shot()), self.slots)
+                    img = recorder_shot()
+                    if not self.is_open(img):   # stops the remaining taps; no read between taps
+                        gone.set()
+                        return
+                    name = slot_of(frame_centre(img), self.slots)
                 except Exception as e:          # a dead recorder must not pass as "frames saw"
                     rec_error.append(repr(e))
                     return
@@ -271,6 +275,8 @@ class Probe:
             for name in order:
                 if lift is not None:
                     wait_until(lift + gap_ms / 1000.0, self.clock, self.sleep)
+                if gone.is_set():
+                    raise PanelGone(f"bomb panel left the screen during a cycle after {len(sent)} taps")
                 sent.append((self.clock(), name))
                 lift = self.tap(name, press_ms)
             end = self.settle()
@@ -309,7 +315,7 @@ def restore(probe, original, log=print):
     """Reselect the original slot (Fire fires the selection; the transmute hold
     presses Fire). Never taps without a fresh frame that shows the bomb panel;
     a failed capture or press is retried, never raised. True when verified."""
-    for _ in range(3):
+    for attempt in range(4):            # up to 3 presses, each followed by a verifying read
         try:
             img = probe.shot()
         except Exception as e:
@@ -322,6 +328,8 @@ def restore(probe, original, log=print):
         if bomb_select.selected_at(img, *original)[0]:
             log(f"restored the original selection at {original}")
             return True
+        if attempt == 3:
+            break
         try:
             press(probe.client, original, RESTORE_PRESS_MS, probe.clock, probe.sleep)
         except Exception as e:
@@ -345,6 +353,8 @@ def main(argv=None):
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--out", default=None, help="JSON lines of every trial")
     args = ap.parse_args(argv)
+    if args.reps < 1 or args.cycle_reps < 1 or args.rounds < 1:
+        ap.error("--reps, --cycle-reps and --rounds must be >= 1")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)
@@ -401,7 +411,7 @@ def main(argv=None):
                 print(f"=> cycle gap {gap:>4} ms (press {press_ms} ms): final right {ok}/{len(rows)}; "
                       f"frames saw {seen} selections for {taps} taps (lower bound)")
     except PanelGone as e:
-        print(f"STOPPED: {e}; no further touches")
+        print(f"STOPPED: {e}; no further trial touches (the restore taps only on a fresh frame that shows the panel)")
         return 3
     finally:
         try:
