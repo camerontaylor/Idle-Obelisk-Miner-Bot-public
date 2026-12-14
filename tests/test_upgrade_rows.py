@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from features import upgrade_rows as ur
+from core import digit_reader as dr
 
 DATA = Path(__file__).resolve().parent / "data" / "metrics"
 FRAME_A = DATA / "upgrades_w2_rows_gold_1.33e9.png"     # level 148: P.Dmg Per Statue 14/97
@@ -22,6 +23,7 @@ FRAME_BOTTOM = DATA / "upgrades_bottom_world3_divider.png"   # list bottom: lock
 FRAME_LOCKED = DATA / "upgrades_w2_unlocked_above_locked.png"  # level 153: 4 unlocked rows over locked ones
 FRAME_TOP = DATA / "upgrades_top_world2_heading.png"     # level 161: list top, World 1 maxed, World 2 heading
 FRAME_MID = DATA / "upgrades_w2_rows_lootbug_statue2_caps.png"  # level 161: the rest of the unlocked rows
+FRAME_DIMMED = DATA / "upgrades_early_world2_heading_dimmed.png"   # level 132: 3 rows, every bar line dimmed
 
 
 class FrameTest(unittest.TestCase):
@@ -150,6 +152,131 @@ class HeadingTest(unittest.TestCase):
                              "w2_pdmg_per_statue_2")
 
 
+class CostTest(unittest.TestCase):
+    """The two cost lines under each row (owner 2026-12-15, Dwarf quest data:
+    runs end with 0.6-5e12 gold unspent while rows sit far from their cap, so
+    the cost lines say whether bars or gold stop the buying). The expected
+    strings below were transcribed from the frames at 2x; core.digit_reader
+    reads them with the cost font (its own templates, cut from these frames)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = ur.Library(learned_dir=self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def lines(path):
+        """[(bar "have/need", gold "have/need")] per row, top to bottom."""
+        img = cv2.imread(str(path))
+        return [(dr.read_cost_text(img, ur.cost_roi("bar", top)),
+                 dr.read_cost_text(img, ur.cost_roi("gold", top))) for top in ur.find_rows(img)]
+
+    def assertCost(self, cost, want):
+        self.assertEqual(sorted(cost), sorted(want))
+        for key, value in want.items():
+            if value is None:
+                self.assertIsNone(cost[key], key)
+            else:
+                self.assertAlmostEqual(cost[key], float(value), delta=abs(float(value)) * 1e-12,
+                                       msg=f"{key}: {cost[key]} != {value}")
+
+    def test_the_cost_lines_of_the_1_33e9_frame(self):
+        # row 0 is affordable (white bar line), the rest are not (bar line at
+        # half brightness): both read
+        self.assertEqual(self.lines(FRAME_A), [
+            ("3.04e6/101e3", "1.33e9/350e6"), ("0/1615", "1.33e9/8.75e6"),
+            ("0/6460", "1.33e9/47.2e6"), ("0/8075", "1.33e9/50.7e6"),
+            ("0/9690", "1.33e9/54.2e6"), ("0/11305", "1.33e9/68.2e6")])
+
+    def test_the_cost_lines_of_the_exp_gain_frame(self):
+        self.assertEqual(self.lines(FRAME_B), [
+            ("330e6/12113", "840e9/3.50e6"), ("98.2e6/1817", "840e9/6.30e6"),
+            ("102e6/3230", "840e9/17.5e6"), ("27.2e6/6460", "840e9/47.2e6"),
+            ("84.0e6/8075", "840e9/50.7e6"), ("1.26e6/9690", "840e9/54.2e6")])
+
+    def test_the_cost_lines_of_the_locked_below_frame(self):
+        # "11.8e12" is the line the hud font read as "11.0e12" (its 8 scored as 0)
+        self.assertEqual(self.lines(FRAME_LOCKED), [
+            ("13.7e6/8075", "11.8e12/50.7e6"), ("0/9690", "11.8e12/54.2e6"),
+            ("0/11305", "11.8e12/68.2e6"), ("0/12920", "11.8e12/75.2e6")])
+
+    def test_the_cost_lines_of_the_list_top_frame(self):
+        self.assertEqual(self.lines(FRAME_TOP), [
+            ("3.35e6/6.18e6", "11.2e12/13.4e9"), ("7.76e6/33.5e6", "11.2e12/116e9"),
+            ("90.5e6/169e6", "11.2e12/916e9"), ("0/11305", "11.2e12/68.2e6")])
+
+    def test_the_cost_lines_of_the_mid_frame(self):
+        self.assertEqual(self.lines(FRAME_MID), [
+            ("90.5e6/169e6", "11.2e12/916e9"), ("0/11305", "11.2e12/68.2e6"),
+            ("0/12920", "11.2e12/75.2e6"), ("0/4038", "11.2e12/11.7e6"),
+            ("0/4.03e6", "11.2e12/1.75e9")])
+
+    def test_the_cost_lines_of_the_dimmed_frame(self):
+        # level 132, every bar line dimmed by the unaffordable rows
+        self.assertEqual(self.lines(FRAME_DIMMED), [
+            ("0/850", "7.05e9/1.75e6"), ("0/4250", "7.05e9/2.45e6"),
+            ("0/12750", "7.05e9/3.50e6")])
+
+    def test_a_row_reads_its_costs_as_amounts(self):
+        a = cv2.imread(str(FRAME_A))
+        self.assertCost(ur.cost_at(a, 318), {"bar_have": "3.04e6", "bar_need": "101e3", "gold_need": "350e6"})
+        self.assertCost(ur.cost_at(a, 492), {"bar_have": 0, "bar_need": 1615, "gold_need": "8.75e6"})
+        top = cv2.imread(str(FRAME_TOP))
+        self.assertCost(ur.cost_at(top, 735), {"bar_have": "3.35e6", "bar_need": "6.18e6",
+                                               "gold_need": "13.4e9"})
+
+    def test_read_frame_fills_costs_and_keeps_an_earlier_read(self):
+        a = cv2.imread(str(FRAME_A))
+        costs = {}
+        ur.read_frame(a, self.lib, costs=costs)
+        self.assertEqual(list(costs), ["w2_pdmg_per_statue", "w2_exp_gain", "w2_pickaxe_ultra_crit",
+                                       "w2_bar_output", "w2_omega_crit", "w2_bomb_ultra_crit"])
+        self.assertCost(costs["w2_bomb_ultra_crit"],
+                        {"bar_have": 0, "bar_need": 11305, "gold_need": "68.2e6"})
+        # a later frame whose bar line did not read keeps the earlier one
+        gone = a.copy()
+        top = ur.find_rows(a)[0]
+        gone[top + ur.COST_Y[0]:top + ur.COST_Y[1], ur.COST_BAR_X[0]:ur.COST_BAR_X[1]] = 0
+        ur.read_frame(gone, self.lib, costs=costs)
+        self.assertCost(costs["w2_pdmg_per_statue"],
+                        {"bar_have": "3.04e6", "bar_need": "101e3", "gold_need": "350e6"})
+
+    def test_an_unreadable_cost_is_none_not_zero(self):
+        a = cv2.imread(str(FRAME_A))
+        top = 318
+        y1, y2 = top + ur.COST_Y[0], top + ur.COST_Y[1]
+        gone = a.copy()
+        gone[y1:y2, ur.COST_BAR_X[0]:ur.COST_BAR_X[1]] = 0     # no text at all
+        self.assertCost(ur.cost_at(gone, top), {"bar_have": None, "bar_need": None, "gold_need": "350e6"})
+        garbled = a.copy()
+        garbled[y1 + 8:y1 + 20, 300:306] = 255                 # a block among the digits
+        self.assertCost(ur.cost_at(garbled, top), {"bar_have": None, "bar_need": None, "gold_need": "350e6"})
+        self.assertIsNone(dr.read_cost_text(a, (0, 0, 5, 5)))
+
+    def test_record_writes_the_costs_and_an_older_record_still_reads(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ur.s, "TEMP_DIR", tmp):
+            costs = {"w2_a": {"bar_have": 0.0, "bar_need": 10.0, "gold_need": None}}
+            rec = ur.record({"w2_a": 2}, "craft_and_buy", now=100.0, costs=costs)
+            self.assertEqual(rec["costs"], costs)
+            self.assertEqual(ur.record({"w2_a": 2}, "craft_and_buy", now=100.0)["costs"], {})
+            path = Path(tmp) / ur.LOG_NAME
+            old = {"ts": 50.0, "rows": {"w2_a": 1}, "caps": {}, "maxed": {}}   # before the costs
+            path.write_text(json.dumps(old) + "\n" + json.dumps(rec) + "\n")
+            self.assertEqual(ur.maxed_rows({}, {}, since=1.0, path=path), {"w2_a": 2})
+
+    def test_shortfall_names_bars_gold_or_both(self):
+        costs = {"w2_a": {"bar_have": 0.0, "bar_need": 10.0, "gold_need": 5.0},
+                 "w2_b": {"bar_have": 20.0, "bar_need": 10.0, "gold_need": 500.0},
+                 "w2_c": {"bar_have": None, "bar_need": None, "gold_need": 500.0},
+                 "w2_d": {"bar_have": 20.0, "bar_need": 10.0, "gold_need": 5.0},
+                 "w2_e": {"bar_have": 0.0, "bar_need": 10.0, "gold_need": 500.0}}
+        self.assertEqual(ur.shortfall(costs, gold=100.0),
+                         {"w2_a": "bars", "w2_b": "gold", "w2_c": "gold", "w2_e": "bars+gold"})
+        self.assertEqual(ur.shortfall(costs, gold=None), {"w2_a": "bars", "w2_e": "bars"})   # gold unknown
+
+
 class MergeRecordTest(unittest.TestCase):
     def test_the_caps_are_read_beside_the_levels(self):
         # owner 2026-12-14: a maxed row is hidden; its cap tells what it counts
@@ -237,6 +364,39 @@ class StepTest(unittest.TestCase):
         self.assertTrue(rec["complete"])
         self.assertIn(("w2_upgrade_levels", 102), recorded)
         self.assertIn("World 2 levels 102 at level 148, floor 48", logs[-1])
+
+    def test_the_log_names_the_rows_short_of_bars_or_gold(self):
+        # owner 2026-12-15 (Dwarf quest data): the record carries the costs and
+        # the log line names, per row, whether the bars or the gold are short
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(FRAME_LOCKED)), cv2.imread(str(FRAME_TOP)), cv2.imread(str(FRAME_MID)),
+                  cv2.imread(str(FRAME_BOTTOM))]
+        logs = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll"), \
+                mock.patch.object(workflows, "_upgrades_to_top", return_value=True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step", side_effect=lambda m, w=None: logs.append(m)), \
+                mock.patch.object(metrics, "latest", side_effect=lambda k, d=None, max_age_s=None:
+                                  {"level": 161, "floor": 48, "gold": 1.0e9}.get(k, d)), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=49):
+            workflows._step_read_upgrade_rows({"label": "after_buy_all"}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        self.assertEqual(rec["gold"], 1.0e9)
+        self.assertEqual(rec["costs"]["w2_exp_gain"],
+                         {"bar_have": 90500000.0, "bar_need": 169000000.0, "gold_need": 916000000000.0})
+        self.assertAlmostEqual(rec["costs"]["w2_increase_upgrade_caps"]["bar_need"], 4.03e6, delta=1.0)
+        self.assertEqual(list(rec["costs"])[:4], ["w2_bomb_damage", "w2_bomb_ultra_crit",
+                                                   "w2_exp_gain", "w2_increase_upgrade_caps"])
+        for part in ("next level short of w2_bomb_damage (bars+gold)",
+                     "w2_bomb_ultra_crit (bars)",
+                     "w2_increase_upgrade_caps (bars+gold)"):
+            self.assertIn(part, logs[-1])
+        self.assertNotIn("w2_bomb_ultra_crit (bars+gold)", logs[-1])
 
     def test_the_list_end_without_a_locked_row_completes_the_scan(self):
         # every World 2 row unlocked: the swipe stops moving the list

@@ -2520,10 +2520,12 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     "World 2 Upgrades" heading, then the unlocked World 2 rows below it until
     a frame shows none (the locked rows follow) or the list ends; at most
     `frames` (default 12). Names every full row by its icon and bar icon and
-    reads its level box (features/upgrade_rows.py). One record per call in
-    temp/upgrade_rows.jsonl with the level and the floor, metric
-    w2_upgrade_levels (the named World 2 rows' summed levels) and a log line.
-    Read-only (scrolls, never taps a Buy); never fails."""
+    reads its level box and its two cost lines (features/upgrade_rows.py). One
+    record per call in temp/upgrade_rows.jsonl with the level, the floor and
+    the costs (owner 2026-12-15), metric w2_upgrade_levels (the named World 2
+    rows' summed levels) and a log line that names the rows whose next level
+    the costs show short of bars or of gold. Read-only (scrolls, never taps a
+    Buy); never fails."""
     from features import econ, metrics, upgrade_rows
     frames = max(1, int(step.get("frames") or 12))
     label = str(step.get("label") or "")
@@ -2533,7 +2535,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         return True
     _interruptible_sleep(0.4)
     library, caps = upgrade_rows.Library(), {}
-    seen, images = [], []
+    seen, images, costs = [], [], {}
     found, complete, previous, swiped = False, False, None, True
     for i in range(frames):
         if _cancelled():
@@ -2565,13 +2567,13 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             heading = upgrade_rows.find_heading(img)
             if heading is not None:
                 found = True
-                rows = upgrade_rows.read_frame(img, library, below=heading, caps=caps)
+                rows = upgrade_rows.read_frame(img, library, below=heading, caps=caps, costs=costs)
                 seen.append(rows)
                 if not rows and heading < 1390 - 2 * upgrade_rows.ROW_MIN_H:
                     complete = True  # room for a row below the heading, none unlocked
                     break
         else:
-            rows = upgrade_rows.read_frame(img, library, caps=caps)
+            rows = upgrade_rows.read_frame(img, library, caps=caps, costs=costs)
             seen.append(rows)
             if not rows:
                 complete = True      # past the unlocked rows: the locked ones follow
@@ -2605,13 +2607,18 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     rec = upgrade_rows.record(rows, label, level=level,
                               floor=metrics.latest("floor", max_age_s=600), deepest=deepest,
                               complete=complete, caps=caps, maxed=maxed,
-                              gold=metrics.latest("gold", max_age_s=600))
+                              gold=metrics.latest("gold", max_age_s=600), costs=costs)
     if complete:
         metrics.record("w2_upgrade_levels", rec["w2_total"], log=False)
     listed = ", ".join(f"{n} {'?' if v is None else v}{'/' + str(caps[n]) if n in caps else ''}"
                        for n, v in sorted(rows.items()))
     if maxed:
         listed += "; maxed (hidden) " + ", ".join(f"{n} {v}" for n, v in sorted(maxed.items()))
+    # owner 2026-12-15 (Dwarf quest data): say, for each read row, whether the
+    # frame's own cost lines show the next level short of bars or of gold
+    short = upgrade_rows.shortfall(costs, rec["gold"])
+    if short:
+        listed += "; next level short of " + ", ".join(f"{n} ({v})" for n, v in short.items())
     _log_step(f"[UPGRADES] {label or 'read'}{'' if complete else ' (partial)'}: World 2 levels {rec['w2_total']} at level {rec['level']}, "
               f"floor {rec['floor']} (deepest {deepest}); {listed}", wf)
     return True
