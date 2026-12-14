@@ -19,7 +19,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: `features/founders.py` `FOLLOWUP_WORKFLOW` `bomb_spend_cherry` (Battery-only Fire All) ->
   `bomb_basic_rotation_all` (Battery, Gem, Cherry, Battery, D20, then Chain/Infinity above their
   excess), queued with priority `urgent` (Smart Craft yields). `bomb_spend_cherry` stays as an unused helper.
-- Verified: `test_founders` (new test: a claim queues `bomb_basic_rotation_all` urgent), `test_action_results`,
+- Fix found in review (CodeRabbit, PR #52): an urgent trigger stays in `workflows_waiting_urgent` until the
+  next tick after it starts, and inside a `call_workflow` helper `workflows_running` names the helper, so the
+  urgent rotation's `bomb_rotation_fire` yielded to its own parent and fired nothing. `_urgent_waiting` now
+  treats the whole running chain (top-level slug `_run_top`, `_call_stack`, `workflows_running`) as self; a
+  different urgent trigger (Grainbow) still ends the run.
+- Verified: `test_founders` (new test: a claim queues `bomb_basic_rotation_all` urgent), `test_workflow_safety`
+  (new: an urgent parent's helper does not yield to its parent but does to `grainbow_fire`; fails without the
+  fix), `test_workflow*`, `test_bomb_chain`, `test_verified_taps`, `test_autoplay`, `test_action_results`,
   `test_lootbug`. Not verified live yet (next Founders claim).
 - Exp Bomb in prestige presets (owner same day: "exp bomb can be prioritised after the exp upgrades have
   been purchased"): already the table's rule (`_lower_rows`: vein spend yields to Exp once the Exp Gain gate
