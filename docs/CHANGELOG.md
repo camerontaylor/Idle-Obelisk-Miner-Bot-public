@@ -21,6 +21,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   practice (the game's auto capture was bought).
 - Verified: `test_autoplay` (the flake-tap test now expects no `hold_ms`).
 
+### Pets chase stars while a star buff runs (owner 2026-12-15)
+
+- Problem: in pets/happybot the star panel was read only after the climb floor, and a `vein_spend`/`target_farm` claim skipped it, so no star floor was ever known during a buff ("star floor 0", "zodiac box not seen", 0 min parked in every run).
+- Change: `workflows._star_following_now` also follows stars while `floors.star_buff_active()`, and `_star_signs_due` lets a `vein_spend`/`target_farm` claim read the signs then. The existing `star_park` claim (buff park, floor 19+, above those two in the activity order) does the rest.
+- Verified: tests/test_star_parity.py. Unverified in the live game.
+
 ### Upgrades: the two cost lines of every row are read and logged
 
 - Request (owner via the automator, 2026-12-15 04:25: "Log the resource and
