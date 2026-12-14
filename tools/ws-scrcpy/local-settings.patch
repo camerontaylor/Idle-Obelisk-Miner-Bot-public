@@ -173,15 +173,17 @@ index 6e942cf..8fceba9 100644
      });
  
 diff --git i/src/server/services/HttpServer.ts w/src/server/services/HttpServer.ts
-index f941dfc..3300b27 100644
+index f941dfc..46f0064 100644
 --- i/src/server/services/HttpServer.ts
 +++ w/src/server/services/HttpServer.ts
-@@ -127,7 +127,7 @@ export class HttpServer extends TypedEmitter<HttpServerEvents> implements Servic
+@@ -127,7 +127,9 @@ export class HttpServer extends TypedEmitter<HttpServerEvents> implements Servic
                  server = http.createServer(options, currentApp);
              }
              this.servers.push({ server, port });
 -            server.listen(port, () => {
-+            server.listen(port, "127.0.0.1", () => {
++            // Local (saturn): bind one address only (default loopback); the launchd job
++            // sets WS_SCRCPY_HOST to the tailnet IP so Caddy on ceres can reach it.
++            server.listen(port, process.env.WS_SCRCPY_HOST || "127.0.0.1", () => {
                  Utils.printListeningMsg(proto, port, PATHNAME);
              });
          });

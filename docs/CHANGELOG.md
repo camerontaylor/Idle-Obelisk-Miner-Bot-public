@@ -26,7 +26,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change (outside this repo): Caddy on ceres serves ws-scrcpy at
   <https://obelisk-screen.wedrifid.dev/> (dotfiles e1c3529c, infra 8d0b74b,
   DNS by `ensure-fleet-dns --apply`). AUTOPLAY.md says to use WebCodecs on
-  phones. ws-scrcpy itself is unchanged.
+  phones.
+- Follow-up (owner: Caddy serves it, so `tailscale serve` is a needless
+  hop): `tools/ws-scrcpy/local-settings.patch` now binds
+  `WS_SCRCPY_HOST` (default loopback); saturn's launchd agent sets it to the
+  tailnet IP, `tailscale serve --http=8000` is off, and Caddy proxies
+  straight to `100.104.76.127:8000` without the Host rewrite. Rebuilt on
+  saturn (old dist in `/tmp/ws-scrcpy-dist.bak-20261214`, old plist in
+  `/tmp/local.ws-scrcpy.plist.bak-20261214`). Checked: loopback and LAN
+  `:8000` refused, tailnet 200, WebCodecs via the hostname clean for 90 s.
 - Verified: headless Chrome probe on saturn (Android UA/platform), see
   AUTOPLAY.md; WebCodecs over the new hostname ran 3 min clean (10 fps in and
   decoded, no drops). `caddy validate`, `render-fleet-page --check-caddy` (36
