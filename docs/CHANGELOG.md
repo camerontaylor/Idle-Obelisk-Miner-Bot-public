@@ -46,7 +46,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   capture, path estimate per input method), the workflow and stuck-guard tests, the config tests and
   tests/test_dashboard_editors.cjs. Not verified in game: the page-open time under the poll, the
   re-hold rate with the new frame timing, and whether 150 s ever fills the field.
-||||||| 5e68609
 ### Upgrades: the row scan swipes to the list top until the list stops
 
 - The 17:24 and 17:25 scans (level 149-164) read nothing: their first frame showed World 3 and 4
