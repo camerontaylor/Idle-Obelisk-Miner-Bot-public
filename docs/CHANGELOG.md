@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: the row scan runs to the World 2 heading
+
+- The kept frames of the 16:18 scan (level 153) showed why scans missed rows: the bottom of the list
+  is the World 3 section ("Reach World 3 To Unlock") and the World 2 rows still locked at the run's
+  level ("Unlock At Level 155" ... 200: P.Dmg Per Statue 155, Increase Upgrade Caps 160, Pickaxe
+  Damage 165, Bomb Damage 170, Triple Contract 175, 10x Super Star 180, Fuel Save 185, P.Dmg Per
+  Poly Card 190; read from the frames, game sorts locked rows last). Four frames ~3 rows apart
+  mostly read that region, so the unlocked rows above were cut off.
+- Change: `read_upgrade_rows` reads up to 10 frames (`frames` default 4 -> 10), a step up of 650 px
+  swipe (~800 px of list) after each, and stops at the "World N Upgrades" heading (green lines
+  (86,142,86) each side of the label, `upgrade_rows.find_dividers`) above the rows read; rows above
+  it are not read or learned. The World 3 heading, below every World 2 row, never stops a scan.
+  `complete` now means the heading was reached; a scan that ran out of frames is partial and not
+  counted in `w2_upgrade_levels`.
+- Unverified: that the World 2 heading has the World 3 heading's style (no frame of it yet; the kept
+  frames will show it).
+- Verified: tests/test_upgrade_rows.py with two new frames (`upgrades_bottom_world3_divider.png`,
+  `upgrades_w2_unlocked_above_locked.png`), econ, verified taps.
+
 ### Upgrades: keep the last scan's frames
 
 - The first live run (15:40-16:00) read 7, 6, 3 and 6 rows per scan: Experience Gain was missing at
