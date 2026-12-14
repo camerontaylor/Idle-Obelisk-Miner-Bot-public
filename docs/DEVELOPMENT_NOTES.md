@@ -86,13 +86,16 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   charge count: charges recharge about 1 per second, and free bombs spend none.
 - Longer holds and drags (motionevent) are separate.
 - Over gRPC (`INPUT_METHOD=grpc`, `tools/input_timing_probe.py`, first run
-  2026-12-14 10:44, head 5fd46c5, bot stopped, bomb-slot selection): the
-  shortest press that always registered was 16 ms (0 ms 2/10, 8 ms 6/10,
-  16-100 ms 10/10). Two touches with no gap: the second was dropped 10/10;
-  8-120 ms gaps 10/10. A six-slot back-to-back cycle at 33 ms press / 8 ms
-  gap ended on the wrong slot once, so isolated pairs overstate what a
-  sequence tolerates. Open: the sustained gap (`--cycle-gaps` sweep) before
-  changing `INPUT_MIN_GAP_MS` (120) or the gRPC minimum press (100 ms).
+  2026-12-14 10:44, head 5fd46c5, bot stopped, bomb-slot selection): presses
+  labelled 0/8/16-100 ms registered 2/10, 6/10, 10/10; two touches with no gap
+  dropped the second 10/10; gaps labelled 8-120 ms registered 10/10; the
+  11:02 cycle sweep (489d278) ended right 8/10 at "8 ms" and 10/10 from
+  "16 ms". **The short labels are not the real durations:** that head slept to
+  2 ms before each deadline, and `time.sleep` in a process spawned from a
+  Claude Code session on saturn overshoots 16-40 ms (2-8 ms from an
+  `ssh localhost` shell; measured 2026-12-14). Since d66fb0f+1 the probe sleeps
+  only to 50 ms before a deadline and spins the rest. Frame-timed results with
+  accurate durations: see "Touch timing is per frame" (frame stream probe).
 
 ### Core timings (2026-12-12)
 

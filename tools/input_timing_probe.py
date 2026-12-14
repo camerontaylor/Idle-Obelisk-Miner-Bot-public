@@ -116,14 +116,18 @@ def slot_of(centre, slots=SLOTS):
 
 # ---------------------------------------------------------------- touching
 
+SPIN_S = 0.05   # time.sleep overshot 16-40 ms in processes spawned from a Claude Code session on saturn
+                # (2-8 ms from an ssh shell; measured 2026-12-14): sleep only to SPIN_S before t, then spin
+
+
 def wait_until(t, clock=time.perf_counter, sleep=time.sleep):
-    """Sleep to ~2 ms before t, then spin: millisecond-accurate gaps."""
-    while True:
-        left = t - clock()
-        if left <= 0:
-            return
-        if left > 0.003:
-            sleep(left - 0.002)
+    """Sleep to SPIN_S before t, then spin: millisecond-accurate presses and gaps
+    even where the OS timer slack is tens of milliseconds."""
+    left = t - clock()
+    if left > SPIN_S:
+        sleep(left - SPIN_S)
+    while clock() < t:
+        pass
 
 
 def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):

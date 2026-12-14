@@ -18,6 +18,7 @@ import input_timing_probe as probe  # noqa: E402
 from features import bomb_select  # noqa: E402
 
 GOLD = tuple(int(c) for c in bomb_select.GOLD)
+probe.SPIN_S = 0.003          # the fake clock advances 1 us per read: keep the spins short
 
 
 def panel_frame(selected_xy):
