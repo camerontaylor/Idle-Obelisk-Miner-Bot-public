@@ -2372,7 +2372,7 @@ def _upgrades_to_top():
         _interruptible_sleep(0.6)
         img, _gray = _fresh_gray()
         if img is None:
-            break
+            return True   # no frame: the scan's own capture decides
         if top is not None and _same_list_view(img, top):
             return True
         top = img
