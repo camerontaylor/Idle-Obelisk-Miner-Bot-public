@@ -7,7 +7,8 @@ seeing whether all selections occur." Background: over gRPC the game
 dropped a touch sent right after another (Craft All misses, PR #43), so
 INPUT_MIN_GAP_MS paced every gRPC touch 120 ms after the last lift; that
 value was a guess. The 100 ms minimum press was measured over adb only.
-(Both became 40 ms on 2026-12-14 after this probe and frame_stream_probe.)
+(Since 2026-12-14, after this probe and frame_stream_probe: the default press
+and gap are 40 ms; the minimum press is 100 ms over adb and 20 ms over gRPC.)
 
 Selecting a slot fires nothing and does not change the auto-fire slot
 (docs/AUTOPLAY.md, bomb panel), but it does change what Fire fires, so the
