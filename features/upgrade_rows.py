@@ -47,7 +47,13 @@ ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "workflows" / "me
 LOG_NAME = "upgrade_rows.jsonl"
 HEADING_TPL = ICON_DIR.parent / "world2_heading_tpl.png"   # "World 2 Upgrades" (pink text)
 HEADING_X = (280, 620)
-HEADING_MATCH = 0.9         # World 2 heading 0.98-1.0, World 3 heading <= 0.79 (2026-12-14 frames)
+HEADING_MATCH = 0.8                     # with the pink text check below (heading_is_pink)
+# 2026-12-14 21:29: a floor banner dimmed the page and the World 2 heading
+# scored 0.879 (< the old 0.9), while the grey World 1 heading scores 0.851
+# early in a run; the text colour tells them apart: World 2 pink (hue ~175,
+# saturation ~130, dimmed or not), World 1 grey (saturation ~46), World 3
+# green (hue ~62).
+HEADING_MIN_SAT = 90
 
 
 def find_rows(img):
@@ -210,7 +216,25 @@ def find_heading(img):
     if band.shape[0] < tpl.shape[0] or band.shape[1] < tpl.shape[1]:
         return None
     _min, best, _minloc, loc = cv2.minMaxLoc(cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED))
-    return y1 + loc[1] if best >= HEADING_MATCH else None
+    if best < HEADING_MATCH:
+        return None
+    x, y = HEADING_X[0] + loc[0], y1 + loc[1]
+    th, tw = tpl.shape[:2]
+    return y if heading_is_pink(img[y:y + th, x:x + tw]) else None
+
+
+def heading_is_pink(box):
+    """The heading text's colour is World 2's pink: the brightest pixels of
+    the box (the text) have a pink/magenta hue and real saturation."""
+    hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
+    text = hsv[..., 2] >= np.percentile(hsv[..., 2], 85)
+    if not text.any():
+        return False
+    hue, sat = hsv[..., 0][text], hsv[..., 1][text]
+    # the share of pink text pixels, not a median hue: pink straddles the
+    # 0/180 wrap of OpenCV's hue (review P3)
+    pink = ((hue >= 150) | (hue <= 5)) & (sat >= HEADING_MIN_SAT)
+    return float(pink.mean()) >= 0.5
 
 
 def read_frame(img, library, below=None, caps=None):

@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: the World 2 heading is told apart by its pink text
+
+- The 21:29 scan (level 132, floor 33) read nothing: a floor banner dimmed the page and the World 2
+  heading scored 0.879 against the 0.9 threshold, and a lower threshold alone would take the grey
+  World 1 heading (0.851; World 1 is not maxed early in a run, so its heading is in the list).
+- `features/upgrade_rows.py` `find_heading`: threshold 0.8 plus `heading_is_pink` (median hue and
+  saturation of the brightest pixels in the match box: World 2 hue ~175 sat ~130 dimmed or not,
+  World 1 sat ~46, World 3 hue ~62).
+- Verified: `tests/test_upgrade_rows.py` (new fixtures `upgrades_early_world2_heading_dimmed.png`,
+  `upgrades_early_world1_heading.png`; the test fails at 0.9 and at 0.8 without the colour check).
+
 ### Buff zone: reopen the stats panel when it is collapsed (owner)
 
 - Owner 2026-12-14 ~21:00: the stats panel on the left of the mine was collapsed (arrow ">", not
