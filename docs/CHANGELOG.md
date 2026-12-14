@@ -25,8 +25,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `features/workflows.py` `_upgrades_to_top`: stops when the thumb is at the track top; a still view
   is judged by the thumb not moving (the frame comparison only without a thumb); the down swipes take
   900 ms; at most 16 swipes.
-- Tests: `tests/test_upgrade_rows.py` (thumb on fixtures, blank frames with a moving thumb, a thumb at
-  the top, slow drags); the three fail against the old loop. 42 OK.
+- Tests: `tests/test_upgrade_rows.py` (thumb on fixtures, blank frames with a moving thumb, a frame without a thumb keeps the last one, a thumb at
+  the top, slow drags); the three fail against the old loop. 43 OK.
 - Unverified live: the distance a 900 ms drag moves the list; the first late-run reading after deploy.
 
 ### Upgrades: the World 2 heading is told apart by its pink text

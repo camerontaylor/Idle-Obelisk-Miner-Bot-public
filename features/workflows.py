@@ -2402,7 +2402,9 @@ def _upgrades_to_top():
                 return True
         else:
             still = 0
-        top, top_thumb = img, thumb
+        top = img
+        if thumb is not None:
+            top_thumb = thumb   # CodeRabbit: a frame without a thumb keeps the last one seen
     _log_step(f"[UPGRADES] list top not confirmed after {_UPGRADES_TOP_SWIPES} swipes")
     return True
 

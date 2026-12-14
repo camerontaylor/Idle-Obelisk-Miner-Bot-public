@@ -478,6 +478,16 @@ class StepTest(unittest.TestCase):
         self.assertTrue(done)
         self.assertEqual(swipes, ["down"] * len(ys))
 
+    def test_a_frame_without_a_thumb_keeps_the_last_thumb(self):
+        # CodeRabbit: blank frames with the thumb at 1130, none seen, then
+        # 1030 moved; the gap must not make the third frame the second still view
+        nothumb = self.blank(1130)
+        nothumb[ur.THUMB_TRACK[0]:ur.THUMB_TRACK[1], :] = 40
+        frames = [self.blank(1130), nothumb, self.blank(1030), self.blank(930), self.blank(168)]
+        done, swipes = self.run_to_top(frames)
+        self.assertTrue(done)
+        self.assertEqual(swipes, ["down"] * 5)
+
     def test_a_thumb_at_the_track_top_is_the_top(self):
         done, swipes = self.run_to_top([self.blank(170)])
         self.assertTrue(done)
