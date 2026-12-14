@@ -92,6 +92,9 @@ class ParsingTests(unittest.TestCase):
             now = time.time()
             pl.append(pl.day_path(d, now), {"ts": now, "frames": {"fps": 57.5}})
             self.assertIn("57.5", pl.report(d, 1, 60, now=now + 1))
+            pl.append(pl.day_path(d, now), {"ts": now, "frames": {"fps": 0.0}})
+            row = pl.report(d, 1, 60, now=now + 1).splitlines()[1].split()
+            self.assertEqual(row[3:5], ["0.0", "0.0"])   # median (lower middle) and min include 0.0; before: 57.5
 
     def test_non_finite_interval_is_rejected(self):
         with self.assertRaises(SystemExit):

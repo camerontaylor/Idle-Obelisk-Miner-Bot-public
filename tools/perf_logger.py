@@ -174,7 +174,7 @@ class Sampler:
         self.counted_layer = None       # layer whose frames last_present refers to
         self.last_present = 0
         self.last_stat = None
-        self.last_ps = None             # (wall, {name: (cpu_s, rss_kb, pid)})
+        self.last_ps = None             # (wall, {name: {pid: (cpu_s, rss_kb)}})
         self.cores = None
 
     def _cmd(self, args, timeout=ADB_TIMEOUT_S):
