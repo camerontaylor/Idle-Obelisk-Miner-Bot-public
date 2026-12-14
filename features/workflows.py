@@ -2370,7 +2370,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     _interruptible_sleep(1.0)
     library = upgrade_rows.Library()
-    seen = []
+    seen, images = [], []
     for i in range(frames):
         if _cancelled():
             break
@@ -2378,12 +2378,14 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         if img is None:
             break
         seen.append(upgrade_rows.read_frame(img, library))
+        images.append(img)
         if i + 1 < frames:
             if _cancelled():
                 break
             scroll("down", area=_UPGRADES_SCROLL_AREA, distance=520, duration_ms=600)
             _interruptible_sleep(0.9)
     complete = len(seen) == frames   # CodeRabbit: a cut-short scan is marked, not counted
+    upgrade_rows.save_scan(images)
     rows = upgrade_rows.merge(seen)
     if not rows:
         _log_step("[UPGRADES] no upgrade rows read", wf)

@@ -63,6 +63,13 @@ class FrameTest(unittest.TestCase):
         # frame A's top row edge at 318 shows its box; one at 200 could not
         self.assertIsNone(ur.level_at(self.a, 200))
 
+    def test_scan_frames_are_kept_and_not_learned_as_icons(self):
+        ur.save_scan([self.a, self.b, self.a], self.tmp.name)
+        ur.save_scan([self.b], self.tmp.name)
+        self.assertEqual(sorted(p.name for p in Path(self.tmp.name).glob("scan_*.png")), ["scan_0.png"])
+        lib = ur.Library(named_dir=self.tmp.name + "/none", learned_dir=self.tmp.name)
+        self.assertEqual(lib.learned, [])
+
     def test_gray_or_missing_frame_reads_nothing(self):
         self.assertEqual(ur.find_rows(None), [])
         self.assertEqual(ur.find_rows(cv2.cvtColor(self.a, cv2.COLOR_BGR2GRAY)), [])

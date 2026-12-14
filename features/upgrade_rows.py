@@ -96,6 +96,8 @@ class Library:
         for folder, into in ((Path(named_dir), self.named), (self.learned_dir, self.learned)):
             if folder.is_dir():
                 for path in sorted(folder.glob("*.png")):
+                    if path.stem.startswith("scan_"):
+                        continue
                     crop = cv2.imread(str(path))
                     if crop is not None:
                         into.append((path.stem, crop))
@@ -135,6 +137,23 @@ class Library:
             pass
         self.learned.append((name, crop))
         return name
+
+
+def save_scan(images, folder=None):
+    """Keep the last scan's frames as scan_<i>.png beside the learned icons
+    (2026-12-14: readings missed rows; the frames show which ones and why).
+    Frames of an earlier, longer scan are removed."""
+    folder = Path(folder) if folder else _learned_dir()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for i, img in enumerate(images):
+            cv2.imwrite(str(folder / f"scan_{i}.png"), img)
+        for path in folder.glob("scan_*.png"):
+            stem = path.stem.split("_", 1)[1]
+            if stem.isdigit() and int(stem) >= len(images):
+                path.unlink()
+    except Exception:
+        pass
 
 
 def read_frame(img, library):

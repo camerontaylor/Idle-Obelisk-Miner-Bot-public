@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: keep the last scan's frames
+
+- The first live run (15:40-16:00) read 7, 6, 3 and 6 rows per scan: Experience Gain was missing at
+  15:56 (level 148) although it read 40 two minutes later, P.Dmg Per Statue read unread at 15:52, and
+  the pets prestige's scan at 15:59:45 found no rows on a page that showed Buy All. Cause not known
+  from the log.
+- Change: `read_upgrade_rows` keeps the last scan's frames as `temp/upgrade_rows/scan_<i>.png`
+  (overwritten each scan; the library skips them). Verified: tests/test_upgrade_rows.py. The fix of
+  the coverage follows from those frames.
+
 ### Upgrades: World 2 row levels recorded after every buy cycle (Dwarf quest data)
 
 - Owner 2026-12-14: "Start collecting w2 upgrade data after every craft and upgrade cycle. Recording
