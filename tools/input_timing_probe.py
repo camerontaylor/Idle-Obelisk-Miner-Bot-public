@@ -39,10 +39,11 @@ Usage (saturn, the bot's venv):
   python tools/input_timing_probe.py --phases cycle --press-ms 33 --rounds 1 \
       --cycle-gaps 8,16,25,33,50,80,120 --cycle-reps 10
 
-A cycle's end state proves only its LAST tap; over many cycles the share
-ending wrong estimates the per-tap drop rate in a back-to-back sequence (the
-frame recorder's "seen" count is a lower bound: a short selection can fall
-between two recorded frames).
+A cycle's `final_ok` only says whether the end state matches the last
+target. It is not a per-tap drop rate: a dropped tap earlier in the sequence
+does not change the end state, and a dropped last tap can still end on a
+wrong slot either way. The frame recorder's "seen" count is a lower bound (a
+short selection can fall between two recorded frames).
 """
 import argparse
 import json
@@ -66,6 +67,8 @@ GAP_MS = (0, 8, 16, 25, 33, 50, 80, 120)
 SAFE_PRESS_MS = 100        # the measured adb minimum: certain to register
 SETTLE_S = 0.4             # after the last touch, before the end-state frame
 RESTORE_PRESS_MS = 150
+RECORDER_JOIN_S = 2.0      # how long a cycle waits for its recorder thread to stop
+BASELINE_WAIT_S = 2.0      # a cycle's first tap waits this long (real time) for the recorder's first named frame
 NEAR_PX = bomb_select.NEAR_PX
 
 
@@ -138,8 +141,36 @@ def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):
         client.touch(x, y, True)        # inside the try: a DOWN that raised may still have landed
         wait_until(clock() + press_ms / 1000.0, clock, sleep)
     finally:
-        client.touch(x, y, False)       # never leave the finger down (it holds the touch slot)
+        lift(client, x, y, sleep)       # never leave the finger down (it holds the touch slot)
     return clock()
+
+
+LIFT_TRIES = 3
+PENDING_LIFT = []      # (client, x, y) of a lift that failed every retry; main() tries once more
+
+
+class LiftRetried(RuntimeError):
+    """The finger is up, but only after a retry: the hold ran long, so the trial's timing is invalid."""
+
+
+def lift(client, x, y, sleep=time.sleep):
+    """UP with a bounded retry; raises (and records PENDING_LIFT) when every try failed,
+    and raises LiftRetried after a retry succeeded (the hold was longer than measured)."""
+    PENDING_LIFT[:] = [(client, x, y)]      # recorded first: an interrupt mid-try still leaves it for main()
+    for i in range(LIFT_TRIES):
+        try:
+            client.touch(x, y, False)
+            PENDING_LIFT.clear()
+            if i:
+                raise LiftRetried(f"the lift at ({x}, {y}) needed {i + 1} tries; that press ran long")
+            return
+        except LiftRetried:
+            raise
+        except Exception:
+            if i == LIFT_TRIES - 1:
+                PENDING_LIFT[:] = [(client, x, y)]
+                raise
+            sleep(0.01)
 
 
 class Probe:
@@ -183,6 +214,14 @@ class Probe:
         self.sleep(SETTLE_S)
         return self.selected()
 
+    def settled_on(self, start):
+        """idle(), then a fresh read: the panel and `start` must still be there
+        before the trial's first touch (anything else means other input)."""
+        self.idle()
+        now = self.selected()                   # raises PanelGone
+        if now != start:
+            raise RuntimeError(f"selection changed to {now} during the settle (other input?)")
+
     def ensure(self, name):
         """Select `name` with safe presses and verify; raises when it will not."""
         for _ in range(3):
@@ -206,7 +245,7 @@ class Probe:
                 start = self.selected() or self.names[0]
                 self.ensure(start)
                 target = self.others(start, 1)[0]
-                self.idle()
+                self.settled_on(start)
                 self.tap(target, p)
                 end = self.settle()
                 hit = end == target
@@ -227,7 +266,7 @@ class Probe:
                 start = self.selected() or self.names[0]
                 self.ensure(start)
                 y, z = self.others(start, 2)
-                self.idle()
+                self.settled_on(start)
                 lift = self.tap(y, press_ms)
                 wait_until(lift + g / 1000.0, self.clock, self.sleep)
                 self.tap(z, press_ms)
@@ -253,6 +292,7 @@ class Probe:
         order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
         order += self.others(start, 2)
         seen, stop, rec_error, gone = [], threading.Event(), [], threading.Event()
+        baseline = threading.Event()            # the recorder has seen the pre-tap selection by name
 
         def record_frames():
             while not stop.is_set():
@@ -260,18 +300,24 @@ class Probe:
                     img = recorder_shot()
                     if not self.is_open(img):   # stops the remaining taps; no read between taps
                         gone.set()
+                        baseline.set()
                         return
                     name = slot_of(frame_centre(img), self.slots)
                 except Exception as e:          # a dead recorder must not pass as "frames saw"
                     rec_error.append(repr(e))
+                    baseline.set()
                     return
                 if not seen or seen[-1][1] != name:
                     seen.append((self.clock(), name))
+                if name is not None:
+                    baseline.set()
 
         rec = threading.Thread(target=record_frames, daemon=True) if recorder_shot else None
-        self.idle()
+        self.settled_on(start)
         if rec:
             rec.start()
+            if not baseline.wait(BASELINE_WAIT_S):  # real time: the first tap waits for a named frame
+                rec_error.append(f"no readable selection frame within {BASELINE_WAIT_S:g} s before the first tap")
             self.sleep(0.1)
         lift = None
         sent = []
@@ -287,8 +333,17 @@ class Probe:
         finally:
             if rec:
                 stop.set()
-                rec.join(2)
-        observed = [n for _t, n in seen if n is not None]
+                rec.join(RECORDER_JOIN_S)
+                if rec.is_alive():                # its observations may still change: not a complete count
+                    rec_error.append(f"recorder still running {RECORDER_JOIN_S:g} s after the stop")
+        # Everything up to the first named entry is the state before the first tap (the taps
+        # wait for it): not a tap result. Unreadable (None) entries are never counted.
+        first_named = next((i for i, (_t, n) in enumerate(seen) if n is not None), len(seen))
+        observed, last = [], seen[first_named][1] if first_named < len(seen) else None
+        for _t, n in seen[first_named + 1:]:
+            if n is not None and n != last:     # a new selection; unreadable frames in between are not one
+                observed.append(n)
+                last = n
         missing = [n for n in order if n not in observed] if rec and not rec_error else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
                "sent": [n for _t, n in sent], "observed": observed, "missing": missing, "end": end,
@@ -298,7 +353,7 @@ class Probe:
         self.log(f"cycle press {press_ms} ms gap {gap_ms} ms: final "
                  f"{'ok' if end == order[-1] else 'UNREADABLE' if end is None else 'WRONG'}"
                  f" ({end} vs {order[-1]})"
-                 + (f"; recorder died ({rec_error[0]}), frame counts incomplete" if rec_error
+                 + (f"; recorder failed ({rec_error[0]}), frame counts incomplete" if rec_error
                     else f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else "")
                  + (f"; never seen: {sorted(set(missing))}" if missing else ""))
         return row
@@ -315,10 +370,25 @@ def threshold(results, passed):
     return best
 
 
+def recover_pending_lift(log=print):
+    """One more lift for a finger a failed lift() left down (PENDING_LIFT)."""
+    if not PENDING_LIFT:
+        return
+    c, x, y = PENDING_LIFT[0]
+    try:
+        lift(c, x, y, time.sleep)
+        log(f"lifted the finger left down at ({x}, {y})")
+    except LiftRetried:
+        log(f"lifted the finger left down at ({x}, {y}) (after a retry)")
+    except Exception as e:
+        log(f"WARNING: the finger at ({x}, {y}) may still be down ({e!r})")
+
+
 def restore(probe, original, log=print):
     """Reselect the original slot (Fire fires the selection; the transmute hold
     presses Fire). Never taps without a fresh frame that shows the bomb panel;
     a failed capture or press is retried, never raised. True when verified."""
+    probe.sleep(SETTLE_S)               # a touch that just ended must reach the screen before the first read
     for attempt in range(4):            # up to 3 presses, each followed by a verifying read
         try:
             img = probe.shot()
@@ -359,6 +429,17 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.reps < 1 or args.cycle_reps < 1 or args.rounds < 1:
         ap.error("--reps, --cycle-reps and --rounds must be >= 1")
+    try:
+        cycle_gaps = [int(g) for g in (args.cycle_gaps or "").split(",") if g.strip()]
+    except ValueError:
+        ap.error(f"--cycle-gaps must be a comma list of integers (ms), got {args.cycle_gaps!r}")
+    if any(g < 0 for g in cycle_gaps):
+        ap.error("--cycle-gaps values must be >= 0")
+    if (args.press_ms is not None and args.press_ms < 0) or (args.gap_ms is not None and args.gap_ms < 0):
+        ap.error("--press-ms and --gap-ms must be >= 0")
+    wanted = [p.strip() for p in args.phases.split(",") if p.strip()]
+    if not wanted or any(p not in ("press", "gap", "cycle") for p in wanted):
+        ap.error(f"--phases must list press, gap and/or cycle, got {args.phases!r}")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)
@@ -402,27 +483,34 @@ def main(argv=None):
             gap_min = threshold(res, lambda v: v["second_ok"] == v["reps"])
             print(f"=> shortest reliable gap (press {press_ms} ms): {gap_min} ms")
         if "cycle" in phases:
-            if args.cycle_gaps:
-                gaps = [int(g) for g in args.cycle_gaps.split(",") if g.strip()]
+            if cycle_gaps:
+                gaps = cycle_gaps
             else:
                 gaps = [args.gap_ms if args.gap_ms is not None else (gap_min if gap_min is not None else 120)]
             for gap in gaps:
                 rows = [probe.cycle_trial(press_ms, gap, args.rounds, recorder.screenshot)
                         for _ in range(args.cycle_reps)]
                 ok = sum(r["final_ok"] for r in rows)
-                seen = sum(len(r["observed"]) for r in rows)
-                taps = sum(len(r["sent"]) for r in rows)
+                recorded = [r for r in rows if not r["recorder_error"]]   # failed recordings count no frames
+                seen = sum(len(r["observed"]) for r in recorded)
+                taps = sum(len(r["sent"]) for r in recorded)
                 print(f"=> cycle gap {gap:>4} ms (press {press_ms} ms): final right {ok}/{len(rows)}; "
-                      f"frames saw {seen} selections for {taps} taps (lower bound)")
+                      f"frames saw {seen} selections for {taps} taps in {len(recorded)}/{len(rows)} "
+                      f"recorded cycles (lower bound)")
     except PanelGone as e:
         print(f"STOPPED: {e}; no further trial touches (the restore taps only on a fresh frame that shows the panel)")
         return 3
+    except RuntimeError as e:          # a selection changed during a settle, or a slot would not select
+        print(f"STOPPED: {e}; no further trial touches")
+        return 5
     finally:
+        recover_pending_lift(lambda m: print(m))     # a finger may still be down: lift before the restore
         try:
-            restore(probe, original, log=lambda m: print(m))
+            restored = restore(probe, original, log=lambda m: print(m))
         finally:
+            recover_pending_lift(lambda m: print(m))  # the restore's own press may have left one
             close()
-    return 0
+    return 0 if restored else 4          # 4: the trials ran but the original selection is not verified
 
 
 if __name__ == "__main__":

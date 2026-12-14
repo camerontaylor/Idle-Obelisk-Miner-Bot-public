@@ -77,6 +77,7 @@ _urgent_listed = set()                 # urgent triggers currently listed in wor
 _manual_lock = threading.Lock()
 _reload_evt = threading.Event()
 _call_stack = []                      # active call_workflow chain (recursion guard)
+_run_top = [None]                     # slug of the running top-level workflow (its call chain is _call_stack)
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
 _numbers = {}                         # read_number values of the current top-level run (key -> int)
 _run_hits = []                        # what the check steps of the current top-level run found to
@@ -2943,7 +2944,13 @@ def _urgent_waiting(wf: dict):
     if not wf.get("yield_urgent"):
         return ()
     urgent = getattr(state, "workflows_waiting_urgent", None) or ()
-    return tuple(sorted(u for u in urgent if u != getattr(state, "workflows_running", None)))
+    # The whole running chain is "self": an urgent trigger stays in the
+    # snapshot until the next tick after it starts, and in a call_workflow
+    # helper workflows_running names the helper. Without the top-level slug a
+    # Founders-queued (urgent) rotation yielded to itself inside
+    # bomb_rotation_fire and fired nothing (CodeRabbit, PR #52).
+    own = {getattr(state, "workflows_running", None), _run_top[0], *_call_stack}
+    return tuple(sorted(u for u in urgent if u not in own))
 
 
 def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: list) -> str:
@@ -3214,6 +3221,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
         _step_runs.clear()
         _run_abort[0] = False
         _run_yield[0] = None
+        _run_top[0] = slug
         stuck_guard.run_started(slug)
     result = "error"
 
@@ -3249,6 +3257,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
         return result
     finally:
         if top_level:
+            _run_top[0] = None
             stuck_guard.run_ended(slug, result)
         with state.workflows_lock:
             state.workflows_running = prev_running

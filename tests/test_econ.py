@@ -208,17 +208,30 @@ class EconStateTest(unittest.TestCase):
                 self.assertTrue(econ.buy_all_spent())
         econ.reset_after_prestige()
 
-    def test_prestige_buys_upgrades_first_in_pets_mode_only(self):
+    def test_prestige_crafts_sells_then_buys_in_pets_mode_only(self):
+        """Owner 2026-12-14: Craft All before the Sell All, Buy All after it (the
+        sold ore pays for more upgrades), then the drone-point exchange."""
         steps = cw.WORKFLOWS["prestige"]["steps"]
-        kinds = [st.get("note", "") for st in steps]
-        pets = next(i for i, st in enumerate(steps) if st.get("type") == "if"
-                    and st["branches"][0]["condition"] == {"kind": "pets_mode"})
-        sell = kinds.index("Sell tile")
-        self.assertLess(pets, sell)
-        inner = steps[pets]["branches"][0]["steps"]
-        self.assertEqual([st.get("label") for st in inner if st.get("type") == "read_metrics"],
+        notes = [st.get("note", "") for st in steps]
+        pets = [i for i, st in enumerate(steps) if st.get("type") == "if"
+                and st["branches"][0]["condition"] == {"kind": "pets_mode"}]
+        self.assertEqual(len(pets), 2)
+        craft, buy = pets
+        sell = notes.index("Sell tile")
+        after_sell = next(i for i, st in enumerate(steps) if st.get("label") == "after_sell")
+        drones = notes.index("Drones pin (bottom bar)")
+        self.assertLess(craft, sell)
+        self.assertLess(after_sell, buy)
+        self.assertLess(buy, drones)
+        craft_inner = steps[craft]["branches"][0]["steps"]
+        buy_inner = steps[buy]["branches"][0]["steps"]
+        self.assertTrue(any("Craft All" in st.get("note", "") for st in craft_inner))
+        self.assertFalse(any("Buy All" in st.get("note", "") for st in craft_inner))
+        self.assertTrue(any("Buy All" in st.get("note", "") for st in buy_inner))
+        self.assertEqual([st.get("label") for st in buy_inner if st.get("type") == "read_metrics"],
                          ["before_prestige_buy", "after_prestige_buy"])
-        self.assertTrue(all(st.get("optional") for st in inner if st.get("type") == "click_template"))
+        for inner in (craft_inner, buy_inner):
+            self.assertTrue(all(st.get("optional") for st in inner if st.get("type") == "click_template"))
         for mode, want in (("pets", True), ("progression", False)):
             with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
                 self.assertEqual(workflows._cond_pets_mode({}, "pets_mode", None), (want, False))

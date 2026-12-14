@@ -133,16 +133,19 @@ def _find_bundle(force_fresh=False):
 
 
 # Workflow queued after a successful claim: a Founders reward includes free
-# Cherry charges ("next bomb is free"), which a Battery Fire All spends on
-# refills. Remove or disable this workflow to skip it.
-FOLLOWUP_WORKFLOW = "bomb_spend_cherry"
+# Cherry charges ("next bomb is free"). Owner 2026-12-14: run the whole bomb
+# rotation at once (Battery, Gem, Cherry, Battery, D20, then Chain/Infinity
+# above their excess) so none of the free charges are wasted; it was a
+# Battery-only Fire All (bomb_spend_cherry). Queued urgent: Smart Craft yields.
+FOLLOWUP_WORKFLOW = "bomb_basic_rotation_all"
+FOLLOWUP_PRIORITY = "urgent"
 
 
 def _queue_followup():
     try:
         from features import workflows
-        if workflows.queue_run(FOLLOWUP_WORKFLOW):
-            _log(f"[FOUNDERS] queued '{FOLLOWUP_WORKFLOW}' to spend the claimed Cherry charges")
+        if workflows.queue_run(FOLLOWUP_WORKFLOW, priority=FOLLOWUP_PRIORITY):
+            _log(f"[FOUNDERS] queued '{FOLLOWUP_WORKFLOW}' ({FOLLOWUP_PRIORITY}) to spend the claimed Cherry charges")
     except Exception as exc:  # never let the follow-up break a claim
         _log(f"[FOUNDERS] could not queue '{FOLLOWUP_WORKFLOW}': {exc}")
 

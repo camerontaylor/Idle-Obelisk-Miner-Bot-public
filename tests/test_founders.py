@@ -124,7 +124,21 @@ class FeatureTests(unittest.TestCase):
         self.feature.s = self.settings
         self.feature.state = self.state
         self.feature.time = types.SimpleNamespace(sleep=Mock(), time=lambda: 100.0)
+        self.real_queue_followup = self.feature._queue_followup
         self.feature._queue_followup = Mock()
+
+    def test_claim_queues_the_whole_bomb_rotation_urgently(self):
+        """Owner 2026-12-14: after a claim the full bomb rotation runs at once, so
+        the free Cherry charges are not wasted (was a Battery-only Fire All)."""
+        wf = types.ModuleType("features.workflows")
+        wf.queue_run = Mock(return_value=True)
+        pkg = types.ModuleType("features")
+        pkg.workflows = wf
+        with patch.dict(sys.modules, {"features": pkg, "features.workflows": wf}):
+            self.real_queue_followup()
+        wf.queue_run.assert_called_once_with("bomb_basic_rotation_all", priority="urgent")
+        from config import config_workflows as cw
+        self.assertIn("bomb_basic_rotation_all", cw.WORKFLOWS)
 
     def test_claim_is_one_click_without_delay_or_popup_with_lootbug_disabled(self):
         self.feature.find_template.side_effect = [

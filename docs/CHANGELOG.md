@@ -36,6 +36,46 @@ Local, unversioned changes (`config/user_workflows.json`,
   parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs
   used an equivalent 80 ms-margin spin).
 
+### Founders: a claim runs the whole bomb rotation at once
+
+- Owner 2026-12-14: "Alter the founders workflow to immediately run the bomb rotation. (This is so the
+  founders cherry charges are not wasted.)"
+- Change: `features/founders.py` `FOLLOWUP_WORKFLOW` `bomb_spend_cherry` (Battery-only Fire All) ->
+  `bomb_basic_rotation_all` (Battery, Gem, Cherry, Battery, D20, then Chain/Infinity above their
+  excess), queued with priority `urgent` (Smart Craft yields). `bomb_spend_cherry` stays as an unused helper.
+- Fix found in review (CodeRabbit, PR #52): an urgent trigger stays in `workflows_waiting_urgent` until the
+  next tick after it starts, and inside a `call_workflow` helper `workflows_running` names the helper, so the
+  urgent rotation's `bomb_rotation_fire` yielded to its own parent and fired nothing. `_urgent_waiting` now
+  treats the whole running chain (top-level slug `_run_top`, `_call_stack`, `workflows_running`) as self; a
+  different urgent trigger (Grainbow) still ends the run.
+- Verified: `test_founders` (new test: a claim queues `bomb_basic_rotation_all` urgent), `test_workflow_safety`
+  (new: an urgent parent's helper does not yield to its parent but does to `grainbow_fire`; fails without the
+  fix), `test_workflow*`, `test_bomb_chain`, `test_verified_taps`, `test_autoplay`, `test_action_results`,
+  `test_lootbug`. Not verified live yet (next Founders claim).
+- Exp Bomb in prestige presets (owner same day: "exp bomb can be prioritised after the exp upgrades have
+  been purchased"): already the table's rule (`_lower_rows`: vein spend yields to Exp once the Exp Gain gate
+  `after_exp_gain` is met); live 12:49:13 Exp Gain 27/24 -> 12:49:41 Exp ahead of vein spend. No change.
+
+### Prestige (pets / Happy-Bot): Buy All after the Sell All
+
+- Owner 2026-12-14: "In the prestige process, which does a sell all, move that before the buy all.
+  Allowing a few more upgrades."
+- Change (`config/config_workflows.py`, `prestige`): the pets-mode branch before the sale keeps only
+  Craft All (ore becomes bars first; Sell All sells ore rows only, bars stay); a second pets-mode branch
+  after `after_sell` goes back to the main menu -> Upgrades -> Buy All (metrics `before_prestige_buy` /
+  `after_prestige_buy` unchanged), then the Drones pin is tapped from that page as it was from the Sell
+  page. The drone-point exchange now gets only the gold left after the Buy All. Non-pets presets are
+  unchanged (no Buy All in the prestige).
+- Verified: `test_econ` (new order: Craft branch < Sell tile, `after_sell` < Buy branch < Drones pin),
+  `test_verified_taps` (menu-open order and tries), `test_workflow*`, `test_autoplay`,
+  `test_policy_buy`; `load_workflow_definitions()` OK. Not verified live yet (next pets prestige).
+- Local settings (`config/user_settings.json`), same day: `EXP_MIN_FLOOR` 60 -> **30** (11:53, owner
+  "Move exp bomb threshold back to 30"); `TRANSMUTE_HOLD_BANDS` `60:long,1:transmute+pulse` ->
+  **`60:long,1:pulse`** (12:19, owner "Switch to BoP > transmute": Plenty on auto-fire with the
+  Transmuter tapped on floors 1-59 too). Backups `~/scratch/obs/user_settings.pre-*.json`.
+- Infra (saturn, owner): `obelisk-bot` runs the bot as a launchd job with ProcessType Interactive
+  (8f67e29, d96e0db; spawned from an agent shell a 10 ms sleep overshot 12-40 ms, Interactive ~2 ms).
+
 ### obelisk-bot: `stop` stops the bot only; `stop-emulator` (infra)
 
 - Owner 2026-12-14: "Make stop emulator a separate command. The original stop command can print the
@@ -53,23 +93,39 @@ Local, unversioned changes (`config/user_workflows.json`,
   minimum press was measured over adb only.
 - New `tools/input_timing_probe.py`: with the bomb panel open, selects bomb slots over gRPC and
   reads the gold selection frame (`features/bomb_select`) from the end state, so frame rate does
-  not matter. Phases: `press` (one tap of 0-100 ms), `gap` (two taps 0-120 ms apart: both /
-  second registered / second dropped / neither), `cycle` (the owner's example: tap through six slots back to
+  not matter. Phases: `press` (one tap of 0-100 ms), `gap` (two taps 0-120 ms apart: second
+  registered / second dropped / neither / unreadable), `cycle` (the owner's example: tap through six slots back to
   back while a second gRPC channel records the selections seen). Restores and verifies the
   original selection (Fire fires it). Needs a window with no other input (via the automator).
-- First run (automator, owner go, 2026-12-14 10:44, head 5fd46c5, bot stopped): shortest press
-  16 ms (0 ms 2/10, 8 ms 6/10, 16-100 ms 10/10); two touches: 0 ms gap drops the second 10/10,
-  8-120 ms 10/10. A back-to-back cycle at 33 ms / 8 ms ended on the wrong slot once (a tap
+- First run (automator, owner go, 2026-12-14 10:44, head 5fd46c5, bot stopped): presses labelled
+  0/8/16-100 ms registered 2/10, 6/10, 10/10; two touches: a 0 ms gap dropped the second 10/10,
+  gaps labelled 8-120 ms 10/10. The short labels overstate precision: that head slept to 2 ms before
+  each deadline and `time.sleep` overshot 16-40 ms there, so the real durations were longer
+  (see DEVELOPMENT_NOTES "How to click"). A back-to-back cycle at 33 ms / 8 ms ended on the wrong slot once (a tap
   dropped in the sequence); that head's second cycle could not fail (fixed since). Follow-up:
   `--cycle-gaps` / `--cycle-reps` sweep the sustained gap (share of cycles ending right).
 - Guards (review of 20de570): the run starts only on the bomb panel (`panel_open`: the open bomb
   toggle `floors.BOMB_OPENED` and no Floor Select title; the gold frame alone also matched the
-  floor panel's theme label and the bag's card borders), every read re-checks it and a closed
-  panel stops the run before the next touch (exit 3); an unreadable end state is its own outcome;
+  floor panel's theme label and the bag's card borders); every panel check (each trial read, the
+  pre-trial settle check, the cycle recorder's frames) stops the run before the next touch when the
+  panel is gone (exit 3). The two gap-trial touches (<= 120 ms apart) have no check between them; an unreadable end state is its own outcome;
   a failed recorder is reported; every trial starts >= 0.4 s after the probe's last lift; the
   restore retries a failed capture and never taps without the panel. Measured facts:
   [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#how-to-click-settled-2026-12-12).
-- Verified: `tests/test_input_timing_probe.py` (21 tests) recovers simulated thresholds, the cycle
+- Review fixes since 489d278: a cycle stops its remaining taps when the recorder sees the panel
+  close; the restore reads once more after its last press; holds run from the DOWN call's return;
+  waits sleep only to 50 ms before a deadline and spin the rest (`SPIN_S`); bad `--reps` /
+  `--cycle-gaps` are rejected; exit 4 when the trials ran but the restore is not verified; the cycle's "frames saw" count excludes the selection seen before the first tap (the 11:02 sweep's "90 selections for 80 taps" counted it); negative `--press-ms` / `--gap-ms` and unknown `--phases` are rejected; every trial re-reads the
+  panel and its start selection after the settle, before its first touch (`settled_on`); a failed
+  lift is retried (3 tries; a press that needed a retry stops the run, its hold ran long), and a
+  lift that still failed is tried once more before and after the restore (the pending lift is
+  recorded before the first try); the restore settles 0.4 s before its first read; the cycle
+  summary counts frames only from cycles whose recording worked. A recorder still running 2 s after
+  a cycle's stop marks the cycle's counts incomplete. Exit codes: 0 done, 1 an unexpected error
+  (traceback; e.g. a lift failed every try), 2 not started (panel not open / bad arguments), 3 the
+  panel left the screen, 4 trials done but the restore not verified, 5 stopped (a selection changed
+  during a settle, a slot would not select, or a lift needed a retry).
+- Verified: `tests/test_input_timing_probe.py` (44 tests) recovers simulated thresholds, the cycle
   sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)

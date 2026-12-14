@@ -161,9 +161,12 @@ Durations below are the measured ones (spin waits), not labels.
   Interactive` (infra 8f67e29 + d96e0db; `launchctl print
   gui/502/local.obelisk-bot.run` shows spawn type interactive (4)); a copy of
   the job measured `sleep(0.01)` overshoot p50 1.9 ms, max 6.3 ms. The
-  transmute phase latency (70 ms) is being re-fitted from
-  `~/scratch/obs/phase_trace.interactive.jsonl`; the [48, 107] ms bracket and
-  the 126/175 ms hold times above are from before the fix.
+  [48, 107] ms bracket and the 126/175 ms hold times above are from before
+  the fix. The transmute phase latency (70 ms) re-fit is on hold: since
+  12:19 the low-floor bands run Plenty first (`TRANSMUTE_HOLD_BANDS`
+  `60:long,1:pulse`), so the Transmuter-on-auto-fire mode it measures does
+  not run; re-fit from `~/scratch/obs/phase_trace.interactive.jsonl` if that
+  mode returns.
   The probes sleep only to 50 ms before a deadline and spin the rest.
 - **Under load the thresholds scale with the frame interval** (window
   2026-12-14 11:19-11:25, `~/scratch/obs/load_run.sh`, rows in

@@ -332,7 +332,7 @@ class Experiment:
             start = self.probe.selected() or self.probe.names[0]
             self.probe.ensure(start)
             target = self.probe.others(start, 1)[0]
-            self.probe.idle()
+            self.probe.settled_on(start)
             x, y = itp.SLOTS[target]
             t_down = time.time()
             try:
@@ -376,7 +376,7 @@ class Experiment:
             start = self.probe.selected() or self.probe.names[0]
             self.probe.ensure(start)
             a, b = self.probe.others(start, 2)
-            self.probe.idle()
+            self.probe.settled_on(start)
             g = self.stream.grid()
             if g is None:
                 raise RuntimeError(f"no frame grid (stream {self.stream.error})")
