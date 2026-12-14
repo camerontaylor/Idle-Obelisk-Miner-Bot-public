@@ -365,13 +365,78 @@ class ProbeTest(unittest.TestCase):
         self.assertIn("recorder failed", lines[-1])
 
     def test_a_selection_seen_again_after_an_unreadable_frame_counts_once(self):
-        _game, p = self.make(min_press=0, min_gap=0)
-        seq = iter([probe.SLOTS["gem"], probe.SLOTS["cherry"], None, probe.SLOTS["cherry"]])
+        import threading
+        game, p = self.make(min_press=0, min_gap=0)
+        frames = [probe.SLOTS["gem"], probe.SLOTS["cherry"], None, probe.SLOTS["cherry"]]
+        consumed = threading.Event()
 
         def recorder():                         # gem (before the taps), cherry, unreadable, cherry again
-            return panel_frame(next(seq, probe.SLOTS["cherry"]))
+            if frames:
+                xy = frames.pop(0)
+                if not frames:
+                    consumed.set()
+                return panel_frame(xy)
+            return panel_frame(probe.SLOTS["cherry"])
+        real = game.touch
+
+        def touch(x, y, down):                  # handshake: the first UP waits until the recorder used all four
+            real(x, y, down)
+            if not down and game.touches == 2:
+                self.assertTrue(consumed.wait(2))
+        game.touch = touch
         row = p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
         self.assertEqual(row["observed"], ["cherry"])
+
+    def test_a_recorder_still_alive_after_the_join_marks_the_cycle_incomplete(self):
+        import threading
+        from unittest import mock
+        _game, p = self.make(min_press=0, min_gap=0)
+        release = threading.Event()
+        calls = []
+
+        def recorder():                         # the second frame hangs until the test ends
+            calls.append(1)
+            if len(calls) > 1:
+                release.wait(5)
+            return panel_frame(probe.SLOTS["gem"])
+        try:
+            with mock.patch.object(probe, "RECORDER_JOIN_S", 0.05):
+                row = p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
+        finally:
+            release.set()
+        self.assertIn("still running", row["recorder_error"])
+        self.assertIsNone(row["missing"])
+
+    def test_main_stops_with_exit_5_when_a_trial_lift_needed_a_retry(self):
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        real = game.touch
+        fail_once = [True]
+
+        def touch(x, y, down):
+            if not down and fail_once[0]:
+                fail_once[0] = False
+                raise TimeoutError("deadline")
+            real(x, y, down)
+        game.touch = touch
+        rc, lines = self.run_main(game, ["--phases", "press", "--reps", "1"])
+        self.assertEqual(rc, 5)
+        self.assertTrue(any(l.startswith("STOPPED:") and "needed 2 tries" in l for l in lines))
+        self.assertTrue(any("restored" in l for l in lines))
+
+    def test_the_cleanup_lift_reports_a_retried_lift_as_lifted(self):
+        lines = []
+
+        class FlakyUp:
+            fails = 1
+
+            def touch(self, x, y, down):
+                if not down and self.fails:
+                    self.fails -= 1
+                    raise TimeoutError("deadline")
+        probe.PENDING_LIFT[:] = [(FlakyUp(), 139, 1131)]
+        probe.recover_pending_lift(lines.append)
+        self.assertEqual(lines, ["lifted the finger left down at (139, 1131) (after a retry)"])
+        self.assertEqual(probe.PENDING_LIFT, [])
 
     def test_a_trial_stops_when_the_selection_changes_during_the_settle(self):
         game, p = self.make(min_press=0, min_gap=0)

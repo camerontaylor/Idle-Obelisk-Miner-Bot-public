@@ -67,6 +67,7 @@ GAP_MS = (0, 8, 16, 25, 33, 50, 80, 120)
 SAFE_PRESS_MS = 100        # the measured adb minimum: certain to register
 SETTLE_S = 0.4             # after the last touch, before the end-state frame
 RESTORE_PRESS_MS = 150
+RECORDER_JOIN_S = 2.0      # how long a cycle waits for its recorder thread to stop
 BASELINE_WAIT_S = 2.0      # a cycle's first tap waits this long (real time) for the recorder's first named frame
 NEAR_PX = bomb_select.NEAR_PX
 
@@ -331,9 +332,9 @@ class Probe:
         finally:
             if rec:
                 stop.set()
-                rec.join(2)
+                rec.join(RECORDER_JOIN_S)
                 if rec.is_alive():                # its observations may still change: not a complete count
-                    rec_error.append("recorder still running 2 s after the stop")
+                    rec_error.append(f"recorder still running {RECORDER_JOIN_S:g} s after the stop")
         # Everything up to the first named entry is the state before the first tap (the taps
         # wait for it): not a tap result. Unreadable (None) entries are never counted.
         first_named = next((i for i, (_t, n) in enumerate(seen) if n is not None), len(seen))
@@ -366,6 +367,20 @@ def threshold(results, passed):
             break
         best = k
     return best
+
+
+def recover_pending_lift(log=print):
+    """One more lift for a finger a failed lift() left down (PENDING_LIFT)."""
+    if not PENDING_LIFT:
+        return
+    c, x, y = PENDING_LIFT[0]
+    try:
+        lift(c, x, y, time.sleep)
+        log(f"lifted the finger left down at ({x}, {y})")
+    except LiftRetried:
+        log(f"lifted the finger left down at ({x}, {y}) (after a retry)")
+    except Exception as e:
+        log(f"WARNING: the finger at ({x}, {y}) may still be down ({e!r})")
 
 
 def restore(probe, original, log=print):
@@ -485,16 +500,11 @@ def main(argv=None):
         print(f"STOPPED: {e}; no further trial touches")
         return 5
     finally:
-        if PENDING_LIFT:                # a finger may still be down: one more lift before anything else
-            c, x, y = PENDING_LIFT[0]
-            try:
-                lift(c, x, y, time.sleep)
-                print(f"lifted the finger left down at ({x}, {y})")
-            except Exception as e:
-                print(f"WARNING: the finger at ({x}, {y}) may still be down ({e!r})")
+        recover_pending_lift(lambda m: print(m))     # a finger may still be down: lift before the restore
         try:
             restored = restore(probe, original, log=lambda m: print(m))
         finally:
+            recover_pending_lift(lambda m: print(m))  # the restore's own press may have left one
             close()
     return 0 if restored else 4          # 4: the trials ran but the original selection is not verified
 
