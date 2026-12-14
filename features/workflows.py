@@ -2412,7 +2412,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     if not _upgrades_to_top():
         return True
     _interruptible_sleep(0.4)
-    library = upgrade_rows.Library()
+    library, caps = upgrade_rows.Library(), {}
     seen, images = [], []
     found, complete, previous, swiped = False, False, None, True
     for i in range(frames):
@@ -2445,13 +2445,13 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             heading = upgrade_rows.find_heading(img)
             if heading is not None:
                 found = True
-                rows = upgrade_rows.read_frame(img, library, below=heading)
+                rows = upgrade_rows.read_frame(img, library, below=heading, caps=caps)
                 seen.append(rows)
                 if not rows and heading < 1390 - 2 * upgrade_rows.ROW_MIN_H:
                     complete = True  # room for a row below the heading, none unlocked
                     break
         else:
-            rows = upgrade_rows.read_frame(img, library)
+            rows = upgrade_rows.read_frame(img, library, caps=caps)
             seen.append(rows)
             if not rows:
                 complete = True      # past the unlocked rows: the locked ones follow
@@ -2474,12 +2474,24 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         deepest = econ.deepest_floor()
     except Exception:
         deepest = None
-    rec = upgrade_rows.record(rows, label, level=metrics.latest("level", max_age_s=600),
+    level = metrics.latest("level", max_age_s=600)
+    maxed = {}
+    if complete:   # owner 2026-12-14: rows hidden at their cap still count
+        try:
+            from features import run_tracker
+            maxed = upgrade_rows.maxed_rows(rows, caps, run_tracker.run_start_ts(), player_level=level)
+        except Exception:
+            maxed = {}
+    rec = upgrade_rows.record(rows, label, level=level,
                               floor=metrics.latest("floor", max_age_s=600), deepest=deepest,
-                              complete=complete)
+                              complete=complete, caps=caps, maxed=maxed,
+                              gold=metrics.latest("gold", max_age_s=600))
     if complete:
         metrics.record("w2_upgrade_levels", rec["w2_total"], log=False)
-    listed = ", ".join(f"{n} {'?' if v is None else v}" for n, v in sorted(rows.items()))
+    listed = ", ".join(f"{n} {'?' if v is None else v}{'/' + str(caps[n]) if n in caps else ''}"
+                       for n, v in sorted(rows.items()))
+    if maxed:
+        listed += "; maxed (hidden) " + ", ".join(f"{n} {v}" for n, v in sorted(maxed.items()))
     _log_step(f"[UPGRADES] {label or 'read'}{'' if complete else ' (partial)'}: World 2 levels {rec['w2_total']} at level {rec['level']}, "
               f"floor {rec['floor']} (deepest {deepest}); {listed}", wf)
     return True
