@@ -314,9 +314,9 @@ class StepTest(unittest.TestCase):
         self.assertEqual(recorded, [])
 
     def test_a_scan_cut_short_is_marked_partial_and_not_counted(self):
-        # the step's check and two swipes' to the top (the 2nd frame matches the
-        # 1st), the first frame's pass; the 5th (before the next scroll) cancels
-        scroll, rec, recorded = self.run_cut_short(cancel_after=4)
+        # the step's check and three swipes' to the top (two still views), the
+        # first frame's pass; the 6th (before the next scroll) cancels
+        scroll, rec, recorded = self.run_cut_short(cancel_after=5)
         self.assertFalse(rec["complete"])
         self.assertEqual(rec["rows"]["w2_exp_gain"], 39)
         self.assertNotIn("w2_upgrade_levels", recorded)
@@ -340,9 +340,23 @@ class StepTest(unittest.TestCase):
         # four fixed swipes of before, and one more to see it still
         moving = [cv2.imread(str(f)) for f in (FRAME_BOTTOM, FRAME_LOCKED, FRAME_MID, FRAME_A, FRAME_B)]
         top = cv2.imread(str(FRAME_TOP))
-        done, swipes = self.run_to_top(moving + [top, top.copy()])
+        done, swipes = self.run_to_top(moving + [top, top.copy(), top.copy()])
         self.assertTrue(done)
-        self.assertEqual(swipes, ["down"] * 7)
+        self.assertEqual(swipes, ["down"] * 8)
+
+    def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
+        # CodeRabbit: below the heading, one still view (a dropped swipe) and a
+        # failed capture must not end the swipes; two still views do
+        a, b, top = (cv2.imread(str(f)) for f in (FRAME_A, FRAME_B, FRAME_TOP))
+        frames = [(a, None), (a.copy(), None), (None, None), (b, None), (top, None),
+                  (top.copy(), None), (top.copy(), None)]
+        from features import workflows
+        with mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=frames):
+            self.assertTrue(workflows._upgrades_to_top())
+        self.assertEqual(scroll.call_count, 7)
 
     def test_a_list_that_never_stops_is_swiped_at_most_the_cap(self):
         from features import workflows
@@ -352,7 +366,7 @@ class StepTest(unittest.TestCase):
             done, swipes = self.run_to_top(frames)
         self.assertTrue(done)
         self.assertEqual(len(swipes), workflows._UPGRADES_TOP_SWIPES)
-        self.assertIn("still moving", log.call_args.args[0])
+        self.assertIn("not confirmed", log.call_args.args[0])
 
     def test_a_cancel_on_the_way_up_stops_the_swipes(self):
         a, b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))

@@ -17,11 +17,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The 17:24 and 17:25 scans (level 149-164) read nothing: their first frame showed World 3 and 4
   locked rows. The game keeps the list where the previous scan left it (the bottom), about 7500 px
   from the top late in a run, and the four fixed 1000 px swipes fell short of the heading.
-- `_upgrades_to_top()` in `features/workflows.py` now swipes towards the top until a frame matches
-  the one before (at most 10 swipes, a fresh frame 0.6 s after each), then the top-down scan runs as
-  before. A cancel stops the swipes.
-- Verified: `tests/test_upgrade_rows.py` (30 OK; new: seven swipes from the bottom, the cap, a
-  cancel on the way up). Live: pending the next buy cycle.
+- `_upgrades_to_top()` in `features/workflows.py` now swipes towards the top until two frames in a
+  row match the one before (a single still view may be a dropped swipe; a failed capture counts as
+  no view), at most 12 swipes with a fresh frame 0.6 s after each, and logs when the top is not
+  confirmed; then the top-down scan runs as before. A cancel stops the swipes.
+- Verified: `tests/test_upgrade_rows.py` (31 OK; new: eight swipes from the bottom, a dropped swipe
+  and a missing frame are no top, the cap with its log line, a cancel on the way up). Live: pending
+  the next buy cycle.
 
 ### Upgrades: header-clipped rows skipped; Pickaxe Super Crit named
 
