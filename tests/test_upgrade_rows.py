@@ -134,6 +134,28 @@ class HeadingTest(unittest.TestCase):
 
 
 class MergeRecordTest(unittest.TestCase):
+    def test_the_caps_are_read_beside_the_levels(self):
+        # owner 2026-12-14: a maxed row is hidden; its cap tells what it counts
+        caps = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = ur.Library(learned_dir=Path(tmp))
+            ur.read_frame(cv2.imread(str(FRAME_TOP)), lib, below=632, caps=caps)
+        self.assertEqual(caps, {"w2_bomb_damage": 47, "w2_pdmg_per_statue": 97, "w2_exp_gain": 97})
+
+    def test_a_row_gone_from_a_complete_scan_counts_at_its_cap(self):
+        # 20:45 Pickaxe Ultra Crit 12, 20:47 gone (hidden at its cap)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ur.LOG_NAME
+            lines = [{"ts": 50.0, "rows": {"w2_old_run": 9}},                       # an earlier run
+                     {"ts": 100.0, "rows": {"w2_ultra": 10, "w2_exp": 20}, "caps": {"w2_ultra": 12}},
+                     {"ts": 200.0, "rows": {"w2_ultra": 12, "w2_exp": 25, "w2_golden": 3}},
+                     {"ts": 250.0, "rows": {"w2_exp": 26}, "maxed": {"w2_golden": 3}}]
+            path.write_text("".join(json.dumps(r) + "\n" for r in lines))
+            maxed = ur.maxed_rows({"w2_exp": 30}, {}, since=100.0, path=path)
+            self.assertEqual(maxed, {"w2_ultra": 12, "w2_golden": 3})
+            self.assertEqual(ur.world2_total({"w2_exp": 30}, maxed), 45)
+            self.assertEqual(ur.maxed_rows({"w2_exp": 30}, {}, since=0.0, path=path), {})   # run start unknown
+
     def test_merge_prefers_a_read_level_and_the_higher_one(self):
         rows = ur.merge([[("w2_a", None, 300), ("w2_b", 3, 500)],
                          [("w2_a", 5, 600), ("w2_b", 4, 800), ("row_1", 0, 900)]])

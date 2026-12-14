@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Upgrades: caps, rows hidden at their cap, and gold in each reading
+
+- Owner 2026-12-14 ~20:55: the Dwarf quest counts World 2 upgrade purchases; the data should show
+  what extra run time buys and whether gold or resources are the limit. The readings before a
+  prestige lost rows: the game hides a row at its cap (20:45 Pickaxe Ultra Crit 12, gone at
+  20:47), so its levels dropped out of the total.
+- `features/upgrade_rows.py`: `level_cap_at` keeps the cap from the "level/cap" box (`read_frame`
+  fills an optional `caps` dict); `maxed_rows` counts a World 2 row that an earlier reading of the
+  same run saw and a complete scan no longer shows, at its read cap (else its last level);
+  `world2_total` includes them. Records gain `caps`, `maxed` and `gold` (HUD gold, metric `gold`);
+  the `[UPGRADES]` line shows `level/cap` and the maxed rows. Run start unknown: nothing carried.
+- Verified: `tests/test_upgrade_rows.py` (35 OK; new: caps read from the list-top frame, a row gone
+  from a complete scan counts at its cap, an earlier run's rows do not).
+
 ### World 2: Craft + Buy every 2 minutes; Exp Gain gate off (owner)
 
 Owner 2026-12-14 ~20:20: "Switch off the limited exp buy mode for now. Always buy all. Keep logic

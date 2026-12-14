@@ -81,8 +81,14 @@ def level_at(img, top):
     """The row's level: 0 without a level box, None when the box is unreadable
     or hidden under the page header (review P3: a hidden box is not level 0;
     the frames above read the row again)."""
+    return level_cap_at(img, top)[0]
+
+
+def level_cap_at(img, top):
+    """(level, cap) from the row's "level/cap" box; cap None when there is no
+    box (level 0) or it did not read."""
     if not has_level_box(img, top):
-        return None if top - 50 < HEADER_BOTTOM else 0
+        return (None if top - 50 < HEADER_BOTTOM else 0), None
     from core.digit_reader import read_text
     for min_score in (0.8, 0.6):
         for dy in (41, 38, 44, 35, 47):
@@ -90,8 +96,8 @@ def level_at(img, top):
             if text and text.count("/") == 1:
                 level, cap = text.split("/")
                 if level.isdigit() and cap.isdigit():
-                    return int(level)
-    return None
+                    return int(level), int(cap)
+    return None, None
 
 
 def icon_crop(img, top):
@@ -207,15 +213,20 @@ def find_heading(img):
     return y1 + loc[1] if best >= HEADING_MATCH else None
 
 
-def read_frame(img, library, below=None):
+def read_frame(img, library, below=None, caps=None):
     """[(name, level, top)] for the full rows in one frame (only those below
     y `below`, the World 2 heading, when given: the rows above it are World 1
-    rows)."""
+    rows). A `caps` dict gets each read row's cap (owner 2026-12-14: a maxed
+    row is hidden, its levels still count)."""
     out = []
     for top in find_rows(img):
         if below is not None and top <= below:
             continue
-        out.append((library.name(icon_crop(img, top)), level_at(img, top), top))
+        name = library.name(icon_crop(img, top))
+        level, cap = level_cap_at(img, top)
+        if caps is not None and cap is not None:
+            caps[name] = max(cap, caps.get(name, 0))
+        out.append((name, level, top))
     return out
 
 
@@ -234,19 +245,54 @@ def merge(frames):
     return rows
 
 
-def world2_total(rows):
-    """Summed levels of the named World 2 rows (unread rows count 0)."""
+def world2_total(rows, maxed=None):
+    """Summed levels of the named World 2 rows (unread rows count 0), plus
+    the rows `maxed` (hidden by the game at their cap)."""
+    rows = {**(maxed or {}), **rows}
     return sum(level or 0 for name, level in rows.items() if name.startswith("w2_"))
 
 
-def record(rows, label, level=None, floor=None, deepest=None, now=None, complete=True):
+def maxed_rows(rows, caps, since, path=None):
+    """{name: level} for the World 2 rows an earlier reading of this run
+    (ts >= `since`) saw that a complete scan no longer shows: the game hides a
+    row at its cap (2026-12-14 20:45 Pickaxe Ultra Crit 12, gone at 20:47).
+    The level is the row's cap when one was read this run, else its last
+    level. Rows are never locked again within a run, so absent = maxed."""
+    if not since:   # run start unknown (0.0): earlier runs' rows must not count
+        return {}
+    path = Path(path) if path else Path(s.TEMP_DIR) / LOG_NAME
+    last, cap_seen = {}, dict(caps)
+    try:
+        with open(path) as fh:
+            for line in fh:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if (rec.get("ts") or 0) < since:
+                    continue
+                for name, level in {**(rec.get("maxed") or {}), **(rec.get("rows") or {})}.items():
+                    if level is not None:
+                        last[name] = max(level, last.get(name, 0))
+                for name, cap in (rec.get("caps") or {}).items():
+                    cap_seen[name] = max(cap, cap_seen.get(name, 0))
+    except OSError:
+        return {}
+    return {name: cap_seen.get(name, level) for name, level in last.items()
+            if name.startswith("w2_") and name not in rows}
+
+
+def record(rows, label, level=None, floor=None, deepest=None, now=None, complete=True,
+           caps=None, maxed=None, gold=None):
     """Append one reading to TEMP_DIR/upgrade_rows.jsonl; returns the record.
     `complete` false marks a scan cut short (cancel or a failed frame): its
-    rows are partial."""
+    rows are partial. `caps` (read caps), `maxed` (hidden rows at their cap,
+    counted in w2_total) and `gold` (HUD gold) go along when given."""
     now = time.time() if now is None else now
     rec = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
            "label": label, "level": level, "floor": floor, "deepest": deepest,
-           "w2_total": world2_total(rows), "complete": bool(complete), "rows": rows}
+           "w2_total": world2_total(rows, maxed), "complete": bool(complete), "rows": rows,
+           "caps": dict(caps or {}), "maxed": dict(maxed or {}), "gold": gold}
     try:
         with open(Path(s.TEMP_DIR) / LOG_NAME, "a") as fh:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")
