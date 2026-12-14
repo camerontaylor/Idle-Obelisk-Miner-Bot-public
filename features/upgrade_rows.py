@@ -223,6 +223,26 @@ def find_heading(img):
     return y if heading_is_pink(img[y:y + th, x:x + tw]) else None
 
 
+THUMB_X = (886, 898)        # the list's scrollbar thumb, right of the row frames
+THUMB_TRACK = (165, 1395)   # its track; the thumb top sits at ~165-170 at the list top
+THUMB_AT_TOP = 175
+THUMB_MIN_H = 60            # the thumb is ~110 px (2026-12-14 frames)
+
+
+def scroll_thumb(img):
+    """(top, bottom) y of the Upgrades list's scrollbar thumb, or None. The
+    thumb is drawn in every frame (a light bar on the darker track), so it
+    tells the list position even in the blank space below the last rows,
+    where two frames look alike (2026-12-14 21:41)."""
+    if img is None or img.ndim != 3 or img.shape[0] < THUMB_TRACK[1] or img.shape[1] < THUMB_X[1]:
+        return None
+    col = img[THUMB_TRACK[0]:THUMB_TRACK[1], THUMB_X[0]:THUMB_X[1]].mean(axis=(1, 2))
+    ys = np.where(col > np.median(col) + 30)[0]
+    if len(ys) < THUMB_MIN_H or ys[-1] - ys[0] > 2 * len(ys):
+        return None   # no bar, or scattered bright pixels (not one thumb)
+    return THUMB_TRACK[0] + int(ys[0]), THUMB_TRACK[0] + int(ys[-1])
+
+
 def heading_is_pink(box):
     """The heading text's colour is World 2's pink: the brightest pixels of
     the box (the text) have a pink/magenta hue and real saturation."""

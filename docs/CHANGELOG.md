@@ -71,6 +71,22 @@ Local, unversioned changes (`config/user_workflows.json`,
   another test. Not verified in game: the live frame cost
   after the change and whether the shared-X condition holds on every page the
   built-ins open; both show up as `[WF] settle: ...` lines in `bot.log`.
+### Upgrades: the swipes to the list top follow the scrollbar thumb and drag slowly
+
+- Every scan late in a run read nothing (21:29-21:42, 9 in a row): the list was left in the blank
+  space below its last rows (~11000 px from the top at level 163), where two frames look alike, so
+  `_upgrades_to_top` took the third blank frame as the top (or ran out of its 12 swipes). Screenshots
+  of a scan (21:50) showed why the swipes fall short: a 1000 px fling in 300 ms moved the list only
+  ~300 px; a 650 px drag in 600 ms moved it ~1:1.
+- `features/upgrade_rows.py` `scroll_thumb`: the scrollbar thumb (x 886-898, ~110 px, drawn in
+  every frame; its top at y ~165-170 at the list top), checked on all 9 upgrade fixtures and 40 live
+  frames.
+- `features/workflows.py` `_upgrades_to_top`: stops when the thumb is at the track top; a still view
+  is judged by the thumb not moving (the frame comparison only without a thumb); the down swipes take
+  900 ms; at most 16 swipes.
+- Tests: `tests/test_upgrade_rows.py` (thumb on fixtures, blank frames with a moving thumb, a frame without a thumb keeps the last one, a thumb at
+  the top, slow drags); the three fail against the old loop. 43 OK.
+- Unverified live: the distance a 900 ms drag moves the list; the first late-run reading after deploy.
 
 ### Upgrades: the World 2 heading is told apart by its pink text
 
