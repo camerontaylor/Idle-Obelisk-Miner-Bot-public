@@ -268,6 +268,49 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(rc, 4)
         self.assertEqual(game.closed, 1)
 
+    def test_a_failed_lift_is_retried(self):
+        events = []
+
+        class FlakyUp:
+            fails = 1
+
+            def touch(self, x, y, down):
+                events.append(down)
+                if not down and self.fails:
+                    self.fails -= 1
+                    raise TimeoutError("deadline")
+        probe.press(FlakyUp(), (139, 1131), 0, clock=lambda: 0.0, sleep=lambda s_: None)
+        self.assertEqual(events, [True, False, False])
+        self.assertEqual(probe.PENDING_LIFT, [])
+
+    def test_a_lift_that_never_succeeds_is_left_pending_for_main(self):
+        class DeadUp:
+            def touch(self, x, y, down):
+                if not down:
+                    raise TimeoutError("deadline")
+        with self.assertRaises(TimeoutError):
+            probe.press(DeadUp(), (139, 1131), 0, clock=lambda: 0.0, sleep=lambda s_: None)
+        self.assertEqual(probe.PENDING_LIFT[0][1:], (139, 1131))
+        probe.PENDING_LIFT.clear()
+
+    def test_main_stops_cleanly_when_the_selection_changes_during_a_settle(self):
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        real = probe.Probe.idle
+
+        def idle(self_):
+            real(self_)
+            game.selected = probe.SLOTS["d20"]
+        from unittest import mock
+        with mock.patch.object(probe.Probe, "idle", idle):
+            rc, lines = self.run_main(game, ["--phases", "press", "--reps", "1"])
+        self.assertEqual(rc, 5)
+        self.assertTrue(any(l.startswith("STOPPED: selection changed") for l in lines))
+
+    def test_main_rejects_bad_phases(self):
+        for bad in ("", "press,warp", " , "):
+            with self.assertRaises(SystemExit):
+                probe.main(["--phases", bad])
+
     def test_main_rejects_bad_cycle_gaps(self):
         for bad in ("8,x", "8,-5"):
             with self.assertRaises(SystemExit):

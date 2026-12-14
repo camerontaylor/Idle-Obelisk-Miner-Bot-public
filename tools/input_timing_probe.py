@@ -140,8 +140,26 @@ def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):
         client.touch(x, y, True)        # inside the try: a DOWN that raised may still have landed
         wait_until(clock() + press_ms / 1000.0, clock, sleep)
     finally:
-        client.touch(x, y, False)       # never leave the finger down (it holds the touch slot)
+        lift(client, x, y, sleep)       # never leave the finger down (it holds the touch slot)
     return clock()
+
+
+LIFT_TRIES = 3
+PENDING_LIFT = []      # (client, x, y) of a lift that failed every retry; main() tries once more
+
+
+def lift(client, x, y, sleep=time.sleep):
+    """UP with a bounded retry; raises (and records PENDING_LIFT) when every try failed."""
+    for i in range(LIFT_TRIES):
+        try:
+            client.touch(x, y, False)
+            PENDING_LIFT.clear()
+            return
+        except Exception:
+            if i == LIFT_TRIES - 1:
+                PENDING_LIFT[:] = [(client, x, y)]
+                raise
+            sleep(0.01)
 
 
 class Probe:
@@ -391,6 +409,9 @@ def main(argv=None):
         ap.error("--cycle-gaps values must be >= 0")
     if (args.press_ms is not None and args.press_ms < 0) or (args.gap_ms is not None and args.gap_ms < 0):
         ap.error("--press-ms and --gap-ms must be >= 0")
+    wanted = [p.strip() for p in args.phases.split(",") if p.strip()]
+    if not wanted or any(p not in ("press", "gap", "cycle") for p in wanted):
+        ap.error(f"--phases must list press, gap and/or cycle, got {args.phases!r}")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)
@@ -449,7 +470,17 @@ def main(argv=None):
     except PanelGone as e:
         print(f"STOPPED: {e}; no further trial touches (the restore taps only on a fresh frame that shows the panel)")
         return 3
+    except RuntimeError as e:          # a selection changed during a settle, or a slot would not select
+        print(f"STOPPED: {e}; no further trial touches")
+        return 5
     finally:
+        if PENDING_LIFT:                # a finger may still be down: one more lift before anything else
+            c, x, y = PENDING_LIFT[0]
+            try:
+                lift(c, x, y, time.sleep)
+                print(f"lifted the finger left down at ({x}, {y})")
+            except Exception as e:
+                print(f"WARNING: the finger at ({x}, {y}) may still be down ({e!r})")
         try:
             restored = restore(probe, original, log=lambda m: print(m))
         finally:
