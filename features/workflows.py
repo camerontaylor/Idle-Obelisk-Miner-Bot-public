@@ -2360,12 +2360,18 @@ def _same_list_view(img, previous):
 
 
 def _upgrades_to_top():
-    """Swipe the Upgrades list to its top: until a frame matches the one
+    """Swipe the Upgrades list up to the World 2 heading or its top: until a frame matches the one
     before twice in a row (a dropped swipe is one still view), at most
     _UPGRADES_TOP_SWIPES; a missing frame counts as no view. The game keeps the list where the
     last scan left it (the bottom, past Worlds 3 and 4), ~7500 px from the
     top late in a run, where four fixed swipes fell short (2026-12-14 17:24).
+    Stops early once the "World 2 Upgrades" heading is in view: the scan
+    reads downwards from it. A fling still running after the check moves the
+    heading down at most to its place at the list top (y ~632 with World 1
+    maxed); if the rows above it fill the screen there, the scan's frames
+    find it on the way down, as when the swipes end at the top.
     False when cancelled (CodeRabbit: no swipe after a cancel)."""
+    from features import upgrade_rows
     top, still = None, 0
     for _ in range(_UPGRADES_TOP_SWIPES):
         if _cancelled():
@@ -2375,6 +2381,8 @@ def _upgrades_to_top():
         img, _gray = _fresh_gray()
         if img is None:
             continue   # CodeRabbit: a missing frame is no top; the cap bounds it
+        if upgrade_rows.find_heading(img) is not None:
+            return True   # owner 2026-12-14: the World 2 heading is in view, the scan starts here
         if top is not None and _same_list_view(img, top):
             still += 1
             if still >= 2:   # CodeRabbit: one still view may be a dropped swipe

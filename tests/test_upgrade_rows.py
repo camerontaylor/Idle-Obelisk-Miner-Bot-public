@@ -307,16 +307,17 @@ class StepTest(unittest.TestCase):
         self.assertNotIn("w2_upgrade_levels", recorded)
 
     def test_a_cancel_during_the_swipes_sends_no_more_swipes(self):
-        # the step's check and the first swipe's pass, the second swipe's cancels
-        scroll, rec, recorded = self.run_cut_short(cancel_after=2)
+        # no heading in view: the step's check and the first swipe's pass, the
+        # second swipe's cancels
+        scroll, rec, recorded = self.run_cut_short(cancel_after=2, frame=FRAME_A)
         self.assertEqual(scroll.call_count, 1)
         self.assertIsNone(rec)
         self.assertEqual(recorded, [])
 
     def test_a_scan_cut_short_is_marked_partial_and_not_counted(self):
-        # the step's check and three swipes' to the top (two still views), the
-        # first frame's pass; the 6th (before the next scroll) cancels
-        scroll, rec, recorded = self.run_cut_short(cancel_after=5)
+        # the step's check, one swipe's to the top (the heading is in view) and
+        # the first frame's pass; the 4th (before the next scroll) cancels
+        scroll, rec, recorded = self.run_cut_short(cancel_after=3)
         self.assertFalse(rec["complete"])
         self.assertEqual(rec["rows"]["w2_exp_gain"], 39)
         self.assertNotIn("w2_upgrade_levels", recorded)
@@ -336,18 +337,46 @@ class StepTest(unittest.TestCase):
         return done, [c.args[0] for c in scroll.call_args_list]
 
     def test_the_list_is_swiped_up_until_it_stops_moving(self):
-        # from the bottom (World 4) past World 3 to the top: more than the
-        # four fixed swipes of before, and one more to see it still
-        moving = [cv2.imread(str(f)) for f in (FRAME_BOTTOM, FRAME_LOCKED, FRAME_MID, FRAME_A, FRAME_B)]
-        top = cv2.imread(str(FRAME_TOP))
+        # no heading in view on the way (a list whose top shows none): more
+        # than the four fixed swipes of before, then two still views
+        moving = [cv2.imread(str(f)) for f in (FRAME_BOTTOM, FRAME_LOCKED, FRAME_MID, FRAME_A)]
+        top = cv2.imread(str(FRAME_B))
         done, swipes = self.run_to_top(moving + [top, top.copy(), top.copy()])
         self.assertTrue(done)
-        self.assertEqual(swipes, ["down"] * 8)
+        self.assertEqual(swipes, ["down"] * 7)
+
+    def test_the_swipes_stop_once_the_world2_heading_is_in_view(self):
+        # owner 2026-12-14: no need to reach the list top or see it still
+        moving = [cv2.imread(str(f)) for f in (FRAME_BOTTOM, FRAME_LOCKED, FRAME_MID)]
+        done, swipes = self.run_to_top(moving + [cv2.imread(str(FRAME_TOP))])
+        self.assertTrue(done)
+        self.assertEqual(swipes, ["down"] * 4)
+
+    def test_a_heading_carried_off_screen_after_the_check_is_found_again(self):
+        # review P3: the check frame shows the heading, the scan's first frame
+        # (the fling went on) shows the rows above it; the scan finds it below
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] + ["up"] * 3)
+        self.assertTrue(rec["complete"])
+        self.assertEqual(rec["w2_total"], 102)
 
     def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
         # CodeRabbit: below the heading, one still view (a dropped swipe) and a
         # failed capture must not end the swipes; two still views do
-        a, b, top = (cv2.imread(str(f)) for f in (FRAME_A, FRAME_B, FRAME_TOP))
+        a, b, top = (cv2.imread(str(f)) for f in (FRAME_A, FRAME_B, FRAME_LOCKED))
         frames = [(a, None), (a.copy(), None), (None, None), (b, None), (top, None),
                   (top.copy(), None), (top.copy(), None)]
         from features import workflows
