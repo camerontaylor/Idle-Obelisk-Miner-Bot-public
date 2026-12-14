@@ -15,7 +15,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Star taps are audited: landing time, screenshots, still there? (owner 2026-12-15)
 
 - Problem: repeated taps on one spot within seconds could not be told apart as misses, a false detection or a late tap; the log only said a tap was sent.
-- Change: `features/star_stream.py` logs each live tap with the time it was sent and returned, counted from the triggering frame (`[CATCH] tap tapped at (x, y) ... sent +0.xxxs, returned +0.xxxs after the frame`), including skipped and failed taps. The first frame at least 0.15 s after the tap returned is checked for a star blob within 80 px of the tapped point (`STILL there` or `star gone`), and the marked trigger and check frames are saved as `temp/catch_debug/tap_<stamp>_0/1.png` (trimmed to the newest 240 by the existing rule). The audit never raises into the stream.
+- Change: `features/star_stream.py` logs each live tap with the time it was sent and returned, counted from the triggering frame (`[CATCH] tap tapped at (x, y) ... sent +0.xxxs, returned +0.xxxs after the frame`), including skipped and failed taps. The first frame at least 0.15 s after the tap returned is checked for a star blob within 80 px of the tapped point (`STILL there` or `star gone`), and the marked trigger and check frames are saved as `temp/catch_debug/tap_<stamp>_0/1.png` (the newest 2000 files are kept, owner 2026-12-15; other debug sets keep 240). The audit never raises into the stream.
 - Verified: `tests/test_star_stream.py` (`TapAuditTest`), star test files green.
 - Unverified: live behaviour after deploy; a star that moves more than 80 px between frames reads as gone.
 

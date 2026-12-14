@@ -240,7 +240,7 @@ class TapAuditTest(unittest.TestCase):
         host = self._host()
         logs = []
         with patch.object(star_stream, "bot_log", lambda m, *a, **k: logs.append(m)), \
-                patch.object(catcher, "_save_set", lambda prefix, frames: "tap_x" if len(frames) == 2 else ""):
+                patch.object(catcher, "_save_set", lambda prefix, frames, keep=None: "tap_x" if len(frames) == 2 else ""):
             star_stream._audit_tap(host, self._Track(), {"x": 300, "y": 400}, "first",
                                    frame([(300, 400)]), 100.0, 100.12, 100.2, "tapped")
             star_stream._audit_check(host, frame(after_stars), 100.2 + dt)

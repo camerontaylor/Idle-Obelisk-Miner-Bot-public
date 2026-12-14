@@ -451,6 +451,7 @@ AUDIT_MIN_AFTER_S = 0.15     # the check frame is the first one this long after 
 AUDIT_MAX_AFTER_S = 3.0      # a pending audit older than this is closed without a check frame
 AUDIT_NEAR_PX = 80           # a star blob this close to the tapped point is "still there"
 AUDIT_MAX_PENDING = 6
+AUDIT_KEEP_FILES = 2000      # newest tap_* files kept (owner 2026-12-15); two per audited tap
 
 
 def _mark(img, x, y, colour):
@@ -503,7 +504,7 @@ def _audit_check(host, img, ts):
         dist = None if near is None else ((near[0] - a["x"]) ** 2 + (near[1] - a["y"]) ** 2) ** 0.5
         still = dist is not None and dist <= AUDIT_NEAR_PX
         after = _mark(img, near[0], near[1], (0, 255, 0)) if still else _mark(img, a["x"], a["y"], (255, 0, 0))
-        name = catcher._save_set("tap_", [a["trigger"], after])
+        name = catcher._save_set("tap_", [a["trigger"], after], keep=AUDIT_KEEP_FILES)
         bot_log(f"[CATCH] tap check at ({a['x']}, {a['y']}) track {a['track']}: "
                 + (f"a star is STILL there ({dist:.0f}px away at ({near[0]:.0f}, {near[1]:.0f}))" if still
                    else ("star gone" + (f" (nearest star {dist:.0f}px away)" if dist is not None else " (no star blob)")))
