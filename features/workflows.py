@@ -1392,8 +1392,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     """Auto-fire slot (features/floors.py): the bomb is the strategy table's
     pick (features/policy/autofire.py, phase 3c). `tiers`, `resource_bombs`
     and `resource_min` are the step's parameters for that table; `bomb`
-    (exp / plenty / transmuter / veinmorph) forces one bomb, e.g. the
-    prestige's Transmuter. Never fails."""
+    (exp / plenty / transmuter / veinmorph) forces one bomb; "before_prestige"
+    forces the strategy's prestige bomb (buy.prestige_bomb). Never fails."""
     from features import floors
     from features.policy import strategy
     screen, tap_, sleep = _game_io()
@@ -1410,6 +1410,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     except Exception:
         pre = None
     force = str(step.get("bomb") or "").strip() or None   # e.g. the prestige's Transmuter
+    if force == "before_prestige":   # the strategy's prestige bomb (buy.prestige_bomb, owner 2026-12-14)
+        force = (strategy.current().buy.before_prestige or (None,))[0]
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
@@ -2692,7 +2694,7 @@ def _cond_contract_plan(cond, kind, ctx):
 @condition("prestige_transmuter_on")
 def _cond_prestige_transmuter(cond, kind, ctx):
     from features.policy import strategy
-    return "transmuter" in strategy.current().buy.before_prestige, False
+    return bool(strategy.current().buy.before_prestige), False
 
 
 @condition("pets_mode")

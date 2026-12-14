@@ -351,7 +351,7 @@ def _journal_state(stage, legacy, snap):
         import config.settings as s
         from features.policy import strategy
         record = strategy.current()
-        out["settings"] = {"PRESTIGE_TRANSMUTER": "transmuter" in record.buy.before_prestige,
+        out["settings"] = {"PRESTIGE_TRANSMUTER": bool(record.buy.before_prestige),
                            "FLOOR_PRIORITY": record.floor_mode,
                            "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None),
                            "TRANSMUTE_HOLD": getattr(s, "TRANSMUTE_HOLD", None),

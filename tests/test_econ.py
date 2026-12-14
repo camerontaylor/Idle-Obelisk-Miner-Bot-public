@@ -423,9 +423,25 @@ class WorkflowWiringTest(unittest.TestCase):
     def test_prestige_transmuter_and_unlock_all(self):
         steps = list(self.walk(cw._DEFAULT_WORKFLOWS["prestige"]["steps"]))
         forced = [st for st in steps if st.get("type") == "exp_autofire"]
-        self.assertEqual([st.get("bomb") for st in forced], ["transmuter"])
+        self.assertEqual([st.get("bomb") for st in forced], ["before_prestige"])
         notes = [st.get("note") for st in steps]
         self.assertLess(notes.index("Unlock All"), notes.index("Sell All (arm: the button turns orange)"))
+
+    def test_prestige_bomb_choice_per_preset(self):
+        """Owner 2026-12-14: pets (and happybot, which extends it) prestige on
+        Plenty; the prestige preset keeps the Transmuter; the switch off names
+        no bomb, and an unknown choice falls back to the Transmuter."""
+        from features.policy import strategy as st
+        def before(name, **overrides):
+            return st._record({"active": name, "overrides": {name: overrides}}).buy.before_prestige
+        self.assertEqual(before("prestige"), ("transmuter",))
+        self.assertEqual(before("pets"), ("plenty",))
+        self.assertEqual(before("happybot"), ("plenty",))
+        self.assertEqual(before("pets", **{"buy.prestige_transmuter": False}), ())
+        self.assertEqual(before("prestige", **{"buy.prestige_bomb": "plenty"}), ("plenty",))
+        self.assertEqual(before("deep"), ())
+        flat = st._flat_for(st._record({"active": "pets", "overrides": {}}))
+        self.assertEqual((flat["buy.prestige_transmuter"], flat["buy.prestige_bomb"]), (True, "plenty"))
 
 
 class ContractPlanTest(unittest.TestCase):

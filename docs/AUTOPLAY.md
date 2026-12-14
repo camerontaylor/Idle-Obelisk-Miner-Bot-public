@@ -214,8 +214,9 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   Ore Sell Price (+15 % per level) is bought to level 7 every run
   (`buy_rows` entry `ore_sell_price_tpl@7`) with `CONTRACT_PLAN` prestige;
   `deep` and `fight` keep it at its gate level ([CONTRACTS.md](CONTRACTS.md)).
-- **Prestige**: `PRESTIGE_TRANSMUTER` puts the Transmuter on auto-fire right
-  before prestiging and keeps it on World 1 floors (deepest floor < 43)
+- **Prestige**: `PRESTIGE_TRANSMUTER` (strategy `buy.prestige_transmuter`) puts a bomb on
+  auto-fire right before prestiging: `buy.prestige_bomb`, the Transmuter, or Plenty in pets and
+  happybot (owner 2026-12-14). The Transmuter also stays on World 1 floors (deepest floor < 43)
   wherever the policy would choose Plenty / Transmuter or nothing, so the
   early contracts get bars without floor jumps.
 
