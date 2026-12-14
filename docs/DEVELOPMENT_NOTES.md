@@ -774,6 +774,12 @@ screen):
   with gold unspent while rows sit at 30/47 and the like, which is why the
   costs are logged beside the levels (`costs` in temp/upgrade_rows.jsonl and
   the `[UPGRADES]` shortfall clause).
+- The record's `gold` is the scan frame's own HUD gold (`digit_reader.read_gold`
+  reads it on all six Upgrades fixtures, 11.8e12 / 11.2e12 / 1.33e9 / 840e9 /
+  7.05e9, the dimmed frame included), not `metrics.latest("gold")`: that metric
+  is written by the level scan and can predate the Buy All the scan follows
+  (CodeRabbit review, 2026-12-15). The metric is only the fallback when no
+  scan frame's HUD reads.
 
 ### Floors
 - HUD button at about (843, 658) opens Floor Select; Auto toggle at about (843, 867): green = on, dark maroon (median BGR about 8,4,41; seen 2026-11-24) = off. The old reader only knew bright red and reported off as "not recognised".
