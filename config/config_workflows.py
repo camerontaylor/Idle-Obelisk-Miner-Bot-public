@@ -541,9 +541,11 @@ WORKFLOWS = {
             # owner 2026-12-10, floor mode pets: the upgrades reset with the prestige, so
             # craft the run's ore and buy every affordable row first (World 2 rows level
             # the Dwarf pet quest). Ignores EXP_GAIN_TARGET and BUY_ALL_PASSES; optional
-            # steps, a miss never blocks the prestige.
+            # steps, a miss never blocks the prestige. Owner 2026-12-14: the Buy All
+            # moved after the Sell All (the sold ore pays for more upgrades); Craft All
+            # stays first so the ore becomes bars before the sale.
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'settings FLOOR_PRIORITY pets (owner 2026-12-10): Craft All + Buy All before the Sell All',
+             'note': 'settings FLOOR_PRIORITY pets (owner 2026-12-10): Craft All before the Sell All',
              'branches': [{'condition': {'kind': 'pets_mode'}, 'steps': [
                  dict(_menu_open('open the main menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400],
                                  retries=5, timeout_s=3.0), optional=True),
@@ -552,18 +554,6 @@ WORKFLOWS = {
                  {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
                   'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
                   'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
-                 dict(_menu_open('back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
-                                 retries=3, timeout_s=3.0), optional=True),
-                 {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
-                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
-                 {'type': 'read_metrics', 'note': 'HUD gold before the last Buy All (metrics)', 'kind': 'gold',
-                  'label': 'before_prestige_buy'},
-                 {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
-                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
-                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
-                 {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
-                 {'type': 'read_metrics', 'note': 'HUD gold after (metrics gold_spent_prestige_buy)',
-                  'kind': 'gold', 'label': 'after_prestige_buy'},
                  {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
                   'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
              ]}]},
@@ -590,6 +580,25 @@ WORKFLOWS = {
              'template': 'menu/this_prestige/sell/sell_all_label_tpl', 'roi': [380, 1380, 640, 1480],
              'threshold': 0.9, 'offset_x': 170, 'offset_y': -19, 'optional': True, 'sleep_after': 1.5},
             {'type': 'read_metrics', 'note': 'HUD gold after Sell All (metrics)', 'kind': 'gold', 'label': 'after_sell'},
+            # owner 2026-12-14: Buy All after the Sell All (pets mode), so the gold from the
+            # sold ore buys more upgrades; the drone-point exchange gets what is left.
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'settings FLOOR_PRIORITY pets (owner 2026-12-14): Buy All after the Sell All',
+             'branches': [{'condition': {'kind': 'pets_mode'}, 'steps': [
+                 dict(_menu_open('back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
+                                 retries=3, timeout_s=3.0), optional=True),
+                 {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+                 {'type': 'read_metrics', 'note': 'HUD gold before the last Buy All (metrics)', 'kind': 'gold',
+                  'label': 'before_prestige_buy'},
+                 {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
+                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
+                 {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
+                 {'type': 'read_metrics', 'note': 'HUD gold after (metrics gold_spent_prestige_buy)',
+                  'kind': 'gold', 'label': 'after_prestige_buy'},
+                 # no close: the Drones pin below is tapped from a menu page, as from the Sell page
+             ]}]},
             {'type': 'click_template', 'note': 'Drones pin (bottom bar)', 'template': 'pins/drones_pin_tpl',
              'roi': PIN_ROI, 'threshold': 0.9, 'optional': True, 'sleep_after': 1.2},
             {'type': 'click_template', 'note': 'Upgrades tab (the page reopens on the last tab)',
