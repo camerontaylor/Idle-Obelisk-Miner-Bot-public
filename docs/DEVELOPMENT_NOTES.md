@@ -154,8 +154,16 @@ Durations below are the measured ones (spin waits), not labels.
   that accounts for most of the [48, 107] ms landing bracket (TRANSMUTE_HOLD_PHASE_LATENCY_MS
   70 is its middle). Holds run ~25-35 ms long at the median (harmless: longer
   than needed). `_pace` gaps (INPUT_MIN_GAP_MS 120) likewise run long.
-  Starting the bot from an `ssh localhost` shell (2-8 ms slack) would narrow
-  the bracket (not done; owner decision; re-fit the phase latency after).
+  Cause (automator): launchd starts the Paseo daemon as a background
+  "daemon" spawn type, which macOS lets coalesce timers; every child
+  inherits it; `sshd` children start `Interactive`. **Fixed 2026-12-14
+  11:25:** the bot now runs as its own launchd job with `ProcessType =
+  Interactive` (infra 8f67e29 + d96e0db; `launchctl print
+  gui/502/local.obelisk-bot.run` shows spawn type interactive (4)); a copy of
+  the job measured `sleep(0.01)` overshoot p50 1.9 ms, max 6.3 ms. The
+  transmute phase latency (70 ms) is being re-fitted from
+  `~/scratch/obs/phase_trace.interactive.jsonl`; the [48, 107] ms bracket and
+  the 126/175 ms hold times above are from before the fix.
   The probes sleep only to 50 ms before a deadline and spin the rest.
 - **Under load the thresholds scale with the frame interval** (window
   2026-12-14 11:19-11:25, `~/scratch/obs/load_run.sh`, rows in
