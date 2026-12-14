@@ -17,6 +17,13 @@ frames.
   `<name>.png`, World 2 rows named `w2_*`) and, for crops not in it yet,
   crops learned at run time in `TEMP_DIR/upgrade_rows/` (`row_<n>.png`) so
   that a later commit can name them.
+- Its two cost lines (owner 2026-12-15, Dwarf quest data: runs end with gold
+  unspent while the World 2 rows sit well below their cap, so the costs say
+  whether bars or gold stop the buying): the bar cost "have/need" beside the
+  bar icon and the gold cost "have/need" right of the coin, both at dy 60-83
+  of the row, read by core.digit_reader.read_cost_text (the cost font; the
+  bar line is dimmed when the row is unaffordable). A side that does not read
+  is None, never 0; a maxed row is hidden by the game and so has no cost.
 - The list (2026-12-14 frames): "All Worlds Upgrade" (the pickaxe), "World 1
   Upgrades" (collapsed to "All World 1 Upgrades Maxed!" once bought out),
   "World 2 Upgrades" with the unlocked rows, the World 2 rows still locked at
@@ -42,6 +49,9 @@ HEADER_BOTTOM = 162         # the page header hides a level box above this y
 ICON_BOX = (74, 140, 12, 82)  # x1, x2, dy1, dy2 from the row top: the row icon
 BAR_BOX = (158, 208)          # x1, x2 of the bar-cost icon (same dy)
 LEVEL_X = (690, 815)
+COST_BAR_X = (210, 397)       # the bar cost line "3.04e6/101e3" right of the bar icon
+COST_GOLD_X = (450, 640)      # the gold cost line "1.33e9/350e6" right of the coin
+COST_Y = (56, 90)             # from the row top: both cost lines sit at dy 60-83
 ICON_MATCH = 0.8            # same row >= 0.89, different rows <= 0.61 (2026-12-14 frames)
 ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "workflows" / "menu" / "this_prestige" / "upgrades" / "rows"
 LOG_NAME = "upgrade_rows.jsonl"
@@ -110,6 +120,56 @@ def icon_crop(img, top):
     """The row's identity: its icon beside its bar-cost icon."""
     x1, x2, dy1, dy2 = ICON_BOX
     return np.hstack([img[top + dy1:top + dy2, x1:x2], img[top + dy1:top + dy2, BAR_BOX[0]:BAR_BOX[1]]]).copy()
+
+
+def cost_roi(side, top):
+    """The box of a row's cost line, side "bar" (the resource cost) or "gold".
+    The bar icon ends at x 208 and the coin starts at x 400 with the gold text
+    at 455, so the two lines never reach into each other (2026-12-15 frames)."""
+    x1, x2 = COST_BAR_X if side == "bar" else COST_GOLD_X
+    return (x1, top + COST_Y[0], x2, top + COST_Y[1])
+
+
+def _cost_amount(text, side):
+    """One side ("have" or "need") of a "have/need" cost line as a float, or
+    None when the line did not read or that side is not a number."""
+    from core.digit_reader import parse_amount
+    if not text or text.count("/") != 1:
+        return None
+    have, need = text.split("/")
+    return parse_amount(have if side == "have" else need)
+
+
+def cost_at(img, top):
+    """The cost lines of the row at `top`: {"bar_have", "bar_need",
+    "gold_need"}, each a float or None (owner 2026-12-15, Dwarf quest data).
+    An unreadable side is None, never 0. The gold have is the frame's gold
+    balance (the same on every row, and the HUD gold in the record), so it is
+    not read here again."""
+    from core.digit_reader import read_cost_text
+    bar = read_cost_text(img, cost_roi("bar", top))
+    gold = read_cost_text(img, cost_roi("gold", top))
+    return {"bar_have": _cost_amount(bar, "have"), "bar_need": _cost_amount(bar, "need"),
+            "gold_need": _cost_amount(gold, "need")}
+
+
+def shortfall(costs, gold=None):
+    """{name: "bars" | "gold" | "bars+gold"} for the read rows whose next
+    level the lines show unaffordable: bar_have < bar_need for the bar cost,
+    and `gold` (the HUD gold, when known) < gold_need for the gold cost. A
+    side that did not read is left out of the verdict."""
+    out = {}
+    for name, cost in costs.items():
+        short = []
+        have, need = cost.get("bar_have"), cost.get("bar_need")
+        if have is not None and need is not None and have < need:
+            short.append("bars")
+        need = cost.get("gold_need")
+        if gold is not None and need is not None and gold < need:
+            short.append("gold")
+        if short:
+            out[name] = "+".join(short)
+    return out
 
 
 def _learned_dir():
@@ -257,11 +317,13 @@ def heading_is_pink(box):
     return float(pink.mean()) >= 0.5
 
 
-def read_frame(img, library, below=None, caps=None):
+def read_frame(img, library, below=None, caps=None, costs=None):
     """[(name, level, top)] for the full rows in one frame (only those below
     y `below`, the World 2 heading, when given: the rows above it are World 1
     rows). A `caps` dict gets each read row's cap (owner 2026-12-14: a maxed
-    row is hidden, its levels still count)."""
+    row is hidden, its levels still count); a `costs` dict gets each read
+    row's cost line reading (cost_at), a value a later frame fails to read
+    keeping the earlier one."""
     out = []
     for top in find_rows(img):
         if below is not None and top <= below:
@@ -270,6 +332,10 @@ def read_frame(img, library, below=None, caps=None):
         level, cap = level_cap_at(img, top)
         if caps is not None and cap is not None:
             caps[name] = max(cap, caps.get(name, 0))
+        if costs is not None:
+            prev = costs.get(name) or {}
+            now = cost_at(img, top)
+            costs[name] = {k: (v if v is not None else prev.get(k)) for k, v in now.items()}
         out.append((name, level, top))
     return out
 
@@ -331,16 +397,21 @@ def maxed_rows(rows, caps, since, path=None, player_level=None):
 
 
 def record(rows, label, level=None, floor=None, deepest=None, now=None, complete=True,
-           caps=None, maxed=None, gold=None):
+           caps=None, maxed=None, gold=None, costs=None):
     """Append one reading to TEMP_DIR/upgrade_rows.jsonl; returns the record.
     `complete` false marks a scan cut short (cancel or a failed frame): its
     rows are partial. `caps` (read caps), `maxed` (hidden rows at their cap,
-    counted in w2_total) and `gold` (HUD gold) go along when given."""
+    counted in w2_total), `gold` (the scan frame's HUD gold, owner 2026-12-15:
+    the same screen as the cost lines; the step falls back to the gold metric
+    when the HUD does not read) and `costs` ({name: {"bar_have",
+    "bar_need", "gold_need"}}, owner 2026-12-15) go along when given; a record
+    from before then has no "costs" key and still reads."""
     now = time.time() if now is None else now
     rec = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
            "label": label, "level": level, "floor": floor, "deepest": deepest,
            "w2_total": world2_total(rows, maxed), "complete": bool(complete), "rows": rows,
-           "caps": dict(caps or {}), "maxed": dict(maxed or {}), "gold": gold}
+           "caps": dict(caps or {}), "maxed": dict(maxed or {}), "gold": gold,
+           "costs": dict(costs or {})}
     try:
         with open(Path(s.TEMP_DIR) / LOG_NAME, "a") as fh:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")

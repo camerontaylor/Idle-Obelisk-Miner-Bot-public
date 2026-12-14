@@ -753,6 +753,34 @@ screen):
 - Contracts ask for World 1 bars until 2500 contracts are done (wiki). Contract upgrade levels stopped changing after level ~145 in the 2026-12-09 runs (metrics `contract.*`); contract floor trips still ran late (18:34 and 18:44 to floor 5, 17:56 to 42).
 - Ore value: price per ore (wiki Sell, x `ore_sell_price_multi` 747 for this account) rises ~15 % per ore in World 2 (Lapis 5.30 ... Hailstone 19.39; World 1 ends at Cranium 3.80); ore per bar 100 (Lapis) + 10 per ore. Every rock drops the same base amount, and below floor 55 floors clear once per tick, so gold per minute during the climb follows the price. The "$19.1e9" Sell All seen at 17:09 was ~4 min of Demonite challenge farming on floor 18 with Plenty, not a deep-floor rate.
 
+### Upgrades page cost lines (2026-12-15, the six `tests/data/metrics/upgrades_*.png` frames)
+
+- Each unlocked row draws two cost lines side by side: the bar cost (its
+  resource icon at x 158-208, then "have/need" at x 213-387) and the gold cost
+  (coin at x 400-446, then "have/need" at x 455-629), both at dy 60-83 below
+  the row's top edge. They read like "3.04e6/101e3", "1.33e9/350e6",
+  "11.8e12/50.7e6", "0/1615": a bar *have* of 0 and a matching need.
+- The cost font is the hud/xp shape set drawn 16-19 px tall and 8-10 px wide
+  (a digit's height jitters a pixel as the text moves), with the xp "e"
+  (11-14 px), "/" (21-24) and a 1-2 px point. The crisp 19 x 8 hud templates
+  read its "8" as "0" (9 of 609 glyphs, all "8"), and the hud reader's ink
+  threshold (>= 170) sees nothing of a dimmed line.
+- A row the player cannot afford draws its **bar** line dimmed (peak ~128 on
+  the 25 background) and its gold line still white (255); the Buy button is
+  dark too. Both lines read from a box normalised to its own peak, so the
+  dimming carries no extra information for the reader (it is a useful
+  affordability hint for a future reader, not used here).
+- One Buy All at level 133 (2026-12-14) spent 2.24b of 2.51b gold; runs end
+  with gold unspent while rows sit at 30/47 and the like, which is why the
+  costs are logged beside the levels (`costs` in temp/upgrade_rows.jsonl and
+  the `[UPGRADES]` shortfall clause).
+- The record's `gold` is the scan frame's own HUD gold (`digit_reader.read_gold`
+  reads it on all six Upgrades fixtures, 11.8e12 / 11.2e12 / 1.33e9 / 840e9 /
+  7.05e9, the dimmed frame included), not `metrics.latest("gold")`: that metric
+  is written by the level scan and can predate the Buy All the scan follows
+  (CodeRabbit review, 2026-12-15). The metric is only the fallback when no
+  scan frame's HUD reads.
+
 ### Floors
 - HUD button at about (843, 658) opens Floor Select; Auto toggle at about (843, 867): green = on, dark maroon (median BGR about 8,4,41; seen 2026-11-24) = off. The old reader only knew bright red and reported off as "not recognised".
 - Picking a floor in Floor Select appears to switch Auto off (inferred 2026-11-24 from the log: Auto was on before the 19 -> 11 trips and off afterwards; not watched directly). Smart Craft therefore reads Auto before moving.
