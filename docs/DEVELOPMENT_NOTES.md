@@ -1805,6 +1805,12 @@ ok-script (frame-source testing); written from scratch.
   button **Save incident** (`POST /api/incident`, same origin/LAN checks as
   every `/api/` route). With the recorder off a manual bundle holds the state
   and the last 400 lines of `bot.log` only.
+- The bundle itself is written by a daemon thread (`_write_bundle`: a `.part`
+  directory, then `os.replace`), so `dump_incident` returns the path before the
+  directory exists and the endpoint answers at once. Code that must see the
+  files joins that thread with `wait_for_bundle(timeout)` instead of sleeping
+  for a guessed time: `test_incident_endpoint` polled for 5 s and failed once
+  on Windows 3.14 when a loaded runner starved the writer (PR #76).
 - Replay (`core/replay.py`, `tools/replay.py`): `FrameSource` hands out saved
   frames in order (bundle manifest order with an optional `--slot` filter, a
   PNG directory in name order, or a file list). `Replay` installs it in
