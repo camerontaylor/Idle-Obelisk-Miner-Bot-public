@@ -142,7 +142,7 @@ def _num(v):
 
 def review(data, t0, t1, mode, cap, events=()):
     def within(key):
-        return [(ts, v) for ts, v in data.get(key, []) if t0 <= ts < t1]
+        return [(ts, v) for ts, v in data.get(key, []) if t0 < ts <= t1]   # a sample stamped at the prestige second is the old run's
     levels = [(ts, _num(v)) for ts, v in within("level") if _num(v) is not None]
     floors = [(ts, _num(v)) for ts, v in within("floor") if _num(v) is not None]
     exp = [(ts, _num(v)) for ts, v in within("bombs.exp") if _num(v) is not None]
