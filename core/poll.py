@@ -21,6 +21,7 @@ API:
                 now=time.monotonic)
         -> (last_frame, matched)
 """
+import math
 import time
 
 
@@ -28,24 +29,27 @@ def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=
     """Fresh frames every `step_s` until `predicate(frame)` is true.
 
     `screen()` returns a frame or None (a failed capture is skipped, never
-    replaced by an older frame). The number of polls is capped by
-    `timeout_s / step_s`, so a virtual clock (tools/replay.py, tests) ends on
-    schedule instead of spinning, and the wall clock stops a slow capture from
-    stretching the wait: the last wait starts no later than `timeout_s`, so the
-    cost is the old `sleep(timeout_s)` plus at most one capture. Returns the
-    last captured frame and whether the predicate matched.
+    replaced by an older frame). The wait ends on a deadline, and the last sleep
+    is shortened to land exactly on it, so the poll never ends before the old
+    fixed sleep it replaced (review P3-a: a floored poll count stopped a 0.6 s
+    wait after 0.5 s) and never sleeps past it. A slow capture therefore costs
+    the old `sleep(timeout_s)` plus at most one capture. The poll count is also
+    capped at `timeout_s / step_s` (rounded up, plus one), so a caller whose
+    `sleep` does not advance `now` (a mocked sleep in a test) ends instead of
+    spinning; with a real clock the deadline binds first. Returns the last
+    captured frame and whether the predicate matched.
     """
     timeout_s = max(0.0, float(timeout_s))
     step_s = max(0.01, float(step_s))
     if timeout_s <= 0:
         return None, False
-    start = now()
+    deadline = now() + timeout_s
     last = None
-    # floor, not ceil: the sleeps never add up to more than the old fixed wait
-    for _ in range(max(1, int(timeout_s / step_s))):
-        if now() - start + step_s > timeout_s:
-            break                      # the next sleep would overrun the old wait
-        sleep(step_s)
+    for _ in range(max(1, math.ceil(timeout_s / step_s)) + 1):
+        remaining = deadline - now()
+        if remaining <= 0:
+            break                      # the old wait is spent
+        sleep(step_s if step_s < remaining else remaining)
         frame = screen()
         if frame is not None:
             last = frame

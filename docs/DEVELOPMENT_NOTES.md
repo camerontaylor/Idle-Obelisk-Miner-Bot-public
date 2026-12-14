@@ -2717,7 +2717,15 @@ step is required anyway (the workflow fails there as before).
   - Prefer a positive signal over "template absent": a transition frame can
     miss the old template too. Examples: the shared X appears (`_menu_page_open`)
     or disappears (`not`), the Auto face appears (`AF_AUTO`) when auto-fire is
-    off, the mine HUD returns after a panel closes.
+    off.
+  - But a positive signal that can be *absent* on a good frame is worse than the
+    old condition: `close_floor_select` polled "the mine HUD is back" and sent a
+    second close tap to an already closed panel whenever the HUD was not
+    matched; it keeps "the Floor Select title is gone", the condition it had
+    before the poll (review P3-b on PR #72). Same rule for reads: an unreadable
+    frame must keep a poll waiting, not end it (`targets.check_page`, P3-c).
+  - `poll_frames` runs to a deadline and shortens its last sleep, so the wait is
+    never shorter than the old sleep as well as never longer (P3-a).
   - `_wait_template(..., want=True)` only proves the template appeared; where
     the old code accepted "the other template is gone" as success (`_auto_fire_off`,
     the auto-fire off confirm) the caller keeps that fallback for a slow draw.

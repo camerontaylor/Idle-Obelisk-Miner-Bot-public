@@ -3,6 +3,7 @@ frames, a failed capture is skipped (never an older frame), a match returns
 immediately, and a timeout costs the old fixed sleep (the poll count is capped
 at timeout / step so a virtual clock ends on schedule)."""
 import unittest
+import math
 
 from core.poll import poll_frames
 
@@ -41,11 +42,22 @@ class PollFramesTests(unittest.TestCase):
     def test_timeout_sleeps_the_old_wait_at_most(self):
         frame, matched, sleeps = self.run_poll(["a"] * 20, timeout_s=1.0, step_s=0.25)
         self.assertEqual((frame, matched), ("a", False))
-        self.assertEqual(len(sleeps), 4)                    # 1.0 / 0.25, floor
+        self.assertEqual(len(sleeps), 4)                    # 4 x 0.25 lands on the deadline
         self.assertAlmostEqual(sum(sleeps), 1.0)
 
+    def test_the_wait_is_never_shorter_than_the_old_sleep(self):
+        """Review P3-a: a floored poll count slept 0.5 s where the old wait was
+        0.6 s. Every timeout must be spent exactly, whatever the step."""
+        for timeout_s, step_s in ((0.6, 0.1), (0.7, 0.1), (0.3, 0.1), (0.8, 0.15),
+                                  (2.4, 0.15), (1.0, 0.3)):
+            frame, matched, sleeps = self.run_poll(["a"] * 40, timeout_s=timeout_s, step_s=step_s)
+            self.assertEqual((frame, matched), ("a", False), (timeout_s, step_s))
+            self.assertAlmostEqual(sum(sleeps), timeout_s, places=9, msg=(timeout_s, step_s))
+            self.assertTrue(all(s <= step_s + 1e-9 for s in sleeps), (timeout_s, step_s, sleeps))
+
     def test_a_slow_capture_ends_the_wait_on_the_wall_clock(self):
-        # each capture costs 0.6 s: the 1.0 s wait must not sleep again after it
+        # each capture costs 0.6 s: the 1.0 s wait must not sleep past the deadline,
+        # and it must spend the whole 1.0 s (review P3-a), not stop one step short
         clock = {"t": 0.0}
 
         def now():
@@ -53,23 +65,44 @@ class PollFramesTests(unittest.TestCase):
 
         frames = iter(["a"] * 20)
         sleeps = []
+        starts = []
 
         def sleep(seconds):
             sleeps.append(seconds)
             clock["t"] += seconds
 
         def screen():
+            starts.append(clock["t"])
             clock["t"] += 0.6
             return next(frames)
 
         frame, matched = poll_frames(screen, lambda f: False, 1.0, step_s=0.25, sleep=sleep, now=now)
         self.assertEqual((frame, matched), ("a", False))
-        self.assertEqual(len(sleeps), 1)                    # 0.25 + 0.6 >= 1.0 - 0.25
+        self.assertEqual(len(sleeps), 2)                    # 0.25, then the 0.15 left
+        self.assertAlmostEqual(starts[-1], 1.0)             # the last frame is read at the deadline
         self.assertLessEqual(clock["t"], 1.0 + 0.6)         # the old wait plus one capture
 
     def test_zero_timeout_checks_nothing(self):
         frame, matched, sleeps = self.run_poll(["hit"], timeout_s=0)
         self.assertEqual((frame, matched, sleeps), (None, False, []))
+
+    def test_a_sleep_that_does_not_advance_the_clock_still_ends(self):
+        """A mocked `sleep` advances no clock, so only the poll count can end
+        the wait: it must be capped instead of spinning (tests/test_ui_nav.py
+        and the floors tests mock sleep while the deadline is real)."""
+        calls = []
+        cap = math.ceil(0.8 / 0.15) + 1
+
+        def screen():
+            if len(calls) > cap:
+                raise AssertionError("the poll kept going: a frozen clock needs the poll cap")
+            return "a"
+
+        frame, matched = poll_frames(screen, lambda f: False, 0.8, step_s=0.15,
+                                     sleep=lambda s: calls.append(s), now=lambda: 0.0)
+        self.assertEqual((frame, matched), ("a", False))
+        self.assertEqual(len(calls), cap)                            # 7, then stop
+        self.assertTrue(all(c == 0.15 for c in calls), calls)
 
     def test_a_tiny_step_is_clamped(self):
         frame, matched, sleeps = self.run_poll(["a"] * 5, timeout_s=0.02, step_s=0)

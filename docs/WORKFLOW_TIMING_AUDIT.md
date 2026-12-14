@@ -40,11 +40,29 @@ timeout:
 
 ```text
 old: sleep(T) then read            worst case T + capture
-new: poll every step until seen    worst case min(T, cap) + capture
+new: poll every step until seen    worst case T + capture
 ```
 
 `T` is the old fixed sleep, passed as the timeout. If the condition never
 holds, the caller continues exactly as after the old sleep.
+
+`poll_frames` ends on a deadline and shortens its last sleep to land on it, so
+the wait is never *shorter* than `T` either. The first version floored the poll
+count (`int(T / step)`), which ended a 0.6 s wait after 0.5 s and a 0.7 s wait
+after 0.6 s; `PollFramesTests.test_the_wait_is_never_shorter_than_the_old_sleep`
+pins the exact duration for six timeout/step pairs (review P3-a on PR #72).
+
+Two conditions were corrected back to what the old code decided, because a new
+positive signal can be *absent* on a good frame (review P3-b and P3-c on
+PR #72):
+
+- `close_floor_select` waits for the Floor Select title to go, not for the mine
+  HUD to come back: a frame the HUD is not matched on used to send a second
+  close tap to an already closed panel and report failure.
+- `targets.check_page` ends its purchase poll only on a positive read (button
+  dark, or the two-tap arm). An unreadable frame is no evidence of a purchase,
+  so it keeps waiting to the old 1.0 s instead of counting the row as bought
+  from the next sample.
 
 ## What changed
 
@@ -101,13 +119,13 @@ All of these were fixed sleeps inside feature code that holds the action lock:
 | auto-fire off confirm | 0.8 s | poll `AF_AUTO` (fallback: Stop gone) |
 | switch-select waits | 0.7 / 0.6 s | poll `AF_AUTO` |
 | panel close after a slot tap | 0.4 s | poll `BOMB_CLOSED` |
-| `close_floor_select` | 0.8 s | poll the mine HUD |
+| `close_floor_select` | 0.8 s | poll the Floor Select title gone (the old condition) |
 | `_open_panel` title | 1.2 s | poll the panel title |
 | `_read_max_floor` close | 0.6 s | poll the mine HUD |
 | `floor_auto` toggle re-read | 0.8 s | poll the toggle (lock held) |
 | `actuators/floor` toggle confirm | 0.8 s | poll the toggle |
 | `targets._open_page` tile / page row | 0.9 / 1.2 / 1.0 s | poll the tile / row |
-| `targets.check_page` purchase | 1.0 s | poll row gone / lit / costs / arm |
+| `targets.check_page` purchase | 1.0 s | poll button dark / two-tap arm (positive reads only) |
 | `targets.move_to` tab, close, move | 0.8 / 0.5 / 1.5 s | poll the floor buttons / mine HUD |
 | `ui_nav.back_to_mine` | 0.8 s | poll for the page change (0.15 s steps) |
 | `workflows._verify_bomb_selected` | 0.4 s | 4 polls of 0.1 s |

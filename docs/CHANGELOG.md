@@ -14,10 +14,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Workflow timing: read-only `settle` waits and polled feature waits
 
-- Commits 74c621a and 222e520 (the second drops the step-level poll conversions
-  listed below), PR #72, merged with #71 and #73. Developed in the worktree
-  `~/repos/obelisk-settle` (the live checkout was restored clean so the
-  automator could deploy #69/#70).
+- Commits 74c621a, 222e520 (the second drops the step-level poll conversions
+  listed below) and the review fixes on the same branch, PR #72, merged with
+  #71 and #73. Developed in the worktree `~/repos/obelisk-settle` (the live
+  checkout was restored clean so the automator could deploy #69/#70).
 - Problem: the workflow audit (owner request after the event-collect delay went
   from 8 s to 3 s) found that most workflow time was fixed sleeps after
   navigation taps: 0.4-1.5 s `sleep_after` in the definitions and hard-coded
@@ -60,6 +60,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   list was not reliable enough to re-tap a purchase or a swipe on it. Those
   waits stay fixed. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md)
   "What is still a fixed wait".
+- Review fixes (independent Sonnet review of 8a1973b, PASS with five P3s):
+  `core/poll.py` ends on a deadline and shortens its last sleep, so a wait is
+  never shorter than the old sleep either (the floored poll count ended 0.6 s
+  after 0.5 s, P3-a); `close_floor_select` keeps the Floor Select title gone as
+  the done condition, so a frame without the mine HUD can no longer cause a
+  second close tap on a closed panel (P3-b); `targets.check_page` ends its
+  purchase poll only on a positive read, so an unreadable frame keeps it waiting
+  to the old 1.0 s (P3-c); the auto-fire slot poll keeps the pre-loop frame for
+  the veinmorph debug write (P3-d). New tests, each verified to fail without its
+  fix: `test_poll.PollFramesTests.test_the_wait_is_never_shorter_than_the_old_sleep`,
+  `test_econ.CloseFloorSelectTest` (three cases: HUD absent, HUD present, panel
+  still open) and
+  `test_targets.TargetPageTest.test_unreadable_frame_does_not_end_the_purchase_poll`
+  (P3-e).
 - Verified: `tests/test_poll.py` (new), `tests/test_workflow_engine.py`
   (`SettleTests`, `SettleValidationTests`, `BuiltInSettleTests`),
   `tests/test_ui_nav.py`, `tests/test_floor_auto.py` (polling harness),

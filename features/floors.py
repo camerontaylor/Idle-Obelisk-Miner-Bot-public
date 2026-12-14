@@ -2288,7 +2288,10 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         if not auto["found"]:
             return _settled("Auto button not found")
         tap(auto["cx"], auto["cy"])
-        seen = {"img": None, "ok": False}
+        # `img` is the frame the Auto button was tapped on: kept as the
+        # fallback so a run of failed captures cannot make the veinmorph slot
+        # debug write skip (review P3-d on PR #72).
+        seen = {"img": img, "ok": False}
 
         def _confirmed(frame):
             # The slot icon brightens a moment after the tap (up to 2.4 s in all
@@ -2421,6 +2424,19 @@ def _auto_fire_off(screen, tap, sleep):
     return False
 
 
+def _floor_select_closed(frame):
+    """Floor Select is gone from `frame`: its title is no longer there - the
+    done condition this function had before 2026-12-14. The mine HUD back is
+    not used as a second signal: while the panel is open the HUD can still be
+    matched behind it, which would report a panel that is still up as closed,
+    and a frame the HUD is not matched on would keep the wait running and cause
+    a second close tap on a closed screen (review P3-b on PR #72)."""
+    gray = _gray(frame)
+    if gray is None:
+        return False
+    return not _found(gray, PANEL_TITLE, PANEL_TITLE_ROI, 0.85)["found"]
+
+
 def close_floor_select(gray, screen, tap, sleep):
     """Floor Select open (its title at the top): tap its X; True when it
     was open and is closed now (one retry for a dropped tap)."""
@@ -2428,9 +2444,10 @@ def close_floor_select(gray, screen, tap, sleep):
         return False
     for _ in range(2):
         tap(*PANEL_CLOSE)
-        # The mine HUD back is the positive "panel closed" signal (a transition
-        # frame with the title template missing is not).
-        _img, closed = poll_frames(screen, lambda frame: on_mine(_gray(frame)), 0.8, sleep=sleep)
+        # The title gone is the old done condition and stays the one that ends
+        # the wait, so a frame the HUD is not matched on can never cause a
+        # second tap on an already closed panel (review P3-b).
+        _img, closed = poll_frames(screen, _floor_select_closed, 0.8, sleep=sleep)
         if closed:
             return True
     return False

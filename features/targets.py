@@ -620,14 +620,15 @@ def check_page(screen, tap, sleep, log, cfg):
             x1, y1, x2, y2 = lay["level"]
             before = _gray(img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
         tap(*row["buy"])
-        # 2026-12-14: poll for the purchase showing (row gone, button dark, or
-        # the two-tap arm); the 1.0 s wait is the timeout. The cost boxes are
-        # left out: they can flip on a transition frame, and the read below
-        # decides the result anyway.
+        # 2026-12-14: poll for the purchase showing (button dark, or the two-tap
+        # arm); the 1.0 s wait is the timeout. Only a positive read of the new
+        # state ends it early: an unreadable frame (a dialog, a transition) is
+        # no evidence of a purchase, so it keeps waiting to the old duration
+        # (review P3-c). The cost boxes are left out for the same reason.
         def _changed(im):
             r = read_row(im, tpl, page, cfg.get("label_dy", 0))
             if r is None:
-                return True
+                return False
             if bool(r["lit"]) != bool(row["lit"]):
                 return True
             return buy_armed(im, *row["buy"])

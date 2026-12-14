@@ -143,6 +143,42 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(r[0], "bought")
         self.assertEqual(len(taps), 2)
 
+    def test_unreadable_frame_does_not_end_the_purchase_poll(self):
+        """Review P3-c on PR #72: the 1.0 s purchase poll may only end early on a
+        positive read of the new state. A blank frame (a dialog, a transition)
+        must keep it waiting, as the old fixed wait did, instead of counting the
+        purchase from the next sample."""
+        lit, dark = _img("construct_statues_lit.png"), _img("construct_statues.png")
+        blank = _img("main_menu.png")                  # no statue row on it
+        row = {"cy": 665, "lit": True, "buy": (708, 1265)}
+        after_row = {"cy": 665, "lit": False, "buy": (708, 1265)}
+
+        def _read(img, _tpl, _page, _dy=0):
+            if img is lit:
+                return row
+            if img is dark:
+                return after_row
+            return None                                # the transient frame
+
+        frames = iter([blank, dark, dark])
+        captures = []
+
+        def screen():
+            f = next(frames)
+            captures.append("blank" if f is blank else "dark")
+            return f
+
+        with mock.patch.object(targets, "read_row", side_effect=_read), \
+                mock.patch.object(targets, "_open_page", return_value=lit), \
+                mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                mock.patch.object(targets, "buy_armed", return_value=False), \
+                mock.patch.object(targets, "_add_bought", return_value=1):
+            r = targets.check_page(screen, lambda *a: None, lambda s: None, lambda m: None,
+                                   {"page": "construct_statues", "name": "g", "purchases": 1,
+                                    "row_template": "workflows/targets/statues_gem_icon_tpl.png"})
+        self.assertEqual(captures, ["blank", "dark"])     # the blank frame did not end the wait
+        self.assertEqual(r[0], "bought")
+
     def test_lit_buy(self):
         pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))

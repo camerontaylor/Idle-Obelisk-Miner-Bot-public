@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 import config.settings as s
 from config import config_workflows as cw, strategies
@@ -363,6 +364,47 @@ class FloorSelectLeftOpenTest(unittest.TestCase):
         g = gray(frame("floors/mine_after_floor_select_closed.png"))
         self.assertFalse(floors.close_floor_select(g, lambda: None, lambda x, y: taps.append((x, y)), lambda t: None))
         self.assertEqual(taps, [])
+
+
+class CloseFloorSelectTest(unittest.TestCase):
+    """Direct tests for floors.close_floor_select (review P3-e on PR #72).
+
+    The done condition is the Floor Select title gone, as before 2026-12-14:
+    the polled version checked "the mine HUD is back" instead, so a frame the
+    HUD was not matched on tapped the close a second time on an already closed
+    panel and reported failure (review P3-b)."""
+
+    def setUp(self):
+        self.open_img = frame("floors/floor_select_left_open_19_56.png")
+        # Its title is the signal this function starts from.
+        self.assertTrue(floors._found(gray(self.open_img), floors.PANEL_TITLE,
+                                      floors.PANEL_TITLE_ROI, 0.85)["found"])
+
+    def test_closed_panel_without_the_mine_hud_taps_once(self):
+        # An overlay or a transition frame: the title is gone, the HUD is not
+        # matched. One close tap must be enough, and the result must be True.
+        blank = np.zeros((1600, 900, 3), np.uint8)
+        self.assertFalse(floors.on_mine(gray(blank)))
+        taps = []
+        ok = floors.close_floor_select(gray(self.open_img), lambda: blank,
+                                       lambda x, y: taps.append((x, y)), lambda t: None)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [floors.PANEL_CLOSE])
+
+    def test_closed_panel_with_the_mine_hud_taps_once(self):
+        closed = frame("floors/mine_after_floor_select_closed.png")
+        taps = []
+        ok = floors.close_floor_select(gray(self.open_img), lambda: closed,
+                                       lambda x, y: taps.append((x, y)), lambda t: None)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [floors.PANEL_CLOSE])
+
+    def test_panel_still_open_taps_twice_then_gives_up(self):
+        taps = []
+        ok = floors.close_floor_select(gray(self.open_img), lambda: self.open_img,
+                                       lambda x, y: taps.append((x, y)), lambda t: None)
+        self.assertFalse(ok)
+        self.assertEqual(taps, [floors.PANEL_CLOSE, floors.PANEL_CLOSE])
 
 
 class PassiveMaxFloorTest(unittest.TestCase):
