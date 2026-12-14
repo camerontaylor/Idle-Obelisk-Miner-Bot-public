@@ -73,6 +73,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   tests/test_dashboard_editors.cjs (9). Not verified in game: that a 40 ms tap breaks each ore with
   one hit (Tap Damage 213), and whether 0.1 s is enough for a broken ore to leave the judging frame
   (an ore still shown would be clicked again and logged as "still there").
+### Run review: the sample at the prestige second belongs to the old run
+
+- The 17:53 run's review read "best level 171, minutes to level 100@0 ... 160@0" and the Exp Bomb
+  "first on auto-fire at 0 min (level 171, floor 1)": the metrics line stamped 17:53:04, the run
+  start, still held the old run's level 171 (that run's best was 163, per the [RUN] line).
+- `tools/run_review.py` now takes a run's samples after its start up to and including its end.
+- Verified: new `tests/test_run_review.py` (fails without the change).
 
 ### Upgrades: the row scan swipes to the list top until the list stops
 
