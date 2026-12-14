@@ -27,6 +27,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   60/60; selection acts on DOWN; stream costs no measurable qemu CPU. `time.sleep` overshoots
   16-40 ms in processes spawned from Claude Code shells on saturn (the live bot very likely too).
   Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#touch-timing-is-per-frame-grpc-measured-2026-12-14).
+- Under artificial load (window 11:19-11:25: guest busy loops via `adb shell`, host busy loops) the
+  game fell to 30-45 fps and the 25/25 and 33/33 ms results dropped to 57-77 % and 77-95 %: thresholds
+  scale with the frame interval. Theory (web research) and the APK (GameMaker: `game.droid`,
+  `libyoyo.so`) agree with a per-step state-flag input model.
 - Not changed: `MIN_EFFECTIVE_PRESS_MS`, `INPUT_MIN_GAP_MS`, how the bot is started.
 - Verified: `tests/test_frame_stream_probe.py` (scan, RGB slot reader, grid, stream stats, ps time
   parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs

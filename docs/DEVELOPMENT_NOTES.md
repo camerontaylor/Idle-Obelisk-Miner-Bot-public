@@ -157,9 +157,50 @@ Durations below are the measured ones (spin waits), not labels.
   Starting the bot from an `ssh localhost` shell (2-8 ms slack) would narrow
   the bracket (not done; owner decision; re-fit the phase latency after).
   The probes sleep only to 50 ms before a deadline and spin the rest.
-- **Implication (not changed):** the gRPC minimum press (100 ms,
-  `MIN_EFFECTIVE_PRESS_MS`) and `INPUT_MIN_GAP_MS` (120) are 3-5x the ~25 ms
-  that registered 60/60; 40-50 ms each would keep a frame-stall margin.
+- **Under load the thresholds scale with the frame interval** (window
+  2026-12-14 11:19-11:25, `~/scratch/obs/load_run.sh`, rows in
+  `frame_probe_load.jsonl`). Guest load = busy loops inside the emulator (4
+  vCPUs); host load = 10 busy loops on saturn (10 cores). The game's frame
+  rate fell and missed vsyncs (intervals jump to 33 and 50 ms):
+
+  | load | fps | frame interval p5/p50/p95 ms | 20 ms press | 25 ms press + 25 ms gap | 33 + 33 ms |
+  |---|---|---|---|---|---|
+  | none | 58 | 13 / 16.7 / 22 | 49/50 | 60/60 | 60/60 |
+  | guest 4 loops | 42-45 | 16 / 16.8 / 34 | 42/50 | 47/60 | 57/60 |
+  | guest 8 loops | 34-37 | 16 / 33 / 50 | 33/50 | 41/60 | 53/60 |
+  | host 10 loops | 28-32 | 12 / 30 / 66 | 32/50* | 34/60* | 46/60* |
+
+  Failures are almost all `second_dropped` (the gap merged), a few
+  `neither`. *Under host load about half the trials ran longer than planned
+  (the probe itself was starved, as the bot would be), so those rows mix
+  durations. The numbers do not hold under load: a press or gap must cover
+  the worst frame interval of the moment, not 16.7 ms. At 30 fps the same
+  linear model predicts ~25 ms -> ~75 %, 33 ms -> ~90 % (stalls of 50-67 ms
+  at p95), close to what was measured.
+- **Theory check** (Sonnet web research 2026-12-14; engine confirmed in the
+  APK: `assets/game.droid` in base.apk, `lib/arm64-v8a/libyoyo.so` in the
+  arm64 split = GameMaker runner, `RunnerActivity`): GameMaker reads input
+  once per step (Begin Step/Step/End Step/Draw;
+  `device_mouse_check_button_pressed` is true only in the step where the
+  state changed). The runner is closed source, so whether it latches a DOWN
+  that ends before the next step was open; the research predicted P = d/T
+  for a state-flag runner and ~1 for a latching one, and the same for gaps
+  (merge vs one-edge-per-step queue). **The measurements fit the state-flag
+  model** for both press and gap (linear in d/T and g/T), i.e. this runner
+  does not latch short presses and merges an UP+DOWN inside one step.
+  Research also flags GameMaker's touch double-tap -> `mb_right` mapping
+  (`device_mouse_dbclick_enable`): two quick taps at the same point could be
+  read as a right click; the probes tap different slots, so untested.
+  Sources: manual.gamemaker.io `device_mouse_check_button_pressed`,
+  manual.yoyogames.com Event Order, awakewiki.org reversing/frameworks/gamemaker
+  (`RunnerActivity`, `libyoyo.so`, `game.droid`), dev.to "lost clicks and key
+  presses on low FPS" (generic per-frame polling).
+- **Implication (not changed):** at a steady 60 fps ~25 ms press and gap
+  suffice, but load drops the game to 30-40 fps with 50-70 ms stalls, where
+  33 ms already fails 5-23 %. The current gRPC minimum press (100 ms,
+  `MIN_EFFECTIVE_PRESS_MS`) and `INPUT_MIN_GAP_MS` (120) cover stalls up to
+  ~100 ms. Lowering them trades reliability under load for speed; untested
+  middle values (50-80 ms) under load are the next measurement if wanted.
 
 **Load of the frame stream** (`streamScreenshot`, RGB888 900x1600, 2026-12-14,
 bot stopped): 57.5-58 fps delivered, no dropped `seq`, delivery 3.6 ms after
