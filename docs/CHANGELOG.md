@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Prestige (pets / Happy-Bot): Buy All after the Sell All
+
+- Owner 2026-12-14: "In the prestige process, which does a sell all, move that before the buy all.
+  Allowing a few more upgrades."
+- Change (`config/config_workflows.py`, `prestige`): the pets-mode branch before the sale keeps only
+  Craft All (ore becomes bars first; Sell All sells ore rows only, bars stay); a second pets-mode branch
+  after `after_sell` goes back to the main menu -> Upgrades -> Buy All (metrics `before_prestige_buy` /
+  `after_prestige_buy` unchanged), then the Drones pin is tapped from that page as it was from the Sell
+  page. The drone-point exchange now gets only the gold left after the Buy All. Non-pets presets are
+  unchanged (no Buy All in the prestige).
+- Verified: `test_econ` (new order: Craft branch < Sell tile, `after_sell` < Buy branch < Drones pin),
+  `test_verified_taps` (menu-open order and tries), `test_workflow*`, `test_autoplay`,
+  `test_policy_buy`; `load_workflow_definitions()` OK. Not verified live yet (next pets prestige).
+- Local settings (`config/user_settings.json`), same day: `EXP_MIN_FLOOR` 60 -> **30** (11:53, owner
+  "Move exp bomb threshold back to 30"); `TRANSMUTE_HOLD_BANDS` `60:long,1:transmute+pulse` ->
+  **`60:long,1:pulse`** (12:19, owner "Switch to BoP > transmute": Plenty on auto-fire with the
+  Transmuter tapped on floors 1-59 too). Backups `~/scratch/obs/user_settings.pre-*.json`.
+- Infra (saturn, owner): `obelisk-bot` runs the bot as a launchd job with ProcessType Interactive
+  (8f67e29, d96e0db; spawned from an agent shell a 10 ms sleep overshot 12-40 ms, Interactive ~2 ms).
+
 ### obelisk-bot: `stop` stops the bot only; `stop-emulator` (infra)
 
 - Owner 2026-12-14: "Make stop emulator a separate command. The original stop command can print the

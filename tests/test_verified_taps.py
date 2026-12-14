@@ -267,14 +267,16 @@ class BuiltinWorkflowTests(unittest.TestCase):
                     nxt = steps[i + 1]
                     self.assertEqual(st["expect"]["template"], nxt["template"])
                     self.assertEqual(st["expect"]["roi"], nxt["roi"])
-                    # prestige pets branch (owner 2026-12-10, Craft All + Buy All before the
-                    # Sell All): best effort, every step optional, the second open 3 tries
+                    # prestige pets branches (owner 2026-12-10, Craft All before and, since
+                    # 2026-12-14, Buy All after the Sell All): best effort, every step
+                    # optional; "back to the main menu" (the Buy All branch) 3 tries
                     pets_branch = slug == "prestige" and bool(st.get("optional"))
                     # prestige: more tries, it often starts during the climb to the hold floor
                     if slug != "prestige":
                         self.assertEqual(st["expect_retries"], 1)
                     else:
-                        self.assertEqual(st["expect_retries"], 3 if pets_branch and i > 0 else 5)
+                        back = st.get("note") == "back to the main menu"
+                        self.assertEqual(st["expect_retries"], 3 if pets_branch and back else 5)
                     if pets_branch:
                         self.assertTrue(nxt.get("optional"))
                     else:
@@ -306,11 +308,14 @@ class BuiltinWorkflowTests(unittest.TestCase):
                     with self.subTest(slug=slug, note=st.get("note")):
                         self.assertEqual(st.get("template"), "menu/main_menu_tpl")
         # owner 2026-12-09: Sell -> Drones -> back to the main menu for the Prestige tile;
-        # owner 2026-12-10: the pets branch (Craft -> Upgrades) comes first
+        # owner 2026-12-10: the pets branch (Craft) comes first; owner 2026-12-14: its
+        # Buy All (Upgrades) runs after the Sell All
         prestige = [st for st in walk(self.cw._DEFAULT_WORKFLOWS["prestige"]["steps"]) if "expect" in st]
         self.assertEqual([st["note"] for st in prestige],
-                         ["open the main menu", "back to the main menu",    # pets branch
-                          "open the main menu", "back to the main menu"])
+                         ["open the main menu",       # pets: Craft
+                          "open the main menu",       # Sell
+                          "back to the main menu",    # pets: Upgrades (Buy All)
+                          "back to the main menu"])   # Prestige tile
 
     def test_deep_delve_has_no_hand_written_retry_branch(self):
         lists = list(self.step_lists(self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]))
