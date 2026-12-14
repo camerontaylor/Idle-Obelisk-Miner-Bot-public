@@ -180,7 +180,7 @@ choice, never the bomb actually actuated after rows 12-19 [V].
 
 | What | Who | Rule |
 |---|---|---|
-| Fire All rotation | `bomb_basic_rotation_all` (`config_workflows.py:810`, 600 s, `yield_urgent`) -> `bomb_rotation_fire` (:841) | Battery, Gem, Cherry, Battery, D20 (`bomb_gem_chain`) every pass; Chain when > BOMB_EXCESS (`bomb_count_gt` value `excess`, :863); Basic / Mega / Infinity when > BOMB_EXCESS **and** BOMB_EXCESS_CLEAR (`workflows.py:2292-2318`; off by default) |
+| Fire All rotation | `bomb_basic_rotation_all` (`config_workflows.py:810`, 600 s, `yield_urgent`) -> `bomb_rotation_fire` (:841) | Battery, Gem, Cherry, Battery, D20 (`bomb_gem_chain`) every pass; Chain, Infinity, Basic and Mega when > BOMB_EXCESS (`bomb_count_gt` value `excess`, ignores BOMB_EXCESS_CLEAR; Basic and Mega back 2026-12-15) |
 | Cherry spend | `bomb_basic_rotation_all`, queued urgent by Founders after a claim (`founders.FOLLOWUP_WORKFLOW`, owner 2026-12-14; was `bomb_spend_cherry`) | the whole rotation |
 | Grainbow run | `grainbow_fire` (:898). Queued urgent by the Stars worker or the star stream (`star_catcher._grainbow` :77), at most every 5 s, while a drone pause mode is set and frames show a rainbow | `floors.grainbow_mark` (:693): Transmuter then Plenty pulses; Infinity plus centre holds until the rainbow is gone; GRAINBOW_CHAIN_SUIT swap on golden samples; the lock is held by `action_hold` |
 | Farm pulse | `farm_pulse` step / `manage_autofire` when BOMB_FARM_PULSE (off) | one Transmuter + one Plenty every 50 s |
@@ -315,7 +315,7 @@ only; it does not act.
 | `MINE_HOLDS` (+ MIN_FLOOR) | setting | background holds; resource bomb instead of Mega / Infinity from the destruct floor | `mine_holds.py`; `bp.deep_early` |
 | `STAR_PREFER_ZONE`, `STAR_MAX_FLOOR`, `VEINMORPH_MIN_FLOOR`, `STAR_CHASE_FROM_FLOOR` | settings | star pick; Veinmorpher qualification; deep_pick `vein_ok`; climb / hold floor; BUY_ALL last-pass floor | `floors.py:1594`, :1623, :523, :267; `econ.py:237` |
 | `STAR_EXP_MIN_FLOOR` | setting | Exp in excess while parked **and** Grainbow hunting | `bp.star_exp` |
-| `BOMB_FARM_PULSE`, `BOMB_EXCESS_CLEAR` | settings | farm pulse; rotation extra clears | - |
+| `BOMB_FARM_PULSE`, `BOMB_EXCESS_CLEAR` | settings | farm pulse; no-value `bomb_count_gt` gate (custom workflows only since 2026-12-15) | - |
 | `STAR_STREAM_MODE` | setting (restart) | star tapping engine | `star_catcher.py` |
 | `BUFF_ZONE_MODE` | setting | buff watchers act / observe / off; buff-end cadence | `buff_zone.py:71`; `floors.py:1802` |
 | `FLOOR_PANEL_READ` | setting | active deepest-floor reads | `floors.py:1138-1143` |

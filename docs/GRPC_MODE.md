@@ -476,6 +476,26 @@ its feature runs on gRPC:
   bot's `.venv` and imported only by the gRPC methods.
 - The emulator gRPC API is versioned with the emulator, and `sendTouch` is
   already deprecated. Pin the version and re-check after emulator updates.
+- **fork() under a live channel (incident 2026-12-15, fixed).** grpcio 1.86's
+  C core runs fork handlers on every fork() of the process by default
+  (`cygrpc.is_fork_support_enabled()` still reports False). The bot forks adb
+  all the time. In the child the handlers' pollers abort before exec, so adb
+  fails with gRPC's own log in its stderr (`ev_poll_posix.cc:588] FD from
+  fork parent still in poll list`, `Check failed:
+  wakeup_fd_->ConsumeWakeup().ok()`); in the parent, calls stall behind the
+  forks past their deadline. Live: first failed adb call 01:18:05 (capture
+  gave up gRPC, input stayed), 124 more 03:25-04:16, then the workflows
+  thread stopped at 04:11:01 with the action lock held for 9 min (restart
+  04:20). Reproduced on saturn: 592 of 600 children broken and 0 completed
+  calls in 68 s with the default; 0 of 600 and normal calls with
+  `GRPC_ENABLE_FORK_SUPPORT=false`. Fix: `emu_grpc._import_grpc` sets that
+  variable (unless already set) before grpc is first imported; the bot needs
+  no gRPC in a child. `tests/test_emu_grpc_fork.py` forks 150 times under a
+  live channel (runs where grpcio and fork() exist, not on Windows CI).
+  Also since then: when capture gives up gRPC for the process it calls
+  `emu_grpc.disable`, so input moves to adb at its next touch (lifting a
+  finger left down); and `core/hang_watch` writes stack dumps (`kill -USR1`)
+  and reports an action-lock hold over 5 min with the holder's stack.
 
 ## Open Decisions
 
