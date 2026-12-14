@@ -412,7 +412,11 @@ def panel_closed_score(img):
 
 
 def panel_closed_detect(img, _gray=None, _now=None):
-    """Watcher detector: a hint string when the stats panel is collapsed."""
+    """Watcher detector: a hint string when the stats panel is collapsed
+    (BUFF_ZONE_MODE act only: off and observe never trigger the tap;
+    CodeRabbit)."""
+    if mode() != "act":
+        return None
     score, at = panel_closed_score(img)
     return f"stats panel collapsed (arrow {score:.2f} at {at})" if score >= PANEL_THRESHOLD else None
 

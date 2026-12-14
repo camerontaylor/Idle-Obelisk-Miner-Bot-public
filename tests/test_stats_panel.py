@@ -31,6 +31,13 @@ class StatsPanelTest(unittest.TestCase):
         self.assertIsNone(bz.panel_closed_detect(None))
         self.assertIsNone(bz.panel_closed_detect(np.zeros((100, 100, 3), np.uint8)))
 
+    def test_only_the_act_mode_reacts(self):
+        # CodeRabbit: BUFF_ZONE_MODE off / observe never queue the tap
+        from unittest import mock
+        for m, hit in (("act", True), ("observe", False), ("off", False)):
+            with mock.patch.object(bz.s, "BUFF_ZONE_MODE", m, create=True):
+                self.assertEqual(bz.panel_closed_detect(frame("closed_y526.png")) is not None, hit, m)
+
     def test_the_watcher_triggers_a_one_tap_workflow(self):
         from config.config_workflows import WORKFLOWS as W
         from features import watchers
