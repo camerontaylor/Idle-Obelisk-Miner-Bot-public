@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Prestige: the forced bomb is a choice, pets prestiges on Plenty
+
+- Owner 2026-12-14 (pets mode): "Make it switch to bop instead of transmute". The prestige workflow
+  forced the Transmuter onto auto-fire (`buy.prestige_transmuter`, the log's `prestige in progress:
+  the workflow forces transmuter`).
+- Change: new strategy field `buy.prestige_bomb` (`transmuter` / `plenty`, dashboard "Bomb before
+  prestige: which"); `buy.prestige_transmuter` (relabelled "Bomb before prestige") stays the on/off
+  switch, so saved overrides keep their meaning and no store migration is needed. The record's
+  `before_prestige` is `(prestige_bomb,)` while the switch is on. The prestige workflow's
+  `exp_autofire` step names `bomb: before_prestige`, which the step resolves to that bomb; the
+  `prestige_transmuter_on` condition is true for either bomb. Presets: pets (and happybot, which
+  extends it) `plenty`; prestige keeps `transmuter`.
+- Unchanged: the legacy World 1 Transmuter preference (`legacy_autofire`, shadow) still applies
+  only when the bomb is the Transmuter.
+- Verified: tests (test_econ per-preset record and flat row, test_autoplay step resolution,
+  strategy store, policy autofire, transmute hold, verified taps, dashboard strategy). Live: pending
+  the next pets prestige (`the workflow forces plenty`).
+
 ### Founders: a claim runs the whole bomb rotation at once
 
 - Owner 2026-12-14: "Alter the founders workflow to immediately run the bomb rotation. (This is so the

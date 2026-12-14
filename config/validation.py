@@ -500,7 +500,7 @@ STEPS = {
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
     "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min),
-                     "bomb": optional(choice("exp", "plenty", "transmuter", "veinmorph"))},
+                     "bomb": optional(choice("exp", "plenty", "transmuter", "veinmorph", "before_prestige"))},
     "farm_pulse": {},
     "grainbow": {},
     "floor_confirm": {"min_stale_s": optional(POS)},

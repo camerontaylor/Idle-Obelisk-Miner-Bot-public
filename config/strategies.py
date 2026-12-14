@@ -24,7 +24,7 @@ the level), `bombs.exp.rule` / `bombs.exp.floor_estimate_ok` (happybot's
 floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 (buy.upgrades), `buy.buy_all_unlimited` / `buy.craft_buy_before_prestige`
 (the pets and happybot floor modes) and `buy.before_prestige` (from
-`buy.prestige_transmuter`).
+`buy.prestige_transmuter` and `buy.prestige_bomb`).
 
 `buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
@@ -74,6 +74,8 @@ ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
                    ("activities.hold", "hold"))
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
+# The bombs the prestige workflow can force (owner 2026-12-14: pets prestiges on Plenty).
+PRESTIGE_BOMBS = ("transmuter", "plenty")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
 # The levels a prestige rule reads. A present but invalid value means an
 # unreadable one, so the preset reads as never instead of falling back to its
@@ -247,8 +249,11 @@ FIELDS = (
           "Run the Contracts buy workflow (Complete and the plan's rows).", "Buying"),
     Field("buy.sell_surplus", "Sell surplus ore", "bool",
           "Sell the World 2 ores an earlier Craft + Buy pass of this run already crafted.", "Buying"),
-    Field("buy.prestige_transmuter", "Transmuter before prestige", "bool",
-          "Put the Transmuter on auto-fire right before a prestige and keep it on World 1 floors.", "Buying"),
+    Field("buy.prestige_transmuter", "Bomb before prestige", "bool",
+          "Put a bomb (Bomb before prestige: which) on auto-fire while the prestige workflow runs.", "Buying"),
+    Field("buy.prestige_bomb", "Bomb before prestige: which", "choice",
+          "The bomb the prestige workflow puts on auto-fire: transmuter or plenty (Bomb of Plenty).",
+          "Buying", choices=PRESTIGE_BOMBS),
     Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
           "Run Craft + Buy every 2 minutes while Exp Gain is below EXP_GAIN_TARGET on Sandcasium floors.",
           "Buying"),
@@ -362,6 +367,7 @@ PRESETS = {
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": True,
+            "buy.prestige_bomb": "transmuter",
             "buy.exp_gain_rush": True,
             "chain.run_floor": 0,
             "chain.default": "running",
@@ -386,6 +392,7 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "pets",
             "buy.buy_all_passes": 0,
+            "buy.prestige_bomb": "plenty",   # owner 2026-12-14: Plenty, not the Transmuter
         },
     },
     "happybot": {
@@ -425,6 +432,7 @@ PRESETS = {
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
+            "buy.prestige_bomb": "transmuter",
             "buy.exp_gain_rush": False,
             "chain.run_floor": 0,
             "chain.default": "running",
@@ -462,6 +470,7 @@ PRESETS = {
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
+            "buy.prestige_bomb": "transmuter",
             "buy.exp_gain_rush": False,
             "chain.run_floor": 0,
             "chain.default": "running",
@@ -526,6 +535,7 @@ PRESETS = {
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
+            "buy.prestige_bomb": "transmuter",
             "buy.exp_gain_rush": True,
             "chain.run_floor": 0,
             "chain.default": "running",

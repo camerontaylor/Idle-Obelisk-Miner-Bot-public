@@ -546,7 +546,8 @@ def _flat_for(record):
         "buy.contracts": contracts if contracts in strategies.CONTRACT_PLANS else "prestige",
         "buy.contracts_on": contracts != "off",
         "buy.sell_surplus": record.buy.sell_surplus,
-        "buy.prestige_transmuter": "transmuter" in record.buy.before_prestige,
+        "buy.prestige_transmuter": bool(record.buy.before_prestige),
+        "buy.prestige_bomb": _prestige_bomb(record.buy.before_prestige),
         "buy.exp_gain_rush": record.buy.exp_gain_rush,
         "chain.run_floor": record.chain.run_floor,
         "chain.default": record.chain.default,
@@ -751,9 +752,19 @@ def _record(section):
                 buy_all_passes=_safe_int(flat.get("buy.buy_all_passes"), 0),
                 contracts=plan if contracts_on else "off",
                 sell_surplus=flat.get("buy.sell_surplus") is True,
-                before_prestige=("transmuter",) if flat.get("buy.prestige_transmuter") is True else (),
+                before_prestige=((flat.get("buy.prestige_bomb")
+                                  if flat.get("buy.prestige_bomb") in strategies.PRESTIGE_BOMBS
+                                  else "transmuter",)
+                                 if flat.get("buy.prestige_transmuter") is True else ()),
                 exp_gain_rush=flat.get("buy.exp_gain_rush") is True),
     )
+
+
+def _prestige_bomb(before):
+    """The `buy.prestige_bomb` row for a record's `before_prestige`: its first
+    bomb, the Transmuter when it names none (the row keeps a value while the
+    `buy.prestige_transmuter` switch is off)."""
+    return before[0] if before and before[0] in strategies.PRESTIGE_BOMBS else "transmuter"
 
 
 _last_record = None
@@ -1024,7 +1035,8 @@ def migration_section(workflows, raw=None):
         else _contract_plan(raw),
         "buy.contracts_on": legacy.buy.contracts != "off",
         "buy.sell_surplus": legacy.buy.sell_surplus,
-        "buy.prestige_transmuter": "transmuter" in legacy.buy.before_prestige,
+        "buy.prestige_transmuter": bool(legacy.buy.before_prestige),
+        "buy.prestige_bomb": _prestige_bomb(legacy.buy.before_prestige),
         "buy.exp_gain_rush": _workflow_enabled(workflows, "exp_gain_rush"),
     }
     flat = _flat_for(legacy)

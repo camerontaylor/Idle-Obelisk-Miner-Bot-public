@@ -534,9 +534,10 @@ WORKFLOWS = {
             # 03:19 and 16:04: floor Auto switched on by this workflow (then its first step)
             # started a climb that dropped taps for ~8-12 s. 6 tries x 3 s = ~18 s.
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'settings PRESTIGE_TRANSMUTER (owner 2026-12-09): the Transmuter on auto-fire before prestiging (bars for the early contracts)',
+             'note': 'settings PRESTIGE_TRANSMUTER (owner 2026-12-09): a bomb on auto-fire before prestiging (Transmuter for bars, or Plenty: pets, owner 2026-12-14)',
              'branches': [{'condition': {'kind': 'prestige_transmuter_on'}, 'steps': [
-                 dict(_AUTOFIRE_STEP, bomb='transmuter', note='Transmuter on auto-fire'),
+                 dict(_AUTOFIRE_STEP, bomb='before_prestige',
+                      note='the strategy\'s prestige bomb on auto-fire (buy.prestige_bomb: Transmuter or Plenty)'),
              ]}]},
             # owner 2026-12-10, floor mode pets: the upgrades reset with the prestige, so
             # craft the run's ore and buy every affordable row first (World 2 rows level
