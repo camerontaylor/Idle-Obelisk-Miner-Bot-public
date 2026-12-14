@@ -443,6 +443,72 @@ class _Host:
         self.stream = Stream()
         self.last_tick = 0.0
         self.hold = None     # {"since", "phase": "confirming" | "reserved", "locked", "mode"}
+        self.audits = []     # taps awaiting the next frame (see _audit_tap)
+
+
+
+AUDIT_MIN_AFTER_S = 0.15     # the check frame is the first one this long after the tap returned
+AUDIT_MAX_AFTER_S = 3.0      # a pending audit older than this is closed without a check frame
+AUDIT_NEAR_PX = 80           # a star blob this close to the tapped point is "still there"
+AUDIT_MAX_PENDING = 6
+
+
+def _mark(img, x, y, colour):
+    out = img.copy()
+    cv2.circle(out, (int(x), int(y)), 22, colour, 2)
+    cv2.circle(out, (int(x), int(y)), 2, colour, -1)
+    return out
+
+
+def _audit_tap(host, track, target, kind, img, ts, t_call, t_done, result):
+    """Owner 2026-12-15: log how long after the triggering frame the tap
+    landed, and keep the frame. The next frame later answers whether a star is
+    still at the tapped point (`_audit_check`), because repeated taps on one
+    spot in seconds looked like misses or a false detection."""
+    x, y = int(target["x"]), int(target["y"])
+    trig = _mark(img, x, y, (0, 0, 255))
+    bot_log(f"[CATCH] tap {result} at ({x}, {y}) track {track.id} ({kind}): frame captured {ts:.3f}, "
+            f"tap sent +{t_call - ts:.3f}s, returned +{t_done - ts:.3f}s after the frame "
+            f"(the call took {t_done - t_call:.3f}s)", "TXT")
+    if result != "tapped":
+        return
+    host.audits.append({"x": x, "y": y, "track": track.id, "kind": kind, "frame_ts": ts,
+                        "t_done": t_done, "trigger": trig})
+    del host.audits[:-AUDIT_MAX_PENDING]
+
+
+def _audit_check(host, img, ts):
+    """Answer the pending audits from this frame: is a star blob still near
+    the tapped point? Saves the marked trigger and check frames."""
+    if not host.audits:
+        return
+    keep = []
+    blobs = None
+    for a in host.audits:
+        age = ts - a["t_done"]
+        if age < AUDIT_MIN_AFTER_S:
+            keep.append(a)
+            continue
+        if age > AUDIT_MAX_AFTER_S:
+            bot_log(f"[CATCH] tap check at ({a['x']}, {a['y']}) track {a['track']}: no frame "
+                    f"{AUDIT_MIN_AFTER_S}-{AUDIT_MAX_AFTER_S}s after the tap (age {age:.1f}s)", "TXT")
+            continue
+        if blobs is None:
+            try:
+                blobs = [(bx, by) for bx, by in catcher._blobs(img, catcher.STAR)
+                         if not any(r[0] <= bx <= r[2] and r[1] <= by <= r[3] for r in catcher.STAR_EXCLUDE)]
+            except Exception:
+                blobs = []
+        near = min(blobs, key=lambda b: (b[0] - a["x"]) ** 2 + (b[1] - a["y"]) ** 2, default=None)
+        dist = None if near is None else ((near[0] - a["x"]) ** 2 + (near[1] - a["y"]) ** 2) ** 0.5
+        still = dist is not None and dist <= AUDIT_NEAR_PX
+        after = _mark(img, near[0], near[1], (0, 255, 0)) if still else _mark(img, a["x"], a["y"], (255, 0, 0))
+        name = catcher._save_set("tap_", [a["trigger"], after])
+        bot_log(f"[CATCH] tap check at ({a['x']}, {a['y']}) track {a['track']}: "
+                + (f"a star is STILL there ({dist:.0f}px away at ({near[0]:.0f}, {near[1]:.0f}))" if still
+                   else ("star gone" + (f" (nearest star {dist:.0f}px away)" if dist is not None else " (no star blob)")))
+                + f", {age:.2f}s after the tap -> saved temp/catch_debug/{name}_0/1.png", "TXT")
+    host.audits = keep
 
 
 def _hold_event(host, kind, **info):
@@ -555,6 +621,11 @@ def step(host, screen=None, tap=None):
     if r.get("on_mine", True):
         from features import floors
         floors.offer_hud_frame(img, ts)     # sign rotation on the parked floor (never raises)
+    if live:
+        try:
+            _audit_check(host, img, ts)
+        except Exception as exc:
+            bot_log(f"[CATCH] tap check error: {type(exc).__name__}: {exc}", "FULL")
     _end_tracks(r["ended"], live, natural=r.get("on_mine", True))   # off the mine: a reset (cut)
     fast = _hold_step(host, r, img)
     if r["rainbow"] and not live:
@@ -583,11 +654,15 @@ def step(host, screen=None, tap=None):
             if sc._blocked():
                 break
             settle = float(getattr(s, "STAR_CATCHER_SETTLE_S", 0.6))
+            t_call = time.time()
             if tap is None:
-                tapped, _skipped = sc._tap([(target["x"], target["y"])], stream.since(), settle)
+                tapped, skipped = sc._tap([(target["x"], target["y"])], stream.since(), settle)
                 ok = tapped > 0
+                result = "tapped" if ok else ("skipped" if skipped else "failed")
             else:
-                ok = tap(target["x"], target["y"], stream.since()) == "tapped"
+                result = tap(target["x"], target["y"], stream.since())
+                ok = result == "tapped"
+            _audit_tap(host, track, target, kind, img, ts, t_call, time.time(), result)
             if ok:
                 stream.tapped(track, time.time())
         else:

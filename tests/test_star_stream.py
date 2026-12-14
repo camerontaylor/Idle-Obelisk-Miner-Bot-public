@@ -227,6 +227,56 @@ class StepTest(unittest.TestCase):
         self.assertAlmostEqual(taps[1], 1 * DT - 0.17)
 
 
+class TapAuditTest(unittest.TestCase):
+    """Owner 2026-12-15: log the landing time and whether the star is still there."""
+
+    class _Track:
+        id = 7
+
+    def _host(self):
+        return type("H", (), {"audits": []})()
+
+    def _run(self, after_stars, dt=0.4):
+        host = self._host()
+        logs = []
+        with patch.object(star_stream, "bot_log", lambda m, *a, **k: logs.append(m)), \
+                patch.object(catcher, "_save_set", lambda prefix, frames: "tap_x" if len(frames) == 2 else ""):
+            star_stream._audit_tap(host, self._Track(), {"x": 300, "y": 400}, "first",
+                                   frame([(300, 400)]), 100.0, 100.12, 100.2, "tapped")
+            star_stream._audit_check(host, frame(after_stars), 100.2 + dt)
+        return host, logs
+
+    def test_logs_the_landing_time_after_the_trigger_frame(self):
+        _host, logs = self._run([])
+        self.assertIn("sent +0.120s", logs[0])
+        self.assertIn("returned +0.200s", logs[0])
+
+    def test_a_star_near_the_tap_is_still_there(self):
+        host, logs = self._run([(310, 410)])
+        self.assertIn("STILL there", logs[-1])
+        self.assertEqual(host.audits, [])
+
+    def test_no_star_means_gone(self):
+        _host, logs = self._run([])
+        self.assertIn("star gone", logs[-1])
+
+    def test_a_frame_too_soon_keeps_the_audit_pending(self):
+        host, _logs = self._run([], dt=0.05)
+        self.assertEqual(len(host.audits), 1)
+
+    def test_a_skipped_tap_is_logged_but_not_audited(self):
+        host = self._host()
+        with patch.object(star_stream, "bot_log", lambda *a, **k: None):
+            star_stream._audit_tap(host, self._Track(), {"x": 1, "y": 2}, "first",
+                                   frame(), 1.0, 1.1, 1.2, "skipped")
+        self.assertEqual(host.audits, [])
+
+    def test_no_after_frame_closes_the_audit(self):
+        host, logs = self._run([], dt=5.0)
+        self.assertIn("no frame", logs[-1])
+        self.assertEqual(host.audits, [])
+
+
 class FramePublishTest(StepTest):
     """star_stream._publish / wait_frame (review PR #12): the newest frame is
     shared with the transmute hold's phase sync, never one older than the
