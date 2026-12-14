@@ -75,6 +75,16 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   no change in bot capture time. Since 2026-12-09 (owner) all three viewers
   (`obelisk-bot screen`, ws-scrcpy, `obelisk-screen`) default to 8 Mbit/s.
 
+### When the bot hangs (stack dumps, since 2026-12-15)
+
+`kill -USR1 <pid of python main.py>` writes every thread's Python stack to
+`logs/stacks.log` in the checkout without stopping the bot (faulthandler,
+`core/hang_watch.py`). A fatal crash dumps there too. A thread that holds the
+action lock for over 5 minutes is reported in bot.log (`[HANG] action lock
+held ...` with its stack, again every 5 minutes) and dumped to the same file;
+it is not cancelled (a thread stuck in a C call cannot be): restart the bot
+after taking the dump.
+
 ### Restarting safely
 
 `obelisk-bot` (infra repo) since 2026-12-03:

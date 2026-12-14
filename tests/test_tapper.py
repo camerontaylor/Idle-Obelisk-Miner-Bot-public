@@ -170,6 +170,27 @@ class GrpcInputTests(unittest.TestCase):
         self.tapper.send_input("swipe", 5, 6, 5, 6, -1)            # negative: adb's default, as given
         self.adb.assert_called_once_with("shell", "input", "swipe", "5", "6", "5", "6", "-1")
 
+    def test_when_capture_gives_up_grpc_the_next_input_goes_over_adb(self):
+        # 2026-12-15: capture switched to adb after gRPC's fork handlers broke
+        # adb calls, input stayed on gRPC, and a later call hung with the
+        # action lock held. emu_grpc.disable (screen_cache's give-up) moves input too.
+        from core import emu_grpc as eg
+        eg.reset()
+        self.addCleanup(eg.reset)
+        self.addCleanup(eg._clients.clear)                       # runs first: the fake has no close()
+        eg._clients["emulator-5554"] = self.client
+        self.tapper.emu_grpc = eg
+        self.tapper._log = Mock()
+        with patch.object(eg, "_blocked", return_value=False):
+            self.assertTrue(self.tapper.tap(100, 200, hold_ms=40))
+            self.adb.assert_not_called()                         # still gRPC
+            eg.disable("gRPC capture gave up (capture)")
+            self.assertTrue(self.tapper.tap(100, 200, hold_ms=40))
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200",
+                                         str(self.tapper.MIN_EFFECTIVE_PRESS_MS))
+        self.assertIn("capture gave up", self.tapper._log.call_args.args[0])
+
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
         clock = iter([0.0, 0.0, 0.05, 0.1, 0.2, 0.2])   # the last: the lift time (INPUT_MIN_GAP_MS)
