@@ -503,6 +503,25 @@ WORKFLOWS = {
                            'steps': [{'type': 'call_workflow', 'target': 'prestige'}]}]},
         ],
     },
+    # Owner 2026-12-14: the stats panel (buff rows) collapsed -> one tap on its arrow.
+    # Triggered by the stats_panel_closed watcher (features/buff_zone.py).
+    'stats_panel_open': {
+        'description': 'Stats panel collapsed (arrow ">" on the left of the mine): tap the arrow once to open it. Triggered by the stats_panel_closed watcher (owner 2026-12-14)',
+        'enabled_default': False,
+        'inactive': True,
+        'interval_s': 600,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Stats panel: open',
+        'order': 93,
+        'steps': [
+            {'type': 'click_template', 'note': 'the collapsed arrow (missing: already open, nothing to tap)',
+             'template': 'hud/stats_panel_closed_tpl', 'roi': [0, 380, 160, 800],
+             'threshold': 0.85, 'optional': True, 'clicks': 1, 'sleep_after': 0.5},
+        ],
+    },
     # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile
     # means the current challenge is ready. Triggered by the challenge_ready watcher
     # (features/challenges.py, passive on the mine frames); taps nothing unless the
