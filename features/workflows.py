@@ -2590,6 +2590,10 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     if not rows:
         _log_step("[UPGRADES] no upgrade rows read", wf)
         return True
+    if isinstance(rows.get("w2_exp_gain"), int):
+        # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
+        # exp_gain step no longer runs, so the scan's reading is the source
+        econ.note_exp_gain(rows["w2_exp_gain"])
     try:
         deepest = econ.deepest_floor()
     except Exception:

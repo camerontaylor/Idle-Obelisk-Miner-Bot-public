@@ -10,6 +10,28 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-15
+
+### Exp Bomb: gated on Exp Gain by its own level, Buy All left ungated
+
+- Owner 2026-12-15 ~04:25: "Switch the exp bomb use back to being limited to when the exp buff had
+  been purchased. This is to ensure a resource bomb is used and facilitates more upgrade purchases."
+  The one key `EXP_GAIN_TARGET` gated both the Exp Bomb and buying (pickaxe + Exp Gain only until
+  the target), so 0 (always Buy All, 2026-12-14) had opened the bomb as well. Asked, the owner chose
+  "Full gate now, then bomb-only": `EXP_GAIN_TARGET` 24 was patched live at 04:28:09 as a stopgap.
+- Change: the Exp Bomb's gate compares this run's Exp Gain level with the strategy's
+  `bombs.exp.after_exp_gain` (24 in `pets`/`prestige`, 0 in Happy-Bot: no gate), not with
+  `EXP_GAIN_TARGET`, which now gates buying only. `econ.exp_gain_at_least(level)`;
+  `policy/autofire._exp_gate` reads `exp_gain_level`/`exp_gain_released` from the beliefs (the
+  old flag only when they are missing); `floors.exp_gate_open` (legacy table) names the same level.
+- The level comes from the Upgrades scan (`w2_exp_gain`, every Craft + Buy pass): with Buy All the
+  `exp_gain` step does not run. Unread (World 1) means the bomb waits, as under the old gate.
+- After deploy: `EXP_GAIN_TARGET` back to 0 so Buy All runs every pass again.
+- Tests: `test_econ` (own level vs buying target), `test_policy_autofire.ExpGateLevelTests`,
+  `test_autoplay` (pets gate names 24), `test_upgrade_rows` (the scan feeds the level); the
+  gate and feed tests fail without the change.
+- Unverified live: the first run with the bomb waiting while Buy All runs.
+
 ## 2026-12-14
 
 ### CI: `test_incident_endpoint` waits on the bundle writer, not on a clock
@@ -274,6 +296,7 @@ collection purposes."
 | `config/user_settings.json` | `prestige.EXP_GAIN_TARGET` | 24 | **0** (patched 20:20:58, live key, no restart): Buy All every pass, Sandcasium no longer kept from the surplus sale, the Exp Bomb no longer held back until Exp Gain; `buy.sell_surplus` stays on |
 | `config/user_settings.json` | `tapping.TAP_HOLD_MS`, `tapping.INPUT_MIN_GAP_MS` | 40, 40 | **30, 30** (patched 19:30:32, restart 19:30:34; window from the 19:40:24 restart) for the owner's 40/30 tap test; back to 40/40 at ~21:10 |
 | `config/user_settings.json` | `tapping.TAP_HOLD_MS`, `tapping.INPUT_MIN_GAP_MS` | 40, 40 | **30, 30** again (patched 22:41, restart 22:41:32): the standing setting by owner direction 2026-12-14 ("switch to the 30ms delay setting, which has been confirmed working") after the 40/40 comparison window 21:10:14-22:40:19 (required template misses 1/418, the one covered by a star buff; event clicks still there 4.9 % at 40 ms vs 8.6 % at 30 ms; 0 duds either way) |
+| `config/user_settings.json` | `prestige.EXP_GAIN_TARGET` | 0 | **24** (patched 2026-12-15 04:28:09, live key): owner stopgap, the Exp Bomb waits for Exp Gain 24 again, and buying is limited to pickaxe + Exp Gain until then; back to 0 once the bomb-only gate is live |
 
 ### Event collect: every 150 s, an error on a full field, timing for gRPC (owner)
 

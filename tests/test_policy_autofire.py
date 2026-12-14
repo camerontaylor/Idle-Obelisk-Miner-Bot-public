@@ -1137,3 +1137,30 @@ class PresetGuard7ParityTest(unittest.TestCase):
         bomb, why = autofire.table(b, record, now=NOW)
         self.assertEqual(bomb, "early")
         self.assertIn("guard 7 (Exp floor)", why)
+
+
+class ExpGateLevelTests(unittest.TestCase):
+    """Owner 2026-12-15: the Exp Bomb waits for the strategy's Exp Gain level
+    (after_exp_gain), not for the buying target EXP_GAIN_TARGET."""
+
+    @staticmethod
+    def f(**cfg):
+        from types import SimpleNamespace
+        return SimpleNamespace(exp={"after_exp_gain": 24}, cfg=cfg)
+
+    def test_the_level_decides_while_buying_is_ungated(self):
+        # EXP_GAIN_TARGET 0: the buying gate is open, the bomb's is not
+        self.assertFalse(autofire._exp_gate(self.f(exp_gain_ready=True, exp_gain_level=10,
+                                                   exp_gain_released=False)))
+        self.assertFalse(autofire._exp_gate(self.f(exp_gain_ready=True, exp_gain_level=None,
+                                                   exp_gain_released=False)))
+        self.assertTrue(autofire._exp_gate(self.f(exp_gain_ready=True, exp_gain_level=24,
+                                                  exp_gain_released=False)))
+
+    def test_a_released_gate_is_open(self):
+        self.assertTrue(autofire._exp_gate(self.f(exp_gain_ready=False, exp_gain_level=None,
+                                                  exp_gain_released=True)))
+
+    def test_without_level_beliefs_the_old_answer_stands(self):
+        self.assertFalse(autofire._exp_gate(self.f(exp_gain_ready=False)))
+        self.assertTrue(autofire._exp_gate(self.f(exp_gain_ready=None)))   # unknown: do not block

@@ -87,6 +87,20 @@ class EconStateTest(unittest.TestCase):
             self.assertFalse(econ.exp_gain_pending())
             self.assertTrue(econ.exp_gain_ready())
 
+    def test_the_exp_bomb_level_is_its_own_not_the_buying_target(self):
+        # owner 2026-12-15: Buy All every pass (EXP_GAIN_TARGET 0) while the
+        # Exp Bomb still waits for Exp Gain 24
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
+            self.assertTrue(econ.exp_gain_ready())                 # buying: no gate
+            self.assertFalse(econ.exp_gain_at_least(24))           # unread: the bomb waits
+            econ.note_exp_gain(23)
+            self.assertFalse(econ.exp_gain_at_least(24))
+            econ.note_exp_gain(24)
+            self.assertTrue(econ.exp_gain_at_least(24))
+            self.assertTrue(econ.exp_gain_at_least(0))             # no level: no gate
+            econ.reset_after_prestige()
+            self.assertFalse(econ.exp_gain_at_least(24))           # a new run waits again
+
     def test_deepest_floor_follows_exact_floor_readings(self):
         # the floor panel stops reading the deepest floor after World 1 (floors._max_floor)
         floors._max_floor = 43
