@@ -70,9 +70,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   and all 79 JS tests. `config.config_workflows.load_workflow_definitions()`
   validates the edited defaults; `tests/test_autoplay.py` also clears the kept
   charge memory (`floors._last_early`, `_last_exp_count`) it was inheriting from
-  another test. Not verified in game: the live frame cost
+  another test. The editor fields were checked in `tools/dashboard_preview.py`
+  (phone width 390 via `tools/dashboard_shots.mjs`): the real page renders
+  "Settle (wait for, read only)" as a JSON field carrying the built-in
+  condition and "Settle Timeout (s)" as 0.8 for a close step. Not verified in
+  game: the live frame cost
   after the change and whether the shared-X condition holds on every page the
   built-ins open; both show up as `[WF] settle: ...` lines in `bot.log`.
+
 ### Upgrades: the swipes to the list top follow the scrollbar thumb and drag slowly
 
 - Every scan late in a run read nothing (21:29-21:42, 9 in a row): the list was left in the blank
