@@ -2351,14 +2351,15 @@ def _save_unread_frame(img):
 
 def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     """Upgrades page open (owner 2026-12-14, Dwarf quest data): scroll to the
-    bottom of the list, then read `frames` frames upwards (each ~3 rows
-    higher), name every full row by its icon and read its level box
+    bottom of the list, then read frames upwards (each ~4 rows higher) until
+    the "World 2 Upgrades" heading, at most `frames` (default 10); name every
+    full row by its icon and read its level box
     (features/upgrade_rows.py). One record per call in
     temp/upgrade_rows.jsonl with the level and the floor, metric
     w2_upgrade_levels (the named World 2 rows' summed levels) and a log line.
     Read-only (scrolls, never taps a Buy); never fails."""
     from features import econ, metrics, upgrade_rows
-    frames = max(1, int(step.get("frames") or 4))
+    frames = max(1, int(step.get("frames") or 10))
     label = str(step.get("label") or "")
     if _cancelled():
         return True
@@ -2370,21 +2371,28 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
     _interruptible_sleep(1.0)
     library = upgrade_rows.Library()
-    seen, images = [], []
+    seen, images, reached = [], [], False
     for i in range(frames):
         if _cancelled():
             break
         img, _gray = _fresh_gray()
         if img is None:
             break
-        seen.append(upgrade_rows.read_frame(img, library))
+        heading = upgrade_rows.heading_above(upgrade_rows.find_rows(img), upgrade_rows.find_dividers(img),
+                                             any(seen))
+        reached = heading is not None
+        seen.append(upgrade_rows.read_frame(img, library, below=heading))
         images.append(img)
+        if reached:   # 2026-12-14: the "World 2 Upgrades" heading ends the scan
+            break
         if i + 1 < frames:
             if _cancelled():
                 break
-            scroll("down", area=_UPGRADES_SCROLL_AREA, distance=520, duration_ms=600)
+            scroll("down", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
             _interruptible_sleep(0.9)
-    complete = len(seen) == frames   # CodeRabbit: a cut-short scan is marked, not counted
+    # complete: the World 2 heading was reached (a cancel, a failed frame or
+    # running out of frames leaves the scan partial and uncounted)
+    complete = reached
     if not upgrade_rows.save_scan(images):
         _log_step("[UPGRADES] the scan frames could not be kept (temp/upgrade_rows)", wf)
     rows = upgrade_rows.merge(seen)

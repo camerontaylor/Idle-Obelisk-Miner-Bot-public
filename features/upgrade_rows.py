@@ -170,10 +170,47 @@ def save_scan(images, folder=None):
         return False
 
 
-def read_frame(img, library):
-    """[(name, level, top)] for the full rows in one frame."""
+DIVIDER_BGR = (86, 142, 86)   # the "World N Upgrades" heading's green lines (2026-12-14 frames)
+
+
+def find_dividers(img):
+    """y of every section heading ("World N Upgrades": a green line each side
+    of the label), top to bottom."""
+    if img is None or img.ndim != 3:
+        return []
+    near = (np.abs(img.astype(np.int16) - np.array(DIVIDER_BGR, dtype=np.int16)) < 25).all(axis=2)
+    left, right = near[:, 90:290].mean(axis=1), near[:, 610:810].mean(axis=1)
+    ys, last = [], -10
+    for y in range(ROW_SCAN[0], min(ROW_SCAN[1], img.shape[0])):
+        if left[y] > 0.9 and right[y] > 0.9:
+            if y - last > 10:
+                ys.append(y)
+            last = y
+    return ys
+
+
+def heading_above(tops, dividers, rows_before):
+    """The "World 2 Upgrades" heading's y, or None. The scan runs from the
+    bottom of the list upwards: World 3, the locked World 2 rows (no red
+    frame, not read), the unlocked World 2 rows, then the heading above them.
+    A heading counts once rows were read: above this frame's top row, or
+    anywhere in a frame without rows after earlier ones. The World 3 heading
+    sits below every World 2 row, so it never stops a scan that has read
+    rows."""
+    if tops:
+        above = [y for y in dividers if y < min(tops)]
+    else:
+        above = list(dividers) if rows_before else []
+    return max(above) if above else None
+
+
+def read_frame(img, library, below=None):
+    """[(name, level, top)] for the full rows in one frame (only those below
+    y `below`, the World 2 heading, when given)."""
     out = []
     for top in find_rows(img):
+        if below is not None and top <= below:
+            continue
         out.append((library.name(icon_crop(img, top)), level_at(img, top), top))
     return out
 

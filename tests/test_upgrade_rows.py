@@ -17,6 +17,16 @@ from features import upgrade_rows as ur
 DATA = Path(__file__).resolve().parent / "data" / "metrics"
 FRAME_A = DATA / "upgrades_w2_rows_gold_1.33e9.png"     # level 148: P.Dmg Per Statue 14/97
 FRAME_B = DATA / "upgrades_w2_exp_gain_1_97.png"         # level 141: Experience Gain 1/97
+FRAME_BOTTOM = DATA / "upgrades_bottom_world3_divider.png"   # list bottom: locked rows, World 3 heading
+FRAME_LOCKED = DATA / "upgrades_w2_unlocked_above_locked.png"  # level 153: 4 unlocked rows over locked ones
+
+
+def with_heading(img, y):
+    """A copy with a "World N Upgrades" heading's green lines at y."""
+    out = img.copy()
+    for x1, x2 in ((78, 305), (595, 825)):
+        cv2.line(out, (x1, y), (x2, y), ur.DIVIDER_BGR, 3)
+    return out
 
 
 class FrameTest(unittest.TestCase):
@@ -86,6 +96,35 @@ class FrameTest(unittest.TestCase):
         self.assertEqual(ur.find_rows(cv2.cvtColor(self.a, cv2.COLOR_BGR2GRAY)), [])
 
 
+class HeadingTest(unittest.TestCase):
+    def test_the_world3_heading_is_found_and_locked_rows_are_not_read(self):
+        bottom = cv2.imread(str(FRAME_BOTTOM))
+        self.assertEqual(ur.find_dividers(bottom), [792])
+        self.assertEqual(ur.find_rows(bottom), [])
+        self.assertEqual(ur.find_rows(cv2.imread(str(FRAME_LOCKED))), [203, 377, 550, 723])
+
+    def test_a_heading_before_any_row_does_not_stop_the_scan(self):
+        self.assertIsNone(ur.heading_above([], [792], rows_before=False))
+
+    def test_a_heading_below_the_rows_does_not_stop_the_scan(self):
+        # level 200+: every World 2 row unlocked, the World 3 heading under them
+        self.assertIsNone(ur.heading_above([318, 492], [1300], rows_before=False))
+
+    def test_the_heading_above_the_rows_stops_and_cuts(self):
+        img = with_heading(cv2.imread(str(FRAME_A)), 600)
+        self.assertEqual(ur.find_dividers(img), [598])
+        # rows read above the line: it is not above the frame's top row, no stop
+        self.assertIsNone(ur.heading_above(ur.find_rows(img), ur.find_dividers(img), False))
+        # only rows below it (World 1 rows above are not red-framed World 2 rows here, but the rule is by y)
+        self.assertEqual(ur.heading_above([665, 838], [598], False), 598)
+        self.assertEqual(ur.heading_above([], [598], rows_before=True), 598)
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = ur.Library(learned_dir=tmp)
+            self.assertEqual([top for _n, _lv, top in ur.read_frame(img, lib, below=598)],
+                             [665, 838, 1012, 1185])
+            self.assertEqual(list(Path(tmp).glob("row_*.png")), [])   # nothing above the heading learned
+
+
 class MergeRecordTest(unittest.TestCase):
     def test_merge_prefers_a_read_level_and_the_higher_one(self):
         rows = ur.merge([[("w2_a", None, 300), ("w2_b", 3, 500)],
@@ -109,7 +148,8 @@ class MergeRecordTest(unittest.TestCase):
 class StepTest(unittest.TestCase):
     def test_step_scrolls_reads_and_records(self):
         from features import workflows, metrics, econ
-        frames = [cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))]
+        frames = [cv2.imread(str(FRAME_BOTTOM)), cv2.imread(str(FRAME_A)),
+                  with_heading(cv2.imread(str(FRAME_B)), 200)]
         logs, recorded = [], []
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ur.s, "TEMP_DIR", tmp), \
@@ -122,11 +162,13 @@ class StepTest(unittest.TestCase):
                                   {"level": 148, "floor": 48}.get(k, d)), \
                 mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.append((k, v))), \
                 mock.patch.object(econ, "deepest_floor", return_value=49):
-            self.assertTrue(workflows._step_read_upgrade_rows({"frames": 2, "label": "after_buy_all"},
+            self.assertTrue(workflows._step_read_upgrade_rows({"label": "after_buy_all"},
                                                               {"name": "t", "steps": []}))
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
-        # 4 swipes to the bottom, then one step up between the two frames; never a tap
-        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["up"] * 4 + ["down"])
+        # 4 swipes to the bottom, a step up after each frame until the World 2
+        # heading (third frame) ends the scan; the World 3 heading in the first
+        # frame does not; never a tap
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["up"] * 4 + ["down"] * 2)
         self.assertEqual(rec["rows"]["w2_pdmg_per_statue"], 14)     # the higher of 14 and 0
         self.assertEqual(rec["rows"]["w2_exp_gain"], 1)
         self.assertEqual(rec["rows"]["w2_golden_vein_chance"], 0)
@@ -156,6 +198,11 @@ class StepTest(unittest.TestCase):
             path = Path(tmp) / ur.LOG_NAME
             rec = json.loads(path.read_text()) if path.exists() else None
         return scroll, rec, recorded
+
+    def test_without_the_heading_the_scan_is_partial(self):
+        _scroll, rec, recorded = self.run_cut_short(cancel_after=99)
+        self.assertFalse(rec["complete"])
+        self.assertNotIn("w2_upgrade_levels", recorded)
 
     def test_a_cancel_during_the_swipes_sends_no_more_swipes(self):
         scroll, rec, recorded = self.run_cut_short(cancel_after=2)
