@@ -182,6 +182,8 @@ const STEP_FIELDS = {
     {k:'dwell_ms',            label:'Dwell per Ore (ms, path)',       type:'num', step:10, hint:'Path mode: rest per plain Bauble. A held finger hits about every 200-250 ms; 260 broke 4/4 in a live test.'},
     {k:'max_passes',          label:'Max Passes',                     type:'num', step:1, hint:'Fresh-screenshot passes over the occupied slots.'},
     {k:'max_seconds',         label:'Max Seconds',                    type:'num', step:5},
+    {k:'arrive_s',            label:'Wait for Fight Page (s)',        type:'num', step:0.5, hint:'Polls fresh frames for the Fight page after the Event tap (closes the "While you were away" summary, taps the Fight tab on another event page). 0 = one check, no wait.'},
+    {k:'field_cap',           label:'Max On Field',                   type:'num', step:1, hint:'The event field cap (event stats: Max On Field). This many ores on arrival logs an error: ores were lost, shorten the interval. 0 = no check.'},
     {k:'snowflakes',          label:'Tap Snowflakes',                 type:'bool', hint:'Tap falling snowflakes between holds. Off once the event auto-collect is at 100% (owner 2026-12-09).'},
     {k:'threshold',           label:'Occupied Threshold',             type:'num', step:0.05, hint:'Share of a slot box that differs from the ground colour, measured per frame (snow and the corrupted pink: occupied 0.49-0.76, empty below 0.15).'},
     {k:'optional',            label:'Optional (no fail if missing)',  type:'bool', hint:'When the event Fight page is not visible, skip instead of aborting.'},

@@ -480,6 +480,8 @@ STEPS = {
                       "dwell_ms": optional(number(50, 1000, integer=True)),
                       "max_holds": optional(number(1, 50, integer=True)),
                       "max_hold_ms": optional(number(1, 10000, integer=True)),
+                      "arrive_s": optional(number(0, 30)),
+                      "field_cap": optional(number(0, 100, integer=True)),
                       "snowflakes": optional(boolean)},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),
                        "min_run_s": optional(N), "min_stall_s": optional(N), "max_stall_s": optional(POS),

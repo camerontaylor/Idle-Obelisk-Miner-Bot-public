@@ -434,6 +434,108 @@ class EventSlotsTest(unittest.TestCase):
         self.assertTrue(ok)
 
 
+class EventTimingTest(unittest.TestCase):
+    """2026-12-14 (owner): visits every 150 s with an error on a full field,
+    and the visit's timing reduced for gRPC (fresh-frame arrival poll,
+    measured capture time, no adb overhead in the path estimate)."""
+
+    def setUp(self):
+        self.event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        self.mine = cv2.imread(str(DATA / "event/mine_with_event_button.png"))
+        self.other = cv2.imread(str(DATA / "event/event_refinery_page.png"))
+        event_collect._capture_s = None
+
+    def tearDown(self):
+        event_collect._capture_s = None
+        event_collect._set_layout(0)
+
+    def test_workflow_visits_every_150_s_and_polls_for_the_page(self):
+        from config import config_workflows as cw
+        wf = cw.WORKFLOWS["event_collect"]
+        self.assertEqual(wf["interval_s"], 150)
+        templates = [st.get("template") for st in wf["steps"]]
+        self.assertNotIn("event/event_fight_tab_tpl", templates)
+        self.assertNotIn("event/event_away_popup_tpl", templates)
+        step = [st for st in wf["steps"] if st["type"] == "event_collect"][0]
+        self.assertGreater(step["arrive_s"], 0)
+        self.assertEqual(step["field_cap"], 20)
+        from config import validation
+        validation.validate_workflows({"event_collect": wf})      # raises on an unknown or bad key
+
+    def test_full_field_on_arrival_logs_an_error(self):
+        logged = []
+        with mock.patch.object(event_collect, "_screen", return_value=self.event), \
+                mock.patch.object(event_collect, "tap", return_value=True), \
+                mock.patch.object(event_collect, "CAPTURE_S", 1.0), \
+                mock.patch.object(event_collect, "_save_rate_limited", return_value=""), \
+                mock.patch.object(event_collect, "bot_log", side_effect=lambda m, *a: logged.append(m)), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None, field_cap=16)
+            self.assertEqual([m for m in logged if "ERROR" in m and "16 occupied, cap 16" in m], [logged[0]])
+            logged.clear()
+            event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None, field_cap=20)
+            event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None, field_cap=0)
+        self.assertFalse([m for m in logged if "ERROR" in m])
+
+    def test_arrive_returns_on_the_first_fight_frame(self):
+        frames = [self.mine, self.mine, self.event, self.mine]
+        taps = []
+        with mock.patch.object(event_collect, "_screen", side_effect=lambda: frames.pop(0)), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "ARRIVE_POLL_S", 0.0):
+            img, _ts = event_collect.arrive(5.0, log=lambda m: None)
+        self.assertIs(img, self.event)
+        self.assertEqual(taps, [])
+        self.assertEqual(len(frames), 1)
+
+    def test_arrive_taps_the_fight_tab_on_another_event_page(self):
+        frames = [self.other, self.event]
+        taps = []
+        with mock.patch.object(event_collect, "_screen", side_effect=lambda: frames.pop(0)), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "ARRIVE_POLL_S", 0.0):
+            img, _ts = event_collect.arrive(5.0, log=lambda m: None)
+        self.assertIs(img, self.event)
+        self.assertEqual(len(taps), 1)
+        x, y = taps[0]
+        x1, y1, x2, y2 = event_collect.FIGHT_TAB_ROI
+        self.assertTrue(x1 <= x <= x2 and y1 <= y <= y2, taps)
+
+    def test_arrive_gives_up_on_the_mine_and_never_taps_it(self):
+        taps = []
+        with mock.patch.object(event_collect, "_screen", return_value=self.mine), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "ARRIVE_POLL_S", 0.0), \
+                mock.patch.object(event_collect, "ARRIVE_MINE_S", 0.0):
+            img, _ts = event_collect.arrive(30.0, log=lambda m: None)
+        self.assertIs(img, self.mine)
+        self.assertEqual(taps, [])
+
+    def test_hold_frame_timed_by_the_measured_capture(self):
+        self.assertEqual(event_collect._capture_estimate(), event_collect.CAPTURE_S)
+
+        def slow_screen():
+            time.sleep(0.05)
+            return self.event
+        with mock.patch.object(event_collect, "_screen", side_effect=slow_screen):
+            event_collect._frame()
+        self.assertTrue(0.04 <= event_collect._capture_estimate() < 0.2, event_collect._capture_estimate())
+        with mock.patch.object(event_collect, "_screen", return_value=None):
+            event_collect._frame()                 # a failed capture keeps the estimate
+        self.assertTrue(0.04 <= event_collect._capture_estimate() < 0.2)
+
+    def test_path_estimate_has_no_adb_overhead_over_grpc(self):
+        seen = []
+        pts = [(250, 427, 260), (250, 507, 260)]
+        with mock.patch.object(event_collect, "_act_then_frame", side_effect=lambda act, d: seen.append(d)):
+            with mock.patch.object(event_collect.tapper, "input_method", return_value="grpc"):
+                event_collect._path_then_frame(pts)
+            with mock.patch.object(event_collect.tapper, "input_method", return_value="adb"):
+                event_collect._path_then_frame(pts)
+        self.assertAlmostEqual(seen[0], 0.52)
+        self.assertAlmostEqual(seen[1], 0.52 + 2 * event_collect.ADB_PATH_STOP_S + event_collect.ADB_PATH_START_S)
+
+
 class EventLayoutV2262Test(unittest.TestCase):
     """v2.2.62 (2026-12-06) moved the Seasonal bar above the field and the field
     70 px down; the bot held 70 px above every ore and two empty top-row slots
