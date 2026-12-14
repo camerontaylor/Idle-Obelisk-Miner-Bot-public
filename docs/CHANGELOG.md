@@ -50,7 +50,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   fixture, the dimmed one too) and falls back to the metric only when no
   frame's HUD reads. The stored gold and the cost lines come from the same
   screen.
-- Verified: `tests/test_upgrade_rows.py` (56 OK; new CostTest: the exact bar and
+- Verified: `tests/test_upgrade_rows.py` (59 OK after merging fork/main 3319a58;
+  new CostTest: the exact bar and
   gold lines of all six fixtures, 56/56 lines, including the World 2 frames,
   the dimmed level-132 frame and the e-notation values; costs as amounts;
   unreadable and garbled boxes are None; `record` costs and an older record
