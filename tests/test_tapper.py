@@ -166,6 +166,9 @@ class GrpcInputTests(unittest.TestCase):
         self.adb.reset_mock()
         self.tapper.send_input("swipe", 450, 1000, 450, 600, 30)   # a moving swipe keeps its time
         self.adb.assert_called_once_with("shell", "input", "swipe", "450", "1000", "450", "600", "30")
+        self.adb.reset_mock()
+        self.tapper.send_input("swipe", 5, 6, 5, 6, -1)            # negative: adb's default, as given
+        self.adb.assert_called_once_with("shell", "input", "swipe", "5", "6", "5", "6", "-1")
 
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")

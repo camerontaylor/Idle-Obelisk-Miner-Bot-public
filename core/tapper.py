@@ -275,7 +275,7 @@ def _adb_press_floor(args, numbers):
     Swipes that move keep their duration."""
     if numbers is None or numbers[0] != numbers[2] or numbers[1] != numbers[3]:
         return args
-    if numbers[4] >= MIN_EFFECTIVE_PRESS_MS:
+    if not 0 <= numbers[4] < MIN_EFFECTIVE_PRESS_MS:   # negative: adb's own default, unchanged
         return args
     return tuple(args[:5]) + (MIN_EFFECTIVE_PRESS_MS,)
 
