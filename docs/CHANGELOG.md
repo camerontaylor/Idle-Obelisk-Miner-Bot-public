@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Buff zone: reopen the stats panel when it is collapsed (owner)
+
+- Owner 2026-12-14 ~21:00: the stats panel on the left of the mine was collapsed (arrow ">", not
+  "V"); "When that is toggled shut send a single click to it to open it." Saved frames show it
+  collapsed at 17:13 and 19:50 already. The buff rows the buff zone reads (star, 3x Exp, recharge)
+  sit in that panel, so while it is collapsed the bot sees no buff. The automator opened it by hand
+  at 21:05:3x (pause, one 120 ms tap at (75, 540), checked open, resume).
+- `features/buff_zone.py` (owner: "There is the code that does all the monitoring of stats there"):
+  watcher `stats_panel_closed` (every 30 s, cooldown 120 s) finds the collapsed arrow
+  (`images/workflows/hud/stats_panel_closed_tpl.png` in (0, 380, 160, 800): 1.0 collapsed at y 526
+  and 573, 0.565 open) and triggers the new helper workflow `stats_panel_open`: one optional
+  `click_template` on the arrow under the action lock, one tap.
+- Verified: new `tests/test_stats_panel.py` (fixtures from live frames in `tests/data/stats_panel/`),
+  test_buff_zone, test_challenges, test_watchers, test_config_safety, test_workflow_*,
+  test_star_catcher.
+
 ### Tests: the input probe's simulated clock no longer patches the time module
 
 - `test_main_sweeps_cycle_gaps_and_restores_the_selection` failed once on CI (run 49253666190,

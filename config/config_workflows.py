@@ -507,6 +507,23 @@ WORKFLOWS = {
     # means the current challenge is ready. Triggered by the challenge_ready watcher
     # (features/challenges.py, passive on the mine frames); taps nothing unless the
     # Complete Challenge button is on the page.
+    'stats_panel_open': {
+        'description': 'Stats panel collapsed (arrow ">" on the left of the mine): tap the arrow once to open it. Triggered by the stats_panel_closed watcher (owner 2026-12-14)',
+        'enabled_default': False,
+        'inactive': True,
+        'interval_s': 600,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Stats panel: open',
+        'order': 93,
+        'steps': [
+            {'type': 'click_template', 'note': 'the collapsed arrow (missing: already open, nothing to tap)',
+             'template': 'hud/stats_panel_closed_tpl', 'roi': [0, 380, 160, 800],
+             'threshold': 0.85, 'optional': True, 'clicks': 1, 'sleep_after': 0.5},
+        ],
+    },
     'challenge_claim': {
         'description': 'Challenge ready (yellow dot on the menu button): menu -> Challenges -> Complete Challenge -> close. Triggered by the challenge_ready watcher',
         'enabled_default': False,

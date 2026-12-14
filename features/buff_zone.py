@@ -34,6 +34,17 @@ mine HUD tells us two things the bot used to learn late or never.
    Bomb not on auto-fire already), so the switch to the Exp Bomb does not wait
    for the next 30 s check.
 
+5. The panel itself (owner 2026-12-14 ~21:00). The buff rows sit in a
+   collapsible stats panel (bar chart icon and an arrow, about (0-100, 526);
+   it moves down with the HUD above it, seen at y 573). Collapsed (arrow
+   ">") it hides every row above, so none of 1-4 can see a buff. The watcher
+   `stats_panel_closed` finds the collapsed arrow (PANEL_TEMPLATE in
+   PANEL_ROI: 1.0 collapsed, 0.565 open) and triggers the helper workflow
+   `stats_panel_open`, which re-checks under the action lock and taps the
+   arrow once (owner: "When that is toggled shut send a single click to it to
+   open it"). Every 30 s, cooldown 2 min: a tap that did not open it never
+   loops.
+
 Detectors run on every star stream frame (Watcher.fast) and on the regular
 ticks; they hold no lock and send nothing. An edge is debounced: the first
 frame after start (or after a gap over GAP_S) is only a baseline, so a buff
@@ -375,6 +386,37 @@ def capture_detect(img, gray=None, now=None):
     return None
 
 
+PANEL_TEMPLATE = "hud/stats_panel_closed_tpl"
+PANEL_TPL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "images", "workflows", PANEL_TEMPLATE + ".png")
+PANEL_ROI = (0, 380, 160, 800)          # x1, y1, x2, y2 on 900 x 1600
+PANEL_THRESHOLD = 0.85
+PANEL_WORKFLOW = "stats_panel_open"
+_panel_tpl = []
+
+
+def panel_closed_score(img):
+    """(best score, (x, y) top-left) of the collapsed panel arrow in
+    PANEL_ROI; (0.0, None) when the frame or the template is unusable."""
+    if img is None or getattr(img, "ndim", 0) != 3:
+        return 0.0, None
+    if not _panel_tpl:
+        _panel_tpl.append(cv2.imread(PANEL_TPL_PATH))
+    tpl = _panel_tpl[0]
+    x1, y1, x2, y2 = PANEL_ROI
+    h, w = img.shape[:2]
+    if tpl is None or h < y2 or w < x2:
+        return 0.0, None
+    _min, best, _minloc, loc = cv2.minMaxLoc(cv2.matchTemplate(img[y1:y2, x1:x2], tpl, cv2.TM_CCOEFF_NORMED))
+    return float(best), (x1 + loc[0], y1 + loc[1])
+
+
+def panel_closed_detect(img, _gray=None, _now=None):
+    """Watcher detector: a hint string when the stats panel is collapsed."""
+    score, at = panel_closed_score(img)
+    return f"stats panel collapsed (arrow {score:.2f} at {at})" if score >= PANEL_THRESHOLD else None
+
+
 def register_watchers() -> None:
     """Register the watchers (idempotent; replaces by name)."""
     from features import watchers
@@ -390,3 +432,5 @@ def register_watchers() -> None:
                         error_log="[BUFFZONE] recharge watcher error"))
     watchers.register(W("buff_zone_capture", capture_detect, every_s=1.0, fast=True,
                         error_log="[BUFFZONE] capture error"))
+    watchers.register(W("stats_panel_closed", panel_closed_detect, every_s=30.0, trigger=PANEL_WORKFLOW,
+                        cooldown_s=120.0, error_log="[BUFFZONE] stats panel watcher error"))

@@ -1,0 +1,51 @@
+"""features/buff_zone.py: the collapsed stats panel is found and reopened (owner 2026-12-14)."""
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from features import buff_zone as bz
+
+DATA = Path(__file__).resolve().parent / "data" / "stats_panel"
+
+
+def frame(name):
+    """A 900 x 1600 frame with the saved panel crop (x 0-160, y 380-800) in place."""
+    img = np.zeros((1600, 900, 3), np.uint8)
+    img[380:800, 0:160] = cv2.imread(str(DATA / name))
+    return img
+
+
+class StatsPanelTest(unittest.TestCase):
+    def test_a_collapsed_panel_is_found_where_it_sits(self):
+        for name, y in (("closed_y526.png", 526), ("closed_y573.png", 573)):
+            score, at = bz.panel_closed_score(frame(name))
+            self.assertGreaterEqual(score, bz.PANEL_THRESHOLD, name)
+            self.assertEqual(at, (60, y), name)
+            self.assertIn("stats panel collapsed", bz.panel_closed_detect(frame(name)))
+
+    def test_an_open_panel_or_a_bad_frame_is_no_hit(self):
+        self.assertLess(bz.panel_closed_score(frame("open.png"))[0], 0.7)
+        self.assertIsNone(bz.panel_closed_detect(frame("open.png")))
+        self.assertIsNone(bz.panel_closed_detect(None))
+        self.assertIsNone(bz.panel_closed_detect(np.zeros((100, 100, 3), np.uint8)))
+
+    def test_the_watcher_triggers_a_one_tap_workflow(self):
+        from config.config_workflows import WORKFLOWS as W
+        from features import watchers
+        bz.register_watchers()
+        w = next(w for w in watchers.registered() if w.name == "stats_panel_closed")
+        self.assertEqual((w.trigger, w.needs_mine, w.every_s), ("stats_panel_open", True, 30.0))
+        self.assertGreater(w.cooldown_s, 0)
+        wf = W["stats_panel_open"]
+        self.assertFalse(wf["enabled_default"])          # runs only when triggered
+        (step,) = wf["steps"]
+        self.assertEqual((step["type"], step["template"], step["clicks"], step["optional"]),
+                         ("click_template", bz.PANEL_TEMPLATE, 1, True))
+        self.assertEqual(tuple(step["roi"]), bz.PANEL_ROI)
+        self.assertEqual(step["threshold"], bz.PANEL_THRESHOLD)
+
+
+if __name__ == "__main__":
+    unittest.main()

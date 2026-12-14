@@ -16,7 +16,7 @@ The block is the column x 0-140 on the main mine screen (verified).
 | --- | --- |
 | ~400-500 | Lootbug bank counter (gift icon and count). Not a buff. |
 | ~520-560 | Star indicator box A: telescope icon plus zodiac glyph. Present only on a zodiac (star) floor. |
-| ~538 (no box A) or ~585 (with box A) | Ore-filter box (bars and a dropdown arrow). |
+| ~538 (no box A) or ~585 (with box A) | Ore-filter box (bars and a dropdown arrow). The arrow collapses the panel: "V" open, ">" collapsed, and collapsed it hides the buff rows below. Watcher `stats_panel_closed` reopens it with one tap (workflow `stats_panel_open`, owner 2026-12-14). |
 | below | Buff rows, pitch about 41 px. The whole column shifts about +45 px down when box A is present. |
 
 Buff rows seen (up to 7-8 at once): game speed (green ">>", timer such as
