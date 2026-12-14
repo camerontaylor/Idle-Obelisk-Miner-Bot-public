@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Perf logger: machine load and the game's frame rate every 15 s
+
+- Owner 2026-12-14: "Can we easily keep logs of the load on the machine and the frame rate over
+  time?" ... "Build and set that up to collect some timings under activity." Touch reliability
+  follows the game's frame interval, so press/gap settings (now 40 ms) are judged against it.
+- Change: `tools/perf_logger.py` (no bot imports): host load, free memory and swap, qemu and bot
+  CPU % (cputime delta), guest load and CPU % (/proc/stat delta), and the game's frame timings
+  from `dumpsys SurfaceFlinger --latency` (fps, interval p50/p95/max, frames over 33/50 ms, only
+  frames not counted before). `--report` buckets the log. Set up on saturn as the launchd job
+  `local.obelisk-perf-logger` (not in git; nice 10, Background), writing
+  `logs/perf/perf-YYYY-MM-DD.jsonl` in the live checkout, 14 days kept.
+- Verified: tests/test_perf_logger.py; live `--once` and the first launchd samples (59 fps, p95
+  20 ms). Not verified: behaviour across an emulator restart (the layer is re-found by name).
+
 ### Upgrades: keep the last scan's frames
 
 - The first live run (15:40-16:00) read 7, 6, 3 and 6 rows per scan: Experience Gain was missing at

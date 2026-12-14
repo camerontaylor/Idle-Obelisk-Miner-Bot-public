@@ -235,6 +235,29 @@ software H.264 encoder (2026-12-06). The stream holds the GIL often: a timing
 thread in the same process needs `sys.setswitchinterval(0.0002)` and spin
 waits.
 
+**Load and frame-rate log** (`tools/perf_logger.py`, launchd job
+`local.obelisk-perf-logger` on saturn since 2026-12-14 16:25): every 15 s one
+JSON line in `logs/perf/perf-YYYY-MM-DD.jsonl` of the live checkout (14 days
+kept) with host load, qemu and bot CPU %, guest load and CPU %, and the game's
+frame timings from `dumpsys SurfaceFlinger --latency` on the game's
+`SurfaceView[...RunnerActivity](BLAST)` layer (actual present times of the
+last ~128 frames: fps, interval p50/p95/max, frames over 33/50 ms). No images
+move: one `adb shell` of cat and dumpsys (~40 ms). Summary:
+`python3 tools/perf_logger.py --report --hours 6 --bucket 30`. First samples
+(bot running, 16:25): 59 fps, p95 20 ms, worst 33-37 ms, no frame over 50 ms;
+host load 4-5, qemu 120 %, bot 2-4 %, guest 118 % of 400 %. The frame-time
+layer only exists while the game is in front; the logger re-finds it after an
+activity restart.
+
+**Throttling `streamScreenshot`:** the request (`ImageFormat`) has no rate
+field; the emulator pushes a frame whenever the guest has new content. What is
+available: a smaller `width`/`height` (the emulator scales, so less data per
+frame), `transport` MMAP (frames go to shared memory; the client reads the
+newest one whenever it likes, no per-frame gRPC payload), or unary
+`getScreenshot` at the rate the client chooses (7 ms per call). Reading the
+stream slowly leaves it to gRPC flow control and the emulator's reactor
+(probably dropped frames, visible as `seq` gaps; not tested).
+
 ### Core timings (2026-12-12)
 
 - **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
