@@ -28,6 +28,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   autoplay, workflow engine and JavaScript tests. Not verified in game yet: whether 40 ms misses
   anything live; next are the perf log and 40/30 ms tests under normal play.
 
+### Upgrades: the row scan reads top-down from the "World 2 Upgrades" heading
+
+- The 16:42-16:44 scans (PR #58 live) ran out of frames: the World 2 heading is not green like World
+  3's (each heading has its own colour: All Worlds gold, World 1 grey, World 2 pink, World 3 green),
+  and the scan reached the top of the list after 3 frames and re-read it 7 times. The frames also
+  showed the list as it is now: "All Worlds Upgrade" (pickaxe), "World 1 Upgrades" collapsed to "All
+  World 1 Upgrades Maxed!", "World 2 Upgrades" with the unlocked rows (Bomb Damage 30/47, P.Dmg Per
+  Statue Owned 33/97, Experience Gain 39/97, Bomb Ultra Crit, Lootbug Loot Multi, a second P.Dmg Per
+  Statue Owned row, Increase Upgrade Caps at level 161), then the locked rows and World 3. Maxed
+  rows are hidden (Golden Vein, Pickaxe Ultra Crit, Bar Output, Omega Crit no longer show).
+- Change: `read_upgrade_rows` scrolls to the top, finds the heading by template
+  (`upgrades/world2_heading_tpl.png`, the pink text; 0.98-1.0 on it, <= 0.79 on the World 3
+  heading), reads the rows below it and downwards until a frame shows no unlocked row (the locked
+  rows follow) or the list stops moving; at most 12 frames. `complete` = that end was reached.
+  Rows are named by their icon beside their bar-cost icon (the two P.Dmg Per Statue Owned rows share
+  an icon; star vs pink gem bar), the library re-seeded with 11 World 2 rows (same row 0.85-1.0,
+  different rows <= 0.58). The green-line divider rule of the previous entry is gone.
+- Verified: tests/test_upgrade_rows.py with two more live frames (`upgrades_top_world2_heading.png`,
+  `upgrades_w2_rows_lootbug_statue2_caps.png`), econ, verified taps.
+
 ### Upgrades: the row scan runs to the World 2 heading
 
 - The kept frames of the 16:18 scan (level 153) showed why scans missed rows: the bottom of the list
