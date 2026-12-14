@@ -181,7 +181,8 @@ class StepTest(unittest.TestCase):
                 mock.patch.object(workflows, "scroll"), \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", return_value=False), \
-                mock.patch.object(workflows, "_fresh_gray", side_effect=[(top, None), (mid, None), (mid.copy(), None)]), \
+                mock.patch.object(workflows, "_fresh_gray",
+                                  side_effect=[(top, None), (mid, None), (mid.copy(), None), (mid.copy(), None)]), \
                 mock.patch.object(workflows, "_log_step"), \
                 mock.patch.object(metrics, "latest", return_value=None), \
                 mock.patch.object(metrics, "record"), \
@@ -190,6 +191,27 @@ class StepTest(unittest.TestCase):
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
         self.assertTrue(rec["complete"])
         self.assertEqual(rec["w2_total"], 102)
+
+    def test_a_dropped_swipe_is_retried_before_the_list_counts_as_ended(self):
+        # the second swipe was dropped (same view); the retry moves on to the locked region
+        from features import workflows, metrics, econ
+        top, mid, bottom = (cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_MID, FRAME_BOTTOM))
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray",
+                                  side_effect=[(top, None), (mid, None), (mid.copy(), None), (bottom, None)]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        self.assertTrue(rec["complete"])
+        self.assertEqual(rec["w2_total"], 102)
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] * 4 + ["up"] * 3)
 
     def run_cut_short(self, cancel_after, frame=FRAME_TOP):
         from features import workflows, metrics, econ

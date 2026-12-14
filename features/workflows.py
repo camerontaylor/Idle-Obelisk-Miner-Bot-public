@@ -2349,6 +2349,12 @@ def _save_unread_frame(img):
         pass
 
 
+def _same_list_view(img, previous):
+    """Two frames of the Upgrades list show the same rows (no scroll between)."""
+    return img.shape == previous.shape and \
+        float(np.abs(img[150:1390].astype(np.int16) - previous[150:1390]).mean()) < 2.0
+
+
 def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     """Upgrades page open (owner 2026-12-14, Dwarf quest data): scroll to the
     top of the list, read frames downwards (each ~4 rows lower) until the
@@ -2381,10 +2387,22 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
         if img is None:
             break
         images.append(img)
-        if previous is not None and img.shape == previous.shape and \
-                float(np.abs(img[150:1390].astype(np.int16) - previous[150:1390]).mean()) < 2.0:
-            complete = found        # the list ended (the swipe moved nothing)
-            break
+        if previous is not None and _same_list_view(img, previous):
+            # the swipe moved nothing: the list ended, or the game dropped the
+            # swipe (floor loads drop input). One more swipe tells them apart
+            # (review P3).
+            if _cancelled():
+                break
+            scroll("up", area=_UPGRADES_SCROLL_AREA, distance=650, duration_ms=600)
+            _interruptible_sleep(0.9)
+            again, _gray = _fresh_gray()
+            if again is None:
+                break
+            if _same_list_view(again, previous):
+                complete = found    # the list ended
+                break
+            img = again
+            images[-1] = img
         previous = img
         if not found:
             heading = upgrade_rows.find_heading(img)
