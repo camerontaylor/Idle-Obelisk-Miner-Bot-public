@@ -431,6 +431,42 @@ class ProbeTest(unittest.TestCase):
         self.assertTrue(any(l.startswith("STOPPED:") and "needed 2 tries" in l for l in lines))
         self.assertTrue(any("restored" in l for l in lines))
 
+    def test_a_lift_interrupted_mid_try_is_left_pending(self):
+        class Interrupted:
+            def touch(self, x, y, down):
+                if not down:
+                    raise KeyboardInterrupt      # not an Exception: no retry, nothing cleared
+        probe.PENDING_LIFT.clear()
+        with self.assertRaises(KeyboardInterrupt):
+            probe.lift(Interrupted(), 139, 1131, sleep=lambda s_: None)
+        self.assertEqual(probe.PENDING_LIFT[0][1:], (139, 1131))
+        probe.PENDING_LIFT.clear()
+
+    def test_the_restore_settles_before_its_first_read(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        events = []
+        real_sleep, real_shot = p.sleep, p.shot
+        p.sleep = lambda sec: (events.append(("sleep", sec)), real_sleep(sec))
+        p.shot = lambda: (events.append(("shot",)), real_shot())[1]
+        self.assertTrue(probe.restore(p, probe.SLOTS["gem"], log=lambda m: None))
+        self.assertEqual(events[0], ("sleep", probe.SETTLE_S))
+        self.assertEqual(events[1], ("shot",))
+
+    def test_the_cycle_summary_counts_frames_only_from_recorded_cycles(self):
+        class DeadRecorder:
+            def screenshot(self):
+                raise TimeoutError("deadline")
+
+            def close(self):
+                pass
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        rc, lines = self.run_main(game, ["--phases", "cycle", "--press-ms", "33", "--rounds", "1",
+                                         "--cycle-gaps", "50", "--cycle-reps", "2"], recorder=DeadRecorder())
+        self.assertEqual(rc, 0)
+        summary = [l for l in lines if l.startswith("=> cycle gap")][0]
+        self.assertIn("final right 2/2", summary)
+        self.assertIn("frames saw 0 selections for 0 taps in 0/2 recorded cycles", summary)
+
     def test_the_cleanup_lift_reports_a_retried_lift_as_lifted(self):
         lines = []
 
@@ -498,7 +534,7 @@ class ProbeTest(unittest.TestCase):
             probe.press(Flaky(), (139, 1131), 50, clock=lambda: 0.0, sleep=lambda s: None)
         self.assertEqual(events, [True, False])
 
-    def run_main(self, game, argv):
+    def run_main(self, game, argv, recorder=None):
         from unittest import mock
         from core import emu_grpc
         game.endpoint = "fake"
@@ -507,7 +543,7 @@ class ProbeTest(unittest.TestCase):
         game.screenshot = lambda: game.shot()
         lines = self.main_lines = []
         with mock.patch.object(emu_grpc, "get_client", return_value=game), \
-                mock.patch.object(emu_grpc, "Client", return_value=game), \
+                mock.patch.object(emu_grpc, "Client", return_value=recorder or game), \
                 mock.patch.object(emu_grpc, "_import_grpc", return_value=None), \
                 mock.patch.object(probe, "panel_open", lambda img: game.panel), \
                 mock.patch.object(probe.time, "perf_counter", game.clock), \

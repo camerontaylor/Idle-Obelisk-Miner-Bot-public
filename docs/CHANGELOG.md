@@ -81,7 +81,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   (traceback; e.g. a lift failed every try), 2 not started (panel not open / bad arguments), 3 the
   panel left the screen, 4 trials done but the restore not verified, 5 stopped (a selection changed
   during a settle, a slot would not select, or a lift needed a retry).
-- Verified: `tests/test_input_timing_probe.py` (41 tests) recovers simulated thresholds, the cycle
+- Verified: `tests/test_input_timing_probe.py` (44 tests) recovers simulated thresholds, the cycle
   sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
