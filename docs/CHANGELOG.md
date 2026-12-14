@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Frame stream probe: the game samples touches once per frame (tool + findings)
+
+- Owner 2026-12-14: "make the stream based probe, experimenting with that. (Leave notes on key
+  findings so that future testing may consider the mechanism.) ... Make a note of performance load".
+- New `tools/frame_stream_probe.py`: watches every frame through the emulator's `streamScreenshot`
+  (seq + frame timestamp, zero-copy scan, panel-crop slot read) while touching bomb slots over
+  gRPC with spin-timed presses. Phases: `stream` (frame rate, jitter, drops, latency, qemu and
+  own CPU against a baseline), `react` (selection on DOWN or UP), `phase` (short press at a random
+  offset to the frame grid), `gap` (two presses G ms apart). Reuses input_timing_probe's panel
+  gate, settle and restore.
+- Findings (window 2026-12-14 11:06-11:14, bot stopped, original selection restored each run): touch
+  state is sampled per frame; press and gap success ~ duration / 16.7 ms; 25 ms press + 25 ms gap
+  60/60; selection acts on DOWN; stream costs no measurable qemu CPU. `time.sleep` overshoots
+  16-40 ms in processes spawned from Claude Code shells on saturn (the live bot very likely too).
+  Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#touch-timing-is-per-frame-grpc-measured-2026-12-14).
+- Not changed: `MIN_EFFECTIVE_PRESS_MS`, `INPUT_MIN_GAP_MS`, how the bot is started.
+- Verified: `tests/test_frame_stream_probe.py` (scan, RGB slot reader, grid, stream stats, ps time
+  parse); the runs above. The final spin-wait path is input_timing_probe's `wait_until` (the runs
+  used an equivalent 80 ms-margin spin).
+
 ### obelisk-bot: `stop` stops the bot only; `stop-emulator` (infra)
 
 - Owner 2026-12-14: "Make stop emulator a separate command. The original stop command can print the

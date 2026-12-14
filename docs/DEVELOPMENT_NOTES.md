@@ -97,6 +97,65 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   only to 50 ms before a deadline and spins the rest. Frame-timed results with
   accurate durations: see "Touch timing is per frame" (frame stream probe).
 
+### Touch timing is per frame (gRPC, measured 2026-12-14)
+
+Measured with `tools/frame_stream_probe.py` (bot stopped, window 11:06-11:14,
+bomb-slot selections, touches over gRPC, every frame watched through
+`streamScreenshot`; raw rows in saturn `~/scratch/obs/frame_probe.jsonl`).
+Durations below are the measured ones (spin waits), not labels.
+
+- **Mechanism:** the game reads touch state once per frame (~60 fps,
+  median frame interval 16.7 ms). A press registers only if a frame samples
+  the finger down; a second touch registers only if a frame samples the
+  finger up between the two. Success therefore rises linearly with duration
+  / 16.7 ms and is certain from about one frame plus jitter:
+
+  | press alone | registered | gap between two 20-33 ms presses | second registered |
+  |---|---|---|---|
+  | 4.5 ms | 15/50 (30 %) | 4 ms | 15/62 (24 %) |
+  | 8.5 ms | 37/69 (54 %) | 12 ms | 33/50 (66 %) |
+  | 12.6 ms | 39/50 (78 %) | 20 ms | 47/50 (94 %) |
+  | 20.5 ms | 49/50 (98 %) | 25 ms | 60/60 |
+  |  |  | 33 ms | 60/60 |
+
+- The bomb selection acts on the DOWN: it showed before the UP in 20/20
+  300 ms holds, 33-47 ms after the DOWN (1-3 changed frames).
+- The display frame grid from the stream predicts success only loosely
+  (8 ms presses: 12/34 with no display boundary inside the press, 20/26 with
+  one): the game's input sampling has its own phase and jitter, so timing a
+  press against the display grid does not make short presses reliable.
+- Frame intervals: p5 13 ms, p95 22 ms, max 63-92 ms (occasional stalls). A
+  stall or a lower frame rate (load, heavy scenes) widens the window a touch
+  must cover; keep margin over one frame.
+- **For future tests:** treat press and gap results as probabilities of
+  "a frame sampled it"; record the measured hold and gap of every trial
+  (both probes do); never trust a short duration produced by `time.sleep`
+  (next bullet); and re-measure if the frame rate changes.
+- **Timer slack:** on saturn, `time.sleep` in a process spawned from a Claude
+  Code session (this coordinator's and the automator's shells) overshoots
+  16-40 ms (`sleep(0.01)` p50 +16-25 ms, max +40 ms, Python and Perl alike);
+  from an `ssh localhost` shell it overshoots 2-8 ms. QoS clamps
+  (`taskpolicy -t 0 -l 0`, `-c utility`) did not change it. The live bot is
+  started by the automator's `obelisk-bot restart`, so its short sleeps
+  (gap pacing, gRPC hold lengths, transmute phase presses) very likely carry
+  the same slack (inferred; reading the bot's QoS needs root). Starting the
+  bot from an `ssh localhost` shell would avoid it (not done; owner decision).
+  The probes sleep only to 50 ms before a deadline and spin the rest.
+- **Implication (not changed):** the gRPC minimum press (100 ms,
+  `MIN_EFFECTIVE_PRESS_MS`) and `INPUT_MIN_GAP_MS` (120) are 3-5x the ~25 ms
+  that registered 60/60; 40-50 ms each would keep a frame-stall margin.
+
+**Load of the frame stream** (`streamScreenshot`, RGB888 900x1600, 2026-12-14,
+bot stopped): 57.5-58 fps delivered, no dropped `seq`, delivery 3.6 ms after
+the emulator's frame timestamp (p95 4-6 ms). qemu CPU 124 % without the stream,
+116 % with it (no measurable rise; the guest already renders every frame).
+The Python reader used ~25 % of one core (process), ~15 % in the reader thread
+(protobuf scan + a panel-crop read per frame; the 4.3 MB pixels are not
+copied). Compare scrcpy at full size: ~170 % of the guest's CPU in the
+software H.264 encoder (2026-12-06). The stream holds the GIL often: a timing
+thread in the same process needs `sys.setswitchinterval(0.0002)` and spin
+waits.
+
 ### Core timings (2026-12-12)
 
 - **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
