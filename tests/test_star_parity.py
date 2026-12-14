@@ -141,6 +141,21 @@ class StarSignsDueGateTest(unittest.TestCase):
                 mock.patch.object(floors, "climb_done", return_value=True):
             self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
+    def test_a_star_buff_reads_the_signs_in_pets_even_under_a_vein_spend_claim(self):
+        # owner 2026-12-15: pets chases stars while a star buff runs
+        for activity in ("vein_spend", "target_farm", "climb"):
+            decision = mock.Mock(claim={"activity": activity, "floor": 45})
+            with self.subTest(activity=activity, buff=True), \
+                    mock.patch.object(floors, "active_priority", return_value="progression"), \
+                    mock.patch.object(floors, "climb_done", return_value=False), \
+                    mock.patch.object(floors, "star_buff_active", return_value=True):
+                self.assertTrue(workflows._star_signs_due(decision, 10000.0))
+            with self.subTest(activity=activity, buff=False), \
+                    mock.patch.object(floors, "active_priority", return_value="progression"), \
+                    mock.patch.object(floors, "climb_done", return_value=False), \
+                    mock.patch.object(floors, "star_buff_active", return_value=False):
+                self.assertFalse(workflows._star_signs_due(decision, 10000.0))
+
 
 class StarStepRefreshTest(unittest.TestCase):
     """The workflow refreshes before it decides, then decides again."""

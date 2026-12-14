@@ -1819,7 +1819,8 @@ def _star_following_now(floors) -> bool:
         return True
     if mode in ("progression", "pets", "happybot"):
         try:
-            return bool(floors.climb_done())
+            # owner 2026-12-15: a running star buff chases stars in pets too
+            return bool(floors.climb_done() or floors.star_buff_active())
         except Exception:
             return False
     return False
@@ -1840,6 +1841,13 @@ def _star_signs_due(decision, now) -> bool:
     claim_activity = _claim_activity(claim)
     star_claim = claim_activity in ("star_park", "star_follow")
     free_claim = claim is None or claim_activity == "climb" or _claim_floor(claim) == FREE
+    if not star_claim and not free_claim and claim_activity in ("vein_spend", "target_farm"):
+        # A star buff outranks these two (activities table order): a claim that
+        # is only there because no star floor is known yet may read the signs.
+        try:
+            free_claim = _star_following_now(floors) and bool(floors.star_buff_active())
+        except Exception:
+            free_claim = False
     if not star_claim:
         # A rainbow/Grainbow, target, delve, contract or prestige claim owns
         # the floor: opening the panel would tap over it (review follow-up 3).
