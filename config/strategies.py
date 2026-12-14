@@ -146,7 +146,8 @@ INTERNAL_FIELD_KEYS = ("bombs.order", "bombs.park", "bombs.exp")
 # The step's `exp_floor_tiers` (config/config_workflows.py `_AUTOFIRE_STEP`):
 # 0:44,excess:38. Happy-Bot replaces it with HAPPYBOT_EXP_FLOOR /
 # HAPPYBOT_EXP_EXCESS_FLOOR (30 / 22). `after_exp_gain` is the Exp Gain gate
-# (EXP_GAIN_TARGET, 24); 0 means the floor tiers are the gate (Happy-Bot).
+# (24, read against this run's Exp Gain level); 0 means the floor tiers are the gate
+# (Happy-Bot). Since 2026-12-15 it no longer follows EXP_GAIN_TARGET, which gates buying only.
 EXP_ORDER_DEFAULT = {"after_exp_gain": 24, "from_floor": 44, "excess_from_floor": 38,
                      "floor_estimate_ok": False}
 EXP_ORDER_HAPPYBOT = {"after_exp_gain": 0, "from_floor": 30, "excess_from_floor": 22,

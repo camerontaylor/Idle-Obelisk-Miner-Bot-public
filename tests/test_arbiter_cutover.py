@@ -80,6 +80,9 @@ class _Check:
             p(mock.patch("features.floor_auto._blocked", return_value=""))
             p(mock.patch("features.targets.saving", return_value=""))
             p(mock.patch("features.metrics.record"))
+            # These tests are not about the Exp Bomb gate: no Exp Gain reading
+            # now holds the pets gate, so release it (the gate has its own tests).
+            p(mock.patch("features.econ.released", return_value=True))
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
             for name, value in (("current_floor", exact), ("current_floor_stale", not exact),
                                 ("star_floor_active", star), ("target_floor", target_floor),

@@ -97,8 +97,16 @@ def _exp_gate(f):
     after = facts._int(f.exp.get("after_exp_gain"), 0)
     if after <= 0:
         return True
-    ready = f.cfg.get("exp_gain_ready")
-    return True if ready is None else bool(ready)    # unknown: do not block
+    released = f.cfg.get("exp_gain_released")
+    if released is None:   # no level beliefs: the buying gate's answer, as before
+        ready = f.cfg.get("exp_gain_ready")
+        return True if ready is None else bool(ready)    # unknown: do not block
+    if released:
+        return True
+    # owner 2026-12-15: the strategy's own level, not EXP_GAIN_TARGET (which
+    # gates buying only), so Buy All can run while the Exp Bomb waits
+    level = f.cfg.get("exp_gain_level")
+    return level is not None and int(level) >= after
 
 
 def _exp_start(f, count):

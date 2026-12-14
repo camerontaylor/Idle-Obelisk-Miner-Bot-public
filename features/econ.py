@@ -123,7 +123,10 @@ def note_exp_gain(level):
                 _released = True
         else:
             _exp_gain_misses = 0
-            _exp_gain_level = int(level)
+            # a run's Exp Gain only rises: a low misread must not hold the Exp
+            # Bomb back again (review P3, PR #79); reset_after_prestige clears it
+            lvl = int(level)
+            _exp_gain_level = lvl if _exp_gain_level is None else max(_exp_gain_level, lvl)
     _save()
 
 
@@ -138,13 +141,25 @@ def released():
 
 
 def exp_gain_ready():
-    """True when the Exp Gain gate is open: no target, the target reached
-    this run, or the row could not be found EXP_GAIN_GIVE_UP times."""
-    t = target()
+    """True when the buying gate is open: no EXP_GAIN_TARGET, the target
+    reached this run, or the row could not be found EXP_GAIN_GIVE_UP times."""
+    return exp_gain_at_least(target())
+
+
+def exp_gain_at_least(level):
+    """True when this run's Exp Gain reached `level` (0 or less: no gate), or
+    the gate was released. The Exp Bomb's gate names its own level, the
+    strategy's bombs.exp.after_exp_gain, so it no longer follows the buying
+    target EXP_GAIN_TARGET (owner 2026-12-15: hold the Exp Bomb until Exp Gain
+    is bought, so a resource bomb fires first, while Buy All runs every pass)."""
+    try:
+        n = int(level or 0)
+    except (TypeError, ValueError):
+        n = 0
     _ensure_loaded()
-    if t <= 0 or _released:
+    if n <= 0 or _released:
         return True
-    return _exp_gain_level is not None and _exp_gain_level >= t
+    return _exp_gain_level is not None and _exp_gain_level >= n
 
 
 def note_floor(floor):

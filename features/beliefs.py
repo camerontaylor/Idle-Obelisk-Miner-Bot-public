@@ -323,8 +323,13 @@ def config_belief(step=None):
         # from disk, not a decision or a screen read (review follow-up 2).
         from features import econ
         cfg["exp_gain_ready"] = bool(econ.exp_gain_ready())
+        # the Exp Bomb's gate compares these with the strategy's
+        # after_exp_gain (policy/autofire._exp_gate, owner 2026-12-15)
+        cfg["exp_gain_level"] = econ.exp_gain_level()
+        cfg["exp_gain_released"] = bool(econ.released())
     except Exception:
         cfg["exp_gain_ready"] = None    # unknown: the table does not block Exp
+        cfg["exp_gain_level"], cfg["exp_gain_released"] = None, None
     try:   # the hold floors the table's activity claims know: DEEP_HOLD_FLOOR
         # (owner turned the floor 65 hold off 2026-12-12, df09028: 0 means
         # off) and the prestige run's climb floor. climb_floor() only reads a
