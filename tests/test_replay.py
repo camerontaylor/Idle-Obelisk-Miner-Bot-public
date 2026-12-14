@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -237,8 +238,27 @@ class FlightRecorderTests(unittest.TestCase):
         self.assertEqual([n.rsplit("_", 1)[1] for n in auto], ["wf2", "wf3"])   # KEEP=2 per quota
         self.assertEqual(len(names) - len(auto), 2)                               # manual ones survive
 
+    def test_wait_for_bundle_joins_the_writer(self):
+        """dump_incident returns its path while a daemon thread writes the
+        bundle, so a caller that needs the files joins that thread instead of
+        sleeping for a guessed time (a loaded Windows 3.14 runner starved the
+        writer past the old 5 s budget in test_incident_endpoint)."""
+        gate = threading.Event()
+        written = []
+
+        def slow(path, *_args):
+            gate.wait(10)
+            os.makedirs(path)
+            written.append(path)
+        with mock.patch.object(flight_recorder, "_write_bundle", slow):
+            path = flight_recorder.dump_incident("manual")
+            self.assertFalse(flight_recorder.wait_for_bundle(0))         # still writing
+            self.assertFalse(os.path.exists(path))
+            gate.set()
+            self.assertTrue(flight_recorder.wait_for_bundle(10))
+        self.assertEqual(written, [path])
+
     def test_snapshot_while_other_threads_append(self):
-        import threading
         stop = threading.Event()
 
         def spam():
@@ -313,9 +333,11 @@ class RecorderSettingsTests(unittest.TestCase):
             response = web.app.test_client().post("/api/incident", json={"reason": "manual"})
             self.assertEqual(response.status_code, 200, response.json)
             self.assertTrue(response.json["ok"])
-            deadline = time.time() + 5
-            while time.time() < deadline and not list(Path(tmp, "incidents").glob("*/manifest.json")):
-                time.sleep(0.02)
+            # The endpoint returns while the bundle is still being written on
+            # its daemon thread (core/flight_recorder._write_bundle). Join that
+            # thread instead of sleeping for a guessed time: Windows 3.14 once
+            # starved it past the old 5 s budget and failed this assertion.
+            self.assertTrue(flight_recorder.wait_for_bundle(30))
             self.assertEqual(len(list(Path(tmp, "incidents").glob("*_manual/manifest.json"))), 1)
         self.assertIsNone(web._bot_thread)
 
