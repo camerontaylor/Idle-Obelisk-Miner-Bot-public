@@ -372,13 +372,13 @@ def threshold(results, passed):
     return best
 
 
-def recover_pending_lift(log=print):
+def recover_pending_lift(log=print, sleep=time.sleep):
     """One more lift for a finger a failed lift() left down (PENDING_LIFT)."""
     if not PENDING_LIFT:
         return
     c, x, y = PENDING_LIFT[0]
     try:
-        lift(c, x, y, time.sleep)
+        lift(c, x, y, sleep)
         log(f"lifted the finger left down at ({x}, {y})")
     except LiftRetried:
         log(f"lifted the finger left down at ({x}, {y}) (after a retry)")
@@ -415,7 +415,9 @@ def restore(probe, original, log=print):
     return False
 
 
-def main(argv=None):
+def main(argv=None, clock=time.perf_counter, sleep=time.sleep):
+    # clock / sleep are injected (tests pass a simulated clock): patching the
+    # time module instead would also move it for every other thread.
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--device", default="emulator-5554")
     ap.add_argument("--phases", default="press,gap,cycle")
@@ -448,7 +450,7 @@ def main(argv=None):
     recorder = emu_grpc.Client(client.endpoint, emu_grpc._import_grpc())   # its own channel
     out = open(Path(args.out).expanduser(), "a") if args.out else None
     probe = Probe(client, client.screenshot, log=lambda m: print(m), out=out,
-                  clock=time.perf_counter, sleep=time.sleep)
+                  clock=clock, sleep=sleep)
 
     def close():
         recorder.close()
@@ -506,11 +508,11 @@ def main(argv=None):
         print(f"STOPPED: {e}; no further trial touches")
         return 5
     finally:
-        recover_pending_lift(lambda m: print(m))     # a finger may still be down: lift before the restore
+        recover_pending_lift(lambda m: print(m), sleep)     # a finger may still be down: lift before the restore
         try:
             restored = restore(probe, original, log=lambda m: print(m))
         finally:
-            recover_pending_lift(lambda m: print(m))  # the restore's own press may have left one
+            recover_pending_lift(lambda m: print(m), sleep)  # the restore's own press may have left one
             close()
     return 0 if restored else 4          # 4: the trials ran but the original selection is not verified
 

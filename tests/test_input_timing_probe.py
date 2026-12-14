@@ -546,10 +546,11 @@ class ProbeTest(unittest.TestCase):
                 mock.patch.object(emu_grpc, "Client", return_value=recorder or game), \
                 mock.patch.object(emu_grpc, "_import_grpc", return_value=None), \
                 mock.patch.object(probe, "panel_open", lambda img: game.panel), \
-                mock.patch.object(probe.time, "perf_counter", game.clock), \
-                mock.patch.object(probe.time, "sleep", game.sleep), \
                 mock.patch("builtins.print", lambda *a, **k: lines.append(" ".join(map(str, a)))):
-            rc = probe.main(argv)
+            # The simulated clock goes in as arguments, not by patching the time
+            # module: a patched time.sleep is called by every other thread in the
+            # test process too (CI flake: their sleeps stretched the 8 ms gaps).
+            rc = probe.main(argv, clock=game.clock, sleep=game.sleep)
         return rc, lines
 
     def test_main_aborts_without_a_touch_when_the_panel_is_not_open(self):
