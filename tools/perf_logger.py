@@ -242,7 +242,7 @@ class Sampler:
         stat = parse_proc_stat(lines[1])
         uptime_ns = int(float(lines[2].split()[0]) * 1e9)
         self.cores = int(lines[3])
-        if self.last_stat and stat[1] > self.last_stat[1]:
+        if self.last_stat and stat[1] > self.last_stat[1] and stat[0] >= self.last_stat[0]:
             busy = stat[0] - self.last_stat[0]
             guest["cpu_pct"] = round(100.0 * self.cores * busy / (stat[1] - self.last_stat[1]), 1)
         guest["cores"] = self.cores
@@ -284,7 +284,7 @@ def day_path(out_dir, when):
 
 def prune(out_dir, keep_days, now):
     cutoff = dt.date.fromtimestamp(now) - dt.timedelta(days=keep_days)
-    for path in glob.glob(os.path.join(out_dir, "perf-*.jsonl")):
+    for path in glob.glob(os.path.join(glob.escape(out_dir), "perf-*.jsonl")):
         m = re.search(r"perf-(\d{4}-\d{2}-\d{2})\.jsonl$", path)
         if m and dt.date.fromisoformat(m.group(1)) < cutoff:
             os.remove(path)
@@ -300,7 +300,7 @@ def report(out_dir, hours, bucket_min, now=None):
     now = now or time.time()
     start = now - hours * 3600
     rows = []
-    for path in sorted(glob.glob(os.path.join(out_dir, "perf-*.jsonl"))):
+    for path in sorted(glob.glob(os.path.join(glob.escape(out_dir), "perf-*.jsonl"))):
         with open(path, encoding="utf-8") as fh:
             for line in fh:
                 try:

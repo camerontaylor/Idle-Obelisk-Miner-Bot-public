@@ -78,6 +78,21 @@ class ParsingTests(unittest.TestCase):
         qemu = sampler.sample()["procs"]["qemu"]
         self.assertEqual(qemu, {"rss_mb": 3, "cpu_pct": 50.0})      # only pid 1: 5 s in 10 s
 
+    def test_a_guest_counter_going_back_gives_no_cpu_figure(self):
+        run = FakeRun()
+        sampler = pl.Sampler("adb", "s", "com.checkbox.minershminer", run=run)
+        sampler.sample()
+        run.stat = [10, 0, 10, 2000, 0]                     # busy fell (guest reboot), total grew
+        self.assertNotIn("cpu_pct", sampler.sample()["guest"])
+
+    def test_report_reads_a_directory_with_glob_characters(self):
+        with tempfile.TemporaryDirectory() as base:
+            d = os.path.join(base, "logs[1]")
+            os.makedirs(d)
+            now = time.time()
+            pl.append(pl.day_path(d, now), {"ts": now, "frames": {"fps": 57.5}})
+            self.assertIn("57.5", pl.report(d, 1, 60, now=now + 1))
+
     def test_non_finite_interval_is_rejected(self):
         with self.assertRaises(SystemExit):
             pl.main(["--interval", "nan", "--report"])
