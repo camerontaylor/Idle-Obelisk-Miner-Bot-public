@@ -33,6 +33,7 @@ _inputs = collections.deque(maxlen=4000)
 _logs = collections.deque(maxlen=6000)
 _last_auto_dump = 0.0
 _last_auto_by_reason = {}              # reason -> time of its last automatic bundle
+_last_writer = None                    # the newest bundle writer thread (see wait_for_bundle)
 # Called before an incident bundle copies the frames: core/screen_cache
 # registers its flush, so gRPC frames still queued for their PNG (deferred
 # publication) are in the bundle. Bounded there; never raises here.
@@ -304,7 +305,7 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
     per reason every AUTO_DUMP_REASON_GAP_S; they have their own quota. A
     manual bundle is always written; with the recorder off it holds the
     state snapshot and the end of bot.log only."""
-    global _last_auto_dump
+    global _last_auto_dump, _last_writer
     now = time.time()
     if auto:
         if not enabled() or not getattr(s, "FLIGHT_RECORDER_AUTO_DUMP", True):
@@ -343,6 +344,23 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
     worker = threading.Thread(target=_write_bundle, args=(path, manifest, frames, inputs, logs, snap),
                               name="incident-writer", daemon=True)
     worker.start()
+    _last_writer = worker                 # published running: a concurrent wait never joins an unstarted thread
     if wait:
         worker.join()
     return path
+
+
+def wait_for_bundle(timeout: float = 30.0) -> bool:
+    """Join the newest bundle writer; True when it finished inside timeout.
+
+    The bundle is written on a daemon thread, so `dump_incident` returns its
+    path before the directory exists. A caller that must see the files (the
+    incident endpoint's test, a script) waits here instead of sleeping for a
+    guessed time: the thread itself is the signal, so a loaded host cannot
+    turn a slow write into a failure. `dump_incident` publishes the thread only
+    after starting it, so this never joins one that has not started."""
+    worker = _last_writer
+    if worker is None:
+        return True
+    worker.join(timeout)
+    return not worker.is_alive()

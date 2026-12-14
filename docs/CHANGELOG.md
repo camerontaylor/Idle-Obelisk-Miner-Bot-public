@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### CI: `test_incident_endpoint` waits on the bundle writer, not on a clock
+
+- PR #76 (one commit). Problem: on Windows 3.14 (run 49296419703, head
+  ac4dccc, a comment-only change) `test_incident_endpoint` failed with
+  `AssertionError: 0 != 1`. `POST /api/incident` writes its bundle on a daemon
+  thread (`core/flight_recorder._write_bundle`), and the test polled the
+  filesystem for at most 5 s before asserting the bundle was there. A loaded
+  runner starved the writer past that budget: the same content passed on 3.10
+  and 3.13 in the same run, the push run of the same commit passed on all
+  three, and the rerun of the failed job passed (4m39s). Not a defect in the
+  endpoint or the writer, only a test that awaited a clock instead of the work.
+- `core/flight_recorder.wait_for_bundle(timeout=30.0)`: joins the newest bundle
+  writer and returns False when it is still running after the timeout.
+  `dump_incident` keeps its asynchronous contract (the dashboard endpoint
+  returns at once and the bundle directory appears atomically through
+  `os.replace` of a `.part` directory); the helper is for callers that must
+  see the files - tests, scripts.
+- `tests/test_replay.py`: `test_incident_endpoint` joins the writer instead of
+  polling, and the new `test_wait_for_bundle_joins_the_writer` covers both
+  sides with a gated writer (the directory does not exist and
+  `wait_for_bundle(0)` is False while it is still writing, then
+  `wait_for_bundle(10)` is True). No runtime behaviour changes: nothing in the
+  bot calls the helper.
+- Verified: `tests.test_replay` on macOS 3.14.7 (the local venv) and the full
+  Python suite, plus CI on the PR head. The gated-writer test fails without
+  the `wait_for_bundle` call (`AttributeError`) and the endpoint test fails
+  when the writer is patched to raise, so the assertion is still real.
+- Review fixes (CodeRabbit): the thread is published only after `start()`, so a
+  concurrent `wait_for_bundle` never joins an unstarted thread (that raised
+  `RuntimeError`); the gated writer in the test has no timeout and a `finally`
+  releases it, so a paused test thread can no longer see the directory early and
+  a failed assertion cannot leave the writer blocked.
+
 ### Contracts page-open settle: the Auto Complete label is the marker
 
 - Branch `fix/contracts-page-marker` off `462f289` (PR #72 merged). Owner report
