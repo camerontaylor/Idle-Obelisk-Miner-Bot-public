@@ -142,18 +142,32 @@ class Library:
 def save_scan(images, folder=None):
     """Keep the last scan's frames as scan_<i>.png beside the learned icons
     (2026-12-14: readings missed rows; the frames show which ones and why).
-    Frames of an earlier, longer scan are removed."""
+    The frames are staged and replace the kept set only when every write
+    succeeded (CodeRabbit: never a mix of two scans); frames of an earlier,
+    longer scan are removed. Returns False when a write failed."""
     folder = Path(folder) if folder else _learned_dir()
+    staged = []
     try:
         folder.mkdir(parents=True, exist_ok=True)
         for i, img in enumerate(images):
-            cv2.imwrite(str(folder / f"scan_{i}.png"), img)
+            tmp = folder / f"scan_{i}.tmp.png"
+            if not cv2.imwrite(str(tmp), img):
+                raise OSError(f"cannot write {tmp.name}")
+            staged.append((tmp, folder / f"scan_{i}.png"))
+        for tmp, final in staged:
+            tmp.replace(final)
         for path in folder.glob("scan_*.png"):
             stem = path.stem.split("_", 1)[1]
             if stem.isdigit() and int(stem) >= len(images):
                 path.unlink()
+        return True
     except Exception:
-        pass
+        for tmp, _final in staged:
+            try:
+                tmp.unlink()
+            except Exception:
+                pass
+        return False
 
 
 def read_frame(img, library):

@@ -2385,7 +2385,8 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
             scroll("down", area=_UPGRADES_SCROLL_AREA, distance=520, duration_ms=600)
             _interruptible_sleep(0.9)
     complete = len(seen) == frames   # CodeRabbit: a cut-short scan is marked, not counted
-    upgrade_rows.save_scan(images)
+    if not upgrade_rows.save_scan(images):
+        _log_step("[UPGRADES] the scan frames could not be kept (temp/upgrade_rows)", wf)
     rows = upgrade_rows.merge(seen)
     if not rows:
         _log_step("[UPGRADES] no upgrade rows read", wf)

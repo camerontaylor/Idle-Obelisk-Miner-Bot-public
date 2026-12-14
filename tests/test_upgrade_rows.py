@@ -70,6 +70,15 @@ class FrameTest(unittest.TestCase):
         lib = ur.Library(named_dir=self.tmp.name + "/none", learned_dir=self.tmp.name)
         self.assertEqual(lib.learned, [])
 
+    def test_a_failed_frame_write_keeps_the_previous_scan(self):
+        self.assertTrue(ur.save_scan([self.a, self.b], self.tmp.name))
+        before = (Path(self.tmp.name) / "scan_1.png").read_bytes()
+        real = cv2.imwrite
+        with mock.patch.object(ur.cv2, "imwrite", side_effect=lambda p, img: False if "scan_1" in p else real(p, img)):
+            self.assertFalse(ur.save_scan([self.b, self.a], self.tmp.name))
+        self.assertEqual((Path(self.tmp.name) / "scan_1.png").read_bytes(), before)
+        self.assertEqual(list(Path(self.tmp.name).glob("*.tmp.png")), [])
+
     def test_gray_or_missing_frame_reads_nothing(self):
         self.assertEqual(ur.find_rows(None), [])
         self.assertEqual(ur.find_rows(cv2.cvtColor(self.a, cv2.COLOR_BGR2GRAY)), [])
