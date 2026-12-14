@@ -14,6 +14,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Workflow timing: read-only `settle` waits and polled feature waits
 
+- Commit 74c621a, PR #72. Developed in the worktree `~/repos/obelisk-settle`
+  (the live checkout was restored clean so the automator could deploy #69/#70).
 - Problem: the workflow audit (owner request after the event-collect delay went
   from 8 s to 3 s) found that most workflow time was fixed sleeps after
   navigation taps: 0.4-1.5 s `sleep_after` in the definitions and hard-coded
@@ -61,9 +63,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   validates the edited defaults. Not verified in game: the live frame cost
   after the change and whether the shared-X condition holds on every page the
   built-ins open; both show up as `[WF] settle: ...` lines in `bot.log`.
-- Note: this work was moved from the live checkout to the worktree
-  `~/repos/obelisk-settle` (branch `feat/settle-step`) on 2026-12-14 so the
-  automator could deploy #69/#70; the live checkout was restored clean.
 
 ### Buff zone: reopen the stats panel when it is collapsed (owner)
 
