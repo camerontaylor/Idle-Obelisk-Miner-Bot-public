@@ -18,14 +18,17 @@ Why this module exists:
 
 API:
     poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep,
-                now=time.monotonic)
+                now=time.monotonic, cancelled=None)
         -> (last_frame, matched)
+        `cancelled` (an optional callable) ends the wait early: a caller whose
+        sleep was cancel-aware before keeps that exit.
 """
 import math
 import time
 
 
-def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=time.monotonic):
+def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=time.monotonic,
+                cancelled=None):
     """Fresh frames every `step_s` until `predicate(frame)` is true.
 
     `screen()` returns a frame or None (a failed capture is skipped, never
@@ -36,7 +39,8 @@ def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=
     the old `sleep(timeout_s)` plus at most one capture. The poll count is also
     capped at `timeout_s / step_s` (rounded up, plus one), so a caller whose
     `sleep` does not advance `now` (a mocked sleep in a test) ends instead of
-    spinning; with a real clock the deadline binds first. Returns the last
+    spinning; with a real clock the deadline binds first. `cancelled` is checked
+    once per step, so a cancelled run stops within one poll. Returns the last
     captured frame and whether the predicate matched.
     """
     timeout_s = max(0.0, float(timeout_s))
@@ -46,6 +50,8 @@ def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=
     deadline = now() + timeout_s
     last = None
     for _ in range(max(1, math.ceil(timeout_s / step_s)) + 1):
+        if cancelled is not None and cancelled():
+            break                      # cancelled: return what was read, the caller decides
         remaining = deadline - now()
         if remaining <= 0:
             break                      # the old wait is spent

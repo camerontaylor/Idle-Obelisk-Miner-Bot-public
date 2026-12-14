@@ -694,6 +694,17 @@ def panel_current_floor(img_bgr):
     return floor + 42 * (world - 1)
 
 
+def panel_world(img_bgr):
+    """On the open floor panel: the world of the shown tab (1 or 2), or None
+    when the tab selection is unreadable. Same formula as panel_max_floor."""
+    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
+    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
+    sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
+    if not sel:
+        return None
+    return 1 + int(round((sel[0][0] - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
+
+
 def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     global _max_floor, _floor_checked
     _floor_checked = time.time()

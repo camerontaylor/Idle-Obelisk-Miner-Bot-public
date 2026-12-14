@@ -405,10 +405,11 @@ class SettleTests(_Engine):
     `settle_timeout_s` replaces the old fixed sleep, so the worst case is the
     old wait and the usual case is one or two frames."""
 
-    def run_tap(self, step, results):
+    def run_tap(self, step, results, frame="frame"):
         clock = {"t": 0.0}
         conds = iter(results)
         evals = []
+        captures = []
         fake_time = types.SimpleNamespace(monotonic=lambda: clock["t"])
 
         def sleep(seconds):
@@ -418,9 +419,15 @@ class SettleTests(_Engine):
             evals.append(condition)
             return next(conds), False
 
+        def wf_screen(force=False, color=False):
+            captures.append(force)
+            return frame
+
         with patch.object(self.w, "time", fake_time), patch.object(self.w, "_interruptible_sleep", sleep), \
-                patch.object(self.w, "_eval_condition", evaluate):
+                patch.object(self.w, "_eval_condition", evaluate), \
+                patch.object(self.w, "_wf_screen", wf_screen):
             ok = self.w._step_tap_xy(step, {})
+        self.captures = captures
         return ok, evals, clock["t"], self.w.tap.call_count
 
     def test_settle_polls_until_the_condition_holds(self):
@@ -447,6 +454,67 @@ class SettleTests(_Engine):
         ok, evals, elapsed, taps = self.run_tap({"type": "tap_xy", "x": 1, "y": 1}, [])
         self.assertTrue(ok)
         self.assertEqual((taps, evals, elapsed), (1, [], 0.0))
+
+    def test_a_slow_poll_ends_on_the_deadline(self):
+        # A capture that takes longer than the poll step must not stretch the
+        # wait: the deadline ends it (review). Without it this ran max_polls.
+        clock = {"t": 0.0}
+        evals = []
+
+        def slow_sleep(_seconds):
+            clock["t"] += 0.4                      # a capture in between costs 0.4 s
+
+        def evaluate(condition, wf, last_ok, on_missing):
+            evals.append(condition)
+            return False, False
+
+        with patch.object(self.w, "time", types.SimpleNamespace(monotonic=lambda: clock["t"])), \
+                patch.object(self.w, "_interruptible_sleep", slow_sleep), \
+                patch.object(self.w, "_eval_condition", evaluate):
+            ok = self.w._step_tap_xy({"type": "tap_xy", "x": 1, "y": 1,
+                                      "settle": {"kind": "floor_free"}}, {})
+        self.assertTrue(ok)                        # never fails the step
+        self.assertLessEqual(len(evals), 3)        # 1.0 s / 0.4 s, not 10 polls
+        self.assertLessEqual(clock["t"], 1.0 + 0.4)
+
+    def test_a_zero_settle_timeout_never_waits(self):
+        ok, evals, elapsed, taps = self.run_tap({"type": "tap_xy", "x": 1, "y": 1,
+                                                 "settle": {"kind": "floor_free"},
+                                                 "settle_timeout_s": 0}, [])
+        self.assertTrue(ok)
+        self.assertEqual((evals, elapsed, taps), ([], 0.0, 1))
+
+    def test_a_failed_capture_is_never_met(self):
+        # A template settle on missing frames: `not(...)` used to turn a failed
+        # capture into a pass (review). It now keeps waiting and continues.
+        ok, evals, elapsed, taps = self.run_tap(
+            {"type": "tap_xy", "x": 1, "y": 1, "settle_timeout_s": 0.3,
+             "settle": {"kind": "not", "condition": {"kind": "template_visible",
+                                                       "template": "menu/close_menu_tpl"}}},
+            [True] * 10, frame=None)
+        self.assertTrue(ok)
+        self.assertEqual(evals, [])                # the condition was never judged
+        self.assertAlmostEqual(elapsed, 0.3)       # the old wait still spent
+        self.assertEqual(taps, 1)
+
+    def test_a_template_settle_captures_a_fresh_frame(self):
+        ok, evals, _elapsed, _taps = self.run_tap(
+            {"type": "tap_xy", "x": 1, "y": 1,
+             "settle": {"kind": "template_visible", "template": "menu/close_menu_tpl"}},
+            [True])
+        self.assertTrue(ok)
+        self.assertEqual(self.captures, [True])    # forced, not the reused frame
+
+    def test_conditions_that_read_a_template_are_recognised(self):
+        templ = {"kind": "template_visible", "template": "menu/close_menu_tpl"}
+        self.assertTrue(self.w._cond_uses_template(templ))
+        self.assertTrue(self.w._cond_uses_template({"kind": "not", "condition": templ}))
+        self.assertTrue(self.w._cond_uses_template({"kind": "all", "conditions": [
+            {"kind": "last_step_ok"}, templ]}))
+        self.assertFalse(self.w._cond_uses_template({"kind": "floor_free"}))
+        self.assertFalse(self.w._cond_uses_template({"kind": "all", "conditions": [
+            {"kind": "last_step_ok"}, {"kind": "floor_gte", "value": 3}]}))
+        self.assertFalse(self.w._cond_uses_template(None))
 
     def test_settle_spec_accepts_only_conditions(self):
         self.assertIsNone(self.w._settle_spec({"settle": None}))
@@ -513,6 +581,86 @@ class BuiltInSettleTests(unittest.TestCase):
         self.assertEqual(step["settle"]["condition"]["template"], "menu/close_menu_tpl")
         self.assertEqual(step["settle_timeout_s"], 0.8)
         self.assertEqual(cw._menu_page_open()["template"], "menu/close_menu_tpl")
+
+    def test_a_page_open_settles_on_the_destination_not_the_shared_x(self):
+        """Review 2026-12-14: the shared X is on the page the pin/tile is tapped
+        from, so it did not prove the tap was taken. Each branch waits for the
+        destination page's own marker, and the old 1.0 s stays the timeout."""
+        from config import config_workflows as cw
+        step = cw._open_page('craft', 'menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400], 'Craft tile')
+        pin_step = step['branches'][0]['steps'][0]
+        tile_step = step['else_steps'][1]
+        for s in (pin_step, tile_step):
+            self.assertEqual(s['settle']['template'], cw.PAGE_MARKERS['craft'][0])
+            self.assertEqual(s['settle']['roi'], cw.PAGE_MARKERS['craft'][1])
+            self.assertEqual(s['settle_timeout_s'], 1.0)
+            self.assertNotEqual(s['settle']['template'], 'menu/close_menu_tpl')
+        self.assertEqual(step['branches'][0]['steps'][0]['note'], 'craft pin')
+        self.assertEqual(tile_step['note'], 'Craft tile')
+
+    def test_no_built_in_page_open_settles_on_the_shared_x(self):
+        from config.config_workflows import WORKFLOWS
+        for wf in WORKFLOWS.values():
+            for step in self.walk(wf.get('steps')):
+                settle = step.get('settle') or {}
+                if not isinstance(settle, dict):
+                    continue
+                tpl = settle.get('template') or (settle.get('condition') or {}).get('template')
+                if tpl == 'menu/close_menu_tpl':
+                    # only the close step may use it, and only negated
+                    self.assertEqual(settle.get('kind'), 'not', step.get('note'))
+
+    def test_every_page_marker_template_exists(self):
+        from pathlib import Path
+        from config import config_workflows as cw
+        images = Path(cw.__file__).resolve().parents[1] / 'images' / 'workflows'
+        for page, (tpl, roi, thr) in cw.PAGE_MARKERS.items():
+            with self.subTest(page=page):
+                self.assertTrue((images / f'{tpl}.png').is_file(), tpl)
+                self.assertEqual(len(roi), 4)
+                self.assertTrue(0.5 <= thr <= 0.95)
+
+
+class BombVerifyTests(_Engine):
+    """_verify_bomb_selected is bounded by a deadline as well as by its poll
+    count (review 2026-12-14): a slow capture must not stretch the 0.4 s wait
+    that replaced the four fixed 0.1 s polls."""
+
+    def run_verify(self, verdict, capture_cost=0.0):
+        clock = {"t": 0.0}
+        shots, sleeps = [], []
+
+        def screen(*_a, **_kw):
+            shots.append(1)
+            clock["t"] += capture_cost
+            return "frame", 900, 1600
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock["t"] += seconds
+
+        def selected_at(_img, _x, _y):
+            ok, detail = verdict(len(shots))
+            return ok, detail
+
+        with patch.object(self.w, "time", types.SimpleNamespace(monotonic=lambda: clock["t"])), \
+                patch.object(self.w, "_interruptible_sleep", sleep), \
+                patch.object(self.w, "get_screen", screen), \
+                patch.object(self.w, "tap", return_value=True), \
+                patch("features.bomb_select.selected_at", side_effect=selected_at):
+            ok = self.w._verify_bomb_selected("bomb", 10, 20, 3, {})
+        return ok, len(shots), sleeps
+
+    def test_the_normal_path_polls_until_the_gold_frame(self):
+        ok, shots, sleeps = self.run_verify(lambda n: (n >= 3, "gold" if n >= 3 else "dark"))
+        self.assertTrue(ok)
+        self.assertEqual((shots, sleeps), (3, [0.1, 0.1, 0.1]))
+
+    def test_a_slow_capture_ends_on_the_deadline(self):
+        ok, shots, sleeps = self.run_verify(lambda n: (False, "dark"), capture_cost=0.3)
+        self.assertFalse(ok)
+        self.assertEqual(shots, 2)                 # one poll per attempt, not four
+        self.assertEqual(sleeps, [0.1, 0.1])
 
 
 class YieldUrgentTests(_Engine):

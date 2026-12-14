@@ -74,6 +74,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   still open) and
   `test_targets.TargetPageTest.test_unreadable_frame_does_not_end_the_purchase_poll`
   (P3-e).
+- Second review round (CodeRabbit's 10 open threads on the same PR, 2026-12-14):
+  the page-open steps settle on the destination page's own marker
+  (`PAGE_MARKERS`, Major: the shared X is on the source page as well);
+  `targets.move_to` waits for the *requested* world tab as well as for floor
+  buttons (Major: the old tab's buttons were read as the new world's);
+  `targets.check_page` counts a vanished row only when a later fresh frame
+  still cannot see it (a transient unreadable frame was a purchase);
+  `ui_nav.back_to_mine` keeps polling through an "unknown" transition frame and
+  takes its next tap from a fresh frame, never from one the poll captured before
+  it ended; `_settle_wait` and `_verify_bomb_selected` end on a deadline as well
+  as on their poll count (a slow capture stretched the wait), a 0 s settle never
+  waits, and a settle whose capture failed is not met (`not(...)` used to turn a
+  failed capture into a pass); `core.poll.poll_frames` takes an optional
+  `cancelled`, passed from the workflow floor_auto step, so a cancelled run stops
+  within one poll instead of at the timeout. The poll-count truncation thread was
+  already fixed in 8a1973b (deadline plus `ceil`). Each fix has a test that fails
+  without it: `test_workflow_engine.BuiltInSettleTests` (marker, template files,
+  no non-negated shared-X settle), `SettleTests` (deadline, 0 s, failed capture,
+  fresh frame, `_cond_uses_template`), `BombVerifyTests`,
+  `test_targets.MoveToWorldTests` and
+  `TargetPageTest.test_a_gone_row_needs_a_later_frame_before_it_counts_as_bought`,
+  `test_ui_nav.BackToMineTests` (unknown frame, stale frame, one-close) and
+  `test_poll.PollFramesTests.test_cancelled_ends_the_wait_without_a_frame`.
 - Verified: `tests/test_poll.py` (new), `tests/test_workflow_engine.py`
   (`SettleTests`, `SettleValidationTests`, `BuiltInSettleTests`),
   `tests/test_ui_nav.py`, `tests/test_floor_auto.py` (polling harness),

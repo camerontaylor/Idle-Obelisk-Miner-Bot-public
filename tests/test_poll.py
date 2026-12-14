@@ -109,6 +109,30 @@ class PollFramesTests(unittest.TestCase):
         self.assertEqual((frame, matched), ("a", False))
         self.assertEqual(sleeps, [0.01, 0.01])
 
+    def test_cancelled_ends_the_wait_without_a_frame(self):
+        """A caller with a cancel check (features/workflows.py floor_auto step)
+        stops the wait at the next step instead of at the timeout (review)."""
+        frames = iter(["a"] * 10)
+        calls = []
+        state = {"cancelled": False}
+        clock = {"t": 0.0}
+
+        def sleep(seconds):
+            calls.append(seconds)
+            clock["t"] += seconds
+            if len(calls) == 2:
+                state["cancelled"] = True       # cancelled during the second step
+
+        frame, matched = poll_frames(lambda: next(frames), lambda f: False, 1.0, step_s=0.2,
+                                     sleep=sleep, now=lambda: clock["t"],
+                                     cancelled=lambda: state["cancelled"])
+        self.assertEqual((frame, matched), ("a", False))
+        self.assertEqual(len(calls), 2)              # not the 5 polls of the timeout
+
+    def test_no_cancel_check_keeps_the_old_wait(self):
+        frame, matched, sleeps = self.run_poll(["a"] * 10, timeout_s=0.5, step_s=0.25)
+        self.assertEqual((frame, matched, sleeps), ("a", False, [0.25, 0.25]))
+
 
 if __name__ == "__main__":
     unittest.main()

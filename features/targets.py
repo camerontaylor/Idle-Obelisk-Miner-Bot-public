@@ -645,6 +645,16 @@ def check_page(screen, tap, sleep, log, cfg):
         if after is None and not lay.get("gone_ok", True):
             _save_crop(name + "_after_buy", after_img, 800, page)
             return "Buy tapped, page covered (dialog?)", row, False
+        if after is None:
+            # A row that is gone counts only when a later fresh frame still cannot
+            # see it: one unreadable frame (a dialog, a transition, a redraw) is no
+            # evidence of a purchase and was counted as one before (review). The
+            # poll above waits for a positive read, so it can end on such a frame.
+            later = screen()
+            if later is None:
+                return "Buy tapped, no frame to confirm the row is gone", row, False
+            after_img = later
+            after = read_row(after_img, tpl, page, cfg.get("label_dy", 0))
         changed = after is None or not after["lit"]
         if not changed and before is not None:
             x1, y1, x2, y2 = lay["level"]
@@ -675,10 +685,15 @@ def move_to(screen, tap, sleep, floor):
     img = floors._open_panel(screen, tap, sleep)
     if img is None:
         return "floor panel did not open"
-    world_tab = floors.WORLD1_TAB if floor <= floors.WORLD1_LAST else floors.WORLD2_TAB
+    world = 1 if floor <= floors.WORLD1_LAST else 2
+    world_tab = floors.WORLD1_TAB if world == 1 else floors.WORLD2_TAB
     tap(*world_tab)
-    # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before).
-    img, _ = poll_frames(screen, lambda im: floors.panel_max_floor(im) is not None, 0.8, sleep=sleep)
+    # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before). The
+    # requested world must be the selected tab: on the transition the other
+    # world's buttons are still drawn, and panel_current_floor then reads a
+    # floor of that world (review).
+    img, _ = poll_frames(screen, lambda im: floors.panel_world(im) == world and floors.world_has_floors(im),
+                         0.8, sleep=sleep)
     current = floors.panel_current_floor(img) if img is not None else None
     if current is not None:
         floors._note_panel(img)

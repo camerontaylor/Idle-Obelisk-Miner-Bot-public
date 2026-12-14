@@ -68,9 +68,35 @@ class BackToMineTests(unittest.TestCase):
         log.assert_not_called()
 
     def test_page_over_menu_takes_two_taps(self):
+        # The main menu must still be up on the frame read after the poll (the
+        # next tap is taken from a fresh frame, review 2026-12-14): with the
+        # mine already on that frame one close is enough.
         page, tap, _log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                        frame("targets/main_menu.png"),
                                         frame("floors/mine_deepest_floor.png")])
         self.assertEqual((page, tap.call_count), ("mine", 2))
+
+    def test_one_close_when_the_poll_already_landed_on_the_mine(self):
+        page, tap, _log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                        frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 1))
+
+    def test_an_unknown_transition_frame_does_not_end_the_poll(self):
+        # A popup/transition frame ("unknown") between the page and the main
+        # menu used to end the poll early and stop the navigation (review).
+        page, tap, _log = self.run_nav([frame("targets/workshop_page.png"),
+                                        frame("lootbug/bank_popup_overlay.png"),
+                                        frame("targets/main_menu.png"),
+                                        frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 1))
+
+    def test_no_tap_from_a_stale_frame_when_the_capture_after_the_poll_fails(self):
+        # The poll saw the main menu, then the capture for the next tap failed:
+        # the old code tapped the X from that stale frame (review).
+        page, tap, log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                       None, frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("no screenshot", 1))
+        self.assertIn("not tapping blindly", log.call_args.args[0])
 
     def test_unknown_screen_is_never_tapped(self):
         page, tap, log = self.run_nav([frame("lootbug/bank_popup_overlay.png")])

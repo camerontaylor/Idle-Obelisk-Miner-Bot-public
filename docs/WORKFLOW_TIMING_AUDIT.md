@@ -100,9 +100,13 @@ now=time.monotonic) -> (last_frame, matched)`
 `config/config_workflows.py` now uses the helper `_close_menu(note, timeout_s)`:
 tap the shared X, then continue as soon as it is gone. All 17 "close a menu /
 close the page" steps use it, with the old sleep (0.3-0.8 s) as the timeout. The
-page-open steps (`_open_page`, Sell tile, Contracts tile) poll for the shared X
-appearing. `_menu_open` dropped its trailing 0.4 s: its `expect` already proves
-the tile is visible.
+page-open steps (`_open_page`, Sell tile, Contracts tile) wait for the
+destination page's own marker (`PAGE_MARKERS`: Craft All, Buy All, Sell All,
+Complete), not for the shared X - the X is on every menu page, so it is visible
+on the page the tap started from too and did not prove the tap was taken
+(CodeRabbit Major on PR #72, 2026-12-14).
+`_menu_open` dropped its trailing 0.4 s: its `expect` already proves the tile is
+visible.
 
 `BuiltInSettleTests` pins that every built-in `settle` carries an explicit
 `settle_timeout_s` and no `sleep_after`, so nobody can leave a step waiting on

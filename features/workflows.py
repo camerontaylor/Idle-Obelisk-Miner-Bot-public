@@ -340,6 +340,12 @@ EXPECT_POLL_S = 0.3
 SETTLE_POLL_S = 0.1
 SETTLE_TIMEOUT_S = 1.0
 
+# The bomb selection re-check after a bomb-slot tap (features/bomb_select.py):
+# the gold frame appears within a frame or two, so 0.4 s (the old four 0.1 s
+# polls) is the deadline and the count is capped as well (review 2026-12-14).
+BOMB_VERIFY_TIMEOUT_S = 0.4
+BOMB_VERIFY_POLLS = 4
+
 
 def _expect_spec(step: dict):
     """The step's expectation settings, or None without `expect`."""
@@ -420,13 +426,27 @@ def _settle_spec(step: dict):
 def _settle_wait(spec, wf) -> bool:
     """Poll `spec["cond"]` on fresh frames until it holds or the timeout passes.
     Read only (never taps, never fails the step); the number of polls is capped
-    as in _expect_wait so a virtual clock ends on schedule."""
+    as in _expect_wait so a virtual clock ends on schedule, and a deadline ends
+    it as well so a slow capture cannot stretch the wait (review). A settle
+    timeout of 0 therefore never waits.
+
+    A condition that reads the screen is judged on a freshly captured frame, and
+    a failed capture counts as "not met" (review: `not(...)` around a template
+    condition turned a missing frame into a pass). A condition without a
+    template (`floor_eq`, `all[last_step_ok, ...]`) is not pre-captured."""
     start = time.monotonic()
+    deadline = start + spec["timeout"]
     max_polls = max(1, int(math.ceil(spec["timeout"] / SETTLE_POLL_S)))
+    wants_frame = _cond_uses_template(spec["cond"])
     for _ in range(max_polls):
-        _interruptible_sleep(SETTLE_POLL_S)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break                      # the old wait is spent
+        _interruptible_sleep(SETTLE_POLL_S if SETTLE_POLL_S < remaining else remaining)
         if _cancelled():
             return False
+        if wants_frame and _wf_screen(force=True) is None:
+            continue                   # no fresh frame: nothing to judge
         result, _abort = _eval_condition(spec["cond"], wf, True, "false")
         if result:
             _log_step(f"[WF] settle: {_describe_condition(spec['cond'])} after "
@@ -609,9 +629,15 @@ def _verify_bomb_selected(tpl_name, cx, cy, jitter, wf) -> bool:
     for attempt in range(2):
         ok = False
         # 2026-12-14: poll the gold frame (0.4 s in all before) - the gold
-        # appears within a frame or two over gRPC; timeout unchanged.
-        for _ in range(4):
-            _interruptible_sleep(0.1)
+        # appears within a frame or two over gRPC; timeout unchanged, but
+        # bounded by a deadline as well as the poll cap, so a slow capture does
+        # not stretch the wait (review).
+        deadline = time.monotonic() + BOMB_VERIFY_TIMEOUT_S
+        for _ in range(BOMB_VERIFY_POLLS):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            _interruptible_sleep(0.1 if 0.1 < remaining else remaining)
             img, _w, _h = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0,
                                      force=True, color=True)
             ok, detail = bomb_select.selected_at(img, cx, cy)
@@ -1449,9 +1475,10 @@ def _step_floor_auto(step: dict, wf: dict) -> bool:
         return after is True
 
     # 2026-12-14: poll the toggle read (0.8 s in all before); timeout unchanged.
+    # `cancelled` keeps the old `_interruptible_sleep` exit (review).
     poll_frames(lambda: get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0,
                                    force=True, color=True)[0],
-                _switched, 0.8, sleep=_interruptible_sleep)
+                _switched, 0.8, sleep=_interruptible_sleep, cancelled=_cancelled)
     _log_step(f"[WF] floor_auto: switched on" if after else f"[WF] floor_auto: still not on after the tap (read: {after})", wf)
     return True
 
@@ -3110,6 +3137,18 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
     abort=True requests WF abort (only triggered when on_missing='fail_wf'
     AND a template_* condition references a template that cannot be matched)."""
     return _eval_condition_ctx(cond, _CondCtx(wf, last_ok, on_missing))
+
+
+def _cond_uses_template(cond) -> bool:
+    """True when the condition tree reads a template (so it needs a frame)."""
+    if not isinstance(cond, dict):
+        return False
+    if cond.get("kind") in ("template_visible", "template_not_visible"):
+        return True
+    children = cond.get("conditions") if isinstance(cond.get("conditions"), list) else ()
+    sub = cond.get("condition")
+    return any(_cond_uses_template(c) for c in children) or (
+        isinstance(sub, dict) and _cond_uses_template(sub))
 
 
 def _describe_condition(cond: dict) -> str:

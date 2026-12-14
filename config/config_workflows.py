@@ -119,9 +119,31 @@ CLOSE_ROI = [405, 1471, 658, 1546]  # the shared X (features/ui_nav.py CLOSE_ROI
 
 def _menu_page_open():
     """Settle condition: the shared X is visible, so a menu page is open. Read
-    only (features/workflows.py `settle`); the X scores 0.27 on the mine."""
+    only (features/workflows.py `settle`); the X scores 0.27 on the mine.
+    Only for closing: opening a specific page settles on `_page_open`, because
+    the X is on the source page as well (review 2026-12-14)."""
     return {'kind': 'template_visible', 'template': 'menu/close_menu_tpl',
             'roi': list(CLOSE_ROI), 'threshold': 0.9}
+
+
+# A template only the named page shows, at the roi/threshold it is used with in
+# the live steps (all four are drawn on every visit, which is why the steps
+# below already rely on them).
+PAGE_MARKERS = {
+    'contracts': ('menu/this_prestige/contracts/complete_tpl', [300, 410, 600, 520], 0.9),
+    'craft': ('menu/this_prestige/craft/craft_all_tpl', [480, 1395, 780, 1470], 0.85),
+    'sell': ('menu/this_prestige/sell/sell_all_label_tpl', [380, 1380, 640, 1480], 0.9),
+    'upgrades': ('menu/this_prestige/upgrades/buy_all_tpl', [600, 1395, 880, 1470], 0.85),
+}
+
+
+def _page_open(page):
+    """Settle condition: the destination page's own marker is visible, so the
+    step after the tile/pin tap starts on that page and not on the page it was
+    tapped from (review 2026-12-14: the shared X is on every page, so it did
+    not prove the tap was taken). Read only."""
+    tpl, roi, thr = PAGE_MARKERS[page]
+    return {'kind': 'template_visible', 'template': tpl, 'roi': list(roi), 'threshold': thr}
 
 
 def _close_menu(note, timeout_s=0.8):
@@ -134,21 +156,24 @@ def _close_menu(note, timeout_s=0.8):
             'settle_timeout_s': timeout_s}
 
 
-def _open_page(pin, menu_note, tile, tile_roi, tile_note):
+def _open_page(pin, menu_note, tile, tile_roi, tile_note, page=None):
     """Open a menu page by its pin when the bottom bar shows it (owner
     2026-12-06: the pins are on the mine and on every menu page; features/pins.py),
-    else main menu -> tile as before. The pin tap reuses the condition's frame."""
+    else main menu -> tile as before. The pin tap reuses the condition's frame.
+    Both branches wait for the destination's own marker (`_page_open`), so the
+    next step never runs on the page the tap started from; 1.0 s is the old wait."""
     tpl = f'pins/{pin}_pin_tpl'
+    open_cond = _page_open(page or pin)
     return {'type': 'if', 'on_missing_template': 'false', 'note': f'{pin} pin, else the main menu',
             'branches': [{'condition': {'kind': 'template_visible', 'template': tpl, 'roi': PIN_ROI,
                                         'threshold': 0.9},
                           'steps': [{'type': 'click_template', 'note': f'{pin} pin', 'template': tpl,
                                      'roi': PIN_ROI, 'threshold': 0.9, 'use_prev_screenshot': True,
-                                     'settle': _menu_page_open(), 'settle_timeout_s': 1.0}]}],
+                                     'settle': open_cond, 'settle_timeout_s': 1.0}]}],
             'else_steps': [_menu_open(menu_note, tile, tile_roi),
                            {'type': 'click_template', 'note': tile_note, 'template': tile,
                             'roi': list(tile_roi), 'threshold': 0.9,
-                            'settle': _menu_page_open(), 'settle_timeout_s': 1.0}]}
+                            'settle': open_cond, 'settle_timeout_s': 1.0}]}
 
 
 # settings CONTRACT_PLAN (owner 2026-12-11, docs/CONTRACTS.md "The plan to contract 800").
@@ -241,7 +266,7 @@ WORKFLOWS = {
                  _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
                   'roi': [10, 769, 890, 1400], 'threshold': 0.9,
-                  'settle': _menu_page_open(), 'settle_timeout_s': 1.2},
+                  'settle': _page_open('sell'), 'settle_timeout_s': 1.2},
                  {'type': 'if', 'on_missing_template': 'false', 'note': 'only on the Sell page',
                   'branches': [{'condition': {'kind': 'template_visible', 'template': 'menu/this_prestige/sell/sell_all_label_tpl',
                                               'roi': [380, 1380, 640, 1480], 'threshold': 0.9}, 'steps': [
@@ -358,7 +383,7 @@ WORKFLOWS = {
             _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
             {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9,
-             'settle': _menu_page_open(), 'settle_timeout_s': 1.0},
+             'settle': _page_open('contracts'), 'settle_timeout_s': 1.0},
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted (10 points each); Auto Complete does not do it while the page is open',
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
@@ -451,7 +476,7 @@ WORKFLOWS = {
                  _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
                   'roi': [10, 769, 890, 1400], 'threshold': 0.9,
-                  'settle': _menu_page_open(), 'settle_timeout_s': 1.0},
+                  'settle': _page_open('contracts'), 'settle_timeout_s': 1.0},
                  {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted',
                   'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
                   'sleep_after': 1.0},
