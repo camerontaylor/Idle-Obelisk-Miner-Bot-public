@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Founders: a claim runs the whole bomb rotation at once
+
+- Owner 2026-12-14: "Alter the founders workflow to immediately run the bomb rotation. (This is so the
+  founders cherry charges are not wasted.)"
+- Change: `features/founders.py` `FOLLOWUP_WORKFLOW` `bomb_spend_cherry` (Battery-only Fire All) ->
+  `bomb_basic_rotation_all` (Battery, Gem, Cherry, Battery, D20, then Chain/Infinity above their
+  excess), queued with priority `urgent` (Smart Craft yields). `bomb_spend_cherry` stays as an unused helper.
+- Verified: `test_founders` (new test: a claim queues `bomb_basic_rotation_all` urgent), `test_action_results`,
+  `test_lootbug`. Not verified live yet (next Founders claim).
+- Exp Bomb in prestige presets (owner same day: "exp bomb can be prioritised after the exp upgrades have
+  been purchased"): already the table's rule (`_lower_rows`: vein spend yields to Exp once the Exp Gain gate
+  `after_exp_gain` is met); live 12:49:13 Exp Gain 27/24 -> 12:49:41 Exp ahead of vein spend. No change.
+
 ### Prestige (pets / Happy-Bot): Buy All after the Sell All
 
 - Owner 2026-12-14: "In the prestige process, which does a sell all, move that before the buy all.

@@ -46,7 +46,7 @@ notes.
 |---|---|---|---|
 | Floor (where the miner is) | game floor Auto + `floor_auto` guard; `floors.manage_star_floor` (workflow `floor_manager`); `contracts_delve` and `contracts_buy` floor buttons; `targets.tick` (`target_upgrade`); Smart Craft trips (off) | `arbiter.decide` floor owner (journal only) | FLOOR_PRIORITY, auto_prestige toggle, contracts_delve toggle, CONTRACT_FLOOR_FOLLOW, target_upgrade toggle |
 | Auto-fire bomb (one slot) | `floors.manage_autofire`. Callers: `floor_manager` every 30 s, `contracts_delve` after a jump, `prestige` forced Transmuter | `arbiter.decide` picks the bomb when ARBITER_AUTOFIRE is on, then 6 legacy overrides run | almost every mode (section 2) |
-| Fire All bombs | workflow `bomb_basic_rotation_all` (600 s), `bomb_spend_cherry` (Founders trigger), `grainbow_fire` (`floors.grainbow_mark`), `buff_totem` (Chaos Totem) | - | BOMB_EXCESS, BOMB_EXCESS_CLEAR, grainbow toggle |
+| Fire All bombs | workflow `bomb_basic_rotation_all` (600 s), `bomb_basic_rotation_all` also as the Founders trigger (urgent, since 2026-12-14; `bomb_spend_cherry` before), `grainbow_fire` (`floors.grainbow_mark`), `buff_totem` (Chaos Totem) | - | BOMB_EXCESS, BOMB_EXCESS_CLEAR, grainbow toggle |
 | Chain pause, drone pause mode, right / cherry toggles | `manage_autofire` -> `drone_pause.fix_toggles`, `_manage_drone_mode` | arbiter (journal) | grainbow toggle, CRAFT_BUY_UPGRADES, CHAIN_RUN_FLOOR |
 | Prestige timing | `auto_prestige` (`_step_prestige_check`), triggered early by watcher `prestige_level` | `run_tracker.predict_due` (shadow log in the stall rule) | FLOOR_PRIORITY (pets/happybot), PRESTIGE_TARGET/MAX_LEVEL, target hold |
 | Buying | `craft_and_buy`, `exp_gain_rush`, `contracts_buy`, `prestige` (PP rows, drone points), `target_upgrade` | - | CRAFT_BUY_UPGRADES, EXP_GAIN_TARGET, BUY_ALL_PASSES, CONTRACT_PLAN, pets mode |
@@ -181,7 +181,7 @@ choice, never the bomb actually actuated after rows 12-19 [V].
 | What | Who | Rule |
 |---|---|---|
 | Fire All rotation | `bomb_basic_rotation_all` (`config_workflows.py:810`, 600 s, `yield_urgent`) -> `bomb_rotation_fire` (:841) | Battery, Gem, Cherry, Battery, D20 (`bomb_gem_chain`) every pass; Chain when > BOMB_EXCESS (`bomb_count_gt` value `excess`, :863); Basic / Mega / Infinity when > BOMB_EXCESS **and** BOMB_EXCESS_CLEAR (`workflows.py:2292-2318`; off by default) |
-| Cherry spend | `bomb_spend_cherry` (:916), queued by Founders after a claim (`founders.py:138-145`) | Fire All Battery |
+| Cherry spend | `bomb_basic_rotation_all`, queued urgent by Founders after a claim (`founders.FOLLOWUP_WORKFLOW`, owner 2026-12-14; was `bomb_spend_cherry`) | the whole rotation |
 | Grainbow run | `grainbow_fire` (:898). Queued urgent by the Stars worker or the star stream (`star_catcher._grainbow` :77), at most every 5 s, while a drone pause mode is set and frames show a rainbow | `floors.grainbow_mark` (:693): Transmuter then Plenty pulses; Infinity plus centre holds until the rainbow is gone; GRAINBOW_CHAIN_SUIT swap on golden samples; the lock is held by `action_hold` |
 | Farm pulse | `farm_pulse` step / `manage_autofire` when BOMB_FARM_PULSE (off) | one Transmuter + one Plenty every 50 s |
 | Chaos Totem | `buff_totem` (:953), queued by watcher `buff_bomb_recharge` (`buff_zone.py:337`, BUFF_ZONE_MODE act) | one totem, ignores ITEMS_ENABLED; inert until `bomb_recharge_buff_tpl.png` exists |
@@ -400,7 +400,7 @@ toggle (`temp/workflow_auto.json`). Triggered runs ignore the toggle (2.2,
 | `floor_manager` (655) | `star_floor` (mode setting), `exp_autofire`, `floor_confirm` | 30 s, watch; urgent triggers from the buff watchers | on / on | - | all |
 | `bomb_basic_rotation_all` (810) | Fire All rotation | 600 s, yield_urgent | on / on | template (panel) | all |
 | `bomb_rotation_fire` (841), `bomb_gem_chain` (987), `bomb_fire_mode_all` (1008) | rotation helpers | called | inactive | bomb_count_gt | - |
-| `bomb_spend_cherry` (916) | Battery after a Founders claim | Founders trigger | inactive | template | all |
+| `bomb_spend_cherry` (916) | Battery Fire All (no longer queued by Founders since 2026-12-14) | none | inactive | template | all |
 | `grainbow_fire` (898) | Grainbow run; **its toggle is the hunting mode** | Stars-worker trigger (urgent) + 600 s | off / off (off since 12-07) | - | resource farming |
 | `buff_totem` (953) | one Chaos Totem on a Bomb Recharge buff | watcher trigger | inactive | - | all (inert) |
 | `auto_prestige` (464) | prestige check; **its toggle is the "prestige runs" mode** | 60 s, watch; `prestige_level` trigger | on / **off** (owner 12-11 15:49) | last_step_ok | prestige runs |
