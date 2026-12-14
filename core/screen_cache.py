@@ -805,6 +805,11 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                          + (f" (adb {'audit' if audit else 'capture during an audit'} failed at "
                             f"{phase}: the guest may not compose frames)" if audit_failed else "")
                          + f" -> using {_capture_method()} for the rest of this process")
+                    # Input follows (automator 2026-12-15): whatever broke the
+                    # capture (2026-12-15: gRPC's fork handlers) may break
+                    # touches too, where a hung call holds the action lock.
+                    # core/tapper moves to adb at its next input.
+                    emu_grpc.disable(f"gRPC capture gave up ({phase})")
                     if not grpc_retry_granted:
                         grpc_retry_granted = True
                         attempts += 1   # the full adb capture the failed gRPC attempt owes

@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### gRPC: fork() no longer breaks adb calls or hangs gRPC calls; input follows capture to adb; hang diagnostics
+
+- Incident (automator, 2026-12-15): from 01:18 adb calls failed with gRPC's own fatal log in their
+  stderr (`FD from fork parent still in poll list`, `Check failed:
+  wakeup_fd_->ConsumeWakeup().ok()`); capture gave up gRPC, input stayed on it. At 04:11:01 the
+  workflows thread stopped after the event button tap and held the action lock for 9 minutes; the
+  owner saw the bot as stopped; restart 04:20. No stack was available.
+- Cause: grpcio 1.86 runs gRPC's fork handlers on every fork() by default. Reproduced on saturn with
+  a live channel and forked `true`: 592 of 600 children broken, 0 calls completed in 68 s in the
+  parent (1 s deadlines); with `GRPC_ENABLE_FORK_SUPPORT=false` 0 of 600 and normal calls.
+- Change: `core/emu_grpc._import_grpc` sets `GRPC_ENABLE_FORK_SUPPORT=false` (unless set) before
+  grpc's first import. `emu_grpc.disable()`: when capture gives up gRPC (`core/screen_cache`), input
+  moves to adb at its next touch. `core/hang_watch` (started by main.py and tray_runner.py):
+  faulthandler dumps to `logs/stacks.log` on SIGUSR1 and on a fatal error, and a watch that logs an
+  action-lock hold over 5 minutes with the holder's stack (`ActionLock.holder()`); it reports, it
+  does not cancel.
+- Verified: tests/test_emu_grpc_fork.py (150 forks under a live channel, 0 broken; with the switch
+  forced on 149 of 150 broken and 0 calls in 65 s), test_emu_grpc.py, test_tapper.py,
+  test_screen_cache.py, test_hang_watch.py. Not verified live yet: a night without the fork errors.
+
 ### Bomb-Rotation: Basic and Mega back in (above BOMB_EXCESS)
 
 - Owner request: "In the bomb rotation workflow turn back on auto fire for

@@ -4,6 +4,7 @@ Runtime state for the Idle Obelisk Miner Bot.
 bot_app.py initializes values at startup.
 """
 import threading
+import time
 
 # ========= Config reference (set by bot_app.py) =========
 cfg = None
@@ -28,6 +29,7 @@ class ActionLock:
         self._lock = threading.Lock()
         self._hook = None
         self._release_hook = None
+        self._holder = None             # (thread, monotonic acquire time) while held
 
     def set_acquire_hook(self, fn):
         self._hook = fn
@@ -40,12 +42,19 @@ class ActionLock:
     def acquire(self, blocking=True, timeout=-1):
         ok = self._lock.acquire(blocking, timeout)
         if ok:
+            self._holder = (threading.current_thread(), time.monotonic())
             _run_acquire_hook(self._hook)
         return ok
 
     def release(self):
+        self._holder = None
         self._lock.release()
         _run_acquire_hook(self._release_hook)
+
+    def holder(self):
+        """(thread, monotonic time it took the lock) while held, else None
+        (core/hang_watch reports a holder that keeps it too long)."""
+        return self._holder if self._lock.locked() else None
 
     def locked(self):
         return self._lock.locked()

@@ -376,12 +376,37 @@ def disabled_reason():
     return _disabled
 
 
+# gRPC's C core runs fork handlers on every fork() of this process (grpcio
+# 1.86 does so by default, although cygrpc.is_fork_support_enabled() reports
+# False). The bot forks adb constantly; in the child the handlers' pollers
+# abort before exec ("FD from fork parent still in poll list" / "Check
+# failed: wakeup_fd_->ConsumeWakeup().ok()" in adb's stderr), and in the
+# parent calls stall behind the forks, past their deadlines (live 2026-12-15
+# 01:18-04:20: 125 failed adb calls, then a 9 min hang with the action lock
+# held). Measured on saturn: 592 of 600 forks broken and 0 calls in 68 s on
+# a live channel by default, 0 of 600 and normal calls with the switch off
+# (tests/test_emu_grpc_fork.py). The bot needs no gRPC in a child: adb is
+# exec'd at once. Must be set before grpc is first imported.
+# Nothing else in the bot imports grpc (this module is its only user).
+FORK_SUPPORT_ENV = "GRPC_ENABLE_FORK_SUPPORT"
+
+
 def _import_grpc():
+    os.environ.setdefault(FORK_SUPPORT_ENV, "false")
     try:
         import grpc
     except ImportError as exc:
         raise GrpcUnavailable(f"grpcio is not installed ({exc})")
     return grpc
+
+
+def disable(reason: str):
+    """Turn gRPC off for the rest of this process: every later get_client
+    raises GrpcUnavailable (core/tapper then moves input to adb, lifting a
+    finger it left down). Open clients stay open for such a lift."""
+    global _disabled
+    with _lock:
+        _disabled = _disabled or str(reason)
 
 
 def get_client(device) -> Client:
