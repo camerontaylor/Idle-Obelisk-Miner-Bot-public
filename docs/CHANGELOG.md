@@ -12,6 +12,109 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Workflow timing: read-only `settle` waits and polled feature waits
+
+- Commits 74c621a, 222e520 (the second drops the step-level poll conversions
+  listed below) and the review fixes on the same branch, PR #72, merged with
+  #71 and #73. Developed in the worktree `~/repos/obelisk-settle` (the live
+  checkout was restored clean so the automator could deploy #69/#70).
+- Problem: the workflow audit (owner request after the event-collect delay went
+  from 8 s to 3 s) found that most workflow time was fixed sleeps after
+  navigation taps: 0.4-1.5 s `sleep_after` in the definitions and hard-coded
+  `sleep(0.4-1.6)` in `features/`. Median run times in saturn's `bot.log`
+  (3 812 `[WF]` lines, sampled 2026-12-14): `prestige` 61 s, `contracts_buy`
+  32.5 s, `craft_and_buy` 28 s, `event_collect` 8 s, `bomb_gem_chain` 6 s; a
+  fresh frame costs 6-40 ms over gRPC. Full numbers and the table of replaced
+  waits: [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md).
+- `core/poll.py` (new): `poll_frames(screen, predicate, timeout_s, step_s=0.1,
+  sleep, now) -> (last_frame, matched)`. Fresh frames, a failed capture skipped
+  (never an older frame), the poll count and the wall clock bounded so a
+  timeout costs at most the old fixed sleep plus one capture. Read only: no
+  tap, no failure path.
+- Workflow `settle` (engine, schema, editor): `tap_roi`, `tap_xy`, `swipe`,
+  `click_template` and `click_rotating` take `settle` (one condition) and
+  `settle_timeout_s` (default 1.0). After the step's taps the engine polls the
+  condition and continues either way - it never re-taps and never fails, unlike
+  `expect`. Validation rejects `"changed"` and `use_prev_screenshot` inside a
+  settle. The WebUI editor has Settle (JSON condition) and Settle Timeout
+  fields on the five step types; blanks stay out of the saved step.
+- Built-in definitions: `_close_menu(note, timeout_s)` replaces all 17
+  close-the-X steps (continue as soon as the shared X is gone; the old sleep
+  0.3-0.8 s is the timeout); `_open_page`, the Sell tile and the Contracts
+  tiles poll for the shared X appearing (old 1.0-1.2 s); `_menu_open` dropped
+  its trailing 0.4 s (its `expect` already proves the tile is visible).
+  `BuiltInSettleTests` pins an explicit timeout and no `sleep_after` on every
+  built-in settle.
+- Feature waits now polled instead of slept: bomb panel open (1.0 s), bomb slot
+  confirmation (3 x 0.8 s), auto-fire off/on confirms (0.8/0.7/0.6 s), panel
+  close (0.4 s), Floor Select open/close (1.2/0.8/0.6 s), floor Auto toggle
+  (0.8 s, `floor_auto` and the floor actuator), targets page open/close and the
+  purchase confirmation (0.9-1.5 s), `ui_nav.back_to_mine` page change (0.8 s)
+  and bomb-slot verification (0.4 s). Each keeps its old duration as the
+  timeout, so the worst case is unchanged and the usual case is one or two
+  frames.
+- Dropped before merge: the same treatment for the `buy_rows`, `exp_gain`,
+  `sell_surplus` and `_upgrades_to_top` settles (0.8-1.2 s). Their tests pin
+  the exact frame sequence the helpers read, the polls consumed frames those
+  tests do not provide, and the "rows stopped moving" signal for a scrolling
+  list was not reliable enough to re-tap a purchase or a swipe on it. Those
+  waits stay fixed. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md)
+  "What is still a fixed wait".
+- Review fixes (independent Sonnet review of 8a1973b, PASS with five P3s):
+  `core/poll.py` ends on a deadline and shortens its last sleep, so a wait is
+  never shorter than the old sleep either (the floored poll count ended 0.6 s
+  after 0.5 s, P3-a); `close_floor_select` keeps the Floor Select title gone as
+  the done condition, so a frame without the mine HUD can no longer cause a
+  second close tap on a closed panel (P3-b); `targets.check_page` ends its
+  purchase poll only on a positive read, so an unreadable frame keeps it waiting
+  to the old 1.0 s (P3-c); the auto-fire slot poll keeps the pre-loop frame for
+  the veinmorph debug write (P3-d). New tests, each verified to fail without its
+  fix: `test_poll.PollFramesTests.test_the_wait_is_never_shorter_than_the_old_sleep`,
+  `test_econ.CloseFloorSelectTest` (three cases: HUD absent, HUD present, panel
+  still open) and
+  `test_targets.TargetPageTest.test_unreadable_frame_does_not_end_the_purchase_poll`
+  (P3-e).
+- Second review round (CodeRabbit's 10 open threads on the same PR, 2026-12-14):
+  the page-open steps settle on the destination page's own marker
+  (`PAGE_MARKERS`, Major: the shared X is on the source page as well);
+  `targets.move_to` waits for the *requested* world tab as well as for floor
+  buttons (Major: the old tab's buttons were read as the new world's);
+  `targets.check_page` counts a vanished row only when a later fresh frame
+  still cannot see it (a transient unreadable frame was a purchase);
+  `ui_nav.back_to_mine` keeps polling through an "unknown" transition frame and
+  takes its next tap from a fresh frame, never from one the poll captured before
+  it ended; `_settle_wait` and `_verify_bomb_selected` end on a deadline as well
+  as on their poll count (a slow capture stretched the wait), a 0 s settle never
+  waits, and a settle whose capture failed is not met (`not(...)` used to turn a
+  failed capture into a pass); `core.poll.poll_frames` takes an optional
+  `cancelled`, passed from the workflow floor_auto step, so a cancelled run stops
+  within one poll instead of at the timeout. The poll-count truncation thread was
+  already fixed in 8a1973b (deadline plus `ceil`). Each fix has a test that fails
+  without it: `test_workflow_engine.BuiltInSettleTests` (marker, template files,
+  no non-negated shared-X settle), `SettleTests` (deadline, 0 s, failed capture,
+  fresh frame, `_cond_uses_template`), `BombVerifyTests`,
+  `test_targets.MoveToWorldTests` and
+  `TargetPageTest.test_a_gone_row_needs_a_later_frame_before_it_counts_as_bought`,
+  `test_ui_nav.BackToMineTests` (unknown frame, stale frame, one-close) and
+  `test_poll.PollFramesTests.test_cancelled_ends_the_wait_without_a_frame`.
+- Verified: `tests/test_poll.py` (new), `tests/test_workflow_engine.py`
+  (`SettleTests`, `SettleValidationTests`, `BuiltInSettleTests`),
+  `tests/test_ui_nav.py`, `tests/test_floor_auto.py` (polling harness),
+  `tests/test_dashboard_workflow_conditions.cjs` (settle field round-trip, bad
+  JSON blocks Save), plus test_targets, test_floor_actuator, test_workflow_safety,
+  test_config_safety, test_settings_patch_api, test_settings_migration,
+  test_bomb_chain, test_drone_suits, test_screenshot_consumers, test_screen_cache
+  and all 79 JS tests. `config.config_workflows.load_workflow_definitions()`
+  validates the edited defaults; `tests/test_autoplay.py` also clears the kept
+  charge memory (`floors._last_early`, `_last_exp_count`) it was inheriting from
+  another test. The editor fields were checked in `tools/dashboard_preview.py`
+  (phone width 390 via `tools/dashboard_shots.mjs`): the real page renders
+  "Settle (wait for, read only)" as a JSON field carrying the built-in
+  condition and "Settle Timeout (s)" as 0.8 for a close step. Not verified in
+  game: the live frame cost
+  after the change and whether the shared-X condition holds on every page the
+  built-ins open; both show up as `[WF] settle: ...` lines in `bot.log`.
+
 ### Upgrades: the swipes to the list top follow the scrollbar thumb and drag slowly
 
 - Every scan late in a run read nothing (21:29-21:42, 9 in a row): the list was left in the blank

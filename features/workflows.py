@@ -50,6 +50,7 @@ from core.rotation_cache import find_template_rotating
 from core.tapper import tap
 from core import stuck_guard
 from core.scroll import scroll
+from core.poll import poll_frames
 from core.game_state import is_game_running
 
 from features import prestige_gate
@@ -178,6 +179,7 @@ def _step_tap_roi(step: dict, wf: dict) -> bool:
         if not _step_tap(i, cx, cy, jitter=j, name=f"tap_roi({x1},{y1},{x2},{y2})"):
             _log_step("[WF] tap_roi tap failed", wf)
             return False
+    _settle_after(step, wf)
     return True
 
 
@@ -227,6 +229,7 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
                 _log_step("[WF] tap_xy tap failed", wf)
             return False
         if spec is None or _expect_wait(spec, baseline, wf):
+            _settle_after(step, wf)
             return True
         if _cancelled():
             return False
@@ -234,6 +237,7 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
             return _expect_failed(spec, label, attempt + 1, False, wf)
         if _expect_check(spec, baseline, wf):       # taken just after the timeout: a re-tap could undo it
             _log_step(f"[WF] {label}: expectation met late, no retry", wf)
+            _settle_after(step, wf)
             return True
         attempt += 1
         _log_step(f"[WF] tap not taken: retry {attempt}/{spec['retries']} {label} "
@@ -290,6 +294,8 @@ def _step_swipe(step: dict, wf: dict) -> bool:
                 return False
         ok = scroll(direction, area=area_t, speed=speed,
                     duration_ms=duration_ms, distance=distance_px) and ok
+    if ok:
+        _settle_after(step, wf)
     return ok
 
 
@@ -323,6 +329,22 @@ def _wf_screen(force: bool = False, color: bool = False):
 EXPECT_TIMEOUT_S = 2.0
 EXPECT_RETRIES = 1
 EXPECT_POLL_S = 0.3
+
+# `settle` (2026-12-14): a READ-ONLY wait after a step's own taps, for the page
+# or panel the tap opens. Unlike `expect` it never taps again and never fails:
+# it polls a condition on fresh frames up to `settle_timeout_s` (default 1.0)
+# and continues either way, so `settle_timeout_s` equal to the old sleep_after
+# makes the step no slower in the worst case and much faster in the usual one.
+# Use it on navigation taps; a colour, an animation or a server answer with no
+# template still needs a fixed wait.
+SETTLE_POLL_S = 0.1
+SETTLE_TIMEOUT_S = 1.0
+
+# The bomb selection re-check after a bomb-slot tap (features/bomb_select.py):
+# the gold frame appears within a frame or two, so 0.4 s (the old four 0.1 s
+# polls) is the deadline and the count is capped as well (review 2026-12-14).
+BOMB_VERIFY_TIMEOUT_S = 0.4
+BOMB_VERIFY_POLLS = 4
 
 
 def _expect_spec(step: dict):
@@ -386,6 +408,60 @@ def _expect_wait(spec, baseline, wf) -> bool:
         if time.monotonic() - start >= spec["timeout"]:
             return False
     return False
+
+
+def _settle_spec(step: dict):
+    """The step's post-action settle condition, or None."""
+    cond = step.get("settle")
+    if cond in (None, "", {}):
+        return None
+    try:
+        timeout = float(step.get("settle_timeout_s") if step.get("settle_timeout_s") not in (None, "")
+                        else SETTLE_TIMEOUT_S)
+    except (TypeError, ValueError):
+        timeout = SETTLE_TIMEOUT_S
+    return {"cond": cond, "timeout": max(0.0, timeout)}
+
+
+def _settle_wait(spec, wf) -> bool:
+    """Poll `spec["cond"]` on fresh frames until it holds or the timeout passes.
+    Read only (never taps, never fails the step); the number of polls is capped
+    as in _expect_wait so a virtual clock ends on schedule, and a deadline ends
+    it as well so a slow capture cannot stretch the wait (review). A settle
+    timeout of 0 therefore never waits.
+
+    A condition that reads the screen is judged on a freshly captured frame, and
+    a failed capture counts as "not met" (review: `not(...)` around a template
+    condition turned a missing frame into a pass). A condition without a
+    template (`floor_eq`, `all[last_step_ok, ...]`) is not pre-captured."""
+    start = time.monotonic()
+    deadline = start + spec["timeout"]
+    max_polls = max(1, int(math.ceil(spec["timeout"] / SETTLE_POLL_S)))
+    wants_frame = _cond_uses_template(spec["cond"])
+    for _ in range(max_polls):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break                      # the old wait is spent
+        _interruptible_sleep(SETTLE_POLL_S if SETTLE_POLL_S < remaining else remaining)
+        if _cancelled():
+            return False
+        if wants_frame and _wf_screen(force=True) is None:
+            continue                   # no fresh frame: nothing to judge
+        result, _abort = _eval_condition(spec["cond"], wf, True, "false")
+        if result:
+            _log_step(f"[WF] settle: {_describe_condition(spec['cond'])} after "
+                      f"{time.monotonic() - start:.2f}s", wf)
+            return True
+    _log_step(f"[WF] settle: {_describe_condition(spec['cond'])} not seen within {spec['timeout']:.1f}s "
+              f"(continuing)", wf)
+    return False
+
+
+def _settle_after(step: dict, wf):
+    """Run the step's `settle` condition, if it has one (read only)."""
+    spec = _settle_spec(step)
+    if spec is not None and not _cancelled():
+        _settle_wait(spec, wf)
 
 
 def _tap_incident(detail: str):
@@ -540,6 +616,7 @@ def _step_click_template(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] contract floor read failed: {exc}", wf)
     # Phase 4b: the contract floor hold is the delve claim's expiry (set by the
     # floor actuator). A template step must not set floor state itself.
+    _settle_after(step, wf)
     return True
 
 
@@ -550,9 +627,22 @@ def _verify_bomb_selected(tpl_name, cx, cy, jitter, wf) -> bool:
     from features import bomb_select
     detail = ""
     for attempt in range(2):
-        _interruptible_sleep(0.4)
-        img, _w, _h = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
-        ok, detail = bomb_select.selected_at(img, cx, cy)
+        ok = False
+        # 2026-12-14: poll the gold frame (0.4 s in all before) - the gold
+        # appears within a frame or two over gRPC; timeout unchanged, but
+        # bounded by a deadline as well as the poll cap, so a slow capture does
+        # not stretch the wait (review).
+        deadline = time.monotonic() + BOMB_VERIFY_TIMEOUT_S
+        for _ in range(BOMB_VERIFY_POLLS):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            _interruptible_sleep(0.1 if 0.1 < remaining else remaining)
+            img, _w, _h = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0,
+                                     force=True, color=True)
+            ok, detail = bomb_select.selected_at(img, cx, cy)
+            if ok:
+                break
         if ok:
             return True
         if attempt == 0:
@@ -652,6 +742,7 @@ def _step_click_rotating(step: dict, wf: dict) -> bool:
         if not _step_tap(i, cx, cy, jitter=j, hold_ms=hold_ms, name=tpl_name):
             _log_step(f"[WF] click_rotating '{tpl_name}' tap failed", wf)
             return False
+    _settle_after(step, wf)
     return True
 
 
@@ -1371,9 +1462,23 @@ def _step_floor_auto(step: dict, wf: dict) -> bool:
     if not tap(int(pos[0]), int(pos[1]), jitter=3):
         _log_step("[WF] floor_auto: tap failed", wf)
         return True
-    time.sleep(0.8)
-    img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
-    after, _pos = floor_auto._read(img)
+    after = None
+
+    def _switched(img):
+        nonlocal after
+        if img is None:
+            return False
+        try:
+            after, _pos = floor_auto._read(img)
+        except Exception:
+            after = None
+        return after is True
+
+    # 2026-12-14: poll the toggle read (0.8 s in all before); timeout unchanged.
+    # `cancelled` keeps the old `_interruptible_sleep` exit (review).
+    poll_frames(lambda: get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0,
+                                   force=True, color=True)[0],
+                _switched, 0.8, sleep=_interruptible_sleep, cancelled=_cancelled)
     _log_step(f"[WF] floor_auto: switched on" if after else f"[WF] floor_auto: still not on after the tap (read: {after})", wf)
     return True
 
@@ -3032,6 +3137,18 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
     abort=True requests WF abort (only triggered when on_missing='fail_wf'
     AND a template_* condition references a template that cannot be matched)."""
     return _eval_condition_ctx(cond, _CondCtx(wf, last_ok, on_missing))
+
+
+def _cond_uses_template(cond) -> bool:
+    """True when the condition tree reads a template (so it needs a frame)."""
+    if not isinstance(cond, dict):
+        return False
+    if cond.get("kind") in ("template_visible", "template_not_visible"):
+        return True
+    children = cond.get("conditions") if isinstance(cond.get("conditions"), list) else ()
+    sub = cond.get("condition")
+    return any(_cond_uses_template(c) for c in children) or (
+        isinstance(sub, dict) and _cond_uses_template(sub))
 
 
 def _describe_condition(cond: dict) -> str:

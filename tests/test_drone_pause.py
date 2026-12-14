@@ -1,4 +1,5 @@
 """Drone pause mode button (features/drone_pause.py)."""
+import itertools
 from pathlib import Path
 import tempfile
 import unittest
@@ -82,15 +83,17 @@ class BombSelectTest(unittest.TestCase):
 
     def test_click_template_verify_retries_then_fails(self):
         from features import workflows
-        frames = [self._frame(231, 1139), self._frame(231, 1139)]        # never Gem
+        # The verification polls a few frames per attempt (2026-12-14), so the
+        # source repeats: this slot is never Gem here.
+        frames = itertools.repeat(self._frame(231, 1139))
         taps = []
-        with mock.patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+        with mock.patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (next(frames), 900, 1600)), \
                 mock.patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
                 mock.patch.object(workflows, "_interruptible_sleep"), mock.patch.object(workflows, "_log_step"):
             self.assertFalse(workflows._verify_bomb_selected("gem", 139, 1131, 3, {}))
         self.assertEqual(len(taps), 1)                                    # one more tap, then fail
-        frames = [self._frame(139, 1131)]
-        with mock.patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+        frames = itertools.repeat(self._frame(139, 1131))
+        with mock.patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (next(frames), 900, 1600)), \
                 mock.patch.object(workflows, "_interruptible_sleep"), mock.patch.object(workflows, "_log_step"):
             self.assertTrue(workflows._verify_bomb_selected("gem", 139, 1131, 3, {}))
 

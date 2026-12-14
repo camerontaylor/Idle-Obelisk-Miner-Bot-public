@@ -69,12 +69,22 @@ const STEP_TYPES = [
   {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
 ];
 
+// Post-action settle (owner 2026-12-14): after the step's taps, poll fresh
+// frames until this condition holds instead of a fixed Sleep After. Read
+// only: it never taps again and never fails the step; a timeout continues
+// exactly like the old sleep.
+const SETTLE_FIELDS = [
+  {k:'settle',           label:'Settle (wait for, read only)', type:'cond', hint:'Optional condition as JSON, e.g. {"kind":"template_visible","template":"menu/this_prestige/contracts_tpl","roi":[10,769,890,1400],"threshold":0.9}. After this step\u0027s taps the engine polls fresh frames until it holds, then continues. Blank = no settle.'},
+  {k:'settle_timeout_s', label:'Settle Timeout (s)',           type:'num', step:0.1, hint:'Blank = 1 s. The check is read only; on timeout the step continues as after the old Sleep After.'},
+];
+
 const STEP_FIELDS = {
   'tap_roi': [
     {k:'roi',              label:'ROI (x1,y1,x2,y2)', type:'roi'},
     {k:'jitter',           label:'Jitter (px)',       type:'num', step:1},
     {k:'count',            label:'Count (repeats)',   type:'num', step:1, hint:'Blank/1 = single tap. Higher = repeat N times with interval.'},
     {k:'count_interval_s', label:'Count Interval (s)',type:'num', step:0.05, hint:'Sleep between repeats when Count > 1.'},
+    ...SETTLE_FIELDS,
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'tap_while_lit': [
@@ -96,6 +106,7 @@ const STEP_FIELDS = {
     {k:'expect_roi',          label:'Expect ROI (changed)',           type:'roi', hint:'For Expect = changed: compare only this area (blank = full screen). Use the area the tap should change; the mine animates.'},
     {k:'expect_timeout_s',    label:'Expect Timeout (s)',             type:'num', step:0.1, hint:'Blank = 2 s. Fresh frames are checked about every 0.3 s.'},
     {k:'expect_retries',      label:'Expect Retries',                 type:'num', step:1, hint:'Blank = 1. Extra taps when the expectation is not met (0-5).'},
+    ...SETTLE_FIELDS,
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'swipe': [
@@ -106,6 +117,7 @@ const STEP_FIELDS = {
     {k:'distance_px',      label:'Distance (px)',     type:'num', step:10, hint:'Blank = use speed preset. Game scroll velocity scales with drag distance.'},
     {k:'count',            label:'Count (repeats)',   type:'num', step:1, hint:'Blank/1 = single swipe. Higher = repeat N times with interval.'},
     {k:'count_interval_s', label:'Count Interval (s)',type:'num', step:0.05, hint:'Sleep between repeats when Count > 1.'},
+    ...SETTLE_FIELDS,
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'click_template': [
@@ -126,6 +138,7 @@ const STEP_FIELDS = {
     {k:'expect_roi',          label:'Expect ROI (changed)',           type:'roi', hint:'For Expect = changed: compare only this area (blank = full screen). Use the area the tap should change; the mine animates.'},
     {k:'expect_timeout_s',    label:'Expect Timeout (s)',             type:'num', step:0.1, hint:'Blank = 2 s. Fresh frames are checked about every 0.3 s.'},
     {k:'expect_retries',      label:'Expect Retries',                 type:'num', step:1, hint:'Blank = 1. Extra taps when the expectation is not met (0-5).'},
+    ...SETTLE_FIELDS,
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'click_rotating': [
@@ -144,6 +157,7 @@ const STEP_FIELDS = {
     {k:'optional',            label:'Optional (no fail if missing)',  type:'bool'},
     {k:'use_prev_screenshot', label:'Use Prev Screenshot',            type:'bool'},
     {k:'log_mode',            label:'Log Mode',                       type:'select', options:['both','hit_only','miss_only','none'], hint:'Which log lines to emit (workflow log_level_step still controls FULL/TXT/UI routing).'},
+    ...SETTLE_FIELDS,
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'wait': [
@@ -528,6 +542,11 @@ function collectWorkflows(){
         if(r.error){ if(!wfeCondJsonError) wfeCondJsonError = `${slug} ${path}: ${r.error}`; return; }
         v = r.value;
       }
+      else if(ft==='cond'){
+        const r = _parseCondition(v, 'settle');
+        if(r.error){ if(!wfeCondJsonError) wfeCondJsonError = `${slug} ${path}: ${r.error}`; return; }
+        v = r.value;
+      }
       step[fieldKey] = v;
     });
     /* If-block per-step options (on_missing_template) */
@@ -576,6 +595,17 @@ function _parseExpect(text){
   return {value:v};
 }
 
+/* A step's settle: one condition object as JSON, or blank for none. */
+function _parseCondition(text, label){
+  const t = String(text==null?'':text).trim();
+  if(t==='') return {value:null};
+  let v;
+  try { v = JSON.parse(t); } catch(e){ return {error:`${label}: a JSON condition object (${e.message})`}; }
+  if(!v || typeof v !== 'object' || Array.isArray(v) || typeof v.kind !== 'string')
+    return {error:`${label}: a JSON condition object with a kind`};
+  return {value:v};
+}
+
 /* Parse a combinator's JSON children into condObj[key]; returns an error
    message (condObj unchanged) or ''. */
 function _applyCondJson(condObj, key, text){
@@ -607,6 +637,9 @@ function _wfeStripNullSteps(data){
       if(st.expect_roi == null || (Array.isArray(st.expect_roi) && !st.expect_roi.length)) delete st.expect_roi;
       if(st.expect_timeout_s == null || st.expect_timeout_s === '') delete st.expect_timeout_s;
       if(st.expect_retries == null || st.expect_retries === '') delete st.expect_retries;
+      /* Post-action settle (2026-12-14): a blank wait stays out of the step. */
+      if(st.settle == null || st.settle === '') delete st.settle;
+      if(st.settle_timeout_s == null || st.settle_timeout_s === '') delete st.settle_timeout_s;
       if(st.type === 'if'){
         (st.branches||[]).forEach(br=>{ if(br && typeof br==='object') cleanList(br.steps); });
         if(Array.isArray(st.else_steps)) cleanList(st.else_steps);

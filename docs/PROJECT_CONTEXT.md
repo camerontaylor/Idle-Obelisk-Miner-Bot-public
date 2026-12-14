@@ -36,6 +36,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. `INPUT_METHOD` picks the backend below them: `adb` (default) or `grpc`. |
+| `core/poll.py` | Read-only waits on fresh frames (`poll_frames(screen, predicate, timeout_s, step_s, sleep, now)`): a failed capture is skipped, the poll count and the wall clock are bounded by the timeout, so a timeout costs the old fixed sleep. Used by the workflow `settle` field and the menu, floor, auto-fire and purchase waits. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). |
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
 | `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
@@ -416,6 +417,13 @@ conditions read these values.
   `tap_xy` take `expect` (a condition or `"changed"`): a dropped tap is
   re-tapped, then the step fails with an incident bundle; see RELIABILITY
   "Verified Taps".
+  `settle` (2026-12-14): a
+  read-only post-step wait on `tap_roi`, `tap_xy`, `swipe`, `click_template`
+  and `click_rotating`: one condition polled on fresh frames up to
+  `settle_timeout_s` (default 1.0, normally the fixed `sleep_after` it
+  replaces); it never taps again and never fails the step. `core/poll.py`
+  (`poll_frames`) is the shared read-only poll it uses; see
+  [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md).
   **Trigger queue** (2026-12-03, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)
   stage 1): `workflows.queue_run(slug, priority, expires_s, source)` (Founders
   after a claim) and the `trigger_workflow` step queue a run in `_triggers`.

@@ -1,6 +1,7 @@
 """ui_nav: where() names the fixture screens; back_to_mine closes pages,
 re-checks after each tap and never taps an unknown screen; targets'
 close helper keeps its one-tap behaviour."""
+import itertools
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -45,11 +46,19 @@ class WhereTests(unittest.TestCase):
                          ui_nav.floors.PANEL_CLOSE)
 
 
+def frames(*imgs):
+    """A screen() that returns `imgs` in order and then repeats the last one:
+    back_to_mine polls for the page change (2026-12-14), so a closed page stays
+    as it is on every further read."""
+    shots = itertools.chain(imgs, itertools.repeat(imgs[-1]))
+    return lambda: next(shots)
+
+
 class BackToMineTests(unittest.TestCase):
     def run_nav(self, screens, max_steps=4):
-        shots = iter(screens)
+        shots = frames(*screens)
         tap, log = Mock(), Mock()
-        page = ui_nav.back_to_mine(lambda: next(shots), tap, lambda _s: None, log, max_steps=max_steps)
+        page = ui_nav.back_to_mine(shots, tap, lambda _s: None, log, max_steps=max_steps)
         return page, tap, log
 
     def test_closes_a_page_and_verifies(self):
@@ -59,9 +68,35 @@ class BackToMineTests(unittest.TestCase):
         log.assert_not_called()
 
     def test_page_over_menu_takes_two_taps(self):
+        # The main menu must still be up on the frame read after the poll (the
+        # next tap is taken from a fresh frame, review 2026-12-14): with the
+        # mine already on that frame one close is enough.
         page, tap, _log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                        frame("targets/main_menu.png"),
                                         frame("floors/mine_deepest_floor.png")])
         self.assertEqual((page, tap.call_count), ("mine", 2))
+
+    def test_one_close_when_the_poll_already_landed_on_the_mine(self):
+        page, tap, _log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                        frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 1))
+
+    def test_an_unknown_transition_frame_does_not_end_the_poll(self):
+        # A popup/transition frame ("unknown") between the page and the main
+        # menu used to end the poll early and stop the navigation (review).
+        page, tap, _log = self.run_nav([frame("targets/workshop_page.png"),
+                                        frame("lootbug/bank_popup_overlay.png"),
+                                        frame("targets/main_menu.png"),
+                                        frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 1))
+
+    def test_no_tap_from_a_stale_frame_when_the_capture_after_the_poll_fails(self):
+        # The poll saw the main menu, then the capture for the next tap failed:
+        # the old code tapped the X from that stale frame (review).
+        page, tap, log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                       None, frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("no screenshot", 1))
+        self.assertIn("not tapping blindly", log.call_args.args[0])
 
     def test_unknown_screen_is_never_tapped(self):
         page, tap, log = self.run_nav([frame("lootbug/bank_popup_overlay.png")])
@@ -91,12 +126,14 @@ class TargetsCloseTests(unittest.TestCase):
         for first, taps in (("targets/workshop_page.png", 1), ("targets/main_menu.png", 1),
                             ("floors/mine_deepest_floor.png", 0), ("lootbug/bank_popup_overlay.png", 0)):
             with self.subTest(first=first):
-                shots = iter([frame(first), frame("targets/main_menu.png")])
+                shots = frames(frame(first), frame("targets/main_menu.png"))
                 tap, sleep = Mock(), Mock()
-                targets._close_page(lambda: next(shots), tap, sleep)
+                targets._close_page(shots, tap, sleep)
                 self.assertEqual(tap.call_count, taps)
                 if taps:
-                    sleep.assert_called_once_with(0.8)
+                    # back_to_mine polls for the page change in 0.15 s steps
+                    # instead of one 0.8 s sleep (2026-12-14).
+                    sleep.assert_called_with(0.15)
 
 
 if __name__ == "__main__":

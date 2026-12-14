@@ -43,6 +43,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from core.poll import poll_frames
 from features import floors, ore_map, ui_nav
 
 # None: under settings.TEMP_DIR (temp/targets.json, temp/targets/ live; a
@@ -565,7 +566,7 @@ def _close_page(screen, tap, sleep):
     ui_nav.back_to_mine(screen, tap, sleep, max_steps=1)
 
 
-def _open_page(screen, tap, sleep, page):
+def _open_page(screen, tap, sleep, page, row_tpl=None):
     _close_page(screen, tap, sleep)        # a menu left open
     img = screen()
     if img is None:
@@ -574,27 +575,35 @@ def _open_page(screen, tap, sleep, page):
     if not m["found"]:
         return None
     tap(m["cx"], m["cy"])
-    sleep(0.9)
-    img = screen()
-    if img is None:
+    # 2026-12-14: poll for the menu tile instead of the fixed 0.9 s; the old
+    # wait is the timeout, so a slow menu is no slower.
+    img, found = floors._wait_template(screen, sleep, TILES[page], TILE_ROI, 0.9)
+    if img is None or not found:
         return None
     tile = floors._found(_gray(img), TILES[page], TILE_ROI, 0.85)
     if not tile["found"]:
         _close_page(screen, tap, sleep)
         return None
     tap(tile["cx"], tile["cy"])
-    sleep(1.2)
+    if row_tpl:
+        img, _ = floors._wait_template(screen, sleep, row_tpl, ROW_ROI, 1.2)
+    else:
+        sleep(1.2)
     if page in TABS:
         tap(*TABS[page])
-        sleep(1.0)
-    return screen()
+        if row_tpl:
+            img, _ = floors._wait_template(screen, sleep, row_tpl, ROW_ROI, 1.0)
+        else:
+            sleep(1.0)
+        return screen()
+    return img
 
 
 def check_page(screen, tap, sleep, log, cfg):
     """Open the page, read (and buy) the row, close it. Returns
     (result, row or None, bought_now)."""
     page, name, tpl = cfg["page"], cfg["name"], cfg["row_template"]
-    img = _open_page(screen, tap, sleep, page)
+    img = _open_page(screen, tap, sleep, page, row_tpl=tpl)
     if img is None:
         return "page did not open", None, False
     try:
@@ -611,8 +620,19 @@ def check_page(screen, tap, sleep, log, cfg):
             x1, y1, x2, y2 = lay["level"]
             before = _gray(img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
         tap(*row["buy"])
-        sleep(1.0)
-        after_img = screen()
+        # 2026-12-14: poll for the purchase showing (button dark, or the two-tap
+        # arm); the 1.0 s wait is the timeout. Only a positive read of the new
+        # state ends it early: an unreadable frame (a dialog, a transition) is
+        # no evidence of a purchase, so it keeps waiting to the old duration
+        # (review P3-c). The cost boxes are left out for the same reason.
+        def _changed(im):
+            r = read_row(im, tpl, page, cfg.get("label_dy", 0))
+            if r is None:
+                return False
+            if bool(r["lit"]) != bool(row["lit"]):
+                return True
+            return buy_armed(im, *row["buy"])
+        after_img, _ = poll_frames(screen, _changed, 1.0, sleep=sleep)
         if after_img is not None and buy_armed(after_img, *row["buy"]):
             # Two-tap button (Gild Statue: first tap arms, orange; 21:40 the
             # single tap only armed it).
@@ -625,6 +645,16 @@ def check_page(screen, tap, sleep, log, cfg):
         if after is None and not lay.get("gone_ok", True):
             _save_crop(name + "_after_buy", after_img, 800, page)
             return "Buy tapped, page covered (dialog?)", row, False
+        if after is None:
+            # A row that is gone counts only when a later fresh frame still cannot
+            # see it: one unreadable frame (a dialog, a transition, a redraw) is no
+            # evidence of a purchase and was counted as one before (review). The
+            # poll above waits for a positive read, so it can end on such a frame.
+            later = screen()
+            if later is None:
+                return "Buy tapped, no frame to confirm the row is gone", row, False
+            after_img = later
+            after = read_row(after_img, tpl, page, cfg.get("label_dy", 0))
         changed = after is None or not after["lit"]
         if not changed and before is not None:
             x1, y1, x2, y2 = lay["level"]
@@ -655,20 +685,25 @@ def move_to(screen, tap, sleep, floor):
     img = floors._open_panel(screen, tap, sleep)
     if img is None:
         return "floor panel did not open"
-    world_tab = floors.WORLD1_TAB if floor <= floors.WORLD1_LAST else floors.WORLD2_TAB
+    world = 1 if floor <= floors.WORLD1_LAST else 2
+    world_tab = floors.WORLD1_TAB if world == 1 else floors.WORLD2_TAB
     tap(*world_tab)
-    sleep(0.8)
-    img = screen()
+    # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before). The
+    # requested world must be the selected tab: on the transition the other
+    # world's buttons are still drawn, and panel_current_floor then reads a
+    # floor of that world (review).
+    img, _ = poll_frames(screen, lambda im: floors.panel_world(im) == world and floors.world_has_floors(im),
+                         0.8, sleep=sleep)
     current = floors.panel_current_floor(img) if img is not None else None
     if current is not None:
         floors._note_panel(img)
     if current == floor:
         tap(*floors.PANEL_CLOSE)
-        sleep(0.5)
+        poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 0.5, sleep=sleep)
         return f"on floor {floor}"
     local = floor - floors.WORLD1_LAST if floor > floors.WORLD1_LAST else floor
     tap(*floors.floor_button(local))
-    sleep(1.5)
+    poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 1.5, sleep=sleep)
     floors._note_move(floor)
     return f"moved to floor {floor} (was {current})"
 

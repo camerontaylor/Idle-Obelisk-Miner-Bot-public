@@ -406,6 +406,9 @@ TAP = {"jitter": I, "hold_ms": optional(I)}
 EXPECT = {"expect": lambda v, p: None, "expect_roi": optional_roi,
           "expect_timeout_s": optional(number(0, 60)),
           "expect_retries": optional(number(0, 5, integer=True))}
+# Post-action settle (features/workflows.py _settle_*): one condition polled
+# on fresh frames after the step's own taps; read only, never re-taps.
+SETTLE = {"settle": lambda v, p: None, "settle_timeout_s": optional(number(0, 60))}
 MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "offset_x": number(-100000, integer=True), "offset_y": number(-100000, integer=True),
          "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean, "hold_floor_s": number(0, 3600),
@@ -445,16 +448,16 @@ def _on_done(value, path):
 
 
 STEPS = {
-    "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
-    "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT},
+    "tap_roi": {"roi": roi, "jitter": I, **REPEAT, **SETTLE},
+    "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT, **SETTLE},
     "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},
     "swipe": {"direction": choice("up", "down"), "speed": choice("slow", "mid", "fast"),
               "area": optional_roi, "duration_ms": optional(number(1, integer=True)),
-              "distance_px": optional(number(1, integer=True)), **REPEAT},
-    "click_template": {**MATCH, **EXPECT},
+              "distance_px": optional(number(1, integer=True)), **REPEAT, **SETTLE},
+    "click_template": {**MATCH, **EXPECT, **SETTLE},
     "click_rotating": {**MATCH, "rotations": optional(number(1, 3600, integer=True)),
                        "mask": choice("circle", "none"), "downscale": optional(number(1, integer=True)),
-                       "log_mode": choice("both", "hit_only", "miss_only", "none")},
+                       "log_mode": choice("both", "hit_only", "miss_only", "none"), **SETTLE},
     "wait": {"seconds": N},
     "wait_stable": {"roi": optional_roi, "threshold": optional(number(0, 255)),
                     "stable_s": optional(number(0, 60)), "timeout_s": optional(number(0, 600)),
@@ -609,6 +612,17 @@ def _validate_expect(value, path, enabled):
         _error(path, "use_prev_screenshot is not allowed in an expectation (it needs fresh frames)")
 
 
+def _validate_settle(value, path, enabled):
+    """A step's post-action settle: one condition, polled on fresh frames
+    after the step's own taps (read only, never re-taps). Conditions only (no
+    "changed"), and no use_prev_screenshot anywhere inside."""
+    if not isinstance(value, dict):
+        _error(path, "expected a condition object")
+    _validate_condition(value, path, enabled)
+    if _uses_prev_screenshot(value):
+        _error(path, "use_prev_screenshot is not allowed in a settle (it needs fresh frames)")
+
+
 def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_depth=MAX_IF_DEPTH):
     if not isinstance(steps, list):
         _error(path, "expected list of steps")
@@ -643,6 +657,9 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
             relative_path(step["template"], f"{sp}.template")
         if kind in ("click_template", "tap_xy") and step.get("expect") not in (None, ""):
             _validate_expect(step["expect"], f"{sp}.expect", not disabled)
+        if kind in ("click_template", "click_rotating", "tap_xy", "tap_roi", "swipe") \
+                and step.get("settle") not in (None, ""):
+            _validate_settle(step["settle"], f"{sp}.settle", not disabled)
         if kind == "rainbow_check":
             buckets = step.get("hue_buckets") or 12
             minimum = step.get("min_hue_buckets") if step.get("min_hue_buckets") not in (None, "") else 5

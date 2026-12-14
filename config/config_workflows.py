@@ -108,28 +108,72 @@ def _menu_open(note, tile, tile_roi, retries=1, timeout_s=2.0):
     The poll (>= 0.3 s + a capture) replaces most of the old 0.9 s sleep.
     `retries` > 1 where taps are dropped for longer (prestige: see below)."""
     return {'type': 'click_template', 'note': note, 'template': 'menu/main_menu_tpl',
-            'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.4,
+            'roi': [350, 1470, 550, 1560], 'threshold': 0.85,
             'expect': {'kind': 'template_visible', 'template': tile, 'roi': list(tile_roi), 'threshold': 0.9},
             'expect_timeout_s': timeout_s, 'expect_retries': retries}
 
 
 PIN_ROI = [40, 1465, 360, 1560]     # features/pins.py: the three page pins left of the menu button
+CLOSE_ROI = [405, 1471, 658, 1546]  # the shared X (features/ui_nav.py CLOSE_ROI): 1.00 on every page
 
 
-def _open_page(pin, menu_note, tile, tile_roi, tile_note):
+def _menu_page_open():
+    """Settle condition: the shared X is visible, so a menu page is open. Read
+    only (features/workflows.py `settle`); the X scores 0.27 on the mine.
+    Only for closing: opening a specific page settles on `_page_open`, because
+    the X is on the source page as well (review 2026-12-14)."""
+    return {'kind': 'template_visible', 'template': 'menu/close_menu_tpl',
+            'roi': list(CLOSE_ROI), 'threshold': 0.9}
+
+
+# A template only the named page shows, at the roi/threshold it is used with in
+# the live steps (all four are drawn on every visit, which is why the steps
+# below already rely on them).
+PAGE_MARKERS = {
+    'contracts': ('menu/this_prestige/contracts/complete_tpl', [300, 410, 600, 520], 0.9),
+    'craft': ('menu/this_prestige/craft/craft_all_tpl', [480, 1395, 780, 1470], 0.85),
+    'sell': ('menu/this_prestige/sell/sell_all_label_tpl', [380, 1380, 640, 1480], 0.9),
+    'upgrades': ('menu/this_prestige/upgrades/buy_all_tpl', [600, 1395, 880, 1470], 0.85),
+}
+
+
+def _page_open(page):
+    """Settle condition: the destination page's own marker is visible, so the
+    step after the tile/pin tap starts on that page and not on the page it was
+    tapped from (review 2026-12-14: the shared X is on every page, so it did
+    not prove the tap was taken). Read only."""
+    tpl, roi, thr = PAGE_MARKERS[page]
+    return {'kind': 'template_visible', 'template': tpl, 'roi': list(roi), 'threshold': thr}
+
+
+def _close_menu(note, timeout_s=0.8):
+    """Tap the shared X and continue as soon as it is gone (settle, read only)
+    instead of a fixed sleep (2026-12-14). `timeout_s` is the old wait, so a
+    dropped close costs the same and a normal one costs the poll."""
+    return {'type': 'click_template', 'note': note, 'template': 'menu/close_menu_tpl',
+            'roi': list(CLOSE_ROI), 'threshold': 0.9, 'optional': True,
+            'settle': {'kind': 'not', 'condition': _menu_page_open()},
+            'settle_timeout_s': timeout_s}
+
+
+def _open_page(pin, menu_note, tile, tile_roi, tile_note, page=None):
     """Open a menu page by its pin when the bottom bar shows it (owner
     2026-12-06: the pins are on the mine and on every menu page; features/pins.py),
-    else main menu -> tile as before. The pin tap reuses the condition's frame."""
+    else main menu -> tile as before. The pin tap reuses the condition's frame.
+    Both branches wait for the destination's own marker (`_page_open`), so the
+    next step never runs on the page the tap started from; 1.0 s is the old wait."""
     tpl = f'pins/{pin}_pin_tpl'
+    open_cond = _page_open(page or pin)
     return {'type': 'if', 'on_missing_template': 'false', 'note': f'{pin} pin, else the main menu',
             'branches': [{'condition': {'kind': 'template_visible', 'template': tpl, 'roi': PIN_ROI,
                                         'threshold': 0.9},
                           'steps': [{'type': 'click_template', 'note': f'{pin} pin', 'template': tpl,
                                      'roi': PIN_ROI, 'threshold': 0.9, 'use_prev_screenshot': True,
-                                     'sleep_after': 1.0}]}],
+                                     'settle': open_cond, 'settle_timeout_s': 1.0}]}],
             'else_steps': [_menu_open(menu_note, tile, tile_roi),
                            {'type': 'click_template', 'note': tile_note, 'template': tile,
-                            'roi': list(tile_roi), 'threshold': 0.9, 'sleep_after': 1.0}]}
+                            'roi': list(tile_roi), 'threshold': 0.9,
+                            'settle': open_cond, 'settle_timeout_s': 1.0}]}
 
 
 # settings CONTRACT_PLAN (owner 2026-12-11, docs/CONTRACTS.md "The plan to contract 800").
@@ -215,14 +259,14 @@ WORKFLOWS = {
         'name': 'Craft All + Buy All',
         'order': 5,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open'),
             {'type': 'if', 'on_missing_template': 'false',
              'note': 'settings SELL_SURPLUS (owner 2026-12-09): sell the World 2 ores the previous pass crafted, before Craft All',
              'branches': [{'condition': {'kind': 'sell_surplus_on'}, 'steps': [
                  _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
-                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.2},
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9,
+                  'settle': _page_open('sell'), 'settle_timeout_s': 1.2},
                  {'type': 'if', 'on_missing_template': 'false', 'note': 'only on the Sell page',
                   'branches': [{'condition': {'kind': 'template_visible', 'template': 'menu/this_prestige/sell/sell_all_label_tpl',
                                               'roi': [380, 1380, 640, 1480], 'threshold': 0.9}, 'steps': [
@@ -282,8 +326,7 @@ WORKFLOWS = {
                     {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
                      'label': 'craft_and_buy'},
              ]}]},
-            {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
+            _close_menu('close the page', timeout_s=0.3),
         ],
     },
     'exp_gain_rush': {
@@ -336,11 +379,11 @@ WORKFLOWS = {
         'name': 'Contracts: Buy Priority Upgrades',
         'order': 6,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open'),
             _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
             {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
-             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+             'roi': [10, 769, 890, 1400], 'threshold': 0.9,
+             'settle': _page_open('contracts'), 'settle_timeout_s': 1.0},
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted (10 points each); Auto Complete does not do it while the page is open',
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
@@ -406,8 +449,7 @@ WORKFLOWS = {
                           'strict_order': False},
                      ]}]},
              ]},
-            {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
+            _close_menu('close the page', timeout_s=0.3),
         ],
     },
     'contracts_delve': {
@@ -428,21 +470,20 @@ WORKFLOWS = {
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'note': 'only while Plenty/Transmuter are past the excess count (owner 2026-12-04), not while parked on a star floor (Auto-catch buff) or farming for a target, and not during a contract floor hold',
              'branches': [{'condition': {'kind': 'delve_active'}, 'steps': [
-                 {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-                  'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+                 _close_menu('close a menu left open'),
                  # 2026-12-05 01:04 (incident bundle): the main-menu tap right after a
                  # Grainbow run was dropped; the verified tap taps it once more.
                  _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
-                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9,
+                  'settle': _page_open('contracts'), 'settle_timeout_s': 1.0},
                  {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted',
                   'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
                   'sleep_after': 1.0},
                  {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
                   'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
-                 {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-                  'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
+                 _close_menu('close the page', timeout_s=0.3),
                  # Owner 2026-12-05: the bombs follow the jump at once (Plenty / Transmuter in
                  # excess, Mega / Infinity off), not at the floor manager's next run (~60 s).
                  dict(_AUTOFIRE_STEP, note='auto-fire for the contract floor now'),
@@ -463,8 +504,7 @@ WORKFLOWS = {
         'name': 'Event: Collect Ores',
         'order': 8,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open'),
             {'type': 'click_template', 'note': 'Event button on the mine HUD: the template is the "Event" label, '
                      'which does not react; the tap goes 50 px up onto the seasonal icon',
              'template': 'event/event_button_tpl', 'roi': [780, 940, 900, 1120], 'threshold': 0.85,
@@ -478,8 +518,7 @@ WORKFLOWS = {
             {'type': 'event_collect', 'mode': 'click', 'dwell_ms': 260, 'hold_ms': 500, 'max_holds': 6, 'max_hold_ms': 2000,
              'max_passes': 8, 'max_seconds': 60, 'threshold': 0.3, 'optional': True, 'snowflakes': False,
              'arrive_s': 4.0, 'field_cap': 20},
-            {'type': 'click_template', 'note': 'back to the mine', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
+            _close_menu('back to the mine', timeout_s=0.3),
         ],
     },
     'auto_prestige': {
@@ -538,8 +577,7 @@ WORKFLOWS = {
         'name': 'Challenge claim',
         'order': 92,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open'),
             # the tile's label: the yellow dot covers the icon's corner (challenges_tpl 0.855 then)
             _menu_open('open the main menu', 'menu/permanent/challenges_label_tpl', [10, 100, 890, 770]),
             {'type': 'click_template', 'note': 'Challenges tile (icon above its label)',
@@ -553,8 +591,7 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'again if the button asks for a confirming tap or the next challenge is ready too',
              'template': 'menu/permanent/challenges/complete_challenge_tpl', 'roi': [250, 480, 650, 720],
              'threshold': 0.7, 'optional': True, 'sleep_after': 1.5},
-            {'type': 'click_template', 'note': 'close the menu', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.5},
+            _close_menu('close the menu', timeout_s=0.5),
         ],
     },
     'prestige': {
@@ -569,8 +606,7 @@ WORKFLOWS = {
         'name': 'Prestige',
         'order': 90,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open'),
             # watcher 2026-12-09: the prestige often starts while the run climbs back to
             # the hold floor with Auto on; a floor loads every ~0.5 s for ~8 s and the game
             # drops taps meanwhile (00:08, 00:47, 01:38: 2 tries in ~5 s both lost).
@@ -598,8 +634,7 @@ WORKFLOWS = {
                  {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
                   'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
                   'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
-                 {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-                  'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+                 _close_menu('close the page'),
              ]}]},
             _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400],
                        retries=5, timeout_s=3.0),
@@ -702,8 +737,7 @@ WORKFLOWS = {
             {'type': 'tap_lit_buttons', 'note': 'buy affordable PP upgrades (right column only: the Prestige button is not in it)',
              'roi': [640, 150, 870, 1465], 'max_taps': 30, 'min_red': 130, 'wait_s': 0.7,
              'confirm_roi': [730, 180, 898, 220]},
-            {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            _close_menu('close the page'),
             # owner 2026-12-09: floor Auto last (it was first from 2026-12-08; the climb it
             # started dropped the menu taps). The toggle is only visible on the mine.
             {'type': 'floor_auto', 'note': 'switch floor Auto on for the new run'},
@@ -907,9 +941,7 @@ WORKFLOWS = {
         'name': 'Bomb-Rotation',
         'order': 10,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open (it hides the bomb panel)',
-             'template': 'menu/close_menu_tpl', 'roi': [405, 1471, 658, 1546], 'threshold': 0.9,
-             'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open (it hides the bomb panel)'),
             {'type': 'if', 'on_missing_template': 'false', 'note': 'open the panel if it is closed, and close it again afterwards',
              'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/bombinterface_closed_tpl',
                                          'roi': [740, 1206, 893, 1469], 'threshold': 0.85},
@@ -994,9 +1026,7 @@ WORKFLOWS = {
         'name': 'Grainbow: hunt on cheap floors',
         'order': 14,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open (it hides the bomb panel)',
-             'template': 'menu/close_menu_tpl', 'roi': [405, 1471, 658, 1546], 'threshold': 0.9,
-             'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open (it hides the bomb panel)'),
             {'type': 'grainbow'},
         ],
     },
@@ -1013,9 +1043,7 @@ WORKFLOWS = {
         'name': 'Bombs: spend Cherry charges',
         'order': 13,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open (it hides the bomb panel)',
-             'template': 'menu/close_menu_tpl', 'roi': [405, 1471, 658, 1546], 'threshold': 0.9,
-             'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open (it hides the bomb panel)'),
             {'type': 'if', 'on_missing_template': 'false',
              'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/bombinterface_closed_tpl',
                                          'roi': [740, 1206, 893, 1469], 'threshold': 0.85},
@@ -1050,9 +1078,7 @@ WORKFLOWS = {
         'name': 'Buff zone: Chaos Totem on Bomb Recharge',
         'order': 16,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open (it hides the bomb panel)',
-             'template': 'menu/close_menu_tpl', 'roi': [405, 1471, 658, 1546], 'threshold': 0.9,
-             'optional': True, 'sleep_after': 0.8},
+            _close_menu('close a menu left open (it hides the bomb panel)'),
             {'type': 'click_template', 'note': 'close the bomb panel if open (the bag needs the mine)',
              'template': 'bomb_interface/bombinterface_opened_tpl', 'roi': [740, 1206, 893, 1469],
              'threshold': 0.85, 'optional': True, 'sleep_after': 0.5},

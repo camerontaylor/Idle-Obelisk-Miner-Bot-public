@@ -1640,6 +1640,11 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         floors._applied = "mega"
         floors._world1_done = True   # no floor panel read
+        # The charge memories are kept across prestiges on purpose (mega/plenty
+        # stocks do not reset), so a counts read left by another test decides
+        # this one's bomb; clear them here.
+        floors._last_early.clear()
+        floors._last_exp_count = None
         logs = []
         try:
             with mock.patch.object(floors, "current_floor", return_value=64), \

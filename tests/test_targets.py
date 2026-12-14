@@ -17,6 +17,10 @@ def _img(name):
     return cv2.imread(str(DATA / name))
 
 
+def _floor_img(name):
+    return cv2.imread(str(DATA.parent / "floors" / name))
+
+
 class OreMapTest(unittest.TestCase):
     def test_split_rule(self):
         self.assertEqual(ore_map.floor_ores(7), {"Adamant": 0.8, "Runite": 0.2})   # seen in game
@@ -143,6 +147,75 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(r[0], "bought")
         self.assertEqual(len(taps), 2)
 
+    def test_unreadable_frame_does_not_end_the_purchase_poll(self):
+        """Review P3-c on PR #72: the 1.0 s purchase poll may only end early on a
+        positive read of the new state. A blank frame (a dialog, a transition)
+        must keep it waiting, as the old fixed wait did, instead of counting the
+        purchase from the next sample."""
+        lit, dark = _img("construct_statues_lit.png"), _img("construct_statues.png")
+        blank = _img("main_menu.png")                  # no statue row on it
+        row = {"cy": 665, "lit": True, "buy": (708, 1265)}
+        after_row = {"cy": 665, "lit": False, "buy": (708, 1265)}
+
+        def _read(img, _tpl, _page, _dy=0):
+            if img is lit:
+                return row
+            if img is dark:
+                return after_row
+            return None                                # the transient frame
+
+        frames = iter([blank, dark, dark])
+        captures = []
+
+        def screen():
+            f = next(frames)
+            captures.append("blank" if f is blank else "dark")
+            return f
+
+        with mock.patch.object(targets, "read_row", side_effect=_read), \
+                mock.patch.object(targets, "_open_page", return_value=lit), \
+                mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                mock.patch.object(targets, "buy_armed", return_value=False), \
+                mock.patch.object(targets, "_add_bought", return_value=1):
+            r = targets.check_page(screen, lambda *a: None, lambda s: None, lambda m: None,
+                                   {"page": "construct_statues", "name": "g", "purchases": 1,
+                                    "row_template": "workflows/targets/statues_gem_icon_tpl.png"})
+        self.assertEqual(captures, ["blank", "dark"])     # the blank frame did not end the wait
+        self.assertEqual(r[0], "bought")
+
+    def test_a_gone_row_needs_a_later_frame_before_it_counts_as_bought(self):
+        """Review 2026-12-14: a transient unreadable row (a dialog, a transition)
+        was counted as a purchase. Only a row that a later fresh frame still
+        cannot see counts."""
+        import itertools
+        lit, blank = _img("workshop_page.png"), _img("main_menu.png")
+        row = {"cy": 665, "lit": True, "buy": (708, 1265)}
+
+        def _read(img, _tpl, _page, _dy=0):
+            return row if img is lit else None
+
+        def check(frames):
+            bought = mock.Mock(return_value=1)
+            with mock.patch.object(targets, "read_row", side_effect=_read), \
+                    mock.patch.object(targets, "_open_page", return_value=lit), \
+                    mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                    mock.patch.object(targets, "buy_armed", return_value=False), \
+                    mock.patch.object(targets, "_add_bought", bought):
+                r = targets.check_page(lambda: next(frames, None), lambda *a: None, lambda s: None,
+                                       lambda m: None,
+                                       {"page": "workshop", "name": "g", "purchases": 1,
+                                        "row_template": TPL})
+            return r[0], bought.call_count
+
+        # The row is back on the frame read after the poll: no purchase.
+        self.assertEqual(check(itertools.chain(itertools.repeat(blank, 11), [lit])),
+                         ("Buy tapped, no visible change", 0))
+        # Still gone on that frame: the purchase counts, as before.
+        self.assertEqual(check(itertools.repeat(blank, 14)), ("bought", 1))
+        # No frame to confirm it with: not counted (never a purchase on a guess).
+        self.assertEqual(check(itertools.chain(itertools.repeat(blank, 11), [None])),
+                         ("Buy tapped, no frame to confirm the row is gone", 0))
+
     def test_lit_buy(self):
         pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))
@@ -157,8 +230,52 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_29.png")), 29)
         self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_9.png")), 9)
 
+    def test_panel_world(self):
+        self.assertEqual(floors.panel_world(_img("floor_panel_on_29.png")), 1)
+        self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_current_44.png")), 2)
+        self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_locked.png")), 2)
+        self.assertIsNone(floors.panel_world(_img("main_menu.png")))
+
     def test_parse_costs(self):
         self.assertEqual(targets.parse_costs("-, Lapis,Quartz"), [None, "Lapis", "Quartz"])
+
+
+class MoveToWorldTests(unittest.TestCase):
+    """move_to waits for the *requested* world tab (review 2026-12-14): on the
+    switch the other world's floor buttons are still drawn, and reading them
+    reported the wrong current floor."""
+
+    def run_move(self, floor, frames):
+        shots = iter(frames)
+        taps = []
+        with mock.patch.object(floors, "_open_panel", return_value=frames[0]), \
+                mock.patch.object(floors, "_note_panel"), mock.patch.object(floors, "_note_move"):
+            result = targets.move_to(lambda: next(shots, None), lambda *xy: taps.append(xy),
+                                     lambda _s: None, floor)
+        return result, taps
+
+    def test_world2_move_ignores_the_world1_buttons_still_drawn(self):
+        world1, world2 = _floor_img("floor_panel_world1_floors_1_17.png"), _floor_img("floor_panel_world2_current_44.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        result, taps = self.run_move(44, [world1, world1, world2, mine, mine])
+        self.assertEqual(result, "on floor 44")          # already there: no floor tap
+        self.assertIn(floors.PANEL_CLOSE, taps)
+
+    def test_world1_move_waits_for_its_own_tab(self):
+        world2, world1 = _floor_img("floor_panel_world2_current_44.png"), _img("floor_panel_on_29.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        result, taps = self.run_move(29, [world2, world2, world1, mine, mine])
+        self.assertEqual(result, "on floor 29")
+        self.assertIn(floors.PANEL_CLOSE, taps)
+
+    def test_a_locked_target_world_keeps_the_old_wait(self):
+        # A locked world draws no floor buttons: the poll runs to the old 0.8 s
+        # and the move continues as before (read only, never fails).
+        locked = _floor_img("floor_panel_world2_locked.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        result, taps = self.run_move(50, [locked] * 3 + [mine] * 3)
+        self.assertEqual(result, "moved to floor 50 (was None)")
+        self.assertIn(floors.floor_button(50 - floors.WORLD1_LAST), taps)
 
 
 class TargetFlowTest(unittest.TestCase):

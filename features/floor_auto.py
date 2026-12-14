@@ -23,6 +23,7 @@ import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
 from core.game_state import is_game_running
+from core.poll import poll_frames
 from core.screen_cache import get_cached_screen, get_screen
 from core.tapper import tap
 
@@ -175,9 +176,19 @@ def check_once() -> str:
         if not tap(int(pos[0]), int(pos[1]), jitter=3):
             _log("[FLOOR_AUTO] tap failed", "FULL")
             return "failed"
-        time.sleep(0.8)
-        img, _w, _h = get_screen(_SLOT, max_age=0.0, force=True, color=True)
-        on, _pos = _read(img)
+        # 2026-12-14: poll the toggle (0.8 s in all before); the action lock is
+        # held during this wait, so the usual 0.2-0.3 s is worth it.
+        result = {"on": None}
+
+        def _switched(img):
+            if img is None:
+                return False
+            result["on"], _p = _read(img)
+            return result["on"] is True
+
+        poll_frames(lambda: get_screen(_SLOT, max_age=0.0, force=True, color=True)[0],
+                    _switched, 0.8, sleep=time.sleep)
+        on = result["on"]
         if on:
             state.floor_auto_restored = getattr(state, "floor_auto_restored", 0) + 1
             _log("[FLOOR_AUTO] floor Auto is on again", "FULL")
