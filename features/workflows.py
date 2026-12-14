@@ -2479,7 +2479,7 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     if complete:   # owner 2026-12-14: rows hidden at their cap still count
         try:
             from features import run_tracker
-            maxed = upgrade_rows.maxed_rows(rows, caps, run_tracker.run_start_ts(), level=level)
+            maxed = upgrade_rows.maxed_rows(rows, caps, run_tracker.run_start_ts(), player_level=level)
         except Exception:
             maxed = {}
     rec = upgrade_rows.record(rows, label, level=level,

@@ -159,8 +159,12 @@ class MergeRecordTest(unittest.TestCase):
             # records have a higher player level and do not count
             lines = [{"ts": 300.0, "level": 163, "rows": {"w2_ultra": 12}}, {"ts": 400.0, "level": 120, "rows": {}}]
             path.write_text("".join(json.dumps(r) + "\n" for r in lines))
-            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, level=120), {})
-            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, level=164), {"w2_ultra": 12})
+            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, player_level=120), {})
+            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, player_level=164), {"w2_ultra": 12})
+            # review P2: every in-run record counts, not only the first
+            lines = [{"ts": 300.0, "level": 100, "rows": {"w2_a": 5}}, {"ts": 400.0, "level": 100, "rows": {"w2_b": 7}}]
+            path.write_text("".join(json.dumps(r) + "\n" for r in lines))
+            self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, player_level=120), {"w2_a": 5, "w2_b": 7})
 
 
     def test_merge_prefers_a_read_level_and_the_higher_one(self):
