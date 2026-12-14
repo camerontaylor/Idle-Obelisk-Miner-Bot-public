@@ -92,7 +92,8 @@ class StreamProbeTest(unittest.TestCase):
             exp.check_stream()
 
     def test_main_rejects_bad_phases(self):
-        for bad in (["--phases", ""], ["--phases", "stream,warp"], ["--reps", "0"], ["--gap-ms", "-1"]):
+        for bad in (["--phases", ""], ["--phases", "stream,warp"], ["--reps", "0"], ["--gap-ms", "-1"],
+                    ["--seconds", "0"], ["--bins", "0"]):
             with self.assertRaises(SystemExit):
                 fsp.main(bad)
 

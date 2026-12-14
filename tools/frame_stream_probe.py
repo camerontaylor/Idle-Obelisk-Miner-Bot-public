@@ -34,7 +34,6 @@ import argparse
 import json
 import math
 import random
-import resource
 import statistics
 import subprocess
 import sys
@@ -274,8 +273,7 @@ def proc_cpu_s(pid):
 
 
 def self_cpu_s():
-    r = resource.getrusage(resource.RUSAGE_SELF)
-    return r.ru_utime + r.ru_stime
+    return time.process_time()          # user + system CPU of this process (portable; no `resource` on Windows)
 
 
 def pct(xs, q):
@@ -317,7 +315,9 @@ class Experiment:
         return window
 
     def stream_stats(self, since):
-        fr = [f for f in self.stream.frames if f[2] >= since]
+        with self.stream.cond:              # the reader thread appends concurrently: copy under its lock
+            snapshot = list(self.stream.frames)
+        fr = [f for f in snapshot if f[2] >= since]
         if len(fr) < 3:
             return {"frames": len(fr), "error": self.stream.error}
         # (the error is also reported below for longer runs)
@@ -358,6 +358,7 @@ class Experiment:
                 t_up = time.time()
             self.probe.last_lift = t_up
             self.stream.wait_until_ts(t_up + 0.4, 1.5)
+            self.check_stream()
             with self.stream.cond:
                 fr = [f for f in self.stream.frames if f[1] >= t_down - 0.05]
             first = next((f for f in fr if f[1] >= t_down and f[3] == target), None)
@@ -411,6 +412,7 @@ class Experiment:
                 u2 = itp.press(self.client, itp.SLOTS[b], press_ms, time.time, time.sleep)
             self.probe.last_lift = u2 or u1
             end = self.stream.slot_at((u2 or u1) + 0.35, 1.5)
+            self.check_stream()                 # a stream that died during the wait stops the run
             if kind == "phase":
                 outcome = "ok" if end == a else "unreadable" if end is None else "missed" if end == start else "other"
                 key_down, key_up = d1, u1
@@ -475,6 +477,8 @@ def main(argv=None):
         ap.error(f"--phases must list stream, react, phase and/or gap, got {args.phases!r}")
     if args.reps < 1 or min(args.hold_ms, args.press_ms, args.gap_press_ms, args.gap_ms) < 0:
         ap.error("--reps must be >= 1 and the durations >= 0")
+    if args.seconds <= 0 or args.bins < 1:
+        ap.error("--seconds must be > 0 and --bins >= 1")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)

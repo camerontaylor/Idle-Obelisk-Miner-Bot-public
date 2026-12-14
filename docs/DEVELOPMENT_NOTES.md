@@ -138,7 +138,9 @@ Durations below are the measured ones (spin waits), not labels.
   must cover; keep margin over one frame.
 - **For future tests:** treat press and gap results as probabilities of
   "a frame sampled it"; record the measured hold and gap of every trial
-  (both probes do); never trust a short duration produced by `time.sleep`
+  (`frame_stream_probe` does; `input_timing_probe` records only the
+  requested durations, now spin-timed, so its rows cannot reveal a trial a
+  scheduler delay stretched); never trust a short duration produced by `time.sleep`
   (next bullet); and re-measure if the frame rate changes.
 - **Timer slack:** on saturn, `time.sleep` in a process spawned from a Claude
   Code session (this coordinator's and the automator's shells) overshoots
