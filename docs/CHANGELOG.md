@@ -21,7 +21,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   from there (a fling that carries the heading off the bottom is caught by the scan's next frame).
   Downwards nothing changes: the scan stops at the first frame without unlocked World 2 rows,
   above World 3, while any World 2 row is locked by level (all are until level 200).
-- Verified: `tests/test_upgrade_rows.py` (32 OK; new: the swipes stop once the heading is in view;
+- Verified: `tests/test_upgrade_rows.py` (33 OK; new: the swipes stop once the heading is in view, a heading carried off screen is found again;
   the still-list tests use frames without the heading). Live: pending.
 
 ### Run review: the sample at the prestige second belongs to the old run

@@ -2365,8 +2365,10 @@ def _upgrades_to_top():
     last scan left it (the bottom, past Worlds 3 and 4), ~7500 px from the
     top late in a run, where four fixed swipes fell short (2026-12-14 17:24).
     Stops early once the "World 2 Upgrades" heading is in view: the scan
-    reads downwards from it (if the fling carries the heading off the bottom,
-    the scan's next frame finds it again).
+    reads downwards from it. A fling still running after the check moves the
+    heading down at most to its place at the list top (y ~632 with World 1
+    maxed); if the rows above it fill the screen there, the scan's frames
+    find it on the way down, as when the swipes end at the top.
     False when cancelled (CodeRabbit: no swipe after a cancel)."""
     from features import upgrade_rows
     top, still = None, 0

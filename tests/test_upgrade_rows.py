@@ -352,6 +352,27 @@ class StepTest(unittest.TestCase):
         self.assertTrue(done)
         self.assertEqual(swipes, ["down"] * 4)
 
+    def test_a_heading_carried_off_screen_after_the_check_is_found_again(self):
+        # review P3: the check frame shows the heading, the scan's first frame
+        # (the fling went on) shows the rows above it; the scan finds it below
+        from features import workflows, metrics, econ
+        frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(ur.s, "TEMP_DIR", tmp), \
+                mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(f, None) for f in frames]), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(metrics, "latest", return_value=None), \
+                mock.patch.object(metrics, "record"), \
+                mock.patch.object(econ, "deepest_floor", return_value=None):
+            workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
+            rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        self.assertEqual([c.args[0] for c in scroll.call_args_list], ["down"] + ["up"] * 3)
+        self.assertTrue(rec["complete"])
+        self.assertEqual(rec["w2_total"], 102)
+
     def test_a_dropped_swipe_or_a_missing_frame_is_not_the_top(self):
         # CodeRabbit: below the heading, one still view (a dropped swipe) and a
         # failed capture must not end the swipes; two still views do
