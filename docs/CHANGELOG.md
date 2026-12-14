@@ -33,9 +33,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   second registered / second dropped / neither), `cycle` (the owner's example: tap through six slots back to
   back while a second gRPC channel records the selections seen). Restores and verifies the
   original selection (Fire fires it). Needs a window with no other input (via the automator).
-- First run (automator, owner go, 2026-12-14 10:44, head 5fd46c5, bot stopped): shortest press
-  16 ms (0 ms 2/10, 8 ms 6/10, 16-100 ms 10/10); two touches: 0 ms gap drops the second 10/10,
-  8-120 ms 10/10. A back-to-back cycle at 33 ms / 8 ms ended on the wrong slot once (a tap
+- First run (automator, owner go, 2026-12-14 10:44, head 5fd46c5, bot stopped): presses labelled
+  0/8/16-100 ms registered 2/10, 6/10, 10/10; two touches: a 0 ms gap dropped the second 10/10,
+  gaps labelled 8-120 ms 10/10. The short labels overstate precision: that head slept to 2 ms before
+  each deadline and `time.sleep` overshot 16-40 ms there, so the real durations were longer
+  (see DEVELOPMENT_NOTES "How to click"). A back-to-back cycle at 33 ms / 8 ms ended on the wrong slot once (a tap
   dropped in the sequence); that head's second cycle could not fail (fixed since). Follow-up:
   `--cycle-gaps` / `--cycle-reps` sweep the sustained gap (share of cycles ending right).
 - Guards (review of 20de570): the run starts only on the bomb panel (`panel_open`: the open bomb
@@ -45,7 +47,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   a failed recorder is reported; every trial starts >= 0.4 s after the probe's last lift; the
   restore retries a failed capture and never taps without the panel. Measured facts:
   [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#how-to-click-settled-2026-12-12).
-- Verified: `tests/test_input_timing_probe.py` (21 tests) recovers simulated thresholds, the cycle
+- Review fixes since 489d278: a cycle stops its remaining taps when the recorder sees the panel
+  close; the restore reads once more after its last press; holds run from the DOWN call's return;
+  waits sleep only to 50 ms before a deadline and spin the rest (`SPIN_S`); bad `--reps` /
+  `--cycle-gaps` are rejected.
+- Verified: `tests/test_input_timing_probe.py` (27 tests) recovers simulated thresholds, the cycle
   sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)

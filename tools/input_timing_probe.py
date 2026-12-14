@@ -359,6 +359,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.reps < 1 or args.cycle_reps < 1 or args.rounds < 1:
         ap.error("--reps, --cycle-reps and --rounds must be >= 1")
+    try:
+        cycle_gaps = [int(g) for g in (args.cycle_gaps or "").split(",") if g.strip()]
+    except ValueError:
+        ap.error(f"--cycle-gaps must be a comma list of integers (ms), got {args.cycle_gaps!r}")
+    if any(g < 0 for g in cycle_gaps):
+        ap.error("--cycle-gaps values must be >= 0")
 
     from core import emu_grpc
     client = emu_grpc.get_client(args.device)
@@ -402,8 +408,8 @@ def main(argv=None):
             gap_min = threshold(res, lambda v: v["second_ok"] == v["reps"])
             print(f"=> shortest reliable gap (press {press_ms} ms): {gap_min} ms")
         if "cycle" in phases:
-            if args.cycle_gaps:
-                gaps = [int(g) for g in args.cycle_gaps.split(",") if g.strip()]
+            if cycle_gaps:
+                gaps = cycle_gaps
             else:
                 gaps = [args.gap_ms if args.gap_ms is not None else (gap_min if gap_min is not None else 120)]
             for gap in gaps:

@@ -5,6 +5,7 @@ No emulator, no gRPC."""
 import os
 import sys
 import unittest
+import unittest.mock
 
 import cv2
 import numpy as np
@@ -219,6 +220,46 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(probe.PanelGone):
             p.cycle_trial(50, 50, rounds=1, recorder_shot=recorder)
         self.assertLess(game.touches, 2 * (len(probe.SLOTS) + 2))
+
+    def test_wait_until_sleeps_only_to_spin_s_before_the_deadline(self):
+        now = [0.0]
+        slept = []
+
+        def clock():
+            now[0] += 1e-5
+            return now[0]
+
+        def sleep(sec):
+            slept.append(sec)
+            now[0] += sec + 0.04                 # the measured overshoot: up to 40 ms
+        with unittest.mock.patch.object(probe, "SPIN_S", 0.05):
+            probe.wait_until(1.0, clock, sleep)
+        self.assertEqual(len(slept), 1)
+        self.assertAlmostEqual(slept[0], 1.0 - 0.05, delta=1e-3)
+        self.assertLess(now[0] - 1.0, 1e-3)          # the spin lands within a clock tick, not 40 ms late
+
+    def test_the_hold_runs_from_the_down_calls_return(self):
+        now = [0.0]
+        events = []
+
+        class Slow:
+            def touch(self, x, y, down):
+                if down:
+                    now[0] += 0.03               # a 30 ms DOWN call
+                events.append((down, now[0]))
+
+        def clock():
+            now[0] += 1e-6
+            return now[0]
+        probe.press(Slow(), (139, 1131), 20, clock=clock, sleep=lambda s_: None)
+        (_d, t_down), (_u, t_up) = events
+        self.assertGreaterEqual(t_up - t_down, 0.020)    # held 20 ms after the DOWN returned
+        self.assertLess(t_up - t_down, 0.021)
+
+    def test_main_rejects_bad_cycle_gaps(self):
+        for bad in ("8,x", "8,-5"):
+            with self.assertRaises(SystemExit):
+                probe.main(["--phases", "cycle", "--cycle-gaps", bad])
 
     def test_main_rejects_nonpositive_reps(self):
         with self.assertRaises(SystemExit):
