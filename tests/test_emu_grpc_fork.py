@@ -42,14 +42,16 @@ def pump():                               # a call now and then, like taps and c
 
 for _ in range(2):
     threading.Thread(target=pump, daemon=True).start()
-bad, t0 = 0, time.monotonic()
-for _ in range(int(sys.argv[3])):
+bad, forks, t0 = 0, 0, time.monotonic()
+# Keep forking for at least 1 s so the calls below are counted over a real window.
+while forks < int(sys.argv[3]) or time.monotonic() - t0 < 1.0:
+    forks += 1
     r = subprocess.run([sys.argv[2]], capture_output=True, text=True, timeout=10)
     if r.returncode != 0 or "fork parent" in r.stderr or "Check failed" in r.stderr:
         bad += 1
 call(b"y", timeout=2.0)                   # the parent's channel still answers
 stop.append(1)
-print(json.dumps({"bad": bad, "calls": calls[0], "secs": time.monotonic() - t0,
+print(json.dumps({"bad": bad, "forks": forks, "calls": calls[0], "secs": time.monotonic() - t0,
                   "env": os.environ.get(emu_grpc.FORK_SUPPORT_ENV)}), flush=True)
 os._exit(0)
 """

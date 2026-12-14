@@ -42,10 +42,10 @@ class WatchTests(unittest.TestCase):
         def stuck_in_a_call():
             with lock:
                 parked.set()
-                release.wait(5)
+                release.wait()              # cleanup sets it before the join
         worker = threading.Thread(target=stuck_in_a_call, name="workflows-worker", daemon=True)
         worker.start()
-        parked.wait(5)
+        self.assertTrue(parked.wait(5))
         self.addCleanup(worker.join, 5)
         self.addCleanup(release.set)
         return lock
