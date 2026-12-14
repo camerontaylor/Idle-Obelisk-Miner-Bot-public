@@ -622,7 +622,8 @@ rationale is not documented:
 - Clicks normally use a zero-distance swipe to control hold duration.
   `hold_ms=0` uses a normal tap. Scrolling uses drag gestures with speed presets.
   Default tap holds now use bounded triangular duration variation (enabled by
-  default: 100 ms +/-30%, concentrating values near 100 ms). The WebUI's
+  default: 40 ms +/-30%, concentrating values near 40 ms; since 2026-12-14,
+  100 ms before; a press is raised to the backend minimum, adb 100 ms, gRPC 20 ms). The WebUI's
   **Humanized Taps** section (`tapping`) exposes the switch, base duration,
   variation and global position jitter. Explicit workflow `hold_ms` values
   remain exact, including zero; a zero global base disables duration variation.

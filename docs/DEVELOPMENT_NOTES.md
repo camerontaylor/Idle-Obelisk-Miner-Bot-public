@@ -79,9 +79,15 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
 - A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
   100 ms. The game ignores a plain `input tap`.
-- `core/tapper` enforces this for every tap and passive tap
-  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+- `core/tapper` enforces a minimum for every tap and passive tap
+  (`min_press_ms()`): over adb 100 ms (`MIN_EFFECTIVE_PRESS_MS`), over gRPC
+  20 ms (`GRPC_MIN_PRESS_MS`; the game reads touches once per frame, see
+  "Touch timing is per frame"). A hold under the minimum sends the minimum;
   longer holds go out as given. Never call `input tap` directly.
+- Defaults since 2026-12-14 (owner: "change the time holding and between to
+  40ms", both in the dashboard's tapping section): `TAP_HOLD_MS` 40 (100
+  before; +-30 % variation, so 28-52 ms) and `INPUT_MIN_GAP_MS` 40 (120
+  before). Over adb the hold still goes out as 100 ms and the gap is unused.
 - Judge whether a bomb fired by the field (the set clears), not by the
   charge count: charges recharge about 1 per second, and free bombs spend none.
 - Longer holds and drags (motionevent) are separate.
@@ -164,7 +170,7 @@ Durations below are the measured ones (spin waits), not labels.
   the ~34 ms p5-p95 spread of the call time; with the 16.7 ms frame sampling
   that accounts for most of the [48, 107] ms landing bracket (TRANSMUTE_HOLD_PHASE_LATENCY_MS
   70 is its middle). Holds run ~25-35 ms long at the median (harmless: longer
-  than needed). `_pace` gaps (INPUT_MIN_GAP_MS 120) likewise run long.
+  than needed). `_pace` gaps (INPUT_MIN_GAP_MS, 120 then; 40 since 2026-12-14) likewise run long.
   Cause (automator): launchd starts the Paseo daemon as a background
   "daemon" spawn type, which macOS lets coalesce timers; every child
   inherits it; `sshd` children start `Interactive`. **Fixed 2026-12-14
@@ -217,12 +223,12 @@ Durations below are the measured ones (spin waits), not labels.
   manual.yoyogames.com Event Order, awakewiki.org reversing/frameworks/gamemaker
   (`RunnerActivity`, `libyoyo.so`, `game.droid`), dev.to "lost clicks and key
   presses on low FPS" (generic per-frame polling).
-- **Implication (not changed):** at a steady 60 fps ~25 ms press and gap
-  suffice, but load drops the game to 30-40 fps with 50-70 ms stalls, where
-  33 ms already fails 5-23 %. The current gRPC minimum press (100 ms,
-  `MIN_EFFECTIVE_PRESS_MS`) and `INPUT_MIN_GAP_MS` (120) cover stalls up to
-  ~100 ms. Lowering them trades reliability under load for speed; untested
-  middle values (50-80 ms) under load are the next measurement if wanted.
+- **Implication:** at a steady 60 fps ~25 ms press and gap suffice; only
+  artificial load (busy loops, 28-45 fps) made 33 ms fail 5-23 %. Owner
+  2026-12-14: load that heavy is not expected (even adb spam loops did not
+  cripple the game), so the defaults are now 40 ms press and 40 ms gap (were
+  100 and 120). Next: log real load and frame rate (`tools/perf_logger.py`),
+  then test 40 and 30 ms under normal play to see whether anything breaks.
 
 **Load of the frame stream** (`streamScreenshot`, RGB888 900x1600, 2026-12-14,
 bot stopped): 57.5-58 fps delivered, no dropped `seq`, delivery 3.6 ms after
@@ -267,7 +273,7 @@ stream slowly leaves it to gRPC flow control and the emulator's reactor
 - **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
 - **Field refill:** 0.450 s after a clear (floor 2, Stone).
 - **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
-  age. A press is the minimum effective press (see "How to click").
+  age. A press was the 100 ms minimum effective press then (see "How to click").
 - **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
   hits the same set.
 - **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
@@ -299,8 +305,8 @@ on the clock, authorised by the last frame that passed every gate within
 
 - One quick click on Fire in slow mode fires exactly one charge (a normal UI
   tap); the bomb lands at once, and only a held Fire then fires per tick
-  (one per 1.25 s). A click is the tapper's minimum effective press (see
-  "How to click").
+  (one per 1.25 s). A click was the tapper's 100 ms press then (see
+  "How to click"; the hand press keeps `TRANSMUTE_HOLD_HAND_PRESS_MS` 100).
 - A hand fire does not disturb the auto-fire bomb's tick; only the order of
   the two is unpredictable.
 - Marks are independent: a Transmuter mark and a Plenty mark both apply on

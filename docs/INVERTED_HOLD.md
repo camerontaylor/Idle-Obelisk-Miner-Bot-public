@@ -74,7 +74,8 @@ code (AUTOPLAY "bomb panel"; `floors.manage_autofire`):
 Owner 2026-12-12: one quick click fires one charge (the same short tap the
 bot uses for other UI), it lands at once, and only a hold then fires per
 tick. `TRANSMUTE_HOLD_HAND_PRESS_MS` stays a setting but defaults to a normal
-UI tap (`TAP_HOLD_MS`, 100 ms).
+UI tap (100 ms, `TAP_HOLD_MS` at the time; `TAP_HOLD_MS` is 40 ms since
+2026-12-14, this setting kept its own 100 ms).
 
 How to click (what fires, how to judge it) is in DEVELOPMENT_NOTES.md "How to
 click"; core/tapper enforces it for every press, this worker's included.
@@ -111,7 +112,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
 | `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
 | `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 235 | phase timing: frame arrival / tap call -> landing (live 226 / 239 ms, section 12) |
-| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 0-3000 | 100 | length of one press (0 or under 100 = the minimum effective press, core/tapper): a normal UI tap (owner: one quick click fires one charge) |
+| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 0-3000 | 100 | length of one press (0 or under the backend minimum = that minimum, core/tapper.min_press_ms: adb 100, gRPC 20): a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
 

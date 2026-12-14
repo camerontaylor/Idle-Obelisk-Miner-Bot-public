@@ -135,10 +135,12 @@ through the bot's own modules:
 | adb audit | first capture went over `exec_out` with `grpc_audit=1`, later ones over gRPC |
 
 Still open, all in the game (rollout steps 2 and 3; the emulator relaunch is
-done): the capture-only trial, the parity pair from game screens, whether the game takes
-gRPC presses like the 100 ms swipe, the scroll distance of every preset, the
+done): the capture-only trial, the parity pair from game screens, the scroll distance of every preset, the
 Freebies strip at the left edge and the bottom bar (gesture navigation), and
 re-fitting the adb-fitted timings (section "Timing That Assumes adb").
+Checked since: the game reads gRPC touches once per frame; presses and gaps
+default to 40 ms since 2026-12-14 (DEVELOPMENT_NOTES.md "Touch timing is per
+frame").
 
 ## Why
 
@@ -163,9 +165,6 @@ Play image, 900 x 1600, `-grpc 8580`; script `~/tmp/grpc-bench/bench.py`):
 
 Not verified:
 
-- That the game accepts gRPC touches like the zero-distance swipe of at least
-  100 ms ([docs/DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md), "How to click
-  (settled 2026-12-12)"). That is the first in-game check.
 - That detection still works on gRPC frames. They are not pixel-identical to
   screencap frames, and the gray image changes a lot (section "Frame parity").
 

@@ -1636,7 +1636,7 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertGreater(host.phase_busy_skips, 5)                           # the trigger
 
     def test_the_pacing_gap_waits_when_on_time_and_skips_when_late(self):
-        """Another sender lifts every 0.77 s; the gap (INPUT_MIN_GAP_MS 120)
+        """Another sender lifts every 0.77 s; the gap (120 ms here; INPUT_MIN_GAP_MS defaults to 40)
         runs from that lift. A press due inside the gap waits for its end
         when that lands within PHASE_TAP_LATE_S, else skips: never late."""
         sim = PhaseSim(capture=lambda rnd: 0.25)

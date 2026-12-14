@@ -61,7 +61,10 @@ def find_rows(img):
         if red[y] and start is None:
             start = y
         elif not red[y] and start is not None:
-            if y - start >= ROW_MIN_H and start - 50 >= 0:
+            # a top edge right under the page header is the header's edge, not
+            # the row's: its crop is shifted and its box hidden (2026-12-14
+            # live scan, top 163); the next frame reads that row whole
+            if y - start >= ROW_MIN_H and start - 50 >= 0 and start > HEADER_BOTTOM + 3:
                 tops.append(start)
             start = None
     return tops

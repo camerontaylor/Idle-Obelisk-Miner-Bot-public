@@ -26,6 +26,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: tests/test_perf_logger.py; live `--once` and the first launchd samples (59 fps, p95
   20 ms). Not verified: behaviour across an emulator restart (the layer is re-found by name).
 
+### Taps: 40 ms press and 40 ms gap over gRPC (dashboard settings)
+
+- Owner 2026-12-14: "change the time holding and between to 40ms. But make that configurable in
+  the UI." The frame probes showed the game reads touches once per frame (~17 ms at 58 fps): 20 ms
+  presses and 25 ms gaps registered 98-100 % at normal load (DEVELOPMENT_NOTES.md "Touch timing is
+  per frame").
+- Change: `TAP_HOLD_MS` 100 -> 40 and `INPUT_MIN_GAP_MS` 120 -> 40 (both already in the dashboard's
+  tapping section; hints updated). `core/tapper` raises a short press to the backend's minimum,
+  `min_press_ms()`: 100 ms over adb as before, 20 ms over gRPC (`GRPC_MIN_PRESS_MS`), where it was
+  100 for both. Explicit holds of 20-99 ms now go out as given over gRPC (snowflake taps, 40 ms).
+  `TRANSMUTE_HOLD_HAND_PRESS_MS` keeps its own 100 ms. The transmute phase press plans around the
+  gap (`next_free_at`), so it gets up to 80 ms less pacing delay.
+- Verified: tests/test_tapper.py (new gRPC floor test), settings/config/registry, transmute hold,
+  autoplay, workflow engine and JavaScript tests. Not verified in game yet: whether 40 ms misses
+  anything live; next are the perf log and 40/30 ms tests under normal play.
+
+### Upgrades: header-clipped rows skipped; Pickaxe Super Crit named
+
+- Live check of the top-down scan (17:18 and 17:23, both complete): the heading was found, the 12
+  unlocked World 2 rows were read downwards to the locked ones. Early in a run nothing is hidden:
+  every World 2 row starts at level 0 after a prestige and shows (Bomb Damage, Pickaxe Super Crit
+  Chance, Golden Vein Chance, P.Dmg Per Statue Owned, Experience Gain, Pickaxe Ultra Crit, Bar
+  Output Multiplier, P.Omega Crit, Bomb Ultra Crit, Lootbug Loot Multi; then locked from 155).
+  World 1 had one row left (P.Dmg Per Card Owned) above the heading.
+- Two fixes: a row whose top edge lies right under the page header (y <= 165) is skipped (its icon
+  crop was shifted and learned as a new row, its level box hidden; the next frame reads it whole);
+  the learned `row_1` is named `w2_pickaxe_super_crit`.
+- Verified: tests/test_upgrade_rows.py (a frame scrolled so a row's top sits at y 163; fails
+  without the rule).
+
 ### Upgrades: the row scan reads top-down from the "World 2 Upgrades" heading
 
 - The 16:42-16:44 scans (PR #58 live) ran out of frames: the World 2 heading is not green like World
