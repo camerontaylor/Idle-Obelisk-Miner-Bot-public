@@ -1992,8 +1992,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     (features/policy/autofire.py) and actuates its bomb. Also reads the
     deepest floor (floor panel) until World 1 is cleared and records the Exp
     charge count whenever the bomb panel is open.
-    `force`: the workflow's forced bomb (the prestige's Transmuter, settings
-    PRESTIGE_TRANSMUTER), row 1's input."""
+    `force`: the workflow's forced bomb (the prestige's bomb, strategy
+    buy.prestige_bomb), row 1's input."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
     last_trace.clear()
     # Review follow-up 1 (M3): a check without a decision of its own clears

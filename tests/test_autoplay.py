@@ -2448,6 +2448,28 @@ class SuitActuatorExclusivityTest(unittest.TestCase):
             self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
         return settle, manage, queue, queued, logs
 
+    def test_before_prestige_forces_the_strategys_prestige_bomb(self):
+        """Owner 2026-12-14: the prestige step names `before_prestige`; the
+        step forces the strategy's bomb (pets: Plenty), none when it is off."""
+        from types import SimpleNamespace
+        from features import floors
+        from features.policy import strategy
+        for before, want in ((("plenty",), "plenty"), (("transmuter",), "transmuter"), ((), None)):
+            with self.subTest(before=before):
+                record = SimpleNamespace(buy=SimpleNamespace(before_prestige=before),
+                                         bombs=SimpleNamespace(exp=SimpleNamespace(rule="tiers")))
+                with mock.patch.object(workflows, "_game_io",
+                                       return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
+                        mock.patch.object(workflows, "_log_step"), \
+                        mock.patch("features.beliefs.snapshot", return_value=None), \
+                        mock.patch.object(strategy, "current", return_value=record), \
+                        mock.patch.object(floors, "manage_autofire", return_value="unchanged") as manage, \
+                        mock.patch.object(floors, "prestige_runs", return_value=True), \
+                        mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=True), \
+                        mock.patch("features.drone_suits.switch_enabled", return_value=False):
+                    workflows._step_exp_autofire({"bomb": "before_prestige"}, {"name": "t", "steps": []})
+                self.assertEqual(manage.call_args.kwargs["force"], want)
+
     def test_the_step_never_settles_the_protocol_a_second_time(self):
         """Audit B2: the workflow's second settle passed no floor, so guard 1
         (a guessed floor keeps the suits) was bypassed once
