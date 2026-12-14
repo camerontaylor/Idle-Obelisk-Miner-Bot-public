@@ -2421,8 +2421,8 @@ class CatcherTest(unittest.TestCase):
                 mock.patch.object(event_collect, "tap", side_effect=tap), \
                 mock.patch.object(event_collect, "bot_log"):
             self.assertEqual(event_collect._tap_flakes(win, {}), 3)
-        ms = event_collect.FLAKE_TAP_MS
-        self.assertEqual(taps, [(300, 500, ms), (400, 610, ms), (500, 700, ms)])
+        # No hold_ms: the default press (TAP_HOLD_MS) applies.
+        self.assertEqual(taps, [(300, 500, None), (400, 610, None), (500, 700, None)])
 
     def test_no_aim_on_the_hud_boxes(self):
         self.assertTrue(event_collect._no_tap(700, 1220))     # Seasonal bar arrow
