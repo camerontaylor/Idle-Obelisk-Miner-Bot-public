@@ -148,13 +148,22 @@ LIFT_TRIES = 3
 PENDING_LIFT = []      # (client, x, y) of a lift that failed every retry; main() tries once more
 
 
+class LiftRetried(RuntimeError):
+    """The finger is up, but only after a retry: the hold ran long, so the trial's timing is invalid."""
+
+
 def lift(client, x, y, sleep=time.sleep):
-    """UP with a bounded retry; raises (and records PENDING_LIFT) when every try failed."""
+    """UP with a bounded retry; raises (and records PENDING_LIFT) when every try failed,
+    and raises LiftRetried after a retry succeeded (the hold was longer than measured)."""
     for i in range(LIFT_TRIES):
         try:
             client.touch(x, y, False)
             PENDING_LIFT.clear()
+            if i:
+                raise LiftRetried(f"the lift at ({x}, {y}) needed {i + 1} tries; that press ran long")
             return
+        except LiftRetried:
+            raise
         except Exception:
             if i == LIFT_TRIES - 1:
                 PENDING_LIFT[:] = [(client, x, y)]
@@ -323,6 +332,8 @@ class Probe:
             if rec:
                 stop.set()
                 rec.join(2)
+                if rec.is_alive():                # its observations may still change: not a complete count
+                    rec_error.append("recorder still running 2 s after the stop")
         # Everything up to the first named entry is the state before the first tap (the taps
         # wait for it): not a tap result. Unreadable (None) entries are never counted.
         first_named = next((i for i, (_t, n) in enumerate(seen) if n is not None), len(seen))

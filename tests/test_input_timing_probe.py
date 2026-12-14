@@ -268,7 +268,7 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(rc, 4)
         self.assertEqual(game.closed, 1)
 
-    def test_a_failed_lift_is_retried(self):
+    def test_a_failed_lift_is_retried_and_the_press_reported_invalid(self):
         events = []
 
         class FlakyUp:
@@ -279,8 +279,32 @@ class ProbeTest(unittest.TestCase):
                 if not down and self.fails:
                     self.fails -= 1
                     raise TimeoutError("deadline")
-        probe.press(FlakyUp(), (139, 1131), 0, clock=lambda: 0.0, sleep=lambda s_: None)
-        self.assertEqual(events, [True, False, False])
+        with self.assertRaises(probe.LiftRetried):
+            probe.press(FlakyUp(), (139, 1131), 0, clock=lambda: 0.0, sleep=lambda s_: None)
+        self.assertEqual(events, [True, False, False])          # the finger is up
+        self.assertEqual(probe.PENDING_LIFT, [])
+
+    def test_main_lifts_a_pending_finger_before_the_restore(self):
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        real = game.touch
+        events = []
+        ups_failing = [probe.LIFT_TRIES]                    # the first press's UP fails every try
+
+        def touch(x, y, down):
+            if not down and ups_failing[0]:
+                ups_failing[0] -= 1
+                events.append(("up-failed", (x, y)))
+                raise TimeoutError("deadline")
+            events.append(("down" if down else "up", (x, y)))
+            real(x, y, down)
+        game.touch = touch
+        with self.assertRaises(TimeoutError):            # exit 1 (traceback) after the cleanup
+            self.run_main(game, ["--phases", "press", "--reps", "1"])
+        lines = self.main_lines
+        first_up = next(i for i, e in enumerate(events) if e[0] == "up")
+        self.assertEqual(events[first_up - 1][0], "up-failed")  # the retry comes right after the failures
+        self.assertTrue(any(l.startswith("lifted the finger") for l in lines))
+        self.assertTrue(any("restored" in l for l in lines))
         self.assertEqual(probe.PENDING_LIFT, [])
 
     def test_a_lift_that_never_succeeds_is_left_pending_for_main(self):
@@ -408,7 +432,7 @@ class ProbeTest(unittest.TestCase):
         game.closed = 0
         game.close = lambda: setattr(game, "closed", game.closed + 1)
         game.screenshot = lambda: game.shot()
-        lines = []
+        lines = self.main_lines = []
         with mock.patch.object(emu_grpc, "get_client", return_value=game), \
                 mock.patch.object(emu_grpc, "Client", return_value=game), \
                 mock.patch.object(emu_grpc, "_import_grpc", return_value=None), \

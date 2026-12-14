@@ -52,11 +52,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   waits sleep only to 50 ms before a deadline and spin the rest (`SPIN_S`); bad `--reps` /
   `--cycle-gaps` are rejected; exit 4 when the trials ran but the restore is not verified; the cycle's "frames saw" count excludes the selection seen before the first tap (the 11:02 sweep's "90 selections for 80 taps" counted it); negative `--press-ms` / `--gap-ms` and unknown `--phases` are rejected; every trial re-reads the
   panel and its start selection after the settle, before its first touch (`settled_on`); a failed
-  lift is retried (3 tries), and a lift that still failed is tried once more before the restore.
-  Exit codes: 0 done, 2 not started (panel not open / bad arguments), 3 the panel left the screen,
-  4 trials done but the restore not verified, 5 stopped (a selection changed during a settle, or a
-  slot would not select).
-- Verified: `tests/test_input_timing_probe.py` (37 tests) recovers simulated thresholds, the cycle
+  lift is retried (3 tries; a press that needed a retry stops the run, its hold ran long), and a
+  lift that still failed is tried once more before the restore. A recorder still running 2 s after
+  a cycle's stop marks the cycle's counts incomplete. Exit codes: 0 done, 1 an unexpected error
+  (traceback; e.g. a lift failed every try), 2 not started (panel not open / bad arguments), 3 the
+  panel left the screen, 4 trials done but the restore not verified, 5 stopped (a selection changed
+  during a settle, a slot would not select, or a lift needed a retry).
+- Verified: `tests/test_input_timing_probe.py` (38 tests) recovers simulated thresholds, the cycle
   sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
