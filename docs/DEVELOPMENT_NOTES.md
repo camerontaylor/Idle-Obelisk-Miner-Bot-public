@@ -170,7 +170,7 @@ Durations below are the measured ones (spin waits), not labels.
   the ~34 ms p5-p95 spread of the call time; with the 16.7 ms frame sampling
   that accounts for most of the [48, 107] ms landing bracket (TRANSMUTE_HOLD_PHASE_LATENCY_MS
   70 is its middle). Holds run ~25-35 ms long at the median (harmless: longer
-  than needed). `_pace` gaps (INPUT_MIN_GAP_MS 120) likewise run long.
+  than needed). `_pace` gaps (INPUT_MIN_GAP_MS, 120 then; 40 since 2026-12-14) likewise run long.
   Cause (automator): launchd starts the Paseo daemon as a background
   "daemon" spawn type, which macOS lets coalesce timers; every child
   inherits it; `sshd` children start `Interactive`. **Fixed 2026-12-14
@@ -250,7 +250,7 @@ waits.
 - **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
 - **Field refill:** 0.450 s after a clear (floor 2, Stone).
 - **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
-  age. A press is the minimum effective press (see "How to click").
+  age. A press was the 100 ms minimum effective press then (see "How to click").
 - **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
   hits the same set.
 - **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
@@ -282,8 +282,8 @@ on the clock, authorised by the last frame that passed every gate within
 
 - One quick click on Fire in slow mode fires exactly one charge (a normal UI
   tap); the bomb lands at once, and only a held Fire then fires per tick
-  (one per 1.25 s). A click is the tapper's minimum effective press (see
-  "How to click").
+  (one per 1.25 s). A click was the tapper's 100 ms press then (see
+  "How to click"; the hand press keeps `TRANSMUTE_HOLD_HAND_PRESS_MS` 100).
 - A hand fire does not disturb the auto-fire bomb's tick; only the order of
   the two is unpredictable.
 - Marks are independent: a Transmuter mark and a Plenty mark both apply on

@@ -112,7 +112,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
 | `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
 | `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 235 | phase timing: frame arrival / tap call -> landing (live 226 / 239 ms, section 12) |
-| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 0-3000 | 100 | length of one press (0 or under 100 = the minimum effective press, core/tapper): a normal UI tap (owner: one quick click fires one charge) |
+| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 0-3000 | 100 | length of one press (0 or under the backend minimum = that minimum, core/tapper.min_press_ms: adb 100, gRPC 20): a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
 

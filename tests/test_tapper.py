@@ -157,9 +157,12 @@ class GrpcInputTests(unittest.TestCase):
         # Review (crq #59): the hold is chosen for gRPC (40 ms) before the
         # send; gRPC failing to set up there sends it over adb, which needs 100.
         self.emu.get_client.side_effect = RuntimeError("no emulator")
+        self.tapper.flight_recorder = Mock()
         self.assertTrue(self.tapper.tap(100, 200, hold_ms=40))
         self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200",
                                          str(self.tapper.MIN_EFFECTIVE_PRESS_MS))
+        self.tapper.flight_recorder.note_input.assert_called_once_with(   # what was sent
+            "input", ("swipe", 100, 200, 100, 200, self.tapper.MIN_EFFECTIVE_PRESS_MS), "sent")
         self.adb.reset_mock()
         self.tapper.send_input("swipe", 450, 1000, 450, 600, 30)   # a moving swipe keeps its time
         self.adb.assert_called_once_with("shell", "input", "swipe", "450", "1000", "450", "600", "30")

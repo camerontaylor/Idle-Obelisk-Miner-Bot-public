@@ -248,7 +248,8 @@ def _int_args(values):
 
 def _send_input_command(args):
     """One `input` command over the configured backend (caller holds the
-    gate). Raises on failure; a failed gRPC press is never re-sent."""
+    gate). Raises on failure; a failed gRPC press is never re-sent. Returns
+    the args as sent (an adb press may be raised to the adb minimum)."""
     numbers = _int_args(args[1:]) if args[:1] == ("swipe",) and len(args) == 6 else None
     if numbers is not None and isinstance(args[5], float):
         numbers = None      # `input swipe` parses the duration as an int ("100.0" fails): adb decides
@@ -260,8 +261,10 @@ def _send_input_command(args):
             except Exception as exc:
                 _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}", _gesture_at(client))
                 raise
-            return
-    adb("shell", "input", *[str(a) for a in _adb_press_floor(args, numbers)])
+            return args
+    args = _adb_press_floor(args, numbers)
+    adb("shell", "input", *[str(a) for a in args])
+    return args
 
 
 def _adb_press_floor(args, numbers):
@@ -401,7 +404,7 @@ def send_input(*args) -> None:
             if _input_sink is not None:
                 _input_sink("input", args)
             else:
-                _send_input_command(args)
+                args = _send_input_command(args)   # as sent: the recorder notes that
             result = "sent"
         finally:
             _lifted()
@@ -627,7 +630,7 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
             return "tapped"
         _pace()
         try:
-            _send_input_command(args)
+            args = _send_input_command(args)   # as sent: the recorder notes that
         except Exception:
             flight_recorder.note_input("passive_tap", args, "failed")
             return "failed"
