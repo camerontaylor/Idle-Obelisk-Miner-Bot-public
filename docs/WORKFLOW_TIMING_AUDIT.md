@@ -102,9 +102,13 @@ tap the shared X, then continue as soon as it is gone. All 17 "close a menu /
 close the page" steps use it, with the old sleep (0.3-0.8 s) as the timeout. The
 page-open steps (`_open_page`, Sell tile, Contracts tile) wait for the
 destination page's own marker (`PAGE_MARKERS`: Craft All, Buy All, Sell All,
-Complete), not for the shared X - the X is on every menu page, so it is visible
-on the page the tap started from too and did not prove the tap was taken
-(CodeRabbit Major on PR #72, 2026-12-14).
+the Contracts Auto Complete label), not for the shared X - the X is on every
+menu page, so it is visible on the page the tap started from too and did not
+prove the tap was taken (CodeRabbit Major on PR #72, 2026-12-14). A marker must
+be drawn on every visit: the first Contracts marker was the optional Complete
+button and never matched in the live bot (2026-12-14 23:51), so
+`BuiltInSettleTests.test_page_marker_matches_every_frame_of_its_page` now
+scores every marker against every captured frame of its page.
 `_menu_open` dropped its trailing 0.4 s: its `expect` already proves the tile is
 visible.
 
