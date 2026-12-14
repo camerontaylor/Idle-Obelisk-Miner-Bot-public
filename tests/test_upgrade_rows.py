@@ -98,6 +98,23 @@ class HeadingTest(unittest.TestCase):
             self.assertIsNone(ur.find_heading(cv2.imread(str(frame))), frame.name)
         self.assertIsNone(ur.find_heading(None))
 
+    def test_a_dimmed_world2_heading_counts_and_the_world1_heading_does_not(self):
+        # 2026-12-14 21:29 (level 132): a floor banner dimmed the page, World 2
+        # scored 0.879 < the old 0.9; the grey World 1 heading scores 0.851
+        self.assertEqual(ur.find_heading(cv2.imread(str(DATA / "upgrades_early_world2_heading_dimmed.png"))), 710)
+        self.assertIsNone(ur.find_heading(cv2.imread(str(DATA / "upgrades_early_world1_heading.png"))))
+
+    def test_pink_across_the_hue_wrap_is_pink(self):
+        # review P3: text pixels at hue 178 and 2 are both pink (a median would say 90)
+        box = np.zeros((30, 250, 3), np.uint8)
+        hsv = np.zeros_like(box)
+        hsv[:, :, 2] = 40
+        hsv[10:20, 0:125] = (178, 160, 255)
+        hsv[10:20, 125:250] = (2, 160, 255)
+        self.assertTrue(ur.heading_is_pink(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)))
+        hsv[10:20, :, 0] = 60                                   # green text
+        self.assertFalse(ur.heading_is_pink(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)))
+
     def test_the_list_top_reads_the_rows_below_the_heading(self):
         with tempfile.TemporaryDirectory() as tmp:
             lib = ur.Library(learned_dir=tmp)
