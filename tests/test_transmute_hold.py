@@ -605,6 +605,167 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
             self.assertEqual(kw["hold_mode"], "long", kw)
 
 
+class PulsePhaseTest(unittest.TestCase):
+    """TRANSMUTE_HOLD_PULSE_TIMING phase (owner 2026-12-16): Plenty on
+    auto-fire, the pulsed Transmuter timed from the auto-fire timer bar to
+    land TRANSMUTE_HOLD_PULSE_OFFSET_MS (-60) against the next Plenty landing,
+    so it marks the fresh set just before Plenty clears it."""
+
+    T0, PERIOD, LATENCY = 1000.05, 0.600, 0.070
+
+    def _sim(self, seconds=12.0, capture=0.035, **over):
+        from tests.test_hold_phase import synth_bar, true_fill
+        clock = {"t": 1000.0}
+        landings, taps = [], []
+        io = _IO()
+
+        def screen():
+            before = clock["t"]
+            clock["t"] += capture
+            return synth_bar(true_fill(clock["t"] - 0.01, self.T0, self.PERIOD)), before
+
+        def ptap(x, y, since, ms):
+            io.sent.append(("ptap", x, y, ms))
+            taps.append(clock["t"])
+            landings.append(clock["t"] + self.LATENCY)
+            return "tapped"
+
+        def wait(sec):
+            clock["t"] += sec
+            return True
+        io.io.update(screen=screen, ptap=ptap, clock=lambda: clock["t"], mono=lambda: clock["t"],
+                     pulse_wait=wait, sleep=lambda _s: None)
+        settings = dict(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase",
+                        TRANSMUTE_HOLD_PULSE_OFFSET_MS=-60, TRANSMUTE_HOLD_PHASE_PERIOD_MS=600,
+                        TRANSMUTE_HOLD_PHASE_LATENCY_MS=70, TRANSMUTE_HOLD_HAND_PRESS_MS=30)
+        settings.update(over)
+        host = th._Host()
+        with _Env(**settings):
+            end = clock["t"] + seconds
+            while clock["t"] < end:
+                w = th.step(host, io=io.io, log=lambda m: None)
+                clock["t"] += max(w, 0.001)
+        return host, io, landings
+
+    def _against_plenty(self, landings):
+        """Each Transmuter landing against the nearest auto Plenty landing (s)."""
+        out = []
+        for L in landings:
+            k = round((L - self.T0) / self.PERIOD)
+            out.append(L - (self.T0 + k * self.PERIOD))
+        return out
+
+    def test_lands_60_ms_before_the_auto_plenty(self):
+        host, io, landings = self._sim()
+        self.assertGreaterEqual(len(landings), 8)
+        rel = self._against_plenty(landings)
+        for r in rel:
+            self.assertAlmostEqual(r, -0.060, delta=0.015)
+        self.assertTrue(all(e[3] == 30 for e in io.sent))           # the hand press length
+        self.assertEqual(th.status(), "pulse@phase-60:tapping")
+
+    def test_tap_every_rounds_to_whole_ticks(self):
+        _host, _io, landings = self._sim(TRANSMUTE_HOLD_TAP_EVERY_MS=1250)
+        gaps = [round((b - a) / self.PERIOD) for a, b in zip(landings, landings[1:])]
+        self.assertTrue(gaps and all(g == 2 for g in gaps), gaps)     # every other tick
+        _host, _io, landings = self._sim(TRANSMUTE_HOLD_TAP_EVERY_MS=600)
+        gaps = [round((b - a) / self.PERIOD) for a, b in zip(landings, landings[1:])]
+        self.assertTrue(gaps and all(g == 1 for g in gaps), gaps)     # every tick
+
+    def test_the_offset_is_the_setting(self):
+        _host, _io, landings = self._sim(TRANSMUTE_HOLD_PULSE_OFFSET_MS=-100)
+        for r in self._against_plenty(landings):
+            self.assertAlmostEqual(r, -0.100, delta=0.015)
+
+    def test_the_tap_is_never_more_than_gate_valid_after_its_frame(self):
+        host, _io, _landings = self._sim()
+        self.assertGreater(host.pulse_phase, 0)
+        self.assertEqual(host.pulse_fallback, 0)
+
+    def test_an_unreadable_bar_falls_back_to_the_interval(self):
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase", TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
+            wait, sent, _logs, host = _run()                    # a 4x4 frame has no bar
+        self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS)])
+        self.assertEqual((host.taps, host.pulse_fallback), (1, 1))
+
+    def test_interval_is_the_default(self):
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
+            wait, sent, _logs, host = _run()
+        self.assertEqual(th.pulse_timing(), "interval")
+        self.assertEqual(host.pulse_fallback, 0)
+        self.assertAlmostEqual(wait, 2.0, delta=0.05)
+
+    def _wait_then(self, action):
+        """A sim whose first tap wait runs `action(clock)` (late wake-ups,
+        a switch change); returns (io, host)."""
+        from tests.test_hold_phase import synth_bar, true_fill
+        clock = {"t": 1000.0}
+        io = _IO()
+        hosts = []
+
+        def wait(sec):
+            clock["t"] += sec
+            action(clock)
+            return True
+
+        def ptap(x, y, since, ms):
+            io.sent.append(("ptap", x, y, ms, clock["t"] - hosts[0].frame_arrival))
+            return "tapped"
+        io.io.update(screen=lambda: (synth_bar(true_fill(clock["t"], self.T0, self.PERIOD)), clock["t"]),
+                     clock=lambda: clock["t"], mono=lambda: clock["t"], pulse_wait=wait, ptap=ptap)
+        return io, clock, hosts
+
+    def test_a_late_wake_skips_the_tap(self):
+        io, clock, hosts = self._wait_then(lambda c: c.__setitem__("t", c["t"] + 0.2))
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            hosts.append(th._Host())
+            for _ in range(20):
+                clock["t"] += max(0.001, th.step(hosts[0], io=io.io, log=lambda m: None))
+        self.assertEqual(io.sent, [])
+        self.assertGreater(hosts[0].pulse_skips, 0)
+
+    def test_on_time_taps_are_within_gate_valid_of_their_frame(self):
+        io, clock, hosts = self._wait_then(lambda c: None)
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            hosts.append(th._Host())
+            for _ in range(40):
+                clock["t"] += max(0.001, th.step(hosts[0], io=io.io, log=lambda m: None))
+        self.assertTrue(io.sent)
+        self.assertTrue(all(e[4] <= th.GATE_VALID_S for e in io.sent))
+
+    def test_switching_off_during_the_wait_skips_the_tap(self):
+        def off(_c):
+            s.TRANSMUTE_HOLD = "off"
+        io, clock, hosts = self._wait_then(off)
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            hosts.append(th._Host())
+            for _ in range(20):
+                clock["t"] += max(0.001, th.step(hosts[0], io=io.io, log=lambda m: None))
+        self.assertEqual(io.sent, [])
+
+    def test_a_lock_taken_during_the_wait_sends_nothing(self):
+        from tests.test_hold_phase import synth_bar, true_fill
+        clock = {"t": 1000.0}
+        io = _IO()
+        env_box = {}
+
+        def wait(sec):
+            env_box["env"].lock.acquire()               # another feature took the lock meanwhile
+            return th._pulse_wait(0.02)
+        io.io.update(screen=lambda: (synth_bar(true_fill(clock["t"], self.T0, self.PERIOD)), clock["t"]),
+                     clock=lambda: clock["t"], mono=lambda: clock["t"], pulse_wait=wait)
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase") as env:
+            env_box["env"] = env
+            host = th._Host()
+            for _ in range(5):
+                if env.lock.locked():
+                    break
+                clock["t"] += th.step(host, io=io.io, log=lambda m: None)
+            env.lock.release()
+        self.assertEqual(io.sent, [])
+        self.assertEqual(host.pulse_skips, 1)
+
+
 class CycleTest(unittest.TestCase):
     """Owner 2026-12-12: pulse / alternate close to the 1.25 s tick."""
 

@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### pulse: the Transmuter timed from the auto-fire bar, landing 60 ms before Plenty (owner)
+
+- Problem: the live `pulse` variant (Plenty on auto-fire, the Transmuter tapped every `TRANSMUTE_HOLD_TAP_EVERY_MS`) is blind to the auto-fire cycle. The set is cleared at each Plenty landing and back ~0.48 s later (period 0.6 s), so a blind Transmuter lands on a fresh set only ~20 % of the time. Owner: land the Transmuter 60 ms *before* the auto bomb, so it marks the ores just before Plenty clears them (the transmute+pulse calibration landed the hand bomb 60 ms *after*).
+- Change: new live settings `TRANSMUTE_HOLD_PULSE_TIMING` (`interval` default, unchanged behaviour; `phase`) and `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-60). With `phase`, each pulse step reads the timer bar on its own verified frame into a separate `PhaseClock` (period `TRANSMUTE_HOLD_PHASE_PERIOD_MS`, latency `TRANSMUTE_HOLD_PHASE_LATENCY_MS`, press `TRANSMUTE_HOLD_HAND_PRESS_MS`, as the transmute+pulse scheduler), plans the tap at Plenty landing + offset - latency, and taps from the worker if that is within 0.6 s of the frame (else it re-captures just before). `TAP_EVERY_MS` is rounded to whole ticks (1250: every other tick). An unreadable bar falls back to the interval tap. The wait before the tap ends on the owner's pause, the action lock or a waiting workflow. Trace events `pulse`, `pulse-skipped`, `pulse-fallback` (`OBELISK_PHASE_TRACE`); the 5-minute summary adds "N on phase -60 ms, ... late X ms avg"; status tag `pulse@phase-60:tapping`.
+- Verified: `tests/test_transmute_hold.py` `PulsePhaseTest` (7, simulated bar: landings -50 to -55 ms against Plenty, every other tick at 1250, every tick at 600); `test_transmute_hold`, `test_hold_phase`, `test_registry`, `test_settings_patch_api` pass. Live trial: see below.
+
 ### Drone suits: immediate swaps; stars_gold wears Elixir + Starburst without Plenty
 
 - Problem (owner 2026-12-16 ~00:15): after a switch to the deep preset Plenty
