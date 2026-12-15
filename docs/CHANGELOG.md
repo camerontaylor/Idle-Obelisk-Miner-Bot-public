@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Archaeology: stage reach in the optimizer, push split for a new highest stage (docs and tools only)
+
+- Problem: owner asked whether the tool reports which split reaches the deepest stage, since upgrade rows unlock by highest stage.
+- Change: `tools/arch_optimizer.py` prints mean deepest stage, the share of runs past `MAX_FLOOR` and the deepest stage seen; `search --target floor|reach`. Profile updated (Armor Pen 24, Flat Damage +2 18, epic row 4, live 11/0/13/0/15). `docs/ARCHAEOLOGY.md`: 100-damage breakpoint at Str 11, stage unlock list from the wiki, push split 12/24/0/0/3 (94% of runs enter stage 10).
+- Verified: `check` matches the stats panel; reach search over 5,405 splits (Str 6-20, Agi 0-24, Int 0), top 30 at 4,000 runs. Unverified in game: the simulated reach and rates.
+
 ### Archaeology at level 39, stage 9: build for rare plus epic (docs and tools only)
 
 - Problem: owner asked for the best general split at level 39 now that epic fragments buy upgrades.

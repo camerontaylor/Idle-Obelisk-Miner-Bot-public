@@ -492,6 +492,23 @@ integer and 2 x 100 = 200 kills a common T1, so the breakpoint is 100, not
 Keep Str 11 (the breakpoint); move Luck into Perception as far as epic
 allows. 11/0/17/0/11 trades 6% epic for 8% rare against the live split.
 
+**Pushing the highest stage.** Upgrade rows unlock by highest stage (wiki
+Archaeology page, Ascension 0 upgrade table, oldid 35056, read 2026-12-15):
+stage 10 Exp Gain +3% / Fragment Gain +2% (20 levels), 11 Flurry stamina /
+cooldown, 12 Max Stamina +4 / Stamina Mod Gain +1, 13 Strength Skill Buff,
+15 Agility Skill Buff, 17-22 legendary rows, 26 Damage +2% / Armor Pen +3
+(epic). The wiki's cost column is shifted near the end of the table, and it
+lists the Flat Damage + Super Crit row (stage 9) as rare while the game shows
+epic, so read costs in game. `arch_optimizer.py` now reports, per split, the
+mean deepest stage, the share of runs that enter a stage past `MAX_FLOOR`
+(a new highest stage) and the deepest stage seen; `search --target reach`
+ranks by that share. At 39 points the general splits almost never pass stage
+9 (11/0/13/0/15: 0.0%, 12/2/9/0/16: 0.8% of runs). A push split, 12/24/0/0/3
+(102 damage, stamina 252), enters stage 10 in 94% of runs (mean 10.8, deepest
+13 in 4,000 runs) at about half the rare per minute (0.089). The highest
+stage is kept for good, so a few runs on the push split, then a respec back,
+unlock stage 10-12 rows.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

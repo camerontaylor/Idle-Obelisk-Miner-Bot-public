@@ -8,6 +8,7 @@ ARCH_OPTIMIZER environment variable, or ~/scratch/IoM-Arch-Optimizer-Web.
 
   python3 tools/arch_optimizer.py check                 # engine stats for CURRENT; compare with the game
   python3 tools/arch_optimizer.py search --jobs 4       # full grid of stat splits, then finalists
+  python3 tools/arch_optimizer.py search --target reach  # splits most likely to set a new highest stage
   python3 tools/arch_optimizer.py --set 15=10 --card dirt1=2 compare 20/0/14/0/0 27/0/6/0/1
 
 Builds are Str/Agi/Per/Int/Luck. Offline analysis only: no ADB, no bot imports.
@@ -75,16 +76,20 @@ def evaluate(stats, runs, seed, upgrades=None):
     random.seed(seed)
     t = xp = 0.0
     frags = {}
-    floors = 0
+    floors = reach = top = 0
     for _ in range(runs):
         r = CombatSimulator(make(stats, upgrades)).run_simulation()
         t += r.total_time
         xp += r.total_xp
         floors += r.highest_floor
+        reach += r.highest_floor > MAX_FLOOR
+        top = max(top, r.highest_floor)
         for k, v in r.total_frags.items():
             frags[k] = frags.get(k, 0) + v
     m = t / 60
-    out = {'xp': xp / m, 'floor': floors / runs}
+    # floor: mean deepest stage entered; reach: share of runs that enter a stage past
+    # MAX_FLOOR (a new highest stage, which unlocks upgrade rows); top: deepest seen.
+    out = {'xp': xp / m, 'floor': floors / runs, 'reach': reach / runs, 'top': top}
     for name, k in TIER.items():
         out[name] = frags.get(k, 0) / m
     return out
@@ -104,7 +109,8 @@ def fmt(stats):
 def line(label, stats, r, upgrades=None):
     p = make(stats, upgrades)
     return (f"{label:16s} dmg {p.damage:4.0f} crit {p.crit_chance:.3f} sta {p.max_sta:4.0f}  "
-            f"rare {r['rare']:.4f}  common {r['common']:.4f}  epic {r['epic']:.5f}  xp {r['xp']:.2f}")
+            f"rare {r['rare']:.4f}  common {r['common']:.4f}  epic {r['epic']:.5f}  xp {r['xp']:.2f}  "
+            f"stage {r['floor']:.2f} >{MAX_FLOOR} {r['reach']:.2%} max {r['top']}")
 
 
 def grid(points):
@@ -132,7 +138,7 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
-    s.add_argument('--target', choices=list(TIER) + ['xp'], default='rare')
+    s.add_argument('--target', choices=list(TIER) + ['xp', 'floor', 'reach'], default='rare')
     s.add_argument('--points', type=int, default=None, help='stat points (default ARCH_LEVEL)')
     s.add_argument('--runs', type=int, default=60, help='runs per split, first pass')
     s.add_argument('--top', type=int, default=40)
