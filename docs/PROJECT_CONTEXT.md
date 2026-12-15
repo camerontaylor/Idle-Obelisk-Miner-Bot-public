@@ -377,8 +377,7 @@ conditions read these values.
   from whatever frames the other workers cached; no capture; only while the
   banner is opaque, and a read more than 2 floors deeper than the known
   floor needs a second frame; on the mine at the centre, over menus and the
-  Event screen top-left, where it stays up while the screen is open:
-  `BANNER_SITES`), every Floor
+  Event screen top-left, also for about a second: `BANNER_SITES`), every Floor
   Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
   `targets.move_to`, `smart_craft._open_floor_panel` call
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).

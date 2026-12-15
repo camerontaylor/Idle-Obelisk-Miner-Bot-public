@@ -10,10 +10,9 @@ Banner (exact)
     floor tap - shows a banner for about a second: zone name, "Floor NN"
     and the ore split. The worker checks every fresh cached frame (about
     twice a second, no capture) for the "Floor" word and reads the number
-    with the "floor" digit font (core/digit_reader.py). Over the main menu
-    and the Event screen the same banner sits in the top-left corner and
-    stays up while the screen is open, following every floor change
-    (2026-12-15, BANNER_SITES).
+    with the "floor" digit font (core/digit_reader.py). Over the main menu,
+    the Event screen and other menu pages the same banner sits in the
+    top-left corner (2026-12-15, BANNER_SITES), also for about a second.
 
 Events (exact)
     Every helper that opens Floor Select or taps a floor button reports what
@@ -73,10 +72,10 @@ BANNER_POLL_S = 0.5             # banner check cadence (cached frames only)
 BANNER_TPL = "floors/banner_floor_word_tpl.png"   # the word "Floor" on the banner
 BANNER_ROI = (300, 330, 520, 420)  # where the word sits (x 386 or 394, y 368)
 BANNER_ANCHOR = (386, 368)      # the word of a two-digit banner on the mine; BANNER_BOX etc. are drawn from it
-# Over the main menu and the Event screen the banner is drawn top-left, the
-# same box shifted by (-275, -150) (word at x 111 or 119, y 218), and it stays
-# up while the screen is open (captured 2026-12-15: menu floors 3-9 and 43,
-# Event floors 2-8, fill and digits as on the mine).
+# Over the main menu, the Event screen and other menu pages the banner is
+# drawn top-left, the same box shifted by (-275, -150) (word at x 111 or 119,
+# y 218), for about a second as on the mine (captured 2026-12-15: menu floors
+# 3-9 and 43, Event floors 2-8 and 17; fill and digits as on the mine).
 BANNER_MENU_ROI = (25, 180, 245, 270)
 BANNER_SITES = (BANNER_ROI, BANNER_MENU_ROI)   # searched in this order
 BANNER_THRESHOLD = 0.8          # sweep banners >= 0.92, settled mine frames <= 0.33

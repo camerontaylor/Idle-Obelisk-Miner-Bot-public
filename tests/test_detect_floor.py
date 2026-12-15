@@ -345,8 +345,8 @@ class BannerGuardTests(Base):
 
 class MenuBannerTests(Base):
     """Over a menu (main menu, Upgrades, Construct, the Event screen) the
-    floor banner is drawn top-left and stays up while the screen is open
-    (captured 2026-12-15 on floors 1 -> 9 and 43)."""
+    floor banner is drawn top-left (captured 2026-12-15 on floors 1 -> 9
+    and 43)."""
     FRAMES = (("menu_banner_floor_3.png", 3), ("menu_banner_floor_43.png", 43),
               ("event_banner_floor_4.png", 4))
 
