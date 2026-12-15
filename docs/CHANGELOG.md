@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### World 2 upgrades per run time; hidden maxed rows count their cap (owner 2026-12-15)
+
+- Problem: the World 2 levels per run (Dwarf quest data) had no per-run-time view, and `upgrade_rows.maxed_rows` credited a row 0 when one Buy All pass took it from 0 to its cap: the game hides a maxed row and the cap is only read from level 1 (Pickaxe Super Crit, Golden Vein Chance, Pickaxe Ultra Crit). The stored `w2_total` undercounted finished runs by about 40 % (median 87 vs 142). The cap reader also reads 18 as 10.
+- Change: `features/upgrade_rows.py` `KNOWN_CAPS` (caps seen in the log) and `maxed_level`: a hidden row counts the highest of its read cap, known cap and last level, but only when that cap is within `MAX_MAXED_JUMP` (20) of its last level (else a missed read). New `tools/w2_upgrade_report.py`: per run the W2 total at run-time marks (5-60 min), first W2 buy, final, W2/h, the live run up to now; across runs median/mean/min/max per mark; `--rows` per row the final level and the median minute and floor of its first level and of its cap; `--floors` the levels bought per floor (and in the prestige Buy All); `--since/--until` keep whole runs inside a setting window. It rebuilds totals from the rows, so records from before the fix count correctly.
+- Verified: `tests/test_upgrade_rows.py`, new `tests/test_w2_upgrade_report.py`, `tests/test_smart_craft.py`; the tool run on saturn's live log (findings in DEVELOPMENT_NOTES "World 2 row caps and hidden maxed rows").
+- Unverified: the 13-caps are inferred from "never above 12" and consistent cap reads, not from a frame; the live `w2_total` changes only after a deploy.
+
 ### Log why a running star buff is not parked (owner 2026-12-15)
 
 Problem: the owner saw star buffs run for minutes with the floor claim staying `climb`; the log did not say why `star_park` never claimed.
