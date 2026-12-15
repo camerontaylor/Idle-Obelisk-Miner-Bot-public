@@ -57,5 +57,39 @@ class MarksTest(unittest.TestCase):
         self.assertIn("Finished runs: 1", w.report(self.runs, [10, 20]))
 
 
+
+class FloorAndSelectTest(unittest.TestCase):
+    def test_purchases_go_to_the_later_readings_floor_and_the_prestige_apart(self):
+        run = {"start": 0, "end": 1000, "live": False, "timeline": w.rebuild([
+            rec(100, {"w2_exp_gain": 0}, floor=30),
+            rec(200, {"w2_exp_gain": 10}, floor=44),
+            rec(300, {"w2_exp_gain": 15}, floor=44),
+            rec(400, {"w2_exp_gain": 18}, floor=46, label=w.PRESTIGE)])}
+        st = w.by_floor([run])
+        self.assertEqual(st[30]["bought"], [0])
+        self.assertEqual(st[44]["bought"], [15])
+        self.assertEqual(st[44]["first_total"], [10])
+        self.assertEqual(st[w.PRESTIGE]["bought"], [3])
+        self.assertNotIn(46, st)
+        self.assertIn("prest", w.floor_report([run]))
+
+    def test_row_timing_names_the_first_level_and_the_cap(self):
+        run = {"start": 0, "end": 1000, "live": False, "timeline": w.rebuild([
+            rec(60, {"w2_golden_vein_chance": 0}, floor=43),
+            rec(180, {"w2_golden_vein_chance": 4}, floor=45),
+            rec(300, {}, floor=46)])}                            # hidden at 13
+        st = w.row_timing([run])["w2_golden_vein_chance"]
+        self.assertEqual(st["first"], [(3.0, 45)])
+        self.assertEqual(st["capped"], [(5.0, 46)])
+        self.assertEqual(st["final"], [13])
+
+    def test_select_keeps_whole_runs_inside_the_window(self):
+        runs = [{"start": 0, "end": 50, "live": False}, {"start": 60, "end": 120, "live": False},
+                {"start": 130, "end": 200, "live": True}]
+        self.assertEqual([r["start"] for r in w.select(runs, since=55)], [60, 130])
+        self.assertEqual([r["start"] for r in w.select(runs, since=55, until=125)], [60])
+        self.assertEqual([r["start"] for r in w.select(runs, until=100)], [0])
+
+
 if __name__ == "__main__":
     unittest.main()

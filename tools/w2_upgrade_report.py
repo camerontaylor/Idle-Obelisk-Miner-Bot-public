@@ -21,10 +21,12 @@ The last run is in progress when its last level reading is under
 reached ("partial up to that time").
 
 Usage:
-    python tools/w2_upgrade_report.py [--base-dir PATH] [--since "2026-12-14 15:00"]
-                                      [--marks 5,10,15,20,25,30] [--rows]
+    python tools/w2_upgrade_report.py [--base-dir PATH] [--since "2026-12-14 20:21"]
+                                      [--until "2026-12-15 04:28"] [--marks 5,10,15,20,25,30]
+                                      [--rows] [--floors]
 """
 import argparse
+import collections
 import json
 import os
 import statistics
@@ -33,10 +35,14 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from features.upgrade_rows import LOG_NAME, maxed_level  # noqa: E402
+from features.upgrade_rows import KNOWN_CAPS, LOG_NAME, maxed_level  # noqa: E402
 from tools import xp_rates  # noqa: E402
 
 DEFAULT_MARKS = (5, 10, 15, 20, 25, 30, 40, 50, 60)
+PRESTIGE = "before_prestige"   # the pets prestige's own Buy All (after its Sell All)
+
+# One reading of a run: hidden maxed rows already counted at their cap.
+Point = collections.namedtuple("Point", "ts w2 unnamed levels floor label")
 
 
 def load_records(path):
@@ -54,8 +60,8 @@ def load_records(path):
 
 
 def rebuild(records):
-    """[(ts, w2_total, unnamed_total, {name: level})] for one run's records,
-    hidden maxed rows counted at `maxed_level`."""
+    """[Point] for one run's records, hidden maxed rows counted at
+    `maxed_level`."""
     best, caps, maxed, out = {}, {}, set(), []
     for rec in records:
         rows = rec.get("rows") or {}
@@ -77,7 +83,7 @@ def rebuild(records):
                   for n, lv in best.items()}
         w2 = sum(lv for n, lv in levels.items() if n.startswith("w2_"))
         unnamed = sum(lv for n, lv in levels.items() if not n.startswith("w2_"))
-        out.append((rec["ts"], w2, unnamed, levels))
+        out.append(Point(rec["ts"], w2, unnamed, levels, rec.get("floor"), rec.get("label")))
     return out
 
 
@@ -104,18 +110,85 @@ def at_mark(run, minutes):
     if (run["end"] - run["start"]) / 60 < minutes:
         return None
     total = 0
-    for ts, w2, _u, _l in run["timeline"]:
-        if (ts - run["start"]) / 60 > minutes:
+    for p in run["timeline"]:
+        if (p.ts - run["start"]) / 60 > minutes:
             break
-        total = w2
+        total = p.w2
     return total
 
 
 def first_buy(run):
-    for ts, w2, _u, _l in run["timeline"]:
-        if w2 > 0:
-            return (ts - run["start"]) / 60
+    for p in run["timeline"]:
+        if p.w2 > 0:
+            return (p.ts - run["start"]) / 60
     return None
+
+
+def _median(vals, digits=1):
+    return f"{statistics.median(vals):.{digits}f}" if vals else "-"
+
+
+def by_floor(runs):
+    """{floor: {"bought": [per-run levels bought on it], "first_total": [...],
+    "first_min": [...]}} plus the prestige Buy All under the key PRESTIGE.
+    The rise between two readings goes to the later reading's floor: the
+    Craft + Buy whose scan it is bought on that floor."""
+    out = collections.defaultdict(lambda: {"bought": [], "first_total": [], "first_min": []})
+    for r in runs:
+        bought, seen, prev = collections.Counter(), set(), 0
+        for p in r["timeline"]:
+            key = PRESTIGE if p.label == PRESTIGE else p.floor
+            if key is None:
+                continue
+            bought[key] += max(0, p.w2 - prev)
+            prev = max(prev, p.w2)
+            if key != PRESTIGE and key not in seen:
+                seen.add(key)
+                out[key]["first_total"].append(p.w2)
+                out[key]["first_min"].append((p.ts - r["start"]) / 60)
+        for key in set(bought) | seen:
+            out[key]["bought"].append(bought[key])
+    return out
+
+
+def floor_report(runs):
+    stats = by_floor(runs)
+    lines = ["W2 levels by floor (rise between readings credited to the later reading's floor;",
+             "first reading = the first Craft + Buy scan on that floor):",
+             "floor  runs  bought total  median/run  mean/run  | at first reading: median W2  median min"]
+    floors = sorted(k for k in stats if k != PRESTIGE)
+    for key in floors + ([PRESTIGE] if PRESTIGE in stats else []):
+        st = stats[key]
+        name = "prest" if key == PRESTIGE else f"{key:5d}"
+        lines.append(f"{name}  {len(st['bought']):4d}  {sum(st['bought']):12d}  {_median(st['bought']):>10}  "
+                     f"{statistics.mean(st['bought']):8.1f}  | {_median(st['first_total']):>15}  {_median(st['first_min']):>10}")
+    return "\n".join(lines)
+
+
+def row_timing(runs):
+    """{name: {"first": [(min, floor)], "capped": [(min, floor)], "final": [level]}}
+    over finished runs: when each row got its first level and reached its
+    known cap."""
+    out = collections.defaultdict(lambda: {"first": [], "capped": [], "final": []})
+    for r in runs:
+        if r["live"]:
+            continue
+        names = {n for p in r["timeline"] for n in p.levels if n.startswith("w2_")}
+        for n in names:
+            first = capped = None
+            for p in r["timeline"]:
+                lv = p.levels.get(n, 0)
+                at = ((p.ts - r["start"]) / 60, p.floor)
+                if first is None and lv > 0:
+                    first = at
+                if capped is None and n in KNOWN_CAPS and lv >= KNOWN_CAPS[n]:
+                    capped = at
+            out[n]["final"].append(r["timeline"][-1].levels.get(n, 0))
+            if first:
+                out[n]["first"].append(first)
+            if capped:
+                out[n]["capped"].append(capped)
+    return out
 
 
 def _fmt(v, width=5, digits=0):
@@ -128,7 +201,7 @@ def report(runs, marks, rows=False):
     lines += ["Per run (W2 levels bought by each run-time mark in minutes; * = in progress):", head]
     for r in runs:
         dur = (r["end"] - r["start"]) / 60
-        _ts, final, unnamed, _l = r["timeline"][-1]
+        final, unnamed = r["timeline"][-1].w2, r["timeline"][-1].unnamed
         rate = final / dur * 60 if dur > 0 else None
         tag = "*" if r["live"] else ("p" if r["prestiged"] else " ")
         lines.append(f"{time.strftime('%m-%d %H:%M', time.localtime(r['start']))}{tag}  "
@@ -144,39 +217,56 @@ def report(runs, marks, rows=False):
                      f"{min(vals):5d} {max(vals):5d}   {statistics.median(vals) / m * 60:8.1f}")
     done = [r for r in runs if not r["live"]]
     if done:
-        finals = [r["timeline"][-1][1] for r in done]
+        finals = [r["timeline"][-1].w2 for r in done]
         durs = [(r["end"] - r["start"]) / 60 for r in done]
         lines.append(f"\nFinished runs: {len(done)}, median length {statistics.median(durs):.1f} min, "
                      f"median final {statistics.median(finals):.0f} levels, "
                      f"{sum(finals) / sum(durs) * 60:.1f} W2 levels per hour of run time overall")
     if rows:
-        names = sorted({n for r in done for n in r["timeline"][-1][3] if n.startswith("w2_")})
-        lines += ["", "Median final level per row (finished runs; rows absent from a run count 0):"]
-        for n in names:
-            vals = [r["timeline"][-1][3].get(n, 0) for r in done]
-            lines.append(f"  {n:28s} {statistics.median(vals):5.1f}  (max {max(vals)})")
+        timing = row_timing(runs)
+        lines += ["", f"Per row over {len(done)} finished runs (final: rows absent from a run count 0; "
+                      "first / capped: runs, median run minute and floor):",
+                  "  row                          cap  final  max | first lvl: runs   min  floor | capped: runs   min  floor"]
+        for n in sorted(timing):
+            st = timing[n]
+            finals = st["final"] + [0] * (len(done) - len(st["final"]))
+            first, capped = st["first"], st["capped"]
+            lines.append(f"  {n:28s} {KNOWN_CAPS.get(n, '?'):>3}  {statistics.median(finals):5.1f}  {max(finals):3d} |"
+                         f"            {len(first):4d} {_median([m for m, _f in first]):>5} {_median([f for _m, f in first if f], 0):>6} |"
+                         f"         {len(capped):4d} {_median([m for m, _f in capped]):>5} {_median([f for _m, f in capped if f], 0):>6}")
     return "\n".join(lines)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base-dir", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "temp"))
-    ap.add_argument("--since", help='"YYYY-MM-DD HH:MM[:SS]"')
+    ap.add_argument("--since", help='"YYYY-MM-DD HH:MM[:SS]": only runs that started then or later')
+    ap.add_argument("--until", help='"YYYY-MM-DD HH:MM[:SS]": only runs that ended by then (a setting change)')
     ap.add_argument("--marks", default=",".join(str(m) for m in DEFAULT_MARKS))
     ap.add_argument("--live-gap", type=float, default=10.0, help="minutes; the last run is live if read this recently")
-    ap.add_argument("--rows", action="store_true", help="median final level per row")
+    ap.add_argument("--rows", action="store_true", help="per row: final level, first level and cap reached (minute, floor)")
+    ap.add_argument("--floors", action="store_true", help="W2 levels bought per floor")
     args = ap.parse_args(argv)
-    since = None
-    if args.since:
-        since = args.since if args.since.count(":") == 2 else args.since + ":00"
+    def stamp(text):
+        return xp_rates._ts(text if text.count(":") == 2 else text + ":00") if text else None
+
+    since, until = stamp(args.since), stamp(args.until)
     records = load_records(os.path.join(args.base_dir, LOG_NAME))
-    if since:
-        records = [r for r in records if r["ts"] >= xp_rates._ts(since)]
-    data = xp_rates.load(os.path.join(args.base_dir, "metrics.csv"), since=since)
+    data = xp_rates.load(os.path.join(args.base_dir, "metrics.csv"))
     now = max([time.time()] if not records else [records[-1]["ts"], data["level"][-1][0] if data["level"] else 0])
-    runs = split_runs(records, xp_rates.runs(data), now, args.live_gap * 60)
+    runs = select(split_runs(records, xp_rates.runs(data), now, args.live_gap * 60), since, until)
     marks = [int(m) for m in args.marks.split(",") if m.strip()]
     print(report(runs, marks, rows=args.rows))
+    if args.floors:
+        print()
+        print(floor_report(runs))
+
+
+def select(runs, since=None, until=None):
+    """Whole runs only: started at or after `since`, ended by `until` (a run
+    that straddles a setting change belongs to neither side)."""
+    return [r for r in runs if (since is None or r["start"] >= since)
+            and (until is None or (not r["live"] and r["end"] <= until))]
 
 
 if __name__ == "__main__":
