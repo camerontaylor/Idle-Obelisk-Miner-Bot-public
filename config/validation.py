@@ -511,7 +511,10 @@ STEPS = {
     "floor_confirm": {"min_stale_s": optional(POS)},
     "bomb_chain": {"bombs": text, "jitter": optional(number(0, 50, integer=True)),
                    "arm_interval_s": optional(number(0, 5)), "after_fire_s": optional(number(0, 5))},
-    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "construct_platinize", "challenge"),
+    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "construct_platinize", "challenge", "upgrades"),
+                       "row": optional(text),
+                       "level": optional(number(1, 1000, integer=True)),
+                       "arm_floor": optional(number(1, 999, integer=True)),
                        "row_template": optional(text),
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
@@ -641,6 +644,14 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
         if kind == "target_upgrade" and step.get("page") == "challenge" and step.get("farm") is False:
             # a challenge has no row to buy (CodeRabbit, PR #44)
             _error(f"{sp}.farm", "a challenge target cannot be buy-only")
+        if kind == "target_upgrade" and step.get("page") == "upgrades":
+            if not isinstance(step.get("row"), str) or not step["row"].strip():
+                _error(f"{sp}.row", "required for page upgrades")
+            level = step.get("level")
+            if level is None or (isinstance(level, str) and not level.strip()):
+                _error(f"{sp}.level", "required for page upgrades")
+            if step.get("farm") is False:
+                _error(f"{sp}.farm", "page upgrades cannot be buy-only (farm: false)")
         disabled = inactive or step.get("_disabled", False)
         if not disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),

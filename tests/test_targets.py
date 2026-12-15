@@ -302,7 +302,9 @@ class TargetFlowTest(unittest.TestCase):
     def test_waits_for_charges(self):
         mine = _img("mine_bombs_1029.png")
         targets._charges.update({"plenty": 100, "transmuter": 200})
-        with mock.patch.object(targets, "_read_charges"):
+        def read(_im):
+            targets._charges.update({"plenty": 100, "transmuter": 200})
+        with mock.patch.object(targets, "_read_charges", side_effect=read):
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
         self.assertIn("waiting for bomb charges (300/1200)", r)
         self.assertEqual(getattr(state, "target_hold", ""), "")

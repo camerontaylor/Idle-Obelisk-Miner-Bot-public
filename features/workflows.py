@@ -1682,10 +1682,14 @@ def _target_cfg(step: dict) -> dict:
         except (TypeError, ValueError):
             return default
     tpl = str(step.get("row_template") or "")
+    row_template = tpl if not tpl or tpl.endswith(".png") else tpl + ".png"
     return {
         "name": str(step.get("name") or tpl or "target"),
         "page": str(step.get("page") or "workshop"),
-        "row_template": tpl if tpl.endswith(".png") else tpl + ".png",
+        "row_template": row_template,
+        "row": str(step.get("row") or ""),
+        "level": _num("level", 1),
+        "arm_floor": _num("arm_floor", 0) if step.get("arm_floor") not in (None, "") else None,
         "costs": targets.parse_costs(step.get("costs")),
         "purchases": _num("purchases", 1),
         "min_charges": _num("min_charges", 1700),
@@ -1706,24 +1710,23 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
     or it waits behind an armed or earlier target ("" when it goes on)."""
     from features import targets
     tpl = str(step.get("row_template") or "")
-    if cfg["page"] != "challenge" and (cfg["page"] not in targets.LAYOUTS or not tpl):
+    if cfg["page"] == targets.UPGRADES_PAGE:
+        if not cfg.get("row"):
+            return "bad page upgrades step: no row name"
+    elif cfg["page"] != "challenge" and (cfg["page"] not in targets.LAYOUTS or not tpl):
         return f"bad page {cfg['page']!r} or no row_template"
     # Several target steps run in order: wait while an earlier one is unfinished,
     # unless it only waits for a veins/gems cost (2026-12-04: the Gild waiting
     # for gems must not stall the next Research row). One target is armed at a
     # time (features/targets.py keeps one): the armed one keeps priority.
     armed = targets.armed_name()
-    if armed and armed != cfg["name"] and targets.bought(cfg["name"]) < cfg["purchases"] and cfg["farm"]:
+    if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"]:
         return f"{cfg['name']} queued behind {armed} (armed)"
     for other in (wf or {}).get("steps") or []:
         if other is step or armed == cfg["name"]:
             break
         if isinstance(other, dict) and other.get("type") == "target_upgrade" and not other.get("_disabled"):
             oname = str(other.get("name") or other.get("row_template") or "target")
-            try:
-                owant = int(other.get("purchases") or 1)
-            except (TypeError, ValueError):
-                owant = 1
             # The Statues page shows only the next gild, so a later gild step
             # would see (and buy) this one's costs under its own name: statue
             # steps wait in order even while an earlier one waits for veins/gems.
@@ -1735,8 +1738,9 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
             statues = ("construct_statues", "construct_platinize")
             same_page = cfg["page"] in statues and other.get("page") in statues
             other_farms = other.get("farm", True) is not False
-            if targets.bought(oname) < owant and (same_page or (cfg["farm"] and other_farms
-                                                                and not targets.waiting_nonbar(oname))):
+            other_done = targets.step_done(other)
+            if not other_done and (same_page or (cfg["farm"] and other_farms
+                                                 and not targets.waiting_nonbar(oname))):
                 return f"{cfg['name']} queued behind {oname}"
     return ""
 
@@ -1777,10 +1781,13 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] target_upgrade: {skip}", wf)
         return True
     screen, tap_, sleep = _game_io()
+    is_upgrades = cfg["page"] == targets.UPGRADES_PAGE
     bought_before, armed_before = targets.bought(cfg["name"]), bool(getattr(targets, "_armed", False))
-    result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg)
+    result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg,
+                          cancelled=_cancelled)
     _log_step(f"[WF] target_upgrade: {result}", wf)
-    if targets.bought(cfg["name"]) > bought_before:
+    bought_hit = str(result).startswith("bought") if is_upgrades else targets.bought(cfg["name"]) > bought_before
+    if bought_hit:
         _note_hit(f"bought {cfg['name']}")
     elif not armed_before and getattr(targets, "_armed", False):
         _note_hit(f"armed {cfg['name']}")
@@ -2491,8 +2498,8 @@ _UPGRADES_TOP_SWIPE_MS = 900   # a slow drag: the list follows it ~1:1
 
 def _same_list_view(img, previous):
     """Two frames of the Upgrades list show the same rows (no scroll between)."""
-    return img.shape == previous.shape and \
-        float(np.abs(img[150:1390].astype(np.int16) - previous[150:1390]).mean()) < 2.0
+    from features import upgrades_nav
+    return upgrades_nav.same_list_view(img, previous)
 
 
 def _upgrades_to_top():
@@ -2512,36 +2519,14 @@ def _upgrades_to_top():
     maxed); if the rows above it fill the screen there, the scan's frames
     find it on the way down, as when the swipes end at the top.
     False when cancelled (CodeRabbit: no swipe after a cancel)."""
-    from features import upgrade_rows
-    top, top_thumb, still = None, None, 0
-    for _ in range(_UPGRADES_TOP_SWIPES):
-        if _cancelled():
-            return False
-        scroll("down", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=_UPGRADES_TOP_SWIPE_MS)
-        _interruptible_sleep(0.6)
+    from features import upgrades_nav
+
+    def frame():
         img, _gray = _fresh_gray()
-        if img is None:
-            continue   # CodeRabbit: a missing frame is no top; the cap bounds it
-        if upgrade_rows.find_heading(img) is not None:
-            return True   # owner 2026-12-14: the World 2 heading is in view, the scan starts here
-        thumb = upgrade_rows.scroll_thumb(img)
-        if thumb is not None and thumb[0] <= upgrade_rows.THUMB_AT_TOP:
-            return True
-        if thumb is not None and top_thumb is not None:
-            same = abs(thumb[0] - top_thumb[0]) <= 2
-        else:
-            same = top is not None and _same_list_view(img, top)
-        if same:
-            still += 1
-            if still >= 2:   # CodeRabbit: one still view may be a dropped swipe
-                return True
-        else:
-            still = 0
-        top = img
-        if thumb is not None:
-            top_thumb = thumb   # CodeRabbit: a frame without a thumb keeps the last one seen
-    _log_step(f"[UPGRADES] list top not confirmed after {_UPGRADES_TOP_SWIPES} swipes")
-    return True
+        return img
+
+    return upgrades_nav.to_top(frame, scroll, _interruptible_sleep,
+                               cancelled=_cancelled, log=lambda m: _log_step(m))
 
 
 def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
@@ -2944,8 +2929,11 @@ def _cond_target(cond, kind, ctx):
 
 @condition("target_farming")
 def _cond_target_farming(cond, kind, ctx):
-    # The miner is held on a target's farm floor.
-    return bool(getattr(state, "target_floor", None)), False
+    # The miner is held on a target's farm floor; a page `upgrades` target
+    # also counts while armed before its farm floor is reached (owner
+    # 2026-12-16: pickaxe-only buying on every floor for that page).
+    from features import targets
+    return bool(getattr(state, "target_floor", None)) or targets.armed_pickaxe_only(), False
 
 
 @condition("target_collecting")
@@ -2963,8 +2951,10 @@ def _cond_target_collecting(cond, kind, ctx):
 
 @condition("target_farming_w2")
 def _cond_target_farming_w2(cond, kind, ctx):
-    # ... on a World 2+ floor (World 1 keeps Buy All).
-    return (getattr(state, "target_floor", None) or 0) > 42, False
+    # ... on a World 2+ floor (World 1 keeps Buy All), and for a page
+    # `upgrades` target armed on any floor (owner 2026-12-16).
+    from features import targets
+    return (getattr(state, "target_floor", None) or 0) > 42 or targets.armed_pickaxe_only(), False
 
 
 @condition("upgrades_buy_on", "upgrades_buy_off")

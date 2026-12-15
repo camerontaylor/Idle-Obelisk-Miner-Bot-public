@@ -211,6 +211,13 @@ class Library:
     def icons(self):
         return self.named + self.learned
 
+    def get(self, name):
+        """The library icon crop named `name` (tracked or learned), or None."""
+        for icon_name, crop in self.icons:
+            if icon_name == name:
+                return crop
+        return None
+
     @staticmethod
     def _best(big, crop, icons):
         best, best_score = None, ICON_MATCH
@@ -242,6 +249,24 @@ class Library:
             pass
         self.learned.append((name, crop))
         return name
+
+
+def named_row_top(img, crop, below=None):
+    """Top y of the full row in `img` whose icon crop matches `crop` at
+    ICON_MATCH, or None. Only rows below y `below` when given."""
+    if img is None or crop is None:
+        return None
+    big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+    for top in find_rows(img):
+        if below is not None and top <= below:
+            continue
+        candidate = icon_crop(img, top)
+        if candidate.shape != crop.shape:
+            continue
+        score = float(cv2.matchTemplate(big, candidate, cv2.TM_CCOEFF_NORMED).max())
+        if score >= ICON_MATCH:
+            return top
+    return None
 
 
 def save_scan(images, folder=None):

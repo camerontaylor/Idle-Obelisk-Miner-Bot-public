@@ -12,6 +12,90 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Targeted upgrades: PR #101 review fixes (branch commit `d2c5e4b` + review round)
+
+- Review round on PR #101 (owner and CodeRabbit):
+  - `features/upgrades_nav.py`: `to_top(..., detailed=True)` returns
+    `(ok, why)` with `why` `heading` / `thumb top` / `still view` /
+    `cancelled` / `top not confirmed`; cancellation stops before a swipe.
+    The legacy bool keeps its old truthy result on an unconfirmed top.
+  - `features/targets.py`: a scan is complete only when it confirmed the
+    list top, saw the World 2 heading and reached the list end; otherwise it
+    returns `scan incomplete`, never `row not found` or a hidden-maxed
+    completion. Cancellation is honored between frames, swipes and before
+    the Buy tap. Unread level or bar cost and incomplete scans never arm and
+    back off `check_every_s`; an armed check releases the hold. Cached
+    Plenty/Transmuter counts are cleared before each arming read (both the
+    Upgrades and legacy paths). Run-upgrade levels are saved in the separate
+    `_upgrade_levels` map (legacy `_level:<name>` keys untouched) and cleared
+    on prestige. A hidden row completes only when the wanted level reaches
+    the row's known cap (`_row_cap` takes the max of the read cap, retained
+    `_caps` and `upgrade_rows.KNOWN_CAPS`; an unknown cap never completes).
+    `target_page()` and `_step_active()` search every loaded workflow; the
+    page is saved with the armed identity (`_armed_page`) so a user-workflow
+    target keeps its pickaxe-only hold after a restart. `_open_page` closes
+    the page if the ready check fails.
+  - `features/workflows.py`: `_step_target_upgrade` passes its cancellation
+    check to `targets.tick`.
+  - `config/validation.py`: page `upgrades` rejects missing/empty `level`,
+    missing `row`, and `farm: false` (a run upgrade cannot be buy-only).
+    Dashboard workflow editor `level` hint explains the cap rule.
+  - `tests/test_upgrade_targets.py`: regression tests for incomplete scans,
+    unread level/bar cost, stale charge cache, cancellation, cap rule,
+    page cleanup, user-workflow lookup, validation, nested level storage
+    and the 30 s post-buy recheck (controlled clock); `tests/test_targets.py`
+    supplies a real arming read for the legacy wait test.
+- Verified: `nice tools/run_tests.sh` for `tests.test_upgrade_targets`,
+  `test_targets`, `test_workflow_engine`, `test_config_safety`,
+  `test_policy_buy`, `test_upgrade_rows`, `test_smart_craft`, `test_freebies`,
+  `test_challenges`, `test_veinmorph`: 479 tests OK. `node --test
+  tests/test_dashboard_editors.cjs`: 10 tests OK. Simulated only; live
+  crop/Buy calibration still pending (see above). Local `config/user_*.json`:
+  none changed.
+
+### Targeted upgrades: `target_upgrade` page `upgrades` (code commit `b6bb19e`)
+
+- Problem: the owner wants **Triple Contract Chance to level 15** (not 20;
+  ~1.8e10 Rafflenium Bars, ~9 h on floor 65) once a run reaches floor 72,
+  before any contract is bought, and later other key World 2 run upgrades.
+  Run upgrades have levels, reset on prestige, show numeric bar + gold cost
+  lines, and Buy All would spend the target's bars on other rows. Design and
+  cost table: [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md). Owner correction
+  2026-12-16: gold is not a constraint; the pickaxe-only guard protects the
+  target's bars from Buy All, not gold from running out.
+- Change: `config/validation.py` and the workflow editor accept page
+  `upgrades` with required `row` + `level` (1..1000, any 1..cap) and optional
+  `arm_floor` (1..999). `features/targets.py` adds `upgrades_tick` and
+  `check_upgrades_page`: progress is the level read from the Upgrades page
+  (saved `_level:<name>` in `temp/targets.json`, cleared on prestige; also
+  done when the row is hidden after `level - 1`). Arms when the deepest floor
+  >= `arm_floor`, charges >= `min_charges`, and a read-only page check sees
+  the row; a missing library crop logs once, backs off and never arms. Reads
+  the level and both cost lines; bar short farms the bar's `ore_map` floor,
+  gold short stays on the farm floor, both met taps the row's own Buy once
+  (never Buy All) and counts it only when a fresh frame shows the level rose
+  (`RECHECK_AFTER_BUY_S` 30 s then next check). Logs `[TARGET] name: 13/15,
+  Rafflenium have/need ok, gold have/need ok -> bought 14`.
+  `Beliefs.target_pickaxe_only` + `targets.armed_pickaxe_only()` keep
+  Craft + Buy pickaxe-only on every floor while that target is armed, and
+  `target_farming` / `target_farming_w2` stay true for it. Shared list
+  navigation moved into `features/upgrades_nav.py`; `upgrade_rows.py` adds
+  `Library.get(name)` and `named_row_top()`. `config/config_workflows.py`
+  adds a **disabled** example "Triple Contract Chance 15".
+- Verified: `tools/run_tests.sh` under `nice` for `tests.test_upgrade_targets`
+  (new, 23 tests: levels/done/hidden-maxed, numeric costs, buy-once + level
+  confirmation, gold/bar short, arm_floor/charges, missing crop, hold/release,
+  restart, prestige reset, validation/config, pickaxe-only policy, nav) plus
+  `tests.test_targets`, `test_upgrade_rows`, `test_workflow_engine`,
+  `test_config_safety`, `test_policy_buy`: 248 tests OK. `node --test
+  tests/test_dashboard_editors.cjs`: 10 tests OK (new editor schema test).
+- Unverified: live only, all tests simulated. `UPGRADES_BUY_OFFSET = (760,
+  48)` is estimated from fixture frames and the row's own Buy behaviour in
+  Buy 1/Max is unconfirmed; `w2_triple_contract` icon crop is not committed;
+  Upgrade Bar Cost stacking and floor 72 interpretation remain open. The
+  example stays disabled until the owner calibrates the crop and Buy control
+  on a live frame. Local `config/user_*.json`: none changed.
+
 ### Upgrade targets: Triple Contract Chance cost and a design (docs only)
 
 - Owner request: cost of all 20 levels of Triple Contract Chance from floor 72 with no contracts bought, and a target-farming mechanism for run upgrades (later: damage rows).
