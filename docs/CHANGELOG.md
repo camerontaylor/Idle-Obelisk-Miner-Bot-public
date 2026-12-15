@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Upgrade targets: Triple Contract Chance cost and a design (docs only)
+
+- Owner request: cost of all 20 levels of Triple Contract Chance from floor 72 with no contracts bought, and a target-farming mechanism for run upgrades (later: damage rows).
+- New [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md): wiki formula fitted to the 2026-12-12 in-game level 13 price and the stats exports' `bar_upgrade_cost_reduction` (0.85 without contracts, 0.8075 with Upgrade Bar Cost 1): about 8.6e10 Rafflenium Bars and 2.45e13 gold for 0 -> 20, ~43 h on floor 65. Design: `target_upgrade` page `upgrades` (level-based, per run, number costs incl. gold, arm floor, own-row buy, pickaxe-only Craft + Buy while armed).
+- Not built. Unverified: the row's buy control, the row's library crop, how Upgrade Bar Cost levels stack, gold income on floor 65.
+
 ### Auto-fire: no charge saving in the value rows (owner 2026-12-16)
 
 - Problem: owner: bomb scarcity is largely solved, so the slot is about value; "remove the charge saving". Rules that held charges back: the Veinmorpher below `stocks.excess` only inside `STAR_PREFER_ZONE` and only from a 300-charge buffer; Exp from floor 44 unless in excess (38; Happy-Bot 30 / 22); a stock below `stocks.start` counted as empty (so Exp with 50 charges never fired, and #95's fallback skipped it); the step's `resource_min` threshold in guard 7's resource fallback.
