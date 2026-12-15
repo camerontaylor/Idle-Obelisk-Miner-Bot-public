@@ -378,11 +378,22 @@ def world2_total(rows, maxed=None):
     return sum(level or 0 for name, level in rows.items() if name.startswith("w2_"))
 
 
+# A hidden row is taken as maxed only when its cap is at most this far above
+# its last read level: one Buy All pass takes a 13- or 18-cap row from 0 to
+# its cap, but a 97-cap row from 40 to 97 in one cycle is a missed read (the
+# 2026-12-14 15:40-16:20 scans dropped Exp Gain and P.Dmg Per Statue from
+# "complete" scans; costs rise x1.3 per level past 10).
+MAX_MAXED_JUMP = 20
+
+
 def maxed_level(name, last, read_cap=None):
-    """What a hidden (maxed) row counts: the highest of the cap read this run,
-    the row's `KNOWN_CAPS` entry and its last read level (a misread cap below
-    a read level is impossible)."""
-    return max(read_cap or 0, KNOWN_CAPS.get(name, 0), last or 0)
+    """What a hidden row counts: the highest of the cap read this run, the
+    row's `KNOWN_CAPS` entry and its last read level (a misread cap below a
+    read level is impossible); its last level when that cap is more than
+    `MAX_MAXED_JUMP` above it (the row was missed, not maxed)."""
+    last = last or 0
+    cap = max(read_cap or 0, KNOWN_CAPS.get(name, 0), last)
+    return cap if cap - last <= MAX_MAXED_JUMP else last
 
 
 def maxed_rows(rows, caps, since, path=None, player_level=None):

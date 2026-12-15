@@ -753,6 +753,15 @@ screen):
 - Contracts ask for World 1 bars until 2500 contracts are done (wiki). Contract upgrade levels stopped changing after level ~145 in the 2026-12-09 runs (metrics `contract.*`); contract floor trips still ran late (18:34 and 18:44 to floor 5, 17:56 to 42).
 - Ore value: price per ore (wiki Sell, x `ore_sell_price_multi` 747 for this account) rises ~15 % per ore in World 2 (Lapis 5.30 ... Hailstone 19.39; World 1 ends at Cranium 3.80); ore per bar 100 (Lapis) + 10 per ore. Every rock drops the same base amount, and below floor 55 floors clear once per tick, so gold per minute during the climb follows the price. The "$19.1e9" Sell All seen at 17:09 was ~4 min of Demonite challenge farming on floor 18 with Plenty, not a deep-floor rate.
 
+### World 2 row caps and hidden maxed rows (2026-12-15, saturn `temp/upgrade_rows.jsonl` 2026-12-14 15:40 to 2026-12-15 14:00)
+
+- Caps this game shows (`upgrade_rows.KNOWN_CAPS`): Bomb Damage 47; P.Dmg Per Statue, P.Dmg Per Statue 2 and Exp Gain 97; Golden Vein Chance, Pickaxe Ultra Crit, Omega Crit and Bar Output 13 (no level above 12 was ever read; the wiki's 16 for Golden Vein Chance and Bar Output does not match); Pickaxe Super Crit, Bomb Ultra Crit and Lootbug Loot Multi 18. Increase Upgrade Caps (+1 per level, never bought yet) can raise them.
+- The cap reader takes an 8 for a 0: "16/10" Bomb Ultra Crit and "13/10" Lootbug Loot Multi are 18 (the cost-font finding above).
+- One Buy All pass takes a 13- or 18-cap row from 0 to its cap; the game hides it before its level box (drawn from level 1) was ever read, so `maxed_rows` credited 0. Per finished run the stored `w2_total` had a median 87 against 142 rebuilt with the known caps (57 runs, 5086 vs 7862 levels).
+- A row missing from a "complete" scan far below its cap is a missed read, not a maxed row (Exp Gain and P.Dmg Per Statue dropped out of the 15:40-16:20 scans on 2026-12-14, before the heading-anchored scan): `maxed_level` credits the cap only within 20 levels (`MAX_MAXED_JUMP`).
+- Per-run report: `python tools/w2_upgrade_report.py [--rows]` (run splits from the level drops in `temp/metrics.csv`).
+- First numbers (57 finished runs, median length 20 min): no W2 level by minute 5, median 39 by minute 10, 77 by 15, 131 by 20 (29 runs), 142 by 25 (14 runs); median final 142; 370 W2 levels per hour of run time. Rows that end a run at their cap: Golden Vein Chance, Pickaxe Ultra Crit, Bar Output, Pickaxe Super Crit; Omega Crit, Bomb Ultra Crit and Lootbug Loot Multi usually stay at 0 (unlocked late in the run).
+
 ### Upgrades page cost lines (2026-12-15, the six `tests/data/metrics/upgrades_*.png` frames)
 
 - Each unlocked row draws two cost lines side by side: the bar cost (its
