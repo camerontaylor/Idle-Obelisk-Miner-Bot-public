@@ -12,10 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
-### Jungle Vein Spawn Rate 2x target disabled for now (owner: "Triple Contract only")
+### Jungle Vein Spawn Rate 2x target removed (owner: bought; "Triple Contract only")
 
 - Problem: with `activities.target_farm` switched on for the deep strategy (automator 08:49:23, so the target workflow runs), the unfinished "Jungle Vein Spawn Rate 2x" step sits ahead of "Triple Contract Chance 15" and would arm first (floor 65, Rafflenium + Carnivorian).
-- Change: `_disabled: True` on that step in `config/config_workflows.py`; re-enable after Triple Contract Chance reaches 15.
+- Owner 2026-12-16: the Jungle spawn rate is bought (live 08:50:26 the target found no row: a bought Research row is gone). Change: the step is removed from `config/config_workflows.py` (its label template stays for tests/test_targets.py).
 - Local (automator): strategy `deep` `activities.target_farm` override removed (preset default true), backup `~/scratch/obs/user_settings.bak-20261216-084923-targetfarm.json`.
 - Verified: workflow definitions load; tests/test_targets, test_upgrade_targets, test_config_safety.
 
