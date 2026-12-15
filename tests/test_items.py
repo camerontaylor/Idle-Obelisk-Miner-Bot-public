@@ -181,6 +181,23 @@ class UseQuantityTests(ItemsBase):
 
 
 class ChestRelicTests(ItemsBase):
+    def test_page_checks_search_their_area_only(self):
+        """Each page check finds its template inside its area, and only there."""
+        m = self.m
+        cases = ((m._CHESTS_READY, m._CHESTS_READY_ROI, "chests_page.png", "relics_page.png"),
+                 (m._RELICS_READY, m._RELICS_READY_ROI, "relics_page.png", "chests_page.png"),
+                 (m._RELICS_TAP_TO_CLOSE, m._RELICS_TAP_TO_CLOSE_ROI, "relics_result.png", "relics_page.png"))
+        for tpl, roi, page, other in cases:
+            with self.subTest(tpl=tpl):
+                hit = m._find(frame(page)[1], tpl, roi, 0.85)
+                self.assertTrue(hit["found"], hit["score"])
+                x1, y1, x2, y2 = roi
+                self.assertTrue(x1 <= hit["x"] and hit["x"] + hit["w"] <= x2
+                                and y1 <= hit["y"] and hit["y"] + hit["h"] <= y2)
+                self.assertFalse(m._find(frame(other)[1], tpl, roi, 0.85)["found"])
+        self.assertEqual(m._PAGE_READY_ROI, {m._CHESTS_READY: m._CHESTS_READY_ROI,
+                                             m._RELICS_READY: m._RELICS_READY_ROI})
+
     def test_open_chests_arms_then_confirms(self):
         self.m._open_tile = Mock(return_value=frame("chests_page.png"))
         self.play("chests_confirm.png", "chests_result.png")

@@ -107,6 +107,15 @@ _CHESTS_READY = "items/chests_ready.png"
 _RELICS_READY = "items/relics_ready.png"
 _RELICS_OPEN_ALL = "items/relics_open_all.png"
 _RELICS_TAP_TO_CLOSE = "items/relics_tap_to_close.png"
+# Search areas for the page checks above (measured 2026-12-15 on
+# tests/data/items: chests_ready at (135,118) 195x28, relics_ready at (16,282)
+# 119x34, relics_tap_to_close at (295,764) 310x29). The headers sit at fixed
+# places; the close line is centred but its height follows the loot list, so
+# its area is a centred column over almost the whole screen.
+_CHESTS_READY_ROI = (85, 70, 380, 200)
+_RELICS_READY_ROI = (0, 230, 190, 370)
+_RELICS_TAP_TO_CLOSE_ROI = (240, 150, 660, 1550)
+_PAGE_READY_ROI = {_CHESTS_READY: _CHESTS_READY_ROI, _RELICS_READY: _RELICS_READY_ROI}
 _LEVEL_CAPPED = "workflows/hud/level_capped_tpl.png"
 
 _RECORD_FILE = Path(str(getattr(s, "BASE_DIR", "."))) / "item_record.json"
@@ -398,7 +407,7 @@ def _open_tile(tile, ready_tpl, name):
     if not match["found"]:
         raise _Abort(f"{name} tile not found (score={match['score']:.3f})")
     _tap(match["cx"], match["cy"], name)
-    img, gray, ok = _wait_until(lambda _i, g: _find(g, ready_tpl, None, 0.85)["found"])
+    img, gray, ok = _wait_until(lambda _i, g: _find(g, ready_tpl, _PAGE_READY_ROI[ready_tpl], 0.85)["found"])
     if not ok:
         raise _Abort(f"{name} page did not open")
     return img, gray
@@ -569,13 +578,13 @@ def open_relics() -> bool:
         _log("[ITEMS] no relic chests to open")
         return False
     _tap(match["cx"], match["cy"], "relic Open All")
-    img, gray, ok = _wait_until(lambda _i, g: _find(g, _RELICS_TAP_TO_CLOSE, None, 0.85)["found"], timeout=4.0)
+    img, gray, ok = _wait_until(lambda _i, g: _find(g, _RELICS_TAP_TO_CLOSE, _RELICS_TAP_TO_CLOSE_ROI, 0.85)["found"], timeout=4.0)
     if not ok:
         raise _Abort("relic loot list did not appear")
     _log("[ITEMS] relic chests opened", "FULL")
     state.items_relic_batches = getattr(state, "items_relic_batches", 0) + 1
     _tap(*_RELIC_CLOSE_TAP, "close relic loot")
-    _wait_until(lambda _i, g: not _find(g, _RELICS_TAP_TO_CLOSE, None, 0.85)["found"], timeout=2.0)
+    _wait_until(lambda _i, g: not _find(g, _RELICS_TAP_TO_CLOSE, _RELICS_TAP_TO_CLOSE_ROI, 0.85)["found"], timeout=2.0)
     return True
 
 
@@ -750,8 +759,8 @@ def run_cycle() -> str:
 def _close_menu_if_open():
     try:
         _img, gray = _fresh()
-        if _find(gray, _MENU_READY_TPL, _MENU_ROI, 0.8)["found"] or _find(gray, _CHESTS_READY, None, 0.85)["found"] \
-                or _find(gray, _RELICS_READY, None, 0.85)["found"] \
+        if _find(gray, _MENU_READY_TPL, _MENU_ROI, 0.8)["found"] or _find(gray, _CHESTS_READY, _CHESTS_READY_ROI, 0.85)["found"] \
+                or _find(gray, _RELICS_READY, _RELICS_READY_ROI, 0.85)["found"] \
                 or _find(gray, "skill_tree/header.png", (150, 100, 750, 155), 0.85)["found"]:
             _close_menu()
     except _Abort:

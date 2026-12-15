@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Items: chest/relic page checks search their own areas, not the whole frame (owner 2026-12-15)
+
+- Problem: an audit of every template match showed only `features/items.py` still searched whole 900x1600 frames (~10 ms per match instead of ~1.5 ms): the Chests/Relics "page ready" polls in `_open_tile` (every 0.25 s up to 2.5 s), the relic "Tap anywhere to close" polls (up to 4 s and 2 s) and two checks in `_close_menu_if_open`. Every other `find_template`/`matchTemplate` site and every live workflow template step already passes an ROI.
+- Change: `_CHESTS_READY_ROI (85, 70, 380, 200)`, `_RELICS_READY_ROI (0, 230, 190, 370)` (fixed headers, ~50 px margin) and `_RELICS_TAP_TO_CLOSE_ROI (240, 150, 660, 1550)` (a centred column, because the line's height follows the loot list); `_open_tile` looks the page's area up in `_PAGE_READY_ROI`. No behaviour change intended.
+- Verified: `tests/test_items.py` (26 tests, on saturn) with the new `test_page_checks_search_their_area_only`: each template is found inside its area on its fixture page and not on the other page.
+- Unverified: live (`ITEMS_ENABLED` is off on saturn; the Chaos Totem path does not reach these checks); whether a very long relic loot list pushes the close line outside y 150-1550.
+
 ### Star taps interleave with workflows; the tap check ignores catch debris (owner 2026-12-15)
 
 - Problem (saturn bot.log 10:09-14:42): the tap check said "a star is STILL there" for 282 of 728 taps. The saved frames showed catches: the star bursts into yellow particles, these pass the STAR colour mask, and the counter beside the star ticked. Only 19 retaps were sent, and the stream judged 634 tracks caught and 6 missed. The real losses were 31 of 686 stars never tapped. Their taps were all skipped ("other input") because workflows (buff_totem, craft/buy, floor_manager) had touched the screen within 0.6 s before the oldest of the three frames. Some of those stars stayed on screen 3.5 s.
