@@ -798,7 +798,7 @@ def judge(beliefs, strategy=None, now=None, forced=None):
 # activity claims (floor moves, `vein_spend`) were built from the real
 # stocks and are unchanged; target farming, Grainbow hunting (owner: leave
 # as is) and the 3x Experience buff keep their own stock rules, which pick
-# between bombs rather than save charges.
+# between bombs rather than save charges; so does the transmute hold's start.
 ABUNDANT = facts.Stocks(start=1, excess=1, band=0)
 
 
@@ -807,7 +807,11 @@ def abundant(f):
     levels = {name: (facts.AVAILABLE if level == facts.EMPTY and (f.count(name) or 0) > 0 else level)
               for name, level in f.levels.items()}
     # resource_min: the step's charge threshold for the resource fallback
-    return dataclasses.replace(f, stocks=ABUNDANT, levels=levels, cfg={**f.cfg, "resource_min": None})
+    # The transmute hold keeps the real `stocks.start` (owner 2026-12-13: a
+    # hold needs that many charges on both stocks to begin; a firing
+    # mechanic, not charge saving). Only the hold rows read `stocks.start`.
+    stocks = dataclasses.replace(ABUNDANT, start=f.stocks.start)
+    return dataclasses.replace(f, stocks=stocks, levels=levels, cfg={**f.cfg, "resource_min": None})
 
 
 def table(beliefs, strategy=None, now=None, forced=None):

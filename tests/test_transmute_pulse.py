@@ -87,8 +87,9 @@ class PulsedOnAutoTest(unittest.TestCase):
                          cfg={**INV, "transmute_hold_hand_bomb": "veinmorph"}))
         bomb, why = run(b)
         self.assertEqual(bomb, "veinmorph")
-        self.assertIn("transmute+pulse: the Transmuter is short (0 charges), veinmorph on auto-fire "
-                      "(picked plenty)", why)
+        # owner 2026-12-16 (no charge saving): the Veinmorpher's own row
+        # picks it below its excess now, before the swap would
+        self.assertIn("no charge saving", why)
         self.assertEqual(hand(b), ("veinmorph", None))
 
     def test_short_after_the_hold_puts_the_pulsed_bomb_on_auto_too(self):

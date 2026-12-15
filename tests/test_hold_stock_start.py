@@ -79,7 +79,9 @@ class TableTest(unittest.TestCase):
         """Review P3: Plenty applied by the ordinary rule, 40 Transmuter
         charges, no hold last check: the hold does not begin."""
         b = make(floor=40, applied="plenty", plenty=1200, transmuter=40, cfg=LONG)
-        self.assertEqual(hand(b), ("plenty", None))
+        # owner 2026-12-16 (no charge saving): 40 Transmuter charges are
+        # available and the order ranks it first; still no hold hand
+        self.assertEqual(hand(b), ("transmuter", None))
         inv = make(floor=5, applied="transmuter", transmuter=30, veinmorph=2300, plenty=0, cfg=INV)
         self.assertNotIn("transmute+pulse", run(inv)[1])
 
