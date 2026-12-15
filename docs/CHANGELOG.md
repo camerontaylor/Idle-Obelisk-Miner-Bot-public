@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Star taps interleave with workflows; the tap check ignores catch debris (owner 2026-12-15)
+
+- Problem (saturn bot.log 10:09-14:42): the tap check said "a star is STILL there" for 282 of 728 taps. The saved frames showed catches: the star bursts into yellow particles, these pass the STAR colour mask, and the counter beside the star ticked. Only 19 retaps were sent, and the stream judged 634 tracks caught and 6 missed. The real losses were 31 of 686 stars never tapped. Their taps were all skipped ("other input") because workflows (buff_totem, craft/buy, floor_manager) had touched the screen within 0.6 s before the oldest of the three frames. Some of those stars stayed on screen 3.5 s.
+- Change: `features/star_stream.py`. (1) Star stream taps are skipped only when another input went out from `TAP_SETTLE_S` (0.1 s, covering gRPC's ~63 ms touch-to-pixel) before the triggering frame's capture onwards. Otherwise they interleave with workflow touches on the input gate, and the triggering frame must still show the mine. The burst worker's `STAR_CATCHER_SETTLE_S` is unchanged. (2) The tap check counts only star-sized blobs (area >= 2800 px, core >= 1000 px). It looks within 50 px of where the tapped star would be by then (its frame position plus its velocity), not 80 px around the tap point. The log line now gives the expected point and the velocity.
+- Verified: `tests/test_star_stream.py`: the new tests cover workflow input before the frame (tapped), input after it (skipped), debris (gone), the star further along its path (still there) and another star beside the tap (gone). The neighbouring star test files are green. Offline over the 728 saved check frames, the size and core filter alone leaves 10 of the 282 (velocity was not logged, so the path check could not be replayed). Of those 10, about 2 are real survivors; the rest are debris, rock swaps or another star.
+- Unverified: live behaviour; whether an interleaved tap ever lands on a menu that a workflow opened just before the frame.
+
 ### Plenty on auto-fire on World 2 until the Exp Gain levels are bought (owner 2026-12-15)
 
 - Owner: "Switch plenty back to being on for W2 until after the exp levels are purchased."
