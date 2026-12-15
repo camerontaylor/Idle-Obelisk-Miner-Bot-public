@@ -18,6 +18,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: new live settings `TRANSMUTE_HOLD_PULSE_TIMING` (`interval` default, unchanged behaviour; `phase`) and `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-60). With `phase`, each pulse step reads the timer bar on its own verified frame into a separate `PhaseClock` (period `TRANSMUTE_HOLD_PHASE_PERIOD_MS`, latency `TRANSMUTE_HOLD_PHASE_LATENCY_MS`, press `TRANSMUTE_HOLD_HAND_PRESS_MS`, as the transmute+pulse scheduler), plans the tap at Plenty landing + offset - latency, and taps from the worker if that is within 0.6 s of the frame (else it re-captures just before). `TAP_EVERY_MS` is rounded to whole ticks (1250: every other tick). An unreadable bar falls back to the interval tap. The wait before the tap ends on the owner's pause, the action lock or a waiting workflow. Trace events `pulse`, `pulse-skipped`, `pulse-fallback` (`OBELISK_PHASE_TRACE`); the 5-minute summary adds "N on phase -60 ms, ... late X ms avg"; status tag `pulse@phase-60:tapping`.
 - Verified: `tests/test_transmute_hold.py` `PulsePhaseTest` (7, simulated bar: landings -50 to -55 ms against Plenty, every other tick at 1250, every tick at 600); `test_transmute_hold`, `test_hold_phase`, `test_registry`, `test_settings_patch_api` pass. Live trial: see below.
 
+### Drone suits: immediate swaps; stars_gold wears Elixir + Starburst without Plenty
+
+- Problem (owner 2026-12-16 ~00:15): after a switch to the deep preset Plenty
+  went on auto-fire at 00:11:33, but the suits stayed Void + Elixir: the 120 s
+  interval after the 00:09:50 swap and the 75 s hold put the earliest swap at
+  ~00:12:48, and at 00:12:49 the 3x Experience buff moved the slot to Exp,
+  where `stars_gold` had no row ("suits left as is").
+- Change: owner "Remove the holds please ... I want the swap triggered and
+  enacted immediately. The same with waits." `features/drone_suits.py`: the
+  protocol (`settle`) and the interim (`manage_pair`) swap a changed pair in
+  the same floor check; `HOLD_S`/`INTERVAL_S` and `PAIR_HOLD_S`/
+  `PAIR_INTERVAL_S` are gone; only a failed visit waits (`RETRY_S` /
+  `PAIR_RETRY_S` 120 s, back-off to 30 min). Owner "change all cases not with
+  plenty (main or pulsed) to be elixir and starburst (changed from void)":
+  `config/strategies.py` `stars_gold` = `plenty_in_use` -> Chain + Midas,
+  `always` -> Elixir + Starburst; `drone_suits.PAIRS["veinmorph"]` matches.
+- Verified: `tests/test_drone_suits.py`, `test_suits_pulse.py`,
+  `test_policy_chain_drones.py`, `test_autoplay.py`, `test_strategy_store.py`,
+  `test_arbiter_cutover.py`, `test_replay.py` pass locally (tests rewritten for
+  immediate swaps and the new rows).
+- Unverified: live swaps; each Plenty <-> Exp change (the 3x Experience buff)
+  now costs one Drones-menu visit each way.
+
 ## 2026-12-15
 
 ### Archaeology: stage reach in the optimizer, push split for a new highest stage (docs and tools only)
