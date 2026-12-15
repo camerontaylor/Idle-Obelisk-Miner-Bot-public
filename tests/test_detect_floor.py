@@ -343,6 +343,64 @@ class BannerGuardTests(Base):
         self.assertEqual(self.check(_img(DATA / "floors" / "banner_floor_9.png"), 101.0), 9)
 
 
+class MenuBannerTests(Base):
+    """Over a menu (main menu, Upgrades, Construct, the Event screen) the
+    floor banner is drawn top-left and stays up while the screen is open
+    (captured 2026-12-15 on floors 1 -> 9 and 43)."""
+    FRAMES = (("menu_banner_floor_3.png", 3), ("menu_banner_floor_43.png", 43),
+              ("event_banner_floor_4.png", 4))
+
+    def setUp(self):
+        super().setUp()
+        self.p = [patch.object(s, "IMG_DIR", REPO / "images"), patch("features.metrics.record")]
+        for p in self.p:
+            p.start()
+        df._banner_tpl = None
+        df._banner_doubt = None
+        df._last_banner_frame = 0.0
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+        df._banner_tpl = None
+        super().tearDown()
+
+    def test_menu_and_event_banners_are_read(self):
+        for name, floor in self.FRAMES:
+            img = _img(DATA / "floors" / name)
+            _sc, _x, y = df._banner_word(img)
+            self.assertEqual(y, 218, name)
+            self.assertEqual(df.read_banner(img), floor, name)
+
+    def test_older_menu_frames_carry_the_banner(self):
+        for path, floor in ((DATA / "metrics" / "upgrades_early_world2_heading_dimmed.png", 34),
+                            (DATA / "targets" / "construct_statues.png", 17),
+                            (DATA / "lootbug" / "bank_counter_on_upgrades_page.png", 24)):
+            self.assertEqual(df.read_banner(_img(path)), floor, path.name)
+
+    def test_floor_select_panels_are_not_banners(self):
+        for name in ("floor_panel_world1_floors_1_17.png", "floor_panel_world2_current_44.png",
+                     "floor_panel_world2_locked.png", "floor_select_left_open_19_56.png"):
+            self.assertIsNone(df.read_banner(_img(DATA / "floors" / name)), name)
+
+    def test_a_fading_menu_banner_is_not_read(self):
+        img = _img(DATA / "floors" / "menu_banner_floor_43.png")
+        _sc, x, y = df._banner_word(img)
+        dx, dy = df._banner_shift(x, y)
+        self.assertEqual(dy, -150)
+        for y1, y2 in ((363, 368), (397, 401)):
+            img[y1 + dy:y2 + dy, 340 + dx:556 + dx] = (60, 70, 80)
+        self.assertIsNone(df.read_banner(img))
+
+    def test_a_menu_frame_notes_the_floor(self):
+        img = _img(DATA / "floors" / "menu_banner_floor_3.png")
+        with patch.object(df, "_newest_mtime", return_value=100.0), \
+             patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "wf_scr", 0.1)):
+            self.assertEqual(df._check_banner(), 3)
+        self.assertEqual((state.current_floor, state.current_floor_source), (3, "banner"))
+        self.assertFalse(state.current_floor_stale)
+
+
 class StreamFrameTests(Base):
     """Star stream frames (features/star_stream.py step) handed to the
     tracker: the 2026-12-05 17:37:05 climb, banners 34, 35, 36 on three
@@ -453,17 +511,29 @@ class UnusualBannerTests(Base):
         img[420:440, :] = (5, 5, 5)                  # black full-width strip
         self.assertLessEqual(df.banner_diff(img, 17), 2.5)
 
-    def test_no_reference_beyond_the_sweep(self):
-        self.assertIsNone(df.banner_diff(_img(DATA / "floors" / "banner_floor_17.png"), 50))
+    def test_no_reference_beyond_the_shipped_banners(self):
+        self.assertIsNone(df.banner_diff(_img(DATA / "floors" / "banner_floor_17.png"), 99))
+
+    def test_menu_banners_match_the_mine_reference(self):
+        for name, floor in (("menu_banner_floor_3.png", 3), ("menu_banner_floor_43.png", 43),
+                            ("event_banner_floor_4.png", 4)):
+            self.assertLessEqual(df.banner_diff(_img(DATA / "floors" / name), floor), 3.0, name)
+
+    def test_menu_banner_crop_is_taken_at_the_menu_position(self):
+        df._collect_banner(_img(DATA / "floors" / "menu_banner_floor_43.png"), 43)
+        files = list((Path(self.tmp.name) / "floor_banners").glob("*_f043_d*.png"))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(cv2.imread(str(files[0])).shape[:2], (250, 375))   # clipped at the left edge
 
 
 class ShippedProfileTests(Base):
-    """images/floors/profiles.npz (2026-12-03 sweep) on frames from other days."""
+    """images/floors/profiles.npz (2026-12-03 sweep, floors 45-72 and the
+    samples saturn learned, merged 2026-12-15) on frames from other days."""
     def setUp(self):
         super().setUp()
         self.p = patch.object(s, "IMG_DIR", REPO / "images")
         self.p.start()
-        self.assertEqual(df.load_profiles(), 44)
+        self.assertEqual(df.load_profiles(), 72)
 
     def tearDown(self):
         self.p.stop()
