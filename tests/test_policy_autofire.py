@@ -247,7 +247,7 @@ class RowTest(unittest.TestCase):
                  cfg={"vein_excess": True})
         self.assertEqual(run(b)[0], "veinmorph")
         b["cfg"] = belief({**CFG, "vein_excess": False})
-        self.assertIn("fallback", run(b)[1])     # unlatched: only the fallback fires it
+        self.assertEqual(run(b)[0], "veinmorph")     # owner 2026-12-16: no charge saving
     def test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor(self):
         """Owner 2026-12-06 / live f302dcb (STAR_PREFER_ZONE): inside the star
         preference the Veinmorpher fires with buffered charges, also below its
@@ -784,18 +784,20 @@ class OwnerDecisionTest(unittest.TestCase):
         self.assertEqual(run(b, happybot())[0], "exp")
 
     def test_b_exp_starts_at_its_own_floor(self):
-        self.assertNotEqual(run(make(floor=43, exp=100, plenty=300))[0], "exp")
-        self.assertEqual(run(make(floor=44, exp=100))[0], "exp")
-        # In excess it starts at the lower tier.
+        # owner 2026-12-16 (no charge saving): the excess tier's floor (38)
+        # whatever the count; the 44 tier for small stocks is gone
+        self.assertNotEqual(run(make(floor=37, exp=100, plenty=300))[0], "exp")
+        self.assertEqual(run(make(floor=38, exp=100))[0], "exp")
         self.assertNotEqual(run(make(floor=37, exp=1200, plenty=300))[0], "exp")
         self.assertEqual(run(make(floor=38, exp=1200))[0], "exp")
-        # owner 2026-12-15: with nothing else to fire, Exp is the fallback
-        self.assertEqual(run(make(floor=43, exp=100))[0], "exp")
-        self.assertIn("fallback", run(make(floor=43, exp=100))[1])
+        # with nothing else to fire, Exp is the fallback below its floor
+        self.assertEqual(run(make(floor=37, exp=100))[0], "exp")
+        self.assertIn("fallback", run(make(floor=37, exp=100))[1])
 
     def test_b_happybot_tiers(self):
-        self.assertNotEqual(run(make(floor=29, exp=500, plenty=300), happybot())[0], "exp")
-        self.assertEqual(run(make(floor=30, exp=500), happybot())[0], "exp")
+        # owner 2026-12-16 (no charge saving): Happy-Bot's excess floor (22)
+        self.assertNotEqual(run(make(floor=21, exp=500, plenty=300), happybot())[0], "exp")
+        self.assertEqual(run(make(floor=22, exp=500, plenty=300), happybot())[0], "exp")
 
     def test_h_a_deep_star_floor_uses_the_deep_order(self):
         b = make(floor=26, veinmorph=1200)

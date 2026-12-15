@@ -97,10 +97,10 @@ class ArbiterTest(unittest.TestCase):
 
     def test_off_again_when_not_qualified(self):
         d = run(vein(make(floor=30, applied="veinmorph", exp=50, plenty=10, transmuter=10), 500))
-        # Its own rule no longer qualifies; owner 2026-12-15: with nothing
-        # else able to fire, the fallback keeps it rather than going off.
-        self.assertNotIn("Veinmorpher on auto-fire", d.bomb_because)
-        self.assertIn("fallback", d.bomb_because)
+        # owner 2026-12-16 (no charge saving): below its excess and outside
+        # the star preference it still fires on its own row
+        self.assertEqual(d.bomb, "veinmorph")
+        self.assertIn("no charge saving", d.bomb_because)
         d = run(vein(make(floor=52, applied="veinmorph", exp=50), 1740))
         self.assertNotEqual(d.bomb, "veinmorph")
 
@@ -116,9 +116,12 @@ class ArbiterTest(unittest.TestCase):
         self.assertEqual(run(b).bomb, "veinmorph")
 
     def test_inside_the_preference_below_excess(self):
-        self.assertEqual(run(vein(make(floor=45, exp=50), 120)).bomb, "veinmorph")
-        self.assertNotEqual(run(vein(make(floor=45, exp=50), 20)).bomb, "veinmorph")
-        self.assertEqual(run(vein(make(floor=45, exp=50, applied="veinmorph"), 20)).bomb, "veinmorph")
+        self.assertEqual(run(vein(make(floor=45, exp=0), 120)).bomb, "veinmorph")
+        # owner 2026-12-16 (no charge saving): no start buffer
+        self.assertEqual(run(vein(make(floor=45, exp=0), 20)).bomb, "veinmorph")
+        # the prestige order ranks Exp first; 50 charges are enough
+        self.assertEqual(run(vein(make(floor=45, exp=50), 120)).bomb, "exp")
+        self.assertEqual(run(vein(make(floor=45, exp=0, applied="veinmorph"), 1)).bomb, "veinmorph")
 
     def test_ahead_of_grainbow_hunting_not_of_target_farming(self):
         d = run(vein(make(floor=25, exp=50, transmuter=1200, wf={"grainbow_fire": True}), 1740))
