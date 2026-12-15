@@ -221,6 +221,19 @@ class RowTest(unittest.TestCase):
         b["parked_floor"] = belief(20)
         self.assertEqual(run(b, prestige())[0], "veinmorph")
 
+    def test_row_6_the_park_veinmorpher_fires_below_excess_outside_the_zone(self):
+        """2026-12-15 live: pets parked on floor 27 (Space) with the
+        Veinmorpher below its excess and the star preference on Cloud; the
+        park order fell through to off. Live `star_park_bomb` fires the
+        Veinmorpher on a park while it has charges."""
+        b = make(floor=27, exp=4000, veinmorph=500, applied="off",
+                 cfg={"star_prefer": (31, 36), "exp_min_floor": 30})
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(27)
+        self.assertEqual(run(b, prestige())[0], "veinmorph")
+        b["bombs.veinmorph"] = belief(0)
+        self.assertEqual(run(b, prestige())[0], "off")      # no charges: off
+
     def test_the_veinmorpher_latch_fires_below_the_excess_count(self):
         # Review follow-up 1 (CR F5): the live latch is the authority; a count
         # already below BOMB_EXCESS (hysteresis) still fires the Veinmorpher.

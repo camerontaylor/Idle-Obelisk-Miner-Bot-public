@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Star parks: the park order's Veinmorpher fires while it has charges (auto-fire was off on parks)
+
+- Problem: since about 12:46 the bot switched auto-fire off on every star park on floors 27-29 (log `park order off -> off`, arbiter `table=off legacy=veinmorph`). The pets strategy inherits the prestige park order (Exp, Veinmorpher, off). Exp is blocked below `EXP_MIN_FLOOR` 30, and the park order's Veinmorpher entry used the general Veinmorpher rule, which wants excess (`stocks.excess` 2000; stock was 1725) or a floor inside `STAR_PREFER_ZONE` (`cloud`, 31-36). Both failed, so the order fell through to `off`. Live `star_park_bomb` (legacy) fires the Veinmorpher on any park while it has charges; the phase 3 table had lost that.
+- Change: `features/policy/autofire._park_vein_eligible`: the park order's Veinmorpher entry (no stock level) fires while it has charges, up to `STAR_MAX_FLOOR`; an unread count keeps what fires. Settings are unchanged.
+- Verified: new test `test_row_6_the_park_veinmorpher_fires_below_excess_outside_the_zone` (fails before, passes after); `tests.test_policy_autofire` and `tests.test_arbiter` pass (134 tests). Not yet seen live.
+
 ### Python environment: pyproject.toml + uv.lock, `uv run` everywhere
 
 - Problem: agents on saturn ran bare `python3` (as `AGENTS.md`'s unittest line showed) and got `No module named 'cv2'`. `python`/`python3` there resolve through mise shims to a global Python; the project packages live only in the live checkout's `.venv`, and worktrees had none. Nothing declared the environment except a Windows-oriented `requirements.txt`. Separately, `tools/run_tests.sh tests.test_star_catcher` failed to import a sibling test helper that only `discover` puts on `sys.path`, and agents ran `ssh saturn` while already on saturn.

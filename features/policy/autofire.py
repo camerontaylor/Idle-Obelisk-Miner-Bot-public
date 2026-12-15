@@ -353,11 +353,37 @@ def _star_vein_row(f):
                          f"(star preference {bp.prefer_text(f.cfg.get('star_prefer'))})")
 
 
+def _park_vein_eligible(f, need):
+    """The park order's Veinmorpher: on a star park it fires while it has
+    charges, on any floor up to STAR_MAX_FLOOR (live `star_park_bomb`, owner
+    2026-12-09 / 2026-12-11; the star itself is the reason to be there). The
+    general `_vein_eligible` also wants excess or the star preference zone,
+    which turned auto-fire off on every park outside that zone (2026-12-15:
+    pets parks on floors 27-29, Veinmorpher 1725 < excess 2000, zone cloud
+    31-36 -> "park order off -> off" while legacy fired the Veinmorpher).
+    An entry with an explicit stock level keeps the general rule."""
+    if need is not None:
+        return _vein_eligible(f, need)
+    level = f.level("veinmorph")
+    if level == facts.UNKNOWN:
+        return f.applied == "veinmorph"
+    if level == facts.EMPTY:
+        return False
+    cap = f.cfg.get("star_max_floor")
+    if f.floor_exact and f.floor is not None and cap is not None and f.floor > cap:
+        return False
+    return True
+
+
 def _park_row(f):
     if f.activity not in ("star_park", "star_follow") or not f.park:
         return None, None
     for item in f.park:
-        pick = _entry_pick(f, item)
+        bomb, stock = facts.entry(item)
+        if bomb == "veinmorph":
+            pick = "veinmorph" if _park_vein_eligible(f, stock) else None
+        else:
+            pick = _entry_pick(f, item)
         if pick:
             return pick, f"star floor: park order {_describe(item)} -> {pick}"
     return None, None
