@@ -62,10 +62,12 @@ These instructions apply to the entire project and our ongoing collaboration.
   ```text
   tools/run_tests.sh tests.test_x   # on saturn (bot + emulator on the same Mac): low priority, OpenCV on <= 7 threads;
                                     # prefer named test files, no arguments = full suite; exports OBELISK_NO_DEVICE=1
-  OBELISK_NO_DEVICE=1 python -B -m unittest discover -s tests -v
+  OBELISK_NO_DEVICE=1 .venv/bin/python -B -m unittest discover -s tests -v
   node --test tests/test_dashboard_connection.cjs tests/test_dashboard_editors.cjs tests/test_dashboard_gem_stats.cjs
   node --test tests/*.cjs   # all JavaScript tests, including dashboard status and notices
   ```
+
+- Use the project interpreter, `.venv/bin/python`, never a bare `python`/`python3`: on saturn those resolve through mise shims to a global Python without the project packages (`No module named 'cv2'`), and mise's venv setting does not reach shims. Worktrees have no `.venv`; use the live checkout's (`~/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python`, also `tools/run_tests.sh`'s default). saturn is a development host and also runs the live bot from `~/repos/Idle-Obelisk-Miner-Bot`: check `hostname` before using `ssh saturn` (on saturn it only loops back), and make changes in a worktree, not in that checkout.
 
 - Every Python test command sets `OBELISK_NO_DEVICE=1` (`tools/run_tests.sh` exports it): `core/adb_helper.adb()` then raises before a subprocess starts, so a test that reaches a real ADB call fails instead of tapping a device.
 

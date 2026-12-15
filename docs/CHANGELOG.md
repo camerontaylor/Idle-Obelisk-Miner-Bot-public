@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Agent tooling: the project interpreter, and named test modules in tools/run_tests.sh
+
+- Problem: agents on saturn ran bare `python3` (as `AGENTS.md`'s unittest line showed) and got `No module named 'cv2'`. On saturn, `python`/`python3` resolve through mise shims to a global Python without the project packages, which live in `.venv`; a mise `_.python.venv` setting does not reach shims (tested with mise 2026.5.15). Separately, `tools/run_tests.sh tests.test_star_catcher` failed to import, because that test imports a sibling helper (`test_founders`) that only `discover` puts on `sys.path`. Agents also ran `ssh saturn` while already on saturn.
+- Change: `AGENTS.md` names `.venv/bin/python` (worktrees: the live checkout's), and notes that saturn is both a development host and the live bot host. `tools/run_tests.sh` puts `tests/` on `sys.path`.
+- Verified: `tools/run_tests.sh tests.test_star_catcher tests.test_star_sand` and `discover -p "test_*star*.py"` both OK on saturn.
+
 ### Stars over Cloud-zone sand: second detector pass on the star body colour (owner report 2026-12-15, floor 36)
 
 - Problem: on floor 36 the stream missed stars or tapped them late. In a 150 s recording of the live stream frames (16:04:44-16:07:12, parked on 36), 4 of 13 stars were never tapped and 4 more were tapped 1.3-4 s after they appeared. Cause: the Cloud zone's drifting sand (hue 12-20, sat 120-160) lies inside `catcher.STAR`'s colour band and covers ~40 % of the field. Stars touching it merge into blobs over the area cap or lose their velocity fit, and two close stars chain into one blob.

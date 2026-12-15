@@ -19,6 +19,7 @@ RUN=(nice -n 19)
 command -v taskpolicy >/dev/null 2>&1 && RUN=(taskpolicy -c "${TEST_CLAMP:-utility}" nice -n 19)
 exec "${RUN[@]}" "$PY" -B -c '
 import os, sys, unittest
+sys.path.insert(1, "tests")   # named modules (tests.test_x) import sibling test helpers, as under discover
 import cv2
 cv2.setNumThreads(int(os.environ.get("TEST_THREADS", "7")))
 unittest.main(module=None, argv=["unittest"] + sys.argv[1:])
