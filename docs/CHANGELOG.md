@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Stars over Cloud-zone sand: second detector pass on the star body colour (owner report 2026-12-15, floor 36)
+
+- Problem: on floor 36 the stream missed stars or tapped them late. In a 150 s recording of the live stream frames (16:04:44-16:07:12, parked on 36), 4 of 13 stars were never tapped and 4 more were tapped 1.3-4 s after they appeared. Cause: the Cloud zone's drifting sand (hue 12-20, sat 120-160) lies inside `catcher.STAR`'s colour band and covers ~40 % of the field. Stars touching it merge into blobs over the area cap or lose their velocity fit, and two close stars chain into one blob.
+- Change: `features/catcher.py` adds `STAR_CORE` (STAR with hue 24-34, the star body colour, which the sand never reaches; area 300-9000, target area 1200), `core_colour()` (derives its mask from STAR's without a second HSV conversion) and `star_targets()` (STAR's targets plus STAR_CORE's targets that are more than `DEDUP_PX` from one). `features/star_stream.py` and `catcher.observe` (burst worker, workflow catch) use `star_targets` for STAR. Cost: ~4.7 ms more per frame set (7.0 -> 11.7 ms on saturn), against a 430 ms period.
+- Verified: replay of the 150 s recording through `Stream`: all 13 stars found at their first or second visible frame (was 9, 4 of them late). `tools/eval_catcher.py`-style union on `tests/data/stars`: 43/43, 0 false hits (STAR_CORE alone: 39/43). New `tests/test_star_sand.py` with 6 floor-36 sets in `tests/data/stars_sand` (STAR alone misses at least 3 of the 6 labelled stars; the union finds all, 0 false hits). All `test_*star*.py` files green on saturn (174 tests); `test_star_catcher.py`'s observe test now stubs `star_targets`.
+- Unverified: live; the other Cloud floors 31-35. Two stars ~110 px apart still merge in one set (`sand_026`, optional), and the stream finds them a set earlier or later. The two taps at (332, 585) hit rainbow-shower sprites, not a star; they come from the STAR pass and are unchanged.
+
 ### Floor tracking: banners over menus are read, the star stream keeps capturing in menus; floor profiles 1-72 shipped (owner 2026-12-15)
 
 - Owner: "Consolidate the learned capture frames in with the others ... Build the alternate capture location for non mine locations. It appears the same in events as well."

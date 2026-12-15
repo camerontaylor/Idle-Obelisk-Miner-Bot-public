@@ -3,7 +3,7 @@
 Rolling version of the Stars worker's check (STAR_STREAM_MODE, owner
 2026-12-05). Instead of a burst of three frames every STAR_CATCHER_INTERVAL_S,
 it takes one frame about every PERIOD_S and compares the last three. The
-star detector is unchanged (catcher.moving_targets on catcher.STAR). PERIOD_S
+star detector is catcher.star_targets (STAR plus STAR_CORE). PERIOD_S
 keeps the spacing the detector was tuned on (tests/data/stars: frames
 0.41-0.48 s apart). Each frame's colour mask and rainbow test run once, when
 the frame arrives. Only the blobs are rebuilt for each set of three, because
@@ -240,10 +240,14 @@ class Stream:
         out["full"] = True
         frames = list(self.frames)
         imgs, times = [f.img for f in frames], [f.ts for f in frames]
-        blobs = catcher.frame_blobs(imgs, self.spec, colours=[f.colour for f in frames])
         lead = catcher.lead_s() + max(0.0, now - ts) if lead is None else lead
-        targets = catcher.moving_targets(imgs, self.spec, lead=lead, exclude=self.exclude, times=times,
-                                         blobs=blobs, detail=True)
+        if self.spec is catcher.STAR:   # plus the core-colour pass (catcher.STAR_CORE)
+            targets = catcher.star_targets(imgs, lead=lead, exclude=self.exclude, times=times,
+                                           colours=[f.colour for f in frames], detail=True)
+        else:
+            blobs = catcher.frame_blobs(imgs, self.spec, colours=[f.colour for f in frames])
+            targets = catcher.moving_targets(imgs, self.spec, lead=lead, exclude=self.exclude, times=times,
+                                             blobs=blobs, detail=True)
         if self.spec is catcher.STAR:   # owner 2026-12-06: super stars are tapped too
             targets = targets + catcher.super_targets(imgs, lead=lead, exclude=self.exclude, times=times,
                                                       detail=True)
