@@ -62,6 +62,13 @@ Rafflenium Bars and 5.13e12 gold (~1.8e10 bars, ~9 h on floor 65); levels
 Contract Chance 15" in `config/config_workflows.py` uses 15 (enabled
 2026-12-16 after the calibration in section 4).
 
+**Measured in the 2026-12-16 run (level 177, row at 2/20):** level 3 cost
+318e6 Rafflenium Bars and 72.0e9 gold. The gold matches the table exactly
+(7.20e10); the bars are 1.27x the table (2.51e8). The formula holds, but this
+run's bar multiplier is higher than the 0.85 derived from the stats exports
+(cause unknown). Scaled: 0 -> 15 is about **2.3e10 bars (~11 h on floor
+65)**, 0 -> 20 about 1.1e11. Treat the table's bar column as a lower bound.
+
 Time: the floor 65 hold gained ~2e9 Rafflenium Bars per hour (2026-12-12,
 Transmuter hold `long`), so ~9 h of farming for level 15 (~43 h for all 20).
 Gold was not measured on floor 65. Owner 2026-12-16: gold is **not** a
