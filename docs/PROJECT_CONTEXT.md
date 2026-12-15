@@ -734,6 +734,13 @@ rationale is not documented:
   default off): rolling three-frame star/rainbow check every ~0.43 s; shadow logs
   would-taps with screenshots to `temp/shadow/` for `tools/shadow_compare.py`;
   on replaces the Stars worker's bursts (see DEVELOPMENT_NOTES "Star stream").
+  Off the mine (menus, the Event screen, popups) it keeps capturing at the
+  same period and hands every frame to the floor banner reader
+  (`detect_floor.offer_frame`) and the watchers; only the star code (tracks,
+  taps, tap checks) is skipped (owner 2026-12-15; until then it slowed to
+  `STAR_CATCHER_INTERVAL_S`, 2 s, off the mine). Still stopped while the bot
+  is paused, the Stars switch is off or the game is not running. A step
+  towards one watcher loop that shares its frames.
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
   a watcher on the star stream frames reads the top-right collected-resources
