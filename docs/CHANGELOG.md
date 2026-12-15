@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Plenty on auto-fire on World 2 until the Exp Gain levels are bought (owner 2026-12-15)
+
+- Owner: "Switch plenty back to being on for W2 until after the exp levels are purchased."
+- Problem: the phase 3 bomb table dropped `floors.econ_override`'s "Plenty while the Exp Bomb is held on World 2" (2026-12-09, which also never outranked the Veinmorpher). With the Exp Gain gate closed the `pets` order fell to the Veinmorpher (`veins_unlocked_to` 66 covers World 2), and Plenty fired only in excess: at most 1 sampled minute on World 2 in 31 of 40 Buy All runs. World 2 buying is bar-limited, and runs with Plenty on World 2 bought 20-35 more levels from minute 16 on (DEVELOPMENT_NOTES "World 2 row caps and hidden maxed rows").
+- Change: `features/policy/autofire.py` row 5b `_exp_gain_plenty_row`, ahead of the vein-spend, Veinmorpher and star-park rows (after the Deep Delve claim): a prestiging strategy with `bombs.exp.after_exp_gain` > 0 (`pets`, `prestige`), an exactly read World 2 floor (43+), the Exp gate closed (`exp_gain_level` below it or unread, not released) and Plenty eligible as an available resource bomb (resource bombs on, no target saving, below the destruct floor) -> Plenty. The gate opening (Exp Gain 24, or the give-up release) returns the slot to the order. Unchanged: the 3x Experience buff fires Exp, the prestige's forced bomb, target farming, Grainbow hunting, Happy-Bot (no gate), the transmute hold (live `pulse`: Plenty in the slot, the Transmuter pulsed). The legacy reverse shadow keeps its old rule, so `[ARBITER]` may log differences on those floors.
+- Verified: `tests/test_policy_autofire.py` `ExpGainPlentyRowTest` (fails without the row), plus the arbiter, cutover, replay, hold, veinmorph, challenges and autoplay test files.
+- Unverified live: the first runs after deploy; compare with `tools/w2_upgrade_report.py --since <deploy> --floors` and the `autofire_bomb` minutes.
+
 ### Log why a running star buff is not parked (owner 2026-12-15)
 
 Problem: the owner saw star buffs run for minutes with the floor claim staying `climb`; the log did not say why `star_park` never claimed.

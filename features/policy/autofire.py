@@ -19,6 +19,9 @@ The three questions design 7.1 separates:
    5 contract floor        - the most valuable resource bomb in excess, else
                              the available one (an applied destructive bomb
                              keeps the floor)
+   5b Plenty until Exp Gain - owner 2026-12-15: a prestige run's World 2
+                             floor while the strategy's Exp Gain gate is
+                             closed fires Plenty (`_exp_gain_plenty_row`)
    6 the Veinmorpher       - its own answer first: in excess on any floor,
                              below excess inside the star tracking preference,
                              up to veins_unlocked_to and from VEINMORPH_MIN_FLOOR
@@ -64,6 +67,7 @@ TRANSMUTE_HOLD_HAND_BOMB, also for a Veinmorpher pick).
 
 from features import bomb_policy as bp
 from features.policy import facts, guards, hold_bands
+from game.zones import WORLD2_FIRST
 
 EARLY = facts.EARLY
 OFF = "off"
@@ -367,11 +371,39 @@ def _value_rows(f):
     return OFF, "nothing applies: off"
 
 
+def _exp_gain_plenty_row(f):
+    """Owner 2026-12-15: "Switch plenty back to being on for W2 until after
+    the exp levels are purchased." On an exactly read World 2 floor of a run
+    that prestiges, while the strategy's Exp Gain gate (`after_exp_gain`) is
+    closed, Plenty goes on auto-fire ahead of the Veinmorpher and the star
+    park order. World 2 buying is bar-limited, not gold-limited, and runs
+    with Plenty minutes on World 2 bought 20-35 more World 2 levels from
+    minute 16 on (docs/DEVELOPMENT_NOTES.md, 2026-12-15). The old
+    `floors.econ_override` (2026-12-09) never fired it over the Veinmorpher,
+    and the phase 3 table dropped it. Plenty must be eligible as an
+    available resource bomb (resource bombs on, no target saving, below the
+    destruct floor); a strategy without the gate (Happy-Bot) is unaffected,
+    and the 3x Experience buff row still fires Exp after it."""
+    after = facts._int(f.exp.get("after_exp_gain"), 0)
+    if after <= 0 or not f.prestige or _exp_gate(f):
+        return None, None
+    if not f.floor_exact or f.floor is None or f.floor < WORLD2_FIRST:
+        return None, None
+    if not _resource_eligible(f, "plenty", facts.AVAILABLE):
+        return None, None
+    level = f.cfg.get("exp_gain_level")
+    return "plenty", (f"Plenty until Exp Gain {after}: World 2 floor {f.floor}, Exp Gain "
+                      f"{'unread' if level is None else level}/{after} ({f.count('plenty')} charges)")
+
+
 def _lower_rows(f):
     if f.activity == "delve":                    # Deep Delve claims the floor
         pick, reason = _contract_row(f)
         if pick is not None:
             return pick, reason
+    pick, reason = _exp_gain_plenty_row(f)
+    if pick is not None:
+        return pick, reason
     if f.activity == "vein_spend" and _vein_eligible(f, facts.EXCESS) \
             and not (f.prestige and _exp_eligible(f, None)) and not _plenty_first(f):
         # Owner c / 2026-12-09: an excess Veinmorpher pre-empts the contract
