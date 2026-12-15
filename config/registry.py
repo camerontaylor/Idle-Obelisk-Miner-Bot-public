@@ -451,8 +451,25 @@ SETTINGS = (
             hint='long: lift and re-check the screen after this long even when nothing else wants it',
             unit="s", min=1.0, max=600.0),
     Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "transmute_hold", 1250, "int",
-            hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate',
+            hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate. '
+                 'With TRANSMUTE_HOLD_PULSE_TIMING phase, rounded to whole auto-fire ticks (1250: every '
+                 'other tick; 600: every tick)',
             unit="ms", min=200, max=60000),
+    # Owner 2026-12-16: the pulsed Transmuter timed from the auto-fire timer bar
+    # (the clock calibrated for transmute+pulse, docs/INVERTED_HOLD.md 12) so it
+    # marks the set just before the auto-fire Plenty clears it.
+    Setting("TRANSMUTE_HOLD_PULSE_TIMING", "transmute_hold", "interval", "choice",
+            hint='pulse: when the Transmuter is tapped. interval (default): every TRANSMUTE_HOLD_TAP_EVERY_MS, '
+                 'blind to the auto-fire cycle; phase: timed from the auto-fire timer bar so the Transmuter '
+                 'lands TRANSMUTE_HOLD_PULSE_OFFSET_MS against the auto-fire Plenty (an unreadable bar falls '
+                 'back to the interval). Uses TRANSMUTE_HOLD_PHASE_PERIOD_MS, _PHASE_LATENCY_MS and '
+                 '_HAND_PRESS_MS',
+            choices=("interval", "phase")),
+    Setting("TRANSMUTE_HOLD_PULSE_OFFSET_MS", "transmute_hold", -60, "int",
+            hint='pulse, timing phase: when the Transmuter should land against the auto-fire Plenty landing; '
+                 'negative = before it. -60: it marks the fresh set 60 ms before Plenty clears it (the set '
+                 'is back ~480 ms after a clear at the 600 ms period, so -120 to 0 lands on a fresh set)',
+            unit="ms", min=-1500, max=1500),
     Setting("TRANSMUTE_HOLD_CYCLE_MS", "transmute_hold", 1250, "int",
             hint='alternate: total time of one Fire tap + mine-field hold cycle',
             unit="ms", min=300, max=60000),
@@ -523,6 +540,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "TRANSMUTE_HOLD_PHASE_PERIOD_MS",
+    "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE",
 })

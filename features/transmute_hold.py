@@ -193,6 +193,15 @@ class _Host:
         self.counts_first = {}    # bomb -> first count read in the window
         self.counts_last = {}
         self.summary_ts = time.time()
+        # pulse with TRANSMUTE_HOLD_PULSE_TIMING phase (owner 2026-12-16): its own clock
+        self.pulse_clock = None   # hold_phase.PhaseClock for the pulsed Transmuter
+        self.pulse_bar_at = -1e9  # last bar read on a pulse frame (monotonic)
+        self.pulse_last_landing = -1e9   # the auto landing the last phase pulse was timed against
+        self.pulse_late = 0.0     # lateness integral (as phase_late, for the pulse taps)
+        self.pulse_phase = 0      # phase-timed pulse taps (since the last summary)
+        self.pulse_fallback = 0   # ... interval taps while the bar was unreadable
+        self.pulse_skips = 0      # ... planned taps skipped (busy input, interrupted wait)
+        self.pulse_late_sum = 0.0
 
 
 def mode():
@@ -503,13 +512,19 @@ def _summary(host, now, log):
                + (f", frames imply {host.phase_clock.fit_period * 1000:.0f} ms"
                   if host.phase_clock.fit_period is not None else "") + ")"
                if (host.presses_phase or host.phase_busy_skips) and host.phase_clock is not None else "")
-            + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "") + ", "
+            + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "")
+            + (f" ({host.pulse_phase} on phase {_pulse_offset_ms():+d} ms, {host.pulse_fallback} fallback, "
+               f"{host.pulse_skips} skipped"
+               + (f", late {host.pulse_late_sum / host.pulse_phase * 1000:+.0f} ms avg" if host.pulse_phase else "")
+               + ")" if host.pulse_phase or host.pulse_fallback or host.pulse_skips else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.presses_mark = host.presses_fallback = host.presses_rainbow = 0
     host.presses_phase = host.phase_seen = host.phase_busy_skips = 0
+    host.pulse_phase = host.pulse_fallback = host.pulse_skips = 0
+    host.pulse_late_sum = 0.0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -979,6 +994,8 @@ def _step(host, io, log, now):
         return _press(host, io, ts, start, clock, tag, phase, kind)
     _note(host, "", log)
     # the variant is the floor's band mode (TRANSMUTE_HOLD is then only "on")
+    if fm == "pulse" and pulse_timing() == "phase":
+        return _pulse_phase(host, io, img, ts, start, clock)
     if fm in ("pulse", "alternate"):
         return _fire(host, io, fm, ts, start, clock)
     if fm == "long":
@@ -1700,6 +1717,114 @@ def _note_fire(host, at):
         host.cycle_sum += at - host.last_fire_ts
         host.cycle_n += 1
     host.last_fire_ts = at
+
+
+def pulse_timing():
+    """TRANSMUTE_HOLD_PULSE_TIMING: "interval" (a Transmuter tap every
+    TRANSMUTE_HOLD_TAP_EVERY_MS) or "phase" (timed from the auto-fire timer
+    bar against the auto-fire Plenty); unknown reads as interval."""
+    value = str(getattr(s, "TRANSMUTE_HOLD_PULSE_TIMING", "interval")).strip().lower()
+    return value if value in ("interval", "phase") else "interval"
+
+
+def _pulse_offset_ms():
+    return int(getattr(s, "TRANSMUTE_HOLD_PULSE_OFFSET_MS", -60))
+
+
+def _pulse_clock(host):
+    """The pulse's own PhaseClock (the transmute+pulse scheduler keeps
+    `phase_clock`), with the period and latency read from their live
+    settings on every call, as `_phase_clock`."""
+    from features import hold_phase
+    latency = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235)) / 1000.0
+    period = int(getattr(s, "TRANSMUTE_HOLD_PHASE_PERIOD_MS", 600)) / 1000.0
+    if host.pulse_clock is None:
+        host.pulse_clock = hold_phase.PhaseClock(period_s=period, latency_s=latency)
+    host.pulse_clock.latency = latency
+    host.pulse_clock.set_period(period)
+    return host.pulse_clock
+
+
+PULSE_LEAD_S = 0.01        # phase pulse: a tap planned closer than this to now takes the next landing
+PULSE_RECAPTURE_S = 0.15   # ... the next step's capture starts this long before the next planned tap
+
+
+def _pulse_phase(host, io, img, ts, start, clock):
+    """One pulse on a verified frame (captured at `ts`, arrived at
+    host.frame_arrival on the monotonic clock) with
+    TRANSMUTE_HOLD_PULSE_TIMING phase (owner 2026-12-16). Plenty is on
+    auto-fire; the auto bomb lands on the timer bar's reset (period
+    TRANSMUTE_HOLD_PHASE_PERIOD_MS) and the set is back ~0.48 s after a
+    clear, so a Transmuter landing TRANSMUTE_HOLD_PULSE_OFFSET_MS (-60)
+    against the next Plenty landing marks the fresh set just before Plenty
+    clears it. The bar on this frame syncs the pulse's PhaseClock; the tap
+    goes out at landing + offset - latency if that is within GATE_VALID_S of
+    this frame's arrival (the frame vouches for the selection and slow mode
+    that long, as for the transmute+pulse presses), else the step returns
+    early enough for the next capture to land just before it. Taps keep
+    TRANSMUTE_HOLD_TAP_EVERY_MS rounded to whole ticks. An unreadable bar
+    falls back to the interval tap."""
+    from features import hold_phase
+    mono = _mono(io)
+    arrived = host.frame_arrival if host.frame_arrival is not None else mono()
+    clk = _pulse_clock(host)
+    if clk.observe(arrived, hold_phase.read_fill(img)):
+        host.pulse_bar_at = arrived
+    now = mono()
+    offset = _pulse_offset_ms() / 1000.0
+    tag = f"pulse@phase{_pulse_offset_ms():+d}"
+    if clk.anchor is None or now - host.pulse_bar_at > GATE_VALID_S:
+        host.pulse_fallback += 1
+        _trace(host, "pulse-fallback", reason="no bar read")
+        return _fire(host, io, "pulse", ts, start, clock)
+    every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
+    ticks = max(1, round(every / clk.period))
+    not_before = host.pulse_last_landing + ticks * clk.period - clk.period / 2
+    tap_at, landing = clk.plan(now + PULSE_LEAD_S + host.pulse_late, offset, not_before)
+    due = tap_at - host.pulse_late          # the lateness correction: call this much earlier
+    if due - arrived > GATE_VALID_S:
+        _set_status(host, "tapping", tag)
+        return max(0.02, due - now - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
+    wait = io.get("pulse_wait") or _pulse_wait
+    if due > now and not wait(due - now):
+        host.pulse_skips += 1               # the worker stopping, the bot paused, the lock taken
+        return 0.05
+    free_at = (io.get("free_at") or (lambda: 0.0))()
+    if busy() or free_at - due > PHASE_TAP_LATE_S:
+        host.pulse_skips += 1
+        _trace(host, "pulse-skipped", tap_at=tap_at, landing=landing, free_at=free_at)
+        return 0.05
+    _set_status(host, "tapping", tag)
+    press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
+    host.tap_start = mono()
+    if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
+        host.skipped += 1
+        return 0.3
+    late = host.tap_start - tap_at
+    host.pulse_late = min(max(host.pulse_late + PHASE_LATE_GAIN * late, -PHASE_LATE_MAX_S), PHASE_LATE_MAX_S)
+    host.taps += 1
+    host.pulse_phase += 1
+    host.pulse_late_sum += late
+    host.pulse_last_landing = landing
+    _note_fire(host, clock())
+    _trace(host, "pulse", tap_at=tap_at, landing=landing, offset=offset, late=late,
+           late_ctl=host.pulse_late, latency=clk.latency, period=clk.period,
+           frame_age=host.tap_start - arrived, rainbow=host.rainbow_frame)
+    nxt = landing + ticks * clk.period + offset - clk.latency - host.pulse_late
+    return max(0.02, nxt - mono() - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
+
+
+def _pulse_wait(seconds):
+    """The phase pulse's wait for its tap: polled every 10 ms, ended early
+    (False) by the worker's stop event or anything `busy` names (the owner's
+    pause, the action lock, a waiting workflow)."""
+    end = time.monotonic() + max(0.0, seconds)
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            return True
+        if _stop_evt.wait(min(0.01, left)) or busy():
+            return False
 
 
 def _fire(host, io, m, ts, start, clock):

@@ -1098,9 +1098,12 @@ every tick, landings in 0-133 ms; `test_the_period_is_the_setting`,
 `test_landing_events_from_continuous_captures`, the trace fields and the
 tap return time).
 
-**Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
-the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty
-(between the refill and the next Plenty), i.e. an offset of ~0.51 s. It does
-not fit the current `pulse` variant cleanly (a timed Transmuter tap with
-the hold-family gates and its own `TRANSMUTE_HOLD_TAP_EVERY_MS`), so it is
-a separate change: a `pulse` timing key and the offset per variant.
+**Pulse (built 2026-12-16, `TRANSMUTE_HOLD_PULSE_TIMING` phase).** Plenty on
+auto, the Transmuter tapped: its own `PhaseClock` (same period, latency and
+press length settings), with the Transmuter landing
+`TRANSMUTE_HOLD_PULSE_OFFSET_MS` (owner: -60) against the next Plenty
+landing, i.e. ~0.54 s after the previous one, between the refill (~0.48 s)
+and the clear. No scheduler thread: the pulse worker taps from its own
+verified frame when the tap falls within `GATE_VALID_S` of it, else it
+re-captures just before. `TRANSMUTE_HOLD_TAP_EVERY_MS` is rounded to whole
+ticks. See CHANGELOG 2026-12-16.
