@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Auto-fire: no charge saving in the value rows (owner 2026-12-16)
+
+- Problem: owner: bomb scarcity is largely solved, so the slot is about value; "remove the charge saving". Rules that held charges back: the Veinmorpher below `stocks.excess` only inside `STAR_PREFER_ZONE` and only from a 300-charge buffer; Exp from floor 44 unless in excess (38; Happy-Bot 30 / 22); a stock below `stocks.start` counted as empty (so Exp with 50 charges never fired, and #95's fallback skipped it); the step's `resource_min` threshold in guard 7's resource fallback.
+- Change: `features/policy/autofire.abundant`: the value rows (Veinmorpher rows, star park, value order, fallback, guard 7, transmute hold) see any stock with charges as available and the count-keyed rules see abundant stocks (excess 1, band 0, start 1), with `resource_min` cleared. So the Veinmorpher fires on any floor up to `STAR_MAX_FLOOR` and Exp from its excess-tier floor (`excess_from_floor`; `EXP_MIN_FLOOR` and the Exp Gain gate stay). "In excess" keeps its real meaning (a stock that would be wasted): the order's excess entries, the excess exceptions past the destruct floor and below `VEINMORPH_MIN_FLOOR`, and the activity claims (floor moves, `vein_spend`) still use the real thresholds. Target farming, Grainbow hunting (owner: leave as is) and the 3x Experience buff row keep their own stock rules, which pick between bombs rather than save charges. The Veinmorpher's reason reads "(no charge saving)" outside the star preference.
+- Expected live (pets, prestige order Exp then Veinmorpher): Exp from floor 38 instead of 44; below 38 the Veinmorpher on any floor with charges, also off the star preference zone. The 300-charge start buffer is gone, so a stock that runs dry may switch on and off with single refilled charges (the 2026-12-07 churn); with current stocks (thousands) that is unlikely.
+- Verified: 715 tests in the policy, arbiter, replay, Veinmorpher, strategy and floor test files; tests that asserted the saving rules now assert the new answers. Not yet seen live.
+
 ### pulse: the Transmuter timed from the auto-fire bar, landing 60 ms before Plenty (owner)
 
 - Problem: the live `pulse` variant (Plenty on auto-fire, the Transmuter tapped every `TRANSMUTE_HOLD_TAP_EVERY_MS`) is blind to the auto-fire cycle. The set is cleared at each Plenty landing and back ~0.48 s later (period 0.6 s), so a blind Transmuter lands on a fresh set only ~20 % of the time. Owner: land the Transmuter 60 ms *before* the auto bomb, so it marks the ores just before Plenty clears them (the transmute+pulse calibration landed the hand bomb 60 ms *after*).
