@@ -25,20 +25,21 @@ names the rows, top row wins):
                        pulse fires it, or transmute+pulse pulses it by hand
                        (owner 2026-12-13): Chain Bomber + Midas
    2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb or the bomb
-                       transmute+pulse pulses: Void + Elixir
-                       (owner 2026-12-12 ~22:15: Elixir keeps the buffs
-                       running while star chasing)
+                       transmute+pulse pulses (no protocol uses it since
+                       2026-12-16)
    3 transmuter_in_use - the Transmuter is the auto-fire bomb
    4 always          - every other bomb
 
-Protocol `stars_gold` (owner 2026-12-12: super stars and gold) has rows 1 and
-2; no row holding leaves the suits as they are. Protocol `stars_bars` (owner
+Protocol `stars_gold` (owner 2026-12-12: super stars and gold; 2026-12-16:
+Midas only with Plenty): Plenty in use (auto-fire or pulsed) -> Chain
+Bomber + Midas, every other known slot -> Elixir + Starburst (row 4; was
+Void + Elixir for the Veinmorpher and "leave" for the rest). Protocol `stars_bars` (owner
 2026-12-13): Plenty in use (auto-fire or pulsed) -> Chain Bomber + Void,
 every other known slot (off included; an unknown slot leaves the suits)
 -> Elixir + Starburst (row 4). `off` has no rows at all, the
-golden clear included. The hold before a swap, the interval, the back-off and
-the retries are the actuator's (features/drone_suits.settle); the table does
-not know about time.
+golden clear included. The failure retry and back-off are the actuator's
+(features/drone_suits.settle; no hold or interval since owner 2026-12-16,
+swaps are immediate); the table does not know about time.
 
 The right "Drones Paused" toggle (owner 2026-12-12, old setting
 DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
@@ -138,8 +139,9 @@ def _condition_holds(condition, f):
     if condition == "always":
         # review P2 (PR #29): an unknown slot (an unsure icon after a restart
         # or prestige) may be Plenty firing; "every other bomb" needs a known
-        # one ("off" counts as known)
-        return f.applied is not None
+        # one ("off" counts as known). CodeRabbit on PR #96: a remembered,
+        # unsure slot is not known either, so it leaves the suits too.
+        return f.applied is not None and bool(f.applied_exact)
     return False
 
 

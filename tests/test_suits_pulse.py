@@ -34,23 +34,27 @@ def suit(**kw):
 
 
 class PulseSlotTest(unittest.TestCase):
-    """stars_gold (the live protocol) honours the pulsed bomb."""
+    """stars_gold (the live protocol) honours the pulsed bomb. Owner
+    2026-12-16: every slot that is not Plenty (main or pulsed) wears
+    Elixir + Starburst."""
 
-    def test_the_pulsed_veinmorpher_wears_its_pair(self):
+    def test_the_pulsed_veinmorpher_wears_elixir_and_starburst(self):
         self.assertEqual(suit(applied="transmuter", pulse_bomb="veinmorph", strategy=GOLD),
-                         ("void", "elixir"))
+                         ("elixir", "starburst"))
 
     def test_the_pulsed_plenty_wears_its_pair(self):
         self.assertEqual(suit(applied="transmuter", pulse_bomb="plenty", strategy=GOLD),
                          ("chain", "midas"))
 
-    def test_no_pulse_keeps_the_old_answer(self):
-        self.assertIsNone(suit(applied="transmuter", strategy=GOLD))
-        self.assertEqual(suit(applied="veinmorph", strategy=GOLD), ("void", "elixir"))
+    def test_no_plenty_wears_elixir_and_starburst(self):
+        for applied in ("transmuter", "veinmorph", "exp", "mega", "off"):
+            self.assertEqual(suit(applied=applied, strategy=GOLD), ("elixir", "starburst"), applied)
+        self.assertEqual(suit(applied="plenty", strategy=GOLD), ("chain", "midas"))
+        self.assertIsNone(suit(applied=None, strategy=GOLD))     # an unsure slot may be Plenty
 
     def test_the_why_names_the_row(self):
         why = drones.suit(live(applied="transmuter", pulse_bomb="veinmorph", strategy=GOLD))[2]
-        self.assertIn("veinmorph_in_use", why)
+        self.assertIn("always", why)
 
 
 class StarsBarsTest(unittest.TestCase):

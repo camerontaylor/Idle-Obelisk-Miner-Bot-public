@@ -7,6 +7,7 @@ One test per row and per guard, plus the actuator's hold, interval and
 back-off. The tables are pure: each test builds facts from the beliefs-like
 record `facts.live` takes and the strategy record's rows.
 """
+import dataclasses
 import unittest
 from unittest import mock
 
@@ -216,16 +217,20 @@ class SuitTableTest(unittest.TestCase):
         self.assertEqual((want, urgent), (("chain", "midas"), False))
         self.assertIn("plenty_in_use", why)
 
-    def test_veinmorph_in_use_wears_void_and_elixir(self):
-        """Owner 2026-12-12 ~22:15 (live a4052c1): while star chasing, Elixir
-        replaces Starburst and Void stays, so the Elixir buffs keep running."""
+    def test_veinmorph_in_use_wears_elixir_and_starburst(self):
+        """Owner 2026-12-16: Midas only with Plenty; the Veinmorpher (was Void
+        + Elixir) wears Elixir + Starburst like every bomb that is not Plenty."""
         want, urgent, why = drones.suit(live(applied="veinmorph"))
-        self.assertEqual((want, urgent), (("void", "elixir"), False))
-        self.assertIn("veinmorph_in_use", why)
+        self.assertEqual((want, urgent), (("elixir", "starburst"), False))
+        self.assertIn("always", why)
 
-    def test_other_bombs_leave_the_suits_as_they_are(self):
-        for applied in ("exp", "transmuter", "mega", "infinity", "off", None):
-            self.assertEqual(drones.suit(live(applied=applied))[:2], (None, False), applied)
+    def test_other_bombs_wear_elixir_and_starburst(self):
+        for applied in ("exp", "transmuter", "mega", "infinity", "off"):
+            self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "starburst"), False),
+                             applied)
+        self.assertEqual(drones.suit(live(applied=None))[:2], (None, False))   # unknown slot: leave
+        unsure = dataclasses.replace(live(applied="exp"), applied_exact=False)
+        self.assertEqual(drones.suit(unsure)[:2], (None, False))              # remembered, unsure: leave
 
     def test_protocol_off_has_no_rows(self):
         rows = strategy(drones={"protocol": "off"})
@@ -331,44 +336,31 @@ class ProtocolActuatorTest(unittest.TestCase):
                                      urgent=urgent, blocked=blocked)
         return rec, apply, log
 
-    def test_the_hold_wins_before_the_menu_opens(self):
+    def test_a_new_pair_is_applied_at_once(self):
+        """Owner 2026-12-16: the swap is triggered and enacted immediately."""
         rec, apply, _ = self.call(("chain", "midas"), now=1000)
-        self.assertEqual((rec["status"], rec["hold_s"]), ("holding", 0.0))
-        apply.assert_not_called()
-        rec, apply, _ = self.call(("chain", "midas"), now=1000 + drone_suits.HOLD_S - 1)
-        self.assertEqual(rec["status"], "holding")
-        apply.assert_not_called()
-        rec, apply, _ = self.call(("chain", "midas"), now=1000 + drone_suits.HOLD_S)
-        self.assertEqual((rec["status"], rec["hold_s"]), ("switched", drone_suits.HOLD_S))
+        self.assertEqual(rec["status"], "switched")
         apply.assert_called_once()
 
     def test_the_pair_in_place_is_not_applied_again(self):
         self.call(("chain", "midas"), now=1000)
-        self.call(("chain", "midas"), now=1075)
         rec, apply, _ = self.call(("chain", "midas"), now=1100)
         self.assertEqual(rec["status"], "in place")
         apply.assert_not_called()
 
-    def test_the_interval_holds_a_second_change(self):
+    def test_a_second_change_right_after_a_swap_is_applied_at_once(self):
         self.call(("chain", "midas"), now=1000)
-        self.call(("chain", "midas"), now=1075)          # switched; next try at 1195
-        rec, apply, _ = self.call(("void", "starburst"), now=1080)
-        self.assertEqual(rec["status"], "holding")       # the new pair's 75 s first
-        rec, apply, _ = self.call(("void", "starburst"), now=1160)
-        self.assertEqual(rec["status"], "wait")          # then the attempt interval
-        self.assertAlmostEqual(rec["hold_s"], 35.0, places=1)
-        apply.assert_not_called()
-        rec, apply, _ = self.call(("void", "starburst"), now=1195)
+        rec, apply, _ = self.call(("elixir", "starburst"), now=1001)
         self.assertEqual(rec["status"], "switched")
+        apply.assert_called_once()
 
-    def test_urgent_ignores_the_hold_and_the_interval(self):
-        self.call(("chain", "midas"), now=1000)
+    def test_urgent_ignores_the_failure_wait(self):
+        self.call(("chain", "midas"), now=1000, ok=False)
         rec, apply, _ = self.call(("chain", "midas"), now=1001, urgent=True)
         self.assertEqual(rec["status"], "switched")
         apply.assert_called_once()
 
-    def test_a_failure_starts_the_interval_and_backs_off(self):
-        self.call(("chain", "midas"), now=1000)
+    def test_a_failure_starts_the_retry_wait_and_backs_off(self):
         rec, apply, _ = self.call(("chain", "midas"), now=1075, ok=False)
         self.assertEqual((rec["status"], rec["fails"]), ("failed", 1))
         rec, apply, _ = self.call(("chain", "midas"), now=1080)
@@ -384,18 +376,17 @@ class ProtocolActuatorTest(unittest.TestCase):
         self.call(("chain", "midas"), now=2995, ok=False)
         self.assertEqual(drone_suits.status()["next_ts"] - 2995, drone_suits.BACKOFF_MAX_S)
 
-    def test_blocked_keeps_the_clock(self):
-        self.call(("chain", "midas"), now=1000)
+    def test_blocked_swaps_once_unblocked(self):
         rec, apply, _ = self.call(("chain", "midas"), now=1075, blocked="paused")
         self.assertEqual(rec["status"], "blocked (paused)")
         apply.assert_not_called()
         rec, apply, _ = self.call(("chain", "midas"), now=1076)
         self.assertEqual(rec["status"], "switched")
 
-    def test_leave_does_not_restart_the_clock(self):
-        self.call(("chain", "midas"), now=1000)
-        self.assertEqual(self.call(None, now=1060)[0]["status"], "leave")
-        self.assertEqual(self.call(("chain", "midas"), now=1075)[0]["status"], "switched")
+    def test_leave_opens_no_menu(self):
+        rec, apply, _ = self.call(None, now=1060)
+        self.assertEqual(rec["status"], "leave")
+        apply.assert_not_called()
 
     def test_off_means_shadow(self):
         with mock.patch.object(s, "SUIT_PROTOCOL_ACTUATE", False, create=True):

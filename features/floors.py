@@ -2190,7 +2190,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
                           suit_actuate=drone_suits.protocol_actuate_enabled(),
                           suit_switch=drone_suits.switch_enabled(),
-                          suit_interim=drone_suits.PAIRS.get(_applied))
+                          suit_interim=drone_suits.interim_pair(_applied))
         if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
             # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
             # is off, when the interim is the one acting) and opens no menu then.

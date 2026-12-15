@@ -1,5 +1,24 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-16 (owner), supersedes the timing rules of section 3.3 and
+> the `stars_gold` rows below:**
+> - **No hold, no interval.** "Remove the holds please. Holds belong in
+>   exceptional circumstances (auto used unconventionally like grainbow), not
+>   for everyday use. I want the swap triggered and enacted immediately. The
+>   same with waits." `drone_suits.settle` and the interim `manage_pair`
+>   swap a changed pair in the same floor check that set the bomb. Only a
+>   failed visit waits (`RETRY_S` 120 s, doubling to 30 min after the third
+>   failure) so a broken Drones menu is not reopened on every check; the
+>   golden clear (`urgent`) skips even that.
+> - **Midas only with Plenty.** "Anything where there is midas but not plenty
+>   should be changed. In the stars_gold case I actually request you change
+>   all cases not with plenty (main or pulsed) to be elixir and starburst
+>   (changed from void)." `stars_gold` is now Plenty in use (auto-fire or
+>   pulsed) -> Chain Bomber + Midas, every other known slot (Veinmorpher,
+>   Exp, Transmuter, destructive, off) -> Elixir + Starburst. An unknown slot
+>   still leaves the suits (it may be Plenty). The interim's
+>   `PAIRS["veinmorph"]` matches.
+
 > **Update 2026-12-13 (owner):**
 > - **The pulse slot counts.** On a transmute+pulse floor (the Transmuter on
 >   auto-fire, a bomb pulsed by hand), the pulsed bomb counts as "in use" for
@@ -105,9 +124,9 @@ SUIT_PROTOCOLS = {
     # Owner 2026-12-12 (supersedes decision j and the first protocol):
     # super stars and gold.
     "stars_gold": {
-        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Elixir",
+        "label": "Plenty (auto or pulsed): Chain + Midas; otherwise: Elixir + Starburst",
         "rows": (("plenty_in_use", ("chain", "midas")),
-                 ("veinmorph_in_use", ("void", "elixir"))),
+                 ("always", ("elixir", "starburst"))),     # 2026-12-16; was veinmorph_in_use -> void + elixir
     },
     "off": {"label": "No suit changes", "rows": ()},
 }
@@ -258,6 +277,9 @@ A full pair change costs four taps, at most ~8 s of verification, plus
 navigation. It is one visit; the settle and interval rules count visits.
 
 ### 3.3 Hysteresis: settle, then a minimum interval
+
+> Superseded 2026-12-16 (owner): no settle and no interval; only a failed
+> visit waits. Kept below as the design history.
 
 How often the answer changes:
 

@@ -1808,8 +1808,9 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(floors.last_trace["suit_table"], ("void", "starburst"), actuate)
                 self.assertEqual(floors.last_trace["suit_actuate"], actuate)
                 # The live interim's pair for the bomb in the slot is journaled
-                # beside the protocol's (Founders is not a pair -> None).
-                self.assertIsNone(floors.last_trace["suit_interim"])
+                # beside the protocol's (owner 2026-12-16: Founders, like every
+                # known slot that is not Plenty, wears Elixir + Starburst).
+                self.assertEqual(floors.last_trace["suit_interim"], ("elixir", "starburst"))
                 self.assertFalse(floors.last_trace["suit_switch"])   # SUIT_SWITCH default
                 settle.assert_called_once()                 # shadow or acting: journaled either way
                 self.assertEqual(settle.call_args.args[4], ("void", "starburst"))
@@ -2643,7 +2644,7 @@ class SuitActuatorExclusivityTest(unittest.TestCase):
     runs the live interim pair switcher (SUIT_SWITCH). The step runs under the
     workflow's action lock, so only the pause guard matters here."""
 
-    def run_step(self, actuate, switch, interim="holding (10/75 s)", paused=False):
+    def run_step(self, actuate, switch, interim="next try in 66 s", paused=False):
         from features import floors
         logs = []
         with mock.patch.object(workflows, "_game_io",
@@ -2709,7 +2710,7 @@ class SuitActuatorExclusivityTest(unittest.TestCase):
         self.assertEqual(manage.call_args.kwargs["blocked"], "")
         queue.assert_called_once()                      # the interim's floor_manager queue
         self.assertEqual(queue.call_args.args[0].__class__.__name__, "function")
-        self.assertTrue(any("interim holding" in m for m in logs), logs)
+        self.assertTrue(any("interim next try" in m for m in logs), logs)
 
     def test_both_off_touches_no_menu(self):
         _settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=False)

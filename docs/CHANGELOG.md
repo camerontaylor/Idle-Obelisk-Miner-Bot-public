@@ -10,6 +10,31 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-16
+
+### Drone suits: immediate swaps; stars_gold wears Elixir + Starburst without Plenty
+
+- Problem (owner 2026-12-16 ~00:15): after a switch to the deep preset Plenty
+  went on auto-fire at 00:11:33, but the suits stayed Void + Elixir: the 120 s
+  interval after the 00:09:50 swap and the 75 s hold put the earliest swap at
+  ~00:12:48, and at 00:12:49 the 3x Experience buff moved the slot to Exp,
+  where `stars_gold` had no row ("suits left as is").
+- Change: owner "Remove the holds please ... I want the swap triggered and
+  enacted immediately. The same with waits." `features/drone_suits.py`: the
+  protocol (`settle`) and the interim (`manage_pair`) swap a changed pair in
+  the same floor check; `HOLD_S`/`INTERVAL_S` and `PAIR_HOLD_S`/
+  `PAIR_INTERVAL_S` are gone; only a failed visit waits (`RETRY_S` /
+  `PAIR_RETRY_S` 120 s, back-off to 30 min). Owner "change all cases not with
+  plenty (main or pulsed) to be elixir and starburst (changed from void)":
+  `config/strategies.py` `stars_gold` = `plenty_in_use` -> Chain + Midas,
+  `always` -> Elixir + Starburst; `drone_suits.PAIRS["veinmorph"]` matches.
+- Verified: `tests/test_drone_suits.py`, `test_suits_pulse.py`,
+  `test_policy_chain_drones.py`, `test_autoplay.py`, `test_strategy_store.py`,
+  `test_arbiter_cutover.py`, `test_replay.py` pass locally (tests rewritten for
+  immediate swaps and the new rows).
+- Unverified: live swaps; each Plenty <-> Exp change (the 3x Experience buff)
+  now costs one Drones-menu visit each way.
+
 ## 2026-12-15
 
 ### Archaeology: stage reach in the optimizer, push split for a new highest stage (docs and tools only)
