@@ -437,6 +437,42 @@ Order (2026-12-13): rare on Flat Damage +2, one Str fewer after each level
 rare), Loot Mod Gain to 10, then Max Stamina (epic) and Enrage. Commons on
 Exp Gain to 25, then Crit.
 
+### Level 39, Stage 9 (2026-12-15): epic now counts
+
+Profile read 2026-12-15 from the owner's screenshots: level 39, highest stage 9,
+live split 3/0/14/0/22 (Str/Agi/Per/Int/Luck). Upgrades: Armor Pen 22,
+Exp Gain 25 (maxed), Crit 23, Max Stamina 16, Flat Damage +2 17, Loot Mod
+Gain 10, Enrage 9, the epic row Flat Damage +2 / Super Crit 3, gem row 5 at 1.
+`check` matches the stats panel (damage 80, stamina 132, pen 50, crit 49.75%,
+crit damage 1.98x, loot mod 8.65%, exp 1.50x). Fragment Gain 1.91x fits
+Axolotl rank 6 (inference; it fitted rank 3 on 2026-12-13). The owner noted
+that epic fragments now buy upgrades (row 20 costs 6.05 epic), so epic is
+no longer a side product; rare stays the main currency.
+
+Armor pen 50 is above every tier 1-2 block's armor (epic T1 25), so damage
+alone sets the hit counts. The breakpoint is **101 damage**: common T1
+(200 HP) dies in 2 hits instead of 3, rare T1 (440 HP) in 5 instead of 6.
+At the current upgrades that needs Str 14 (Str 13 gives 99). Narrowed
+search (Str 0-20, Agi 0-4, Int 0-2, Per 8-25; the full 39-point grid did not
+finish in 30 minutes), leaders confirmed at 20,000 runs:
+
+| Build | Damage | Rare/min | Common/min | Epic/min | XP/min |
+|---|---|---|---|---|---|
+| 3/0/14/0/22 (live) | 80 | 0.1776 | 0.2827 | 0.0340 | 10.70 |
+| **14/0/17/0/8** | 101 | 0.1838 | 0.2867 | 0.0394 | 10.33 |
+| 14/0/15/0/10 | 101 | 0.1804 | 0.2791 | 0.0411 | 10.86 |
+| 7/0/22/0/10 | 88 | 0.1987 | 0.3247 | 0.0314 | 9.14 |
+| 3/0/25/0/11 (rare best) | 80 | 0.2016 | 0.3376 | 0.0257 | 8.51 |
+| 14/2/10/0/13 | 101 | 0.1621 | 0.2400 | 0.0449 | 12.09 |
+| 14/3/9/0/13 (epic best) | 101 | 0.1542 | 0.2237 | 0.0469 | 12.27 |
+
+Recommendation for general use: **14/0/17/0/8**. It beats the live split on
+rare (+3.5%), epic (+16%) and common, for 3.5% less XP. Pure rare
+(3/0/25/0/11) gives +13.5% rare but 25% less epic; pure epic costs 13% rare.
+Builds within ~0.003 rare of each other are inside the noise. Each further
+Flat Damage +2 level (row 15 or row 20) lowers the Str needed for 101 by
+one: at row 15 level 18, 13/0/17/0/9 gives rare 0.1871, epic 0.0422.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

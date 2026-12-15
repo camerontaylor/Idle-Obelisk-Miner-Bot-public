@@ -20,25 +20,26 @@ import time
 from multiprocessing import Pool
 
 # --- Account profile: update from the game screens before every run -----------
-READ_ON = "2026-12-13"
-ARCH_LEVEL = 36        # Digsite: small number left of the XP bar (= total stat points)
-MAX_FLOOR = 8          # Digsite: small number left of "Stage:" (highest stage)
+READ_ON = "2026-12-15"
+ARCH_LEVEL = 39        # Digsite: small number left of the XP bar (= total stat points)
+MAX_FLOOR = 9          # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
 UPGRADES = {
-    3: 0, 4: 0, 5: 1,  # gem rows: Max Stamina, Exp Gain, Fragment Gain
+    3: 0, 4: 0, 5: 1,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance
     8: 3,              # Unlock New Ability (3/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
-    10: 11,            # Armor Penetration +1
-    11: 23,            # Archaeology Exp Gain +2%
-    13: 21,            # Crit Chance +0.25% / Crit Damage +1%
-    14: 9,             # Max Stamina +2 / Stamina Mod Chance
-    15: 13,            # Flat Damage +2 (rare)
-    16: 8,             # Loot Mod Gain
-    18: 3,             # Enrage Damage / Cooldown
+    10: 22,            # Armor Penetration +1
+    11: 25,            # Archaeology Exp Gain +2% (maxed; stats panel Exp Gain 1.50x)
+    13: 23,            # Crit Chance +0.25% / Crit Damage +1%
+    14: 16,            # Max Stamina +2 / Stamina Mod Chance
+    15: 17,            # Flat Damage +2 (rare)
+    16: 10,            # Loot Mod Gain (stats panel Loot Mod Gain 5x = 2 + 0.3 x 10)
+    18: 9,             # Enrage Damage / Cooldown
+    20: 3,             # Flat Damage +2 / Super Crit Chance +0.35% (epic)
 }
-AXOLOTL = 3           # Axolotl quest skin rank, -1 = not owned (2026-12-13: Fragment Gain 1.77x = (1.56 + 0.02) x 1.12 with gem row 5 at 1)
+AXOLOTL = 6           # Axolotl quest skin rank, -1 = not owned (inferred 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
 CARDS = {'dirt1': 2, 'com1': 2, 'rare1': 2}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (all gilded 2026-12-13)
-CURRENT = {'Str': 11, 'Agi': 0, 'Per': 14, 'Int': 0, 'Luck': 11}
+CURRENT = {'Str': 3, 'Agi': 0, 'Per': 14, 'Int': 0, 'Luck': 22}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')

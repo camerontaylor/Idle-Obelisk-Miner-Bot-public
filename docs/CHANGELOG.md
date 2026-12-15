@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Archaeology at level 39, stage 9: build for rare plus epic (docs and tools only)
+
+- Problem: owner asked for the best general split at level 39 now that epic fragments buy upgrades.
+- Change: `tools/arch_optimizer.py` profile updated from the owner's screenshots (level 39, stage 9, rows 10/11/13/14/15/16/18/20, Axolotl rank 6 inferred from Fragment Gain 1.91x); new section "Level 39, Stage 9" in `docs/ARCHAEOLOGY.md`. Result: 14/0/17/0/8 (101 damage = common T1 in 2 hits) beats the live 3/0/14/0/22 on rare and epic.
+- Verified: `check` matches the stats panel; leaders compared at 20,000 simulated runs each. Unverified in game: the simulated rates, and the Axolotl rank.
+
 ### Auto-fire never chooses "off" while a bomb can fire (owner 2026-12-15)
 
 - Problem: owner: "there should be no situation where there is no bomb to choose"; bomb scarcity is largely solved, so the slot is about value. The table had four ways to end on "off" with charges in stock: the value rows' last row ("nothing applies: off"), the prestige/pets park order's explicit `("off", None)` entry, guard 7's Exp-floor substitute (off when the Veinmorpher row and the resource fallback did not qualify, e.g. below `resource_min`) and the Grainbow hunting row (off unless the Transmuter was in excess).
