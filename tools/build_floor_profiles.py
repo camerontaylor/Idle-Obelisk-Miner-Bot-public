@@ -72,10 +72,13 @@ CROP_NAME = re.compile(r"^f(\d{3})_\d{8}_\d{6}_[a-z]+\.png$")
 
 
 def load_crops(crop_dirs, sigs=None):
-    """Add learned samples (ROI crops at SAMPLE_SCALE) to `sigs`."""
+    """Add learned samples (ROI crops at SAMPLE_SCALE) to `sigs`. A directory
+    named twice is read once: a duplicate sample would match itself in the
+    --check leave-one-out test."""
     sigs = {} if sigs is None else sigs
     skipped = []
-    for crop_dir, name in ((d, n) for d in crop_dirs for n in sorted(os.listdir(d))):
+    dirs = list(dict.fromkeys(os.path.realpath(d) for d in crop_dirs))
+    for crop_dir, name in ((d, n) for d in dirs for n in sorted(os.listdir(d))):
         m = CROP_NAME.match(name)
         if not m:
             continue

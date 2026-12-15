@@ -22,7 +22,7 @@ class LoadCropsTests(unittest.TestCase):
                 cv2.imwrite(str(Path(d) / name), crop)
             cv2.imwrite(str(Path(d) / "f27_1.png"), frame)       # a sweep name: not a crop
             (Path(d) / "notes.txt").write_text("x")
-            sigs, skipped = bfp.load_crops([d], {27: [np.zeros(240, np.float32)]})
+            sigs, skipped = bfp.load_crops([d, d + "/."], {27: [np.zeros(240, np.float32)]})
         self.assertEqual(skipped, [])
         self.assertEqual(sorted((f, len(v)) for f, v in sigs.items()), [(27, 3), (48, 1)])
         self.assertAlmostEqual(df.distance(sigs[27][1], df.signature(crop)), 0.0, places=5)
