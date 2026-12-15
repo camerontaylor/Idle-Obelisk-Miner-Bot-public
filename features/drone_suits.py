@@ -249,6 +249,7 @@ def _open_suits(screen, tap, sleep, log):
 # before a swap and no wait after a successful one; only a failed visit waits
 # (PAIR_RETRY_S, doubling to PAIR_BACKOFF_MAX_S).
 PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("elixir", "starburst")}
+PAIR_OTHER = ("elixir", "starburst")   # every other known slot (exp, transmuter, off, ...)
 PAIR_RETRY_S = 120.0         # after a failed visit only
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
 PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this
@@ -284,6 +285,15 @@ def reset_pairs():
     _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0, queued_at=0.0)
 
 
+def interim_pair(applied):
+    """The interim's pair for the slot: Plenty's, else the non-Plenty pair
+    for any known slot (CodeRabbit on PR #96: Exp after Plenty must not keep
+    Chain + Midas); None (an unknown slot) leaves the suits."""
+    if applied is None:
+        return None
+    return PAIRS.get(applied, PAIR_OTHER)
+
+
 def manage_pair(applied, screen, tap, sleep, log, now=None, blocked=""):
     """Interim (live): suits for the bomb in use (`applied`: the auto-fire
     slot after the floor manager's check). Returns a short status for the log.
@@ -291,7 +301,7 @@ def manage_pair(applied, screen, tap, sleep, log, now=None, blocked=""):
     now = time.time() if now is None else now
     if not switch_enabled():
         return "off"
-    want = PAIRS.get(applied)
+    want = interim_pair(applied)
     if want is None:
         return "leave"                  # does not restart the pair clock
     if _pair["want"] != want:

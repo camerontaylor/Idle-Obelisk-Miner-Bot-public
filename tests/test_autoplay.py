@@ -1808,8 +1808,9 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(floors.last_trace["suit_table"], ("void", "starburst"), actuate)
                 self.assertEqual(floors.last_trace["suit_actuate"], actuate)
                 # The live interim's pair for the bomb in the slot is journaled
-                # beside the protocol's (Founders is not a pair -> None).
-                self.assertIsNone(floors.last_trace["suit_interim"])
+                # beside the protocol's (owner 2026-12-16: Founders, like every
+                # known slot that is not Plenty, wears Elixir + Starburst).
+                self.assertEqual(floors.last_trace["suit_interim"], ("elixir", "starburst"))
                 self.assertFalse(floors.last_trace["suit_switch"])   # SUIT_SWITCH default
                 settle.assert_called_once()                 # shadow or acting: journaled either way
                 self.assertEqual(settle.call_args.args[4], ("void", "starburst"))

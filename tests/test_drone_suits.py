@@ -224,13 +224,16 @@ class InterimPairTest(unittest.TestCase):
     def test_swaps_at_once_one_slot_at_a_time(self):
         """Owner 2026-12-16: no hold before a swap, no wait after one."""
         game = _Grid({"starburst", "elixir"})
-        self.assertEqual(self.run_pair(game, "exp", 999), "leave")
+        self.assertEqual(self.run_pair(game, None, 999), "leave")            # unknown slot
         self.assertEqual(self.run_pair(game, "plenty", 1000), "switched")
         self.assertEqual(game.eq, {"chain", "midas"})
         self.assertEqual(game.taps, ["elixir", "chain", "starburst", "midas"])
         self.assertLessEqual(game.max_free, 1)                               # never two empty slots
         self.assertEqual(self.run_pair(game, "plenty", 1001), "in place")
         self.assertEqual(self.run_pair(game, "veinmorph", 1002), "switched")
+        self.assertEqual(game.eq, {"elixir", "starburst"})
+        self.assertEqual(self.run_pair(game, "plenty", 1003), "switched")
+        self.assertEqual(self.run_pair(game, "exp", 1004), "switched")      # Plenty -> Exp (PR #96 review)
         self.assertEqual(game.eq, {"elixir", "starburst"})
 
     def test_failed_equip_puts_back_and_backs_off(self):

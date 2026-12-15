@@ -7,6 +7,7 @@ One test per row and per guard, plus the actuator's hold, interval and
 back-off. The tables are pure: each test builds facts from the beliefs-like
 record `facts.live` takes and the strategy record's rows.
 """
+import dataclasses
 import unittest
 from unittest import mock
 
@@ -227,7 +228,9 @@ class SuitTableTest(unittest.TestCase):
         for applied in ("exp", "transmuter", "mega", "infinity", "off"):
             self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "starburst"), False),
                              applied)
-        self.assertEqual(drones.suit(live(applied=None))[:2], (None, False))   # unsure slot: leave
+        self.assertEqual(drones.suit(live(applied=None))[:2], (None, False))   # unknown slot: leave
+        unsure = dataclasses.replace(live(applied="exp"), applied_exact=False)
+        self.assertEqual(drones.suit(unsure)[:2], (None, False))              # remembered, unsure: leave
 
     def test_protocol_off_has_no_rows(self):
         rows = strategy(drones={"protocol": "off"})

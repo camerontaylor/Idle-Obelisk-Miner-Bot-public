@@ -139,8 +139,9 @@ def _condition_holds(condition, f):
     if condition == "always":
         # review P2 (PR #29): an unknown slot (an unsure icon after a restart
         # or prestige) may be Plenty firing; "every other bomb" needs a known
-        # one ("off" counts as known)
-        return f.applied is not None
+        # one ("off" counts as known). CodeRabbit on PR #96: a remembered,
+        # unsure slot is not known either, so it leaves the suits too.
+        return f.applied is not None and bool(f.applied_exact)
     return False
 
 
