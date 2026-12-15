@@ -312,6 +312,26 @@ class MergeRecordTest(unittest.TestCase):
             self.assertEqual(ur.maxed_rows({}, {}, since=100.0, path=path, player_level=120), {"w2_a": 5, "w2_b": 7})
 
 
+    def test_a_row_hidden_before_its_cap_was_read_counts_its_known_cap(self):
+        # 2026-12-14 21:50 Pickaxe Super Crit 0, 21:52 hidden: bought 0 -> 18
+        # in one Buy All pass, its level box never read; it counted 0
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ur.LOG_NAME
+            lines = [{"ts": 100.0, "rows": {"w2_pickaxe_super_crit": 0, "w2_exp_gain": 0}},
+                     {"ts": 200.0, "rows": {"w2_exp_gain": 30}}]
+            path.write_text("".join(json.dumps(r) + "\n" for r in lines))
+            self.assertEqual(ur.maxed_rows({"w2_bomb_damage": 3}, {}, since=100.0, path=path),
+                             {"w2_pickaxe_super_crit": 18, "w2_exp_gain": 30})
+
+    def test_maxed_level_rules(self):
+        self.assertEqual(ur.maxed_level("w2_bomb_ultra_crit", 16, read_cap=10), 18)   # "18" read as "10"
+        self.assertEqual(ur.maxed_level("w2_golden_vein_chance", 0), 13)
+        self.assertEqual(ur.maxed_level("w2_golden_vein_chance", 5, read_cap=14), 14)  # a raised cap wins
+        self.assertEqual(ur.maxed_level("w2_unknown", 7), 7)
+        # 40 -> 97 in one cycle is a missed read, not a maxed row
+        self.assertEqual(ur.maxed_level("w2_exp_gain", 40, read_cap=97), 40)
+        self.assertEqual(ur.maxed_level("w2_exp_gain", 80), 97)
+
     def test_merge_prefers_a_read_level_and_the_higher_one(self):
         rows = ur.merge([[("w2_a", None, 300), ("w2_b", 3, 500)],
                          [("w2_a", 5, 600), ("w2_b", 4, 800), ("row_1", 0, 900)]])
