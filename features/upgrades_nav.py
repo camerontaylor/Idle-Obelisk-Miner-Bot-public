@@ -18,7 +18,8 @@ def same_list_view(img, previous):
         float(np.abs(img[150:1390].astype(np.int16) - previous[150:1390]).mean()) < STILL_PX
 
 
-def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message: None):
+def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message: None,
+           detailed=False):
     """Swipe the Upgrades list up to the World 2 heading or its top, at most
     TOP_SWIPES; a missing frame counts as no view. The game keeps the list
     where the last scan left it, late in a run up to ~11000 px from the top
@@ -36,22 +37,30 @@ def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message
     find it on the way down, as when the swipes end at the top.
     `screen()` returns a fresh colour frame or None; `do_scroll` takes the
     core.scroll.scroll keyword arguments; `sleep(seconds)` waits.
-    False when cancelled (CodeRabbit: no swipe after a cancel)."""
+    False when cancelled (CodeRabbit: no swipe after a cancel). With
+    `detailed=True`, returns (ok, why): why is "heading", "thumb top",
+    "still view", "cancelled" or "top not confirmed"; ok is False for
+    cancelled and an unconfirmed top (the target must not treat that as a
+    complete scan)."""
     from features import upgrade_rows
+
+    def result(ok, why):
+        return (ok, why) if detailed else ok
+
     top, top_thumb, still = None, None, 0
     for _ in range(TOP_SWIPES):
         if cancelled():
-            return False
+            return result(False, "cancelled")
         do_scroll("down", area=SCROLL_AREA, distance=1000, duration_ms=TOP_SWIPE_MS)
         sleep(0.6)
         img = screen()
         if img is None:
             continue   # CodeRabbit: a missing frame is no top; the cap bounds it
         if upgrade_rows.find_heading(img) is not None:
-            return True   # owner 2026-12-14: the World 2 heading is in view, the scan starts here
+            return result(True, "heading")   # owner 2026-12-14: the scan starts here
         thumb = upgrade_rows.scroll_thumb(img)
         if thumb is not None and thumb[0] <= upgrade_rows.THUMB_AT_TOP:
-            return True
+            return result(True, "thumb top")
         if thumb is not None and top_thumb is not None:
             same = abs(thumb[0] - top_thumb[0]) <= 2
         else:
@@ -59,11 +68,13 @@ def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message
         if same:
             still += 1
             if still >= 2:   # CodeRabbit: one still view may be a dropped swipe
-                return True
+                return result(True, "still view")
         else:
             still = 0
         top = img
         if thumb is not None:
             top_thumb = thumb   # CodeRabbit: a frame without a thumb keeps the last one seen
     log(f"[UPGRADES] list top not confirmed after {TOP_SWIPES} swipes")
-    return True
+    # The legacy bool keeps its old truthy result (the cap was reached);
+    # only a detailed caller treats an unconfirmed top as incomplete.
+    return result(False, "top not confirmed") if detailed else True

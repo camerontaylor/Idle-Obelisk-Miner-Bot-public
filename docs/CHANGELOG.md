@@ -12,6 +12,47 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Targeted upgrades: PR #101 review fixes (branch commit `d2c5e4b` + review round)
+
+- Review round on PR #101 (owner and CodeRabbit):
+  - `features/upgrades_nav.py`: `to_top(..., detailed=True)` returns
+    `(ok, why)` with `why` `heading` / `thumb top` / `still view` /
+    `cancelled` / `top not confirmed`; cancellation stops before a swipe.
+    The legacy bool keeps its old truthy result on an unconfirmed top.
+  - `features/targets.py`: a scan is complete only when it confirmed the
+    list top, saw the World 2 heading and reached the list end; otherwise it
+    returns `scan incomplete`, never `row not found` or a hidden-maxed
+    completion. Cancellation is honored between frames, swipes and before
+    the Buy tap. Unread level or bar cost and incomplete scans never arm and
+    back off `check_every_s`; an armed check releases the hold. Cached
+    Plenty/Transmuter counts are cleared before each arming read (both the
+    Upgrades and legacy paths). Run-upgrade levels are saved in the separate
+    `_upgrade_levels` map (legacy `_level:<name>` keys untouched) and cleared
+    on prestige. A hidden row completes only when the wanted level reaches
+    the row's known cap (`_row_cap` takes the max of the read cap, retained
+    `_caps` and `upgrade_rows.KNOWN_CAPS`; an unknown cap never completes).
+    `target_page()` and `_step_active()` search every loaded workflow; the
+    page is saved with the armed identity (`_armed_page`) so a user-workflow
+    target keeps its pickaxe-only hold after a restart. `_open_page` closes
+    the page if the ready check fails.
+  - `features/workflows.py`: `_step_target_upgrade` passes its cancellation
+    check to `targets.tick`.
+  - `config/validation.py`: page `upgrades` rejects missing/empty `level`,
+    missing `row`, and `farm: false` (a run upgrade cannot be buy-only).
+    Dashboard workflow editor `level` hint explains the cap rule.
+  - `tests/test_upgrade_targets.py`: regression tests for incomplete scans,
+    unread level/bar cost, stale charge cache, cancellation, cap rule,
+    page cleanup, user-workflow lookup, validation, nested level storage
+    and the 30 s post-buy recheck (controlled clock); `tests/test_targets.py`
+    supplies a real arming read for the legacy wait test.
+- Verified: `nice tools/run_tests.sh` for `tests.test_upgrade_targets`,
+  `test_targets`, `test_workflow_engine`, `test_config_safety`,
+  `test_policy_buy`, `test_upgrade_rows`, `test_smart_craft`, `test_freebies`,
+  `test_challenges`, `test_veinmorph`: 479 tests OK. `node --test
+  tests/test_dashboard_editors.cjs`: 10 tests OK. Simulated only; live
+  crop/Buy calibration still pending (see above). Local `config/user_*.json`:
+  none changed.
+
 ### Targeted upgrades: `target_upgrade` page `upgrades` (code commit `b6bb19e`)
 
 - Problem: the owner wants **Triple Contract Chance to level 15** (not 20;

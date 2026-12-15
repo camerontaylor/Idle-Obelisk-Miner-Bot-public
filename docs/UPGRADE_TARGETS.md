@@ -121,26 +121,37 @@ one of them.
 | Field | Meaning |
 | --- | --- |
 | `row` | The `upgrade_rows` library name (icon + bar icon crop). `w2_triple_contract` is not in the library yet: the first scan with the row unlocked learns its crop in `temp/upgrade_rows/`, and it is committed under that name. |
-| `level` | Wanted level, any 1..cap (owner target 15). Done when the row's level box reads >= `level`, or the row is hidden after it was read at `level - 1` or above (the game hides maxed rows). Replaces `purchases`. |
+| `level` | Wanted level, any 1..cap (owner target 15). Done when the row's level box reads >= `level`, or the row is hidden after it was read at `level - 1` or above **and `level` reaches the row's known cap** (the highest cap read this run or `upgrade_rows.KNOWN_CAPS`; the game hides maxed rows). An unknown cap or a wanted level below the cap never completes from a missing row. Replaces `purchases`. |
 | `costs` | The bar behind the bar cost (ore_map name). Gold needs no name. |
 | `arm_floor` | Arm only once the run's deepest floor is >= this (owner: "once reaching 72"). Optional (validated 1..999); without it the row being unlocked is enough. |
 
 ### Behaviour
 
 1. **Per run.** Run upgrades reset on prestige, so progress is the level read
-   from the page, never a stored count. The last read level is saved in
-   `temp/targets.json` (`_level:<name>`) for the restart restore and done
-   check; `reset_after_prestige()` clears the in-memory levels and those keys.
+   from the page, never a stored count. Run-upgrade levels are saved in
+   `temp/targets.json` under the separate `_upgrade_levels` map (not the
+   legacy `_level:<name>` keys, which Workshop/Construct targets still use)
+   for the restart restore and done check; `reset_after_prestige()` clears
+   the in-memory levels and `_upgrade_levels`.
    A prestige ends the target for that run; the next run starts it again
    from 0 when it reaches `arm_floor`. (A Workshop target's stored count
    would be wrong here.)
 2. **Arming**: row unlocked (player level >= 175 for this one), deepest floor
-   >= `arm_floor`, and the `min_charges` bank. A read-only page check
-   (`allow_buy=False`) confirms the row is present/unlocked before arming.
-   If the row's library crop is missing, the target logs once, backs off
-   `MISSING_ROW_BACKOFF_S` and never arms. Armed holds prestige as today.
-3. **Page check** every `check_every_s`: open Upgrades, scroll to the World 2
-   heading, find the row by `row`. Read level and both cost lines.
+   >= `arm_floor`, and the `min_charges` bank. The cached Plenty/Transmuter
+   counts are cleared before the arming read so an old count is never summed
+   with the fresh one (the legacy Workshop/Construct arming read does the
+   same). A read-only page check (`allow_buy=False`) confirms the row is
+   present/unlocked before arming. If the row's library crop is missing, the
+   target logs once, backs off `MISSING_ROW_BACKOFF_S` and never arms. Armed
+   holds prestige as today.
+3. **Page check** every `check_every_s`: open Upgrades (closing it again if
+   the list-ready check fails), swipe to the top with the list top
+   confirmed, scroll to the World 2 heading, and scan to the end of the list
+   before concluding a row is absent; a scan without a frame, an unconfirmed
+   top, a missing heading or an early end is `scan incomplete`, never
+   `row not found` and never a hidden-maxed completion. Cancellation is
+   checked between frames, swipes and before the Buy tap. Find the row by
+   `row`; read its level and both cost lines.
    - bar short: farm the bar (farm floor from `ore_map`, 65 for Rafflenium).
    - bar met, gold short: stay on the farm floor (ore income keeps coming);
      log `gold short have/need`.
@@ -148,6 +159,9 @@ one of them.
      level on a fresh frame, count it only if the level rose, then recheck
      after `RECHECK_AFTER_BUY_S`, because the next levels are often already
      affordable (levels 1-12 cost less than one level 17).
+   - level unread or bar cost unread, incomplete scan: do not arm; back off
+     `check_every_s`. When already armed, release the hold and back off (an
+     incomplete scan never triggers the hidden-maxed done rule).
 4. **Progress**: `[TARGET] Triple Contract Chance 15: 13/15, Rafflenium
    9.9e9/2.39e9 ok, gold 1.2e12/6.85e11 ok -> bought 14`, plus the row crop
    in `temp/targets/`. Because the costs are numbers, the log can give an ETA
@@ -160,16 +174,25 @@ one of them.
    duration.
 6. **Done**: release the hold, apply `on_done` (for example turn
    `DEEP_HOLD_FLOOR` off or switch the strategy), and the strategy carries on.
+   A hidden row completes the target only when the wanted level reaches the
+   row's known cap (`_row_cap` takes the max of the cap read now, the highest
+   read this run and `upgrade_rows.KNOWN_CAPS`), after the row was read at
+   `level - 1` or above; an unknown cap never completes.
 
 ### Implementation (2026-12-16)
 
 - `features/targets.py`: `UPGRADES_PAGE`, `UPGRADES_BUY_OFFSET = (760, 48)`
   (see section 4: unverified), `upgrades_progress_line`,
   `check_upgrades_page`, `upgrades_tick`, `armed_pickaxe_only()`, level
-  persistence and clearing, missing-library backoff. The buy is counted only
-  when a fresh frame shows the level rose (or the row is gone after `level -
-  1` at max), then the next check is `RECHECK_AFTER_BUY_S` (30 s) later. The
-  row's own Buy is tapped once; Buy All is never used.
+  persistence and clearing (`_upgrade_levels`), missing-library backoff,
+  complete-scan and cancellation checks, unread/incomplete backoff and hold
+  release. The buy is counted only when a fresh frame shows the level rose
+  (or the row is gone after `level - 1` at the known cap), then the next
+  check is `RECHECK_AFTER_BUY_S` (30 s) later. The row's own Buy is tapped
+  once; Buy All is never used. `page` lookup searches every loaded workflow
+  (canonical and user workflows) via `config_workflows.WORKFLOWS`, and the
+  page is saved with the armed identity (`_armed_page`) so a user-workflow
+  target keeps its pickaxe-only hold after a restart.
 - `features/workflows.py`: `_target_cfg` reads `row`/`level`/`arm_floor`;
   `_target_skip` and `_step_target_upgrade` use level progress for upgrades
   steps; `target_farming` and `target_farming_w2` stay true for an armed
@@ -179,7 +202,9 @@ one of them.
   share it.
 - `config/validation.py` and `web/static/js/dashboard-workflow-editor-core.js`:
   `upgrades` page choice, `row` and `level` (1..1000), `arm_floor` (1..999);
-  row and level are required for page `upgrades`.
+  row and non-empty level are required for page `upgrades`, and `farm:
+  false` is rejected (a run upgrade cannot be buy-only). The editor `level`
+  hint explains the hidden-row cap rule.
 - `config/config_workflows.py`: disabled example step "Triple Contract
   Chance 15" (`row` `w2_triple_contract`, `level` 15, `costs` Rafflenium,
   `arm_floor` 72, `min_charges` 1700, `check_every_s` 300). Enable only

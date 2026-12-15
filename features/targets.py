@@ -123,6 +123,8 @@ UPGRADES_SCROLL_MS = 600
 UPGRADES_SCROLL_WAIT_S = 0.9
 UPGRADES_CROP = (40, -60, 860, 110)   # includes the level box above the row
 UPGRADES_BUY_WAIT_S = 1.2
+SCAN_INCOMPLETE = "scan incomplete"
+UPGRADE_LEVELS_KEY = "_upgrade_levels"
 # The row's own Buy button, as (dx, dy) from the row's top edge.
 # UNVERIFIED IN GAME: no live frame with Triple Contract Chance unlocked has
 # been checked yet. Measured on the existing World 2 Upgrades fixtures
@@ -223,10 +225,8 @@ def reset_after_prestige():
     _levels.clear()
     _caps.clear()
     data = _load()
-    keys = [k for k in data if str(k).startswith("_level:")]
-    if keys:
-        for key in keys:
-            data.pop(key, None)
+    if UPGRADE_LEVELS_KEY in data:
+        data.pop(UPGRADE_LEVELS_KEY, None)
         _save(data)
 
 
@@ -315,16 +315,13 @@ def bought(name):
         return 0
 
 
-def _level_key(name):
-    return f"_level:{name}"
-
-
 def level_read(name):
     """The last level read from the Upgrades page for target `name` this run
     (memory, then temp/targets.json so a restart mid-run keeps it), or None."""
     if name in _levels:
         return _levels[name]
-    raw = _load().get(_level_key(name))
+    levels = _load().get(UPGRADE_LEVELS_KEY)
+    raw = levels.get(name) if isinstance(levels, dict) else None
     try:
         level = int(raw) if raw is not None and raw != "" else None
     except (TypeError, ValueError):
@@ -345,7 +342,13 @@ def _note_level(name, level):
     if previous is not None and previous >= level:
         return previous
     _levels[name] = level
-    _set_saved(_level_key(name), level)
+    data = _load()
+    levels = data.get(UPGRADE_LEVELS_KEY)
+    if not isinstance(levels, dict):
+        levels = {}
+    levels[name] = level
+    data[UPGRADE_LEVELS_KEY] = levels
+    _save(data)
     return level
 
 
@@ -385,16 +388,35 @@ def step_done(step):
     return bought(name) >= want
 
 
-def target_page(name):
-    """The configured `page` of the target_upgrade step named `name`, or ""."""
+def _target_step(name):
+    """The target_upgrade step named `name` in any loaded workflow (canonical
+    first), or None."""
     try:
         from config import config_workflows as cfg_wf
-        steps = (cfg_wf.WORKFLOWS.get("target_upgrade") or {}).get("steps") or []
+        workflows = []
+        canonical = cfg_wf.WORKFLOWS.get("target_upgrade")
+        if canonical:
+            workflows.append(canonical)
+        workflows.extend(wf for key, wf in cfg_wf.WORKFLOWS.items()
+                         if key != "target_upgrade")
     except Exception:
-        return ""
-    for st in steps:
-        if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
-            return str(st.get("page") or "workshop")
+        return None
+    for wf in workflows:
+        for st in (wf or {}).get("steps") or []:
+            if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
+                return st
+    return None
+
+
+def target_page(name):
+    """The configured `page` of the target_upgrade step named `name` in any
+    loaded workflow, else the page saved with the armed identity across a
+    restart, or ""."""
+    st = _target_step(name)
+    if st is not None:
+        return str(st.get("page") or "workshop")
+    if name and _armed_saved() == name:
+        return str(_load().get("_armed_page") or "")
     return ""
 
 
@@ -536,16 +558,34 @@ def _armed_saved():
     return _load().get("_armed")
 
 
-def _set_armed_saved(name):
+def _set_armed_saved(name, page=None):
     """Remember an armed target across bot restarts: the bars gathered so
     far are lost if a restart drops the prestige hold while the bomb bank
-    is below min_charges."""
+    is below min_charges. Keep its page alongside the identity so the
+    pickaxe-only guard follows a user-workflow target after a restart."""
     data = _load()
-    if data.get("_armed") != name:
+    changed = False
+    old = data.get("_armed")
+    if old != name:
         if name:
             data["_armed"] = name
         else:
             data.pop("_armed", None)
+        changed = True
+    if name:
+        saved_page = data.get("_armed_page") if old == name else None
+        page = page or saved_page or target_page(name)
+        if page:
+            if data.get("_armed_page") != page:
+                data["_armed_page"] = page
+                changed = True
+        elif "_armed_page" in data:
+            data.pop("_armed_page", None)
+            changed = True
+    elif "_armed_page" in data:
+        data.pop("_armed_page", None)
+        changed = True
+    if changed:
         _save(data)
 
 
@@ -600,18 +640,13 @@ def _step_active(name):
     """False when the target step `name` is `_disabled`, done or buy-only
     (`farm: false` never holds a floor or prestige); an unknown name (a user
     workflow, a test) counts as active."""
-    try:
-        from config import config_workflows as cfg_wf
-        steps = (cfg_wf.WORKFLOWS.get("target_upgrade") or {}).get("steps") or []
-    except Exception:
-        return True
-    for st in steps:
-        if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
-            if st.get("_disabled") or st.get("farm", True) is False:
-                return False
-            if st.get("page") == UPGRADES_PAGE:
-                return not step_done(st)
-            return bought(name) < int(st.get("purchases", 1) or 1)
+    st = _target_step(name)
+    if st is not None:
+        if st.get("_disabled") or st.get("farm", True) is False:
+            return False
+        if st.get("page") == UPGRADES_PAGE:
+            return not step_done(st)
+        return bought(name) < int(st.get("purchases", 1) or 1)
     return True
 
 
@@ -737,7 +772,10 @@ def _open_page(screen, tap, sleep, page, row_tpl=None):
         # row scan below scrolls the list itself.
         img, found = floors._wait_template(screen, sleep, UPGRADES_READY_TPL,
                                            UPGRADES_READY_ROI, 1.2)
-        return img if found else None
+        if not found:
+            _close_page(screen, tap, sleep)
+            return None
+        return img
     if row_tpl:
         img, _ = floors._wait_template(screen, sleep, row_tpl, ROW_ROI, 1.2)
     else:
@@ -848,18 +886,28 @@ def _save_upgrades_crop(name, img, top):
     _write_crop(name, img, top, UPGRADES_CROP)
 
 
-def _scan_upgrades_row(screen, sleep, library, name):
+def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
     """Scroll the Upgrades list to its top / World 2 heading, then down the
     list until the row `name` is matched by its library icon crop. Returns
-    (frame, top) or (None, None)."""
+    (frame, top, status) with status "found", "row not found on the page",
+    "scan incomplete" (no frame, top unconfirmed, heading never seen or the
+    list end not reached) or "cancelled". Only a scan that confirmed the list
+    top, saw the World 2 heading and reached the end of the rows counts as
+    "row not found on the page"."""
     from features import upgrade_rows, upgrades_nav
-    if not upgrades_nav.to_top(screen, scroll, sleep):
-        return None, None
+    cancelled = cancelled or (lambda: False)
+    if cancelled():
+        return None, None, "cancelled"
+    ok, why = upgrades_nav.to_top(screen, scroll, sleep, cancelled=cancelled, detailed=True)
+    if not ok:
+        return None, None, ("cancelled" if why == "cancelled" else SCAN_INCOMPLETE)
     previous, still, have_heading = None, 0, False
     for i in range(UPGRADES_SCAN_FRAMES):
+        if cancelled():
+            return None, None, "cancelled"
         img = screen()
         if img is None:
-            break
+            return None, None, SCAN_INCOMPLETE
         heading = upgrade_rows.find_heading(img)
         below = None
         if heading is not None:
@@ -868,20 +916,23 @@ def _scan_upgrades_row(screen, sleep, library, name):
         if have_heading:
             top = _upgrades_row_top(img, library, name, below=below)
             if top is not None:
-                return img, top
+                return img, top, "found"
         if i + 1 >= UPGRADES_SCAN_FRAMES:
-            break
+            return None, None, SCAN_INCOMPLETE
         if previous is not None and upgrades_nav.same_list_view(img, previous):
             still += 1
             if still >= 2:
-                break
+                return (None, None, "row not found on the page" if have_heading
+                        else SCAN_INCOMPLETE)
         else:
             still = 0
         previous = img
+        if cancelled():
+            return None, None, "cancelled"
         scroll("up", area=upgrades_nav.SCROLL_AREA, distance=UPGRADES_SCROLL_DISTANCE,
                duration_ms=UPGRADES_SCROLL_MS)
         sleep(UPGRADES_SCROLL_WAIT_S)
-    return None, None
+    return None, None, SCAN_INCOMPLETE
 
 
 def _fmt_amount(value):
@@ -923,14 +974,18 @@ def upgrades_progress_line(cfg, info, suffix=""):
     return f"[TARGET] {cfg['name']}: {', '.join(parts)}{suffix}"
 
 
-def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True):
+def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
     """Page `upgrades` check: open Upgrades, scroll to the World 2 heading
     and find the row by its library crop. Read the level and both cost
     lines. When both are met, tap the row's own Buy once (never Buy All),
     re-read the level on a fresh frame, confirm only when it rose (or the
     row went hidden at max), and save the row crop. Returns
-    (result, info or None, bought_now)."""
+    (result, info or None, bought_now). `cancelled` stops scans and the Buy
+    tap before any further input."""
     from features import upgrade_rows
+    cancelled = cancelled or (lambda: False)
+    if cancelled():
+        return "cancelled", None, False
     name = cfg["name"]
     row = str(cfg.get("row") or "")
     wanted = _wanted_level(cfg)
@@ -941,9 +996,14 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True):
     if img is None:
         return "page did not open", None, False
     try:
-        frame, top = _scan_upgrades_row(screen, sleep, library, row)
-        if frame is None or top is None:
-            return "row not found on the page", None, False
+        if cancelled():
+            return "cancelled", None, False
+        frame, top, status = _scan_upgrades_row(screen, sleep, library, row,
+                                                cancelled=cancelled)
+        if status == "cancelled":
+            return "cancelled", None, False
+        if status != "found" or frame is None or top is None:
+            return (status if status != "found" else SCAN_INCOMPLETE), None, False
         _save_upgrades_crop(name, frame, top)
         level, cap = upgrade_rows.level_cap_at(frame, top)
         cost = upgrade_rows.cost_at(frame, top)
@@ -972,6 +1032,8 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True):
             return ("gold short" if gold_met is False else "gold cost unread"), info, False
         if not allow_buy:
             return "costs met", info, False
+        if cancelled():
+            return "cancelled", info, False
         bx, bdy = UPGRADES_BUY_OFFSET
         tap(bx, top + bdy)
 
@@ -1004,7 +1066,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True):
             if again == "gone":
                 # Only a maxed row is hidden: the wanted level must be the
                 # row's cap (read now, or the known cap), not below it.
-                row_cap = cap or upgrade_rows.KNOWN_CAPS.get(row)
+                row_cap = _row_cap(cfg, cap)
                 if wanted > 0 and level >= wanted - 1 and row_cap and wanted >= row_cap:
                     new_level = wanted
                 else:
@@ -1137,7 +1199,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
         _last_check = 0.0
         _farm_floor = None
     _armed = True
-    _set_armed_saved(name)
+    _set_armed_saved(name, cfg.get("page"))
     if yielded:
         # Completion and Plenty exhaustion above still apply; the floor waits.
         if getattr(state, "target_hold", "") == name:
@@ -1174,13 +1236,13 @@ def _note_cap(name, cap):
         _caps[name] = cap
 
 
-def _row_cap(cfg):
-    """The row's cap: the highest read this run, else upgrade_rows.KNOWN_CAPS,
-    else None (unknown)."""
+def _row_cap(cfg, cap=None):
+    """The row's cap: the highest of this read cap, the highest read this run
+    and upgrade_rows.KNOWN_CAPS; None when unknown."""
     from features import upgrade_rows
     read = _caps.get(cfg["name"])
     known = upgrade_rows.KNOWN_CAPS.get(str(cfg.get("row") or ""))
-    caps = [c for c in (read, known) if c]
+    caps = [c for c in (cap, read, known) if c]
     return max(caps) if caps else None
 
 
@@ -1196,7 +1258,7 @@ def _hidden_maxed(cfg, wanted=None):
         and cap is not None and wanted >= cap
 
 
-def upgrades_tick(screen, tap, sleep, log, cfg):
+def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     """Targeted run upgrade on the Upgrades page (page `upgrades`, owner
     2026-12-16, docs/UPGRADE_TARGETS.md): progress is the level read from the
     page, done at `level` (or the row hidden after `level - 1`). Arms with
@@ -1208,6 +1270,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
     rechecks after RECHECK_AFTER_BUY_S."""
     global _armed, _farm_floor, _last_check, _unmet
     from features import upgrade_rows
+    cancelled = cancelled or (lambda: False)
     name = cfg["name"]
     wanted = _wanted_level(cfg)
     bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
@@ -1238,6 +1301,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
         return "no screenshot"
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
+    _charges.pop("plenty", None)
+    _charges.pop("transmuter", None)
     _read_charges(img)
     for _ in range(2):
         if all(n in _charges for n in ("plenty", "transmuter")):
@@ -1274,7 +1339,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
             return f"waiting for bomb charges ({total}/{cfg['min_charges']})"
         # Arming needs the row present/unlocked: read the page once without
         # buying, before holding prestige.
-        result, info, _bought = check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=False)
+        result, info, _bought = check_upgrades_page(screen, tap, sleep, log, cfg,
+                                                     allow_buy=False, cancelled=cancelled)
         if info is None:
             if result == "row not found on the page" and _hidden_maxed(cfg, wanted):
                 _note_level(name, wanted)
@@ -1282,22 +1348,27 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
                 apply_on_done(cfg, log)
                 return f"done ({name})"
             log(f"[TARGET] {name}: {result}; not arming")
-            wait = cfg["check_every_s"]
-            if result == "row not found on the page":
-                wait = max(wait, MISSING_ROW_BACKOFF_S)
-            _blocked_until[name] = time.time() + wait
+            if result != "cancelled":
+                wait = cfg["check_every_s"]
+                if result == "row not found on the page":
+                    wait = max(wait, MISSING_ROW_BACKOFF_S)
+                _blocked_until[name] = time.time() + wait
             return result
         if info.get("level") is not None:
             _note_level(name, info["level"])
         if info.get("cap") is not None:
             _note_cap(name, info["cap"])
+        if result in ("level unread", "bar cost unread"):
+            log(f"[TARGET] {name}: {result}; not arming")
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
+            return result
         if target_done(cfg):
             log(upgrades_progress_line(cfg, info, f" -> level {wanted} reached"))
             apply_on_done(cfg, log)
             return f"done ({name})"
         _armed = True
         _last_check = 0.0
-        _set_armed_saved(name)
+        _set_armed_saved(name, UPGRADES_PAGE)
         log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held")
     state.target_hold = name
     state.target_saves_gems = False
@@ -1306,7 +1377,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:
         _last_check = time.time()
-        result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg)
+        result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
+                                                       cancelled=cancelled)
         if info is None:
             if result == "row not found on the page" and _hidden_maxed(cfg, wanted):
                 last = level_read(name)
@@ -1325,6 +1397,16 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
             if result == "row not found on the page":
                 wait = max(wait, MISSING_ROW_BACKOFF_S)
             _blocked_until[name] = time.time() + wait
+            return result
+        if result in ("level unread", "bar cost unread"):
+            if info.get("level") is not None:
+                _note_level(name, info["level"])
+            if info.get("cap") is not None:
+                _note_cap(name, info["cap"])
+            log(f"[TARGET] {name}: page check failed ({result})")
+            release(log, f"{name}: page check failed ({result})")
+            _armed = False
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
             return result
         if info.get("level") is not None:
             _note_level(name, info["level"])
@@ -1371,11 +1453,11 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
     return f"farming floor {floor} for {wanted_bars}"
 
 
-def tick(screen, tap, sleep, log, cfg):
+def tick(screen, tap, sleep, log, cfg, cancelled=None):
     """One check; returns a short result."""
     global _armed, _farm_floor, _last_check, _unmet
     if cfg.get("page") == UPGRADES_PAGE:
-        return upgrades_tick(screen, tap, sleep, log, cfg)
+        return upgrades_tick(screen, tap, sleep, log, cfg, cancelled=cancelled)
     name = cfg["name"]
     if bought(name) >= cfg["purchases"]:
         _vein_short.pop(name, None)
@@ -1402,6 +1484,8 @@ def tick(screen, tap, sleep, log, cfg):
         return "no screenshot"
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
+    _charges.pop("plenty", None)
+    _charges.pop("transmuter", None)
     _read_charges(img)
     for _ in range(2):
         # The bomb icons are animated and their art sometimes covers the first
@@ -1436,7 +1520,7 @@ def tick(screen, tap, sleep, log, cfg):
             return f"waiting for bomb charges ({total}/{cfg['min_charges']})"
         _armed = True
         _last_check = 0.0
-        _set_armed_saved(name)
+        _set_armed_saved(name, cfg.get("page"))
         log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held")
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:

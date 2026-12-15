@@ -647,8 +647,11 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
         if kind == "target_upgrade" and step.get("page") == "upgrades":
             if not isinstance(step.get("row"), str) or not step["row"].strip():
                 _error(f"{sp}.row", "required for page upgrades")
-            if step.get("level") is None:
+            level = step.get("level")
+            if level is None or (isinstance(level, str) and not level.strip()):
                 _error(f"{sp}.level", "required for page upgrades")
+            if step.get("farm") is False:
+                _error(f"{sp}.farm", "page upgrades cannot be buy-only (farm: false)")
         disabled = inactive or step.get("_disabled", False)
         if not disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),

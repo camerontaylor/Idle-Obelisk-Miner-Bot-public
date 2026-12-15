@@ -101,20 +101,24 @@ class _Base(unittest.TestCase):
         targets._last_check = 0.0
         targets._unmet = ["Rafflenium"]
 
-    def tick(self, check=None, charges=(1029, 1029), screen=None):
+    def tick(self, check=None, charges=(1029, 1029), screen=None, cancelled=None):
         targets._charges.update({"plenty": charges[0], "transmuter": charges[1]})
         screen = screen or (lambda: self.mine)
-        with mock.patch.object(targets, "_read_charges", side_effect=lambda im: None):
+        def read(im):
+            targets._charges.update({"plenty": charges[0], "transmuter": charges[1]})
+        with mock.patch.object(targets, "_read_charges", side_effect=read):
             if check is None:
                 return targets.tick(screen, lambda x, y: self.taps.append((x, y)),
-                                    lambda sec: None, self.logs.append, self.cfg)
+                                    lambda sec: None, self.logs.append, self.cfg,
+                                    cancelled=cancelled)
             with mock.patch.object(targets, "check_upgrades_page", side_effect=check):
                 return targets.tick(screen, lambda x, y: self.taps.append((x, y)),
-                                    lambda sec: None, self.logs.append, self.cfg)
+                                    lambda sec: None, self.logs.append, self.cfg,
+                                    cancelled=cancelled)
 
 
 class UpgradesPageCheckTest(_Base):
-    def check(self, frames, levels, costs, gold, screen=None, **cfg_over):
+    def check(self, frames, levels, costs, gold, screen=None, cancelled=None, **cfg_over):
         cfg = dict(self.cfg, **cfg_over)
         scan = frames[0] if frames else None
         def level_cap(img, top):
@@ -127,7 +131,8 @@ class UpgradesPageCheckTest(_Base):
                 mock.patch.object(upgrade_rows, "cost_at", return_value=costs):
             return targets.check_upgrades_page(screen or _seq(frames),
                                                lambda x, y: self.taps.append((x, y)),
-                                               lambda sec: None, self.logs.append, cfg)
+                                               lambda sec: None, self.logs.append, cfg,
+                                               cancelled=cancelled)
 
     def frame_and_top(self):
         scan = _frame("upgrades_top_world2_heading.png")
@@ -203,6 +208,73 @@ class UpgradesPageCheckTest(_Base):
         self.assertFalse(bought_now)
         self.assertEqual(self.taps, [])
 
+    def test_incomplete_scan_without_a_frame_is_not_row_not_found(self):
+        scan, _top = self.frame_and_top()
+        result, info, bought_now = self.check(
+            [scan], {id(scan): (14, 15)}, {}, None,
+            screen=_seq([scan, None]))
+        self.assertEqual(result, targets.SCAN_INCOMPLETE)
+        self.assertIsNone(info)
+        self.assertFalse(bought_now)
+        self.assertEqual(self.taps, [])
+
+    def test_scan_without_a_heading_is_incomplete(self):
+        menu = cv2.imread(str(TARGETS_DATA / "main_menu.png"))
+        result, info, bought_now = self.check([menu], {}, {}, None, screen=lambda: menu)
+        self.assertEqual(result, targets.SCAN_INCOMPLETE)
+        self.assertIsNone(info)
+        self.assertFalse(bought_now)
+
+    def test_an_unconfirmed_list_top_is_incomplete(self):
+        from features import upgrades_nav
+        scan, _top = self.frame_and_top()
+        with mock.patch.object(upgrades_nav, "to_top",
+                               return_value=(False, "top not confirmed")):
+            result, info, bought_now = self.check([scan], {}, {}, None)
+        self.assertEqual(result, targets.SCAN_INCOMPLETE)
+        self.assertIsNone(info)
+        self.assertFalse(bought_now)
+
+    def test_a_complete_scan_with_the_row_absent_is_row_not_found(self):
+        scan, _top = self.frame_and_top()
+        with mock.patch.object(targets, "_upgrades_row_top", return_value=None):
+            result, info, bought_now = self.check(
+                [scan], {}, {}, None, screen=lambda: scan)
+        self.assertEqual(result, "row not found on the page")
+        self.assertIsNone(info)
+        self.assertFalse(bought_now)
+
+    def test_cancelled_scan_never_taps(self):
+        scan, top = self.frame_and_top()
+        calls = {"n": 0}
+
+        def cancelled():
+            calls["n"] += 1
+            return calls["n"] > 2       # start, after open, then before the tap
+
+        with mock.patch.object(targets, "_scan_upgrades_row",
+                               return_value=(scan, top, "found")):
+            result, info, bought_now = self.check(
+                [scan], {id(scan): (14, 15)},
+                {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11},
+                1.2e12, cancelled=cancelled)
+        self.assertEqual(result, "cancelled")
+        self.assertIsNotNone(info)
+        self.assertFalse(bought_now)
+        self.assertEqual(self.taps, [])
+
+    def test_post_tap_hidden_row_uses_the_highest_known_cap(self):
+        scan, _top = self.frame_and_top()
+        gone = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")
+        targets._note_cap(NAME, 20)
+        result, info, bought_now = self.check(
+            [scan, scan, gone, gone], {id(scan): (17, 16)},
+            {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 2.4e13}, 3e13,
+            level=18)
+        self.assertEqual(result, "Buy tapped, row gone (not confirmed)")
+        self.assertFalse(bought_now)
+        self.assertIsNone(info["new_level"])
+
 
 class UpgradesTickTest(_Base):
     def test_missing_library_icon_logs_once_and_never_arms(self):
@@ -239,7 +311,7 @@ class UpgradesTickTest(_Base):
     def test_arms_reads_the_page_and_farms_the_bar_floor(self):
         calls = []
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             calls.append(allow_buy)
             return "bar short", _info(13, bar_have=1e9), False
 
@@ -253,7 +325,7 @@ class UpgradesTickTest(_Base):
         self.assertIn(f"[TARGET] {NAME}: armed (Plenty+Transmuter 2058); prestige held", self.logs)
 
     def test_done_when_the_page_reads_the_wanted_level(self):
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "level reached", _info(15, unmet=[]), False
 
         r = self.tick(check=check)
@@ -269,7 +341,7 @@ class UpgradesTickTest(_Base):
         targets._note_level(NAME, 14)
         targets._note_cap(NAME, 20)
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "row not found on the page", None, False
 
         r = self.tick(check=check)
@@ -280,7 +352,7 @@ class UpgradesTickTest(_Base):
     def test_hidden_row_with_unknown_cap_is_not_done(self):
         targets._note_level(NAME, 14)
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "row not found on the page", None, False
 
         r = self.tick(check=check)
@@ -291,7 +363,7 @@ class UpgradesTickTest(_Base):
         targets._note_level(NAME, 14)
         targets._note_cap(NAME, 15)
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "row not found on the page", None, False
 
         r = self.tick(check=check)
@@ -303,7 +375,7 @@ class UpgradesTickTest(_Base):
     def test_a_missing_row_read_earlier_is_not_done(self):
         targets._note_level(NAME, 13)
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "row not found on the page", None, False
 
         r = self.tick(check=check)
@@ -317,7 +389,7 @@ class UpgradesTickTest(_Base):
         self.arm()
         state.target_floor = 65
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "gold short", _info(13, gold_have=1.2e11), False
 
         r = self.tick(check=check)
@@ -329,26 +401,105 @@ class UpgradesTickTest(_Base):
     def test_bought_log_line_and_recheck_after_buy(self):
         calls = []
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             calls.append(allow_buy)
             if len(calls) == 1:
                 return "costs met", _info(13), False
             return "bought", _info(13, new_level=14, unmet=[]), True
 
-        r = self.tick(check=check)
+        now = [1000.0]
+        with mock.patch.object(targets.time, "time", side_effect=lambda: now[0]):
+            r = self.tick(check=check)
         self.assertEqual(r, "floor 65 for ['Rafflenium'] requested")
         self.assertIn(f"[TARGET] {NAME}: 13/15, Rafflenium 9.9e9/2.39e9 ok, "
                       "gold 1.2e12/6.85e11 ok -> bought 14", self.logs)
         self.assertEqual(targets.level_read(NAME), 14)
-        elapsed = time.time() - targets._last_check
-        self.assertTrue(255 <= elapsed <= 290, elapsed)      # 300 - 30 s recheck
+        self.assertEqual(targets._last_check, 730.0)         # 1000 - 300 + 30
+        late = mock.Mock(return_value=("gold short", _info(13, gold_have=1.2e11), False))
+        with mock.patch.object(targets.time, "time", side_effect=lambda: now[0]), \
+                mock.patch.object(targets, "check_upgrades_page", late):
+            now[0] = 1029.0
+            self.tick()
+            self.assertEqual(late.call_count, 0)             # 29 s: not due
+            now[0] = 1030.0
+            self.tick()
+            self.assertEqual(late.call_count, 1)             # 30 s: due
+
+    def test_stale_plenty_is_not_summed_before_arming(self):
+        targets._charges.update({"plenty": 1000, "transmuter": 0})
+
+        def read(im):
+            targets._charges["transmuter"] = 800
+
+        with mock.patch.object(targets, "_read_charges", side_effect=read), \
+                mock.patch.object(targets, "check_upgrades_page") as check:
+            r = targets.tick(lambda: self.mine, lambda x, y: None,
+                             lambda sec: None, self.logs.append, self.cfg)
+        self.assertIn("not read yet: plenty", r)
+        check.assert_not_called()
+        self.assertFalse(targets._armed)
+        self.assertNotIn("plenty", targets._charges)
+        self.assertEqual(targets._charges["transmuter"], 800)
+
+    def test_level_unread_does_not_arm_and_backs_off(self):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            return "level unread", _info(level=None), False
+
+        r = self.tick(check=check)
+        self.assertEqual(r, "level unread")
+        self.assertFalse(targets._armed)
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+        self.assertGreaterEqual(targets._blocked_until.get(NAME, 0.0),
+                                time.time() + 300 - 5)
+
+    def test_bar_cost_unread_does_not_arm(self):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            return "bar cost unread", _info(13, bar_have=None), False
+
+        r = self.tick(check=check)
+        self.assertEqual(r, "bar cost unread")
+        self.assertFalse(targets._armed)
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+
+    def test_unread_due_check_releases_the_hold(self):
+        self.arm()
+        state.target_floor = 65
+
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            return "level unread", _info(level=None), False
+
+        r = self.tick(check=check)
+        self.assertEqual(r, "level unread")
+        self.assertFalse(targets._armed)
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+        self.assertTrue(any("page check failed (level unread)" in m for m in self.logs))
+
+    def test_incomplete_scan_never_finishes_a_cap_target(self):
+        targets._note_level(NAME, 14)
+        targets._note_cap(NAME, 15)
+
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            return targets.SCAN_INCOMPLETE, None, False
+
+        r = self.tick(check=check)
+        self.assertEqual(r, targets.SCAN_INCOMPLETE)
+        self.assertEqual(targets.level_read(NAME), 14)
+        self.assertFalse(targets.step_done(self.STEP))
+        self.assertGreaterEqual(targets._blocked_until.get(NAME, 0.0),
+                                time.time() + 300 - 5)
+
+    def test_cancelled_tick_returns_without_taps(self):
+        r = self.tick(cancelled=lambda: True)
+        self.assertEqual(r, "cancelled")
+        self.assertEqual(self.taps, [])
+        self.assertFalse(targets._armed)
 
     def test_bought_reaches_level_releases_and_applies_on_done(self):
         self.arm()
         state.target_floor = 65
         self.cfg["on_done"] = {"bombs": {"PLENTY_FIRST": "off"}}
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "bought", _info(14, new_level=15, unmet=[]), True
 
         with mock.patch("web.config_api.patch_settings",
@@ -367,12 +518,24 @@ class UpgradesTickTest(_Base):
         targets._note_level(NAME, 15)
         self.assertTrue(targets.target_done(self.cfg))
         saved = json.loads(targets._progress_path().read_text())
-        self.assertEqual(saved.get("_level:Triple Contract Chance 15"), 15)
+        self.assertEqual(saved.get(targets.UPGRADE_LEVELS_KEY)[NAME], 15)
         targets.reset_after_prestige()
         self.assertIsNone(targets.level_read(NAME))
         self.assertFalse(targets.target_done(self.cfg))
         saved = json.loads(targets._progress_path().read_text())
-        self.assertFalse([k for k in saved if str(k).startswith("_level:")])
+        self.assertNotIn(targets.UPGRADE_LEVELS_KEY, saved)
+
+    def test_upgrade_levels_do_not_touch_legacy_purchase_keys(self):
+        data = targets._load()
+        data["_level:sample"] = 7
+        data[targets.UPGRADE_LEVELS_KEY] = {"sample": 3}
+        targets._save(data)
+        targets._levels.clear()
+        self.assertEqual(targets.level_read("sample"), 3)
+        targets.reset_after_prestige()
+        saved = json.loads(targets._progress_path().read_text())
+        self.assertEqual(saved["_level:sample"], 7)
+        self.assertNotIn(targets.UPGRADE_LEVELS_KEY, saved)
 
     def test_restart_restores_the_armed_hold_and_last_read_level(self):
         targets._note_level(NAME, 13)
@@ -396,7 +559,7 @@ class UpgradesTickTest(_Base):
         floors.reset_after_prestige()
         floors._max_floor = 65
 
-        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "bar short", _info(13, bar_have=1e9), False
 
         r = self.tick(check=check, screen=lambda: self.mine)
@@ -415,6 +578,60 @@ class UpgradesNavigationTest(_Base):
                                      lambda sec: None, "upgrades")
         self.assertIs(img, upg)
         self.assertEqual(self.taps[1], (335, 932))           # Upgrades menu tile
+
+    def test_open_page_closes_when_the_ready_check_fails(self):
+        menu = cv2.imread(str(TARGETS_DATA / "main_menu.png"))
+
+        def wait(screen, sleep, tpl, roi, timeout_s, **kwargs):
+            return menu, tpl == targets.TILES["upgrades"]
+
+        with mock.patch.object(targets, "_close_page") as close, \
+                mock.patch.object(targets.floors, "_wait_template", side_effect=wait):
+            img = targets._open_page(_seq([menu]), lambda x, y: self.taps.append((x, y)),
+                                     lambda sec: None, "upgrades")
+        self.assertIsNone(img)
+        self.assertEqual(close.call_count, 2)                # initial close + failed open
+        self.assertEqual(self.taps[1], (335, 932))
+
+    def test_target_page_checks_all_loaded_workflows(self):
+        from config import config_workflows as cfg_wf
+        workflows = {
+            "target_upgrade": {"steps": []},
+            "user_targets": {"steps": [{"type": "target_upgrade", "name": "User Target",
+                                        "page": "upgrades"}]},
+        }
+        with mock.patch.object(cfg_wf, "WORKFLOWS", workflows):
+            self.assertEqual(targets.target_page("User Target"), "upgrades")
+            state.target_hold = "User Target"
+            self.assertTrue(targets.armed_pickaxe_only())
+            targets._set_armed_saved("User Target")
+        # restart without the user workflow loaded: the saved page follows
+        # the armed identity
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"target_upgrade": {"steps": []}}):
+            self.assertEqual(targets.target_page("User Target"), "upgrades")
+            state.target_hold = ""
+            self.assertTrue(targets.armed_pickaxe_only())
+        targets._set_armed_saved(None)
+        self.assertNotIn("_armed_page", targets._load())
+
+    def test_step_active_and_saved_page_follow_a_user_workflow_target(self):
+        from config import config_workflows as cfg_wf
+        step = {"type": "target_upgrade", "name": "User Target", "page": "upgrades"}
+        workflows = {"user_targets": {"steps": [step]}}
+        with mock.patch.object(cfg_wf, "WORKFLOWS", workflows):
+            self.assertTrue(targets._step_active("User Target"))
+            step["_disabled"] = True
+            self.assertFalse(targets._step_active("User Target"))
+
+    def test_workflow_step_passes_its_cancellation_check(self):
+        step = dict(self.STEP)
+        wf = {"steps": [step]}
+        fake_io = (lambda: None, lambda x, y: None, lambda sec: None)
+        with mock.patch.object(workflows, "_game_io", return_value=fake_io), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(targets, "tick", return_value="x") as tick:
+            self.assertTrue(workflows._step_target_upgrade(step, wf))
+        self.assertIs(tick.call_args.kwargs["cancelled"], workflows._cancelled)
 
     def test_config_example_is_disabled_and_validates(self):
         from config import config_workflows as cfg_wf
@@ -436,6 +653,13 @@ class UpgradesNavigationTest(_Base):
         bad.pop("level")
         with self.assertRaises(ValueError):
             validate_workflows({"wf": {"steps": [bad]}})
+        bad = dict(step, level="")
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": [bad]}})
+        bad = dict(step, farm=False)
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": [bad]}})
+        self.assertTrue(validate_workflows({"wf": {"steps": [dict(step, level=1, _disabled=False)]}}))
 
     def test_target_cfg_and_skip_read_the_upgrades_fields(self):
         self.assertEqual((self.cfg["page"], self.cfg["row"], self.cfg["level"],

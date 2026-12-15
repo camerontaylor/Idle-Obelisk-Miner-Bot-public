@@ -1783,7 +1783,8 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
     screen, tap_, sleep = _game_io()
     is_upgrades = cfg["page"] == targets.UPGRADES_PAGE
     bought_before, armed_before = targets.bought(cfg["name"]), bool(getattr(targets, "_armed", False))
-    result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg)
+    result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg,
+                          cancelled=_cancelled)
     _log_step(f"[WF] target_upgrade: {result}", wf)
     bought_hit = str(result).startswith("bought") if is_upgrades else targets.bought(cfg["name"]) > bought_before
     if bought_hit:
