@@ -167,7 +167,9 @@ class RowTest(unittest.TestCase):
         b = make(floor=20, transmuter=1200)
         self.assertEqual(run(b, rainbow())[0], "transmuter")
         b = make(floor=20, transmuter=300)
-        self.assertEqual(run(b, rainbow())[0], "off")
+        self.assertEqual(run(b, rainbow())[0], "transmuter")     # owner 2026-12-15: the fallback
+        b = make(floor=20)
+        self.assertEqual(run(b, rainbow())[0], "off")            # nothing has charges
 
     def test_a_yielded_but_armed_target_keeps_banking_its_charges(self):
         # saturn-autoplay 878cf90: a target that yields its floor during the
@@ -211,7 +213,11 @@ class RowTest(unittest.TestCase):
         b = make(floor=20, exp=1000)
         b["star_floor_active"] = belief(True)
         b["parked_floor"] = belief(20)
-        self.assertEqual(run(b, prestige())[0], "off")       # Exp from 44 only
+        self.assertIn("fallback", run(b, prestige())[1])     # Exp from 44 only, else the fallback
+        b = make(floor=20, exp=1000, plenty=300)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(20)
+        self.assertEqual(run(b, prestige())[0], "plenty")     # a resource bomb before Exp
         b = make(floor=44, exp=1000)
         b["star_floor_active"] = belief(True)
         b["parked_floor"] = belief(44)
@@ -241,7 +247,7 @@ class RowTest(unittest.TestCase):
                  cfg={"vein_excess": True})
         self.assertEqual(run(b)[0], "veinmorph")
         b["cfg"] = belief({**CFG, "vein_excess": False})
-        self.assertNotEqual(run(b)[0], "veinmorph")
+        self.assertIn("fallback", run(b)[1])     # unlatched: only the fallback fires it
     def test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor(self):
         """Owner 2026-12-06 / live f302dcb (STAR_PREFER_ZONE): inside the star
         preference the Veinmorpher fires with buffered charges, also below its
@@ -317,8 +323,8 @@ class RowTest(unittest.TestCase):
         b = make(floor=30, exp=1200, plenty=1200, transmuter=1200)
         # both excess: Deep Delve claims, most valuable first (owner 2026-12-12)
         self.assertEqual(run(b)[0], "transmuter")
-        b = make(floor=30, exp=1200)
-        self.assertNotEqual(run(b)[0], "exp")                # floor 30 < 38: not yet
+        b = make(floor=30, exp=1200, plenty=300)
+        self.assertEqual(run(b)[0], "plenty")                # floor 30 < 38: not yet
         b = make(floor=44, exp=1200)
         self.assertEqual(run(b)[0], "exp")
 
@@ -555,7 +561,9 @@ class TransmuteHoldTest(unittest.TestCase):
 
     def test_no_hold_while_hunting(self):
         b = make(floor=20, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
-        self.assertEqual(run(b, rainbow())[0], "off")
+        bomb, why = run(b, rainbow())
+        self.assertEqual(bomb, "plenty")                     # the hunt's fallback keeps the applied bomb, not held
+        self.assertNotIn("transmute hold", why)
 
     def test_the_hold_applies_to_a_target_farm(self):
         # The live chain holds the Transmuter on a farm target too (3b journal,
@@ -580,7 +588,7 @@ class TransmuteHoldTest(unittest.TestCase):
         self.assertEqual(hand(empty), ("transmuter", None))
         hunting = make(floor=20, plenty=300, transmuter=400,
                        cfg={"transmute_hold": "long"})
-        self.assertEqual(hand(hunting, rainbow()), ("off", None))
+        self.assertEqual(hand(hunting, rainbow()), ("plenty", None))
 
     def test_the_swap_only_where_the_hold_worker_holds(self):
         """Owner 2026-12-12 (live saturn da87107): the worker holds the
@@ -709,7 +717,11 @@ class BuffTest(unittest.TestCase):
     def test_the_buff_setting_off_keeps_the_rows(self):
         b = make(floor=30, exp=500, cfg={"exp_buff_autofire": False})
         b["exp_buff"] = belief(True)
-        self.assertNotEqual(run(b)[0], "exp")
+        self.assertNotIn("3x Experience", run(b)[1])
+        # with a resource bomb to fire, the rows pick it, not the buffed Exp
+        b = make(floor=30, exp=500, plenty=300, cfg={"exp_buff_autofire": False})
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "plenty")
 
     def test_the_buff_fires_on_a_guessed_floor(self):
         # The buff row does not read the floor; the live buff rule fired on a
@@ -772,14 +784,17 @@ class OwnerDecisionTest(unittest.TestCase):
         self.assertEqual(run(b, happybot())[0], "exp")
 
     def test_b_exp_starts_at_its_own_floor(self):
-        self.assertNotEqual(run(make(floor=43, exp=100))[0], "exp")
+        self.assertNotEqual(run(make(floor=43, exp=100, plenty=300))[0], "exp")
         self.assertEqual(run(make(floor=44, exp=100))[0], "exp")
         # In excess it starts at the lower tier.
-        self.assertNotEqual(run(make(floor=37, exp=1200))[0], "exp")
+        self.assertNotEqual(run(make(floor=37, exp=1200, plenty=300))[0], "exp")
         self.assertEqual(run(make(floor=38, exp=1200))[0], "exp")
+        # owner 2026-12-15: with nothing else to fire, Exp is the fallback
+        self.assertEqual(run(make(floor=43, exp=100))[0], "exp")
+        self.assertIn("fallback", run(make(floor=43, exp=100))[1])
 
     def test_b_happybot_tiers(self):
-        self.assertNotEqual(run(make(floor=29, exp=500), happybot())[0], "exp")
+        self.assertNotEqual(run(make(floor=29, exp=500, plenty=300), happybot())[0], "exp")
         self.assertEqual(run(make(floor=30, exp=500), happybot())[0], "exp")
 
     def test_h_a_deep_star_floor_uses_the_deep_order(self):
@@ -979,8 +994,10 @@ class ExpFloorGuardTest(unittest.TestCase):
         self.assertEqual(guards.apply(f, "exp", "a row wanted it")[0], "off")
 
     def test_the_charge_threshold_gates_the_fallback(self):
-        bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_min": 500}, transmuter=200, plenty=200)
-        self.assertEqual(bomb, "off")
+        # owner 2026-12-15: below the threshold the fallback still fires the
+        # bomb with charges (the threshold was a scarcity rule)
+        bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_min": 500}, transmuter=200, plenty=100)
+        self.assertEqual(bomb, "transmuter")
         bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_min": 500}, transmuter=900)
         self.assertEqual(bomb, "early")
 
@@ -1033,8 +1050,9 @@ class ExpFloorGuardTest(unittest.TestCase):
             ({"exp_min_floor": 30}, dict(transmuter=2000, veinmorph=3000)),
             ({"exp_min_floor": 30, "deep_resource_bombs": "plenty"}, dict(plenty=2000)),
             ({"exp_min_floor": 30, "resource_bombs": False}, dict(transmuter=2000)),
-            ({"exp_min_floor": 30, "resource_min": 500}, dict(transmuter=200)),
         ]
+        # Not live's answer since 2026-12-15 (owner: never off while a bomb
+        # has charges): below `resource_min` live switched off.
         for cfg, stocks in cases:
             f = self.facts(cfg=cfg, **stocks)
             mine = guards.apply(f, "exp", "a row wanted it")[0]

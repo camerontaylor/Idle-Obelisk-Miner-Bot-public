@@ -155,10 +155,11 @@ EXP_ORDER_HAPPYBOT = {"after_exp_gain": 0, "from_floor": 30, "excess_from_floor"
 # Owner decisions a and b as rows (design section 10): the prestige order
 # fires on the climb hold floor (it is not a star park) with the Veinmorpher
 # preferred over the resource bombs, and Exp only from its own start floor;
-# a star park uses `park` (Exp, Veinmorpher, else off). Applied at cutover.
+# a star park uses `park` (Exp, Veinmorpher, then the order and the
+# fallback; owner 2026-12-15: no "off" entry). Applied at cutover.
 PRESTIGE_BOMB_ORDER = (("exp", None), ("veinmorph", None), ("destruct", None),
                        ("resource", "excess"))
-PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None), ("off", None))
+PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None))
 # Deep run (owner decision h): in excess first (Veinmorpher, Transmuter,
 # Plenty, Exp), then destructive from the destruct floor, then the same four
 # while available. No park order: a star floor uses this order.

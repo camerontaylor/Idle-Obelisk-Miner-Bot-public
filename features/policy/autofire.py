@@ -14,7 +14,8 @@ The three questions design 7.1 separates:
    1 prestige in progress - the prestige workflow's forced bomb (an input)
    2 target farming        - the Veinmorpher on veins, else the farm bomb
    3 Grainbow hunting      - the Veinmorpher, Exp in excess on a star floor,
-                             the Transmuter in excess, else off
+                             the Transmuter in excess, else the fallback
+                             without destructive bombs
    4 3x Experience buff    - Exp, with owner decision g's exceptions
    5 contract floor        - the most valuable resource bomb in excess, else
                              the available one (an applied destructive bomb
@@ -31,7 +32,10 @@ The three questions design 7.1 separates:
    7 star floor            - the strategy's `park` order; an entry that does
                              not apply continues with the value rows
    8+ value rows           - the strategy's `order`, first worth-firing entry
-   last nothing applies    - off
+   last fallback           - owner 2026-12-15: never off while a bomb can
+                             fire; the Veinmorpher, a resource bomb, Exp,
+                             a destructive bomb with charges (`fallback_pick`);
+                             off only when none has charges or may fire here
 
 The value rows are strategy data (`bombs.order` / `bombs.park`); the rows,
 the facts and the guards are code. A deep run's order is rewritten before the
@@ -258,7 +262,14 @@ def _hunt_row(f):
                        f"({f.count('exp')} charges, from floor {f.star_exp_min_floor})")
     early = {name: f.count(name) for name in EARLY}
     pick = bp.hunt_bomb(early, f.applied, f.stocks.excess, f.stocks.band)
-    return pick, f"Grainbow hunting: {pick} (only the Transmuter, in excess, else off)"
+    if pick == OFF:
+        # Owner 2026-12-15: never off while a bomb can fire. The Grainbow run
+        # forces the slot off itself before its own bombs (grainbow_fire);
+        # destructive bombs stay out of the hunt.
+        alt = fallback_pick(f, exclude=("destruct",))
+        if alt:
+            return alt, f"Grainbow hunting: no Transmuter in excess, fallback {alt} has charges"
+    return pick, f"Grainbow hunting: {pick} (the Transmuter in excess, else the fallback)"
 
 
 def _excess_resource_pick(f):
@@ -394,7 +405,77 @@ def _value_rows(f):
         pick = _entry_pick(f, item)
         if pick:
             return pick, f"value order: {_describe(item)} -> {pick}"
-    return OFF, "nothing applies: off"
+    pick = fallback_pick(f)
+    if pick:
+        return pick, f"fallback: nothing in the order applies, {pick} has charges"
+    return OFF, "nothing applies and no bomb can fire here: off"
+
+
+# The fallback's ranking (owner 2026-12-15: never off while a bomb has charges).
+FALLBACK_ORDER = ("veinmorph", "resource", "exp", "destruct")
+
+
+def fallback_pick(f, exclude=()):
+    """Owner 2026-12-15: "there should be no situation where there is no bomb
+    to choose"; bomb scarcity is solved, so the slot goes to the most valuable
+    bomb that has charges. It runs only after every row and the strategy's
+    order had their chance, so it has its own ranking (FALLBACK_ORDER):
+    the Veinmorpher, the resource bombs, then Exp (whose start floor the
+    order already passed over, owner decision b), then destructive bombs;
+    the first that has charges and may fire on this floor. Value rules stay: Exp
+    from EXP_MIN_FLOOR and behind the Exp Gain gate, the Veinmorpher up to
+    STAR_MAX_FLOOR, destructive bombs from the destruct floor, resource bombs
+    not while a target banks them or with resource bombs switched off. None
+    when no bomb qualifies (all empty, or none may fire here)."""
+    for bomb in FALLBACK_ORDER:
+        if bomb in exclude:
+            continue
+        pick = _has_charges_pick(f, bomb)
+        if pick:
+            return pick
+    return None
+
+
+def _has_charges_pick(f, bomb):
+    if bomb == "veinmorph":
+        return "veinmorph" if _park_vein_eligible(f, None) else None
+    if bomb == "exp":
+        return "exp" if _exp_has_charges(f) else None
+    if bomb == "resource":
+        candidates = [name for name in _fallback_resources(f)
+                      if _resource_eligible(f, name, facts.AVAILABLE)]
+        if not candidates:
+            return None
+        if f.applied in candidates:
+            return f.applied
+        return max(candidates, key=lambda name: f.count(name) if f.count(name) is not None else -1)
+    if bomb == "destruct":
+        return _destruct_pick(f)
+    return None
+
+
+def _fallback_resources(f):
+    """DEEP_RESOURCE_BOMBS `plenty` never fires the Transmuter in a run that
+    does not prestige (live `5bd9c50`, `facts.value_order`)."""
+    if not f.prestige and bp.resource_fallback(f.cfg.get("deep_resource_bombs")) == "plenty":
+        return ("plenty",)
+    return EARLY
+
+
+def _exp_has_charges(f):
+    """Exp with any charges where its value rules allow it: a known floor
+    (or the strategy's allowed guess), the Exp Gain gate, and EXP_MIN_FLOOR /
+    the preset minimum. The stock tiers (`from_floor`, `excess_from_floor`)
+    are a scarcity rule and do not apply to the fallback."""
+    level = f.level("exp")
+    if level == facts.UNKNOWN:
+        return f.applied == "exp"
+    if level == facts.EMPTY:
+        return False
+    floor = _exp_floor(f)
+    if floor is None or not _exp_gate(f):
+        return False
+    return floor >= guards.exp_floor_limit(f)
 
 
 def _exp_gain_plenty_row(f):

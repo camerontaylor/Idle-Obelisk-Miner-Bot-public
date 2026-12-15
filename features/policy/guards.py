@@ -165,7 +165,10 @@ def _exp_floor_pick(f):
     if _vein_row(f):
         return "veinmorph"
     if not _fallback_ok(f):
-        return "off"
+        # Owner 2026-12-15: never off while another bomb can fire; the
+        # table's fallback without Exp (the bomb this guard blocks).
+        from features.policy import autofire
+        return autofire.fallback_pick(f, exclude=("exp",)) or "off"
     return bp.resource_fallback(f.cfg.get("deep_resource_bombs"))
 
 
