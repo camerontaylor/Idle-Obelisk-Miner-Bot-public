@@ -898,7 +898,9 @@ WORKFLOWS = {
             # (Research row 2, after the unlock): gems 4496/800, two bars 2.90e9 each (icons
             # orange flask = Rafflenium 1.49e9, pink-green = Carnivorian 15.3e6; the zone's
             # 3rd/4th ores as the Deepsea spawn rate; floors 63-66). No vein cost.
-            {'type': 'target_upgrade', 'name': 'Jungle Vein Spawn Rate 2x', 'page': 'construct_research',
+            # Owner 2026-12-16 ("Triple Contract only"): disabled for now so
+            # Triple Contract Chance 15 is not queued behind it; re-enable after.
+            {'type': 'target_upgrade', '_disabled': True, 'name': 'Jungle Vein Spawn Rate 2x', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_jungle_spawn_rate_tpl',
              'costs': '-,Rafflenium,Carnivorian', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
