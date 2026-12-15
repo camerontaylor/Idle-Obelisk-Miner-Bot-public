@@ -37,6 +37,15 @@ STAR = {"hue": (16, 34), "sat": 110, "val": 200, "area": (400, 9000), "cluster":
         "tol_px": 40.0, "tol_rel": 0.35, "area_ratio": (0.3, 3.3), "speed": (40.0, 200.0),
         "static_drop": True, "edge_pairs": True, "skip_crate": True,
         "field": (150, 150, 780, 1060)}            # mine: below the top bar, above the bomb panel
+# Second pass on the star body's colour alone (2026-12-15, floor 36): that
+# zone's drifting sand, hue 12-20 at sat 120-160 / val 230+, fills ~40 % of the
+# field inside STAR's colour band and never reaches hue 24. A star touching it
+# grows past STAR's area cap, or two stars ~110 px apart chain through it and
+# the sparkle into one blob, and the star is found late or never (live 16:04-
+# 16:07: 4 of 13 stars untapped, 4 more 1.3-4 s late). STAR_CORE sees only the
+# bodies there. star_targets() adds its movers to STAR's; on tests/data/stars
+# the union keeps 43/43 with 0 false hits (STAR_CORE alone finds 39).
+STAR_CORE = dict(STAR, hue=STAR["core_hue"], area=(300, 9000), target_area=1200)
 # Loose super-star logger spec (2026-12-03, before the look was known): any
 # star-sized drifting sprite that is not gold. Logged and saved only, no tap.
 # The tappable detector is SUPER_STAR + SUPER_RIM below (2026-12-06).
@@ -238,6 +247,30 @@ def frame_blobs(frames, spec, colours=None):
             for img, (m, h, ox, oy) in zip(frames, colours)]
 
 
+def core_colour(colour, spec=STAR_CORE):
+    """STAR_CORE's _colour_mask result from STAR's (same field, sat and val;
+    hue narrowed to the core band), without a second HSV conversion."""
+    mask, h, ox, oy = colour
+    lo, hi = spec["hue"]
+    return mask & (h >= lo) & (h <= hi), h, ox, oy
+
+
+def star_targets(frames, dt=DT, lead=LEAD, exclude=(), times=None, colours=None, detail=False):
+    """moving_targets on STAR plus those on STAR_CORE that are not within
+    DEDUP_PX of a STAR target (see STAR_CORE). `colours` may pass the frames'
+    STAR _colour_mask results."""
+    if colours is None:
+        colours = [_colour_mask(img, STAR) for img in frames]
+    found = moving_targets(frames, STAR, dt=dt, lead=lead, exclude=exclude, times=times,
+                           blobs=frame_blobs(frames, STAR, colours=colours), detail=True)
+    cores = [core_colour(c) for c in colours]
+    for t in moving_targets(frames, STAR_CORE, dt=dt, lead=lead, exclude=exclude, times=times,
+                            blobs=frame_blobs(frames, STAR_CORE, colours=cores), detail=True):
+        if all((t["x"] - u["x"]) ** 2 + (t["y"] - u["y"]) ** 2 > DEDUP_PX ** 2 for u in found):
+            found.append(t)
+    return found if detail else [(t["x"], t["y"]) for t in found]
+
+
 def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs=None, detail=False):
     """Aim points [(x, y)] for blobs moving at a steady velocity through three
     frames; `times` are their capture times (default: dt apart).
@@ -402,7 +435,10 @@ def observe(screen, sleep, spec, exclude=(), first=None):
     if not burst_on_mine(frames):
         bot_log("[CATCH] burst discarded: not every frame shows the mine screen", "TXT")
         return [], since
-    targets = moving_targets(frames, spec, dt=dt, lead=lead, exclude=exclude, times=stamps)
+    if spec is STAR:
+        targets = star_targets(frames, dt=dt, lead=lead, exclude=exclude, times=stamps)
+    else:
+        targets = moving_targets(frames, spec, dt=dt, lead=lead, exclude=exclude, times=stamps)
     if not targets:
         _save_near_miss(frames, spec, dt)
     return targets, since

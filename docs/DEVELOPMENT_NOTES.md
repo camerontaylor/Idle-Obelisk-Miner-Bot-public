@@ -1769,6 +1769,20 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
     00:12, 53 sets, all reviewed): first batch 3 hits (2 stars, 1 sand false
     hit, 1 star missed) -> added to the set, `core_min` added; second batch
     6/6 star sets found, 0 false hits (old spec 3/6).
+  - Cloud zone sand hides stars (2026-12-15, floor 36, star stream frames
+    16:04:44-16:07:12 on saturn): the sand, HSV hue 12-20 / sat 120-160 /
+    val 230+, fills ~40 % of the star field inside STAR's colour band and
+    drifts, so `static_drop` keeps it. A star touching it grows past the
+    9000 px area cap or loses its constant-velocity fit, and two stars
+    ~110 px apart chain through their sparkle into one blob. Of 13 stars
+    (ground truth: core-hue 24-34 blobs, which the sand never reaches) the
+    live bot never tapped 4 and tapped 4 more 1.3-4 s late; it also tapped
+    twice at (332, 585) on rainbow-shower sprites (no star). Fix: `catcher.STAR_CORE`, the
+    body hue alone, in `catcher.star_targets` beside STAR (replay: all 13
+    found within one or two frames; labelled set unchanged at 43/43, 0
+    false hits; `tests/test_star_sand.py`, fixtures `tests/data/stars_sand`).
+    The other Cloud floors (31-35) share the zone art but were not
+    measured. Open: the (332, 585) taps come from STAR, not STAR_CORE.
 - Star taps skipped for "other input" (passive_tap settle): 31 of 166 tap
   rounds in bot.log 2026-12-04 (19%). The star stays for seconds, so the
   worker now looks again once with fresh frames after one settle period
