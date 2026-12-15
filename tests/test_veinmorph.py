@@ -97,7 +97,10 @@ class ArbiterTest(unittest.TestCase):
 
     def test_off_again_when_not_qualified(self):
         d = run(vein(make(floor=30, applied="veinmorph", exp=50, plenty=10, transmuter=10), 500))
-        self.assertNotEqual(d.bomb, "veinmorph")
+        # Its own rule no longer qualifies; owner 2026-12-15: with nothing
+        # else able to fire, the fallback keeps it rather than going off.
+        self.assertNotIn("Veinmorpher on auto-fire", d.bomb_because)
+        self.assertIn("fallback", d.bomb_because)
         d = run(vein(make(floor=52, applied="veinmorph", exp=50), 1740))
         self.assertNotEqual(d.bomb, "veinmorph")
 
