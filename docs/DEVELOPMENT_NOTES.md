@@ -319,6 +319,23 @@ on the clock, authorised by the last frame that passed every gate within
 - Owner rule: drones must be on whenever a workflow leaves the mine screen,
   or the no-damage Transmuter wastes its charges while away.
 
+### Auto-fire period and refill on floor 59 (gRPC frame grabs 2026-12-16)
+
+Measured by the agent (not an owner observation) on floor 59 (ice) with Plenty
+on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
+- **Period 617 ms** (16 resets, sd 16 ms; a floor-43 screenrecord the same
+  night 616 ms). `TRANSMUTE_HOLD_PHASE_PERIOD_MS` was 600 (the 2026-12-13
+  live value); at 600 the phase prediction drifted 14-76 ms behind. The game
+  speed can change: re-measure when the logged "frames imply" period or the
+  reset error moves.
+- **Refill 0.51-0.54 s after a clear** (79-111 ms before the next Plenty),
+  later than the 0.45-0.48 s of floor 2 (Stone). The window for a
+  Transmuter landing before Plenty is ~80-110 ms wide there.
+- Penguin rocks survive a Plenty hit and show damage labels on the clear
+  frame; a Transmuter mark is the rainbow bomb icon plus a value label on
+  every rock of the set.
+- The pulse trial's results: CHANGELOG 2026-12-16.
+
 ### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
 
 Source: `adb shell screenrecord` clips on saturn (triton
