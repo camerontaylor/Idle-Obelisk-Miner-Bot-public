@@ -1164,3 +1164,67 @@ class ExpGateLevelTests(unittest.TestCase):
     def test_without_level_beliefs_the_old_answer_stands(self):
         self.assertFalse(autofire._exp_gate(self.f(exp_gain_ready=False)))
         self.assertTrue(autofire._exp_gate(self.f(exp_gain_ready=None)))   # unknown: do not block
+
+
+class ExpGainPlentyRowTest(unittest.TestCase):
+    """Owner 2026-12-15: Plenty on auto-fire on World 2 until the Exp Gain
+    levels are bought (the strategy's after_exp_gain), ahead of the
+    Veinmorpher."""
+
+    GATE_CLOSED = {"exp_gain_released": False, "exp_gain_level": 10, "star_max_floor": 66}
+
+    def b(self, floor=45, cfg=None, **kw):
+        stocks = {"plenty": 1200, "veinmorph": 1200, "exp": 2000, "transmuter": 0}
+        stocks.update(kw)
+        return make(floor=floor, applied="veinmorph", cfg={**self.GATE_CLOSED, **(cfg or {})}, **stocks)
+
+    def test_world2_with_the_gate_closed_fires_plenty_over_the_veinmorpher(self):
+        bomb, why = run(self.b(), prestige())
+        self.assertEqual(bomb, "plenty")
+        self.assertIn("Plenty until Exp Gain 24", why)
+        self.assertIn("10/24", why)
+        bomb, why = run(self.b(cfg={"exp_gain_level": None}), prestige())   # row not read yet
+        self.assertEqual(bomb, "plenty")
+        self.assertIn("unread/24", why)
+
+    def test_the_open_gate_returns_to_the_order(self):
+        for cfg in ({"exp_gain_level": 24}, {"exp_gain_released": True}):
+            self.assertNotEqual(run(self.b(cfg=cfg), prestige())[0], "plenty", cfg)
+
+    def test_world1_floors_keep_the_veinmorpher(self):
+        self.assertEqual(run(self.b(floor=30), prestige())[0], "veinmorph")
+        self.assertEqual(run(self.b(floor=42), prestige())[0], "veinmorph")
+
+    def test_only_a_prestige_run_with_the_gate(self):
+        self.assertNotEqual(run(self.b(), happybot())[0], "plenty")      # no gate (after_exp_gain 0)
+        self.assertNotEqual(run(self.b(), deep())[0], "plenty")          # never prestiges
+
+    def test_plenty_must_be_eligible(self):
+        self.assertNotEqual(run(self.b(plenty=0), prestige())[0], "plenty")
+        self.assertNotEqual(run(self.b(cfg={"resource_bombs": False}), prestige())[0], "plenty")
+        self.assertNotEqual(run(self.b(floor=60), prestige())[0], "plenty")   # destruct floor
+        b = self.b()
+        b["saving"] = belief("target gold")
+        self.assertNotEqual(run(b, prestige())[0], "plenty")
+
+    def test_a_guessed_floor_keeps_what_fires(self):
+        b = make(floor=45, exact=False, applied="veinmorph",
+                 cfg=self.GATE_CLOSED, plenty=1200, veinmorph=1200, exp=2000)
+        self.assertEqual(run(b, prestige())[0], "veinmorph")
+
+    def test_the_3x_buff_still_fires_exp(self):
+        b = self.b()
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b, prestige())[0], "exp")
+
+    def test_the_live_pulse_hold_keeps_plenty_in_the_slot(self):
+        # live 2026-12-15: TRANSMUTE_HOLD pulse, bands 60:long,1:pulse
+        cfg = {"transmute_hold": "pulse", "transmute_hold_bands": "60:long,1:pulse"}
+        b = self.b(cfg=cfg, transmuter=800)
+        self.assertEqual(run(b, prestige())[0], "plenty")
+        self.assertEqual(hand(b, prestige())[1]["bomb"], "transmuter")
+
+    def test_the_pets_preset_record(self):
+        rec = preset_record("pets")
+        rec["prestige"]["rule"] = "level"
+        self.assertEqual(run(self.b(), rec)[0], "plenty")
