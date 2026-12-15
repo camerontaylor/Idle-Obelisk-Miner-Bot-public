@@ -1245,14 +1245,16 @@ into pure tables. Their answers actuate today; the old code path stays in
   dashboard control, and the next active tick re-enforces it) and the
   suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
   clear -> the Plenty pair, urgent; `plenty_in_use` -> Chain Bomber +
-  Midas; `veinmorph_in_use` -> Void + Elixir; `transmuter_in_use` and
-  `always` -> whatever the protocol's rows say; no row holding leaves the
-  suits as they are. The protocol is the strategy row `drones.protocol`
+  Midas; `stars_gold` (owner 2026-12-16: Midas only with Plenty) answers
+  `always` -> Elixir + Starburst for every other known slot (Veinmorpher,
+  Exp, Transmuter, destructive, off); `veinmorph_in_use` and
+  `transmuter_in_use` remain conditions for other protocols; no row holding
+  (an unknown slot) leaves the suits as they are. The protocol is the strategy row `drones.protocol`
   (`stars_gold` default, `off` = no rows at all). Guards: the owner's pause,
   a guessed floor and the rainbow activity between clears answer "leave".
-  The hold (75 s before a swap), the interval (120 s per attempt) and the
-  back-off (to 30 min) belong to `features/drone_suits.settle`, not the
-  table.
+  The failure retry (120 s after a failed visit, doubling to 30 min)
+  belongs to `features/drone_suits.settle`, not the table; there is no hold
+  before a swap and no wait after a successful one (owner 2026-12-16).
   Suit actuation itself is gated by `SUIT_PROTOCOL_ACTUATE` (Tuning, default
   off, live): with it off the decision is journaled as
   `suit_table`/`suit_urgent`/`suit_because` plus `suit_actuate` and nothing
@@ -1271,10 +1273,11 @@ into pure tables. Their answers actuate today; the old code path stays in
   (lock, waiting workflow, pause, game, rainbow) and denies a hold when
   `state.current_floor` differs from the judged floor.
 - **`features/drone_suits.py`**: `settle(want, urgent, blocked)` applies the
-  protocol's pair: a new pair must hold 75 s, every attempt starts 120 s,
-  repeated failures double to a 30 min cap, a pair in place is checked again
-  after 30 min, and the golden clear passes `urgent=True` (no hold; the
-  clear follows within a second). One slot changes at a time (never two
+  protocol's pair at once (owner 2026-12-16: no hold, no interval); only a
+  failed visit waits 120 s, repeated failures double to a 30 min cap, a
+  pair in place is checked again after 30 min, and the golden clear passes
+  `urgent=True` (it skips the failure wait; the clear follows within a
+  second). One slot changes at a time (never two
   empty), a failed equip puts the freed suit back once, and an owned-but-
   locked target is skipped with a notice. The reader is the whole grid
   anchored on the panel's top border (`read_grid`: equipped ring, padlock,

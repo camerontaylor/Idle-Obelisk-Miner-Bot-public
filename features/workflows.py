@@ -1548,7 +1548,7 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
                 suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
                 if suits in ("switched", "failed"):
                     _log_step(f"[WF] suits: interim {suits}", wf)
-                if suits.startswith(("holding", "next try", "failed")):
+                if suits.startswith(("next try", "failed")):
                     delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
                                                                           source="suit pair due"))
                     if delay is not None:

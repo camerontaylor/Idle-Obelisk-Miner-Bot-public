@@ -110,10 +110,14 @@ SUIT_CHOICES = ("off",) + SUITS
 # runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
 SUIT_CONDITIONS = ("plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
 SUIT_PROTOCOLS = {
+    # Owner 2026-12-16: "Anything where there is midas but not plenty should be
+    # changed ... all cases not with plenty (main or pulsed) to be elixir and
+    # starburst (changed from void)". Every known slot that is not Plenty
+    # (Veinmorpher, Exp, Transmuter, destructive, off) now has a row.
     "stars_gold": {
-        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Elixir",
+        "label": "Plenty (auto or pulsed): Chain + Midas; otherwise: Elixir + Starburst",
         "rows": (("plenty_in_use", ("chain", "midas")),
-                 ("veinmorph_in_use", ("void", "elixir"))),
+                 ("always", ("elixir", "starburst"))),
     },
     # Owner 2026-12-13: Plenty engaged on auto-fire or pulsed by transmute+pulse
     # -> Chain Bomber + Void; no Plenty -> Elixir + Starburst.
