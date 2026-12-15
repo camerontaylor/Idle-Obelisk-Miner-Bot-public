@@ -126,13 +126,11 @@ UPGRADES_BUY_WAIT_S = 1.2
 SCAN_INCOMPLETE = "scan incomplete"
 UPGRADE_LEVELS_KEY = "_upgrade_levels"
 # The row's own Buy button, as (dx, dy) from the row's top edge.
-# UNVERIFIED IN GAME: no live frame with Triple Contract Chance unlocked has
-# been checked yet. Measured on the existing World 2 Upgrades fixtures
-# (tests/data/metrics/upgrades_w2_*.png), a row is ~97 px tall and its Buy
-# button spans x 690-816, y top+10..top+85, centre ~ (753, top+48); the
-# requested default is the red-framed right edge area around x 760-830 at
-# the row's vertical centre, (760, 48) lies inside that button. CONFIRM
-# FROM A LIVE FRAME before relying on the tap; never Buy All.
+# Checked 2026-12-16 at level 177 on a live frame with Triple Contract Chance
+# 2/20 (tests/data/metrics/upgrades_w2_triple_contract_2_20.png, row top 252):
+# the Buy button spans x ~687-820, y top+3..top+93, centre ~ (754, top+48);
+# (760, 48) lies inside it. A tap on it was not tried yet: the Rafflenium
+# cost (318e6) was not met (176e6), so the button was dimmed. Never Buy All.
 UPGRADES_BUY_OFFSET = (760, 48)
 
 _armed = False

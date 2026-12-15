@@ -915,16 +915,14 @@ WORKFLOWS = {
              'costs': '-,Tin,Copper,Mithril,Adamant,-', 'purchases': 1, 'min_charges': 1700,
              'check_every_s': 900, 'farm': False,
              'on_done': {'stars': {'STAR_PREFER_ZONE': 'deepest'}, 'bombs': {'PLENTY_FIRST': 'off'}}},
-            # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): DISABLED example of
-            # the page `upgrades` target ("Triple Contract Chance 15": owner
-            # target level 15, costs Rafflenium + gold, arm at deepest floor
-            # 72). It waits for the w2_triple_contract icon crop
-            # (images/workflows/menu/this_prestige/upgrades/rows/) and for the
-            # row's Buy control position to be confirmed from a live frame
-            # (features/targets.py UPGRADES_BUY_OFFSET); until then it logs
-            # once and never arms. The owner picks the wanted level (any
-            # 1..cap); 15 is the owner's target. Enable only after both checks.
-            {'type': 'target_upgrade', '_disabled': True, 'name': 'Triple Contract Chance 15',
+            # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
+            # target "Triple Contract Chance 15" (owner target level 15, costs
+            # Rafflenium + gold, arm at deepest floor 72). Calibrated 2026-12-16
+            # at level 177: the w2_triple_contract icon crop (images/workflows/
+            # menu/this_prestige/upgrades/rows/) and the Buy control at
+            # (760, row top + 48) were measured on
+            # tests/data/metrics/upgrades_w2_triple_contract_2_20.png.
+            {'type': 'target_upgrade', 'name': 'Triple Contract Chance 15',
              'page': 'upgrades', 'row': 'w2_triple_contract', 'level': 15,
              'costs': 'Rafflenium', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
         ],

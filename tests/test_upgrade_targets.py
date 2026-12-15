@@ -72,7 +72,8 @@ class _Base(unittest.TestCase):
         named = tmp / "rows"
         named.mkdir()
         # the fixture frame has the w2_bomb_damage row; its tracked crop stands
-        # in for the w2_triple_contract crop (the real one is not committed yet)
+        # in for the w2_triple_contract crop (the tracked one matches only its own
+        # row, which this fixture frame does not show)
         shutil.copy(ROWS / "w2_bomb_damage.png", named / "w2_triple_contract.png")
         learned = tmp / "learned"
         learned.mkdir()
@@ -633,18 +634,19 @@ class UpgradesNavigationTest(_Base):
             self.assertTrue(workflows._step_target_upgrade(step, wf))
         self.assertIs(tick.call_args.kwargs["cancelled"], workflows._cancelled)
 
-    def test_config_example_is_disabled_and_validates(self):
+    def test_config_step_is_enabled_and_validates(self):
+        # enabled 2026-12-16 after the live calibration (crop + Buy offset)
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]
                  if st.get("name") == NAME]
         self.assertEqual(len(steps), 1)
         step = steps[0]
-        self.assertTrue(step.get("_disabled"))
+        self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
                           step["arm_floor"], step["min_charges"], step["check_every_s"]),
                          ("upgrades", "w2_triple_contract", 15, "Rafflenium", 72, 1700, 300))
-        self.assertTrue(validate_workflows({"wf": {"steps": [dict(step, _disabled=False)]}}))
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         bad = dict(step)
         bad.pop("row")
         with self.assertRaises(ValueError):

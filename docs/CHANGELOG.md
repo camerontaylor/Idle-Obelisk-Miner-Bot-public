@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Triple Contract Chance 15: calibrated and enabled (target_upgrade page `upgrades`)
+
+- Problem: PR #101 shipped the step "Triple Contract Chance 15" disabled,
+  waiting for the row's icon crop and a live check of the Buy control
+  (`targets.UPGRADES_BUY_OFFSET`). The row unlocks at player level 175.
+- Change (owner decision 2026-12-16, via the upgrade-targets coordinator):
+  - `images/workflows/menu/this_prestige/upgrades/rows/w2_triple_contract.png`:
+    the row's crop (`upgrade_rows.icon_crop`, row top 252) from the 02:57
+    `read_upgrade_rows` scan at level 177, kept as
+    `tests/data/metrics/upgrades_w2_triple_contract_2_20.png`.
+  - `UPGRADES_BUY_OFFSET` stays (760, 48): on that frame the row's Buy button
+    spans x ~687-820, y top+3..top+93; the comment records the frame.
+  - `config/config_workflows.py`: the step is enabled (no `_disabled`); level
+    15, Rafflenium, `arm_floor` 72, `min_charges` 1700. It arms once the run's
+    deepest floor is >= 72 and Plenty + Transmuter >= 1700, then holds
+    prestige and farms floor 65 until level 15 (~1.8e10 Rafflenium, ~9 h).
+- Verified: `tests/test_upgrade_rows.py` (new: the crop names its row 2/20,
+  does not match rows of four other frames, and the offset pixel is the Buy
+  fill), `test_upgrade_targets` (the config test now expects the step
+  enabled), `test_config_safety`, `test_workflow_engine`. Crop scores: 1.0 on
+  its own row, <= 0.30 on other rows, <= 0.35 against the other W2 crops.
+- Unverified: a live tap of the row's Buy (the Rafflenium cost was not met,
+  so the button was dimmed and no tap was made). The row already read 2/20:
+  Buy All buys it too.
+- Local `config/user_settings.json` (automator, same night):
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `stars.STAR_CHASE_FROM_FLOOR` | 60 | **72** (patched 01:16:55, live key; owner: "Set star chase from floor to" the last World 2 floor): a never-prestige progression run climbs to 72 before following stars |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PULSE_TIMING`, `TRANSMUTE_HOLD_PHASE_PERIOD_MS`, `TRANSMUTE_HOLD_PULSE_OFFSET_MS` | interval, -, - | **phase, 617, -40** (pulse-timing session, 00:58-01:05 trial, left on pending the owner's call; revert: `TRANSMUTE_HOLD_PULSE_TIMING=interval`) |
+
 ### Targeted upgrades: PR #101 review fixes (branch commit `d2c5e4b` + review round)
 
 - Review round on PR #101 (owner and CodeRabbit):
