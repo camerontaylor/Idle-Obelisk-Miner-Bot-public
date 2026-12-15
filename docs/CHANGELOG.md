@@ -12,11 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
-### Agent tooling: the project interpreter, and named test modules in tools/run_tests.sh
+### Python environment: pyproject.toml + uv.lock, `uv run` everywhere
 
-- Problem: agents on saturn ran bare `python3` (as `AGENTS.md`'s unittest line showed) and got `No module named 'cv2'`. On saturn, `python`/`python3` resolve through mise shims to a global Python without the project packages, which live in `.venv`; a mise `_.python.venv` setting does not reach shims (tested with mise 2026.5.15). Separately, `tools/run_tests.sh tests.test_star_catcher` failed to import, because that test imports a sibling helper (`test_founders`) that only `discover` puts on `sys.path`. Agents also ran `ssh saturn` while already on saturn.
-- Change: `AGENTS.md` names `.venv/bin/python` (worktrees: the live checkout's), and notes that saturn is both a development host and the live bot host. `tools/run_tests.sh` puts `tests/` on `sys.path`.
-- Verified: `tools/run_tests.sh tests.test_star_catcher tests.test_star_sand` and `discover -p "test_*star*.py"` both OK on saturn.
+- Problem: agents on saturn ran bare `python3` (as `AGENTS.md`'s unittest line showed) and got `No module named 'cv2'`. `python`/`python3` there resolve through mise shims to a global Python; the project packages live only in the live checkout's `.venv`, and worktrees had none. Nothing declared the environment except a Windows-oriented `requirements.txt`. Separately, `tools/run_tests.sh tests.test_star_catcher` failed to import a sibling test helper that only `discover` puts on `sys.path`, and agents ran `ssh saturn` while already on saturn.
+- Change: `pyproject.toml` (application, `package = false`, Python >= 3.10; `pystray`/`pywin32` Windows only, `grpcio` on macOS/Linux) and `uv.lock`, pinned to exactly the 19 packages of saturn's live `.venv` (`uv sync --dry-run` against it: "Would make no changes"). `tools/run_tests.sh` runs `uv run --frozen python` (`PYTHON` still overrides) and puts `tests/` on `sys.path`. `AGENTS.md`: `uv run python`, the dependency rule, and saturn's double role. `requirements.txt` and the Windows `.bat` installers are unchanged.
+- Verified on saturn: in a fresh worktree `uv run` built its `.venv` from the lock in ~7 s (cv2 5.1.0, flask, grpc import); `tools/run_tests.sh tests.test_star_catcher tests.test_star_sand` OK through uv and with `PYTHON=` the live venv.
+- Note: `uv run` in the live checkout syncs the bot's `.venv`; with this lock it changes nothing.
 
 ### Stars over Cloud-zone sand: second detector pass on the star body colour (owner report 2026-12-15, floor 36)
 
