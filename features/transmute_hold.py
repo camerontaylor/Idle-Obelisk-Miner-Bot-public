@@ -1789,10 +1789,21 @@ def _pulse_phase(host, io, img, ts, start, clock):
     if due > now and not wait(due - now):
         host.pulse_skips += 1               # the worker stopping, the bot paused, the lock taken
         return 0.05
+    # after the wait (CodeRabbit, PR #97): the live switch, the decision and
+    # the floor band must still authorise a phase pulse, and the tap must still
+    # be on time and within GATE_VALID_S of its frame (a late wake-up skips it)
+    floor = _known_floor()
+    why = (blocked(floor) or ("not a pulse floor" if floor is None or floor_mode(int(floor)) != "pulse" else "")
+           or ("not phase timing" if pulse_timing() != "phase" else ""))
     free_at = (io.get("free_at") or (lambda: 0.0))()
-    if busy() or free_at - due > PHASE_TAP_LATE_S:
+    now = mono()
+    if not why:
+        why = ("late" if now - due > PHASE_TAP_LATE_S else
+               "frame expired" if now - arrived > GATE_VALID_S else
+               "input busy" if free_at - due > PHASE_TAP_LATE_S else "")
+    if why:
         host.pulse_skips += 1
-        _trace(host, "pulse-skipped", tap_at=tap_at, landing=landing, free_at=free_at)
+        _trace(host, "pulse-skipped", reason=why, tap_at=tap_at, landing=landing, free_at=free_at)
         return 0.05
     _set_status(host, "tapping", tag)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))

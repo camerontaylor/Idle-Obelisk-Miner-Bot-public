@@ -695,6 +695,54 @@ class PulsePhaseTest(unittest.TestCase):
         self.assertEqual(host.pulse_fallback, 0)
         self.assertAlmostEqual(wait, 2.0, delta=0.05)
 
+    def _wait_then(self, action):
+        """A sim whose first tap wait runs `action(clock)` (late wake-ups,
+        a switch change); returns (io, host)."""
+        from tests.test_hold_phase import synth_bar, true_fill
+        clock = {"t": 1000.0}
+        io = _IO()
+        hosts = []
+
+        def wait(sec):
+            clock["t"] += sec
+            action(clock)
+            return True
+
+        def ptap(x, y, since, ms):
+            io.sent.append(("ptap", x, y, ms, clock["t"] - hosts[0].frame_arrival))
+            return "tapped"
+        io.io.update(screen=lambda: (synth_bar(true_fill(clock["t"], self.T0, self.PERIOD)), clock["t"]),
+                     clock=lambda: clock["t"], mono=lambda: clock["t"], pulse_wait=wait, ptap=ptap)
+        return io, clock, hosts
+
+    def test_a_late_wake_skips_the_tap(self):
+        io, clock, hosts = self._wait_then(lambda c: c.__setitem__("t", c["t"] + 0.2))
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            hosts.append(th._Host())
+            for _ in range(20):
+                clock["t"] += max(0.001, th.step(hosts[0], io=io.io, log=lambda m: None))
+        self.assertEqual(io.sent, [])
+        self.assertGreater(hosts[0].pulse_skips, 0)
+
+    def test_on_time_taps_are_within_gate_valid_of_their_frame(self):
+        io, clock, hosts = self._wait_then(lambda c: None)
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            hosts.append(th._Host())
+            for _ in range(40):
+                clock["t"] += max(0.001, th.step(hosts[0], io=io.io, log=lambda m: None))
+        self.assertTrue(io.sent)
+        self.assertTrue(all(e[4] <= th.GATE_VALID_S for e in io.sent))
+
+    def test_switching_off_during_the_wait_skips_the_tap(self):
+        def off(_c):
+            s.TRANSMUTE_HOLD = "off"
+        io, clock, hosts = self._wait_then(off)
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            hosts.append(th._Host())
+            for _ in range(20):
+                clock["t"] += max(0.001, th.step(hosts[0], io=io.io, log=lambda m: None))
+        self.assertEqual(io.sent, [])
+
     def test_a_lock_taken_during_the_wait_sends_nothing(self):
         from tests.test_hold_phase import synth_bar, true_fill
         clock = {"t": 1000.0}
