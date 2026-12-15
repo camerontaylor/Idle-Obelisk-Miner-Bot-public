@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Python environment: pyproject.toml + uv.lock, `uv run` everywhere
+
+- Problem: agents on saturn ran bare `python3` (as `AGENTS.md`'s unittest line showed) and got `No module named 'cv2'`. `python`/`python3` there resolve through mise shims to a global Python; the project packages live only in the live checkout's `.venv`, and worktrees had none. Nothing declared the environment except a Windows-oriented `requirements.txt`. Separately, `tools/run_tests.sh tests.test_star_catcher` failed to import a sibling test helper that only `discover` puts on `sys.path`, and agents ran `ssh saturn` while already on saturn.
+- Change: `pyproject.toml` (application, `package = false`, Python >= 3.10; `pystray`/`pywin32` Windows only, `grpcio` on macOS/Linux) and `uv.lock`, pinned to exactly the 19 packages of saturn's live `.venv` (`uv sync --dry-run` against it: "Would make no changes"). `tools/run_tests.sh` runs `uv run --frozen python` (`PYTHON` still overrides) and puts `tests/` on `sys.path`. `AGENTS.md`: `uv run python`, the dependency rule, and saturn's double role. `requirements.txt` and the Windows `.bat` installers are unchanged.
+- Verified on saturn: in a fresh worktree `uv run` built its `.venv` from the lock in ~7 s (cv2 5.1.0, flask, grpc import); `tools/run_tests.sh tests.test_star_catcher tests.test_star_sand` OK through uv and with `PYTHON=` the live venv.
+- Note: `uv run` in the live checkout syncs the bot's `.venv`; with this lock it changes nothing.
+
 ### Stars over Cloud-zone sand: second detector pass on the star body colour (owner report 2026-12-15, floor 36)
 
 - Problem: on floor 36 the stream missed stars or tapped them late. In a 150 s recording of the live stream frames (16:04:44-16:07:12, parked on 36), 4 of 13 stars were never tapped and 4 more were tapped 1.3-4 s after they appeared. Cause: the Cloud zone's drifting sand (hue 12-20, sat 120-160) lies inside `catcher.STAR`'s colour band and covers ~40 % of the field. Stars touching it merge into blobs over the area cap or lose their velocity fit, and two close stars chain into one blob.

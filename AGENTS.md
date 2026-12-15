@@ -62,10 +62,12 @@ These instructions apply to the entire project and our ongoing collaboration.
   ```text
   tools/run_tests.sh tests.test_x   # on saturn (bot + emulator on the same Mac): low priority, OpenCV on <= 7 threads;
                                     # prefer named test files, no arguments = full suite; exports OBELISK_NO_DEVICE=1
-  OBELISK_NO_DEVICE=1 python -B -m unittest discover -s tests -v
+  OBELISK_NO_DEVICE=1 uv run python -B -m unittest discover -s tests -v
   node --test tests/test_dashboard_connection.cjs tests/test_dashboard_editors.cjs tests/test_dashboard_gem_stats.cjs
   node --test tests/*.cjs   # all JavaScript tests, including dashboard status and notices
   ```
+
+- Run Python through uv: `uv run python ...` (also `tools/run_tests.sh`). Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`; `uv run` uses the checkout's own `.venv` and creates or syncs it from the lock, in a worktree too. Bare `python`/`python3` on saturn is a global mise Python without the project packages (`No module named 'cv2'`). After changing a dependency, update `pyproject.toml` and `requirements.txt` (Windows installers) together and run `uv lock`. The live bot runs `.venv/bin/python main.py` in `~/repos/Idle-Obelisk-Miner-Bot`, so a `uv run`/`uv sync` there applies lock changes to the running bot's environment: treat that as a deploy. saturn is both a development host and the live bot host: check `hostname` before using `ssh saturn` (on saturn it only loops back), and make changes in a worktree.
 
 - Every Python test command sets `OBELISK_NO_DEVICE=1` (`tools/run_tests.sh` exports it): `core/adb_helper.adb()` then raises before a subprocess starts, so a test that reaches a real ADB call fails instead of tapping a device.
 

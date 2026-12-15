@@ -12,13 +12,21 @@ cd "$(dirname "$0")/.." || exit 1
 # Development hosts have no emulator: any ADB call in a test fails at once
 # (core/adb_helper.adb) instead of reaching a device.
 export OBELISK_NO_DEVICE=1
-PY="${PYTHON:-$HOME/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python}"
-[ -x "$PY" ] || PY=python3
+# The project interpreter: `uv run` uses this checkout's .venv, built from
+# uv.lock (pyproject.toml) if it is missing or stale; PYTHON overrides it.
+if [ -n "$PYTHON" ]; then
+    PY=("$PYTHON")
+elif command -v uv >/dev/null 2>&1; then
+    PY=(uv run --frozen --quiet python)
+else
+    PY=(python3)
+fi
 [ $# -gt 0 ] || set -- discover -s tests
 RUN=(nice -n 19)
 command -v taskpolicy >/dev/null 2>&1 && RUN=(taskpolicy -c "${TEST_CLAMP:-utility}" nice -n 19)
-exec "${RUN[@]}" "$PY" -B -c '
+exec "${RUN[@]}" "${PY[@]}" -B -c '
 import os, sys, unittest
+sys.path.insert(1, "tests")   # named modules (tests.test_x) import sibling test helpers, as under discover
 import cv2
 cv2.setNumThreads(int(os.environ.get("TEST_THREADS", "7")))
 unittest.main(module=None, argv=["unittest"] + sys.argv[1:])

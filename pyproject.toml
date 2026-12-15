@@ -1,0 +1,21 @@
+# Dependencies for uv (macOS/Linux development and the saturn deployment):
+# `uv sync` builds .venv from uv.lock, `uv run python ...` runs
+# in it. Windows installs keep using requirements.txt and the .bat files;
+# change both lists together.
+[project]
+name = "idle-obelisk-miner-bot"
+version = "0"
+requires-python = ">=3.10"
+dependencies = [
+    "opencv-python",
+    "flask>=3.0",
+    "flask-socketio>=5.3",
+    "pillow",
+    "pystray; sys_platform == 'win32'",
+    "pywin32; sys_platform == 'win32'",
+    # emulator gRPC mode (docs/GRPC_MODE.md); optional in requirements.txt on Windows
+    "grpcio; sys_platform != 'win32'",
+]
+
+[tool.uv]
+package = false   # an application, not an installable package
