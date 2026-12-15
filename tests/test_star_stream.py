@@ -151,7 +151,8 @@ class TrackingTest(unittest.TestCase):
 
 class StepTest(unittest.TestCase):
     """The worker step: shadow never taps and journals with screenshots; on
-    taps once per star with the oldest frame's capture time."""
+    taps once per star with the triggering frame's capture time (owner
+    2026-12-15: workflow input before that frame does not suppress the tap)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -195,12 +196,12 @@ class StepTest(unittest.TestCase):
             for suffix in ("_0.png", "_1.png", "_2.png", "_mark.jpg"):
                 self.assertTrue((Path(self.tmp.name) / "shadow" / (e["shot"] + suffix)).exists(), e["shot"])
 
-    def test_live_taps_once_with_the_oldest_frame_time(self):
+    def test_live_taps_once_with_the_triggering_frame_time(self):
         taps = []
         host = star_stream._Host(live=True)
         self.run_steps(host, 4, tap=lambda x, y, since: taps.append(since) or "tapped")
         self.assertEqual(len(taps), 1)
-        self.assertAlmostEqual(taps[0], 0 * DT - 0.17)
+        self.assertAlmostEqual(taps[0], 2 * DT - 0.17)
         self.assertFalse((Path(self.tmp.name) / "shadow").exists(), "live mode writes no journal")
 
     def test_each_frame_is_offered_to_the_floor_tracker(self):
@@ -224,7 +225,27 @@ class StepTest(unittest.TestCase):
         host = star_stream._Host(live=True)
         self.run_steps(host, 5, tap=lambda x, y, since: taps.append(since) or next(results, "tapped"))
         self.assertEqual(len(taps), 2)
-        self.assertAlmostEqual(taps[1], 1 * DT - 0.17)
+        self.assertAlmostEqual(taps[1], 3 * DT - 0.17)
+
+    def _passive_taps(self, last_input_ts):
+        """Run the real passive_tap (sink instead of a device) with the last
+        workflow input at `last_input_ts`; returns the taps that went out."""
+        from core import tapper
+        sent = []
+        with patch.object(tapper, "_input_sink", lambda kind, xy: sent.append(xy)), \
+                patch.object(tapper, "_last_active_input_ts", last_input_ts), \
+                patch.object(star_stream, "_audit_tap", lambda *a, **k: None):
+            self.run_steps(star_stream._Host(live=True), 3, tap=None)
+        return sent
+
+    def test_workflow_input_before_the_frame_does_not_suppress_the_tap(self):
+        # The triggering frame (i=2) starts capturing at 2*DT - 0.17; a workflow
+        # touch 0.2 s earlier (inside the old 0.6 s settle, after the oldest frame).
+        self.assertEqual(len(self._passive_taps(2 * DT - 0.17 - 0.2)), 1)
+
+    def test_input_after_the_frame_still_skips_the_tap(self):
+        self.assertEqual(self._passive_taps(2 * DT - 0.17 + 0.01), [])
+        self.assertEqual(self._passive_taps(2 * DT - 0.17 - star_stream.TAP_SETTLE_S + 0.01), [])
 
 
 class TapAuditTest(unittest.TestCase):
@@ -255,6 +276,43 @@ class TapAuditTest(unittest.TestCase):
         host, logs = self._run([(310, 410)])
         self.assertIn("STILL there", logs[-1])
         self.assertEqual(host.audits, [])
+
+    def test_catch_debris_is_not_a_star(self):
+        # The particles of a caught star: small gold bits around the tapped point
+        # (saturn 2026-12-15: read as "STILL there" in 282 of 728 checks).
+        img = frame()
+        for dx, dy in ((-40, -10), (-15, 30), (20, -35), (35, 15), (0, 0)):
+            cv2.circle(img, (300 + dx, 400 + dy), 9, GOLD, -1)
+        host = self._host()
+        logs = []
+        with patch.object(star_stream, "bot_log", lambda m, *a, **k: logs.append(m)), \
+                patch.object(catcher, "_save_set", lambda prefix, frames, keep=None: "tap_x"):
+            star_stream._audit_tap(host, self._Track(), {"x": 300, "y": 400}, "first",
+                                   frame([(300, 400)]), 100.0, 100.12, 100.2, "tapped")
+            star_stream._audit_check(host, img, 100.6)
+        self.assertIn("star gone", logs[-1])
+
+    def _run_moving(self, after_stars):
+        """A star at (300, 400) moving (100, 0) px/s, aimed 0.07 s ahead; the
+        check frame is 0.6 s after the trigger frame."""
+        host = self._host()
+        logs = []
+        target = {"x": 307, "y": 400, "px": 300, "py": 400, "vx": 100.0, "vy": 0.0}
+        with patch.object(star_stream, "bot_log", lambda m, *a, **k: logs.append(m)), \
+                patch.object(catcher, "_save_set", lambda prefix, frames, keep=None: "tap_x"):
+            star_stream._audit_tap(host, self._Track(), target, "first",
+                                   frame([(300, 400)]), 100.0, 100.12, 100.2, "tapped")
+            star_stream._audit_check(host, frame(after_stars), 100.6)
+        return logs
+
+    def test_the_star_further_along_its_path_is_still_there(self):
+        logs = self._run_moving([(362, 402)])
+        self.assertIn("STILL there", logs[-1])
+        self.assertIn("expected at (360, 400)", logs[-1])
+
+    def test_another_star_beside_the_tap_is_not_the_tapped_star(self):
+        logs = self._run_moving([(300, 470)])      # 70 px below the tap, 92 px off the path
+        self.assertIn("star gone", logs[-1])
 
     def test_no_star_means_gone(self):
         _host, logs = self._run([])
@@ -335,7 +393,7 @@ class FramePublishTest(StepTest):
         host = star_stream._Host(live=True)
         self.run_steps(host, 4, tap=lambda x, y, since: taps.append(since) or "tapped")
         self.assertEqual(len(taps), 1)                                 # as test_live_taps_once_...
-        self.assertAlmostEqual(taps[0], 0 * DT - 0.17)
+        self.assertAlmostEqual(taps[0], 2 * DT - 0.17)
         self.assertEqual(star_stream._latest[1:], (3 * DT - 0.17, 3 * DT))
 
 

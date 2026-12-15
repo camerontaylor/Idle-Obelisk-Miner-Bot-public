@@ -219,7 +219,7 @@ FLOOR_AUTO_CHECK_INTERVAL_S = 30.0     # how often the latest screenshot is chec
 # never behind a button), also while workflows run; see core.tapper.passive_tap.
 STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" toggle)
 STAR_CATCHER_INTERVAL_S = 2.0          # between checks; a check takes three frames ~0.25 s apart
-STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent input this soon before the frames
+STAR_CATCHER_SETTLE_S = 0.6            # burst worker only: skip the tap when another feature sent input this soon before the frames (the star stream uses star_stream.TAP_SETTLE_S)
 
 # --- Bomb stock and bombs (owner 2026-12-04) -------------------------------------------
 # The registry declares each default, limit and hint; the attrs keep their old

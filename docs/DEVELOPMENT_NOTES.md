@@ -2891,8 +2891,10 @@ grouped into tracks: tap on the first detection, retap a track still seen
   `python tools/shadow_compare.py [--since "YYYY-MM-DD HH:MM"]`: matched (with
   the stream's lead in seconds), stream only, burst only, rainbow periods vs
   burst Grainbow hits.
-- on: replaces the burst worker (taps through `star_catcher._tap`, settle rule
-  against the oldest frame's capture start, watchers every
+- on: replaces the burst worker (taps through `star_catcher._tap`; since
+  2026-12-15 the settle rule is `TAP_SETTLE_S` 0.1 s against the triggering
+  frame's capture start, so workflow input before that frame does not suppress
+  a tap; watchers every
   `STAR_CATCHER_INTERVAL_S`, `grainbow_check` on every all-rainbow set). Not
   run live yet.
 - Tests: `tests/test_star_stream.py` (the stream reproduces the burst

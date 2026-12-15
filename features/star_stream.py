@@ -194,11 +194,6 @@ class Stream:
     def times(self):
         return [f.ts for f in self.frames]
 
-    def since(self):
-        """Time just before the oldest frame of the set was captured: input
-        after it may have changed what the set shows (passive_tap rule)."""
-        return self.frames[0].before if self.frames else time.time()
-
     def push(self, img, before, ts, now=None, lead=None, gray=None, rainbow=True):
         """Add one frame. `rainbow` False skips the rainbow test (no drone
         pause mode set: Grainbow has nothing to do). Returns a dict:
@@ -447,9 +442,22 @@ class _Host:
 
 
 
+# Star taps (owner 2026-12-15): skipped only when another input went out
+# this long before the triggering frame's capture or later. gRPC touch to
+# pixel is ~63 ms (saturn 2026-12-13). The burst worker's STAR_CATCHER_SETTLE_S
+# (0.6 s before the oldest of three frames) suppressed about one tap in seven
+# while workflows ran, and left 31 of 686 stars untapped in 4.5 h.
+TAP_SETTLE_S = 0.1
+
 AUDIT_MIN_AFTER_S = 0.15     # the check frame is the first one this long after the tap returned
 AUDIT_MAX_AFTER_S = 3.0      # a pending audit older than this is closed without a check frame
-AUDIT_NEAR_PX = 80           # a star blob this close to the tapped point is "still there"
+AUDIT_NEAR_PX = 50           # a star this close to where the tapped star would be now is "still there"
+# Only a star-sized blob counts (catcher.STAR comment: stars 2800-6600 px with
+# 1000+ px of core hue). With the STAR mask's own 400 px / no-core floor, the
+# yellow particles of a caught star read as "STILL there" in 282 of 728 checks
+# (saturn 2026-12-15 10:09-14:42; the counters showed the catches).
+AUDIT_MIN_AREA = 2800
+AUDIT_MIN_CORE = 1000
 AUDIT_MAX_PENDING = 6
 AUDIT_KEEP_FILES = 2000      # newest tap_* files kept (owner 2026-12-15); two per audited tap
 
@@ -473,8 +481,13 @@ def _audit_tap(host, track, target, kind, img, ts, t_call, t_done, result):
             f"(the call took {t_done - t_call:.3f}s)", "TXT")
     if result != "tapped":
         return
-    host.audits.append({"x": x, "y": y, "track": track.id, "kind": kind, "frame_ts": ts,
-                        "t_done": t_done, "trigger": trig})
+    # Where the star was in the triggering frame and how it moves: the check
+    # looks for it further along its path, not at the tapped point (another
+    # star or a rock swap near the tap is not the tapped star).
+    vx, vy = float(target.get("vx", 0.0)), float(target.get("vy", 0.0))
+    px, py = float(target.get("px", x)), float(target.get("py", y))
+    host.audits.append({"x": x, "y": y, "px": px, "py": py, "vx": vx, "vy": vy, "track": track.id,
+                        "kind": kind, "frame_ts": ts, "t_done": t_done, "trigger": trig})
     del host.audits[:-AUDIT_MAX_PENDING]
 
 
@@ -496,19 +509,24 @@ def _audit_check(host, img, ts):
             continue
         if blobs is None:
             try:
-                blobs = [(bx, by) for bx, by in catcher._blobs(img, catcher.STAR)
-                         if not any(r[0] <= bx <= r[2] and r[1] <= by <= r[3] for r in catcher.STAR_EXCLUDE)]
+                blobs = [(b[0], b[1]) for b in catcher._blob_list(img, catcher.STAR)
+                         if b[2] >= AUDIT_MIN_AREA and b[4] >= AUDIT_MIN_CORE
+                         and not any(r[0] <= b[0] <= r[2] and r[1] <= b[1] <= r[3] for r in catcher.STAR_EXCLUDE)]
             except Exception:
                 blobs = []
-        near = min(blobs, key=lambda b: (b[0] - a["x"]) ** 2 + (b[1] - a["y"]) ** 2, default=None)
-        dist = None if near is None else ((near[0] - a["x"]) ** 2 + (near[1] - a["y"]) ** 2) ** 0.5
+        dt = ts - a["frame_ts"]
+        ex, ey = a["px"] + a["vx"] * dt, a["py"] + a["vy"] * dt    # the star now, had it not been caught
+        near = min(blobs, key=lambda b: (b[0] - ex) ** 2 + (b[1] - ey) ** 2, default=None)
+        dist = None if near is None else ((near[0] - ex) ** 2 + (near[1] - ey) ** 2) ** 0.5
         still = dist is not None and dist <= AUDIT_NEAR_PX
-        after = _mark(img, near[0], near[1], (0, 255, 0)) if still else _mark(img, a["x"], a["y"], (255, 0, 0))
+        after = _mark(img, near[0], near[1], (0, 255, 0)) if still else _mark(img, ex, ey, (255, 0, 0))
         name = catcher._save_set("tap_", [a["trigger"], after], keep=AUDIT_KEEP_FILES)
         bot_log(f"[CATCH] tap check at ({a['x']}, {a['y']}) track {a['track']}: "
-                + (f"a star is STILL there ({dist:.0f}px away at ({near[0]:.0f}, {near[1]:.0f}))" if still
-                   else ("star gone" + (f" (nearest star {dist:.0f}px away)" if dist is not None else " (no star blob)")))
-                + f", {age:.2f}s after the tap -> saved temp/catch_debug/{name}_0/1.png", "TXT")
+                + (f"a star is STILL there ({dist:.0f}px from its path at ({near[0]:.0f}, {near[1]:.0f}))" if still
+                   else ("star gone" + (f" (nearest star {dist:.0f}px from its path)" if dist is not None
+                                        else " (no star-sized blob)")))
+                + f", expected at ({ex:.0f}, {ey:.0f}) moving ({a['vx']:.0f}, {a['vy']:.0f}) px/s, "
+                f"{age:.2f}s after the tap -> saved temp/catch_debug/{name}_0/1.png", "TXT")
     host.audits = keep
 
 
@@ -654,14 +672,18 @@ def step(host, screen=None, tap=None):
         if live:
             if sc._blocked():
                 break
-            settle = float(getattr(s, "STAR_CATCHER_SETTLE_S", 0.6))
+            # Owner 2026-12-15: workflows do not suppress star taps; the tap
+            # interleaves with their touches on the input gate. It is skipped
+            # only when another input went out from TAP_SETTLE_S before this
+            # frame on (the frame may not show its effect yet); this frame
+            # showed the mine.
             t_call = time.time()
             if tap is None:
-                tapped, skipped = sc._tap([(target["x"], target["y"])], stream.since(), settle)
+                tapped, skipped = sc._tap([(target["x"], target["y"])], before, TAP_SETTLE_S)
                 ok = tapped > 0
                 result = "tapped" if ok else ("skipped" if skipped else "failed")
             else:
-                result = tap(target["x"], target["y"], stream.since())
+                result = tap(target["x"], target["y"], before)
                 ok = result == "tapped"
             _audit_tap(host, track, target, kind, img, ts, t_call, time.time(), result)
             if ok:

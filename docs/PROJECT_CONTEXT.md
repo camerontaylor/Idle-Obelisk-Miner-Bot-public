@@ -744,7 +744,12 @@ rationale is not documented:
   open) two more 0.25 s apart, then taps steadily moving gold blobs through
   `core.tapper.passive_tap`. Never takes the action lock, so it runs beside
   workflows; a tap is dropped when other input was sent since
-  `STAR_CATCHER_SETTLE_S` before the first frame. Stops while paused, during an
+  `STAR_CATCHER_SETTLE_S` before the first frame. With `STAR_STREAM_MODE` on
+  (live), the star stream taps instead, and workflows do not suppress its taps
+  (owner 2026-12-15). A tap is dropped only when other input went out from
+  `star_stream.TAP_SETTLE_S` (0.1 s) before the triggering frame's capture
+  onwards. Otherwise it interleaves with workflow touches on the input gate,
+  and the triggering frame must show the mine. Stops while paused, during an
   emulator restart and when the game is not running. The tile shows the
   schedule and the last catch instead of a countdown. It is also the host of
   the watchers (`features/watchers.py`, experiment branch `exp/watchers`):
