@@ -58,8 +58,16 @@ Derived bases: bars 8.37e7 (no contracts), gold 2.40e10.
 
 **Owner target 2026-12-16: level 15.** From the table, 0 -> 15 is 1.79e10
 Rafflenium Bars and 5.13e12 gold (~1.8e10 bars, ~9 h on floor 65); levels
-16-20 are not bought. `level` accepts any value 1..cap; the disabled example
-in `config/config_workflows.py` uses 15.
+16-20 are not bought. `level` accepts any value 1..cap; the step "Triple
+Contract Chance 15" in `config/config_workflows.py` uses 15 (enabled
+2026-12-16 after the calibration in section 4).
+
+**Measured in the 2026-12-16 run (level 177, row at 2/20):** level 3 cost
+318e6 Rafflenium Bars and 72.0e9 gold. The gold matches the table exactly
+(7.20e10); the bars are 1.27x the table (2.51e8). The formula holds, but this
+run's bar multiplier is higher than the 0.85 derived from the stats exports
+(cause unknown). Scaled: 0 -> 15 is about **2.3e10 bars (~11 h on floor
+65)**, 0 -> 20 about 1.1e11. Treat the table's bar column as a lower bound.
 
 Time: the floor 65 hold gained ~2e9 Rafflenium Bars per hour (2026-12-12,
 Transmuter hold `long`), so ~9 h of farming for level 15 (~43 h for all 20).
@@ -205,10 +213,10 @@ one of them.
   row and non-empty level are required for page `upgrades`, and `farm:
   false` is rejected (a run upgrade cannot be buy-only). The editor `level`
   hint explains the hidden-row cap rule.
-- `config/config_workflows.py`: disabled example step "Triple Contract
-  Chance 15" (`row` `w2_triple_contract`, `level` 15, `costs` Rafflenium,
-  `arm_floor` 72, `min_charges` 1700, `check_every_s` 300). Enable only
-  after the icon crop and Buy control calibration (section 4).
+- `config/config_workflows.py`: step "Triple Contract Chance 15" (`row`
+  `w2_triple_contract`, `level` 15, `costs` Rafflenium, `arm_floor` 72,
+  `min_charges` 1700, `check_every_s` 300), enabled 2026-12-16 after the
+  icon crop and Buy control calibration (section 4).
 
 ### Reuse for other upgrades
 
@@ -225,20 +233,27 @@ learns it; `costs` must name it until an icon-to-bar map exists.
 
 ## 4. Unverified / open
 
-- **The row's buy control (not live-verified).** `UPGRADES_BUY_OFFSET =
-  (760, 48)` was estimated from the committed fixture frames only. Whether a
-  tap on the row buys one level in the current buy mode (Buy 1 / Max) and
-  where the control sits needs one verified frame of the Upgrades page with
-  Triple Contract unlocked (owner will calibrate after the PR). The disabled
-  example stays off until then.
-- `w2_triple_contract` icon crop for the library (comes from the first scan
-  after level 175; the crop is not committed yet, and the target logs once,
-  backs off and never arms while it is absent).
+- **Calibrated 2026-12-16 at player level 177** (frame
+  `tests/data/metrics/upgrades_w2_triple_contract_2_20.png`, from the
+  02:57 `read_upgrade_rows` scan; row top 252, Triple Contract Ch. 2/20,
+  +1% > +1.50%, Rafflenium 176e6/318e6, gold 754e12/72.0e9):
+  - icon crop `images/workflows/menu/this_prestige/upgrades/rows/w2_triple_contract.png`
+    (icon + Rafflenium bar icon, `upgrade_rows.icon_crop` at top 252):
+    1.0 on its own row in both scan frames that show it, <= 0.30 on every
+    other row of the scan and <= 0.35 against every other W2 library crop;
+  - the row's Buy button spans x ~687-820, y top+3..top+93 (centre ~ 754,
+    top+48): `UPGRADES_BUY_OFFSET = (760, 48)` lies inside it, unchanged.
+- **Still open: one live tap of the row's Buy.** The Rafflenium cost was
+  not met at calibration (button dimmed), so no tap was made; whether one
+  tap buys exactly one level is unverified. The target counts a buy only
+  when a fresh frame shows the level rose, so a wrong guess shows as no
+  rise in the `[TARGET]` log, not as a false count. Buy All had already
+  bought levels 1-2 before the target armed.
 - How Upgrade Bar Cost levels stack (sum or product).
 - Gold income on floor 65: not a constraint (owner 2026-12-16); the gold-short
   branch stays as a harmless wait, and the guard protects bars from Buy All.
 - "72" read as floor 72, the end of World 2. The row itself unlocks at player
   level 175.
-- All behaviour here is covered by simulated tests only (`tests/
-  test_upgrade_targets.py`); no live Upgrades page frame or game action has
-  been checked for this feature.
+- Behaviour is covered by simulated tests (`tests/test_upgrade_targets.py`)
+  and the calibration frame test (`tests/test_upgrade_rows.py`); no game
+  action of this feature has been checked live yet.
