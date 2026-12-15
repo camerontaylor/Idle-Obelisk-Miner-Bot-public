@@ -148,6 +148,7 @@ OFF_MINE_RETRY_S = 60.0
 _vein_farm = {}        # name -> (zone, floor): the target farms its own veins there
 _levels = {}           # name -> last level read on the Upgrades page this run
 _missing_lib_until = {}   # name -> time: the named row crop is not in the library
+_caps = {}             # name -> highest cap read on the Upgrades page this run
 
 
 def vein_prefer():
@@ -220,6 +221,7 @@ def reset_after_prestige():
     clear_claim()
     _set_saved("_farm_floor", None)    # the floors must be reached again
     _levels.clear()
+    _caps.clear()
     data = _load()
     keys = [k for k in data if str(k).startswith("_level:")]
     if keys:
@@ -1000,7 +1002,10 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True):
                 return "Buy tapped, no frame to confirm the row is gone", info, False
             again = after_read(later)
             if again == "gone":
-                if wanted > 0 and level >= wanted - 1:
+                # Only a maxed row is hidden: the wanted level must be the
+                # row's cap (read now, or the known cap), not below it.
+                row_cap = cap or upgrade_rows.KNOWN_CAPS.get(row)
+                if wanted > 0 and level >= wanted - 1 and row_cap and wanted >= row_cap:
                     new_level = wanted
                 else:
                     return "Buy tapped, row gone (not confirmed)", info, False
@@ -1159,12 +1164,36 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     return f"farming floor {floor} for {ores} (challenge, Plenty {plenty})"
 
 
+def _note_cap(name, cap):
+    """Keep the highest cap read for target `name` this run (memory only)."""
+    try:
+        cap = int(cap)
+    except (TypeError, ValueError):
+        return
+    if cap > _caps.get(name, 0):
+        _caps[name] = cap
+
+
+def _row_cap(cfg):
+    """The row's cap: the highest read this run, else upgrade_rows.KNOWN_CAPS,
+    else None (unknown)."""
+    from features import upgrade_rows
+    read = _caps.get(cfg["name"])
+    known = upgrade_rows.KNOWN_CAPS.get(str(cfg.get("row") or ""))
+    caps = [c for c in (read, known) if c]
+    return max(caps) if caps else None
+
+
 def _hidden_maxed(cfg, wanted=None):
-    """True when the row is absent and was last read at level - 1 or above:
-    the game hides a maxed row (the target then counts as done)."""
+    """True when the row is absent, was last read at level - 1 or above, and
+    the wanted level is the row's cap: the game hides only a MAXED row. A
+    target below the cap (owner: Triple Contract Chance 15 of 20) never
+    counts a missing row as done; a missed scan must not finish it."""
     wanted = _wanted_level(cfg) if wanted is None else int(wanted)
     level = level_read(cfg["name"])
-    return wanted > 0 and level is not None and level >= wanted - 1
+    cap = _row_cap(cfg)
+    return wanted > 0 and level is not None and level >= wanted - 1 \
+        and cap is not None and wanted >= cap
 
 
 def upgrades_tick(screen, tap, sleep, log, cfg):
@@ -1260,6 +1289,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
             return result
         if info.get("level") is not None:
             _note_level(name, info["level"])
+        if info.get("cap") is not None:
+            _note_cap(name, info["cap"])
         if target_done(cfg):
             log(upgrades_progress_line(cfg, info, f" -> level {wanted} reached"))
             apply_on_done(cfg, log)
@@ -1297,6 +1328,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg):
             return result
         if info.get("level") is not None:
             _note_level(name, info["level"])
+        if info.get("cap") is not None:
+            _note_cap(name, info["cap"])
         if bought_now and info.get("new_level") is not None:
             bought_level = info["new_level"]
             _note_level(name, bought_level)

@@ -63,6 +63,7 @@ class _Base(unittest.TestCase):
         targets._blocked_until.clear()
         targets._missing_lib_until.clear()
         targets._levels.clear()
+        targets._caps.clear()
         targets._on_done_retry.clear()
         floors.reset_after_prestige()
         floors._max_floor = 72
@@ -88,6 +89,7 @@ class _Base(unittest.TestCase):
         targets._blocked_until.clear()
         targets._missing_lib_until.clear()
         targets._levels.clear()
+        targets._caps.clear()
         self.crops.stop()
         self.prog.stop()
         self.tmp.cleanup()
@@ -261,8 +263,33 @@ class UpgradesTickTest(_Base):
         self.assertEqual(targets.level_read(NAME), 15)
         self.assertTrue(targets.step_done(self.STEP))
 
+    def test_hidden_row_below_the_cap_is_not_done(self):
+        # Owner target 15 of a 20-cap row: the game hides only maxed rows,
+        # so a missing row at 14 is a missed scan, never "done".
+        targets._note_level(NAME, 14)
+        targets._note_cap(NAME, 20)
+
+        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+            return "row not found on the page", None, False
+
+        r = self.tick(check=check)
+        self.assertNotEqual(r, f"done ({NAME})")
+        self.assertEqual(targets.level_read(NAME), 14)
+        self.assertFalse(targets.step_done(self.STEP))
+
+    def test_hidden_row_with_unknown_cap_is_not_done(self):
+        targets._note_level(NAME, 14)
+
+        def check(screen, tap, sleep, log, cfg, allow_buy=True):
+            return "row not found on the page", None, False
+
+        r = self.tick(check=check)
+        self.assertNotEqual(r, f"done ({NAME})")
+        self.assertEqual(targets.level_read(NAME), 14)
+
     def test_hidden_row_after_level_minus_one_is_done(self):
         targets._note_level(NAME, 14)
+        targets._note_cap(NAME, 15)
 
         def check(screen, tap, sleep, log, cfg, allow_buy=True):
             return "row not found on the page", None, False
@@ -353,6 +380,7 @@ class UpgradesTickTest(_Base):
         targets._set_saved("_farm_floor", 65)
         # simulate a fresh process: memory gone, temp/targets.json kept
         targets._levels.clear()
+        targets._caps.clear()
         targets._armed = False
         targets._farm_floor = None
         targets._last_check = 0.0
