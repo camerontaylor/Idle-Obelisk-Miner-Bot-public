@@ -64,6 +64,22 @@ HEADING_MATCH = 0.8                     # with the pink text check below (headin
 # saturation ~130, dimmed or not), World 1 grey (saturation ~46), World 3
 # green (hue ~62).
 HEADING_MIN_SAT = 90
+# Caps of the World 2 rows (saturn log 2026-12-14/15, temp/upgrade_rows.jsonl):
+# a row bought from 0 to its cap in one Buy All pass is hidden before its
+# level box ("n/cap", drawn from level 1) was ever read, so the run has no
+# read cap for it (Pickaxe Super Crit, Golden Vein Chance and Pickaxe Ultra
+# Crit at 21:52-21:59 on 2026-12-14 counted 0). The cap reader also takes an
+# 8 for a 0: "16/10" Bomb Ultra Crit and "13/10" Lootbug Loot Multi are 18.
+# The 13-caps never showed a level above 12; the wiki's 16 for Golden Vein
+# Chance and Bar Output (read 2026-12-10) is not what this game shows.
+# Increase Upgrade Caps raises caps; a higher read cap wins over this table.
+KNOWN_CAPS = {
+    "w2_bomb_damage": 47, "w2_pdmg_per_statue": 97, "w2_exp_gain": 97,
+    "w2_pdmg_per_statue_2": 97, "w2_golden_vein_chance": 13,
+    "w2_pickaxe_ultra_crit": 13, "w2_omega_crit": 13, "w2_bar_output": 13,
+    "w2_pickaxe_super_crit": 18, "w2_bomb_ultra_crit": 18,
+    "w2_lootbug_loot_multi": 18,
+}
 
 
 def find_rows(img):
@@ -362,12 +378,20 @@ def world2_total(rows, maxed=None):
     return sum(level or 0 for name, level in rows.items() if name.startswith("w2_"))
 
 
+def maxed_level(name, last, read_cap=None):
+    """What a hidden (maxed) row counts: the highest of the cap read this run,
+    the row's `KNOWN_CAPS` entry and its last read level (a misread cap below
+    a read level is impossible)."""
+    return max(read_cap or 0, KNOWN_CAPS.get(name, 0), last or 0)
+
+
 def maxed_rows(rows, caps, since, path=None, player_level=None):
     """{name: level} for the World 2 rows an earlier reading of this run
     (ts >= `since`) saw that a complete scan no longer shows: the game hides a
     row at its cap (2026-12-14 20:45 Pickaxe Ultra Crit 12, gone at 20:47).
-    The level is the row's cap when one was read this run, else its last
-    level. Rows are never locked again within a run, so absent = maxed.
+    The level is `maxed_level`: the cap read this run, else the known cap,
+    else its last level. Rows are never locked again within a run, so
+    absent = maxed.
     A record with a higher `player_level` than now is an earlier run's (the
     run start is detected a few readings after a prestige; review P3)."""
     if not since:   # run start unknown (0.0): earlier runs' rows must not count
@@ -392,7 +416,7 @@ def maxed_rows(rows, caps, since, path=None, player_level=None):
                     cap_seen[name] = max(cap, cap_seen.get(name, 0))
     except OSError:
         return {}
-    return {name: cap_seen.get(name, level) for name, level in last.items()
+    return {name: maxed_level(name, level, cap_seen.get(name)) for name, level in last.items()
             if name.startswith("w2_") and name not in rows}
 
 
