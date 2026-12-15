@@ -28,18 +28,18 @@ UPGRADES = {
     3: 0, 4: 0, 5: 1,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance
     8: 3,              # Unlock New Ability (3/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
-    10: 22,            # Armor Penetration +1
+    10: 24,            # Armor Penetration +1
     11: 25,            # Archaeology Exp Gain +2% (maxed; stats panel Exp Gain 1.50x)
     13: 23,            # Crit Chance +0.25% / Crit Damage +1%
     14: 16,            # Max Stamina +2 / Stamina Mod Chance
-    15: 17,            # Flat Damage +2 (rare)
+    15: 18,            # Flat Damage +2 (rare)
     16: 10,            # Loot Mod Gain (stats panel Loot Mod Gain 5x = 2 + 0.3 x 10)
     18: 9,             # Enrage Damage / Cooldown
-    20: 3,             # Flat Damage +2 / Super Crit Chance +0.35% (epic)
+    20: 4,             # Flat Damage +2 / Super Crit Chance +0.35% (epic)
 }
 AXOLOTL = 6           # Axolotl quest skin rank, -1 = not owned (inferred 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
 CARDS = {'dirt1': 2, 'com1': 2, 'rare1': 2}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (all gilded 2026-12-13)
-CURRENT = {'Str': 3, 'Agi': 0, 'Per': 14, 'Int': 0, 'Luck': 22}
+CURRENT = {'Str': 11, 'Agi': 0, 'Per': 13, 'Int': 0, 'Luck': 15}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')

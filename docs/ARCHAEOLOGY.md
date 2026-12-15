@@ -473,6 +473,25 @@ Builds within ~0.003 rare of each other are inside the noise. Each further
 Flat Damage +2 level (row 15 or row 20) lowers the Str needed for 101 by
 one: at row 15 level 18, 13/0/17/0/9 gives rare 0.1871, epic 0.0422.
 
+Later on 2026-12-15 (second screenshot set): the owner bought Flat Damage +2
+to 18, the epic row to 4 and Armor Pen to 24, and set 11/0/13/0/15. The game
+shows damage 100 and pen 50, and `check` matches the panel exactly (fragment
+gain 1.86x also fits Axolotl rank 6). The engine rounds damage to an
+integer and 2 x 100 = 200 kills a common T1, so the breakpoint is 100, not
+101: Str 11 now reaches it (Str 10 gives 98). 20,000 runs each:
+
+| Build | Rare/min | Common/min | Epic/min | XP/min |
+|---|---|---|---|---|
+| 11/0/13/0/15 (live) | 0.1746 | 0.2671 | 0.0444 | 11.70 |
+| 11/0/16/0/12 | 0.1840 | 0.2863 | 0.0413 | 10.89 |
+| **11/0/17/0/11** | 0.1884 | 0.2956 | 0.0418 | 10.64 |
+| 11/0/19/0/9 | 0.1920 | 0.3040 | 0.0398 | 10.15 |
+| 5/0/25/0/9 (rare best) | 0.2073 | 0.3415 | 0.0321 | 8.96 |
+| 12/3/9/0/15 (epic best) | 0.1608 | 0.2309 | 0.0501 | 12.79 |
+
+Keep Str 11 (the breakpoint); move Luck into Perception as far as epic
+allows. 11/0/17/0/11 trades 6% epic for 8% rare against the live split.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
