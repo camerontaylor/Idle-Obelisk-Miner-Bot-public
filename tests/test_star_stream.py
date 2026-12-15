@@ -3,6 +3,7 @@ exactly what the burst check finds on the labelled sets, tracks a star across
 sets (one tap, a retap only after RETAP_S), never taps in shadow mode, and
 the shadow journal compares (tools/shadow_compare.py)."""
 import json
+import time
 import os
 import sys
 import tempfile
@@ -213,6 +214,38 @@ class StepTest(unittest.TestCase):
         self.assertEqual(img.ndim, 3)
         self.assertAlmostEqual(ts, 2 * DT)
         self.assertTrue(offer.call_args.kwargs["on_mine"])
+
+    def test_off_the_mine_frames_keep_the_period_and_skip_star_code(self):
+        """Owner 2026-12-15: menus keep the stream's frame period (the floor
+        banner shows about 1 s, top-left over menus); only star code stops."""
+        # Wall-clock frame times: restore the module's shared frame state
+        # (transmute_hold reads off_mine_since / wait_frame).
+        saved = (star_stream._off_mine_ts, star_stream._latest)
+        self.addCleanup(lambda: setattr(star_stream, "_off_mine_ts", saved[0]))
+        self.addCleanup(lambda: setattr(star_stream, "_latest", saved[1]))
+        host = star_stream._Host(live=True)
+        host.audits = [{"t_done": 0.0}]                   # a pending tap check
+        taps = []
+
+        def screen():
+            now = time.time()
+            return frame([moving(0)]), now, now
+
+        with patch("features.floors.on_mine", return_value=False), \
+             patch("features.detect_floor.offer_frame") as offer, \
+             patch.object(star_stream, "_audit_check") as audit, \
+             patch.object(star_stream.catcher, "_colour_mask") as mask:
+            waits = [star_stream.step(host, screen=screen, tap=lambda *a: taps.append(a) or "tapped")
+                     for _ in range(3)]
+        self.assertEqual(offer.call_count, 3)
+        self.assertFalse(offer.call_args.kwargs["on_mine"])
+        for w in waits:
+            self.assertLessEqual(w, star_stream.PERIOD_S)
+            self.assertGreater(w, 0.0)
+        audit.assert_not_called()
+        mask.assert_not_called()
+        self.assertEqual(taps, [])
+        self.assertEqual(len(host.audits), 1)              # kept for the next mine frame
 
     def test_a_floor_tracker_error_does_not_stop_the_stream(self):
         host = star_stream._Host(live=True)

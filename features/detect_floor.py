@@ -10,7 +10,9 @@ Banner (exact)
     floor tap - shows a banner for about a second: zone name, "Floor NN"
     and the ore split. The worker checks every fresh cached frame (about
     twice a second, no capture) for the "Floor" word and reads the number
-    with the "floor" digit font (core/digit_reader.py).
+    with the "floor" digit font (core/digit_reader.py). Over the main menu,
+    the Event screen and other menu pages the same banner sits in the
+    top-left corner (2026-12-15, BANNER_SITES), also for about a second.
 
 Events (exact)
     Every helper that opens Floor Select or taps a floor button reports what
@@ -69,6 +71,13 @@ MAX_FLOOR = 999
 BANNER_POLL_S = 0.5             # banner check cadence (cached frames only)
 BANNER_TPL = "floors/banner_floor_word_tpl.png"   # the word "Floor" on the banner
 BANNER_ROI = (300, 330, 520, 420)  # where the word sits (x 386 or 394, y 368)
+BANNER_ANCHOR = (386, 368)      # the word of a two-digit banner on the mine; BANNER_BOX etc. are drawn from it
+# Over the main menu, the Event screen and other menu pages the banner is
+# drawn top-left, the same box shifted by (-275, -150) (word at x 111 or 119,
+# y 218), for about a second as on the mine (captured 2026-12-15: menu floors
+# 3-9 and 43, Event floors 2-8 and 17; fill and digits as on the mine).
+BANNER_MENU_ROI = (25, 180, 245, 270)
+BANNER_SITES = (BANNER_ROI, BANNER_MENU_ROI)   # searched in this order
 BANNER_THRESHOLD = 0.8          # sweep banners >= 0.92, settled mine frames <= 0.33
 BANNER_BOX = (320, 358, 580, 408)     # the opaque "Floor NN" box (two-digit position)
 BANNER_SPLIT = (340, 412, 560, 452)   # the opaque ore-split row
@@ -542,29 +551,43 @@ def _banner_template():
 
 
 def _banner_word(img_bgr):
-    """(score, x, y) of the word "Floor" on the floor-change banner."""
+    """(score, x, y) of the word "Floor" on the floor-change banner: on the
+    mine, else in the top-left corner over a menu (BANNER_SITES). The best
+    score wins when no site reaches BANNER_THRESHOLD."""
     tpl = _banner_template()
     if tpl is None or img_bgr is None or img_bgr.ndim != 3:
         return 0.0, 0, 0
-    x1, y1, x2, y2 = BANNER_ROI
-    area = cv2.cvtColor(img_bgr[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-    if area.shape[0] < tpl.shape[0] or area.shape[1] < tpl.shape[1]:
-        return 0.0, 0, 0
-    res = cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED)
-    _mn, score, _l, loc = cv2.minMaxLoc(res)
-    return float(score), loc[0] + x1, loc[1] + y1
+    best = (0.0, 0, 0)
+    for x1, y1, x2, y2 in BANNER_SITES:
+        area = cv2.cvtColor(img_bgr[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+        if area.shape[0] < tpl.shape[0] or area.shape[1] < tpl.shape[1]:
+            continue
+        res = cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED)
+        _mn, score, _l, loc = cv2.minMaxLoc(res)
+        if score > best[0]:
+            best = (float(score), loc[0] + x1, loc[1] + y1)
+        if score >= BANNER_THRESHOLD:
+            break
+    return best
+
+
+def _banner_shift(x, y):
+    """Offset of a banner whose word was found at (x, y) from BANNER_ANCHOR."""
+    return int(x) - BANNER_ANCHOR[0], int(y) - BANNER_ANCHOR[1]
 
 
 def banner_visible(img_bgr):
     return _banner_word(img_bgr)[0] >= BANNER_THRESHOLD
 
 
-def banner_opaque(img_bgr, x):
+def banner_opaque(img_bgr, x, y=BANNER_ANCHOR[1]):
     """True when the banner is fully drawn. While it fades out the mine shows
     through the box and its digits: "Floor 39" read as 89 (2026-12-04
     04:06:22). Checked on the box fill above and below the text."""
-    dx = int(x) - 386
-    rows = [img_bgr[y1:y2, 340 + dx:556 + dx].reshape(-1, 3) for y1, y2 in ((363, 368), (397, 401))]
+    dx, dy = _banner_shift(x, y)
+    rows = [img_bgr[y1 + dy:y2 + dy, 340 + dx:556 + dx].reshape(-1, 3) for y1, y2 in ((363, 368), (397, 401))]
+    if any(r.size == 0 for r in rows):
+        return False
     fill = np.concatenate(rows).astype(float).mean(axis=0)
     return float(np.abs(fill - np.array(BANNER_FILL, dtype=float)).max()) <= BANNER_FILL_TOL
 
@@ -573,7 +596,7 @@ def read_banner(img_bgr):
     """The floor number on a floor-change banner, or None (no banner, a
     banner that is fading, or a digit that matches no template)."""
     score, x, y = _banner_word(img_bgr)
-    if score < BANNER_THRESHOLD or not banner_opaque(img_bgr, x):
+    if score < BANNER_THRESHOLD or not banner_opaque(img_bgr, x, y):
         return None
     from core.digit_reader import read_text
     text = read_text(img_bgr, (x + 70, y - 3, x + 150, y + 34), "floor")
@@ -601,11 +624,11 @@ def _newest_mtime(slots):
     return newest
 
 
-def _banner_parts(img_bgr, x):
-    dx = int(x) - 386
+def _banner_parts(img_bgr, x, y=BANNER_ANCHOR[1]):
+    dx, dy = _banner_shift(x, y)
     out = []
     for x1, y1, x2, y2 in (BANNER_BOX, BANNER_SPLIT):
-        part = img_bgr[y1:y2, x1 + dx:x2 + dx]
+        part = img_bgr[y1 + dy:y2 + dy, x1 + dx:x2 + dx]
         out.append(cv2.resize(part, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA))
     return out
 
@@ -630,15 +653,15 @@ def banner_diff(img_bgr, floor):
     None without a reference. Normal banners: <= 2.5. The zone title is
     left out: it is see-through, so the floor behind it shows."""
     ref = _load_banner_refs().get(int(floor))
-    score, x, _y = _banner_word(img_bgr)
+    score, x, y = _banner_word(img_bgr)
     if ref is None or score < BANNER_THRESHOLD:
         return None
-    parts = _banner_parts(img_bgr, x)
+    parts = _banner_parts(img_bgr, x, y)
     # A bomb-rotation notification strip ("Free bomb", black, full width) can
     # cross the split row (2026-12-04 03:51, 04:22): then only the box counts.
     x1, y1, x2, y2 = BANNER_SPLIT
-    dx = int(x) - 386
-    split = img_bgr[y1:y2, x1 + dx:x2 + dx]
+    dx, dy = _banner_shift(x, y)
+    split = img_bgr[y1 + dy:y2 + dy, x1 + dx:x2 + dx]
     if split.size and float((split.max(axis=2) < 25).mean()) > BANNER_SPLIT_COVERED:
         parts, ref = parts[:1], ref[:1]
     diffs = [float(np.abs(a.astype(int) - b.astype(int)).mean())
@@ -663,7 +686,9 @@ def _collect_banner(img_bgr, floor):
         os.makedirs(d, exist_ok=True)
         tag = "x" if diff is None else f"{diff:.1f}"
         name = f"{time.strftime('%Y%m%d_%H%M%S')}_f{floor:03d}_d{tag}{'_UNUSUAL' if unusual else ''}.png"
-        ok, buf = cv2.imencode(".png", img_bgr[230:480, 250:650] if not unusual else img_bgr)
+        dx, dy = _banner_shift(*_banner_word(img_bgr)[1:])
+        crop_ = img_bgr[max(0, 230 + dy):480 + dy, max(0, 250 + dx):650 + dx]
+        ok, buf = cv2.imencode(".png", crop_ if not unusual and crop_.size else img_bgr)
         if ok:
             with open(os.path.join(d, name), "wb") as fh:
                 fh.write(buf.tobytes())

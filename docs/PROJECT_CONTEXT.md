@@ -376,15 +376,17 @@ conditions read these values.
   banner ("Floor NN", read with the `floor` digit font about twice a second
   from whatever frames the other workers cached; no capture; only while the
   banner is opaque, and a read more than 2 floors deeper than the known
-  floor needs a second frame), every Floor
+  floor needs a second frame; on the mine at the centre, over menus and the
+  Event screen top-left, also for about a second: `BANNER_SITES`), every Floor
   Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
   `targets.move_to`, `smart_craft._open_floor_panel` call
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).
   Between banners, a look every 10 s compares a hue/saturation histogram of
   the play area (`DETECT_FLOOR_ROI`) with per-floor profiles
-  (`images/floors/profiles.npz`, built by `tools/build_floor_profiles.py`
-  from a labelled sweep, plus samples learned after panel reads and floor
-  taps in `temp/floor_samples/`). Looks work on ore pairs, because the odd
+  (`images/floors/profiles.npz`, floors 1-72, built by
+  `tools/build_floor_profiles.py` from a labelled sweep, the collected
+  `temp/floor_new/` frames and the learned samples (`--crops`), plus samples
+  learned after panel reads and floor taps in `temp/floor_samples/`). Looks work on ore pairs, because the odd
   and even floor of a pair look alike: same pair keeps the floor, the next
   pair down is floor Auto's exact step, any other pair gives an approximate
   floor (stale, shown as "17?"). Conditions `floor_eq/gte/lte` are False
@@ -732,6 +734,13 @@ rationale is not documented:
   default off): rolling three-frame star/rainbow check every ~0.43 s; shadow logs
   would-taps with screenshots to `temp/shadow/` for `tools/shadow_compare.py`;
   on replaces the Stars worker's bursts (see DEVELOPMENT_NOTES "Star stream").
+  Off the mine (menus, the Event screen, popups) it keeps capturing at the
+  same period and hands every frame to the floor banner reader
+  (`detect_floor.offer_frame`) and the watchers; only the star code (tracks,
+  taps, tap checks) is skipped (owner 2026-12-15; until then it slowed to
+  `STAR_CATCHER_INTERVAL_S`, 2 s, off the mine). Still stopped while the bot
+  is paused, the Stars switch is off or the game is not running. A step
+  towards one watcher loop that shares its frames.
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
   a watcher on the star stream frames reads the top-right collected-resources

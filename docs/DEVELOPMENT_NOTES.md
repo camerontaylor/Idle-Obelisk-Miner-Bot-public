@@ -804,6 +804,8 @@ screen):
 - Floor Select shows World 1 as a fixed two-column grid (odd floors left at x 342, even right at x 692, row 0 at y 184, pitch 51.65); current floor is green, unlocked red. 21 rows fit, so World 1 needs no scrolling.
 - The number under the floor button is the clear counter, not the floor. `tests/data/floors/mine_floor6_no_sign.png` is named after that counter; the frame is Magma with Topaz and Obsidian, so floor 15 or 16.
 - Floor-change banner (2026-12-03 sweep, `~/scratch/floor_samples/` on saturn, 44 floors): every floor change shows zone name, a dark box "Floor NN" and the ore split ("80% / 20%" on odd, "50% / 50%" on even floors) at about x 300-600, y 260-450. The word "Floor" sits at (386, 368) for two-digit and (394, 368) for one-digit floors. It is gone 4 s after the change and was missed once at 0.5 s (floor 9, first pass), so it lasts about a second; the Stars worker's three-frame bursts caught it 26 times in 7 h of debug frames, including 30 -> 31 -> 32 within one burst during a climb. Digits are the HUD font's shapes at 8 or 9 px width (`images/digits/floor/`); the HUD font itself misreads two-digit 8s as 0 (18 -> 10, 38 -> 30). The banner fades out: a half-transparent frame read "Floor 39" as 89 (2026-12-04 04:06), so only banners whose box fill is opaque (BGR about 41,40,52) are read.
+- Floor banner over menus (2026-12-15, captured in game on saturn with the bot paused: floor 1 with floor Auto on, then the main menu, then the Event screen; frames in `~/scratch/obs/banner/`): over a menu the same banner (zone art, "Floor NN" box, ore split) is drawn in the top-left corner, shifted by (-275, -150) from the mine position (the word "Floor" at (111, 218) for two-digit and (119, 218) for one-digit floors). Box fill and digits are identical to the mine banner. Older fixtures show it on the Upgrades page (24, 34) and the Construct Statues page (17), so it appears over every menu page tried. Not covered: the Floor Select panel (its title "Floor Select" sits higher, at y 133, and is not read) and the Contracts page (not captured).
+- Floor banner timing (2026-12-15, 230 read-only `screencap` frames at 0.19 s, `~/scratch/obs/bdur/`, during a live post-prestige climb): readable (opaque) for about 1.0 s (6 frames; the next frame was a fading one that the opacity check refuses), the same over the Event screen (floor 17). During the hold the banners looked as if they stayed up over menus, but the floor changed every 0.6-0.7 s there; the next floor's banner replaces the old one. Readers: the star stream checks every frame it captures (~0.43 s, mine only), about 2 frames per banner; the worker checks the newest cached frame of any slot every 0.5 s (a cached frame stays readable up to 3 s, so the poll does not have to fall inside the banner's second, but a newer frame from another slot hides an older banner frame). Off the mine only workflow captures feed it, so menu banners are read only when a workflow captures inside the second. Live logs 2026-12-15 ~00:00-15:40: 1564 one-floor banner steps and 155 jumps skipping 414 floors (1x81, 2x16, 3x10, 4x4, 5x18, 6x19, 7x6, 9x1), about 81 % of floors passed were read.
 - Zone art (sweep, histogram distance between neighbouring floors): Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deep Sea 43-44. Virtual and Space change their art between pairs too. Within a zone the ore pair and its mix decide the colours, but the odd and even floor of one pair cannot be told apart by colour (80/20 vs 50/50 is drowned by which rocks happen to be left).
 - `floors.on_mine()` is False on floor 1: it looks for the "up" floor arrow, which floor 1 does not have.
 - After a prestige: floor 1, floor Auto stayed **on**. After a prestige taken while parked on a star floor (Auto off from the floor tap), Auto stayed off and the bot's star-floor hold kept the floor Auto guard away for 8 minutes (2026-12-03 11:42-11:50, levels 64 -> 71 within a minute once Auto was back on). Fixed: a prestige clears the hold, and the guard drops it when the HUD shows no zodiac telescope twice.
@@ -3125,17 +3127,24 @@ grouped into tracks: tap on the first detection, retap a track still seen
   24; the next change corrected it), no worker errors; the floor was
   restored across four bot restarts. Still open: whether
   `floors.current_floor()` / the Exp Bomb rule / targets should read it
-  (owner's call). Floors 45+ have no profiles or
-  reference banners until a later sweep.
+  (owner's call). Floors 45-72 were shipped on 2026-12-15 (see below).
 - Floor tracking accuracy (2026-12-04 evening): every Floor Select read is
   logged as `floor_check` in `temp/metrics.csv`; run
   `python tools/audit_floor_tracking.py --since "2026-12-05"` for the rate
   and the misses (frames of wrong exact floors in `temp/floor_audit/`).
   Decide on making the Exp Bomb rule / star parking / targets read the
-  tracker once a day of checks is in. New floors (45+) are collected in
-  `temp/floor_new/`; ship them with `tools/build_floor_profiles.py
-  ~/scratch/floor_samples temp/floor_new --banners` (check with `--check`
-  first; banner-labelled samples can be off by one if a banner was missed).
+  tracker once a day of checks is in. New floors (no shipped profile) are
+  collected in `temp/floor_new/`; ship them, with the samples learned live,
+  using `tools/build_floor_profiles.py ~/scratch/floor_samples
+  temp/floor_new --crops temp/floor_samples --banners` (check with
+  `--check` first; banner-labelled samples can be off by one if a banner was
+  missed). Shipped 2026-12-15: profiles for floors 1-72 (644 samples: the
+  sweep, `floor_new` 45-72, 6 learned per floor), banners for 1-72 except
+  55-60 (no banner of those floors was ever collected, probably because a
+  menu was open while the miner passed them; the menu banner read fixes
+  that from now on). Leave-one-out `--check`: 452 confident pair decisions,
+  25 wrong (5.5 %; 15 of 167 = 9 % without the learned samples), most of the
+  misses between neighbouring pairs on floors 66-72.
   Unexplained miss: tracker 39, panel 36 at 2026-12-04 11:10 (Atomic vs
   Cloud; the log rotated before it was traced). Outcomes: `behind` = the
   exact value was right a few seconds earlier (after a contract jump the
@@ -3151,7 +3160,9 @@ grouped into tracks: tap on the first detection, retap a track still seen
 - Contract floor button (Contracts page, about (163, 363)): an up arrow and
   the target floor in white digits on red (digits x 178-201, y 352-369),
   the banner's glyphs; the bot reads it at the tap. The Contracts page
-  hides the floor-change banner of that jump.
+  was believed to hide the floor-change banner of that jump; other menus
+  draw it top-left (2026-12-15, above), so the Contracts page probably does
+  too (not captured).
 - Golden / Rainbow floor banners (2026-12-04): none seen yet (about 70
   banners, all normal), and the wiki does not describe one. Every banner is
   now compared with the sweep's banner of the same floor on its opaque parts

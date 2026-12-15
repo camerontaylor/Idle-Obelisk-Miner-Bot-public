@@ -630,7 +630,8 @@ def step(host, screen=None, tap=None):
         return interval
     # Rainbows only matter while a drone pause mode is set (Grainbow's business).
     r = stream.push(img, before, ts, rainbow=drone_pause._last_mode in PAUSE_MODES)
-    if not r.get("on_mine", True):
+    on_mine = r.get("on_mine", True)
+    if not on_mine:
         _note_off_mine(before)
     try:
         from features import detect_floor
@@ -640,7 +641,9 @@ def step(host, screen=None, tap=None):
     if r.get("on_mine", True):
         from features import floors
         floors.offer_hud_frame(img, ts)     # sign rotation on the parked floor (never raises)
-    if live:
+    if live and on_mine:
+        # Star code runs on mine frames only; off the mine a pending tap
+        # check waits for the next mine frame (or expires after AUDIT_MAX_AFTER_S).
         try:
             _audit_check(host, img, ts)
         except Exception as exc:
@@ -661,9 +664,14 @@ def step(host, screen=None, tap=None):
         sc.register_watchers()
         watchers.tick(img, r["gray"], on_mine=True, fast_only=True)
     if not r["on_mine"]:
+        # Off the mine (menus, the Event screen, popups) the stream keeps its
+        # frame period: the frames still feed the floor banner reader (about
+        # 1 s on screen, also top-left over menus) and the watchers; only the
+        # star code above is skipped (owner 2026-12-15, a step towards one
+        # watcher loop that shares its frames).
         if live:
             _status("not on the mine")
-        return interval
+        return max(0.0, PERIOD_S - (time.time() - before))
     for track, target, kind in r["taps"]:
         if target.get("kind") == "super" and kind == "first":
             name = catcher._save_set("superstar_", stream.images())
