@@ -1,0 +1,107 @@
+{
+ "_meta": {
+  "origin": [
+   140,
+   140
+  ],
+  "size": [
+   900,
+   1600
+  ],
+  "kept": "pixels with HSV sat >= 80 and val >= 160 inside the crop; the rest is black",
+  "labelled": "2026-12-15, floor 36 (Cloud zone, sand in STAR's colour band), star stream frames 16:04:44-16:07:12 on saturn; positions are the core-hue (24-34) blob centres in frame 2",
+  "positions": "star centres in frame 2 (full-frame px); optional = a hit there is neither TP nor FP"
+ },
+ "sets": {
+  "sand_013": {
+   "source": "star_stream_scr 1797311085.860",
+   "dt": 0.435,
+   "stars": [
+    [
+     687,
+     262
+    ]
+   ],
+   "optional": [
+    [
+     163,
+     370
+    ]
+   ],
+   "note": "two stars, the first seen since frame 0; the second in frame 2 only (optional)"
+  },
+  "sand_026": {
+   "source": "star_stream_scr 1797311087.170",
+   "dt": 0.436,
+   "stars": [
+    [
+     421,
+     968
+    ]
+   ],
+   "optional": [
+    [
+     665,
+     283
+    ],
+    [
+     608,
+     377
+    ]
+   ],
+   "note": "three stars; the top two ~110 px apart chain through their sparkle into one blob in both passes (optional: the stream finds them one set earlier and later, 2026-12-15 replay)"
+  },
+  "sand_314": {
+   "source": "star_stream_scr 1797311116.005",
+   "dt": 0.436,
+   "stars": [
+    [
+     178,
+     466
+    ]
+   ],
+   "optional": [
+    [
+     259,
+     1028
+    ]
+   ],
+   "note": "star over sand; a second enters at the bottom edge (optional)"
+  },
+  "sand_323": {
+   "source": "star_stream_scr 1797311116.875",
+   "dt": 0.435,
+   "stars": [
+    [
+     199,
+     537
+    ],
+    [
+     227,
+     964
+    ]
+   ],
+   "optional": [],
+   "note": "two stars over sand, both untapped live"
+  },
+  "sand_828": {
+   "source": "star_stream_scr 1797311167.361",
+   "dt": 0.438,
+   "stars": [
+    [
+     547,
+     443
+    ]
+   ],
+   "optional": [],
+   "note": "star over sand, untapped live"
+  },
+  "sand_479": {
+   "source": "star_stream_scr 1797311132.414",
+   "dt": 0.438,
+   "stars": [],
+   "optional": [],
+   "note": "no star: drifting sand only"
+  }
+ }
+}
