@@ -5,6 +5,8 @@ import shutil
 import tempfile
 import time
 import unittest
+
+import numpy as np
 from pathlib import Path
 from unittest import mock
 
@@ -17,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 METRICS = ROOT / "tests" / "data" / "metrics"
 TARGETS_DATA = ROOT / "tests" / "data" / "targets"
 ROWS = ROOT / "images" / "workflows" / "menu" / "this_prestige" / "upgrades" / "rows"
-NAME = "Triple Contract Chance 15"
+NAME = "Triple Contract Chance 17"
 
 
 def _mine():
@@ -145,7 +147,7 @@ class UpgradesPageCheckTest(_Base):
         scan, top = self.frame_and_top()
         after = scan.copy()
         result, info, bought_now = self.check(
-            [scan, scan, after], {id(scan): (13, 21), id(after): (14, 21)},
+            [scan, scan, scan, after], {id(scan): (13, 21), id(after): (14, 21)},
             {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
         self.assertEqual(result, "bought")
         self.assertTrue(bought_now)
@@ -171,12 +173,43 @@ class UpgradesPageCheckTest(_Base):
         gone = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")
         gone2 = gone.copy()
         result, info, bought_now = self.check(
-            [scan, scan, gone, gone2], {id(scan): (19, 20)},
+            [scan, scan, scan, gone, gone2], {id(scan): (19, 20)},
             {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 2.4e13}, 3e13,
             level=20)
         self.assertEqual(result, "bought")
         self.assertTrue(bought_now)
         self.assertEqual(info["new_level"], 20)
+
+    def test_the_tap_is_logged_and_waits_for_a_still_row(self):
+        scan, top = self.frame_and_top()
+        after = scan.copy()
+        result, info, bought_now = self.check(
+            [scan, scan, scan, after], {id(scan): (13, 21), id(after): (14, 21)},
+            {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
+        self.assertEqual(result, "bought")
+        x, y = targets.UPGRADES_BUY_OFFSET[0], top + targets.UPGRADES_BUY_OFFSET[1]
+        self.assertIn(f"[TARGET] {NAME}: Buy tap at ({x},{y}) on level 13", self.logs)
+        self.assertEqual(info["tap"], (x, y))
+
+    def test_a_row_that_never_reads_still_gets_no_tap(self):
+        scan, _top = self.frame_and_top()
+        moved = [np.roll(scan, 40 * (i + 1), axis=0) for i in range(targets.UPGRADES_SETTLE_FRAMES)]
+        result, info, bought_now = self.check(
+            [scan, scan] + moved, {id(scan): (13, 21)},
+            {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
+        self.assertEqual(result, "row not still before Buy (no tap)")
+        self.assertFalse(bought_now)
+        self.assertEqual(self.taps, [])
+
+    def test_no_visible_change_saves_the_after_frame(self):
+        scan, _top = self.frame_and_top()
+        after = scan.copy()
+        with mock.patch.object(targets, "UPGRADES_BUY_WAIT_S", 0.05):
+            result, _info, _bought = self.check(
+                [scan, scan, scan, after, after], {id(scan): (13, 21), id(after): (13, 21)},
+                {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
+        self.assertEqual(result, "Buy tapped, no visible change")
+        self.assertTrue(list((Path(self.tmp.name) / "crops").glob("after_buy_*.png")))
 
     def test_gold_short_does_not_tap(self):
         scan, _top = self.frame_and_top()
@@ -269,7 +302,7 @@ class UpgradesPageCheckTest(_Base):
         gone = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")
         targets._note_cap(NAME, 20)
         result, info, bought_now = self.check(
-            [scan, scan, gone, gone], {id(scan): (17, 16)},
+            [scan, scan, scan, gone, gone], {id(scan): (17, 16)},
             {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 2.4e13}, 3e13,
             level=18)
         self.assertEqual(result, "Buy tapped, row gone (not confirmed)")
@@ -324,6 +357,17 @@ class UpgradesTickTest(_Base):
         self.assertEqual(state.target_floor, 65)
         self.assertEqual(targets.level_read(NAME), 13)
         self.assertIn(f"[TARGET] {NAME}: armed (Plenty+Transmuter 2058); prestige held", self.logs)
+
+    def test_a_failed_buy_is_logged_and_rechecked_soon(self):
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            if not allow_buy:
+                return "costs met", _info(13), False
+            return "Buy tapped, no visible change", _info(13), False
+
+        self.tick(check=check)
+        self.assertTrue(any(m.endswith("-> Buy tapped, no visible change") for m in self.logs), self.logs)
+        due_in = targets._last_check + self.cfg["check_every_s"] - time.time()
+        self.assertLessEqual(due_in, targets.RECHECK_AFTER_BUY_S + 1)
 
     def test_done_when_the_page_reads_the_wanted_level(self):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
@@ -645,7 +689,7 @@ class UpgradesNavigationTest(_Base):
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
                           step["arm_floor"], step["min_charges"], step["check_every_s"]),
-                         ("upgrades", "w2_triple_contract", 15, "Rafflenium", 72, 1700, 300))
+                         ("upgrades", "w2_triple_contract", 17, "Rafflenium", 72, 1700, 300))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         bad = dict(step)
         bad.pop("row")

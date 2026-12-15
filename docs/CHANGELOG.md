@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Triple Contract Chance target 15 -> 17; the Buy tap waits for a still row and logs its result
+
+- Owner 2026-12-16 ~10:30: "Bot eventually got to 15. Please boost the target to 17 now." Levels 6-14 were bought by hand (owner), level 15 reached 10:20:50 and the hold was released. The step is now "Triple Contract Chance 17" (`level` 17; new name, so the per-run level state starts fresh and reads 15 from the page). Levels 16 + 17 cost about 8.2e9 + 1.13e10 Rafflenium (the table x 1.27 measured this run), ~10 h on floor 65.
+- Problem: two lit-button Buy taps (09:07 and 10:15) logged only the progress line, no reason: the result string was never logged, and nothing showed whether the tap missed or the 1.2 s after-read did (10:15 probably bought: Rafflenium 6.15e9 -> 3.29e9 by 10:20, level 15 cost 5.91e9). The tap came ~1 s after the scan's 600 ms swipe, so the list may still have drifted.
+- Change (`features/targets.py`): before the tap the row top must repeat on a fresh frame (`UPGRADES_SETTLE_FRAMES` 3, `UPGRADES_SETTLE_PX` 3; else "row not still before Buy (no tap)"); the tap is logged (`Buy tap at (x,y) on level N`); the after-read waits `UPGRADES_BUY_WAIT_S` 2.5 s (was 1.2); "no visible change" saves `temp/targets/after_buy_<name>.png`; the progress line carries `-> <result>` for every non-buy, non-short result; a Buy without a seen rise rechecks after `RECHECK_AFTER_BUY_S` like a buy.
+- Local (automator): deep `activities.target_farm` turned off again at 10:21:04 after level 15 (backup `~/scratch/obs/user_settings.bak-20261216-102104-targetfarm-off.json`); it must be on again for the level 17 target.
+- Verified: tests/test_upgrade_targets (4 new: tap log + settled row, unsettled row no tap, after-frame saved, failed buy logged and rechecked soon), test_targets, test_config_safety, test_workflow_engine, test_upgrade_rows, test_policy_buy (272).
+
 ### Jungle Vein Spawn Rate 2x target removed (owner: bought; "Triple Contract only")
 
 - Problem: with `activities.target_farm` switched on for the deep strategy (automator 08:49:23, so the target workflow runs), the unfinished "Jungle Vein Spawn Rate 2x" step sits ahead of "Triple Contract Chance 15" and would arm first (floor 65, Rafflenium + Carnivorian).

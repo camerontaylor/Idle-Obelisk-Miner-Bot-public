@@ -122,7 +122,13 @@ UPGRADES_SCROLL_DISTANCE = 650
 UPGRADES_SCROLL_MS = 600
 UPGRADES_SCROLL_WAIT_S = 0.9
 UPGRADES_CROP = (40, -60, 860, 110)   # includes the level box above the row
-UPGRADES_BUY_WAIT_S = 1.2
+# 2026-12-16 live: two lit-button taps (09:07, 10:15) saw no level rise in
+# 1.2 s although the 10:15 one probably bought; wait longer for the level box.
+UPGRADES_BUY_WAIT_S = 2.5
+# Before the tap the row top must read the same on two fresh frames (the list
+# can still drift after the 600 ms scan swipe); at most this many extra frames.
+UPGRADES_SETTLE_FRAMES = 3
+UPGRADES_SETTLE_PX = 3
 SCAN_INCOMPLETE = "scan incomplete"
 UPGRADE_LEVELS_KEY = "_upgrade_levels"
 # The row's own Buy button, as (dx, dy) from the row's top edge.
@@ -739,6 +745,18 @@ def _save_missing(name, img):
         pass
 
 
+def _save_after_buy(name, img):
+    """The whole page after a Buy tap that showed no level rise (one file per
+    target, overwritten): whether the tap missed or the read did."""
+    try:
+        crops = _crops_dir()
+        crops.mkdir(parents=True, exist_ok=True)
+        slug = "".join(c if c.isalnum() else "_" for c in name)[:40]
+        cv2.imwrite(str(crops / f"after_buy_{slug}.png"), img)
+    except Exception:
+        pass
+
+
 def _close_page(screen, tap, sleep):
     """One close tap on a menu page (the shared X), then a re-check; never a
     tap on a screen ui_nav does not know."""
@@ -1030,9 +1048,31 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return ("gold short" if gold_met is False else "gold cost unread"), info, False
         if not allow_buy:
             return "costs met", info, False
+        # The row must be still: re-find it on fresh frames until its top
+        # repeats (2026-12-16: the tap came ~1 s after a 600 ms fling).
+        settled = False
+        for _ in range(UPGRADES_SETTLE_FRAMES):
+            if cancelled():
+                return "cancelled", info, False
+            sleep(0.3)
+            again = screen()
+            if again is None:
+                continue
+            t2 = _upgrades_row_top(again, library, row)
+            if t2 is None:
+                continue
+            if abs(t2 - top) <= UPGRADES_SETTLE_PX:
+                top, settled = t2, True
+                break
+            top = t2
+        info["top"] = top
+        if not settled:
+            return "row not still before Buy (no tap)", info, False
         if cancelled():
             return "cancelled", info, False
         bx, bdy = UPGRADES_BUY_OFFSET
+        info["tap"] = (bx, top + bdy)
+        log(f"[TARGET] {name}: Buy tap at ({bx},{top + bdy}) on level {level}")
         tap(bx, top + bdy)
 
         def after_read(im):
@@ -1072,8 +1112,10 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             elif isinstance(again, int):
                 new_level = again
             else:
+                _save_after_buy(name, later)
                 return "Buy tapped, no visible change", info, False
         else:
+            _save_after_buy(name, after)
             return "Buy tapped, no visible change", info, False
         info["new_level"] = new_level
         return "bought", info, True
@@ -1418,12 +1460,16 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
             suffix = f" -> level {wanted} reached"
         elif bought_now and bought_level is not None:
             suffix = f" -> bought {bought_level}"
+        elif result not in ("bar short", "gold short", "costs met"):
+            # 2026-12-16: a failed Buy logged no reason; say which path ran.
+            suffix = f" -> {result}"
         log(upgrades_progress_line(cfg, info, suffix))
         if target_done(cfg):
             release(log, f"{name} done")
             apply_on_done(cfg, log)
             return f"done ({name})"
-        if bought_now:
+        if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
+            # A tap whose rise was not seen may still have bought: look again soon.
             _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
         _unmet = info.get("unmet", [] if bar == "" else [bar])
     if _unmet is None:
