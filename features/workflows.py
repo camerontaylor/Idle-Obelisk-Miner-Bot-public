@@ -1899,6 +1899,27 @@ def _sign_rotation_on_park(floors):
     return False
 
 
+def _log_buff_no_park(claim, pre, floors, decision, now, wf):
+    """Owner 2026-12-15: a running star buff with no star_park claim must say
+    why. One line per 60 s; never raises."""
+    try:
+        if not floors.star_buff_active() or _claim_activity(claim) in ("star_park", "star_follow"):
+            return
+        last = getattr(_log_buff_no_park, "ts", 0.0)
+        if now - last < 60.0:
+            return
+        _log_buff_no_park.ts = now
+        from features.policy import activities
+        signs = tuple(getattr(floors, "_sign_floors", ()) or ())
+        max_floor = activities._v(pre, "max_floor")
+        _log_step(f"[WF] star buff running but the claim is {_claim_activity(claim) or 'none'}: "
+                  f"known star floors {list(signs)}, signs read {now - float(getattr(floors, '_sign_floors_ts', 0.0) or 0.0):.0f}s ago, "
+                  f"deepest floor {max_floor}, STAR_MAX_FLOOR {getattr(s, 'STAR_MAX_FLOOR', None)}, "
+                  f"signs due {_star_signs_due(decision, now)}, star following {_star_following_now(floors)}", wf)
+    except Exception:
+        pass
+
+
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """Phase 4b: apply the activity claim through the floor actuator.
 
@@ -1948,6 +1969,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
                                           claim_memory=activities.memory())
                 _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
         claim = decision.claim
+        _log_buff_no_park(claim, pre, floors, decision, now, wf)
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
                                           lambda m: _log_step(m, wf), now)
         # The claim memory is written by the actuator, and only for a claim it

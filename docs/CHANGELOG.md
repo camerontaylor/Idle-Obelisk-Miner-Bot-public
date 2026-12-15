@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-15
 
+### Log why a running star buff is not parked (owner 2026-12-15)
+
+Problem: the owner saw star buffs run for minutes with the floor claim staying `climb`; the log did not say why `star_park` never claimed.
+Change: `workflows._log_buff_no_park` logs one line per 60 s while a star buff runs and the claim is not `star_park`/`star_follow`: known star floors, age of the sign read, deepest floor, `STAR_MAX_FLOOR`, signs due, star following. Logging only; no behaviour change.
+Verified: `tests/test_buff_no_park_log.py`, test_autoplay, test_star_parity, test_policy_activities.
+Unverified: the cause itself; read the line at the next buff.
+
 ### Star taps are audited: landing time, screenshots, still there? (owner 2026-12-15)
 
 - Problem: repeated taps on one spot within seconds could not be told apart as misses, a false detection or a late tap; the log only said a tap was sent.
