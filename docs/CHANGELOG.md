@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Game speed setting replaces the auto-fire period (owner)
+
+- Problem: the auto-fire period (`TRANSMUTE_HOLD_PHASE_PERIOD_MS`) had to be
+  recomputed by hand from the game speed every time the speed changed
+  (contracts buff, Leprechaun skin, speed upgrades: 600 ms at 2.08x, 617 at
+  2.03x, 607 at 2.06x).
+- Change: new live setting `GAME_SPEED` (transmute_hold section, float
+  1.0-10.0, default 2.08 = the old 600 ms default). The period both phase
+  clocks plan on (transmute+pulse and the pulse) is `1250 ms / GAME_SPEED`
+  (`transmute_hold.auto_fire_period_s`). `TRANSMUTE_HOLD_PHASE_PERIOD_MS` is
+  retired (`config/settings_migration.RETIRED`): a saved value is dropped on
+  load, so set `GAME_SPEED` after deploying.
+- Verified: named tests (`test_transmute_hold`, `test_inverted_hold`,
+  `test_settings_migration`, `test_settings_patch_api`, `test_hold_phase`,
+  `test_registry`), including 2.12x -> 589.6 ms on both clocks.
+
 ### Branch `runtime` for the live bot (owner)
 
 - Owner 2026-12-16: a new branch `runtime` (created from `main` at 33bebe3) is

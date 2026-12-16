@@ -636,7 +636,7 @@ class PulsePhaseTest(unittest.TestCase):
         io.io.update(screen=screen, ptap=ptap, clock=lambda: clock["t"], mono=lambda: clock["t"],
                      pulse_wait=wait, sleep=lambda _s: None)
         settings = dict(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_PULSE_TIMING="phase",
-                        TRANSMUTE_HOLD_PULSE_OFFSET_MS=-60, TRANSMUTE_HOLD_PHASE_PERIOD_MS=600,
+                        TRANSMUTE_HOLD_PULSE_OFFSET_MS=-60, GAME_SPEED=1.25 / 0.6,
                         TRANSMUTE_HOLD_PHASE_LATENCY_MS=70, TRANSMUTE_HOLD_HAND_PRESS_MS=30)
         settings.update(over)
         host = th._Host()
@@ -1540,7 +1540,7 @@ class PhaseTimingTest(unittest.TestCase):
     def env(self, **over):
         over = {"TRANSMUTE_HOLD_HAND_TIMING": "phase", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1200,
                 "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 60, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 235,
-                "TRANSMUTE_HOLD_PHASE_PERIOD_MS": 600, **over}
+                "GAME_SPEED": 1.25 / 0.6, **over}
         return _InvEnv(**over)
 
     def test_presses_go_out_every_tick_while_captures_are_slow_and_jittery(self):
@@ -1899,34 +1899,44 @@ class PhaseTimingTest(unittest.TestCase):
 
     def test_the_period_is_the_setting(self):
         """Owner 2026-12-13: fixed tick length. A game at 0.45 s with the
-        setting at 450 presses every tick on target; the frames' own period
+        speed at 1.25 / 0.45 presses every tick on target; the frames' own period
         is only logged (fit_period) and never replaces the setting."""
         sim = PhaseSim(capture=lambda rnd: 0.25, field=False, period=0.45)
-        with self.env(TRANSMUTE_HOLD_PHASE_PERIOD_MS=450) as env:
+        with self.env(GAME_SPEED=1.25 / 0.45) as env:
             host = sim.run(20.0, env=env)
-        self.assertEqual(host.phase_clock.period, 0.45)
+        self.assertAlmostEqual(host.phase_clock.period, 0.45, places=9)
         self.assertAlmostEqual(host.phase_clock.fit_period, 0.45, delta=0.01)
         offs = sim.offsets()[5:]
         self.assertGreater(len(offs), 10)
         self.assertTrue(all(0.0 <= o <= 0.227 * 0.45 for o in offs), offs)
 
     def test_a_wrong_period_setting_is_not_corrected(self):
-        """The game at 0.60 s, the setting 582: the plan keeps 582 (no live
+        """The game at 0.60 s, the speed set for 582 ms: the plan keeps 582 (no live
         fitting); the frames' 600 shows up in the log only."""
         sim = PhaseSim(capture=lambda rnd: 0.12, field=False)
-        with self.env(TRANSMUTE_HOLD_PHASE_PERIOD_MS=582) as env:
+        with self.env(GAME_SPEED=1.25 / 0.582) as env:
             host = sim.run(15.0, env=env)
-        self.assertEqual(host.phase_clock.period, 0.582)
+        self.assertAlmostEqual(host.phase_clock.period, 0.582, places=9)
         self.assertAlmostEqual(host.phase_clock.fit_period, 0.600, delta=0.006)
 
     def test_a_period_setting_change_applies_at_once(self):
         host = th._Host()
         with self.env():
             clk = th._phase_clock(host)
-            self.assertEqual(clk.period, 0.600)
-        with self.env(TRANSMUTE_HOLD_PHASE_PERIOD_MS=450):
+            self.assertAlmostEqual(clk.period, 0.600, places=9)
+        with self.env(GAME_SPEED=1.25 / 0.45):
             self.assertIs(th._phase_clock(host), clk)
-            self.assertEqual(clk.period, 0.450)
+            self.assertAlmostEqual(clk.period, 0.450, places=9)
+
+    def test_the_period_is_1250_ms_over_the_game_speed(self):
+        """Owner 2026-12-16: GAME_SPEED replaced the period setting; both
+        clocks (transmute+pulse and the pulse) read it live."""
+        host = th._Host()
+        for speed, ms in ((2.12, 589.6), (2.06, 606.8), (2.03, 615.8), (2.08, 601.0)):
+            with self.env(GAME_SPEED=speed):
+                self.assertAlmostEqual(th.auto_fire_period_s() * 1000, ms, delta=0.1)
+                self.assertAlmostEqual(th._phase_clock(host).period * 1000, ms, delta=0.1)
+                self.assertAlmostEqual(th._pulse_clock(host).period * 1000, ms, delta=0.1)
 
     def test_continuous_captures_see_clears_and_leave_the_latency(self):
         """With captures back to back, fresh -> cleared frames bracket the

@@ -55,7 +55,6 @@ MOVED = {
     ("floors", "TRANSMUTE_HOLD_HAND_PRESS_MS"): ("transmute_hold", "TRANSMUTE_HOLD_HAND_PRESS_MS"),
     ("floors", "TRANSMUTE_HOLD_PHASE_OFFSET_MS"): ("transmute_hold", "TRANSMUTE_HOLD_PHASE_OFFSET_MS"),
     ("floors", "TRANSMUTE_HOLD_PHASE_LATENCY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_PHASE_LATENCY_MS"),
-    ("floors", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"): ("transmute_hold", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
     ("floors", "OVERLAY_GUARD"): ("tuning", "OVERLAY_GUARD"),
     ("floors", "TRANSMUTE_HOLD_FORCE"): ("transmute_hold", "TRANSMUTE_HOLD_FORCE"),
     ("floors", "TRANSMUTE_HOLD_MIN_FLOOR"): ("transmute_hold", "TRANSMUTE_HOLD_MIN_FLOOR"),
@@ -85,6 +84,9 @@ RETIRED = {
     ("floors", "CHAIN_RUN_FLOOR"),
     ("floors", "DRONE_PAUSE_BELOW_FLOOR"),
     ("tuning", "SUIT_SWAP_MIN_INTERVAL_S"),
+    # Owner 2026-12-16: replaced by GAME_SPEED (period = 1250 ms / speed).
+    ("floors", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
+    ("transmute_hold", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
 }
 
 def has_legacy(document) -> bool:
