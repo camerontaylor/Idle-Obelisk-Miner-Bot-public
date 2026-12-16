@@ -895,7 +895,13 @@ rationale is not documented:
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
   - `target_upgrade` (`name`, `page` workshop / construct_research,
-    `row_template`, `costs`, `purchases`, `min_charges`, `check_every_s`):
+    `row_template`, `costs`, `purchases`, `min_charges`, `check_every_s`; page
+    `upgrades` 2026-12-16: `row`, `level`, `arm_floor`, `costs` the bar,
+    level saved in `temp/targets.json` (`_level:<name>`) and cleared by
+    `reset_after_prestige`, missing library crop logs once and never arms,
+    row's own Buy tapped once, counted only when a fresh frame shows the
+    level rose, `Beliefs.target_pickaxe_only` on every floor while armed,
+    [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md)):
     `features/targets.py` with `features/ore_map.py` (floor -> ore shares).
     Sets `state.target_hold` (prestige_check holds, condition
     `target_active`, star following pauses) and `state.target_floor`

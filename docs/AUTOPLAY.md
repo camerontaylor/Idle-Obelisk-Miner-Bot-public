@@ -127,9 +127,16 @@ emulator kill (the old `restart`) brought it back as a fresh level-1 save.
   branch `main` (remote `fork`; the working branch was `saturn-autoplay` until
   2026-12-13, when the owner had it merged into `main`). Upstream: `origin` =
   AidanP771's fork (read-only), itself a fork of CookieStealer90's repo.
-- saturn's checkout `~/repos/Idle-Obelisk-Miner-Bot` runs the bot; it is
-  on its local branch `main`, which tracks `fork/main`; it is fast-forwarded
-  to `fork/main` and restarted to deploy.
+- saturn's checkout `~/repos/Idle-Obelisk-Miner-Bot` runs the bot; since
+  2026-12-16 it is on its local branch `runtime`, which tracks `fork/runtime`;
+  it is fast-forwarded to `fork/runtime` and restarted to deploy
+  (`~/scratch/obs/deploy_phase.sh` fast-forwards to the branch's upstream).
+- Branches (owner 2026-12-16): quick changes that directly tweak the bot,
+  especially settings changes, go straight to `runtime` (or through the
+  settings API) and are deployed at once, with no PR, merge or review first.
+  Significant changes go through a PR into `main` with CI; after such a PR
+  merges, `runtime` is rebased onto `main` (`git rebase fork/main`,
+  `git push --force-with-lease fork runtime`) and deployed.
 
 ### Recovering a lost save
 
@@ -166,6 +173,7 @@ verified or dropped.
 | `buff_totem` (helper) | triggered | Owner 2026-12-10. Watcher `buff_bomb_recharge` (features/buff_zone.py, every star stream frame; inert until `images/workflows/hud/bomb_recharge_buff_tpl.png` exists; cooldown 30 s) queues it on a Bomb Recharge buff. Uses one Chaos Totem first (`ignore_items_enabled`, `ignore_throttle`; never while a totem runs), then reads the bomb counts (`[BUFFZONE] bombs buffzone_before ...`, t0), waits 20 s with the panel open and reads again (`buffzone_after`). Holds the action lock about 30 s. `BUFF_ZONE_MODE` off/observe stops it. |
 | `challenge_claim` (helper) | triggered | Owner 2026-12-09. Watcher `challenge_ready` (features/challenges.py, passive on the Stars worker's mine frames every 30 s, cooldown 10 min): the yellow dot on the main-menu button (405-424, 1472-1491; yellow-pixel count >= 150 in (395,1462,435,1502)) means the challenge can be collected. The workflow: close a menu -> main menu (verified by the Challenges **label**, the dot covers the tile icon's corner) -> Challenges tile -> **Complete Challenge** (450,606; optional, tapped up to twice) -> close. Nothing ready: no tap. |
 | `target_upgrade` page `challenge` | with `target_upgrade` | Owner 2026-12-09: an ore challenge as a target (first step "Challenge: 666e6 Demonite Ore"): only while Plenty has charges (from `min_charges` 300 down to 0; owner 09:40) holds prestige and farms the ore's best floor (Demonite 18) with Plenty on auto-fire, done when the yellow menu dot appears (then `challenge_claim` collects). |
+| `target_upgrade` page `upgrades` | 60 s | Owner 2026-12-16 ([UPGRADE_TARGETS.md](UPGRADE_TARGETS.md)): a run upgrade bought to a level on the Upgrades page (`row`, `level` any 1..cap, `costs` the bar, optional `arm_floor`), target 15 for Triple Contract Chance. Done when the level box reads >= `level`, or the row is hidden after `level - 1` only when `level` reaches the row's known cap (highest cap read this run or `KNOWN_CAPS`; an unknown cap never completes); levels reset on prestige and are saved under `_upgrade_levels` in `temp/targets.json` for restart restore only. Arms when the run's deepest floor >= `arm_floor`, charges >= `min_charges` (cache cleared before each read), and a read-only complete page check sees the row; an incomplete scan or unread level/bar cost never arms (backs off; an armed hold is released), and cancellation stops between frames/swipes/before the Buy tap. Missing library crop logs once, backs off and never arms. Holds prestige, farms the bar's best floor, reads level and both numeric cost lines every check: bar short farms, gold short stays on the farm floor (gold is not a constraint, owner 2026-12-16), both met taps the row's own Buy once (never Buy All), counts it only when a fresh frame shows the level rose, then rechecks after 30 s. While armed, Craft + Buy stays pickaxe-only on every floor (`Beliefs.target_pickaxe_only`) to protect the target's bars from Buy All; the armed target's page is saved with its identity so a user-workflow target keeps that hold after a restart. Logs `[TARGET] name: 13/15, Rafflenium have/need ok, gold have/need ok -> bought 14`. Step "Triple Contract Chance 15" in `config/config_workflows.py` (enabled 2026-12-16); validation rejects empty `level`, missing `row` and `farm: false`. | simulated tests (`tests/test_upgrade_targets.py`); crop and Buy offset (760, 48) calibrated on a live frame 2026-12-16 (`tests/test_upgrade_rows.py`); the row's Buy tap itself not yet seen live |
 | `event_collect` | 150 s (owner 2026-12-14, Auto Mine 78.5 %; was 60 s from 2026-12-06; skips the turn while the action lock is busy); 20 ores on arrival (`field_cap`, the event's Max On Field) logs `[EVENT] ERROR` and saves `temp/catch_debug/eventfull_*` | Close a menu left open -> Event label template, tap 50 px above it on the seasonal icon -> `event_collect` step: `arrive_s` 4 polls fresh frames for the Fight page (no fixed waits; closes "While you were away" and taps the Fight tab only on a frame that shows them; gives up after 1.5 s still on the mine, e.g. no event) -> `mode: "click"` (owner 2026-12-14): rounds of one ordinary tap (40 ms press, 40 ms gap) per occupied slot, top to bottom, HUD-row slots last after their own frame, a page check every 4 clicks; a frame 0.1 s after the round judges it (`[EVENT] round N: ... cleared, still there [...]`, a WARNING when a round clears nothing) and the next round clicks what remains, up to 6 clicks per slot. `mode: "path"`: plain Baubles get one-finger column walks (<= 4 stops, <= 1 s dwell, 260 ms per stop), other ores single holds that grow 0.5 -> 1 -> 1.5 -> 2 s while the slot still shows an ore (up to 6 holds per slot), the four HUD-row slots (y 1077/1157) always a 500 ms hold after their own fresh page check; up to 8 passes, visit cap 60 s; ends early at the next action boundary for "Pause after current" or a queued urgent workflow (e.g. `grainbow_fire`). A frame captured during the end of each gesture (timed by the measured capture time, 20 ms before the lift) is the page check (Fight tab plus field outline), the cleared check and the input of the snowflake catcher (three-frame window, falling-chain tracking, tap order rainbow, gold, basic blue/purple; a last 2-3 frame look before leaving) -> back to the mine. `mode: "hold"` holds every slot. | yes; 2026-12-06: 7-9 ores in 9.5-12 s after ~70 s gaps, 19 in 20.5 s after 138 s, field cleared |
 | Freebies | when the shop-button gauge reaches 75% (watcher on the Stars frames), safety net 3 h | Store -> Freebie Pack -> Claim (one tap claims every banked pack; bank cap 13) -> close. No periodic visits (branch `fix/freebie-passive`). | yes |
 | Lootbug | 15 s scan | Taps a lootbug and its Buy box. The owner's popup ticks (Game Speed only) are kept by the game. A match is ignored while a menu's red X shows (the Tier 4 artifact row on the Prestige page scored 0.884). On again from 2026-12-03 11:58. **Banked lootbugs** (since about 10:17 on 2026-12-03 no lootbug crawled; they were stored instead): the left buff column shows a bug icon, the count and an "All" bug icon; tapping "All" shows "Tap again to loot all", the second tap loots every banked lootbug (10 at 19:52: +2 gems, item chests, buffs) and opens the buff dialog with Buy Checked (the owner's ticks; total gem cost shown under it). The scan now does this when no lootbug and no open dialog shows (`LOOTBUG_BANK_*`), then the usual Buy Checked step; the Buy template is the "Buy Checked" label only (`lootbug_buy_checked_label.png`; the old one included the total 64 and missed a 30). | bank loot by hand 2026-12-03 19:52; bot's bank step not yet seen live |
@@ -322,6 +330,42 @@ toward telling targeted builds when their resources are ready.
 3. Name the bar of each cost in row order (icons as in Floor Select; names from the wiki Floors table in `features/ore_map.py`), "-" for veins or gems.
 4. Edit the `target_upgrade` step (dashboard workflow editor or `config/user_workflows.json` + `reload_cfg`) with a new `name` (purchases count per name), then resume. Check `[TARGET]` lines and `temp/targets/` crops.
 5. Several `target_upgrade` steps in one workflow run in order: a step waits ("queued behind ...") while an earlier one has not reached its purchases. Current queue (2026-12-03 20:30): Transmuter Bomb Multi (bought 19:53) -> Gild Statue (Obsidian 410m, floor 17; the bar icon matched the Floor Select Obsidian bar within 1 colour step) -> Unlock Deepsea Zone Veins (Lapis + Quartz, floor 44; while a target climbs past World 1 its step reads the deepest floor itself; armed 22:26) -> Gild Statue 3 (VR-Demonite 595.73m, floor 23; Virtual veins 8.96k and 1400 gems, both short at 22:41: 4221 veins, 575 gems). Gild Statue 3 bought 2026-12-04 22:50; Gild Statue 4 (Space veins 11.63k, Meteorite 863.81m, 1500 gems) was bought outside the bot's count; since 2026-12-05 20:40 the target is Gild Statue 5 (Cloud veins 15.14k, Angelite 1.25b, 1600 gems); bought 2026-12-07 ~07:48. Since 2026-12-07 Gilds 6-9 are queued (Radion-73, Copper, VR-Tin, Enemite, wiki costs); statue steps queue strictly in order, even while one waits for veins/gems. A row with `veins` (zone of its first cost) makes star following prefer that zone's star floors while the veins are short (owner 2026-12-04 23:10). Since 2026-12-07 a target short of its `veins` farms them itself: armed, prestige held, on the zone's last floor (Virtual -> 24; bars first), with the Veinmorpher on auto-fire while it has the BOMB_EXCESS_RANGE buffer (`state.target_veins`). Gilds follow the wiki's "Gilded Statue Costs" order (Adamant, Obsidian, VR-Demonite, Meteorite, Angelite, Radion-73, Copper, VR-Tin, Enemite; gems 1200 + 100 each). The wiki's statue names don't match the game's. Two-line labels need their own layout entry in `targets.LAYOUTS` first. Owner order (2026-12-03): World 1 Workshop rows now; World 2 Workshop rows only after the Deepsea veins (Construct Research, Lapis + Quartz 85.2m each, floor 44) and their frequency upgrade; Gilding waits for gems (1073/1300).
+
+### When the game speed changes (owner 2026-12-16)
+
+The phase timings (the Transmuter pulse beside a Plenty or Veinmorpher
+auto-fire, and transmute+pulse) plan on the auto-fire period, which is
+1250 ms / game speed. The bot does not read the speed from the game: the
+live setting `GAME_SPEED` (Settings -> transmute_hold) must match it.
+Measured: 2.03x 617 ms, 2.06x 607 ms, 2.08x 600 ms, 2.12x 590 ms. The
+speed changes with the contracts buff (missing while delving, or after the
+contracts upgrade on deep World 2 before any contract purchase), skins
+(Leprechaun ~1.5 %, more as it levels) and speed upgrades. A wrong value
+drifts the taps against the auto ticks: at 600 ms against a real 617 ms
+the Transmuter landed on an empty field and marked almost nothing.
+
+1. Read the speed in game and set it live, without a restart:
+   `curl -s -X POST localhost:6001/api/config/settings/patch -H
+   'Content-Type: application/json' -d
+   '{"transmute_hold":{"GAME_SPEED":2.12}}'` (back up
+   `config/user_settings.json` first; never the full settings POST).
+2. Leave `TRANSMUTE_HOLD_TAP_EVERY_MS` at or just above one period
+   (607 live): with phase timing it is rounded to whole ticks, so any value
+   from ~0.5 to 1.5 periods taps every tick; 1250 taps every other tick.
+3. Check, read only, while the pulse runs (a `[TRANSMUTE_HOLD] pulse:
+   firing the Transmuter` line in `bot.log` without a later `stopped:`):
+   `cd ~/repos/Idle-Obelisk-Miner-Bot && .venv/bin/python
+   tools/mark_detector.py track grpc 60`. It prints one row per auto-fire
+   clear (Transmuter labels on the last frame before it, marked or not,
+   whether the Fire button showed a press) and a summary. Healthy at 2.12x
+   (2026-12-16 15:40): 145 of 150 clears marked, a tap seen on 149, median
+   clear gap ~587 ms (= the period). Many ticks with a tap but unmarked
+   means the timing is off: re-check the speed, then
+   `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-40 live; the set is back ~480-540 ms
+   after a clear, so the window before the next clear is ~50-110 ms).
+   The median clear gap also shows the real period when the speed shown in
+   game is in doubt.
+4. Record the change in docs/CHANGELOG.md (settings table).
 
 ### Intended next (not built yet)
 
@@ -632,7 +676,7 @@ A Paseo agent watches the bot: **"Obelisk bot watcher (saturn, every 3 h)"**
 (Claude Sonnet 5.5, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
 workspace of this worktree). A heartbeat on itself (`0 * * * *`, hourly since 2026-12-03 at the owner's request,
 Australia/Sydney) runs this checklist; it may fix workflows, templates and
-code (commit, push to `fork/main`, fast-forward the live
+code (commit, push to `fork/runtime`, fast-forward the live
 checkout, `obelisk-bot restart`), resumes an owner pause only after 3 hours,
 and never stops the emulator, touches cloud saves or spends gems. Its
 reports stay in that session. (Codex cannot run it on saturn: its ChatGPT
@@ -680,6 +724,10 @@ the dashboard log. Healthy signs:
   dashboard Watchers section shows these three as "watching every 60 s · last
   hit ... · N today" (no countdown); they are no longer in the Workflows list.
 - `[FREEBIES] ... tap close-menu` after each claim.
+- `[TRANSMUTE_HOLD] pulse: ... N Fire tap(s) ... (N on phase -40 ms, 0
+  fallback, ...)` every 5 min while the pulse runs; fallback taps mean the
+  timer bar was unreadable. After a game-speed change follow "When the game
+  speed changes" above.
 - Level readings rising after each prestige.
 
 Warning signs: `NOT found ... [FAIL]` repeating for the same template (a

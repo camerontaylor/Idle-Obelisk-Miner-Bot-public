@@ -302,7 +302,9 @@ class TargetFlowTest(unittest.TestCase):
     def test_waits_for_charges(self):
         mine = _img("mine_bombs_1029.png")
         targets._charges.update({"plenty": 100, "transmuter": 200})
-        with mock.patch.object(targets, "_read_charges"):
+        def read(_im):
+            targets._charges.update({"plenty": 100, "transmuter": 200})
+        with mock.patch.object(targets, "_read_charges", side_effect=read):
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
         self.assertIn("waiting for bomb charges (300/1200)", r)
         self.assertEqual(getattr(state, "target_hold", ""), "")
@@ -922,8 +924,10 @@ class SavingTest(unittest.TestCase):
                 st.workflows = {"target_upgrade": {"enabled": True}}
                 self.assertIn("saving for", targets.saving())
             names = {s_["name"]: 99 for s_ in targets_steps()}
+            # page `upgrades` steps are done by their read level, not a count
             with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "_load", return_value=names):
+                    mock.patch.object(targets, "_load", return_value=names), \
+                    mock.patch.object(targets, "level_read", return_value=99):
                 self.assertEqual(targets.saving(), "")                      # everything bought
             with mock.patch.object(targets, "armed_name", return_value="Gild"):
                 self.assertIn("armed", targets.saving())
@@ -1252,7 +1256,8 @@ class BuyOnlyTest(unittest.TestCase):
             st.workflows = {"target_upgrade": {"enabled": True}}
             names = {s_["name"]: 99 for s_ in targets_steps() if s_.get("farm", True)}
             with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "_load", return_value=names):
+                    mock.patch.object(targets, "_load", return_value=names), \
+                    mock.patch.object(targets, "level_read", return_value=99):
                 self.assertEqual(targets.saving(), "")
         finally:
             st.workflows = old

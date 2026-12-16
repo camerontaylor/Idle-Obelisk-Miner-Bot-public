@@ -894,13 +894,9 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Unlock Jungle Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_jungle_veins_tpl', 'veins': 'Valley',
              'costs': '-,Macawrock,Cocore', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-12 (via the coordinator): next, the Jungle spawn rate. Seen 14:03
-            # (Research row 2, after the unlock): gems 4496/800, two bars 2.90e9 each (icons
-            # orange flask = Rafflenium 1.49e9, pink-green = Carnivorian 15.3e6; the zone's
-            # 3rd/4th ores as the Deepsea spawn rate; floors 63-66). No vein cost.
-            {'type': 'target_upgrade', 'name': 'Jungle Vein Spawn Rate 2x', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_jungle_spawn_rate_tpl',
-             'costs': '-,Rafflenium,Carnivorian', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # "Jungle Vein Spawn Rate 2x" (Research row 2, Rafflenium + Carnivorian) was
+            # removed 2026-12-16: owner confirmed it bought. Its label template stays
+            # (tests/test_targets.py reads it).
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
             # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,
@@ -915,6 +911,27 @@ WORKFLOWS = {
              'costs': '-,Tin,Copper,Mithril,Adamant,-', 'purchases': 1, 'min_charges': 1700,
              'check_every_s': 900, 'farm': False,
              'on_done': {'stars': {'STAR_PREFER_ZONE': 'deepest'}, 'bombs': {'PLENTY_FIRST': 'off'}}},
+            # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
+            # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
+            # then "boost the target to 17"; costs
+            # Rafflenium + gold, arm at deepest floor 72). Calibrated 2026-12-16
+            # at level 177: the w2_triple_contract icon crop (images/workflows/
+            # menu/this_prestige/upgrades/rows/) and the Buy control at
+            # (760, row top + 48) were measured on
+            # tests/data/metrics/upgrades_w2_triple_contract_2_20.png.
+            {'type': 'target_upgrade', 'name': 'Triple Contract Chance 17',
+             'page': 'upgrades', 'row': 'w2_triple_contract', 'level': 17,
+             'costs': 'Rafflenium', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-16: "Add another target to reach level 20 of fuel save
+            # chance", then "Make it lvl 15". World 2 row "Fuel Save Chance" (+0.15%/level, cap 50, unlocks at
+            # player level 185), cost Infernite Bar + gold (wiki Upgrades; the bar icon
+            # matches). Crop w2_fuel_save_chance from the live 11:39 scan (row 1/50,
+            # tests/data/metrics/upgrades_w2_fuel_save_1_50.png). Queued behind Triple
+            # Contract 17. Levels 2-15 ~3.1e10 Infernite (formula fitted to 291e6 at 2).
+            # Owner 2026-12-16 ~13:45: "Switch fuel save chance goal to 13 (completed)".
+            {'type': 'target_upgrade', 'name': 'Fuel Save Chance 13',
+             'page': 'upgrades', 'row': 'w2_fuel_save_chance', 'level': 13,
+             'costs': 'Infernite', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

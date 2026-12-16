@@ -324,10 +324,10 @@ on the clock, authorised by the last frame that passed every gate within
 Measured by the agent (not an owner observation) on floor 59 (ice) with Plenty
 on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
 - **Period 617 ms** (16 resets, sd 16 ms; a floor-43 screenrecord the same
-  night 616 ms). `TRANSMUTE_HOLD_PHASE_PERIOD_MS` was 600 (the 2026-12-13
-  live value); at 600 the phase prediction drifted 14-76 ms behind. The game
-  speed can change: re-measure when the logged "frames imply" period or the
-  reset error moves.
+  night 616 ms) at game speed 2.03x. The period setting was 600 (2.08x);
+  at 600 the phase prediction drifted 14-76 ms behind. Since 2026-12-16 the
+  period is 1250 ms / `GAME_SPEED` (2.06x 607 ms, 2.12x 590 ms measured);
+  after a speed change follow AUTOPLAY.md "When the game speed changes".
 - **Refill 0.51-0.54 s after a clear** (79-111 ms before the next Plenty),
   later than the 0.45-0.48 s of floor 2 (Stone). The window for a
   Transmuter landing before Plenty is ~80-110 ms wide there.
@@ -335,6 +335,22 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   frame; a Transmuter mark is the rainbow bomb icon plus a value label on
   every rock of the set.
 - The pulse trial's results: CHANGELOG 2026-12-16.
+
+### Transmuter marks on any zone: the value labels (2026-12-16)
+
+- Every Transmuter mark puts a value label above its rock ("25", "33.9e9",
+  "1.61e15"): near-white glyphs with a 1 px dark drop shadow, ~20 px tall on
+  the 900x1600 frame, with the small mark icon (blue and maroon, V ~119)
+  just below the label's left end. Fresh sets have no labels. Neither depends on the
+  rock art, unlike the blue-blob count (Stone only).
+- `features/transmute_marks.count_labels` counts them (icon required, which
+  rejects the floor banner; the icon is searched below the label only,
+  because the Modifiers gem beside "20%" has the same colours).
+- Method: `tools/mark_detector.py track grpc SECS` on the live stream (read
+  only) prints one row per auto-fire clear: labels, marked, tap seen (the
+  Fire button shows a press for ~160 ms). The Transmuter stock is not a fire
+  counter: it regenerates between ticks, craft_and_buy restocks it, and
+  about 1 in 5 fires does not lower it.
 
 ### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
 
@@ -783,6 +799,7 @@ screen):
   - Buy All with the Exp Bomb gated on Exp Gain 24 (since 2026-12-15 05:09, 19 finished runs): median 42.5 by minute 10, 73.5 by 14, 94 by 16, 119.5 by 18, 134 by 20, final 150 in longer runs (median 24 min); 362 per hour. Three runs (10:08, 10:47, 12:42) bought nothing until minute 15-28: star-buff parks held floors 23-30; without them it matches the window before.
   - By floor (`--floors`, both Buy All windows): the first levels are bought on 43-44 (Bomb Damage and Pickaxe Super Crit, ~40 levels); 45-48 add ~20 per floor (Golden Vein Chance maxed on 45-46, P.Dmg Per Statue from 47-48); 49-51 add 20-40 (Exp Gain and Pickaxe Ultra Crit from 49, Bar Output on 51-52); from 52 little (Omega Crit on 53; Bomb Ultra Crit and Lootbug Loot Multi only on 55-56). The pets prestige's Buy All adds a median of 0-3.
 - What limits buying (cost lines of 222 scans, 2026-12-15 05:36-14:20, `upgrade_rows.shortfall`): bars, in almost every scan and on every World 2 row; gold alone blocked a row twice (Bomb Damage on floor 43, just after arrival). Gold left before the pets prestige's Buy All: median 2.6e12 (48 prestiges since 2026-12-14 20:21), and that Buy All spends a median 0. Gold is not the limit; the bars of each floor's ore are.
+- Owner 2026-12-16: the **Triple Contract Chance target is level 15**, not 20 (~1.79e10 Rafflenium Bars and 5.13e12 gold from 0, ~9 h on floor 65 at ~2e9 bars/h); built as `target_upgrade` page `upgrades` ([UPGRADE_TARGETS.md](UPGRADE_TARGETS.md)), step "Triple Contract Chance 15" in `config/config_workflows.py` (enabled 2026-12-16). Gold is not a constraint; while armed, Craft + Buy stays pickaxe-only on every floor to keep Buy All from spending the target's Rafflenium on other rows. Review round (PR #101): a hidden row completes only when the wanted level reaches the row's known cap (highest of read now, this run or `KNOWN_CAPS`; an unknown cap never completes); run-upgrade levels are stored under `_upgrade_levels` (separate from legacy `_level:<name>`); incomplete scans never count as row-not-found; unread level/bar cost never arms; cached bomb counts are cleared before each arming read; `farm: false` and empty `level` are rejected; cancellation stops between frames, swipes and the Buy tap; target lookup and `_step_active` search all workflows and the armed page is saved with the armed identity across restarts. Calibrated 2026-12-16 at level 177 (frame `tests/data/metrics/upgrades_w2_triple_contract_2_20.png`): the row's crop is tracked, and its Buy button spans x ~687-820, y row top+3..top+93, so (760, 48) is inside it; the button is dimmed while the bar cost is not met. Buy All buys this row too (it read 2/20 at the first scan after level 175, before the target armed). Not yet seen live: one tap of the row's Buy.
 - Plenty (minutes with `autofire_bomb` = plenty on floors >= 41, one sample a minute): at most 1 minute in 31 of 40 Buy All runs. Within the gated window (05:09 on, star-park runs left out), 7 runs with >= 5 Plenty minutes against 9 with <= 1: same by minute 14-16 (74 vs 74, 92 vs 100), then 137 vs 116 at 18, 154 vs 130 at 20, 170 vs 135 at 22, final 170 vs 150 (+13-26 %). Small samples, and the Plenty runs are not chosen at random (the gate fires Plenty while Exp Gain is below 24).
 - Prestige timing for W2 levels per hour (median total at a mark / mark): 258/h at 10 min, 334 at 14, 390 at 16, 410 at 18, 405-411 at 20-22, 390 at 24. The rate in the last 2 minutes drops below the average after minute 18-20, so the optimum for W2 alone is ~19-21 min of run time; earlier is worse (minute 0-8 buys nothing, a fixed cost). Window B runs (median 19.4 min) sit on it; window D runs (median 23.5 min) are ~3-5 % past it. Analysis scripts were ad hoc (`~/scratch/w2an/` on saturn), built on `tools/w2_upgrade_report.py`.
 - First numbers (57 finished runs, median length 20 min): no W2 level by minute 5, median 39 by minute 10, 77 by 15, 131 by 20 (29 runs), 142 by 25 (14 runs); median final 142; 370 W2 levels per hour of run time. Rows that end a run at their cap: Golden Vein Chance, Pickaxe Ultra Crit, Bar Output, Pickaxe Super Crit; Omega Crit, Bomb Ultra Crit and Lootbug Loot Multi usually stay at 0 (unlocked late in the run).

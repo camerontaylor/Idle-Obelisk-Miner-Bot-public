@@ -350,8 +350,9 @@ def star_park(beliefs, p):
 
 
 def target_farm(beliefs, p):
-    """An armed target farms its floor; a star buff or an excess Veinmorpher
-    makes it yield first (features/targets.py target_yield)."""
+    """An armed target farms its floor; a star buff makes it yield first
+    (features/floors.target_yield). Owner 2026-12-16: an excess Veinmorpher
+    no longer does (`vein_yield` is always False now)."""
     if "target_farm" not in p.activities:
         return None
     if not _v(beliefs, "target_hold", ""):

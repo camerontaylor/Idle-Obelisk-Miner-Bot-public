@@ -100,3 +100,77 @@ class PressesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+MARKED_FIELDS = {"marked_once": 11, "marked_twice": 11, "jungle_marked": 12, "robots_marked": 12,
+                 "valley_marked_banner": 8}
+UNMARKED_FIELDS = ("fresh_unmarked", "jungle_unmarked", "robots_unmarked")
+
+
+def label_frame(name):
+    """A stored LABEL_ROI field placed back into a 900x1600 frame."""
+    img = np.zeros((1600, 900, 3), np.uint8)
+    x1, y1, x2, y2 = tm.LABEL_ROI
+    img[y1:y2, x1:x2] = crop(name)
+    return img
+
+
+class LabelTest(unittest.TestCase):
+    """The zone-independent detector (count_labels, 2026-12-16): Transmuter
+    value labels with the icon under them, on Stone, Jungle (flowers and
+    robot heads) and Valley ice frames."""
+
+    def test_unmarked_sets_score_zero_on_every_zone(self):
+        for name in UNMARKED_FIELDS:
+            self.assertEqual(tm.count_labels(crop(name)), 0, name)
+            self.assertFalse(tm.labels_marked(tm.count_labels(crop(name))), name)
+
+    def test_marked_sets_score_one_label_per_visible_rock(self):
+        for name, expected in MARKED_FIELDS.items():
+            n = tm.count_labels(crop(name))
+            self.assertAlmostEqual(n, expected, delta=1, msg=name)
+            self.assertTrue(tm.labels_marked(n), name)
+
+    def test_the_floor_banner_and_modifiers_are_not_labels(self):
+        """valley_marked_banner carries the floor banner ("Floor 57") and the
+        Modifiers "80% / 20%" in white text beside a blue-pink gem: no box
+        may lie on the banner (field x 170-480, y 80-265 there). The icon is
+        searched below the label only, so the gem beside "20%" does not count."""
+        for x, y, w, h in tm.label_boxes(crop("valley_marked_banner")):
+            self.assertFalse(x < 480 and x + w > 170 and y < 265 and y + h > 80, (x, y, w, h))
+
+    def test_full_frame_uses_the_label_roi(self):
+        self.assertEqual(tm.count_labels(label_frame("jungle_marked")), 12)
+        self.assertEqual(tm.count_labels(label_frame("jungle_unmarked")), 0)
+
+    def test_nothing_in_an_empty_field(self):
+        self.assertEqual(tm.count_labels(np.zeros((1600, 900, 3), np.uint8)), 0)
+        self.assertEqual(tm.count_labels(None), 0)
+
+
+class TrackTest(unittest.TestCase):
+    """tools/mark_detector.py track: one row per bar reset, scored on the last
+    frame before it, with the Fire button press seen during the tick."""
+
+    def test_rows_per_clear(self):
+        from unittest.mock import patch
+        tool = load_tool()
+        marked, unmarked = label_frame("jungle_marked"), label_frame("jungle_unmarked")
+        fills = {}
+
+        def frame(base, fill, pressed=False):
+            img = base.copy()
+            if pressed:
+                x1, y1, x2, y2 = tool.FIRE_ROI
+                img[y1:y2, x1:x2] = 255
+            fills[id(img)] = fill
+            return img
+
+        frames = [frame(unmarked, 0.5) for _ in range(tool.FIRE_REF_FRAMES)]
+        # tick 1: pressed, marked set before the reset; tick 2: no press, unmarked
+        frames += [frame(marked, 0.6, pressed=True), frame(marked, 0.95), frame(unmarked, 0.02),
+                   frame(unmarked, 0.97), frame(marked, 0.01)]
+        stamped = [(i * 0.1, img) for i, img in enumerate(frames)]
+        with patch("features.hold_phase.read_fill", lambda img: fills[id(img)]):
+            rows = tool.track(iter(stamped), out=lambda *_a: None)
+        self.assertEqual([(n, m, tap) for _ts, n, m, tap in rows], [(12, True, True), (0, False, False)])

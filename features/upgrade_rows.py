@@ -79,6 +79,7 @@ KNOWN_CAPS = {
     "w2_pickaxe_ultra_crit": 13, "w2_omega_crit": 13, "w2_bar_output": 13,
     "w2_pickaxe_super_crit": 18, "w2_bomb_ultra_crit": 18,
     "w2_lootbug_loot_multi": 18,
+    "w2_triple_contract": 20, "w2_fuel_save_chance": 50,   # read in game 2026-12-16
 }
 
 
@@ -211,6 +212,13 @@ class Library:
     def icons(self):
         return self.named + self.learned
 
+    def get(self, name):
+        """The library icon crop named `name` (tracked or learned), or None."""
+        for icon_name, crop in self.icons:
+            if icon_name == name:
+                return crop
+        return None
+
     @staticmethod
     def _best(big, crop, icons):
         best, best_score = None, ICON_MATCH
@@ -242,6 +250,24 @@ class Library:
             pass
         self.learned.append((name, crop))
         return name
+
+
+def named_row_top(img, crop, below=None):
+    """Top y of the full row in `img` whose icon crop matches `crop` at
+    ICON_MATCH, or None. Only rows below y `below` when given."""
+    if img is None or crop is None:
+        return None
+    big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+    for top in find_rows(img):
+        if below is not None and top <= below:
+            continue
+        candidate = icon_crop(img, top)
+        if candidate.shape != crop.shape:
+            continue
+        score = float(cv2.matchTemplate(big, candidate, cv2.TM_CCOEFF_NORMED).max())
+        if score >= ICON_MATCH:
+            return top
+    return None
 
 
 def save_scan(images, folder=None):

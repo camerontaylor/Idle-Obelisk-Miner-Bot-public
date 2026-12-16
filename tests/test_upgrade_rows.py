@@ -25,6 +25,8 @@ FRAME_LOCKED = DATA / "upgrades_w2_unlocked_above_locked.png"  # level 153: 4 un
 FRAME_TOP = DATA / "upgrades_top_world2_heading.png"     # level 161: list top, World 1 maxed, World 2 heading
 FRAME_MID = DATA / "upgrades_w2_rows_lootbug_statue2_caps.png"  # level 161: the rest of the unlocked rows
 FRAME_DIMMED = DATA / "upgrades_early_world2_heading_dimmed.png"   # level 132: 3 rows, every bar line dimmed
+FRAME_FUEL = DATA / "upgrades_w2_fuel_save_1_50.png"   # level 189: 10x Super Star 9/20, Fuel Save Chance 1/50
+FRAME_TRIPLE = DATA / "upgrades_w2_triple_contract_2_20.png"   # level 177: Triple Contract Chance 2/20 over locked rows
 
 
 class FrameTest(unittest.TestCase):
@@ -50,6 +52,34 @@ class FrameTest(unittest.TestCase):
         self.assertEqual([(n, lv) for n, lv, _ in ur.read_frame(self.b, self.lib)],
                          [("w2_golden_vein_chance", 0), ("w2_pdmg_per_statue", 0), ("w2_exp_gain", 1),
                           ("w2_pickaxe_ultra_crit", 0), ("w2_bar_output", 0), ("w2_omega_crit", 0)])
+
+    def test_the_triple_contract_row_is_named_and_its_buy_button_is_at_the_offset(self):
+        # 2026-12-16 calibration of the upgrades-page target (owner): the
+        # tracked crop finds its own row only, and (760, top + 48) is the
+        # row's Buy button (dark red fill), not the frame or the cost lines
+        from features import targets
+        img = cv2.imread(str(FRAME_TRIPLE))
+        self.assertEqual([(n, lv) for n, lv, _ in ur.read_frame(img, self.lib)], [("w2_triple_contract", 2)])
+        self.assertEqual(ur.level_cap_at(img, 252), (2, 20))
+        crop = cv2.imread(str(ur.ICON_DIR / "w2_triple_contract.png"))
+        self.assertEqual(ur.named_row_top(img, crop), 252)
+        for other in (self.a, self.b, cv2.imread(str(FRAME_MID)), cv2.imread(str(FRAME_TOP))):
+            self.assertIsNone(ur.named_row_top(other, crop))
+        bx, bdy = targets.UPGRADES_BUY_OFFSET
+        b, g, r = (int(v) for v in img[252 + bdy, bx])
+        self.assertTrue(r > 60 and g < 40 and b < 40, (b, g, r))
+
+    def test_the_fuel_save_row_is_named_with_its_cost(self):
+        # owner 2026-12-16: Fuel Save Chance 20 target (Infernite + gold)
+        img = cv2.imread(str(FRAME_FUEL))
+        crop = cv2.imread(str(ur.ICON_DIR / "w2_fuel_save_chance.png"))
+        self.assertEqual(ur.named_row_top(img, crop), 428)
+        self.assertEqual(ur.level_cap_at(img, 428), (1, 50))
+        cost = ur.cost_at(img, 428)
+        self.assertEqual((cost["bar_have"], cost["bar_need"], cost["gold_need"]), (202e6, 291e6, 96e9))
+        for other in (self.a, self.b, cv2.imread(str(FRAME_MID)), cv2.imread(str(FRAME_TOP)),
+                      cv2.imread(str(FRAME_TRIPLE))):
+            self.assertIsNone(ur.named_row_top(other, crop))
 
     def test_an_unknown_icon_is_learned_once(self):
         lib = ur.Library(named_dir=self.tmp.name + "/none", learned_dir=self.tmp.name)

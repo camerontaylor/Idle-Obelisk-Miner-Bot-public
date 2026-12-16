@@ -12,6 +12,220 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Transmuter mark detector for every zone; per-clear mark tracker (owner)
+
+- Problem: `features/transmute_marks.count_marks` counts saturated blue
+  blobs and is calibrated for Stone only; on other zones (ice, jungle) the
+  count means nothing, so marks could not be checked from frames there.
+- Change: `transmute_marks.count_labels` / `label_boxes` count the Transmuter
+  value labels (white glyphs with a dark drop shadow) that have the mark icon
+  under them; unmarked sets score 0 and marked sets 8-16 on Stone, Jungle (flowers,
+  robot heads) and Valley ice. `tools/mark_detector.py labels` scores frames;
+  `track grpc SECS | video CLIP` scores the last frame before every auto-fire
+  clear and notes whether the Fire button showed a press during the tick.
+  `mark_state` (press-on-mark timing) is unchanged and still Stone-only.
+- Verified: `tests/test_mark_detector.py` with new field crops
+  (`tests/data/mark_detector`: jungle, robots, valley with the floor banner);
+  live `track grpc 90` at GAME_SPEED 2.12: 150 clears, 145 marked, a tap on
+  149 ticks; the 5 unmarked: 2 fresh sets after a tap, 1 darkened field,
+  1 rainbow burst, 1 without a tap.
+- Not verified: `track video` on a screen recording; menus with bomb icons
+  beside white numbers (stats panel) score as marked, so only mine frames count.
+
+### Game speed setting replaces the auto-fire period (owner)
+
+- Problem: the auto-fire period (`TRANSMUTE_HOLD_PHASE_PERIOD_MS`) had to be
+  recomputed by hand from the game speed every time the speed changed
+  (contracts buff, Leprechaun skin, speed upgrades: 600 ms at 2.08x, 617 at
+  2.03x, 607 at 2.06x).
+- Change: new live setting `GAME_SPEED` (transmute_hold section, float
+  1.0-10.0, default 2.08 = the old 600 ms default). The period both phase
+  clocks plan on (transmute+pulse and the pulse) is `1250 ms / GAME_SPEED`
+  (`transmute_hold.auto_fire_period_s`). `TRANSMUTE_HOLD_PHASE_PERIOD_MS` is
+  retired (`config/settings_migration.RETIRED`): a saved value is dropped on
+  load, so set `GAME_SPEED` after deploying.
+- Verified: named tests (`test_transmute_hold`, `test_inverted_hold`,
+  `test_settings_migration`, `test_settings_patch_api`, `test_hold_phase`,
+  `test_registry`), including 2.12x -> 589.6 ms on both clocks.
+
+### Branch `runtime` for the live bot (owner)
+
+- Owner 2026-12-16: a new branch `runtime` (created from `main` at 33bebe3) is
+  the live checkout's branch (`~/repos/Idle-Obelisk-Miner-Bot`, tracking
+  `fork/runtime`). Quick tweaks, especially settings changes, go to `runtime`
+  and are deployed at once without a PR, merge or review; significant changes
+  go through a PR into `main` with CI, after which `runtime` is rebased onto
+  `main` and deployed. Documented in `AGENTS.md` and `docs/AUTOPLAY.md`.
+- This entry was the first commit made straight on `runtime`.
+
+### Fuel Save Chance target: goal 13 (done)
+
+- Owner 2026-12-16 ~13:45: "Switch fuel save chance goal to 13 (completed)".
+  The step "Fuel Save Chance 15" becomes "Fuel Save Chance 13" (`level` 13);
+  the row read 13/15 at 13:24, so the target completes at its next check and
+  releases the prestige hold. No other active farming target remains.
+- The step was renamed, so the saved arm of the old name (`_armed`,
+  `_armed_page`, `_farm_floor` in `temp/targets.json`) was cleared by the
+  automator before the restart (backup in `~/scratch/obs`), so no stale name
+  keeps the pickaxe-only guard.
+- Verified: `tests/test_upgrade_targets.py`.
+
+### Targets: an armed target beats an excess Veinmorpher; new target Fuel Save Chance 15
+
+- Owner 2026-12-16 ("Target beats excess"), after Triple Contract 17 waited at 16/17 on star floors: an armed target now keeps its farm floor over an excess Veinmorpher; only the star buff makes it yield. `floors.vein_yield()` is retired (always False; its callers in `floors.target_yield`, `policy.activities.target_farm` and `policy.facts` keep their plumbing). (The 11:23-11:41 wait was in fact two long star buffs, 937 s and 138 s.)
+- Owner 2026-12-16: "Add another target to reach level 20 of fuel save chance", then "Make it lvl 15". New step "Fuel Save Chance 15" (page `upgrades`, row `w2_fuel_save_chance`, level 15, `costs` Infernite, `arm_floor` 72), queued behind Triple Contract 17. Row facts: World 2 "Fuel Save Chance", +0.15 %/level, cap 50, unlocks at player level 185, Infernite Bar + gold (wiki Upgrades, oldid 34919; the in-game bar icon matches). Crop from the live 11:39 scan (row_20, 1/50; frame kept as `tests/data/metrics/upgrades_w2_fuel_save_1_50.png`; 1.0 on its row, <= 0.38 against the other crops). Cost: level 2 = 291e6 Infernite + 96e9 gold; levels 2-15 about 3.1e10 Infernite (formula fitted; 2-20 would be ~1.5e11). Farm floor 67 (ore_map).
+- `upgrade_rows.KNOWN_CAPS`: w2_triple_contract 20, w2_fuel_save_chance 50.
+- Verified: test_veinmorph, test_policy_facts, test_policy_activities, test_policy_autofire, test_targets, test_upgrade_targets (+1), test_upgrade_rows (+1), test_challenges, test_arbiter, test_config_safety, test_workflow_engine, test_smart_craft.
+
+### Upgrades target: the Buy tap is confirmed in game; the after-read waits out a missing row
+
+- Live 11:20:50: "Buy tap at (760,880) on level 15" -> "Buy tapped, row gone (not confirmed)" ~1 s later; the recheck at 11:21:55 read 16/17 (Rafflenium 7.36e9 -> 2.97e9). So `UPGRADES_BUY_OFFSET` (760, row top + 48) buys one level; the confirm was a false negative: right after a buy the row is briefly not found.
+- Change (`features/targets.py`): the after-read polls the whole `UPGRADES_BUY_WAIT_S` (2.5 s) for a level rise; a missing row is "not yet", not an early answer. Every unconfirmed result now saves `temp/targets/after_buy_<name>.png` (row gone, no frame, no change).
+- Verified: tests/test_upgrade_targets (2 new: a briefly missing row still confirms; row gone saves the after frame), test_targets, test_config_safety, test_workflow_engine (197).
+
+### Triple Contract Chance target 15 -> 17; the Buy tap waits for a still row and logs its result
+
+- Owner 2026-12-16 ~10:30: "Bot eventually got to 15. Please boost the target to 17 now." Levels 6-14 were bought by hand (owner), level 15 reached 10:20:50 and the hold was released. The step is now "Triple Contract Chance 17" (`level` 17; new name, so the per-run level state starts fresh and reads 15 from the page). Levels 16 + 17 cost about 8.2e9 + 1.13e10 Rafflenium (the table x 1.27 measured this run), ~10 h on floor 65.
+- Problem: two lit-button Buy taps (09:07 and 10:15) logged only the progress line, no reason: the result string was never logged, and nothing showed whether the tap missed or the 1.2 s after-read did (10:15 probably bought: Rafflenium 6.15e9 -> 3.29e9 by 10:20, level 15 cost 5.91e9). The tap came ~1 s after the scan's 600 ms swipe, so the list may still have drifted.
+- Change (`features/targets.py`): before the tap the row top must repeat on a fresh frame (`UPGRADES_SETTLE_FRAMES` 3, `UPGRADES_SETTLE_PX` 3; else "row not still before Buy (no tap)"); the tap is logged (`Buy tap at (x,y) on level N`); the after-read waits `UPGRADES_BUY_WAIT_S` 2.5 s (was 1.2); "no visible change" saves `temp/targets/after_buy_<name>.png`; the progress line carries `-> <result>` for every non-buy, non-short result; a Buy without a seen rise rechecks after `RECHECK_AFTER_BUY_S` like a buy.
+- Local (automator): deep `activities.target_farm` turned off again at 10:21:04 after level 15 (backup `~/scratch/obs/user_settings.bak-20261216-102104-targetfarm-off.json`); it must be on again for the level 17 target.
+- Verified: tests/test_upgrade_targets (4 new: tap log + settled row, unsettled row no tap, after-frame saved, failed buy logged and rechecked soon), test_targets, test_config_safety, test_workflow_engine, test_upgrade_rows, test_policy_buy (272).
+
+### Jungle Vein Spawn Rate 2x target removed (owner: bought; "Triple Contract only")
+
+- Problem: with `activities.target_farm` switched on for the deep strategy (automator 08:49:23, so the target workflow runs), the unfinished "Jungle Vein Spawn Rate 2x" step sits ahead of "Triple Contract Chance 15" and would arm first (floor 65, Rafflenium + Carnivorian).
+- Owner 2026-12-16: the Jungle spawn rate is bought (live 08:50:26 the target found no row: a bought Research row is gone). Change: the step is removed from `config/config_workflows.py` (its label template stays for tests/test_targets.py).
+- Local (automator): strategy `deep` `activities.target_farm` override removed (preset default true), backup `~/scratch/obs/user_settings.bak-20261216-084923-targetfarm.json`.
+- Verified: workflow definitions load; tests/test_targets, test_upgrade_targets, test_config_safety.
+
+### Triple Contract Chance 15: calibrated and enabled (target_upgrade page `upgrades`)
+
+- Problem: PR #101 shipped the step "Triple Contract Chance 15" disabled,
+  waiting for the row's icon crop and a live check of the Buy control
+  (`targets.UPGRADES_BUY_OFFSET`). The row unlocks at player level 175.
+- Change (owner decision 2026-12-16, via the upgrade-targets coordinator):
+  - `images/workflows/menu/this_prestige/upgrades/rows/w2_triple_contract.png`:
+    the row's crop (`upgrade_rows.icon_crop`, row top 252) from the 02:57
+    `read_upgrade_rows` scan at level 177, kept as
+    `tests/data/metrics/upgrades_w2_triple_contract_2_20.png`.
+  - `UPGRADES_BUY_OFFSET` stays (760, 48): on that frame the row's Buy button
+    spans x ~687-820, y top+3..top+93; the comment records the frame.
+  - `config/config_workflows.py`: the step is enabled (no `_disabled`); level
+    15, Rafflenium, `arm_floor` 72, `min_charges` 1700. It arms once the run's
+    deepest floor is >= 72 and Plenty + Transmuter >= 1700, then holds
+    prestige and farms floor 65 until level 15 (~1.8e10 Rafflenium, ~9 h).
+- Verified: `tests/test_upgrade_rows.py` (new: the crop names its row 2/20,
+  does not match rows of four other frames, and the offset pixel is the Buy
+  fill), `test_upgrade_targets` (the config test now expects the step
+  enabled), `test_config_safety`, `test_workflow_engine`. Crop scores: 1.0 on
+  its own row, <= 0.30 on other rows, <= 0.35 against the other W2 crops.
+- Unverified: a live tap of the row's Buy (the Rafflenium cost was not met,
+  so the button was dimmed and no tap was made). The row already read 2/20:
+  Buy All buys it too.
+- Local `config/user_settings.json` (automator, same night):
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `stars.STAR_CHASE_FROM_FLOOR` | 60 | **72** (patched 01:16:55, live key; owner: "Set star chase from floor to" the last World 2 floor): a never-prestige progression run climbs to 72 before following stars |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PULSE_TIMING`, `TRANSMUTE_HOLD_PHASE_PERIOD_MS`, `TRANSMUTE_HOLD_PULSE_OFFSET_MS` | interval, -, - | **phase, 617, -40** (pulse-timing session, 00:58-01:05 trial, left on pending the owner's call; revert: `TRANSMUTE_HOLD_PULSE_TIMING=interval`) |
+
+### Targeted upgrades: PR #101 review fixes (branch commit `d2c5e4b` + review round)
+
+- Review round on PR #101 (owner and CodeRabbit):
+  - `features/upgrades_nav.py`: `to_top(..., detailed=True)` returns
+    `(ok, why)` with `why` `heading` / `thumb top` / `still view` /
+    `cancelled` / `top not confirmed`; cancellation stops before a swipe.
+    The legacy bool keeps its old truthy result on an unconfirmed top.
+  - `features/targets.py`: a scan is complete only when it confirmed the
+    list top, saw the World 2 heading and reached the list end; otherwise it
+    returns `scan incomplete`, never `row not found` or a hidden-maxed
+    completion. Cancellation is honored between frames, swipes and before
+    the Buy tap. Unread level or bar cost and incomplete scans never arm and
+    back off `check_every_s`; an armed check releases the hold. Cached
+    Plenty/Transmuter counts are cleared before each arming read (both the
+    Upgrades and legacy paths). Run-upgrade levels are saved in the separate
+    `_upgrade_levels` map (legacy `_level:<name>` keys untouched) and cleared
+    on prestige. A hidden row completes only when the wanted level reaches
+    the row's known cap (`_row_cap` takes the max of the read cap, retained
+    `_caps` and `upgrade_rows.KNOWN_CAPS`; an unknown cap never completes).
+    `target_page()` and `_step_active()` search every loaded workflow; the
+    page is saved with the armed identity (`_armed_page`) so a user-workflow
+    target keeps its pickaxe-only hold after a restart. `_open_page` closes
+    the page if the ready check fails.
+  - `features/workflows.py`: `_step_target_upgrade` passes its cancellation
+    check to `targets.tick`.
+  - `config/validation.py`: page `upgrades` rejects missing/empty `level`,
+    missing `row`, and `farm: false` (a run upgrade cannot be buy-only).
+    Dashboard workflow editor `level` hint explains the cap rule.
+  - `tests/test_upgrade_targets.py`: regression tests for incomplete scans,
+    unread level/bar cost, stale charge cache, cancellation, cap rule,
+    page cleanup, user-workflow lookup, validation, nested level storage
+    and the 30 s post-buy recheck (controlled clock); `tests/test_targets.py`
+    supplies a real arming read for the legacy wait test.
+- Verified: `nice tools/run_tests.sh` for `tests.test_upgrade_targets`,
+  `test_targets`, `test_workflow_engine`, `test_config_safety`,
+  `test_policy_buy`, `test_upgrade_rows`, `test_smart_craft`, `test_freebies`,
+  `test_challenges`, `test_veinmorph`: 479 tests OK. `node --test
+  tests/test_dashboard_editors.cjs`: 10 tests OK. Simulated only; live
+  crop/Buy calibration still pending (see above). Local `config/user_*.json`:
+  none changed.
+
+### Targeted upgrades: `target_upgrade` page `upgrades` (code commit `b6bb19e`)
+
+- Problem: the owner wants **Triple Contract Chance to level 15** (not 20;
+  ~1.8e10 Rafflenium Bars, ~9 h on floor 65) once a run reaches floor 72,
+  before any contract is bought, and later other key World 2 run upgrades.
+  Run upgrades have levels, reset on prestige, show numeric bar + gold cost
+  lines, and Buy All would spend the target's bars on other rows. Design and
+  cost table: [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md). Owner correction
+  2026-12-16: gold is not a constraint; the pickaxe-only guard protects the
+  target's bars from Buy All, not gold from running out.
+- Change: `config/validation.py` and the workflow editor accept page
+  `upgrades` with required `row` + `level` (1..1000, any 1..cap) and optional
+  `arm_floor` (1..999). `features/targets.py` adds `upgrades_tick` and
+  `check_upgrades_page`: progress is the level read from the Upgrades page
+  (saved `_level:<name>` in `temp/targets.json`, cleared on prestige; also
+  done when the row is hidden after `level - 1`). Arms when the deepest floor
+  >= `arm_floor`, charges >= `min_charges`, and a read-only page check sees
+  the row; a missing library crop logs once, backs off and never arms. Reads
+  the level and both cost lines; bar short farms the bar's `ore_map` floor,
+  gold short stays on the farm floor, both met taps the row's own Buy once
+  (never Buy All) and counts it only when a fresh frame shows the level rose
+  (`RECHECK_AFTER_BUY_S` 30 s then next check). Logs `[TARGET] name: 13/15,
+  Rafflenium have/need ok, gold have/need ok -> bought 14`.
+  `Beliefs.target_pickaxe_only` + `targets.armed_pickaxe_only()` keep
+  Craft + Buy pickaxe-only on every floor while that target is armed, and
+  `target_farming` / `target_farming_w2` stay true for it. Shared list
+  navigation moved into `features/upgrades_nav.py`; `upgrade_rows.py` adds
+  `Library.get(name)` and `named_row_top()`. `config/config_workflows.py`
+  adds a **disabled** example "Triple Contract Chance 15".
+- Verified: `tools/run_tests.sh` under `nice` for `tests.test_upgrade_targets`
+  (new, 23 tests: levels/done/hidden-maxed, numeric costs, buy-once + level
+  confirmation, gold/bar short, arm_floor/charges, missing crop, hold/release,
+  restart, prestige reset, validation/config, pickaxe-only policy, nav) plus
+  `tests.test_targets`, `test_upgrade_rows`, `test_workflow_engine`,
+  `test_config_safety`, `test_policy_buy`: 248 tests OK. `node --test
+  tests/test_dashboard_editors.cjs`: 10 tests OK (new editor schema test).
+- Unverified: live only, all tests simulated. `UPGRADES_BUY_OFFSET = (760,
+  48)` is estimated from fixture frames and the row's own Buy behaviour in
+  Buy 1/Max is unconfirmed; `w2_triple_contract` icon crop is not committed;
+  Upgrade Bar Cost stacking and floor 72 interpretation remain open. The
+  example stays disabled until the owner calibrates the crop and Buy control
+  on a live frame. Local `config/user_*.json`: none changed.
+
+### Upgrade targets: Triple Contract Chance cost and a design (docs only)
+
+- Owner request: cost of all 20 levels of Triple Contract Chance from floor 72 with no contracts bought, and a target-farming mechanism for run upgrades (later: damage rows).
+- New [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md): wiki formula fitted to the 2026-12-12 in-game level 13 price and the stats exports' `bar_upgrade_cost_reduction` (0.85 without contracts, 0.8075 with Upgrade Bar Cost 1): about 8.6e10 Rafflenium Bars and 2.45e13 gold for 0 -> 20, ~43 h on floor 65. Design: `target_upgrade` page `upgrades` (level-based, per run, number costs incl. gold, arm floor, own-row buy, pickaxe-only Craft + Buy while armed).
+- Not built. Unverified: the row's buy control, the row's library crop, how Upgrade Bar Cost levels stack, gold income on floor 65.
+
+### Auto-fire: no charge saving in the value rows (owner 2026-12-16)
+
+- Problem: owner: bomb scarcity is largely solved, so the slot is about value; "remove the charge saving". Rules that held charges back: the Veinmorpher below `stocks.excess` only inside `STAR_PREFER_ZONE` and only from a 300-charge buffer; Exp from floor 44 unless in excess (38; Happy-Bot 30 / 22); a stock below `stocks.start` counted as empty (so Exp with 50 charges never fired, and #95's fallback skipped it); the step's `resource_min` threshold in guard 7's resource fallback.
+- Change: `features/policy/autofire.abundant`: the value rows (Veinmorpher rows, star park, value order, fallback, guard 7, transmute hold) see any stock with charges as available and the count-keyed rules see abundant stocks (excess 1, band 0, start 1), with `resource_min` cleared. So the Veinmorpher fires on any floor up to `STAR_MAX_FLOOR` and Exp from its excess-tier floor (`excess_from_floor`; `EXP_MIN_FLOOR` and the Exp Gain gate stay). "In excess" keeps its real meaning (a stock that would be wasted): the order's excess entries, the excess exceptions past the destruct floor and below `VEINMORPH_MIN_FLOOR`, and the activity claims (floor moves, `vein_spend`) still use the real thresholds. Target farming, Grainbow hunting (owner: leave as is) and the 3x Experience buff row keep their own stock rules, which pick between bombs rather than save charges; the transmute hold keeps `stocks.start` on both stocks before it begins (owner 2026-12-13, a firing mechanic). The Veinmorpher's reason reads "(no charge saving)" outside the star preference.
+- Expected live (pets, prestige order Exp then Veinmorpher): Exp from floor 38 instead of 44; below 38 the Veinmorpher on any floor with charges, also off the star preference zone. The 300-charge start buffer is gone, so a stock that runs dry may switch on and off with single refilled charges (the 2026-12-07 churn); with current stocks (thousands) that is unlikely.
+- Verified: 1227 tests in the policy, arbiter, replay, Veinmorpher, strategy, floor, hold, pulse, Exp, star, delve and prestige test files; tests that asserted the saving rules now assert the new answers. Not yet seen live.
+
 ### pulse: the Transmuter timed from the auto-fire bar, landing 60 ms before Plenty (owner)
 
 - Problem: the live `pulse` variant (Plenty on auto-fire, the Transmuter tapped every `TRANSMUTE_HOLD_TAP_EVERY_MS`) is blind to the auto-fire cycle. The set is cleared at each Plenty landing and back ~0.48 s later (period 0.6 s), so a blind Transmuter lands on a fresh set only ~20 % of the time. Owner: land the Transmuter 60 ms *before* the auto bomb, so it marks the ores just before Plenty clears them (the transmute+pulse calibration landed the hand bomb 60 ms *after*).

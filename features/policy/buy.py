@@ -77,6 +77,7 @@ class Beliefs:
     exp_gain_level: object = None
     exp_gain_target: int = 0
     exp_gain_ready: bool = False
+    target_pickaxe_only: bool = False   # armed page `upgrades` target (every floor)
 
     @property
     def collecting(self):
@@ -113,6 +114,7 @@ def gather():
         exp_gain_level=econ.exp_gain_level(),
         exp_gain_target=_int(econ.target()),
         exp_gain_ready=bool(econ.exp_gain_ready()),
+        target_pickaxe_only=bool(name) and bool(targets.armed_pickaxe_only()),
     )
 
 
@@ -150,6 +152,9 @@ def upgrades_action(beliefs, strategy):
         return Action(NONE, "no buying record in the strategy")
     if _buy_field(buy, "upgrades", True) is not True:
         return Action(NONE, "strategy buy.upgrades is off")
+    if beliefs.target_pickaxe_only:
+        return Action(PICKAXE, f"target {beliefs.target_armed} is a page upgrades target: "
+                               f"pickaxe only on every floor (saves its bars)")
     if beliefs.collecting:
         return Action(NONE, f"target {beliefs.target_armed} collects its resources: buying skipped")
     floor = _int(beliefs.target_floor)
@@ -190,6 +195,8 @@ def legacy_upgrades_action(record):
     if _buy_field(record.buy, "upgrades", True) is not True:
         return Action(NONE, "legacy: buy.upgrades is off")
     name = targets.armed_name()
+    if name and targets.target_page(name) == "upgrades":
+        return Action(PICKAXE, f"legacy: upgrade target {name} armed: pickaxe only on every floor")
     if name and not targets.waiting_nonbar(name):
         return Action(NONE, f"legacy: target {name} collects its resources")
     if (getattr(state, "target_floor", None) or 0) > WORLD2_TARGET_FLOOR:
@@ -213,6 +220,7 @@ def _signature(beliefs, buy):
     return (beliefs.target_armed, bool(beliefs.target_waiting_nonbar), _int(beliefs.target_floor),
             bool(beliefs.exp_gain_pending), bool(beliefs.world2), _int(beliefs.buy_all_passes),
             _int(beliefs.deepest_floor), _int(beliefs.hold_floor),
+            bool(beliefs.target_pickaxe_only),
             _buy_field(buy, "upgrades", True) is True,
             _int(_buy_field(buy, "buy_all_passes"), 0),
             _buy_field(buy, "buy_all_unlimited", False) is True)

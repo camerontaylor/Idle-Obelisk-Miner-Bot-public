@@ -595,8 +595,8 @@ must land 0-0.133 s after the Transmuter; the default offset is 60 ms.
 
 **The model.** Each fresh frame gives the time since the last auto landing
 from the fill (`phase_of`, in periods, so a game-speed change scales it).
-Since 2026-12-13 (owner, "Fixed timing" below) the period is the setting
-`TRANSMUTE_HOLD_PHASE_PERIOD_MS` (600 ms) and the anchor is fitted over the
+Since 2026-12-13 (owner, "Fixed timing" below) the period is fixed by a
+setting (since 2026-12-16 `GAME_SPEED`: 1250 ms / speed, 2.08x = 600 ms) and the anchor is fitted over the
 recent frames; the period the frames imply is still computed, but only
 logged. Every frame gets a continuous cycle count (cycle index + phase). The
 cycle index between two frames: under 0.5 periods apart, by the fill alone
@@ -702,7 +702,8 @@ clears an unmarked set.
 **Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
 phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
 `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 235) and
-`TRANSMUTE_HOLD_PHASE_PERIOD_MS` (200-4000, 600; 2026-12-13) are registry
+`GAME_SPEED` (1.0-10.0, 2.08; 2026-12-16, replaced
+`TRANSMUTE_HOLD_PHASE_PERIOD_MS`) are registry
 rows in the `transmute_hold` section (Tuning tier), so the dashboard's Settings form shows them
 with their hint, unit and range (generated from `/api/config/schema`), the
 settings API validates them, and they are live (`LIVE_KEYS`: read on
@@ -1080,9 +1081,10 @@ decisions after the live trials, for after-the-fact analysis first:
    error, rms / p95, single frame 26 / 51 ms, fit 13 / 25 ms at 0.43 s
    frames (stream) and 0.29 s (own captures) alike. The simulation has no
    tick-to-tick game jitter, which a longer window would not average.
-3. *Fixed tick length.* The period is the live setting
-   `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (600, the measured live value; the clips
-   showed 582). The least-squares period over the window is logged
+3. *Fixed tick length.* The period is 1250 ms / the live setting
+   `GAME_SPEED` (owner 2026-12-16; it replaced
+   `TRANSMUTE_HOLD_PHASE_PERIOD_MS`, 600 = the value measured at 2.08x; the
+   clips showed 582). The least-squares period over the window is logged
    (`period_fit`, `period_off` past 5 %, the 5-minute summary's "frames
    imply") and drives nothing. A game-speed change therefore needs the
    setting changed; until then the presses drift against the auto ticks
@@ -1106,4 +1108,8 @@ landing, i.e. ~0.54 s after the previous one, between the refill (~0.48 s)
 and the clear. No scheduler thread: the pulse worker taps from its own
 verified frame when the tap falls within `GATE_VALID_S` of it, else it
 re-captures just before. `TRANSMUTE_HOLD_TAP_EVERY_MS` is rounded to whole
-ticks. See CHANGELOG 2026-12-16.
+ticks. See CHANGELOG 2026-12-16. Since then the pulse also runs beside a
+Veinmorpher auto-fire, the period comes from `GAME_SPEED`, and the live
+offset is -40. After a game-speed change, follow AUTOPLAY.md "When the game
+speed changes" (set `GAME_SPEED`, check with `tools/mark_detector.py track
+grpc 60`).
