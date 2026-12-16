@@ -302,21 +302,21 @@ def vein_yield(peek=False):
     suitable floor"): in "delve_stars" a targeted upgrade gives up its farm
     floor while the Veinmorpher is in excess, so star tracking can take the
     miner to a floor where the Veinmorpher fires. `peek=True` is the pure read
-    the shadow beliefs use (no latch move, no log)."""
-    if policy.current().floor_mode != "delve_stars":
-        return False
-    return vein_excess_peek() if peek else _vein_excess()
+    the shadow beliefs use (no latch move, no log).
+
+    Retired 2026-12-16 (owner, "Target beats excess"): an armed target keeps
+    its farm floor over an excess Veinmorpher; only the star buff makes it
+    yield (target_yield). Always False; the callers keep their plumbing."""
+    return False
 
 
 def target_yield():
     """Why a targeted upgrade gives up its farm floor now, or "": the star
     buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
-    before target farming while the buff is on, every floor mode), or the
-    Veinmorpher is in excess in "delve_stars" (vein_yield)."""
+    before target farming while the buff is on, every floor mode). Owner
+    2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield)."""
     if star_buff_active():
         return "the star buff is on"
-    if vein_yield():
-        return "the Veinmorpher is in excess"
     return ""
 
 

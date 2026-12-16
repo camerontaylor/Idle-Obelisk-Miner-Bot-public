@@ -922,6 +922,15 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Triple Contract Chance 17',
              'page': 'upgrades', 'row': 'w2_triple_contract', 'level': 17,
              'costs': 'Rafflenium', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-16: "Add another target to reach level 20 of fuel save
+            # chance", then "Make it lvl 15". World 2 row "Fuel Save Chance" (+0.15%/level, cap 50, unlocks at
+            # player level 185), cost Infernite Bar + gold (wiki Upgrades; the bar icon
+            # matches). Crop w2_fuel_save_chance from the live 11:39 scan (row 1/50,
+            # tests/data/metrics/upgrades_w2_fuel_save_1_50.png). Queued behind Triple
+            # Contract 17. Levels 2-15 ~3.1e10 Infernite (formula fitted to 291e6 at 2).
+            {'type': 'target_upgrade', 'name': 'Fuel Save Chance 15',
+             'page': 'upgrades', 'row': 'w2_fuel_save_chance', 'level': 15,
+             'costs': 'Infernite', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

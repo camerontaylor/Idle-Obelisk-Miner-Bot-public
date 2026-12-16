@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Targets: an armed target beats an excess Veinmorpher; new target Fuel Save Chance 15
+
+- Owner 2026-12-16 ("Target beats excess"), after Triple Contract 17 waited at 16/17 on star floors: an armed target now keeps its farm floor over an excess Veinmorpher; only the star buff makes it yield. `floors.vein_yield()` is retired (always False; its callers in `floors.target_yield`, `policy.activities.target_farm` and `policy.facts` keep their plumbing). (The 11:23-11:41 wait was in fact two long star buffs, 937 s and 138 s.)
+- Owner 2026-12-16: "Add another target to reach level 20 of fuel save chance", then "Make it lvl 15". New step "Fuel Save Chance 15" (page `upgrades`, row `w2_fuel_save_chance`, level 15, `costs` Infernite, `arm_floor` 72), queued behind Triple Contract 17. Row facts: World 2 "Fuel Save Chance", +0.15 %/level, cap 50, unlocks at player level 185, Infernite Bar + gold (wiki Upgrades, oldid 34919; the in-game bar icon matches). Crop from the live 11:39 scan (row_20, 1/50; frame kept as `tests/data/metrics/upgrades_w2_fuel_save_1_50.png`; 1.0 on its row, <= 0.38 against the other crops). Cost: level 2 = 291e6 Infernite + 96e9 gold; levels 2-15 about 3.1e10 Infernite (formula fitted; 2-20 would be ~1.5e11). Farm floor 67 (ore_map).
+- `upgrade_rows.KNOWN_CAPS`: w2_triple_contract 20, w2_fuel_save_chance 50.
+- Verified: test_veinmorph, test_policy_facts, test_policy_activities, test_policy_autofire, test_targets, test_upgrade_targets (+1), test_upgrade_rows (+1), test_challenges, test_arbiter, test_config_safety, test_workflow_engine, test_smart_craft.
+
 ### Upgrades target: the Buy tap is confirmed in game; the after-read waits out a missing row
 
 - Live 11:20:50: "Buy tap at (760,880) on level 15" -> "Buy tapped, row gone (not confirmed)" ~1 s later; the recheck at 11:21:55 read 16/17 (Rafflenium 7.36e9 -> 2.97e9). So `UPGRADES_BUY_OFFSET` (760, row top + 48) buys one level; the confirm was a false negative: right after a buy the row is briefly not found.

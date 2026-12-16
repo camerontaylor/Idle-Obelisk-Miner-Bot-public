@@ -283,9 +283,10 @@ class DelveStarsPriorityTest(unittest.TestCase):
             self.assertFalse(floors.vein_yield())
             floors._last_vein = 2659
             self.assertEqual(floors.active_priority(log=lambda m: None), "stars")
-            self.assertTrue(floors.vein_yield())
+            # owner 2026-12-16 ("Target beats excess"): the target keeps its floor
+            self.assertFalse(floors.vein_yield())
             floors._last_vein = 1950                      # kept down to excess - range
-            self.assertTrue(floors.vein_yield())
+            self.assertFalse(floors.vein_yield())
             floors._last_vein = 1890
             self.assertFalse(floors.vein_yield())
         with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):

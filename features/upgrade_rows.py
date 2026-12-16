@@ -79,6 +79,7 @@ KNOWN_CAPS = {
     "w2_pickaxe_ultra_crit": 13, "w2_omega_crit": 13, "w2_bar_output": 13,
     "w2_pickaxe_super_crit": 18, "w2_bomb_ultra_crit": 18,
     "w2_lootbug_loot_multi": 18,
+    "w2_triple_contract": 20, "w2_fuel_save_chance": 50,   # read in game 2026-12-16
 }
 
 

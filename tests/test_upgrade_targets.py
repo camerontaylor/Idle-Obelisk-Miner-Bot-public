@@ -447,7 +447,9 @@ class UpgradesTickTest(_Base):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "row not found on the page", None, False
 
-        r = self.tick(check=check)
+        # a row whose cap is 15 (the real Triple Contract cap 20 is in KNOWN_CAPS)
+        with mock.patch.dict(upgrade_rows.KNOWN_CAPS, {"w2_triple_contract": 15}):
+            r = self.tick(check=check)
         self.assertEqual(r, f"done ({NAME})")
         self.assertFalse(targets._armed)
         self.assertEqual(targets.level_read(NAME), 15)
@@ -713,6 +715,20 @@ class UpgradesNavigationTest(_Base):
                 mock.patch.object(targets, "tick", return_value="x") as tick:
             self.assertTrue(workflows._step_target_upgrade(step, wf))
         self.assertIs(tick.call_args.kwargs["cancelled"], workflows._cancelled)
+
+    def test_fuel_save_step_follows_triple_contract(self):
+        # owner 2026-12-16: "Add another target to reach level 20 of fuel save chance"
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
+        names = [st["name"] for st in steps]
+        self.assertEqual(names[-2:], [NAME, "Fuel Save Chance 15"])
+        step = steps[-1]
+        self.assertFalse(step.get("_disabled"))
+        self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
+                         ("upgrades", "w2_fuel_save_chance", 15, "Infernite", 72))
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+        self.assertIsNotNone(upgrade_rows.Library().get("w2_fuel_save_chance"))
 
     def test_config_step_is_enabled_and_validates(self):
         # enabled 2026-12-16 after the live calibration (crop + Buy offset)
