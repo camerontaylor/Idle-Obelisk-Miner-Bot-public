@@ -238,7 +238,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   - period 617, offset **-40**: 24 of 24 pulsed clears marked (the bot's prediction runs ~15 ms ahead of the reset, so -40 lands ~55 ms before the clear).
   - Timing: 146 phase taps in 5 min, mean lateness +0 ms, 3 skipped (action lock); 0 tracebacks.
   - The refill on floor 59 comes 0.51-0.54 s after a clear (79-111 ms before the next Plenty at 617 ms), not the 0.48 s of floor 2: the window is ~80-110 ms wide.
-- Game speed (owner): the auto-fire period is 1250 ms / game speed (2.08x = 600, 2.03x ~617 without the contracts buff, 2.06x = 607 with the Leprechaun skin level). `TRANSMUTE_HOLD_PHASE_PERIOD_MS` is fixed, so change it (and `TAP_EVERY_MS` for every tick) with the speed.
+- Game speed (owner): the auto-fire period is 1250 ms / game speed (2.08x = 600, 2.03x ~617 without the contracts buff, 2.06x = 607 with the Leprechaun skin level). Superseded the same day: `GAME_SPEED` replaced `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (see "Game speed setting" above and AUTOPLAY.md "When the game speed changes").
 - Still open: the right offset on other zones (the refill can differ), and the resource gain (not measured: floors changed too fast for `resource_rates.py`).
 
 | File | Key | Old | New |
@@ -247,6 +247,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_PERIOD_MS` | 600 | **617** (patched 01:02:25, live key; measured period) |
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PULSE_OFFSET_MS` | -60 (default) | **-40** (patched ~01:04, live key) |
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_PERIOD_MS`, `TRANSMUTE_HOLD_TAP_EVERY_MS` | 617, 1250 | **607, 607** (patched 02:00:46, live keys; owner: game speed 2.06x after a Leprechaun level, period = 1250 ms / speed; frames measured 606.6-607.1 ms; now every tick: 20 of 22 clears marked on floor 51) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_PERIOD_MS` | 607 | **590** (patched 15:06:34, live key; owner: game speed 2.12x) |
+| `config/user_settings.json` | `transmute_hold.GAME_SPEED` (new, PR #108), `TRANSMUTE_HOLD_PHASE_PERIOD_MS` | -, 590 | **2.12, removed** (GAME_SPEED patched 15:22:56 by the automator after the deploy; the retired period key is dropped on load) |
 
 ### Drone suits: immediate swaps; stars_gold wears Elixir + Starburst without Plenty
 
