@@ -478,7 +478,8 @@ def _note(host, reason, log):
             log(f"[TRANSMUTE_HOLD] transmute+pulse: pressing {NAMES.get(host.pressing, host.pressing)} (slow) "
                 f"while the Transmuter auto-fires")
         else:
-            log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while Plenty auto-fires")
+            log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while "
+                f"{NAMES.get(_slot_bomb(), _slot_bomb())} auto-fires")
     elif host.reason == "":
         log(f"[TRANSMUTE_HOLD] stopped: {reason}")
     elif not (reason == "off" and host.reason is None):
@@ -1038,7 +1039,7 @@ def _long_hold_stop():
     hand = _hand()
     if not hand or (hand.get("bomb"), hand.get("style")) != LONG_HAND:
         return True
-    return _slot_bomb() != "plenty"
+    return _slot_bomb() not in ("plenty", "veinmorph")   # owner 2026-12-16: also the Veinmorpher
 
 
 def wake_resume():

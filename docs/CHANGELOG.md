@@ -185,6 +185,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified: `track video` on a screen recording; menus with bomb icons
   beside white numbers (stats panel) score as marked, so only mine frames count.
 
+### Transmute hold: the Transmuter pulse also beside the Veinmorpher (owner, on `runtime`)
+
+- Owner 2026-12-16: "Set the transmute hold pulse to also fire when
+  veinmorpher is primary (not just plenty)". The long / pulse / alternate
+  modes now also send the Transmuter hand input while the Veinmorpher is the
+  auto-fire bomb (`autofire.HOLD_SLOTS`); the hold then needs the
+  Veinmorpher and the Transmuter stocked (stocks.start), not Plenty. The
+  inverted mode is unchanged. The worker's slot check already follows the
+  decision's slot bomb; the long-mode finger lift and the start log line now
+  name it.
+- Verified: new `test_policy_autofire` test; `test_transmute_hold`,
+  `test_transmute_pulse`, `test_hold_*`, `test_inverted_hold`,
+  `test_arbiter*`, `test_policy_chain_drones`, `test_mine_holds` all OK.
+- First quick change committed straight to `runtime` and deployed at once.
+
 ### Game speed setting replaces the auto-fire period (owner)
 
 - Problem: the auto-fire period (`TRANSMUTE_HOLD_PHASE_PERIOD_MS`) had to be
