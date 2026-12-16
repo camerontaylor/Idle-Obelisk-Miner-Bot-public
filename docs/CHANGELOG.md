@@ -165,6 +165,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Craft + Buy: World 2 row scan off for the long run (owner, on `runtime` only)
+
+- Owner 2026-12-16: "Deactivate the upgrade monitoring that occurs during buy
+  (not applicable to this long run)". The `read_upgrade_rows` step after each
+  Buy All in `craft_and_buy` is commented out (`config/config_workflows.py`).
+  It took about 8 s of page scrolling each pass and fed the Dwarf-quest row
+  data (`temp/upgrade_rows.jsonl`). The before-prestige scan stays. The Exp
+  Bomb gate is unaffected: Exp Gain is saved and only rises, and it is 50
+  against the gate of 24.
+- Temporary: kept on `runtime`, not in `main`. Restore the step to turn it
+  back on.
+- Verified: `test_upgrade_rows` (config test updated), `test_upgrade_targets`,
+  `test_smart_craft`.
+
 ### Transmuter mark detector for every zone; per-clear mark tracker (owner)
 
 - Problem: `features/transmute_marks.count_marks` counts saturated blue

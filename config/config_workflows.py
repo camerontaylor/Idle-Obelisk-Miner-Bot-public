@@ -364,9 +364,11 @@ WORKFLOWS = {
                           'kind': 'gold', 'label': 'after_buy_all'},
                      ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
-                    # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data)
-                    {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
-                     'label': 'craft_and_buy'},
+                    # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data).
+                    # Off on `runtime` for the long never-prestige run (owner 2026-12-16): the
+                    # scan scrolls the page for ~8 s each pass. Restore the step to turn it back on.
+                    # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
+                    #  'label': 'craft_and_buy'},
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],

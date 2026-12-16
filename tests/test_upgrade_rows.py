@@ -829,9 +829,10 @@ class StepTest(unittest.TestCase):
                 for br in st.get("branches", []) or []:
                     yield from walk(br.get("steps", []))
                 yield from walk(st.get("else_steps", []) or [])
-        for slug, label in (("craft_and_buy", "craft_and_buy"), ("prestige", "before_prestige")):
+        # craft_and_buy's scan is off on `runtime` for the long run (owner 2026-12-16)
+        for slug, labels in (("craft_and_buy", []), ("prestige", ["before_prestige"])):
             found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
-            self.assertEqual([st.get("label") for st in found], [label], slug)
+            self.assertEqual([st.get("label") for st in found], labels, slug)
 
 
 if __name__ == "__main__":
