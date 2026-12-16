@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Branch `runtime` for the live bot (owner)
+
+- Owner 2026-12-16: a new branch `runtime` (created from `main` at 33bebe3) is
+  the live checkout's branch (`~/repos/Idle-Obelisk-Miner-Bot`, tracking
+  `fork/runtime`). Quick tweaks, especially settings changes, go to `runtime`
+  and are deployed at once without a PR, merge or review; significant changes
+  go through a PR into `main` with CI, after which `runtime` is rebased onto
+  `main` and deployed. Documented in `AGENTS.md` and `docs/AUTOPLAY.md`.
+- This entry was the first commit made straight on `runtime`.
+
 ### Fuel Save Chance target: goal 13 (done)
 
 - Owner 2026-12-16 ~13:45: "Switch fuel save chance goal to 13 (completed)".

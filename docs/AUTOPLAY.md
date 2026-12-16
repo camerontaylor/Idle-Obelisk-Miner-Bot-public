@@ -127,9 +127,16 @@ emulator kill (the old `restart`) brought it back as a fresh level-1 save.
   branch `main` (remote `fork`; the working branch was `saturn-autoplay` until
   2026-12-13, when the owner had it merged into `main`). Upstream: `origin` =
   AidanP771's fork (read-only), itself a fork of CookieStealer90's repo.
-- saturn's checkout `~/repos/Idle-Obelisk-Miner-Bot` runs the bot; it is
-  on its local branch `main`, which tracks `fork/main`; it is fast-forwarded
-  to `fork/main` and restarted to deploy.
+- saturn's checkout `~/repos/Idle-Obelisk-Miner-Bot` runs the bot; since
+  2026-12-16 it is on its local branch `runtime`, which tracks `fork/runtime`;
+  it is fast-forwarded to `fork/runtime` and restarted to deploy
+  (`~/scratch/obs/deploy_phase.sh` fast-forwards to the branch's upstream).
+- Branches (owner 2026-12-16): quick changes that directly tweak the bot,
+  especially settings changes, go straight to `runtime` (or through the
+  settings API) and are deployed at once, with no PR, merge or review first.
+  Significant changes go through a PR into `main` with CI; after such a PR
+  merges, `runtime` is rebased onto `main` (`git rebase fork/main`,
+  `git push --force-with-lease fork runtime`) and deployed.
 
 ### Recovering a lost save
 
@@ -633,7 +640,7 @@ A Paseo agent watches the bot: **"Obelisk bot watcher (saturn, every 3 h)"**
 (Claude Sonnet 5.5, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
 workspace of this worktree). A heartbeat on itself (`0 * * * *`, hourly since 2026-12-03 at the owner's request,
 Australia/Sydney) runs this checklist; it may fix workflows, templates and
-code (commit, push to `fork/main`, fast-forward the live
+code (commit, push to `fork/runtime`, fast-forward the live
 checkout, `obelisk-bot restart`), resumes an owner pause only after 3 hours,
 and never stops the emulator, touches cloud saves or spends gems. Its
 reports stay in that session. (Codex cannot run it on saturn: its ChatGPT
