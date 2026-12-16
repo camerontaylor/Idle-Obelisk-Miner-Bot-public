@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Upgrades target: the Buy tap is confirmed in game; the after-read waits out a missing row
+
+- Live 11:20:50: "Buy tap at (760,880) on level 15" -> "Buy tapped, row gone (not confirmed)" ~1 s later; the recheck at 11:21:55 read 16/17 (Rafflenium 7.36e9 -> 2.97e9). So `UPGRADES_BUY_OFFSET` (760, row top + 48) buys one level; the confirm was a false negative: right after a buy the row is briefly not found.
+- Change (`features/targets.py`): the after-read polls the whole `UPGRADES_BUY_WAIT_S` (2.5 s) for a level rise; a missing row is "not yet", not an early answer. Every unconfirmed result now saves `temp/targets/after_buy_<name>.png` (row gone, no frame, no change).
+- Verified: tests/test_upgrade_targets (2 new: a briefly missing row still confirms; row gone saves the after frame), test_targets, test_config_safety, test_workflow_engine (197).
+
 ### Triple Contract Chance target 15 -> 17; the Buy tap waits for a still row and logs its result
 
 - Owner 2026-12-16 ~10:30: "Bot eventually got to 15. Please boost the target to 17 now." Levels 6-14 were bought by hand (owner), level 15 reached 10:20:50 and the hold was released. The step is now "Triple Contract Chance 17" (`level` 17; new name, so the per-run level state starts fresh and reads 15 from the page). Levels 16 + 17 cost about 8.2e9 + 1.13e10 Rafflenium (the table x 1.27 measured this run), ~10 h on floor 65.

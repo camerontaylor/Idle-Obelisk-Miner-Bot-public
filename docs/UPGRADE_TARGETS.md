@@ -62,6 +62,10 @@ Rafflenium Bars and 5.13e12 gold (~1.8e10 bars, ~9 h on floor 65); levels
 Contract Chance 15" in `config/config_workflows.py` uses 15 (enabled
 2026-12-16 after the calibration in section 4).
 
+**Buy control confirmed in game 2026-12-16 11:20:50:** the tap at (760, row
+top + 48) bought level 16 (recheck read 16/17). Right after a buy the row is
+briefly not found, so the confirm polls the whole wait window.
+
 **Owner target raised to 17 (2026-12-16 ~10:30)** after level 15 was reached
 at 10:20:50: levels 16 and 17 cost about 8.2e9 and 1.13e10 Rafflenium (table x
 1.27), ~1.95e10 together, ~10 h on floor 65. Step "Triple Contract Chance 17".
