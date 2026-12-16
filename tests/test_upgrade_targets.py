@@ -48,6 +48,17 @@ def _seq(frames):
     return lambda: next(it, None)
 
 
+def _seq_hold(frames):
+    """The frames in order, then the last one again (a still screen)."""
+    it = iter(frames)
+    last = [None]
+
+    def screen():
+        last[0] = next(it, last[0])
+        return last[0]
+    return screen
+
+
 class _Base(unittest.TestCase):
     STEP = {"type": "target_upgrade", "name": NAME, "page": "upgrades",
             "row": "w2_triple_contract", "level": 15, "costs": "Rafflenium",
@@ -175,7 +186,7 @@ class UpgradesPageCheckTest(_Base):
         result, info, bought_now = self.check(
             [scan, scan, scan, gone, gone2], {id(scan): (19, 20)},
             {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 2.4e13}, 3e13,
-            level=20)
+            screen=_seq_hold([scan, scan, scan, gone, gone2]), level=20)
         self.assertEqual(result, "bought")
         self.assertTrue(bought_now)
         self.assertEqual(info["new_level"], 20)
@@ -209,6 +220,31 @@ class UpgradesPageCheckTest(_Base):
                 [scan, scan, scan, after, after], {id(scan): (13, 21), id(after): (13, 21)},
                 {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
         self.assertEqual(result, "Buy tapped, no visible change")
+        self.assertTrue(list((Path(self.tmp.name) / "crops").glob("after_buy_*.png")))
+
+    def test_a_row_briefly_missing_after_the_tap_still_confirms(self):
+        # 2026-12-16 11:20:50 live: the row was not found ~1 s after the
+        # buy, yet the level had risen; the wait covers the whole window.
+        scan, _top = self.frame_and_top()
+        gone = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")
+        after = scan.copy()
+        result, info, bought_now = self.check(
+            [scan], {id(scan): (15, 20), id(after): (16, 20)},
+            {"bar_have": 7.36e9, "bar_need": 5.74e9, "gold_need": 1.85e12}, 3e13,
+            screen=_seq_hold([scan, scan, scan, gone, gone, after]), level=17)
+        self.assertEqual(result, "bought")
+        self.assertTrue(bought_now)
+        self.assertEqual(info["new_level"], 16)
+
+    def test_row_gone_saves_the_after_frame(self):
+        scan, _top = self.frame_and_top()
+        gone = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")
+        with mock.patch.object(targets, "UPGRADES_BUY_WAIT_S", 0.05):
+            result, _info, _bought = self.check(
+                [scan], {id(scan): (15, 20)},
+                {"bar_have": 7.36e9, "bar_need": 5.74e9, "gold_need": 1.85e12}, 3e13,
+                screen=_seq_hold([scan, scan, scan, gone]), level=17)
+        self.assertEqual(result, "Buy tapped, row gone (not confirmed)")
         self.assertTrue(list((Path(self.tmp.name) / "crops").glob("after_buy_*.png")))
 
     def test_gold_short_does_not_tap(self):
@@ -304,7 +340,7 @@ class UpgradesPageCheckTest(_Base):
         result, info, bought_now = self.check(
             [scan, scan, scan, gone, gone], {id(scan): (17, 16)},
             {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 2.4e13}, 3e13,
-            level=18)
+            screen=_seq_hold([scan, scan, scan, gone, gone]), level=18)
         self.assertEqual(result, "Buy tapped, row gone (not confirmed)")
         self.assertFalse(bought_now)
         self.assertIsNone(info["new_level"])

@@ -1086,7 +1086,11 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
                 return lv
             return None
 
-        after, _ = poll_frames(screen, lambda im: after_read(im) is not None,
+        # Wait the whole window for a level rise: right after a buy the row
+        # is briefly not found (2026-12-16 11:20:50 live: "row gone" ~1 s
+        # after the tap, yet the recheck read 16/17), so a missing row is
+        # "not yet", never an early answer.
+        after, _ = poll_frames(screen, lambda im: isinstance(after_read(im), int),
                                UPGRADES_BUY_WAIT_S, sleep=sleep)
         if after is None:
             return "no screenshot after Buy", info, False
@@ -1099,6 +1103,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             # a purchase: a later fresh frame must still miss the row.
             later = screen()
             if later is None:
+                _save_after_buy(name, after)
                 return "Buy tapped, no frame to confirm the row is gone", info, False
             again = after_read(later)
             if again == "gone":
@@ -1108,6 +1113,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
                 if wanted > 0 and level >= wanted - 1 and row_cap and wanted >= row_cap:
                     new_level = wanted
                 else:
+                    _save_after_buy(name, later)
                     return "Buy tapped, row gone (not confirmed)", info, False
             elif isinstance(again, int):
                 new_level = again
