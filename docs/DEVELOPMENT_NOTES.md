@@ -325,7 +325,7 @@ Measured by the agent (not an owner observation) on floor 59 (ice) with Plenty
 on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
 - **Period 617 ms** (16 resets, sd 16 ms; a floor-43 screenrecord the same
   night 616 ms) at game speed 2.03x. The period setting was 600 (2.08x);
-  at 600 the phase prediction drifted 14-76 ms behind. Since 2026-12-16 the
+  at 600 the phase prediction drifted 14-76 ms ahead (early). Since 2026-12-16 the
   period is 1250 ms / `GAME_SPEED` (2.06x 607 ms, 2.12x 590 ms measured);
   after a speed change follow AUTOPLAY.md "When the game speed changes".
 - **Refill 0.51-0.54 s after a clear** (79-111 ms before the next Plenty),
