@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Fuel Save Chance target: goal 13 (done)
+
+- Owner 2026-12-16 ~13:45: "Switch fuel save chance goal to 13 (completed)".
+  The step "Fuel Save Chance 15" becomes "Fuel Save Chance 13" (`level` 13);
+  the row read 13/15 at 13:24, so the target completes at its next check and
+  releases the prestige hold. No other active farming target remains.
+- The step was renamed, so the saved arm of the old name (`_armed`,
+  `_armed_page`, `_farm_floor` in `temp/targets.json`) was cleared by the
+  automator before the restart (backup in `~/scratch/obs`), so no stale name
+  keeps the pickaxe-only guard.
+- Verified: `tests/test_upgrade_targets.py`.
+
 ### Targets: an armed target beats an excess Veinmorpher; new target Fuel Save Chance 15
 
 - Owner 2026-12-16 ("Target beats excess"), after Triple Contract 17 waited at 16/17 on star floors: an armed target now keeps its farm floor over an excess Veinmorpher; only the star buff makes it yield. `floors.vein_yield()` is retired (always False; its callers in `floors.target_yield`, `policy.activities.target_farm` and `policy.facts` keep their plumbing). (The 11:23-11:41 wait was in fact two long star buffs, 937 s and 138 s.)
