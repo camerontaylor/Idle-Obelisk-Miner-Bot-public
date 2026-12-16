@@ -1155,15 +1155,24 @@ def _phase_offset_ms():
     return int(getattr(s, "TRANSMUTE_HOLD_PHASE_OFFSET_MS", 60))
 
 
+AUTO_FIRE_BASE_S = 1.25   # auto-fire period at 1x game speed (measured: 2.08x 600 ms, 2.06x 607, 2.03x 617)
+
+
+def auto_fire_period_s():
+    """The auto-fire period in seconds, 1.25 s / GAME_SPEED, read live (owner
+    2026-12-16: the game speed replaced TRANSMUTE_HOLD_PHASE_PERIOD_MS)."""
+    return AUTO_FIRE_BASE_S / float(getattr(s, "GAME_SPEED", 2.08))
+
+
 def _phase_clock(host):
     """The host's PhaseClock with the period and the latency from their live
     settings, read on every call (owner 2026-12-13: both fixed, no live
-    correction; TRANSMUTE_HOLD_PHASE_PERIOD_MS, TRANSMUTE_HOLD_PHASE_LATENCY_MS).
+    correction; the period from GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS).
     The latency runs from the tap call, so it includes the press when the
     game fires on release."""
     from features import hold_phase
     latency = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235)) / 1000.0
-    period = int(getattr(s, "TRANSMUTE_HOLD_PHASE_PERIOD_MS", 600)) / 1000.0
+    period = auto_fire_period_s()
     if host.phase_clock is None:
         host.phase_clock = hold_phase.PhaseClock(period_s=period, latency_s=latency)
     host.phase_clock.latency = latency
@@ -1737,7 +1746,7 @@ def _pulse_clock(host):
     settings on every call, as `_phase_clock`."""
     from features import hold_phase
     latency = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235)) / 1000.0
-    period = int(getattr(s, "TRANSMUTE_HOLD_PHASE_PERIOD_MS", 600)) / 1000.0
+    period = auto_fire_period_s()
     if host.pulse_clock is None:
         host.pulse_clock = hold_phase.PhaseClock(period_s=period, latency_s=latency)
     host.pulse_clock.latency = latency
@@ -1754,7 +1763,7 @@ def _pulse_phase(host, io, img, ts, start, clock):
     host.frame_arrival on the monotonic clock) with
     TRANSMUTE_HOLD_PULSE_TIMING phase (owner 2026-12-16). Plenty is on
     auto-fire; the auto bomb lands on the timer bar's reset (period
-    TRANSMUTE_HOLD_PHASE_PERIOD_MS) and the set is back ~0.48 s after a
+    1250 ms / GAME_SPEED) and the set is back ~0.48 s after a
     clear, so a Transmuter landing TRANSMUTE_HOLD_PULSE_OFFSET_MS (-60)
     against the next Plenty landing marks the fresh set just before Plenty
     clears it. The bar on this frame syncs the pulse's PhaseClock; the tap

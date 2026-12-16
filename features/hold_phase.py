@@ -26,8 +26,8 @@ tools/phase_calibrate.py re-measures them):
   - Period 0.582 s in the clips (v1 0.5813 mean, sd 0.018 tick to tick; v2
     0.579), 0.600 s in the live trials; over 45 s a fixed period drifts up
     to 0.07 s, so the phase is re-read from the bar on every frame rather
-    than run from a clock. The period itself is the setting
-    TRANSMUTE_HOLD_PHASE_PERIOD_MS (owner 2026-12-13, default 600); the
+    than run from a clock. The period itself is 1250 ms / GAME_SPEED
+    (owner 2026-12-16; default 2.08x = 600 ms); the
     period the frames imply is only logged. Assumed (not measured at
     another speed): the bar's shape scales with the period, so RAMP0 /
     RAMP / REFILL are kept in periods.
@@ -115,7 +115,7 @@ def field_state(img):
 class PhaseClock:
     """The auto-fire cycle as read from the bar, with a fixed period and a
     fixed hand latency (owner 2026-12-13: both come from settings,
-    TRANSMUTE_HOLD_PHASE_PERIOD_MS and TRANSMUTE_HOLD_PHASE_LATENCY_MS; the
+    GAME_SPEED and TRANSMUTE_HOLD_PHASE_LATENCY_MS; the
     caller sets `period` and `latency`, nothing here moves them).
 
     observe(ts, fill): a frame captured at ts (the worker's capture clock)

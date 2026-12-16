@@ -545,7 +545,7 @@ class RegistryTest(unittest.TestCase):
         for key in ("TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
                     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_HAND_TIMING",
                     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS",
-                    "TRANSMUTE_HOLD_PHASE_PERIOD_MS"):
+                    "GAME_SPEED"):
             setting = registry.by_key(key)
             self.assertEqual(setting.section, "transmute_hold", key)
             self.assertIn(key, registry.LIVE_KEYS)
@@ -563,8 +563,9 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual((offset.min, offset.max, offset.default), (0, 1500, 60))
         latency = registry.by_key("TRANSMUTE_HOLD_PHASE_LATENCY_MS")
         self.assertEqual((latency.min, latency.max, latency.default), (0, 2000, 235))
-        period = registry.by_key("TRANSMUTE_HOLD_PHASE_PERIOD_MS")   # owner 2026-12-13: fixed tick length
-        self.assertEqual((period.min, period.max, period.default), (200, 4000, 600))
+        speed = registry.by_key("GAME_SPEED")   # owner 2026-12-16: replaced the fixed tick length
+        self.assertEqual((speed.min, speed.max, speed.default, speed.kind), (1.0, 10.0, 2.08, "float"))
+        self.assertIsNone(registry.by_key("TRANSMUTE_HOLD_PHASE_PERIOD_MS"))
         self.assertIn("fallback", every.hint)
         press = registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS")
         self.assertEqual((press.min, press.max, press.default), (0, 3000, 100))   # 0 = the minimum effective press
@@ -585,9 +586,9 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(fields["TRANSMUTE_HOLD_HAND_TIMING"]["choices"], ["mark", "interval", "phase"])
         self.assertIn("timer bar", fields["TRANSMUTE_HOLD_HAND_TIMING"]["hint"])
         for key, lo, hi in (("TRANSMUTE_HOLD_PHASE_OFFSET_MS", 0, 1500), ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 0, 2000),
-                            ("TRANSMUTE_HOLD_PHASE_PERIOD_MS", 200, 4000)):
+                            ("GAME_SPEED", 1.0, 10.0)):
             f = fields[key]
-            self.assertEqual((f["min"], f["max"], f["unit"]), (lo, hi, "ms"), key)
+            self.assertEqual((f["min"], f["max"], f["unit"]), (lo, hi, "x" if key == "GAME_SPEED" else "ms"), key)
             self.assertFalse(f["restart_required"], key)
             self.assertIn("timing phase", f["hint"], key)
 

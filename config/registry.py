@@ -424,13 +424,15 @@ SETTINGS = (
                  'between the press call and the swipe adds to it. Fixed: a seen clear (fresh then cleared frames, Stone) '
                  'is logged against it (OBELISK_PHASE_TRACE) but does not change it',
             unit="ms", min=0, max=2000),
-    # Owner 2026-12-13: the auto-fire period is fixed, not fitted live; the period
-    # the frames imply is only logged (OBELISK_PHASE_TRACE, the 5-minute summary).
-    Setting("TRANSMUTE_HOLD_PHASE_PERIOD_MS", "transmute_hold", 600, "int",
-            hint='inverted, timing phase: the auto-fire period the presses are planned on (measured live '
-                 '600 ms; the early clips 582). Fixed: the period the timer bar frames imply is logged, not '
-                 'used. Change it when the game speed changes',
-            unit="ms", min=200, max=4000),
+    # Owner 2026-12-16: the game speed replaces TRANSMUTE_HOLD_PHASE_PERIOD_MS;
+    # the auto-fire period is 1250 ms / speed (hold_phase.auto_fire_period_s).
+    # Fixed, not fitted live; the period the frames imply is only logged.
+    Setting("GAME_SPEED", "transmute_hold", 2.08, "float",
+            hint='inverted and pulse, timing phase: the game speed shown in game (e.g. 2.12 for 2.12x). The '
+                 'auto-fire period the taps are planned on is 1250 ms / speed (measured: 2.08x 600 ms, 2.06x '
+                 '607 ms, 2.03x 617 ms). Change it when the game speed changes (contracts, skins, speed '
+                 'upgrades)',
+            unit="x", min=1.0, max=10.0),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "tuning", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
@@ -462,7 +464,7 @@ SETTINGS = (
             hint='pulse: when the Transmuter is tapped. interval (default): every TRANSMUTE_HOLD_TAP_EVERY_MS, '
                  'blind to the auto-fire cycle; phase: timed from the auto-fire timer bar so the Transmuter '
                  'lands TRANSMUTE_HOLD_PULSE_OFFSET_MS against the auto-fire Plenty (an unreadable bar falls '
-                 'back to the interval). Uses TRANSMUTE_HOLD_PHASE_PERIOD_MS, _PHASE_LATENCY_MS and '
+                 'back to the interval). Uses GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS and '
                  '_HAND_PRESS_MS',
             choices=("interval", "phase")),
     Setting("TRANSMUTE_HOLD_PULSE_OFFSET_MS", "transmute_hold", -60, "int",
@@ -539,7 +541,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
-    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "TRANSMUTE_HOLD_PHASE_PERIOD_MS",
+    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE",
