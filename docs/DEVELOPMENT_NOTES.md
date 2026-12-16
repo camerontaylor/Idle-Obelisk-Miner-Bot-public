@@ -319,6 +319,22 @@ on the clock, authorised by the last frame that passed every gate within
 - Owner rule: drones must be on whenever a workflow leaves the mine screen,
   or the no-damage Transmuter wastes its charges while away.
 
+### Transmuter marks on any zone: the value labels (2026-12-16)
+
+- Every Transmuter mark puts a value label above its rock ("25", "33.9e9",
+  "1.61e15"): near-white glyphs with a 1 px dark drop shadow, ~20 px tall on
+  the 900x1600 frame, with the small mark icon (blue and maroon, V ~119)
+  just below the label's left end. Fresh sets have no labels. Neither depends on the
+  rock art, unlike the blue-blob count (Stone only).
+- `features/transmute_marks.count_labels` counts them (icon required, which
+  rejects the floor banner; the icon is searched below the label only,
+  because the Modifiers gem beside "20%" has the same colours).
+- Method: `tools/mark_detector.py track grpc SECS` on the live stream (read
+  only) prints one row per auto-fire clear: labels, marked, tap seen (the
+  Fire button shows a press for ~160 ms). The Transmuter stock is not a fire
+  counter: it regenerates between ticks, craft_and_buy restocks it, and
+  about 1 in 5 fires does not lower it.
+
 ### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
 
 Source: `adb shell screenrecord` clips on saturn (triton

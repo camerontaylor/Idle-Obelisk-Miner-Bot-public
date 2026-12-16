@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-16
 
+### Transmuter mark detector for every zone; per-clear mark tracker (owner)
+
+- Problem: `features/transmute_marks.count_marks` counts saturated blue
+  blobs and is calibrated for Stone only; on other zones (ice, jungle) the
+  count means nothing, so marks could not be checked from frames there.
+- Change: `transmute_marks.count_labels` / `label_boxes` count the Transmuter
+  value labels (white glyphs with a dark drop shadow) that have the mark icon
+  under them; unmarked sets score 0 and marked sets 8-16 on Stone, Jungle (flowers,
+  robot heads) and Valley ice. `tools/mark_detector.py labels` scores frames;
+  `track grpc SECS | video CLIP` scores the last frame before every auto-fire
+  clear and notes whether the Fire button showed a press during the tick.
+  `mark_state` (press-on-mark timing) is unchanged and still Stone-only.
+- Verified: `tests/test_mark_detector.py` with new field crops
+  (`tests/data/mark_detector`: jungle, robots, valley with the floor banner);
+  live `track grpc 90` at GAME_SPEED 2.12: 150 clears, 145 marked, a tap on
+  149 ticks; the 5 unmarked: 2 fresh sets after a tap, 1 darkened field,
+  1 rainbow burst, 1 without a tap.
+- Not verified: `track video` on a screen recording; menus with bomb icons
+  beside white numbers (stats panel) score as marked, so only mine frames count.
+
 ### Game speed setting replaces the auto-fire period (owner)
 
 - Problem: the auto-fire period (`TRANSMUTE_HOLD_PHASE_PERIOD_MS`) had to be
