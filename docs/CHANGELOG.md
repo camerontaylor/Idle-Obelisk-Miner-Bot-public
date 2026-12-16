@@ -230,7 +230,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 - Problem: the live `pulse` variant (Plenty on auto-fire, the Transmuter tapped every `TRANSMUTE_HOLD_TAP_EVERY_MS`) is blind to the auto-fire cycle. The set is cleared at each Plenty landing and back ~0.48 s later (period 0.6 s), so a blind Transmuter lands on a fresh set only ~20 % of the time. Owner: land the Transmuter 60 ms *before* the auto bomb, so it marks the ores just before Plenty clears them (the transmute+pulse calibration landed the hand bomb 60 ms *after*).
 - Change: new live settings `TRANSMUTE_HOLD_PULSE_TIMING` (`interval` default, unchanged behaviour; `phase`) and `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-60). With `phase`, each pulse step reads the timer bar on its own verified frame into a separate `PhaseClock` (period `TRANSMUTE_HOLD_PHASE_PERIOD_MS`, latency `TRANSMUTE_HOLD_PHASE_LATENCY_MS`, press `TRANSMUTE_HOLD_HAND_PRESS_MS`, as the transmute+pulse scheduler), plans the tap at Plenty landing + offset - latency, and taps from the worker if that is within 0.6 s of the frame (else it re-captures just before). `TAP_EVERY_MS` is rounded to whole ticks (1250: every other tick). An unreadable bar falls back to the interval tap. The wait before the tap ends on the owner's pause, the action lock or a waiting workflow. Trace events `pulse`, `pulse-skipped`, `pulse-fallback` (`OBELISK_PHASE_TRACE`); the 5-minute summary adds "N on phase -60 ms, ... late X ms avg"; status tag `pulse@phase-60:tapping`.
-- Verified: `tests/test_transmute_hold.py` `PulsePhaseTest` (7, simulated bar: landings -50 to -55 ms against Plenty, every other tick at 1250, every tick at 600); `test_transmute_hold`, `test_hold_phase`, `test_registry`, `test_settings_patch_api` pass. Live trial: see below.
+- Verified: `tests/test_transmute_hold.py` `PulsePhaseTest` (simulated bar: landings -50 to -55 ms against Plenty, every other tick at 1250, every tick at 600; after CodeRabbit: a late wake, the switch turned off mid-wait and the frame age at each tap); `test_transmute_hold`, `test_hold_phase`, `test_registry`, `test_settings_patch_api` pass. Live trial below.
+- Live trial (2026-12-16 00:58-01:05, floor 59 ice, deploy 8067bf6 = #96 + #97, `OBELISK_PHASE_TRACE=~/scratch/obs/pulse_trace.jsonl`). Method: read-only gRPC frame grabs (~5 ms per capture, monotonic stamps, `~/scratch/pulse-trial/grab.py`), each traced pulse matched to the bar reset seen in the frames, and the last frame before each Plenty clear inspected for Transmuter marks (rainbow bomb icon + value label on every rock):
+  - blind `interval` pulse (baseline, screenrecord floor 43): 3 of 19 clears marked (~16 %);
+  - `phase`, offset -60, period setting 600: the predicted Plenty landing ran 14-76 ms ahead of the real reset (drifting): the true period was **617 ms** (fit over 16 resets; the floor-43 clip 616), so the Transmuter mostly landed before the set was back; no marks seen;
+  - period 617, offset -60: 19 of 24 pulsed clears marked; prediction 4-25 ms ahead of the reset; marks first visible ~70-80 ms before the clear; the misses landed before a late refill;
+  - period 617, offset **-40**: 24 of 24 pulsed clears marked (the bot's prediction runs ~15 ms ahead of the reset, so -40 lands ~55 ms before the clear).
+  - Timing: 146 phase taps in 5 min, mean lateness +0 ms, 3 skipped (action lock); 0 tracebacks.
+  - The refill on floor 59 comes 0.51-0.54 s after a clear (79-111 ms before the next Plenty at 617 ms), not the 0.48 s of floor 2: the window is ~80-110 ms wide.
+- Game speed (owner): the auto-fire period is 1250 ms / game speed (2.08x = 600, 2.03x ~617 without the contracts buff, 2.06x = 607 with the Leprechaun skin level). Superseded the same day: `GAME_SPEED` replaced `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (see "Game speed setting" above and AUTOPLAY.md "When the game speed changes").
+- Still open: the right offset on other zones (the refill can differ), and the resource gain (not measured: floors changed too fast for `resource_rates.py`).
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PULSE_TIMING` | interval | **phase** (patched 00:58:41, live key) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_PERIOD_MS` | 600 | **617** (patched 01:02:25, live key; measured period) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PULSE_OFFSET_MS` | -60 (default) | **-40** (patched ~01:04, live key) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_PERIOD_MS`, `TRANSMUTE_HOLD_TAP_EVERY_MS` | 617, 1250 | **607, 607** (patched 02:00:46, live keys; owner: game speed 2.06x after a Leprechaun level, period = 1250 ms / speed; frames measured 606.6-607.1 ms; now every tick: 20 of 22 clears marked on floor 51) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_PERIOD_MS` | 607 | **590** (patched 15:06:34, live key; owner: game speed 2.12x) |
+| `config/user_settings.json` | `transmute_hold.GAME_SPEED` (new, PR #108), `TRANSMUTE_HOLD_PHASE_PERIOD_MS` | -, 590 | **2.12, removed** (GAME_SPEED patched 15:22:56 by the automator after the deploy; the retired period key is dropped on load) |
 
 ### Drone suits: immediate swaps; stars_gold wears Elixir + Starburst without Plenty
 
