@@ -717,16 +717,17 @@ class UpgradesNavigationTest(_Base):
         self.assertIs(tick.call_args.kwargs["cancelled"], workflows._cancelled)
 
     def test_fuel_save_step_follows_triple_contract(self):
-        # owner 2026-12-16: "Add another target to reach level 20 of fuel save chance"
+        # owner 2026-12-16: "Add another target to reach level 20 of fuel save chance";
+        # goal later 15, then 13 ("Switch fuel save chance goal to 13 (completed)")
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        self.assertEqual(names[-2:], [NAME, "Fuel Save Chance 15"])
+        self.assertEqual(names[-2:], [NAME, "Fuel Save Chance 13"])
         step = steps[-1]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
-                         ("upgrades", "w2_fuel_save_chance", 15, "Infernite", 72))
+                         ("upgrades", "w2_fuel_save_chance", 13, "Infernite", 72))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         self.assertIsNotNone(upgrade_rows.Library().get("w2_fuel_save_chance"))
 

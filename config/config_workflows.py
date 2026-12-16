@@ -928,8 +928,9 @@ WORKFLOWS = {
             # matches). Crop w2_fuel_save_chance from the live 11:39 scan (row 1/50,
             # tests/data/metrics/upgrades_w2_fuel_save_1_50.png). Queued behind Triple
             # Contract 17. Levels 2-15 ~3.1e10 Infernite (formula fitted to 291e6 at 2).
-            {'type': 'target_upgrade', 'name': 'Fuel Save Chance 15',
-             'page': 'upgrades', 'row': 'w2_fuel_save_chance', 'level': 15,
+            # Owner 2026-12-16 ~13:45: "Switch fuel save chance goal to 13 (completed)".
+            {'type': 'target_upgrade', 'name': 'Fuel Save Chance 13',
+             'page': 'upgrades', 'row': 'w2_fuel_save_chance', 'level': 13,
              'costs': 'Infernite', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },
