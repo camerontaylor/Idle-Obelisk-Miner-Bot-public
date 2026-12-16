@@ -331,6 +331,42 @@ toward telling targeted builds when their resources are ready.
 4. Edit the `target_upgrade` step (dashboard workflow editor or `config/user_workflows.json` + `reload_cfg`) with a new `name` (purchases count per name), then resume. Check `[TARGET]` lines and `temp/targets/` crops.
 5. Several `target_upgrade` steps in one workflow run in order: a step waits ("queued behind ...") while an earlier one has not reached its purchases. Current queue (2026-12-03 20:30): Transmuter Bomb Multi (bought 19:53) -> Gild Statue (Obsidian 410m, floor 17; the bar icon matched the Floor Select Obsidian bar within 1 colour step) -> Unlock Deepsea Zone Veins (Lapis + Quartz, floor 44; while a target climbs past World 1 its step reads the deepest floor itself; armed 22:26) -> Gild Statue 3 (VR-Demonite 595.73m, floor 23; Virtual veins 8.96k and 1400 gems, both short at 22:41: 4221 veins, 575 gems). Gild Statue 3 bought 2026-12-04 22:50; Gild Statue 4 (Space veins 11.63k, Meteorite 863.81m, 1500 gems) was bought outside the bot's count; since 2026-12-05 20:40 the target is Gild Statue 5 (Cloud veins 15.14k, Angelite 1.25b, 1600 gems); bought 2026-12-07 ~07:48. Since 2026-12-07 Gilds 6-9 are queued (Radion-73, Copper, VR-Tin, Enemite, wiki costs); statue steps queue strictly in order, even while one waits for veins/gems. A row with `veins` (zone of its first cost) makes star following prefer that zone's star floors while the veins are short (owner 2026-12-04 23:10). Since 2026-12-07 a target short of its `veins` farms them itself: armed, prestige held, on the zone's last floor (Virtual -> 24; bars first), with the Veinmorpher on auto-fire while it has the BOMB_EXCESS_RANGE buffer (`state.target_veins`). Gilds follow the wiki's "Gilded Statue Costs" order (Adamant, Obsidian, VR-Demonite, Meteorite, Angelite, Radion-73, Copper, VR-Tin, Enemite; gems 1200 + 100 each). The wiki's statue names don't match the game's. Two-line labels need their own layout entry in `targets.LAYOUTS` first. Owner order (2026-12-03): World 1 Workshop rows now; World 2 Workshop rows only after the Deepsea veins (Construct Research, Lapis + Quartz 85.2m each, floor 44) and their frequency upgrade; Gilding waits for gems (1073/1300).
 
+### When the game speed changes (owner 2026-12-16)
+
+The phase timings (the Transmuter pulse beside a Plenty or Veinmorpher
+auto-fire, and transmute+pulse) plan on the auto-fire period, which is
+1250 ms / game speed. The bot does not read the speed from the game: the
+live setting `GAME_SPEED` (Settings -> transmute_hold) must match it.
+Measured: 2.03x 617 ms, 2.06x 607 ms, 2.08x 600 ms, 2.12x 590 ms. The
+speed changes with the contracts buff (missing while delving, or after the
+contracts upgrade on deep World 2 before any contract purchase), skins
+(Leprechaun ~1.5 %, more as it levels) and speed upgrades. A wrong value
+drifts the taps against the auto ticks: at 600 ms against a real 617 ms
+the Transmuter landed on an empty field and marked almost nothing.
+
+1. Read the speed in game and set it live, without a restart:
+   `curl -s -X POST localhost:6001/api/config/settings/patch -H
+   'Content-Type: application/json' -d
+   '{"transmute_hold":{"GAME_SPEED":2.12}}'` (back up
+   `config/user_settings.json` first; never the full settings POST).
+2. Leave `TRANSMUTE_HOLD_TAP_EVERY_MS` at or just above one period
+   (607 live): with phase timing it is rounded to whole ticks, so any value
+   from ~0.5 to 1.5 periods taps every tick; 1250 taps every other tick.
+3. Check, read only, while the pulse runs (a `[TRANSMUTE_HOLD] pulse:
+   firing the Transmuter` line in `bot.log` without a later `stopped:`):
+   `cd ~/repos/Idle-Obelisk-Miner-Bot && .venv/bin/python
+   tools/mark_detector.py track grpc 60`. It prints one row per auto-fire
+   clear (Transmuter labels on the last frame before it, marked or not,
+   whether the Fire button showed a press) and a summary. Healthy at 2.12x
+   (2026-12-16 15:40): 145 of 150 clears marked, a tap seen on 149, median
+   clear gap ~587 ms (= the period). Many ticks with a tap but unmarked
+   means the timing is off: re-check the speed, then
+   `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-40 live; the set is back ~480-540 ms
+   after a clear, so the window before the next clear is ~50-110 ms).
+   The median clear gap also shows the real period when the speed shown in
+   game is in doubt.
+4. Record the change in docs/CHANGELOG.md (settings table).
+
 ### Intended next (not built yet)
 
 | Item | Why / how | Notes |
@@ -688,6 +724,10 @@ the dashboard log. Healthy signs:
   dashboard Watchers section shows these three as "watching every 60 s · last
   hit ... · N today" (no countdown); they are no longer in the Workflows list.
 - `[FREEBIES] ... tap close-menu` after each claim.
+- `[TRANSMUTE_HOLD] pulse: ... N Fire tap(s) ... (N on phase -40 ms, 0
+  fallback, ...)` every 5 min while the pulse runs; fallback taps mean the
+  timer bar was unreadable. After a game-speed change follow "When the game
+  speed changes" above.
 - Level readings rising after each prestige.
 
 Warning signs: `NOT found ... [FAIL]` repeating for the same template (a
