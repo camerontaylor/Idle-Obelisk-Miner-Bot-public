@@ -1108,4 +1108,8 @@ landing, i.e. ~0.54 s after the previous one, between the refill (~0.48 s)
 and the clear. No scheduler thread: the pulse worker taps from its own
 verified frame when the tap falls within `GATE_VALID_S` of it, else it
 re-captures just before. `TRANSMUTE_HOLD_TAP_EVERY_MS` is rounded to whole
-ticks. See CHANGELOG 2026-12-16.
+ticks. See CHANGELOG 2026-12-16. Since then the pulse also runs beside a
+Veinmorpher auto-fire, the period comes from `GAME_SPEED`, and the live
+offset is -40. After a game-speed change, follow AUTOPLAY.md "When the game
+speed changes" (set `GAME_SPEED`, check with `tools/mark_detector.py track
+grpc 60`).
