@@ -62,6 +62,10 @@ Rafflenium Bars and 5.13e12 gold (~1.8e10 bars, ~9 h on floor 65); levels
 Contract Chance 15" in `config/config_workflows.py` uses 15 (enabled
 2026-12-16 after the calibration in section 4).
 
+**Owner target raised to 17 (2026-12-16 ~10:30)** after level 15 was reached
+at 10:20:50: levels 16 and 17 cost about 8.2e9 and 1.13e10 Rafflenium (table x
+1.27), ~1.95e10 together, ~10 h on floor 65. Step "Triple Contract Chance 17".
+
 **Measured in the 2026-12-16 run (level 177, row at 2/20):** level 3 cost
 318e6 Rafflenium Bars and 72.0e9 gold. The gold matches the table exactly
 (7.20e10); the bars are 1.27x the table (2.51e8). The formula holds, but this
