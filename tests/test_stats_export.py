@@ -148,6 +148,49 @@ class ExportFlowTest(unittest.TestCase):
         self.assertEqual(game.swipes, se.MAX_SCROLLS)
         self.assertEqual(game.page, "mine")
 
+    def test_success_reports_the_mine(self):
+        clip = FakeClipboard()
+        result, _ = run(FakeGame(clip), clip, self.out)
+        self.assertEqual(result["ended_on"], "mine")
+
+    def test_cleanup_capture_error_keeps_the_result(self):
+        clip = FakeClipboard()
+        game = FakeGame(clip, copies=False)
+        real_screen = game.screen
+        calls = {"n": 0}
+
+        def screen():
+            if game.page == "stats_exported_bubble" and calls["n"] >= 1:
+                raise RuntimeError("adb timeout")
+            if game.page == "stats_exported_bubble":
+                calls["n"] += 1
+            return real_screen()
+
+        logs = []
+        result = se.export(screen, game.tap, game.swipe, lambda _s: None, logs.append,
+                           clipboard=clip, now=0, out_dir=self.out)
+        self.assertFalse(result["ok"])
+        self.assertIn("no export on the clipboard", result["error"])
+        self.assertTrue(result["ended_on"].startswith("unknown (RuntimeError"))
+        self.assertTrue(any("did not get back to the mine" in m for m in logs))
+
+    def test_success_that_cannot_close_says_so(self):
+        clip = FakeClipboard()
+        game = FakeGame(clip)
+        real_tap = game.tap
+
+        def tap(x, y):        # the close X does nothing
+            if game.page == "stats_exported_bubble" and abs(x - 550) < 40:
+                return
+            real_tap(x, y)
+
+        logs = []
+        result = se.export(game.screen, tap, game.swipe, lambda _s: None, logs.append,
+                           clipboard=clip, now=0, out_dir=self.out)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["ended_on"], "menu_page")
+        self.assertTrue(any("did not get back to the mine" in m for m in logs))
+
 
 class ReadersTest(unittest.TestCase):
     def test_templates_and_armed_state_on_live_frames(self):

@@ -220,9 +220,11 @@ def _navigate_and_export(screen, tap, swipe, sleep, log, cancelled):
 
 
 def export(screen, tap, swipe, sleep, log, cancelled=None, clipboard=None, now=None, out_dir=None):
-    """Run the export and save it. Returns {"ok", "path", "summary", "error"}.
-    Starts and ends on the mine; never taps on a screen it does not know."""
-    result = {"ok": False, "path": None, "summary": None, "error": None}
+    """Run the export and save it. Returns {"ok", "path", "summary", "error",
+    "ended_on"}: "ok" is the export (read and saved), "ended_on" the page the
+    way back reached ("mine" normally). Starts and ends on the mine; never
+    taps on a screen it does not know."""
+    result = {"ok": False, "path": None, "summary": None, "error": None, "ended_on": None}
     page = ui_nav.where(screen())
     if page != "mine":
         page = ui_nav.back_to_mine(screen, tap, sleep, log)
@@ -244,8 +246,16 @@ def export(screen, tap, swipe, sleep, log, cancelled=None, clipboard=None, now=N
     except Exception as exc:
         result["error"] = str(exc) if isinstance(exc, ExportError) else f"{type(exc).__name__}: {exc}"
     finally:
-        if ui_nav.where(screen()) != "mine":
-            ui_nav.back_to_mine(screen, tap, sleep, log)
+        # Never let the way back replace the result; report where it ended.
+        try:
+            page = ui_nav.where(screen())
+            if page != "mine":
+                page = ui_nav.back_to_mine(screen, tap, sleep, log)
+        except Exception as exc:
+            page = f"unknown ({type(exc).__name__}: {exc})"
+        result["ended_on"] = page
+        if page != "mine":
+            log(f"[STATS] did not get back to the mine (ended on {page})")
     return result
 
 

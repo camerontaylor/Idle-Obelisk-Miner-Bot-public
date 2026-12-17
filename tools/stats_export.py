@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT))
 
 
 def _adb(device, *args, binary=False):
-    adb = os.environ.get("ADB", "adb")
+    import config.settings as s
+    adb = os.environ.get("ADB") or getattr(s, "ADB", "adb")   # the bot's resolved adb (settings.py)
     out = subprocess.run([adb, "-s", device, *args], capture_output=True, timeout=15, check=True)
     return out.stdout if binary else out.stdout.decode("utf-8", "replace")
 

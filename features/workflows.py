@@ -1210,6 +1210,8 @@ def _step_stats_export(step: dict, wf: dict) -> bool:
             raise stats_export.ExportError("scroll failed")
 
     result = stats_export.export(screen, tap_, swipe, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled)
+    if result.get("ended_on") not in (None, "mine"):
+        _log_step(f"[STATS] ended on {result['ended_on']}, not the mine", wf)
     if result["ok"]:
         summary = result["summary"]
         _log_step("[STATS] exported " + ", ".join(f"{k}={v}" for k, v in summary.items() if v is not None)
