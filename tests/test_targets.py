@@ -291,8 +291,18 @@ class TargetFlowTest(unittest.TestCase):
         targets._blocked_until.clear()
         targets._vein_farm.clear()
         floors.reset_after_prestige()
+        # These flows arm names ("t", "gild") that no loaded workflow has; a
+        # saved arm with no step counts as gone (2026-12-17), so give each
+        # unknown name a stand-in step here.
+        real_find = targets._find_target_step
+        self.steps = mock.patch.object(
+            targets, "_find_target_step",
+            side_effect=lambda name: real_find(name) or {"type": "target_upgrade", "name": name,
+                                                         "page": "workshop", "purchases": 1})
+        self.steps.start()
 
     def tearDown(self):
+        self.steps.stop()
         self.patch.stop()
         self.tmp.cleanup()
         targets.release()
