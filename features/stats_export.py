@@ -146,6 +146,13 @@ MEASURE_S = 12.0                                  # ~21 clears at 2.26x
 MEASURE_MIN_CLEARS = 8
 MEASURE_RATIO = (0.97, 1.08)                      # measured / export speed accepted (2026-12-17: 1.016)
 GAP_TOLERANCE = 0.15                              # a gap off a whole number of periods by more: noise
+# The bar rises in ~18 ms steps over most of a tick, so its rise implies the
+# period on its own. FILL_SHARE: the 0.2 -> 0.8 reading rate against the
+# clear period, calibrated live 2026-12-17 (554 ms clears read as a 604-609
+# ms rise at 1.0, so 0.78 for a ratio of 1).
+FILL_SHARE = 0.78
+RISE_LOW, RISE_HIGH = (0.15, 0.35), (0.65, 0.85)   # per tick: first reading in LOW, last in HIGH
+FILL_RATIO = (0.75, 1.35)                         # clear period / fill-rate period accepted
 
 
 def measure_period(screen, seconds=MEASURE_S, clock=time.monotonic, read_fill=None, cancelled=None):
@@ -156,7 +163,12 @@ def measure_period(screen, seconds=MEASURE_S, clock=time.monotonic, read_fill=No
     (missed clears count as whole ticks). Returns (period_ms, clears)."""
     if read_fill is None:
         from features.hold_phase import read_fill
-    clears, prev, deadline = [], None, clock() + seconds
+    clears, rates, prev, deadline = [], [], None, clock() + seconds
+    low = high = None                       # this tick's rise: (ts, fill) near 0.2 and near 0.8
+
+    def close_tick():
+        if low and high and high[0] > low[0] and high[1] > low[1]:
+            rates.append((high[1] - low[1]) / (high[0] - low[0]))   # bar fraction per second
     while clock() < deadline:
         if cancelled and cancelled():
             return None, "cancelled"
@@ -165,6 +177,13 @@ def measure_period(screen, seconds=MEASURE_S, clock=time.monotonic, read_fill=No
         fill = read_fill(img) if img is not None else None
         if fill is not None and prev is not None and fill < prev[1] - 0.5:
             clears.append((prev[0] + ts) / 2.0)
+            close_tick()
+            low = high = None
+        if fill is not None:
+            if low is None and RISE_LOW[0] <= fill <= RISE_LOW[1]:
+                low = (ts, fill)
+            if low is not None and RISE_HIGH[0] <= fill <= RISE_HIGH[1]:
+                high = (ts, fill)
         prev = (ts, fill) if fill is not None else None
     if len(clears) < MEASURE_MIN_CLEARS:
         return None, f"{len(clears)} clear(s) seen (auto-fire bar not readable?)"
@@ -187,6 +206,13 @@ def measure_period(screen, seconds=MEASURE_S, clock=time.monotonic, read_fill=No
     n = len(ticks)
     mk, mc = sum(ticks) / n, sum(clears) / n
     slope = sum((k - mk) * (c - mc) for k, c in zip(ticks, clears)) / sum((k - mk) ** 2 for k in ticks)
+    if len(rates) < MEASURE_MIN_CLEARS // 2:
+        return None, "bar rise not readable"
+    rates.sort()
+    fill_period = 1.0 / (FILL_SHARE * rates[len(rates) // 2])   # the rise takes FILL_SHARE of a period
+    if not FILL_RATIO[0] <= slope / fill_period <= FILL_RATIO[1]:
+        return None, (f"clears {slope * 1000:.0f} ms apart but the bar fills like a "
+                      f"{fill_period * 1000:.0f} ms period (hidden clears?)")
     return slope * 1000.0, n
 
 

@@ -258,7 +258,8 @@ class FakeBar:
         n, phase = divmod(t, self.period)
         if int(n) in self.skip and phase < 0.3 * self.period:
             return None          # bar covered over this clear
-        return phase / self.period
+        rise = 0.85 * self.period           # live: full for the last ~15% of a tick (~470 of 554 ms)
+        return min(1.0, int(phase / rise * 56) / 56)   # 56 steps, like the live bar
 
 
 class MeasurePeriodTest(unittest.TestCase):
@@ -277,6 +278,17 @@ class MeasurePeriodTest(unittest.TestCase):
     def test_no_bar_or_too_few_clears_is_not_a_measurement(self):
         self.assertIsNone(self.measure(FakeBar(readable=False))[0])
         self.assertIsNone(self.measure(FakeBar(), seconds=3.0)[0])
+
+    def test_every_other_clear_hidden_is_not_a_doubled_period(self):
+        # review PR #112: the clears alone would give a clean 1107.6 ms
+        period, reason = self.measure(FakeBar(skip=range(1, 60, 2)))
+        self.assertIsNone(period)
+        self.assertIn("hidden clears", reason)
+
+    def test_the_fill_rate_agrees_on_a_real_measurement(self):
+        for period_s in (0.4, 0.5538, 0.62):
+            period, _ = self.measure(FakeBar(period_s=period_s))
+            self.assertAlmostEqual(period, period_s * 1000, delta=1.5, msg=period_s)
 
     def test_irregular_clears_are_rejected(self):
         wobble = lambda t: 0.2 * ((int(t / 0.5538) * 7) % 3 - 1) * 0.5538  # noqa: E731
