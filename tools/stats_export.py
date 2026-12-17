@@ -67,6 +67,11 @@ def main(argv=None):
     def log(message):
         print(time.strftime("%H:%M:%S"), message, flush=True)
 
+    from features import ui_nav
+    page = ui_nav.where(screen())
+    if page != "mine":       # someone may be in the game by hand: never close their page
+        log(f"not on the mine ({page}): nothing tapped")
+        return 2
     result = se.export(screen, tap, swipe, time.sleep, log, clipboard=se.GrpcClipboard(args.device))
     print(json.dumps(result, indent=2, default=str))
     return 0 if result["ok"] else 1
