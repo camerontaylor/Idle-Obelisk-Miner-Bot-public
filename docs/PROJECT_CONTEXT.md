@@ -906,7 +906,8 @@ rationale is not documented:
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
   - `target_upgrade` (`name`, `page` workshop / construct_research,
     `row_template`, `costs`, `purchases`, `min_charges`, `check_every_s`; page
-    `upgrades` 2026-12-16: `row`, `level`, `arm_floor`, `costs` the bar,
+    `upgrades` 2026-12-16: `row`, `level`, `arm_floor`, optional `farm_floor`
+    (2026-12-17, overrides `ore_map.best_floor`), `costs` the bar,
     level saved in `temp/targets.json` (`_level:<name>`) and cleared by
     `reset_after_prestige`, missing library crop logs once and never arms,
     row's own Buy tapped once, counted only when a fresh frame shows the

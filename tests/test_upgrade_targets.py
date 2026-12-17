@@ -481,6 +481,22 @@ class UpgradesTickTest(_Base):
         self.assertEqual(self.taps, [])
         self.assertTrue(any("gold short 1.2e11/6.85e11" in m for m in self.logs))
 
+    def test_farm_floor_override_beats_the_best_ore_floor(self):
+        from features import ore_map
+        self.assertEqual(ore_map.best_floor(["Cyrogem"]), 71)
+        self.cfg["costs"], self.cfg["farm_floor"] = ["Cyrogem"], 70
+        self.arm()
+        info = _info(4, bar_have=495e6, bar_need=1.56e9, unmet=["Cyrogem"])
+        info["bar"] = "Cyrogem"
+
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            return "bar short", info, False
+
+        r = self.tick(check=check)
+        self.assertEqual(r, "floor 70 for ['Cyrogem'] requested")
+        self.assertEqual(state.target_floor, 70)
+        self.assertEqual(state.floor_claim["floor"], 70)
+
     def test_bought_log_line_and_recheck_after_buy(self):
         calls = []
 
@@ -723,13 +739,30 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        self.assertEqual(names[-2:], [NAME, "Fuel Save Chance 13"])
-        step = steps[-1]
+        self.assertEqual(names[-3:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 15"])
+        step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
                          ("upgrades", "w2_fuel_save_chance", 13, "Infernite", 72))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         self.assertIsNotNone(upgrade_rows.Library().get("w2_fuel_save_chance"))
+
+    def test_rainbow_vein_chance_step_follows_fuel_save(self):
+        # owner 2026-12-17: Rainbow Vein Chance to level 15, mine floor 70
+        # (floor 71 has Pinnaclite's -25% game speed).
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
+        step = steps[-1]
+        self.assertEqual(step["name"], "Rainbow Vein Chance 15")
+        self.assertFalse(step.get("_disabled"))
+        self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
+                          step["farm_floor"], step["arm_floor"], step["min_charges"],
+                          step["check_every_s"]),
+                         ("upgrades", "w2_rainbow_vein_chance", 15, "Cyrogem", 70, 72, 1700, 300))
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+        self.assertIsNotNone(upgrade_rows.Library().get("w2_rainbow_vein_chance"))
+        self.assertEqual(upgrade_rows.KNOWN_CAPS.get("w2_rainbow_vein_chance"), 30)
 
     def test_config_step_is_enabled_and_validates(self):
         # enabled 2026-12-16 after the live calibration (crop + Buy offset)
@@ -764,10 +797,24 @@ class UpgradesNavigationTest(_Base):
         self.assertEqual((self.cfg["page"], self.cfg["row"], self.cfg["level"],
                           self.cfg["arm_floor"], self.cfg["costs"]),
                          ("upgrades", "w2_triple_contract", 15, 72, ["Rafflenium"]))
+        self.assertIsNone(self.cfg["farm_floor"])
+        self.assertEqual(workflows._target_cfg(dict(self.STEP, farm_floor=70))["farm_floor"], 70)
+        self.assertEqual(targets.target_farm_floor({"farm_floor": 70}), 70)
+        self.assertIsNone(targets.target_farm_floor({}))
         bad = dict(self.STEP)
         bad.pop("row")
         skip = workflows._target_skip(bad, {"steps": [bad]}, workflows._target_cfg(bad))
         self.assertIn("no row name", skip)
+
+    def test_farm_floor_override_only_for_page_upgrades(self):
+        from config.validation import validate_workflows
+        worker = {"type": "target_upgrade", "name": "x", "page": "workshop",
+                  "row_template": "x", "costs": "Tin", "purchases": 1, "farm_floor": 70}
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": [worker]}})
+        bad = dict(self.STEP, farm_floor=0)
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": [bad]}})
 
 
 class UpgradesBuyGuardTest(_Base):

@@ -951,6 +951,21 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Fuel Save Chance 13',
              'page': 'upgrades', 'row': 'w2_fuel_save_chance', 'level': 13,
              'costs': 'Infernite', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-17: "Add a new upgrade target, like the one that
+            # was for Triple Contract Chance. The new one is for Rainbow Vein
+            # Chance, and it should mine on floor 70 to collect the ore
+            # (because 71 has a speed penalty). Set target to 15 levels." World
+            # 2 row "Rainbow Vein Chance" (+0.25%/level, cap 30, unlocks at
+            # player level 195), cost Cyrogem Bar + gold (wiki Upgrades; live
+            # frame at level 196: 4/30, Cyrogem 495e6/1.56e9, gold
+            # 101e12/620e9). Crop w2_rainbow_vein_chance from that live frame
+            # (tests/data/metrics/upgrades_w2_rainbow_vein_chance_4_30.png).
+            # farm_floor 70: ore_map's best Cyrogem floor 71 drops Pinnaclite
+            # 80% (game speed -25%).
+            {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 15',
+             'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 15,
+             'costs': 'Cyrogem', 'farm_floor': 70, 'arm_floor': 72,
+             'min_charges': 1700, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

@@ -516,6 +516,7 @@ STEPS = {
                        "row": optional(text),
                        "level": optional(number(1, 1000, integer=True)),
                        "arm_floor": optional(number(1, 999, integer=True)),
+                       "farm_floor": optional(number(1, 999, integer=True)),
                        "row_template": optional(text),
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
@@ -653,6 +654,9 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
                 _error(f"{sp}.level", "required for page upgrades")
             if step.get("farm") is False:
                 _error(f"{sp}.farm", "page upgrades cannot be buy-only (farm: false)")
+        if kind == "target_upgrade" and step.get("farm_floor") not in (None, "") \
+                and step.get("page") != "upgrades":
+            _error(f"{sp}.farm_floor", "only for page upgrades")
         disabled = inactive or step.get("_disabled", False)
         if not disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),

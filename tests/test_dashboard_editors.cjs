@@ -246,7 +246,7 @@ test('workflow editor accepts the upgrades page target fields', () => {
   const fields = vm.runInContext("STEP_FIELDS.target_upgrade", context);
   const page = fields.find(f => f.k === 'page');
   assert.ok(page.options.includes('upgrades'));
-  for (const key of ['row', 'level', 'arm_floor']) {
+  for (const key of ['row', 'level', 'arm_floor', 'farm_floor']) {
     assert.ok(fields.some(f => f.k === key), key);
   }
 });
