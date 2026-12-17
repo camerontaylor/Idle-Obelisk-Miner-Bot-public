@@ -12,6 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-17
 
+### Archaeology: epic order, Flat Damage + Super Crit vs Exp/Fragment Gain (docs only)
+
+- Owner asked which epic row to raise. `docs/ARCHAEOLOGY.md` table: row 20 to about level 15 first (each level frees one Strength point at the 110-damage breakpoint), then row 21 in pairs. Simulated, 8,000 runs per split (about 1% noise); costs x1.2 per level inferred from two in-game prices.
+
 ### Archaeology optimizer: ability cooldowns carry over between runs (docs and tools only)
 
 - Problem: the engine starts every run with all abilities ready; the owner confirmed in game (2026-12-17) that cooldowns are not reset per run, so the simulator overrated the abilities (free opening casts, a Quake always on the first floor).

@@ -572,6 +572,28 @@ Skill Buff 5 with 5/2/14/0/20: rare 0.2263, epic 0.0788. Row 21 to 10: +4%
 rare, +5% epic. Enrage 0 -> 11 is +0.9% rare, 11 -> 15 nothing. Flurry 1 -> 10
 and Max Stamina +4 move rare -0.7% and epic +7% / +5% (deeper runs).
 
+**Epic: Flat Damage + Super Crit (row 20) vs Exp/Fragment Gain (row 21)**
+(2026-12-17, random cooldown phase, 8,000 runs per split, best split per
+step re-chosen with the respec). Costs grow x1.2 per level (row 20: 6.05 at
+level 3, 26.01 at 11; row 21: 14.93 at 6). Score = relative rare + relative
+epic against 7/2/14/0/18 (rare 0.2166, epic 0.0735):
+
+| Path | Epic spent | Split | Rare | Epic | Score per 100 epic |
+|---|---|---|---|---|---|
+| row 20 -> 12 | 26 | 6/2/16/0/17 | +3.6% | +0.3% | 15 |
+| row 20 -> 13 | 57 | 5/2/16/0/18 | +5.2% | +3.6% | 15 |
+| row 20 -> 14 | 95 | 4/2/18/0/17 | +8.5% | +5.3% | 15 |
+| row 20 -> 15 | 140 | 3/2/18/0/18 | +9.9% | +9.2% | 14 |
+| row 21 -> 8 | 33 | 7/2/17/0/15 | +4.1% | +0.3% | 13 (+XP 0%) |
+| row 21 -> 10 | 80 | 7/2/14/0/18 | +4.0% | +4.8% | 11 (+XP 7%) |
+| row 21 -> 12 | 148 | 7/2/13/0/19 | +5.6% | +7.6% | 9 (+XP 13%) |
+
+Each row 20 level adds ~2 damage, the same as one Strength point at the 110
+breakpoint, so its value is the freed stat point moved into Perception and
+Luck; that ends once Strength is near 2-3. Row 21 levels 7, 9 and 11 add
+only XP (fragment rounding steps), so buy it in pairs. Order: row 20 to
+about 15, then row 21.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
