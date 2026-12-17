@@ -742,6 +742,17 @@ class UpgradesNavigationTest(_Base):
         self.assertEqual(state.target_hold, "")
         self.assertIsNone(targets._armed_saved())
 
+    def test_an_unnamed_step_is_found_by_its_row_template(self):
+        # CodeRabbit, PR #115: a step without `name` is named like _target_cfg names it.
+        from config import config_workflows as cfg_wf
+        unnamed = {"type": "target_upgrade", "page": "workshop", "row_template": "tpl_x", "purchases": 1}
+        bare = {"type": "target_upgrade", "page": "workshop", "purchases": 1}
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"target_upgrade": {"steps": [unnamed, bare]}}):
+            self.assertEqual(workflows._target_cfg(unnamed)["name"], "tpl_x")
+            self.assertFalse(targets.step_missing("tpl_x"))
+            self.assertTrue(targets._step_active("tpl_x"))
+            self.assertFalse(targets.step_missing("target"))
+
     def test_a_failed_workflow_lookup_keeps_the_saved_arm(self):
         from config import config_workflows as cfg_wf
 

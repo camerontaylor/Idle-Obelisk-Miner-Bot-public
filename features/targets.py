@@ -423,7 +423,9 @@ def _find_target_step(name):
         return _LOOKUP_FAILED
     for wf in workflows:
         for st in (wf or {}).get("steps") or []:
-            if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
+            # Same identity as workflows._target_cfg: name, row_template, "target".
+            if isinstance(st, dict) and st.get("type") == "target_upgrade" \
+                    and str(st.get("name") or st.get("row_template") or "target") == name:
                 return st
     return None
 
