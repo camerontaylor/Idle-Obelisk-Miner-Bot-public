@@ -113,6 +113,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 - The first hourly run with the speed check (runtime 18df2a0, 18:18:25) logged `export 2.2572, measured 2.26 (553.5 ms over 21 clears); GAME_SPEED 2.26 unchanged`. The 1.6% gap seen at 13:43 (2.2248) is gone, so the docs, the code comment and the `STATS_EXPORT_GAME_SPEED` hint now say the export value can lag (cause unknown) instead of "reads ~1.6% low". No behaviour change.
 
+### Target: Platinize Statue 4 (Space), farmed (owner, runtime)
+
+- Owner ~18:40: "Add the next statue platinize as a target", "just need to farm singularity until it is finished then buy". The 18:18 stats export shows three statues platinized (`statue_0/6/7_set1` = 3), so the next is the 4th (wiki row: Space veins 250k; Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t; 3250 gems).
+- Step "Platinize Statue 4 (Space)" on page `construct_platinize` after "Platinize Statue 1 (Stone)" in `config/config_workflows.py`, farming (no `farm: False`): the page check marks each cost box met/short and farms `ore_map.best_floor` of the short bars only (Singularity alone: floor 30), Space veins after the bars, then taps Platinize Statue.
+- Verified: workflow validation, `tests.test_targets`, `tests.test_upgrade_targets`, `tests.test_policy_buy`. Unverified: the live cost read for this row (the platinize page layout was calibrated on Platinize 1).
+
 ### Target: Rainbow Vein Chance 10 (was 15; owner, runtime)
 
 - Owner ~16:30: "Switch Rainbow Vein Chance target to 10 levels". Step renamed "Rainbow Vein Chance 10", `level` 10 in `config/config_workflows.py`; other fields unchanged (Cyrogem, `farm_floor` 70, `arm_floor` 72). Live level was 6/30 at 16:29.

@@ -990,6 +990,15 @@ WORKFLOWS = {
              'costs': '-,Tin,Copper,Mithril,Adamant,-', 'purchases': 1, 'min_charges': 1700,
              'check_every_s': 900, 'farm': False,
              'on_done': {'stars': {'STAR_PREFER_ZONE': 'deepest'}, 'bombs': {'PLENTY_FIRST': 'off'}}},
+            # Owner 2026-12-17 ~18:40: "Add the next statue platinize as a target"; "just need
+            # to farm singularity until it is finished then buy". Stats export 18:18: three
+            # statues platinized (statue_0/6/7_set1 = 3), so this is the 4th: wiki row 4
+            # Space 250k; Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t;
+            # 3250 gems. Farms (no `farm: False`): the unmet bar's best floor, then buys.
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 4 (Space)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Space',
+             'costs': '-,Lunarium,Earth-C-137,Meteorite,Singularity,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 300},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs
