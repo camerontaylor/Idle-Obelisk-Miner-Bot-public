@@ -509,6 +509,48 @@ ranks by that share. At 39 points the general splits almost never pass stage
 stage is kept for good, so a few runs on the push split, then a respec back,
 unlock stage 10-12 rows.
 
+### Level 41, Stage 11 (2026-12-17): new breakpoint and the stage 10-13 rows
+
+Profile read 2026-12-17 (owner screenshots): level 41, highest stage 11, live
+split 2/5/9/0/25; Armor Pen 25, Crit 25, Max Stamina 19, Flat Damage +2 20,
+Enrage 11, epic Flat Damage + Super Crit 11, Exp/Fragment Gain (row 21) 6,
+Flurry (row 22) 1. Armor Pen, Crit and Flat Damage +2 levels are inferred
+(the panel damage 101, pen 43 and crit 61.25% fit them); `check` matches the
+panel exactly. The panel showed Atk Speed 2/sec, probably a speed mod active
+at the time; the profile keeps the base 1/sec.
+
+The damage breakpoint is now **110**: rare T1 (440 HP) dies in 4 hits instead
+of 5. Str 7 gives 111 (Str 6: 109). 20,000 runs each:
+
+| Build | Damage | Rare/min | Common/min | Epic/min | XP/min |
+|---|---|---|---|---|---|
+| 2/5/9/0/25 (live) | 101 | 0.1979 | 0.2709 | 0.0698 | 16.17 |
+| **7/2/14/0/18** | 111 | 0.2322 | 0.3229 | 0.0810 | 16.08 |
+| 7/0/20/0/14 | 111 | 0.2496 | 0.3625 | 0.0756 | 14.23 |
+| 7/0/25/0/9 (rare best) | 111 | 0.2594 | 0.3865 | 0.0692 | 12.65 |
+| 6/4/6/0/25 (epic best) | 109 | 0.2002 | 0.2652 | 0.0823 | 19.12 |
+
+7/2/14/0/18 is +17% rare and +16% epic for the same XP: a no-regret move.
+
+One more level of each row, at 7/2/14/0/18:
+
+| Row (cost) | Rare | Epic | XP | Note |
+|---|---|---|---|---|
+| Strength Skill Buff (100 common) | +0.3% | +0.5% | +0.4% | each level adds 0.2 flat per Str point; at 5 levels Str 5 reaches 115 and frees 2 points |
+| Exp Gain / Fragment Gain (14.93 epic) | 0 to +4% | 0 to +5% | +1.8% | fragment drops round to 0.001, so gain comes in steps: 0 at levels 7-8, +4% by 10, +16% by 20 |
+| Max Stamina +4 / Sta Mod Gain (25 epic) | -1.1% | +4.0% | 0 | deeper runs: epic up, rare and common down |
+| Flat Damage + Super Crit (26.01 epic) | +0.4% | +0.8% | +0.4% | |
+| Max Stamina +2 (63.90 rare) | -0.2% | +1.4% | 0 | |
+| Enrage (44.58 rare) | 0 | +0.5% | 0 | |
+| Flurry (9 epic) | 0 | +0.4% | 0 | noise |
+
+With the Strength Skill Buff at 5: 5/2/14/0/20 gives rare 0.2429, epic
+0.0880, XP 16.91 (+5% rare, +9% epic on 7/2/14/0/18); 5/0/18/0/18 gives rare
+0.2574, epic 0.0840. Order: Strength Skill Buff to 5 (commons have no other
+use), then epic into Exp/Fragment Gain (row 21) for the long-run multiplier,
+Max Stamina +4 only when epic is the target; rare into nothing urgent
+(Max Stamina +2 and Enrage are near zero for rare).
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

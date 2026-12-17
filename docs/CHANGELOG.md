@@ -10,6 +10,14 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-17
+
+### Archaeology at level 41, stage 11: 110-damage breakpoint and new rows (docs and tools only)
+
+- Problem: owner asked for the split at level 41 and the value of the rows unlocked at stages 10-13.
+- Change: `tools/arch_optimizer.py` profile (level 41, stage 11, rows 21/22/23/25 added); section "Level 41, Stage 11" in `docs/ARCHAEOLOGY.md`. Result: 7/2/14/0/18 (111 damage, rare T1 in 4 hits); Strength Skill Buff first, then row 21.
+- Verified: `check` matches the stats panel; candidates and one-level ROI at 20,000 simulated runs. Unverified in game: simulated rates; Armor Pen, Crit and Flat Damage +2 levels inferred from the panel.
+
 ## 2026-12-16
 
 ### Transmuter mark detector for every zone; per-clear mark tracker (owner)
