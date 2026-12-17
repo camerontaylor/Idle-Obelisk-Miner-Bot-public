@@ -113,6 +113,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 - The first hourly run with the speed check (runtime 18df2a0, 18:18:25) logged `export 2.2572, measured 2.26 (553.5 ms over 21 clears); GAME_SPEED 2.26 unchanged`. The 1.6% gap seen at 13:43 (2.2248) is gone, so the docs, the code comment and the `STATS_EXPORT_GAME_SPEED` hint now say the export value can lag (cause unknown) instead of "reads ~1.6% low". No behaviour change.
 
+### Target: Rainbow Vein Chance 10 (was 15; owner, runtime)
+
+- Owner ~16:30: "Switch Rainbow Vein Chance target to 10 levels". Step renamed "Rainbow Vein Chance 10", `level` 10 in `config/config_workflows.py`; other fields unchanged (Cyrogem, `farm_floor` 70, `arm_floor` 72). Live level was 6/30 at 16:29.
+- Verified: `tests.test_upgrade_targets`, `tests.test_upgrade_rows`. The saved arm under the old name is not restored by name; the renamed step re-arms through its normal page check (the stale arm was migrated by hand; PR #115 now drops it).
+
 ### Targets: a saved arm whose step was renamed or removed no longer blocks
 
 - Problem: renaming the armed step "Rainbow Vein Chance 15" to "Rainbow Vein Chance 10" (runtime, owner) left `temp/targets.json` `_armed` under the old name. `targets._step_active` counted an unknown name as active, so the restart restore kept it, and `workflows._target_skip` queued the renamed step "behind Rainbow Vein Chance 15 (armed)" with no `[TARGET]` line. Live, the state file was migrated by hand.

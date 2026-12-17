@@ -142,7 +142,7 @@ one of them.
 | `level` | Wanted level, any 1..cap (owner target 15). Done when the row's level box reads >= `level`, or the row is hidden after it was read at `level - 1` or above **and `level` reaches the row's known cap** (the highest cap read this run or `upgrade_rows.KNOWN_CAPS`; the game hides maxed rows). An unknown cap or a wanted level below the cap never completes from a missing row. Replaces `purchases`. |
 | `costs` | The bar behind the bar cost (ore_map name). Gold needs no name. |
 | `arm_floor` | Arm only once the run's deepest floor is >= this (owner: "once reaching 72"). Optional (validated 1..999); without it the row being unlocked is enough. |
-| `farm_floor` | Farm this floor instead of `ore_map.best_floor` for the bar cost. Optional (validated 1..999, rejected outside page `upgrades`). Set on Rainbow Vein Chance 15: floor 70 for Cyrogem, because `ore_map`'s best Cyrogem floor 71 drops Pinnaclite (game speed -25 %). |
+| `farm_floor` | Farm this floor instead of `ore_map.best_floor` for the bar cost. Optional (validated 1..999, rejected outside page `upgrades`). Set on Rainbow Vein Chance 10: floor 70 for Cyrogem, because `ore_map`'s best Cyrogem floor 71 drops Pinnaclite (game speed -25 %). |
 
 ### Behaviour
 
@@ -231,7 +231,7 @@ one of them.
   `w2_triple_contract`, `level` 17, `costs` Rafflenium, `arm_floor` 72,
   `min_charges` 1700, `check_every_s` 300; enabled 2026-12-16 after the icon
   crop and Buy control calibration, section 4), "Fuel Save Chance 13" (owner
-  2026-12-16, Infernite, `arm_floor` 72) and "Rainbow Vein Chance 15" (owner
+  2026-12-16, Infernite, `arm_floor` 72) and "Rainbow Vein Chance 10" (owner
   2026-12-17, Cyrogem, `farm_floor` 70; section 5).
 
 ### Reuse for other upgrades
@@ -274,7 +274,7 @@ learns it; `costs` must name it until an icon-to-bar map exists.
   and the calibration frame test (`tests/test_upgrade_rows.py`); no game
   action of this feature has been checked live yet.
 
-## 5. Rainbow Vein Chance 15 (owner 2026-12-17)
+## 5. Rainbow Vein Chance 10 (owner 2026-12-17)
 
 Owner request: "Add a new upgrade target, like the one that was for Triple
 Contract Chance. The new one is for Rainbow Vein Chance, and it should mine on

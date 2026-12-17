@@ -1021,9 +1021,10 @@ WORKFLOWS = {
             # 101e12/620e9). Crop w2_rainbow_vein_chance from that live frame
             # (tests/data/metrics/upgrades_w2_rainbow_vein_chance_4_30.png).
             # farm_floor 70: ore_map's best Cyrogem floor 71 drops Pinnaclite
-            # 80% (game speed -25%).
-            {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 15',
-             'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 15,
+            # 80% (game speed -25%). Owner 2026-12-17 ~16:30: "Switch Rainbow
+            # Vein Chance target to 10 levels" (was 15).
+            {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 10',
+             'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 10,
              'costs': 'Cyrogem', 'farm_floor': 70, 'arm_floor': 72,
              'min_charges': 1700, 'check_every_s': 300},
         ],

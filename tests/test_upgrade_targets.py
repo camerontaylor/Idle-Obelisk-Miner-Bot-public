@@ -794,7 +794,7 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        self.assertEqual(names[-3:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 15"])
+        self.assertEqual(names[-3:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -809,12 +809,12 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         step = steps[-1]
-        self.assertEqual(step["name"], "Rainbow Vein Chance 15")
+        self.assertEqual(step["name"], "Rainbow Vein Chance 10")
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
                           step["farm_floor"], step["arm_floor"], step["min_charges"],
                           step["check_every_s"]),
-                         ("upgrades", "w2_rainbow_vein_chance", 15, "Cyrogem", 70, 72, 1700, 300))
+                         ("upgrades", "w2_rainbow_vein_chance", 10, "Cyrogem", 70, 72, 1700, 300))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         self.assertIsNotNone(upgrade_rows.Library().get("w2_rainbow_vein_chance"))
         self.assertEqual(upgrade_rows.KNOWN_CAPS.get("w2_rainbow_vein_chance"), 30)
