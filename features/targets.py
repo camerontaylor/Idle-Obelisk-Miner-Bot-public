@@ -404,9 +404,13 @@ def step_done(step):
     return bought(name) >= want
 
 
-def _target_step(name):
+_LOOKUP_FAILED = object()
+
+
+def _find_target_step(name):
     """The target_upgrade step named `name` in any loaded workflow (canonical
-    first), or None."""
+    first), None when no loaded step has that name, or _LOOKUP_FAILED when
+    the workflows could not be read."""
     try:
         from config import config_workflows as cfg_wf
         workflows = []
@@ -416,12 +420,27 @@ def _target_step(name):
         workflows.extend(wf for key, wf in cfg_wf.WORKFLOWS.items()
                          if key != "target_upgrade")
     except Exception:
-        return None
+        return _LOOKUP_FAILED
     for wf in workflows:
         for st in (wf or {}).get("steps") or []:
             if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
                 return st
     return None
+
+
+def _target_step(name):
+    """The target_upgrade step named `name` in any loaded workflow (canonical
+    first), or None."""
+    st = _find_target_step(name)
+    return None if st is _LOOKUP_FAILED else st
+
+
+def step_missing(name):
+    """True when the workflows were read and no target_upgrade step is named
+    `name` (renamed or removed). 2026-12-17: renaming the armed step
+    "Rainbow Vein Chance 15" to "... 10" left the old name armed, and the
+    renamed step queued behind it forever."""
+    return _find_target_step(name) is None
 
 
 def target_page(name):
@@ -653,11 +672,14 @@ def restore_after_restart() -> bool:
 
 
 def _step_active(name):
-    """False when the target step `name` is `_disabled`, done or buy-only
-    (`farm: false` never holds a floor or prestige); an unknown name (a user
-    workflow, a test) counts as active."""
-    st = _target_step(name)
-    if st is not None:
+    """False when the target step `name` is `_disabled`, done, buy-only
+    (`farm: false` never holds a floor or prestige) or missing from every
+    loaded workflow (renamed or removed; user workflows are loaded too). A
+    failed workflow lookup counts as active."""
+    st = _find_target_step(name)
+    if st is None:
+        return False
+    if st is not _LOOKUP_FAILED:
         if st.get("_disabled") or st.get("farm", True) is False:
             return False
         if st.get("page") == UPGRADES_PAGE:

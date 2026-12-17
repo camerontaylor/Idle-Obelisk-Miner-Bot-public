@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-17
 
+### Targets: a saved arm whose step was renamed or removed no longer blocks
+
+- Problem: renaming the armed step "Rainbow Vein Chance 15" to "Rainbow Vein Chance 10" (runtime, owner) left `temp/targets.json` `_armed` under the old name. `targets._step_active` counted an unknown name as active, so the restart restore kept it, and `workflows._target_skip` queued the renamed step "behind Rainbow Vein Chance 15 (armed)" with no `[TARGET]` line. Live, the state file was migrated by hand.
+- Change: `targets._find_target_step` tells a failed workflow lookup (still counts as active) from no step of that name in any loaded workflow (user workflows included), which `_step_active` now counts as inactive, so `restore_after_restart` drops the stale arm. New `targets.step_missing(name)`; `_target_skip` ignores an armed name that is neither in the running workflow nor in any loaded one.
+- Verified: new tests in `tests/test_upgrade_targets.py` (renamed arm dropped on restart, failed lookup keeps it, missing arm does not queue, a real armed step still does); `tests.test_targets` flows that arm made-up names get stand-in steps. Ran test_upgrade_targets, test_targets, test_policy_buy, test_floor_auto, test_detect_floor, test_workflow_safety.
+
 ### Target: Rainbow Vein Chance 15, farms floor 70 (`farm_floor`)
 
 - Problem: the owner asked for a new upgrade target like Triple Contract Chance: **Rainbow Vein Chance to level 15**, mining on **floor 70** for its Cyrogem Bars, because floor 71 has a speed penalty. `target_upgrade` page `upgrades` had no way to choose a farm floor: it always used `ore_map.best_floor`, which for Cyrogem is floor 71 (80 % Cyrogem / 20 % Pinnaclite, Pinnaclite's modifier Game speed -25 %).

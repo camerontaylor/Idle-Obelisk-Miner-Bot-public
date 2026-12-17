@@ -1755,6 +1755,13 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
     # for gems must not stall the next Research row). One target is armed at a
     # time (features/targets.py keeps one): the armed one keeps priority.
     armed = targets.armed_name()
+    in_wf = any(isinstance(o, dict) and o.get("type") == "target_upgrade"
+                and str(o.get("name") or o.get("row_template") or "target") == armed
+                for o in (wf or {}).get("steps") or [])
+    if armed and armed != cfg["name"] and not in_wf and targets.step_missing(armed):
+        # A saved arm whose step was renamed or removed holds nothing
+        # (2026-12-17): it must not queue the other targets behind it.
+        armed = ""
     if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"]:
         return f"{cfg['name']} queued behind {armed} (armed)"
     for other in (wf or {}).get("steps") or []:

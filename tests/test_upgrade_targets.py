@@ -722,6 +722,50 @@ class UpgradesNavigationTest(_Base):
             step["_disabled"] = True
             self.assertFalse(targets._step_active("User Target"))
 
+    def test_a_renamed_armed_step_is_dropped_on_restart(self):
+        # 2026-12-17: "Rainbow Vein Chance 15" was renamed "... 10" while armed;
+        # the old saved name must not hold the floor after the restart.
+        from config import config_workflows as cfg_wf
+        step = dict(self.STEP, name="Renamed 10")
+        workflows_ = {"target_upgrade": {"steps": [step]}}
+        targets._set_armed_saved("Renamed 15", targets.UPGRADES_PAGE)
+        targets._set_saved("_farm_floor", 70)
+        state.target_hold = ""
+        state.target_floor = None
+        targets.clear_claim()
+        with mock.patch.object(cfg_wf, "WORKFLOWS", workflows_):
+            self.assertFalse(targets._step_active("Renamed 15"))
+            self.assertTrue(targets.step_missing("Renamed 15"))
+            self.assertFalse(targets.step_missing("Renamed 10"))
+            self.assertTrue(targets.restore_after_restart())
+        self.assertIsNone(state.target_floor)
+        self.assertEqual(state.target_hold, "")
+        self.assertIsNone(targets._armed_saved())
+
+    def test_a_failed_workflow_lookup_keeps_the_saved_arm(self):
+        from config import config_workflows as cfg_wf
+
+        class Broken:
+            def get(self, *_a):
+                raise RuntimeError("not loaded")
+
+        with mock.patch.object(cfg_wf, "WORKFLOWS", Broken()):
+            self.assertTrue(targets._step_active("Anything"))
+            self.assertFalse(targets.step_missing("Anything"))
+
+    def test_a_missing_armed_step_does_not_queue_the_others(self):
+        from config import config_workflows as cfg_wf
+        step = dict(self.STEP, name="Renamed 10")
+        wf = {"steps": [step]}
+        cfg = workflows._target_cfg(step)
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"target_upgrade": wf}), \
+                mock.patch.object(targets, "armed_name", return_value="Renamed 15"):
+            self.assertEqual(workflows._target_skip(step, wf, cfg), "")
+        other = dict(self.STEP, name="Other")
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"target_upgrade": {"steps": [step, other]}}), \
+                mock.patch.object(targets, "armed_name", return_value="Other"):
+            self.assertIn("queued behind Other (armed)", workflows._target_skip(step, wf, cfg))
+
     def test_workflow_step_passes_its_cancellation_check(self):
         step = dict(self.STEP)
         wf = {"steps": [step]}
