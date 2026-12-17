@@ -409,7 +409,7 @@ def settings_save():
 
 # ============ PATCH + LIVE SETTINGS ============
 
-def patch_settings(patch):
+def patch_settings(patch, source="dashboard"):
     """Merge `patch` ({section: {key: value}}) into user_settings.json and apply the
     changed live settings (config/registry.py LIVE_KEYS) to the settings module at once.
 
@@ -417,6 +417,7 @@ def patch_settings(patch):
     browser, the Home card, a hand edit of the file) cannot write its stale values back.
     The merged document is validated as a whole before anything is written or applied.
     Returns {"live": [{"key", "old", "new"}], "restart": [key, ...]}: what changed.
+    `source` names who changed it in bot.log (the dashboard, or e.g. the stats export).
     """
     from config import settings as s
     patch = _drop_posted_strategy(patch)
@@ -465,7 +466,7 @@ def patch_settings(patch):
         # bot.log, not only the dashboard (inv. 5.16): a run review can see when a mode changed.
         from core.file_logger import bot_log
         for key, old, new in changes:
-            bot_log(f"[SETTINGS] {key}: {old} -> {new} (dashboard)", "TXT")
+            bot_log(f"[SETTINGS] {key}: {old} -> {new} ({source})", "TXT")
     for change in live:
         _push_log(f"[CONFIG] {change['key']} {change['old']} -> {change['new']} (live, saved)")
     if restart:

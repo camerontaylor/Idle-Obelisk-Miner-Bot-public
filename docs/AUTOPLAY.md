@@ -335,8 +335,15 @@ toward telling targeted builds when their resources are ready.
 
 The phase timings (the Transmuter pulse beside a Plenty or Veinmorpher
 auto-fire, and transmute+pulse) plan on the auto-fire period, which is
-1250 ms / game speed. The bot does not read the speed from the game: the
-live setting `GAME_SPEED` (Settings -> transmute_hold) must match it.
+1250 ms / game speed. The live setting `GAME_SPEED` (Settings ->
+transmute_hold) must match it. Since 2026-12-17 the hourly workflow "Stats:
+export JSON" sets it: after each export it measures the auto-fire period on
+the mine (~12 s of timer-bar resets, read only) and patches `GAME_SPEED` to
+1250 ms / period, rounded to two decimals like the menu
+(`STATS_EXPORT_GAME_SPEED`, on by default). The `[STATS] game speed:` line
+logs the export's `game_speed_multi` beside it; that value reads about 1.6%
+low (2.2248 against the menu's 2.26 and a measured 553.8 ms) and is not
+used. The steps below remain the manual way.
 Measured: 2.03x 617 ms, 2.06x 607 ms, 2.08x 600 ms, 2.12x 590 ms. The
 speed changes with the contracts buff (missing while delving, or after the
 contracts upgrade on deep World 2 before any contract purchase), skins

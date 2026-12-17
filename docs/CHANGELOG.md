@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-17
 
+### Stats export sets GAME_SPEED from the measured auto-fire period
+
+- Problem: `GAME_SPEED` (the phase timing's period, 1250 ms / speed) was set by hand and had gone stale (2.12, 590 ms, against a real 2.26, 553.8 ms). The owner asked for the speed to be read at each export and set where it affects the timing. The export's `game_speed_multi` (2.2248) is about 1.6% below the menu's 2.26 and the measured period, so it cannot be used directly.
+- Change: after each export, still on the mine, `stats_export.measure_period` reads ~12 s of auto-fire timer-bar resets (read only), takes the least-squares period (missed clears count as whole ticks; irregular gaps, fewer than 8 clears, or a value outside 0.97-1.08x the export are rejected) and `sync_game_speed` patches `GAME_SPEED` to 1250 / period rounded to two decimals, through `web.config_api.patch_settings` (saved and live; it now takes a `source` for the bot.log line). New live setting `STATS_EXPORT_GAME_SPEED` (transmute_hold, on). One `[STATS] game speed: export X, measured Y (P ms over N clears); GAME_SPEED A -> B` line. Owner, same day: the workflow is switched on hourly, and `GAME_SPEED` was patched to 2.26 by hand at 15:10 (backup `temp/user_settings.bak-20261217-gamespeed`).
+- Verified: `measure_period` on live gRPC frames, read only, 15:14: 553.7 ms over 21 clears and 553.6 ms over 13 (2.26). `tests/test_stats_export.py` (synthetic bar: exact period, missed clears, no bar, too short, irregular; every sync branch; the real settings patch saves and applies), `test_settings_patch_api`, `test_workflow_engine`, `test_workflow_safety`.
+- Not verified: the measurement inside the bot's hourly run (the workflow's own capture path).
+
+| Local file | Change |
+|---|---|
+| `config/user_settings.json` | `transmute_hold.GAME_SPEED` 2.12 -> 2.26 (owner reading, measured 2.257) |
+| `temp/workflow_auto.json` | `stats_export` on (owner: hourly) |
+
 ### Stats export over the emulator clipboard (gRPC)
 
 - Problem: the in-game "Export Stats To JSON" only copies to the Android clipboard; reading it took a manual Chrome paste page on the emulator (adb reverse + textarea), so exports were rare and by hand.
