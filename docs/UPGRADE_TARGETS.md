@@ -6,6 +6,8 @@ decision 2026-12-16: the target is 15, not 20) once the run reaches floor 72,
 before any contract has been bought: about 1.8e10 Rafflenium Bars and 5.13e12
 gold from 0, ~9 h on floor 65 at ~2e9 bars/h. Later uses: other key run
 upgrades, for example the World 2 Pickaxe Damage and Bomb Damage rows.
+Second target (owner 2026-12-17): **Rainbow Vein Chance to level 15**, farmed
+on floor 70 (section 5).
 
 ## 1. Cost of Triple Contract Chance 0 -> 20
 
@@ -136,10 +138,11 @@ one of them.
 
 | Field | Meaning |
 | --- | --- |
-| `row` | The `upgrade_rows` library name (icon + bar icon crop). `w2_triple_contract` is not in the library yet: the first scan with the row unlocked learns its crop in `temp/upgrade_rows/`, and it is committed under that name. |
+| `row` | The `upgrade_rows` library name (icon + bar icon crop under `images/workflows/menu/this_prestige/upgrades/rows/`). `w2_triple_contract`, `w2_fuel_save_chance` and `w2_rainbow_vein_chance` are committed; for any other row the first scan with it unlocked learns its crop in `temp/upgrade_rows/`, and it is committed under that name. |
 | `level` | Wanted level, any 1..cap (owner target 15). Done when the row's level box reads >= `level`, or the row is hidden after it was read at `level - 1` or above **and `level` reaches the row's known cap** (the highest cap read this run or `upgrade_rows.KNOWN_CAPS`; the game hides maxed rows). An unknown cap or a wanted level below the cap never completes from a missing row. Replaces `purchases`. |
 | `costs` | The bar behind the bar cost (ore_map name). Gold needs no name. |
 | `arm_floor` | Arm only once the run's deepest floor is >= this (owner: "once reaching 72"). Optional (validated 1..999); without it the row being unlocked is enough. |
+| `farm_floor` | Farm this floor instead of `ore_map.best_floor` for the bar cost. Optional (validated 1..999, rejected outside page `upgrades`). Set on Rainbow Vein Chance 15: floor 70 for Cyrogem, because `ore_map`'s best Cyrogem floor 71 drops Pinnaclite (game speed -25 %). |
 
 ### Behaviour
 
@@ -168,7 +171,8 @@ one of them.
    `row not found` and never a hidden-maxed completion. Cancellation is
    checked between frames, swipes and before the Buy tap. Find the row by
    `row`; read its level and both cost lines.
-   - bar short: farm the bar (farm floor from `ore_map`, 65 for Rafflenium).
+   - bar short: farm the bar (farm floor from `ore_map`, 65 for Rafflenium;
+     `farm_floor` overrides it, 70 for Rainbow Vein Chance's Cyrogem).
    - bar met, gold short: stay on the farm floor (ore income keeps coming);
      log `gold short have/need`.
    - both met: tap the row's own buy button once (never Buy All), re-read the
@@ -209,7 +213,8 @@ one of them.
   (canonical and user workflows) via `config_workflows.WORKFLOWS`, and the
   page is saved with the armed identity (`_armed_page`) so a user-workflow
   target keeps its pickaxe-only hold after a restart.
-- `features/workflows.py`: `_target_cfg` reads `row`/`level`/`arm_floor`;
+- `features/workflows.py`: `_target_cfg` reads `row`/`level`/`arm_floor`/`farm_floor`
+  (`targets.target_farm_floor` validates the override at use time);
   `_target_skip` and `_step_target_upgrade` use level progress for upgrades
   steps; `target_farming` and `target_farming_w2` stay true for an armed
   upgrades target.
@@ -217,14 +222,17 @@ one of them.
   only for an armed upgrades target on every floor; legacy and table paths
   share it.
 - `config/validation.py` and `web/static/js/dashboard-workflow-editor-core.js`:
-  `upgrades` page choice, `row` and `level` (1..1000), `arm_floor` (1..999);
+  `upgrades` page choice, `row` and `level` (1..1000), `arm_floor` (1..999),
+  `farm_floor` (1..999, page `upgrades` only);
   row and non-empty level are required for page `upgrades`, and `farm:
   false` is rejected (a run upgrade cannot be buy-only). The editor `level`
   hint explains the hidden-row cap rule.
-- `config/config_workflows.py`: step "Triple Contract Chance 15" (`row`
-  `w2_triple_contract`, `level` 15, `costs` Rafflenium, `arm_floor` 72,
-  `min_charges` 1700, `check_every_s` 300), enabled 2026-12-16 after the
-  icon crop and Buy control calibration (section 4).
+- `config/config_workflows.py`: steps "Triple Contract Chance 17" (`row`
+  `w2_triple_contract`, `level` 17, `costs` Rafflenium, `arm_floor` 72,
+  `min_charges` 1700, `check_every_s` 300; enabled 2026-12-16 after the icon
+  crop and Buy control calibration, section 4), "Fuel Save Chance 13" (owner
+  2026-12-16, Infernite, `arm_floor` 72) and "Rainbow Vein Chance 15" (owner
+  2026-12-17, Cyrogem, `farm_floor` 70; section 5).
 
 ### Reuse for other upgrades
 
@@ -265,3 +273,59 @@ learns it; `costs` must name it until an icon-to-bar map exists.
 - Behaviour is covered by simulated tests (`tests/test_upgrade_targets.py`)
   and the calibration frame test (`tests/test_upgrade_rows.py`); no game
   action of this feature has been checked live yet.
+
+## 5. Rainbow Vein Chance 15 (owner 2026-12-17)
+
+Owner request: "Add a new upgrade target, like the one that was for Triple
+Contract Chance. The new one is for Rainbow Vein Chance, and it should mine on
+floor 70 to collect the ore (because 71 has a speed penalty). Set target to 15
+levels."
+
+### Row and cost
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Row | "Rainbow Vein Chance", +0.25 % per level, max 30, unlocks at player level 195, costs Cyrogem Bar + gold | wiki [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) (read 2026-12-10, v2.2.61; notes 2026-12-10) |
+| Live row at player level 196 | 4/30, Cyrogem Bars 495e6/1.56e9 (next level), gold 101e12/620e9 | live read-only Upgrades frame 2026-12-17 ~04:53 (`tests/data/metrics/upgrades_w2_rainbow_vein_chance_4_30.png`, row top 962) |
+| Crop | `images/workflows/menu/this_prestige/upgrades/rows/w2_rainbow_vein_chance.png` (70x116, icon + Cyrogem bar icon) | `upgrade_rows.icon_crop` at row top 962 |
+| Bar cost per level | level 4 costs 1.56e9 bars, so base x N implies base 390e6 bars (this run's multipliers); levels 1-10 sum = 55 x base = 2.15e10 bars, levels 11-15 add 6.88e10 bars -> **0 -> 15 about 9.0e10 Cyrogem Bars** (4 -> 15 about 8.6e10, level 15 alone 2.17e10) | wiki cost formula, fitted to the live level 4 price |
+| Gold | base 155e9 (620e9 / 4); 0 -> 15 about **3.6e13 gold** (4 -> 15 about 3.4e13) | same formula; live 101e12 gold held covers most of it |
+
+The bar total is about 4x the Triple Contract 0 -> 15 total (~2.3e10
+Rafflenium); at that farm's ~2e9 bars/h it is ~40 h for 4 -> 15 (Cyrogem's
+own rate on floor 70 is unverified). Gold is not a constraint.
+
+### Farm floor 70 (`farm_floor`)
+
+`ore_map.best_floor(["Cyrogem"])` is **floor 71** (80 % Cyrogem / 20 %
+Pinnaclite), the ore pair shared with floor 72 (50/50). Pinnaclite's floor
+modifier is **Game speed -25 %**, so the owner asked for **floor 70**
+(50 % Blood-Onyx / 50 % Cyrogem, no speed penalty). The new optional step
+field `farm_floor` overrides `ore_map.best_floor` in `upgrades_tick`
+(`targets.target_farm_floor`); validation accepts it only on page
+`upgrades` (1..999), and the dashboard editor has a "Farm Floor Override"
+field.
+
+### Step and calibration
+
+`config/config_workflows.py`: `{"type": "target_upgrade", "name": "Rainbow
+Vein Chance 15", "page": "upgrades", "row": "w2_rainbow_vein_chance",
+"level": 15, "costs": "Cyrogem", "farm_floor": 70, "arm_floor": 72,
+"min_charges": 1700, "check_every_s": 300}`, queued after "Fuel Save Chance
+13".
+
+- Calibrated 2026-12-17 at player level 196 on the live Upgrades frame (row
+  top 962, 4/30, Cyrogem 495e6/1.56e9, gold 101e12/620e9): the crop scores
+  1.0 on its own row, <= 0.39 on every other row of that frame and <= 0.57
+  against every other W2 library crop (highest: `w2_golden_vein_chance`), and
+  `named_row_top` finds it in no other test frame.
+- `KNOWN_CAPS["w2_rainbow_vein_chance"] = 30` from the wiki (live 4/30).
+- Tests: `tests/test_upgrade_rows.py`
+  (`test_the_rainbow_vein_chance_row_is_named_with_its_cost`),
+  `tests/test_upgrade_targets.py`
+  (`test_rainbow_vein_chance_step_follows_fuel_save`,
+  `test_farm_floor_override_beats_the_best_ore_floor`,
+  `test_farm_floor_override_only_for_page_upgrades`), and
+  `tests/test_dashboard_editors.cjs`.
+- Not verified in game: the target arming and Buy tap on this row (same code
+  path as Triple Contract Chance).

@@ -1724,6 +1724,7 @@ def _target_cfg(step: dict) -> dict:
         "row": str(step.get("row") or ""),
         "level": _num("level", 1),
         "arm_floor": _num("arm_floor", 0) if step.get("arm_floor") not in (None, "") else None,
+        "farm_floor": _num("farm_floor", 0) if step.get("farm_floor") not in (None, "") else None,
         "costs": targets.parse_costs(step.get("costs")),
         "purchases": _num("purchases", 1),
         "min_charges": _num("min_charges", 1700),

@@ -363,6 +363,18 @@ def _wanted_level(cfg_or_step):
         return 0
 
 
+def target_farm_floor(cfg):
+    """The step's `farm_floor` override (page `upgrades`), or None. Owner
+    2026-12-17: Rainbow Vein Chance farms floor 70 for Cyrogem instead of
+    ore_map's best floor 71, because floor 71 drops Pinnaclite (-25 % game
+    speed)."""
+    try:
+        floor = int(cfg.get("farm_floor") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return floor if floor > 0 else None
+
+
 def target_done(cfg):
     """True when a normalized target cfg is done: for page `upgrades` the
     read level reached `level` (or the row was hidden after `level - 1`,
@@ -1481,7 +1493,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     if _unmet is None:
         _unmet = [bar] if bar else []
     wanted_bars = _unmet if _unmet else ([bar] if bar else [])
-    floor = ore_map.best_floor(wanted_bars)
+    floor = target_farm_floor(cfg) or ore_map.best_floor(wanted_bars)
     reach = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if floor is not None and reach < floor and floors._world1_done \
             and time.time() - floors._floor_checked >= 60:
