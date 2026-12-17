@@ -551,6 +551,27 @@ use), then epic into Exp/Fragment Gain (row 21) for the long-run multiplier,
 Max Stamina +4 only when epic is the target; rare into nothing urgent
 (Max Stamina +2 and Enrage are near zero for rare).
 
+**Ability cooldowns are not reset between runs** (owner, in game,
+2026-12-17). The engine starts every run with Enrage, Flurry and Quake ready
+(`core/skills.py`, cooldowns start at 0), which gives each run a free opening
+cast, and a Quake always on the first floor. `arch_optimizer.py` now starts
+each run at a random point in every cooldown (an approximation of cooldowns
+carried over from the previous run; `--abilities-ready` restores the engine's
+behaviour). Results before 2026-12-17 used ready abilities and overrate them.
+At 7/2/14/0/18 (20,000 runs):
+
+| Abilities | Ready at run start (old) | Random phase (game) |
+|---|---|---|
+| none | rare 0.2011, epic 0.0607 | rare 0.2006, epic 0.0608 |
+| all three | rare 0.2322, epic 0.0810 | rare 0.2167, epic 0.0732 |
+| value of the three | +15% rare, +33% epic | +8% rare, +20% epic |
+
+With the random phase the level 41 ranking holds: 7/2/14/0/18 rare 0.2167,
+epic 0.0732 against the live 2/5/9/0/25 at 0.1841 and 0.0625. Strength
+Skill Buff 5 with 5/2/14/0/20: rare 0.2263, epic 0.0788. Row 21 to 10: +4%
+rare, +5% epic. Enrage 0 -> 11 is +0.9% rare, 11 -> 15 nothing. Flurry 1 -> 10
+and Max Stamina +4 move rare -0.7% and epic +7% / +5% (deeper runs).
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

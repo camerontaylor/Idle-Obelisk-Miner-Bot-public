@@ -52,12 +52,34 @@ CAP = {'Str': 50, 'Agi': 50, 'Per': 25, 'Int': 25, 'Luck': 25}
 TIER = {'common': 1, 'rare': 2, 'epic': 3}
 
 
-def load_engine(path, cards=None):
+def load_engine(path, cards=None, ready=False):
     CARDS.update(cards or {})  # also runs in each pool worker (spawn start method)
     sys.path.insert(0, os.path.join(os.path.expanduser(path), 'public'))
     global Player, CombatSimulator
     from core.player import Player
     from engine.combat_loop import CombatSimulator
+    if not ready:
+        _random_ability_phase()
+
+
+def _random_ability_phase():
+    """Start each run with ability cooldowns at a random point.
+
+    The engine starts every run with Enrage, Flurry and Quake ready. In game they
+    are not reset between runs (owner, 2026-12-17), so a run starts at an arbitrary
+    point in each cooldown. --abilities-ready restores the engine's behaviour."""
+    from core.skills import SkillManager
+    init = SkillManager.__init__
+    if getattr(init, '_random_phase', False):
+        return
+
+    def patched(self, player, skill_cache=None):
+        init(self, player, skill_cache)
+        self.enrage_cd = random.uniform(0, self.enrage_cd_max)
+        self.flurry_cd = random.uniform(0, self.flurry_cd_max)
+        self.quake_cd = random.uniform(0, self.quake_cd_max)
+    patched._random_phase = True
+    SkillManager.__init__ = patched
 
 
 def make(stats, upgrades=None):
@@ -137,6 +159,8 @@ def main():
     ap.add_argument('--engine', default=os.environ.get('ARCH_OPTIMIZER', '~/scratch/IoM-Arch-Optimizer-Web'))
     ap.add_argument('--set', action='append', default=[], metavar='ROW=LEVEL',
                     help='override an upgrade row for this run, e.g. 15=10 (Flat Damage +2 level 10)')
+    ap.add_argument('--abilities-ready', action='store_true',
+                    help="engine default: abilities ready at the start of every run (not the game's behaviour)")
     ap.add_argument('--card', action='append', default=[], metavar='CARD=LEVEL',
                     help='override a block card for this run, e.g. dirt1=2 (gilded)')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -154,7 +178,7 @@ def main():
     args = ap.parse_args()
     upg = {int(k): int(v) for k, v in (x.split('=') for x in args.set)}
     cards = {k: int(v) for k, v in (x.split('=') for x in args.card)}
-    load_engine(args.engine, cards)
+    load_engine(args.engine, cards, args.abilities_ready)
 
     if args.cmd == 'check':
         p = make(CURRENT, upg)
@@ -169,7 +193,7 @@ def main():
         builds = list(grid(points))
         t0 = time.time()
         print(f"{len(builds)} splits of {points} points x {args.runs} runs, {args.jobs} jobs", flush=True)
-        with Pool(args.jobs, load_engine, (args.engine, cards)) as pool:
+        with Pool(args.jobs, load_engine, (args.engine, cards, args.abilities_ready)) as pool:
             first = pool.map(_job, [(b, args.runs, 7, upg) for b in builds], chunksize=64)
             first.sort(key=lambda x: -x[1][args.target])
             top = [b for b, _ in first[:args.top]]
@@ -180,7 +204,7 @@ def main():
             print(line(fmt(b), b, r, upg))
         print("Confirm the leaders (and current) with: compare <builds> (20,000 runs each)")
     else:
-        with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine, (args.engine, cards)) as pool:
+        with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine, (args.engine, cards, args.abilities_ready)) as pool:
             res = pool.map(_job, [(b, args.runs, 21, upg) for b in args.builds])
         for b, r in res:
             print(line(fmt(b), b, r, upg))

@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-17
 
+### Archaeology optimizer: ability cooldowns carry over between runs (docs and tools only)
+
+- Problem: the engine starts every run with all abilities ready; the owner confirmed in game (2026-12-17) that cooldowns are not reset per run, so the simulator overrated the abilities (free opening casts, a Quake always on the first floor).
+- Change: `tools/arch_optimizer.py` starts each run at a random point in each ability cooldown (default); `--abilities-ready` keeps the engine behaviour. `docs/ARCHAEOLOGY.md` table of the difference.
+- Verified: 20,000-run comparisons both ways; the three abilities fall from +15% to +8% rare. Unverified: random phase is an approximation (the real phase depends on time between runs, banked seconds and running charges or Flurry time, which are not carried).
+
 ### Archaeology at level 41, stage 11: 110-damage breakpoint and new rows (docs and tools only)
 
 - Problem: owner asked for the split at level 41 and the value of the rows unlocked at stages 10-13.
