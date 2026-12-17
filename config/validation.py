@@ -486,6 +486,7 @@ STEPS = {
                       "arrive_s": optional(number(0, 30)),
                       "field_cap": optional(number(0, 100, integer=True)),
                       "snowflakes": optional(boolean)},
+    "stats_export": {"optional": boolean},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),
                        "min_run_s": optional(N), "min_stall_s": optional(N), "max_stall_s": optional(POS),
                        "final_ratio": optional(N), "final_min_stall_s": optional(N),

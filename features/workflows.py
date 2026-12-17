@@ -1196,6 +1196,32 @@ def _step_event_collect(step: dict, wf: dict) -> bool:
     return False
 
 
+def _step_stats_export(step: dict, wf: dict) -> bool:
+    """Main menu -> Stats -> "Export Stats To JSON", read over the emulator's
+    gRPC clipboard and saved to temp/stats_export/ (features/stats_export.py).
+    Starts and ends on the mine. Fails when the export was not read; with
+    `optional` it is skipped instead (last_step_failed is then true)."""
+    global _last_click_template_missed
+    from features import stats_export
+    screen, tap_, sleep = _game_io()
+
+    def swipe(area, distance, duration_ms):
+        if not scroll("up", area=area, distance=distance, duration_ms=duration_ms):
+            raise stats_export.ExportError("scroll failed")
+
+    result = stats_export.export(screen, tap_, swipe, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled)
+    if result["ok"]:
+        summary = result["summary"]
+        _log_step("[STATS] exported " + ", ".join(f"{k}={v}" for k, v in summary.items() if v is not None)
+                  + f" -> {result['path']}", wf)
+        return True
+    _log_step(f"[STATS] export failed: {result['error']}", wf)
+    if bool(step.get("optional", False)):
+        _last_click_template_missed = True
+        return True
+    return False
+
+
 def _step_prestige_check(step: dict, wf: dict) -> bool:
     """Decide whether a prestige pays off now (features/run_tracker.py).
     Never fails: last_step_ok is true when a prestige is due."""
@@ -2837,6 +2863,7 @@ _STEP_EXECUTORS = {
     "trigger_workflow": _step_trigger_workflow,
     "hold_and_wiggle": _step_hold_and_wiggle,
     "event_collect": _step_event_collect,
+    "stats_export": _step_stats_export,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
     "floor_auto": _step_floor_auto,

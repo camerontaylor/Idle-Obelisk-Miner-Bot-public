@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-17
 
+### Stats export over the emulator clipboard (gRPC)
+
+- Problem: the in-game "Export Stats To JSON" only copies to the Android clipboard; reading it took a manual Chrome paste page on the emulator (adb reverse + textarea), so exports were rare and by hand.
+- Change: `core/emu_grpc.py` `Client.get_clipboard()` / `set_clipboard()` (ClipData codec); `features/stats_export.py` (mine -> main menu -> Stats -> scroll to the button -> arm + export -> read the clipboard -> save `temp/stats_export/stats_<time>.json` and `latest.json` -> back to the mine; a sentinel written first so an old clipboard never counts); workflow step `stats_export` (validation, dashboard editor) and default workflow "Stats: export JSON" (off by default, hourly when on; run it from the dashboard); `tools/stats_export.py` (one run outside the bot during a pause, or `--summary` of a saved export). Templates `images/workflows/menu/misc/stats_tile_tpl.png`, `stats_header_tpl.png`, `export_stats_json_tpl.png` (the older unused `misc/stats_tpl.png` no longer matches the menu and is left as it was).
+- Verified: live during an automator hold 2026-12-17 13:06-13:08 by hand (the same taps; gRPC `getClipboard` returned the full 11,490-byte JSON after a sentinel); `tests/test_stats_export.py` (the flow on those live frames with a fake clipboard: success, stale clipboard, no clipboard -> no taps, button never found; template and armed reads; ClipData round trip) plus `test_workflow_engine`, `test_workflow_safety`, `test_emu_grpc`, `test_stuck_guard` and `test_dashboard_editors.cjs`.
+- Not verified: an end-to-end run of the new code on the live game (the second hold at 13:12 was aborted: the Stargazing page was open by hand); the workflow running inside the bot.
+
 ### Archaeology: epic order, Flat Damage + Super Crit vs Exp/Fragment Gain (docs only)
 
 - Owner asked which epic row to raise. `docs/ARCHAEOLOGY.md` table: row 20 to about level 15 first (each level frees one Strength point at the 110-damage breakpoint), then row 21 in pairs. Simulated, 8,000 runs per split (about 1% noise); costs x1.2 per level inferred from two in-game prices.
