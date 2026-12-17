@@ -12,6 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-17
 
+### Stats export: the export's game speed lags, it is not structurally low (docs, setting hint)
+
+- The first hourly run with the speed check (runtime 18df2a0, 18:18:25) logged `export 2.2572, measured 2.26 (553.5 ms over 21 clears); GAME_SPEED 2.26 unchanged`. The 1.6% gap seen at 13:43 (2.2248) is gone, so the docs, the code comment and the `STATS_EXPORT_GAME_SPEED` hint now say the export value can lag (cause unknown) instead of "reads ~1.6% low". No behaviour change.
+
 ### Targets: a saved arm whose step was renamed or removed no longer blocks
 
 - Problem: renaming the armed step "Rainbow Vein Chance 15" to "Rainbow Vein Chance 10" (runtime, owner) left `temp/targets.json` `_armed` under the old name. `targets._step_active` counted an unknown name as active, so the restart restore kept it, and `workflows._target_skip` queued the renamed step "behind Rainbow Vein Chance 15 (armed)" with no `[TARGET]` line. Live, the state file was migrated by hand.

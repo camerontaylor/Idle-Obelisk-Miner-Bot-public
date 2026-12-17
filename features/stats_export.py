@@ -138,8 +138,8 @@ def save(data: dict, now=None, out_dir=None) -> Path:
 # speed; docs/AUTOPLAY.md "When the game speed changes") is set from the
 # period measured on the mine after each export, not from the export: the
 # export's game_speed_multi read 2.2248 while the menu showed 2.26 and the
-# auto-fire clears were 553.8 ms apart (2.257x), so it leaves out ~1.6%
-# (probably a skin bonus). Both values are logged.
+# auto-fire clears were 553.8 ms apart (2.257x) at 13:43; at 18:18 it read
+# 2.2572 against 553.5 ms. It can lag, cause unknown. Both values are logged.
 AUTO_FIRE_BASE_MS = 1250.0
 GAME_SPEED_MIN, GAME_SPEED_MAX = 1.0, 10.0       # the GAME_SPEED setting's bounds
 MEASURE_S = 12.0                                  # ~21 clears at 2.26x
