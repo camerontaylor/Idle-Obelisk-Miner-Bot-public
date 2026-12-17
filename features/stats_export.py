@@ -134,6 +134,102 @@ def save(data: dict, now=None, out_dir=None) -> Path:
     return path
 
 
+# Owner 2026-12-17: GAME_SPEED (the phase timing's auto-fire period, 1250 ms /
+# speed; docs/AUTOPLAY.md "When the game speed changes") is set from the
+# period measured on the mine after each export, not from the export: the
+# export's game_speed_multi read 2.2248 while the menu showed 2.26 and the
+# auto-fire clears were 553.8 ms apart (2.257x), so it leaves out ~1.6%
+# (probably a skin bonus). Both values are logged.
+AUTO_FIRE_BASE_MS = 1250.0
+GAME_SPEED_MIN, GAME_SPEED_MAX = 1.0, 10.0       # the GAME_SPEED setting's bounds
+MEASURE_S = 12.0                                  # ~21 clears at 2.26x
+MEASURE_MIN_CLEARS = 8
+MEASURE_RATIO = (0.97, 1.08)                      # measured / export speed accepted (2026-12-17: 1.016)
+GAP_TOLERANCE = 0.15                              # a gap off a whole number of periods by more: noise
+
+
+def measure_period(screen, seconds=MEASURE_S, clock=time.monotonic, read_fill=None, cancelled=None):
+    """The auto-fire period in ms from the timer bar on the mine (read only:
+    fresh frames, no taps), or (None, reason). A clear is the bar falling by
+    more than half; its time is the midpoint of the frames around it. The
+    period is the least-squares slope of clear time against tick number
+    (missed clears count as whole ticks). Returns (period_ms, clears)."""
+    if read_fill is None:
+        from features.hold_phase import read_fill
+    clears, prev, deadline = [], None, clock() + seconds
+    while clock() < deadline:
+        if cancelled and cancelled():
+            return None, "cancelled"
+        img = screen()
+        ts = clock()
+        fill = read_fill(img) if img is not None else None
+        if fill is not None and prev is not None and fill < prev[1] - 0.5:
+            clears.append((prev[0] + ts) / 2.0)
+        prev = (ts, fill) if fill is not None else None
+    if len(clears) < MEASURE_MIN_CLEARS:
+        return None, f"{len(clears)} clear(s) seen (auto-fire bar not readable?)"
+    gaps = sorted(b - a for a, b in zip(clears, clears[1:]))
+    base = gaps[len(gaps) // 2]
+    if base <= 0:
+        return None, "no spacing between clears"
+    # Tick numbers gap by gap (a missed clear is a gap of two): the median
+    # gap is only as exact as the frame spacing, so measuring every clear
+    # from the first one against it would add the error up over the window.
+    ticks, worst = [0], 0.0
+    for a, b in zip(clears, clears[1:]):
+        steps = round((b - a) / base)
+        worst = max(worst, abs((b - a) / base - steps))
+        if steps < 1:
+            return None, "two clears inside one period"
+        ticks.append(ticks[-1] + steps)
+    if worst > GAP_TOLERANCE:
+        return None, f"irregular clears (a gap {worst:.2f} of a period off)"
+    n = len(ticks)
+    mk, mc = sum(ticks) / n, sum(clears) / n
+    slope = sum((k - mk) * (c - mc) for k, c in zip(ticks, clears)) / sum((k - mk) ** 2 for k in ticks)
+    return slope * 1000.0, n
+
+
+def sync_game_speed(summary, measured, log, patch=None, settings=None):
+    """Log the export's game speed beside the measured one and set
+    GAME_SPEED from the measurement (saved to user_settings.json and applied
+    live, like the dashboard's patch). `measured` is measure_period()'s
+    (period_ms, clears) or (None, reason). Returns the new value or None."""
+    if settings is None:
+        import config.settings as settings
+    try:
+        export_speed = round(float((summary or {}).get("game_speed_multi")), 4)
+    except (TypeError, ValueError):
+        export_speed = None
+    current = float(getattr(settings, "GAME_SPEED", 0.0) or 0.0)
+    period_ms, info = measured if measured else (None, "not measured")
+    head = f"[STATS] game speed: export {export_speed if export_speed is not None else '?'}"
+    if period_ms is None or period_ms <= 0:
+        log(f"{head}, measured - ({info}); GAME_SPEED {current:g} unchanged")
+        return None
+    speed = round(AUTO_FIRE_BASE_MS / period_ms, 2)       # the menu shows two decimals
+    head += f", measured {speed:g} ({period_ms:.1f} ms over {info} clears)"
+    if not GAME_SPEED_MIN <= speed <= GAME_SPEED_MAX:
+        log(f"{head}; outside {GAME_SPEED_MIN}-{GAME_SPEED_MAX}, GAME_SPEED {current:g} unchanged")
+        return None
+    if export_speed and not MEASURE_RATIO[0] <= speed / export_speed <= MEASURE_RATIO[1]:
+        log(f"{head}; {speed / export_speed:.3f}x the export (expected {MEASURE_RATIO[0]}-{MEASURE_RATIO[1]}), "
+            f"GAME_SPEED {current:g} unchanged")
+        return None
+    if not bool(getattr(settings, "STATS_EXPORT_GAME_SPEED", True)):
+        log(f"{head}; STATS_EXPORT_GAME_SPEED off, GAME_SPEED {current:g} unchanged")
+        return None
+    if abs(speed - current) < 0.005:
+        log(f"{head}; GAME_SPEED {current:g} unchanged")
+        return None
+    if patch is None:
+        from web.config_api import patch_settings as patch
+    patch({"transmute_hold": {"GAME_SPEED": speed}}, source="stats export")
+    log(f"{head}; GAME_SPEED {current:g} -> {speed:g}"
+        + (f" (period {AUTO_FIRE_BASE_MS / current:.0f} -> {AUTO_FIRE_BASE_MS / speed:.0f} ms)" if current else ""))
+    return speed
+
+
 class GrpcClipboard:
     """The emulator's clipboard over gRPC (the device the bot is bound to)."""
 

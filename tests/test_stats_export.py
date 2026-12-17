@@ -231,5 +231,127 @@ class ClipCodecTest(unittest.TestCase):
             emu_grpc.get_client("emulator-5554")
 
 
+class FakeSettings:
+    def __init__(self, speed=2.12, on=True):
+        self.GAME_SPEED, self.STATS_EXPORT_GAME_SPEED = speed, on
+
+
+class FakeBar:
+    """A clock and a timer bar: frames every `frame_s`, the bar refilling
+    every `period_s`; `skip` drops the frames around those clear numbers."""
+
+    def __init__(self, period_s=0.5538, frame_s=0.02, skip=(), jitter=None, readable=True):
+        self.t, self.period, self.frame_s, self.skip = 0.0, period_s, frame_s, set(skip)
+        self.jitter, self.readable = jitter, readable
+
+    def clock(self):
+        return self.t
+
+    def screen(self):
+        self.t += self.frame_s
+        return "frame"
+
+    def fill(self, _img):
+        if not self.readable:
+            return None
+        t = self.t + (self.jitter(self.t) if self.jitter else 0.0)
+        n, phase = divmod(t, self.period)
+        if int(n) in self.skip and phase < 0.3 * self.period:
+            return None          # bar covered over this clear
+        return phase / self.period
+
+
+class MeasurePeriodTest(unittest.TestCase):
+    def measure(self, bar, seconds=12.0):
+        return se.measure_period(bar.screen, seconds=seconds, clock=bar.clock, read_fill=bar.fill)
+
+    def test_the_period_is_measured_to_a_fraction_of_a_ms(self):
+        period, clears = self.measure(FakeBar())
+        self.assertAlmostEqual(period, 553.8, delta=1.0)
+        self.assertGreaterEqual(clears, 20)
+
+    def test_a_missed_clear_counts_as_a_whole_tick(self):
+        period, clears = self.measure(FakeBar(skip=(5, 11)))
+        self.assertAlmostEqual(period, 553.8, delta=1.0)
+
+    def test_no_bar_or_too_few_clears_is_not_a_measurement(self):
+        self.assertIsNone(self.measure(FakeBar(readable=False))[0])
+        self.assertIsNone(self.measure(FakeBar(), seconds=3.0)[0])
+
+    def test_irregular_clears_are_rejected(self):
+        wobble = lambda t: 0.2 * ((int(t / 0.5538) * 7) % 3 - 1) * 0.5538  # noqa: E731
+        self.assertIsNone(self.measure(FakeBar(jitter=wobble))[0])
+
+
+class GameSpeedSyncTest(unittest.TestCase):
+    """Owner 2026-12-17: log the export's and the measured speed, set the measured one."""
+
+    def sync(self, export, measured, settings):
+        calls, logs = [], []
+        out = se.sync_game_speed({"game_speed_multi": export}, measured, logs.append,
+                                 patch=lambda p, source: calls.append((p, source)), settings=settings)
+        return out, calls, logs
+
+    def test_the_measured_speed_is_set_and_both_are_logged(self):
+        out, calls, logs = self.sync(2.2248, (553.8, 21), FakeSettings(2.12))
+        self.assertEqual(out, 2.26)
+        self.assertEqual(calls, [({"transmute_hold": {"GAME_SPEED": 2.26}}, "stats export")])
+        self.assertEqual(logs, ["[STATS] game speed: export 2.2248, measured 2.26 (553.8 ms over 21 clears); "
+                                "GAME_SPEED 2.12 -> 2.26 (period 590 -> 553 ms)"])
+
+    def test_an_unchanged_speed_is_logged_and_not_written(self):
+        out, calls, logs = self.sync(2.2248, (553.8, 21), FakeSettings(2.26))
+        self.assertIsNone(out)
+        self.assertEqual(calls, [])
+        self.assertIn("GAME_SPEED 2.26 unchanged", logs[0])
+
+    def test_no_measurement_keeps_the_setting(self):
+        out, calls, logs = self.sync(2.2248, (None, "3 clear(s) seen"), FakeSettings(2.26))
+        self.assertEqual(calls, [])
+        self.assertIn("measured - (3 clear(s) seen)", logs[0])
+
+    def test_a_measurement_far_from_the_export_is_not_trusted(self):
+        # e.g. a bar ticking at half speed: twice the period
+        out, calls, logs = self.sync(2.2248, (1107.6, 10), FakeSettings(2.26))
+        self.assertEqual(calls, [])
+        self.assertIn("the export (expected", logs[0])
+
+    def test_switched_off_logs_but_writes_nothing(self):
+        out, calls, logs = self.sync(2.2248, (553.8, 21), FakeSettings(2.12, on=False))
+        self.assertEqual(calls, [])
+        self.assertIn("STATS_EXPORT_GAME_SPEED off", logs[0])
+
+    def test_without_an_export_value_the_measurement_still_counts(self):
+        out, calls, _ = self.sync(None, (553.8, 21), FakeSettings(2.12))
+        self.assertEqual(out, 2.26)
+
+
+class GameSpeedSyncPatchTest(unittest.TestCase):
+    """Through the real settings patch: saved to user_settings.json, applied live."""
+
+    def setUp(self):
+        from unittest.mock import patch as mpatch
+        import config.settings as s
+        from web import config_api as api
+        self.folder = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent.parent)
+        self.addCleanup(self.folder.cleanup)
+        root = Path(self.folder.name)
+        (root / "config").mkdir()
+        self.path = root / "config/user_settings.json"
+        self.path.write_text(json.dumps({"transmute_hold": {"GAME_SPEED": 2.12}}), encoding="utf-8")
+        for target, name, value in ((api, "BASE_DIR", root), (s, "GAME_SPEED", 2.12),
+                                    (s, "STATS_EXPORT_GAME_SPEED", True), (api, "_push_log", lambda _m: None)):
+            p = mpatch.object(target, name, value, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        self.s = s
+
+    def test_saved_and_applied(self):
+        out = se.sync_game_speed({"game_speed_multi": 2.2248}, (553.8, 21), lambda _m: None)
+        self.assertEqual(out, 2.26)
+        self.assertEqual(self.s.GAME_SPEED, 2.26)
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["transmute_hold"]["GAME_SPEED"], 2.26)
+
 if __name__ == "__main__":
     unittest.main()

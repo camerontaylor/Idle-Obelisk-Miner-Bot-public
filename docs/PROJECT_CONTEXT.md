@@ -217,7 +217,9 @@ conditions read these values.
   gRPC input or capture mode). Saves `temp/stats_export/latest.json` and a
   timestamped copy. Levels and multipliers only, no balances; contents in
   DEVELOPMENT_NOTES.md "Stats export". `tools/stats_export.py` runs it once
-  outside the bot while it is paused.
+  outside the bot while it is paused. After each export it measures the
+  auto-fire period on the mine and sets `GAME_SPEED` from it
+  (`STATS_EXPORT_GAME_SPEED`); the export's own game speed reads ~1.6% low.
 - **Smart Craft:** independent worker in `features/smart_craft.py` with its
   own switch (`smart_craft_toggle`), status tile (verified bars crafted and
   upgrades bought; last cycle result as tooltip) and countdown. Settings live

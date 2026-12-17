@@ -433,6 +433,12 @@ SETTINGS = (
                  '607 ms, 2.03x 617 ms). Change it when the game speed changes (contracts, skins, speed '
                  'upgrades)',
             unit="x", min=1.0, max=10.0),
+    # Owner 2026-12-17: after each stats export, GAME_SPEED is set from the measured auto-fire period.
+    Setting("STATS_EXPORT_GAME_SPEED", "transmute_hold", True, "bool",
+            hint='Stats export (workflow "Stats: export JSON"): after each export, watch ~12 s of auto-fire '
+                 'ticks on the mine (read only) and set GAME_SPEED to 1250 ms / the measured period '
+                 '(saved and applied at once). The export\'s own game_speed_multi is logged beside it but '
+                 'not used: it reads ~1.6% low. Off: GAME_SPEED stays as set by hand'),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "tuning", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
@@ -541,7 +547,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
-    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
+    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED", "STATS_EXPORT_GAME_SPEED",
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE",
