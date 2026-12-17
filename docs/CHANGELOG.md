@@ -10,6 +10,13 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-18
+
+### Archaeology at level 42, stage 14: push and farming splits (docs and tools only)
+
+- Owner asked for the stage 15 chance and the farming split after dirt polychrome and the epic card. `tools/arch_optimizer.py` profile updated (level 42, stage 14, cards, rows 14/20/21/25); `docs/ARCHAEOLOGY.md` section "Level 42, Stage 14". Push 4/38/0/0/0 (1.44% per run to stage 15); farm 3/2/18/0/19.
+- Verified: `check` matches the panel; 20,000-40,000 simulated runs. Unverified: split inferred from the panel; simulated rates.
+
 ## 2026-12-17
 
 ### Stats export: the export's game speed lags, it is not structurally low (docs, setting hint)

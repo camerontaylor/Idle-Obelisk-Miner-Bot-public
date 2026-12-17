@@ -594,6 +594,34 @@ Luck; that ends once Strength is near 2-3. Row 21 levels 7, 9 and 11 add
 only XP (fragment rounding steps), so buy it in pairs. Order: row 20 to
 about 15, then row 21.
 
+### Level 42, Stage 14 (2026-12-18): dirt polychrome, epic card
+
+Profile read 2026-12-18: level 42, highest stage 14, split 14/25/0/0/3
+(inferred from the panel: loot mod 0.65%, speed mod 5.6%, stamina 265),
+Max Stamina row 20, epic Flat Damage + Super Crit 14, Exp/Fragment Gain 7,
+Strength Skill Buff 3; cards dirt polychrome, common and rare gilded, epic
+owned. `check` matches the panel (damage 148, stamina 265, pen 25, crit
+37.25%, crit damage 2.50x, fragment gain 1.40x). Random cooldown phase.
+
+Stage 15 (Agility Skill Buff) per run, 40,000 runs each: 4/38/0/0/0 1.44%
+(the best), 3/39/0/0/0 1.05%, 5/37/0/0/0 0.92%, 10/32/0/0/0 0.96%, live
+14/25/0/0/3 0.30%. Perception (armor pen against 50-armor Legendary blocks)
+and Intellect did not help in a coarse grid (Str 0-30, Agi 10-42, Per 0-25,
+Int 0/5/10). About 70 runs on average for one success.
+
+Farming (20,000 runs): the damage breakpoint (110, rare T1 in 4 hits) now
+needs only Str 3 (112; Str 2 gives 109).
+
+| Build | Rare/min | Common/min | Epic/min | XP/min |
+|---|---|---|---|---|
+| 3/0/24/0/15 (rare best) | 0.2739 | 0.3986 | 0.0885 | 14.59 |
+| **3/2/18/0/19** | 0.2490 | 0.3468 | 0.0961 | 16.50 |
+| 3/4/16/0/19 | 0.2388 | 0.3226 | 0.0989 | 16.99 |
+| 4/6/17/0/15 (epic best) | 0.2376 | 0.3185 | 0.1029 | 16.49 |
+
+Epic Flat Damage + Super Crit past 14 no longer frees Strength (Str is at
+the breakpoint minimum of 3); see the epic order above.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

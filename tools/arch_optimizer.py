@@ -21,9 +21,9 @@ import time
 from multiprocessing import Pool
 
 # --- Account profile: update from the game screens before every run -----------
-READ_ON = "2026-12-17"
-ARCH_LEVEL = 41        # Digsite: small number left of the XP bar (= total stat points)
-MAX_FLOOR = 11         # Digsite: small number left of "Stage:" (highest stage)
+READ_ON = "2026-12-18"
+ARCH_LEVEL = 42        # Digsite: small number left of the XP bar (= total stat points)
+MAX_FLOOR = 14         # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
 UPGRADES = {
     3: 0, 4: 0, 5: 1,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance
@@ -32,19 +32,19 @@ UPGRADES = {
     10: 25,            # Armor Penetration +1
     11: 25,            # Archaeology Exp Gain +2% (maxed; stats panel Exp Gain 1.50x)
     13: 25,            # Crit Chance +0.25% / Crit Damage +1%
-    14: 19,            # Max Stamina +2 / Stamina Mod Chance
+    14: 20,            # Max Stamina +2 / Stamina Mod Chance
     15: 20,            # Flat Damage +2 (rare)
     16: 10,            # Loot Mod Gain (stats panel Loot Mod Gain 5x = 2 + 0.3 x 10)
     18: 11,            # Enrage Damage / Cooldown
-    20: 11,            # Flat Damage +2 / Super Crit Chance +0.35% (epic)
-    21: 6,             # Exp Gain +3% / Fragment Gain +2% (epic, stage 10)
+    20: 14,            # Flat Damage +2 / Super Crit Chance +0.35% (epic)
+    21: 7,             # Exp Gain +3% / Fragment Gain +2% (epic, stage 10)
     22: 1,             # Flurry Stamina Gain / Cooldown (epic, stage 11)
     23: 0,             # Max Stamina +4 / Stamina Mod Gain +1 (epic, stage 12)
-    25: 0,             # Strength Skill Buff (common, stage 13)
+    25: 3,             # Strength Skill Buff (common, stage 13)
 }
 AXOLOTL = 6           # Axolotl quest skin rank, -1 = not owned (inferred 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
-CARDS = {'dirt1': 2, 'com1': 2, 'rare1': 2}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (all gilded 2026-12-13)
-CURRENT = {'Str': 2, 'Agi': 5, 'Per': 9, 'Int': 0, 'Luck': 25}
+CARDS = {'dirt1': 3, 'com1': 2, 'rare1': 2, 'epic1': 1}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (2026-12-18: dirt polychrome, epic found)
+CURRENT = {'Str': 14, 'Agi': 25, 'Per': 0, 'Int': 0, 'Luck': 3}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')
