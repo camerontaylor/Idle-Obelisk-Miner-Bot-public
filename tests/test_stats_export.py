@@ -1,5 +1,5 @@
 """Stats export (features/stats_export.py): the flow on live frames from
-2026-12-17 (tests/data/stats_export/, player name blanked), a fake
+2026-12-17 (tests/data/stats_export/ and the bubble frame in tests/data/overlay/, player name blanked), a fake
 clipboard, and the gRPC ClipData codec."""
 import json
 import os
@@ -22,8 +22,14 @@ EXPORT = {"time": 46373.088651620375, "version": "v2.2.64",
                     "gem_upgrades_array": [17.0, 2.0], "is_drone_midas_equipped": True}}
 
 
+# The frame with Android's clipboard bubble lives with the other system
+# overlays (test_overlay_guard keeps tests/data/overlay out of its game-frame scan).
+BUBBLE = Path(__file__).resolve().parent / "data" / "overlay" / "clipboard_bubble_stats_export.png"
+
+
 def frame(name):
-    img = cv2.imread(str(DATA / f"{name}.png"))
+    path = BUBBLE if name == "stats_exported_bubble" else DATA / f"{name}.png"
+    img = cv2.imread(str(path))
     assert img is not None, name
     return img
 
@@ -155,6 +161,12 @@ class ReadersTest(unittest.TestCase):
             self.assertEqual(bool(se._find(img, se.STATS_TILE_TPL, se.STATS_TILE_ROI)["found"]), name == "main_menu", name)
             self.assertEqual(bool(se._find(img, se.STATS_HEADER_TPL, se.STATS_HEADER_ROI)["found"]),
                              name.startswith("stats_"), name)
+
+    def test_clipboard_bubble_is_not_a_system_sheet(self):
+        # the overlay guard backs out of a system sheet; the bubble over the
+        # Stats page must read as the page, so nothing presses BACK on it
+        from features import overlay_guard as og
+        self.assertEqual(og.classify(frame("stats_exported_bubble")), "menu_page")
 
     def test_parse_export_rejects_non_exports(self):
         for text in ("", "obelisk-stats-export-x", "[1, 2]", '{"stats": {}}', '{"time": 1}'):
