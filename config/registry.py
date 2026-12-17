@@ -438,7 +438,7 @@ SETTINGS = (
             hint='Stats export (workflow "Stats: export JSON"): after each export, watch ~12 s of auto-fire '
                  'ticks on the mine (read only) and set GAME_SPEED to 1250 ms / the measured period '
                  '(saved and applied at once). The export\'s own game_speed_multi is logged beside it but '
-                 'not used: it reads ~1.6% low. Off: GAME_SPEED stays as set by hand'),
+                 'not used: it can lag (2026-12-17: 1.6% low at 13:43, matched at 18:18). Off: GAME_SPEED stays as set by hand'),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "tuning", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
