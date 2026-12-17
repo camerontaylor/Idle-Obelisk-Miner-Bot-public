@@ -210,6 +210,14 @@ conditions read these values.
   (`ok`, `busy`, `no_game`, `pending`), fresh rechecks and chain limits.
   These use the configured Founders log routing;
   busy scheduling uses `FOUNDERS_LOG_LEVEL_BUSY`.
+- **Stats export** (2026-12-17): workflow "Stats: export JSON" (step
+  `stats_export`, `features/stats_export.py`; off by default) runs the in-game
+  "Export Stats To JSON" and reads the JSON from the emulator clipboard over
+  gRPC (`core/emu_grpc.py`; needs the emulator's `-grpc` endpoint, not the
+  gRPC input or capture mode). Saves `temp/stats_export/latest.json` and a
+  timestamped copy. Levels and multipliers only, no balances; contents in
+  DEVELOPMENT_NOTES.md "Stats export". `tools/stats_export.py` runs it once
+  outside the bot while it is paused.
 - **Smart Craft:** independent worker in `features/smart_craft.py` with its
   own switch (`smart_craft_toggle`), status tile (verified bars crafted and
   upgrades bought; last cycle result as tooltip) and countdown. Settings live

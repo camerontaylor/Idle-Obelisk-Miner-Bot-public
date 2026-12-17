@@ -1,4 +1,5 @@
-"""Android Studio emulator gRPC client: screenshots and touches without adb.
+"""Android Studio emulator gRPC client: screenshots, touches and the clipboard
+without adb (the clipboard: features/stats_export.py).
 
 Opt-in backend (docs/GRPC_MODE.md). Used only when SCREENSHOT_CAPTURE_METHOD
 is "grpc" or INPUT_METHOD is "grpc"; otherwise nothing here is imported or
@@ -33,6 +34,7 @@ import config.settings as s
 SERVICE = "/android.emulation.control.EmulatorController/"
 FRAME_DEADLINE_S = 2.0
 CALL_DEADLINE_S = 1.0
+CLIPBOARD_DEADLINE_S = 3.0          # the stats export is ~11.5 KB of text
 MAX_RECEIVE_BYTES = 16 << 20        # a 900 x 1600 RGB888 frame is 4.3 MB; grpcio's default is 4 MB
 EXPECTED_FRAME_SIZE = (900, 1600)   # the bot's coordinates, ROIs and templates
 TOUCH_PRESSURE = 1                  # any non-zero pressure is a touch; 0 lifts (verified 2026-12-13)
@@ -140,6 +142,19 @@ def encode_touch(x: int, y: int, pressure: int, identifier: int = 0) -> bytes:
     touch = (_field_varint(1, x) + _field_varint(2, y)
              + _field_varint(3, identifier) + _field_varint(4, pressure))
     return _field_bytes(1, touch)
+
+
+def encode_clip_text(text: str) -> bytes:
+    """ClipData { string text = 1; }"""
+    return _field_bytes(1, str(text).encode("utf-8"))
+
+
+def decode_clip_text(data: bytes) -> str:
+    fields = parse_fields(data)
+    raw = _last(fields, 1, b"")
+    if not isinstance(raw, (bytes, bytearray)):
+        raise ValueError("ClipData.text is not length-delimited")
+    return bytes(raw).decode("utf-8", errors="replace")
 
 
 def _fields(data, expected, what) -> dict:
@@ -359,6 +374,19 @@ class Client:
             raise GrpcCallError(f"frame has {len(pixels)} bytes, expected {w * h * 3}")
         rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 3)
         return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+    def get_clipboard(self) -> str:
+        """The guest's primary clipboard text ("" when empty). Android 14
+        shows a "Shell pasted from your clipboard" toast on each read."""
+        data = self.call("getClipboard", b"", CLIPBOARD_DEADLINE_S)
+        try:
+            return decode_clip_text(data)
+        except ValueError as exc:
+            raise GrpcCallError(f"getClipboard: undecodable response ({exc})") from None
+
+    def set_clipboard(self, text: str):
+        """Replace the guest's primary clipboard (asynchronous on the emulator)."""
+        self.call("setClipboard", encode_clip_text(text), CLIPBOARD_DEADLINE_S)
 
     def touch(self, x: int, y: int, down: bool, identifier: int = 0):
         """Touch down (or move, while down) / lift at (x, y). OK means the

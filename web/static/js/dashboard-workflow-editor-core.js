@@ -50,6 +50,7 @@ const STEP_TYPES = [
   {value:'trigger_workflow', label:'Trigger Workflow (queue, runs later)'},
   {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
   {value:'event_collect',   label:'Event: Collect Ores'},
+  {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},
@@ -187,6 +188,9 @@ const STEP_FIELDS = {
     {k:'ignore_items_enabled', label:'Ignore ITEMS_ENABLED',          type:'bool', hint:'Use the items even while ITEMS_ENABLED is off (for example the Chaos Totem reaction to a Bomb Recharge buff).'},
     {k:'ignore_throttle',     label:'Ignore Item Throttle',           type:'bool', hint:'Skip the per-item wait between bag checks. A running buff is still never reused.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'stats_export': [
+    {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed export (clipboard unavailable, button not found) skips the step instead of failing the workflow.'},
   ],
   'event_collect': [
     {k:'hold_ms',             label:'Hold per Ore (ms)',              type:'num', step:50, hint:'First press on each occupied slot (hold mode, and the HUD-row slots in path mode); a held finger hits on touch-down and about every 200-250 ms.'},

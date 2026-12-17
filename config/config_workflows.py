@@ -565,6 +565,25 @@ WORKFLOWS = {
              'threshold': 0.85, 'optional': True, 'clicks': 1, 'sleep_after': 0.5},
         ],
     },
+    # Owner 2026-12-17: the in-game stats export, read over the emulator's gRPC
+    # clipboard (features/stats_export.py; verified live 2026-12-17). Off by
+    # default: run it from the dashboard, or switch it on for an hourly copy.
+    'stats_export': {
+        'description': 'Main menu -> Stats -> "Export Stats To JSON", read the JSON from the emulator clipboard (gRPC) and save it to temp/stats_export/ (latest.json + a timestamped copy). Upgrade, contract, gem and pet levels, multipliers, game speed, floor and obelisk level; no ore, bar, gold or gem balances',
+        'enabled_default': False,
+        'inactive': False,
+        'interval_s': 3600,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Stats: export JSON',
+        'order': 94,
+        'steps': [
+            _close_menu('close a menu left open'),
+            {'type': 'stats_export', 'note': 'export, read the clipboard, save; ends on the mine'},
+        ],
+    },
     # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile
     # means the current challenge is ready. Triggered by the challenge_ready watcher
     # (features/challenges.py, passive on the mine frames); taps nothing unless the
