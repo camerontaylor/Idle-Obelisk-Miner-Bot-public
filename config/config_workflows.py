@@ -299,6 +299,12 @@ WORKFLOWS = {
             {'type': 'if', 'on_missing_template': 'false',
              'note': 'settings SELL_SURPLUS (owner 2026-12-09): sell the World 2 ores the previous pass crafted, before Craft All',
              'branches': [{'condition': {'kind': 'sell_surplus_on'}, 'steps': [
+                 {'type': 'if', 'on_missing_template': 'false',
+                  'note': 'settings SELL_MODE targets (owner 2026-12-18): read the World 2 bars for SELL_BAR_TARGETS',
+                  'branches': [{'condition': {'kind': 'sell_targets_on'}, 'steps': [
+                      {'type': 'read_currency_panel', 'tabs': 'ores_w2', 'optional': True,
+                       'note': 'World 2 ore and bar counts; a failed read keeps every targeted ore'},
+                  ]}]},
                  _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
                   'roi': [10, 769, 890, 1400], 'threshold': 0.9,

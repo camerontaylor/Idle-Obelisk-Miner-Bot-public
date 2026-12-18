@@ -2440,10 +2440,15 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     the World 2 quick jump first, one scroll for the lower rows), then Sell
     All (arm + confirm) when a row was unlocked. Locked rows (World 1:
     contract bars; rows still to craft) keep their ore for the Craft All
-    that follows. Records gold_from_surplus. Never fails."""
+    that follows. With settings SELL_MODE "targets", an ore listed in
+    SELL_BAR_TARGETS stays locked until its bars reach the target
+    (econ.apply_bar_targets). Records gold_from_surplus. Never fails."""
     from core.digit_reader import read_gold
     from features import econ, metrics
     ores = econ.surplus_for_pass()
+    ores, kept = econ.apply_bar_targets(ores)
+    if kept:
+        _log_step("[SELL] kept by SELL_BAR_TARGETS: " + "; ".join(f"{ore} ({why})" for ore, why in kept), wf)
     img, gray = _fresh_gray()
     if gray is None:
         _log_step("[SELL] no screenshot", wf)
@@ -3079,6 +3084,12 @@ def _cond_buy_action(cond, kind, ctx):
 def _cond_sell_surplus(cond, kind, ctx):
     from features.policy import strategy
     return bool(strategy.current().buy.sell_surplus), False
+
+
+@condition("sell_targets_on")
+def _cond_sell_targets(cond, kind, ctx):
+    from features import econ
+    return econ.sell_mode() == "targets", False
 
 
 @condition("contract_follow_on")

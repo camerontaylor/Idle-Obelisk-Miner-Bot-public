@@ -248,6 +248,10 @@ _registry.install_defaults(globals(), "buff_zone")
 # RESOURCE_PANEL_LOG ("off" | "on") and RESOURCE_PANEL_INTERVAL_S are declared in config/registry.py.
 _registry.install_defaults(globals(), "resource_panel")
 
+# --- Selling (features/econ.py, owner 2026-12-18) -----------------------------------------
+# SELL_MODE ("pass" | "targets") and SELL_BAR_TARGETS are declared in config/registry.py.
+_registry.install_defaults(globals(), "selling")
+
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps
 ITEMS_CHECK_INTERVAL_S = 60.0          # how often the bag rules are checked (the bag opens only when an item may need it)

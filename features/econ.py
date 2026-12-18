@@ -11,7 +11,10 @@ gold, floors 49-50) multiplies all XP by (1 + 0.15 L), so
     of the floors the previous pass had reached: that pass's Craft All
     crafted them once (their rows got their bars; gold, not bars, limits the
     World 2 rows). Sandcasium is kept while Exp Gain is below the target.
-    World 1 ores stay locked (contract bars);
+    World 1 ores stay locked (contract bars). With settings SELL_MODE
+    "targets" (owner 2026-12-18) those ores are filtered once more by
+    SELL_BAR_TARGETS: a listed ore is kept until its bars (Currencies panel)
+    reach the target (apply_bar_targets, features/policy/sell_targets.py);
   - with BUY_ALL_PASSES > 0, Buy All runs that many Craft + Buy passes on
     World 2 floors (after the Exp Gain gate); later passes buy only the
     pickaxe and Exp Gain (owner 2026-12-09 21:15: "Set the buy all to 2
@@ -288,6 +291,61 @@ def surplus_for_pass():
     _save()
     keep = set() if exp_gain_ready() else {EXP_GAIN_ORE}
     return [o for o in world2_ores_up_to(prev) if o not in keep]
+
+
+# The pass reads the panel a few seconds before the sale; Craft + Buy runs every
+# 2-5 min, so 120 s never reaches back to the previous pass's read (CodeRabbit,
+# PR #118: a failed read must not let an older count sell a targeted ore).
+BAR_COUNTS_MAX_AGE_S = 120
+
+
+def sell_mode():
+    """settings SELL_MODE: "pass" (default) or "targets"."""
+    mode = str(getattr(s, "SELL_MODE", "pass") or "pass").strip().lower()
+    return mode if mode in ("pass", "targets") else "pass"
+
+
+def bar_targets():
+    """settings SELL_BAR_TARGETS parsed ({slug: bars}); a value the validation
+    would reject reads as None (the caller keeps every candidate)."""
+    from features.policy import sell_targets
+    try:
+        return sell_targets.parse(getattr(s, "SELL_BAR_TARGETS", "") or "")
+    except ValueError:
+        return None
+
+
+def world2_bars(slug, now=None):
+    """Bars of one World 2 ore from the last Currencies panel read, or None
+    when it was not read, is older than BAR_COUNTS_MAX_AGE_S, or the last
+    scan failed (currency_panel_last_error: its rows, if any, are not trusted,
+    and an earlier good read must not stand in for it)."""
+    import time
+
+    import config.app_state as state
+    ts = float(getattr(state, "currency_panel_ts", 0.0) or 0.0)
+    if getattr(state, "currency_panel_last_error", ""):
+        return None
+    if ts <= 0 or (now if now is not None else time.time()) - ts > BAR_COUNTS_MAX_AGE_S:
+        return None
+    row = ((getattr(state, "currency_panel", None) or {}).get("ores_w2") or {}).get(slug)
+    bars = row.get("bars") if isinstance(row, dict) else None
+    return float(bars) if isinstance(bars, (int, float)) else None
+
+
+def apply_bar_targets(ores, now=None):
+    """SELL_MODE "targets": (sell, kept) from the pass's candidate ores. An ore
+    without a target is sold; one with a target only once its bars reach it;
+    unknown bars or an unreadable SELL_BAR_TARGETS keep the ore. In "pass" mode
+    every candidate is sold."""
+    from features.policy import sell_targets
+    ores = list(ores)
+    if sell_mode() != "targets":
+        return ores, []
+    targets = bar_targets()
+    if targets is None:
+        return [], [(ore, "SELL_BAR_TARGETS unreadable") for ore in ores]
+    return sell_targets.decide(ores, targets, lambda slug: world2_bars(slug, now))
 
 
 def summary(record=None):

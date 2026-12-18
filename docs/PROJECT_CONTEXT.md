@@ -903,7 +903,14 @@ rationale is not documented:
     the label), Sell All; on the Upgrades page, find the Experience Gain row
     from the bottom of the list, read its level box (no box = level 0) and
     tap Buy while lit up to the target (`econ.note_exp_gain`). Both never
-    fail. Conditions `exp_gain_pending`, `sell_surplus_on`,
+    fail. With `SELL_MODE` "targets" (owner 2026-12-18, registry section
+    `selling`, live) `econ.apply_bar_targets` filters the candidates by
+    `SELL_BAR_TARGETS` ("ore=bars,..." over World 2 ores,
+    `features/policy/sell_targets.py`; default the Platinize Statue 7-9 World
+    2 bars) against `state.currency_panel["ores_w2"][slug]["bars"]` (at most
+    `econ.BAR_COUNTS_MAX_AGE_S` 120 s old and no `currency_panel_last_error`; unknown keeps the ore); the
+    `craft_and_buy` sell branch reads that tab first under condition
+    `sell_targets_on`. Conditions `exp_gain_pending`, `sell_surplus_on`, `sell_targets_on`,
     `contract_follow_on`, `prestige_transmuter_on`, `contract_plan_deep` /
     `contract_plan_fight` (settings `CONTRACT_PLAN`, the `contracts_buy`
     order; docs/CONTRACTS.md). `exp_autofire` takes

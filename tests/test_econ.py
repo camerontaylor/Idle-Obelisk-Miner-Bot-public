@@ -666,5 +666,117 @@ class ContractPlanTest(unittest.TestCase):
             validation.validate_settings({"floors": {"CONTRACT_PLAN": "deep"}})
 
 
+class SellBarTargetsTest(unittest.TestCase):
+    """Owner 2026-12-18: SELL_MODE "targets" keeps a targeted World 2 ore
+    until its bars (Currencies panel) reach SELL_BAR_TARGETS."""
+    def setUp(self):
+        import config.app_state as state
+        self.state = state
+        saved = {k: getattr(state, k, None)
+                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_last_error")}
+        self.addCleanup(lambda: [setattr(state, k, v) for k, v in saved.items()])
+        for key in ("SELL_MODE", "SELL_BAR_TARGETS"):
+            patcher = mock.patch.object(s, key, getattr(s, key))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def panel(self, bars, age=10.0, now=1000.0):
+        self.state.currency_panel = {"ores_w2": {slug: {"ore": 1.0, "bars": b} for slug, b in bars.items()}}
+        self.state.currency_panel_ts = now - age
+        self.state.currency_panel_last_error = ""
+
+    def test_default_is_the_platinize_w2_checklist(self):
+        from config import registry
+        from features.policy import sell_targets
+        self.assertEqual(s.SELL_MODE, "pass")
+        targets = sell_targets.parse(registry.SELL_BAR_TARGETS_PLATINIZE)
+        self.assertEqual(len(targets), 11)
+        self.assertEqual(targets["lapis"], 3.6e12)
+        self.assertEqual(targets["pinguinus"], 3.08e12)
+        self.assertNotIn("hailstone", targets)      # not a Platinize bar: sold
+
+    def test_parse_rejects_world1_unknown_and_repeats(self):
+        from features.policy import sell_targets
+        self.assertEqual(sell_targets.parse(" Blood-Onyx = 1e3 ,"), {"blood_onyx": 1000.0})
+        self.assertEqual(sell_targets.parse(""), {})
+        for bad in ("tin=5", "lapis", "lapis=x", "lapis=-1", "lapis=1,Lapis=2", "lapis=inf"):
+            with self.assertRaises(ValueError, msg=bad):
+                sell_targets.parse(bad)
+
+    def test_pass_mode_sells_every_candidate(self):
+        s.SELL_MODE = "pass"
+        self.assertEqual(econ.apply_bar_targets(["Lapis", "Quartz"]), (["Lapis", "Quartz"], []))
+
+    def test_targets_mode_sells_untargeted_and_reached_keeps_the_rest(self):
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "lapis=100, quartz=100, glacialite=100"
+        self.panel({"lapis": 150.0, "quartz": 99.0})      # glacialite not read
+        sell, kept = econ.apply_bar_targets(["Lapis", "Quartz", "Glacialite", "Hailstone"], now=1000.0)
+        self.assertEqual(sell, ["Lapis", "Hailstone"])
+        self.assertEqual([ore for ore, _why in kept], ["Quartz", "Glacialite"])
+
+    def test_stale_or_missing_counts_keep_targeted_ores(self):
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "lapis=100"
+        self.panel({"lapis": 500.0}, age=econ.BAR_COUNTS_MAX_AGE_S + 1)
+        self.assertEqual(econ.apply_bar_targets(["Lapis", "Hailstone"], now=1000.0)[0], ["Hailstone"])
+        self.state.currency_panel, self.state.currency_panel_ts = None, 0.0
+        self.assertEqual(econ.apply_bar_targets(["Lapis"], now=1000.0)[0], [])
+        # a failed read in this pass: the earlier, still young count is not used
+        self.panel({"lapis": 500.0})
+        self.state.currency_panel_last_error = "not on the mine (main_menu)"
+        self.assertEqual(econ.apply_bar_targets(["Lapis", "Hailstone"], now=1000.0)[0], ["Hailstone"])
+
+    def test_unreadable_targets_sell_nothing(self):
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "tin=5"
+        self.assertEqual(econ.apply_bar_targets(["Hailstone"])[0], [])
+
+    def test_step_unlocks_only_the_filtered_ores(self):
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "clamite=1e12"            # Clamite below target, Frostbite untargeted
+        frames = [frame("sell/w2_rows_sandcasium_locked.png"),   # lock all
+                  frame("sell/w2_rows_all_locked.png"),          # quick jump button
+                  frame("sell/after_quick_jump_w2.png"),         # page 1 (Clamite visible, kept)
+                  frame("sell/w2_rows_all_unlocked.png"),        # page 2: Frostbite
+                  frame("sell/w2_rows_all_unlocked.png"),        # gold before, Sell All arm
+                  frame("sell/w2_rows_all_unlocked.png"),        # confirm
+                  frame("sell/w2_rows_all_unlocked.png")]        # gold after
+        taps, seen = [], []
+        with mock.patch.object(econ, "surplus_for_pass", return_value=["Clamite", "Frostbite"]), \
+                mock.patch.object(econ, "world2_bars", return_value=5.0), \
+                mock.patch.object(workflows, "get_screen", side_effect=[(f, 900, 1600) for f in frames]), \
+                mock.patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(workflows, "scroll", return_value=True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: seen.append(m)), \
+                mock.patch("features.metrics.record"):
+            self.assertTrue(workflows._step_sell_surplus({}, {}))
+        self.assertTrue(any("kept by SELL_BAR_TARGETS: Clamite" in m for m in seen), seen)
+        self.assertAlmostEqual(taps[0][0], 167, delta=5)                    # Lock All
+        self.assertAlmostEqual(taps[1][0], 538, delta=5)                    # quick jump World 2
+        unlocks = [tp for tp in taps[2:] if tp[0] == 80]
+        self.assertEqual(len(unlocks), 1, taps)                             # Frostbite only
+        self.assertAlmostEqual(unlocks[0][1], 1185 + workflows._SELL_LOCK_DY, delta=3)
+        self.assertFalse(any(abs(tp[1] - (975 + workflows._SELL_LOCK_DY)) < 10 for tp in unlocks))  # not Clamite
+        self.assertEqual(len(taps), 5)                                      # + Sell All arm and confirm
+
+    def test_craft_and_buy_reads_the_w2_bars_before_selling(self):
+        steps = cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"]
+        kinds = [(st.get("type"), st.get("tabs")) for st in WorkflowWiringTest().walk(steps)]
+        self.assertLess(kinds.index(("read_currency_panel", "ores_w2")), kinds.index(("sell_surplus", None)))
+        s.SELL_MODE = "targets"
+        self.assertTrue(workflows._eval_condition({"kind": "sell_targets_on"}, {}, True, "false")[0])
+        s.SELL_MODE = "pass"
+        self.assertFalse(workflows._eval_condition({"kind": "sell_targets_on"}, {}, True, "false")[0])
+
+    def test_settings_validate(self):
+        from config import validation
+        validation.validate_settings({"selling": {"SELL_MODE": "targets", "SELL_BAR_TARGETS": "cyrogem=2e12"}})
+        for bad in ({"SELL_MODE": "all"}, {"SELL_BAR_TARGETS": "copper=1"}):
+            with self.assertRaises(ValueError):
+                validation.validate_settings({"selling": bad})
+
+
 if __name__ == "__main__":
     unittest.main()

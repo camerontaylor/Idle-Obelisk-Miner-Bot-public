@@ -231,6 +231,17 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   (contract bars). The prestige taps **Unlock All** before its Sell All.
   The bot owns the row locks while this is on. Log `[SELL] unlocked ...;
   Sell All done; gold a -> b`, metric `gold_from_surplus`.
+- **Sell by bar targets** (owner 2026-12-18, `SELL_MODE` targets, dashboard card
+  "Selling"): the same pass first reads the World 2 tab of the Currencies panel
+  (`read_currency_panel` tabs `ores_w2`), then sells only those surplus ores
+  that have no target in `SELL_BAR_TARGETS` or whose bars reached it; the rest
+  stay locked. Unknown bar counts (a failed read in this pass, or one older than 120 s) keep the ore. Default
+  targets: the World 2 bars of Platinize Statues 7-9 (Lapis 3.6e12 ...
+  Pinguinus 3.08e12). Log `[SELL] kept by SELL_BAR_TARGETS: Quartz (bars ... <
+  target ...)`. Needs `buy.sell_surplus` on in the active preset. Sell-row
+  templates exist only for Lapis through Frostbite, so Icebloom, Pinguinus and
+  the Jungle/Volcano ores (Macawrock onward) are logged as "not found" and not
+  sold yet.
 - **Contracts**: `CONTRACT_FLOOR_FOLLOW` off skips the contract floor jump;
   Ore Sell Price (+15 % per level) is bought to level 7 every run
   (`buy_rows` entry `ore_sell_price_tpl@7`) with `CONTRACT_PLAN` prestige;

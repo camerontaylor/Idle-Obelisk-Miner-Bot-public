@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Craft + Buy: sell by World 2 bar targets (owner, PR)
+
+- Owner: an alternate setting for the Craft + Buy sale that uses the
+  resource tracking (Currencies panel): sell the ores of resources that are
+  not targeted, or whose bars are above the target; easy to configure;
+  start with the Platinize costs of the remaining statues (the World 2 part
+  of the wiki checklist); ignore World 1 like the existing sale.
+- New registry section `selling` (dashboard card "Selling", both keys live):
+  `SELL_MODE` `pass` (default, unchanged behaviour) or `targets`, and
+  `SELL_BAR_TARGETS` ("ore=bars,..." over World 2 ores; World 1 names,
+  unknown ores, repeats and bad numbers are rejected by validation). Default:
+  the 11 World 2 bars of Platinize Statues 7-9 from the wiki checklist.
+- New pure `features/policy/sell_targets.py` (`parse`, `decide`);
+  `econ.apply_bar_targets` filters `surplus_for_pass()` in `targets` mode:
+  untargeted ores and ores whose bars reached the target are sold; bars below
+  target, unknown, read more than 120 s ago, or a last scan that failed keep the
+  ore (CodeRabbit, PR #118). The sell step
+  logs `[SELL] kept by SELL_BAR_TARGETS: ...`.
+- `craft_and_buy`: inside the `sell_surplus_on` branch, a `sell_targets_on`
+  branch reads the Currencies panel's `ores_w2` tab (optional) before opening
+  Sell. New condition kind `sell_targets_on`.
+- Verified: new `SellBarTargetsTest` in `tests/test_econ.py` (parse, filter,
+  stale counts, step log, workflow wiring, validation); `test_econ`,
+  `test_settings_patch_api`, `test_registry`, `test_workflow_engine`,
+  `test_replay`, `test_policy_buy`, `test_autoplay`, settings/strategy store,
+  targets, incidents, arbiter, resource panel; `node --test tests/*.cjs`.
+- Not verified in game: the bot has not run `targets` mode yet. The active
+  `deep` preset has `buy.sell_surplus` off, so nothing sells until it is
+  switched on. A targets read replaces `state.currency_panel` with the
+  `ores_w2` tab alone until the next full read. Sell-row templates exist only
+  for Lapis through Frostbite: Icebloom, Pinguinus and Macawrock onward are
+  logged "not found" (pre-existing gap).
+
 ### Currencies panel: read it into state, and close the HUD panels like menu pages (owner, runtime)
 
 - Owner: build an intake for the mine HUD's top-right "Currencies" panel (the

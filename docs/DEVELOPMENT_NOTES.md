@@ -25,6 +25,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 
 | Page | Used for |
 | --- | --- |
+| [Guides/Platinize Statues](https://shminer.miraheze.org/wiki/Guides/Platinize_Statues) (oldid 32984, edited 2026-11-28) and [Construct](https://shminer.miraheze.org/wiki/Construct) (read 2026-12-18) | "Complete Resource Checklist" (verbatim): the World 2 bars of Platinize Statues 7-9 (Lapis 3.6e12, Quartz 3.19e12, Glacialite 2.85e12, Twinklestone 2.58e12, Sandcasium 3.18e12, Clamite 2.92e12, Thunderstone 2.66e12, Crabrock 2.48e12, Frostbite 3.47e12, Icebloom 3.33e12, Pinguinus 3.08e12) are the default `SELL_BAR_TARGETS`. Statue 9 also needs 1e16 Tin bars (World 1, out of scope). The per-statue split comes from the Construct page via a summary (not verbatim); the guide says 32.5k gems in one place and 31,500 in its checklist. |
 | [Update:V2.2.61](https://shminer.miraheze.org/wiki/Update:V2.2.61) and the official [patch notes](https://idleobeliskminer.com/patchnotes/completionbreakdown) (read 2026-12-09) | The wiki stops at v2.2.61 (2026-11-29; new event system). v2.2.62 (official notes, 2026-12-06): completion point breakdown screen; Use Item / Fire Bomb must be pressed before holding works (the bot never holds them); event: snowball firing manual or auto (offline always auto), snowflake stats dropdown moved to the top, see-through event background option, event buddies follow in the fight menu, UI and FPS fixes. No bomb, drone, challenge, prestige, sell or floor changes. |
 | [Lootbugs](https://shminer.miraheze.org/wiki/Lootbugs) (read 2026-12-03, v2.2.61, edited 2026-11-09) | Spawn every 20 game minutes; free reward plus paid gem buffs (15-35 gems); "Banked Lootbug Cap" = stored lootbugs (Lootbug Lanterns +25); seasonal skins incl. Christmas from event wave 40; Golden lootbugs give the gem buff free. Nothing on the bank counter UI (seen in game). |
 | [Floors](https://shminer.miraheze.org/wiki/Floors) | Ore pairs per floor, 80/20 and 50/50 split, clear requirement (World 1: floor x 5). Re-read 2026-12-03 (oldid 33246, v2.2.61): pairs for floors 1-72 copied into `features/ore_map.py`; zones Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deepsea 43-48, Beach 49-54, Valley 55-60, Jungle 61-66, Volcano 67-72; bars are named like their ore. |
@@ -3037,6 +3038,11 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Sell page row templates (2026-12-18): `images/workflows/menu/this_prestige/sell/`
+  has `row_<ore>_tpl.png` only for Lapis through Frostbite. Icebloom, Pinguinus
+  and Macawrock..Pinnaclite need templates cut from a live Sell page frame
+  before the surplus sale (either `SELL_MODE`) can unlock them; until then the
+  step logs them as "not found".
 - Audit fixes B1-B5, B7, B8 (branch `fix/audit-bugs`, 2026-12-13, PR pending):
   unit + named regression tests only, nothing observed live. On a fresh
   process, B7 means the saved target hold is published by

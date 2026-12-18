@@ -186,9 +186,21 @@ def stock_overrides(value, path):
             _error(path, f"{part!r}: the count must be 0 to 100000")
 
 
+def sell_bar_targets(value, path):
+    """SELL_BAR_TARGETS: "ore=bars,..." over World 2 ores, or empty
+    (features/policy/sell_targets.py)."""
+    text(value, path)
+    from features.policy import sell_targets   # pure module, no side effects
+    try:
+        sell_targets.parse(value)
+    except ValueError as exc:
+        _error(path, str(exc))
+
+
 # Registry text settings with a format of their own (default: any string).
 TEXT_RULES = {"TRANSMUTE_HOLD_BANDS": hold_bands,
-              "stocks.excess_overrides": stock_overrides}
+              "stocks.excess_overrides": stock_overrides,
+              "SELL_BAR_TARGETS": sell_bar_targets}
 
 
 def rule_for(setting):
@@ -285,6 +297,7 @@ SETTINGS = {
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
     "resource_panel": registry_rules("resource_panel"),
+    "selling": registry_rules("selling"),
     "tuning": registry_rules("tuning"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
@@ -549,7 +562,7 @@ CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", 
     "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2", "target_collecting",
     "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
     "buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all",
-    "exp_gain_pending", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "contract_follow_on", "prestige_transmuter_on",
+    "exp_gain_pending", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
     "pets_mode", "contract_plan_deep", "contract_plan_fight")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
