@@ -12,6 +12,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Challenge target: mine floor 61 (owner, runtime)
+
+- Owner ~22:40: "target floor 61 for mining until the current challenge is complete (it can be interrupted for star buffs)". New step "Challenge: mine floor 61" (page `challenge`, costs Macawrock: `ore_map.best_floor` 61, Macawrock/Cocore) after "Rainbow Floor Multi 10" (done 22:31, level 10). Like the Demonite challenge: arms from 300 Plenty, farms with Plenty on auto-fire, yields its floor to star buffs, lets go at 0 Plenty, done at the yellow menu dot (0 px at 22:40, threshold 150). While unfinished the sale also keeps Macawrock (`targets.bars_still_needed`).
+- Verified: `test_upgrade_targets` (new `test_floor_61_challenge_step_is_last`), `test_targets`, `test_econ`, `test_challenges`, `test_workflow_safety`.
+
 ### Drone suits follow the bomb the floor check chose (owner, runtime)
 
 - Problem: the auto-fire check settled the suits (`drone_suits.settle`) after the slot read but before the bomb decision, so the suits followed the bomb the check found. A new bomb's pair waited for the next check (16-35 s measured today), and twice (21:35:05, 21:41:29) Chain + Midas went on for the outgoing Plenty and Elixir + Starburst came back 4-5 s later. Owner: "Please make the obvious order change."

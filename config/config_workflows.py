@@ -1046,6 +1046,12 @@ WORKFLOWS = {
              'page': 'upgrades', 'row': 'w2_rainbow_floor_multi', 'level': 10,
              'costs': 'Pinnaclite', 'arm_floor': 72,
              'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-18 ~22:40: "target floor 61 for mining until the current
+            # [challenge] is complete (it can be interrupted for star buffs)". A challenge
+            # target like the Demonite one: farms Macawrock's best floor (61, with Cocore)
+            # with Plenty on auto-fire, yields to star buffs, done at the yellow menu dot.
+            {'type': 'target_upgrade', 'name': 'Challenge: mine floor 61', 'page': 'challenge',
+             'costs': 'Macawrock', 'purchases': 1, 'min_charges': 300, 'check_every_s': 300},
         ],
     },
     'catch_stars': {
