@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Drone suits follow the bomb the floor check chose (owner, runtime)
+
+- Problem: the auto-fire check settled the suits (`drone_suits.settle`) after the slot read but before the bomb decision, so the suits followed the bomb the check found. A new bomb's pair waited for the next check (16-35 s measured today), and twice (21:35:05, 21:41:29) Chain + Midas went on for the outgoing Plenty and Elixir + Starburst came back 4-5 s later. Owner: "Please make the obvious order change."
+- Change: `floors._manage_autofire` records the suit inputs (`_suit_pending`); `floors.manage_autofire` settles them with `_settle_suits` after the check, on the slot the check ended with (a check without a decision, such as a farm pulse, keeps the slot it read). Same guards (Grainbow hunting, pause, prestige/forced bomb, guessed floor via the protocol row); a swap that leaves the Drones menu open still returns "suit swap left the mine", now after the auto-fire taps.
+- Verified: `test_autoplay` (new `test_the_suits_follow_the_bomb_this_check_chose`; the menu-open test now checks the swap comes after the taps), `test_drone_suits`, `test_suits_pulse`, `test_arbiter_cutover`, `test_transmute_hold`, `test_targets`, `test_workflow_safety`.
+
 ### Sale: rows with 0 ore are left locked (owner, runtime)
 
 - Owner: "The auto sell feature can skip toggling rows that have 0 ore (makes no difference)." New `econ.drop_empty` (with `econ.world2_count`, which `world2_bars` now uses): `_step_sell_surplus` drops ores the fresh Currencies panel read (SELL_MODE targets, at most 120 s old, no scan error) shows at 0 ore, so they get no unlock tap and need no scroll (`[SELL] no ore, row left locked: ...`). An unread count (pass mode, stale or failed read) keeps the ore as before.

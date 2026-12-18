@@ -2021,14 +2021,71 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     that ends without a decision of its own (an early return, a decide
     failure, an exception) clears it, so no stale decision or timestamp
     outlives a check (review follow-up 1, M3)."""
-    global _decision_check, last_decision, last_decision_ts
+    global _decision_check, last_decision, last_decision_ts, _suit_pending
     _decision_check += 1
+    _suit_pending = None
     try:
-        return _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
-                                resource_min=resource_min, force=force)
+        result = _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
+                                  resource_min=resource_min, force=force)
     finally:
         if _decision_published != _decision_check:
             last_decision, last_decision_ts = None, 0.0
+    pending, _suit_pending = _suit_pending, None
+    if pending is not None:
+        # Owner 2026-12-18: the suits follow the bomb this check chose, not the
+        # one it found (before: one check of lag, and a swap undone 4-5 s later
+        # when the decision changed the bomb).
+        stop = _settle_suits(screen, tap, sleep, log, pending)
+        if stop:
+            return stop
+    return result
+
+
+_suit_pending = None   # the check's suit inputs, settled after its bomb decision
+
+
+def _settle_suits(screen, tap, sleep, log, p):
+    """Phase 4d suits: the protocol row for the bomb in the slot once the
+    check is done (`_applied`; a check that made no decision, such as a farm
+    pulse, keeps the slot it read). The Grainbow run owns the suits while
+    hunting (its golden clear row acts there, urgent), and a paused bot
+    changes nothing. Returns "suit swap left the mine" when a failed visit
+    left the Drones menu open, else ""."""
+    from features import drone_suits
+    from features.policy import drones as drone_policy, facts
+    applied = _applied if p["decided"] else p["applied"]
+    suit_facts = facts.live(floor=p["floor"], exact=p["exact"], applied=applied, hunting=p["hunting"],
+                            strategy=policy.current(), cfg=p["cfg"],
+                            paused=bool(getattr(state, "automation_paused", False)),
+                            target_floor=getattr(state, "target_floor", None),
+                            target_veins=bool(getattr(state, "target_veins", "")),
+                            away=False,       # a floor check is not a leave
+                            hold_mode=p["hold_mode"],
+                            pulse_bomb=hold_pulse())
+    suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
+    # The comparison fields: `suit_interim` is the pair the live interim
+    # switcher acts on for the bomb in the slot (`suit_switch` says whether
+    # it is on), next to the protocol's pair and who is allowed to act.
+    last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
+                      suit_actuate=drone_suits.protocol_actuate_enabled(),
+                      suit_switch=drone_suits.switch_enabled(),
+                      suit_interim=drone_suits.interim_pair(applied))
+    if suit_want and p["hunting"] is not True and not getattr(state, "automation_paused", False):
+        # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
+        # is off, when the interim is the one acting) and opens no menu then.
+        # This is the ONE suit decision per auto-fire check (audit B2): the
+        # call holds the floor and the hold fact, so guard 1 (a guessed
+        # floor keeps the suits) is honoured. `urgent` is the golden clear (no
+        # hold). `force` is the prestige's forced bomb: a forced step never
+        # opens the Drones menu, whatever the strategy's prestige rule says.
+        rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
+                                 blocked=("prestige" if p["force"] or prestige_runs() else ""))
+        last_trace["suit_status"] = rec["status"]
+        if "not back on the mine" in str(rec.get("why") or ""):
+            # A failed visit left the Drones menu open (CodeRabbit F4 on PR #13).
+            log("[FLOORS] suit swap left the Drones menu open")
+            return "suit swap left the mine"
+    return ""
 
 
 def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
@@ -2041,6 +2098,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     `force`: the workflow's forced bomb (the prestige's bomb, strategy
     buy.prestige_bomb), row 1's input."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
+    global _suit_pending
     last_trace.clear()
     # Review follow-up 1 (M3): a check without a decision of its own clears
     # the decision and its timestamp - at its end (manage_autofire), not at its
@@ -2184,44 +2242,11 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             if _applied is not None:
                 log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
             _applied = seen
-        # Phase 4d suits: the protocol row for the bomb in use, after the
-        # slot read so the bomb is the screen's answer. The Grainbow run owns
-        # the suits while hunting (its golden clear row acts there, urgent),
-        # and a paused bot changes nothing.
-        suit_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
-                                strategy=policy.current(), cfg=table_cfg,
-                                paused=bool(getattr(state, "automation_paused", False)),
-                                target_floor=getattr(state, "target_floor", None),
-                                target_veins=bool(getattr(state, "target_veins", "")),
-                                away=False,       # a floor check is not a leave
-                                hold_mode=hold_fact(exact, force),
-                                pulse_bomb=hold_pulse())
-        suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
-        from features import drone_suits
-        # The comparison fields: `suit_interim` is the pair the live interim
-        # switcher acts on for the bomb in the slot (`suit_switch` says whether
-        # it is on), next to the protocol's pair and who is allowed to act.
-        last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
-                          suit_actuate=drone_suits.protocol_actuate_enabled(),
-                          suit_switch=drone_suits.switch_enabled(),
-                          suit_interim=drone_suits.interim_pair(_applied))
-        if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
-            # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
-            # is off, when the interim is the one acting) and opens no menu then.
-            # This is the ONE suit decision per auto-fire step (audit B2): the
-            # call holds the floor and the hold fact, so guard 1 (a guessed
-            # floor keeps the suits) is honoured; the workflow step no longer
-            # settles a second time. `urgent` is the golden clear (no hold).
-            # `force` is the prestige's forced bomb: a forced step never opens the
-            # Drones menu, whatever the strategy's prestige rule says.
-            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
-                                     blocked=("prestige" if force or prestige_runs() else ""))
-            last_trace["suit_status"] = rec["status"]
-            if "not back on the mine" in str(rec.get("why") or ""):
-                # A failed visit left the Drones menu open: the panel reads and the
-                # auto-fire taps below would land on it (CodeRabbit F4 on PR #13).
-                log("[FLOORS] suit swap left the Drones menu open -> floor check stops")
-                return "suit swap left the mine"
+        # Phase 4d suits: settled by manage_autofire after the bomb decision
+        # (owner 2026-12-18), from these inputs and the slot the check ends with.
+        _suit_pending = {"floor": floor, "exact": bool(exact), "hunting": hunting, "cfg": table_cfg,
+                         "hold_mode": hold_fact(exact, force), "force": force,
+                         "applied": _applied, "decided": False}
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
@@ -2259,6 +2284,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
                 farming, vein_farm)
     want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
+    if _suit_pending is not None:
+        _suit_pending["decided"] = True
     if want is None:
         return _settled("no bomb decision (slot kept)")
     _log_decide(last_decision[0] if last_decision else None, want, log)

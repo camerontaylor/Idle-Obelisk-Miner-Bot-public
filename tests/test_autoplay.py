@@ -1820,12 +1820,13 @@ class AutofireAndXpTest(unittest.TestCase):
 
     def test_a_swap_that_left_the_menu_open_stops_the_floor_check(self):
         """CodeRabbit F4 on PR #13: a failed visit that did not get back to the
-        mine must stop the floor check before any panel read or auto-fire tap."""
+        mine stops the floor check. Owner 2026-12-18: the suits settle after the
+        bomb decision, so the auto-fire taps come first and the swap is last."""
         from features import floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors._world1_done = True
-        taps = []
+        taps, taps_at_settle = [], []
         try:
             with mock.patch.object(floors, "current_floor", return_value=20), \
                     mock.patch("features.detect_floor.known_floor", return_value=20), \
@@ -1836,16 +1837,45 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.policy.drones.suit",
                                return_value=(("void", "starburst"), False, "veinmorph_in_use")), \
                     mock.patch("features.drone_suits.settle",
-                               return_value={"status": "failed", "want": ("void", "starburst"),
-                                             "hold_s": 0.0, "fails": 1,
-                                             "why": "void did not equip; not back on the mine (menu)"}), \
+                               side_effect=lambda *a, **k: (taps_at_settle.append(len(taps)) or
+                                                            {"status": "failed", "want": ("void", "starburst"),
+                                                             "hold_s": 0.0, "fails": 1,
+                                                             "why": "void did not equip; not back on the mine (menu)"})), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)),
                                                 lambda s: None, lambda m: None)
             self.assertEqual(result, "suit swap left the mine")
-            self.assertEqual(taps, [])                 # no auto-fire taps on a menu
+            self.assertEqual(taps_at_settle, [len(taps)])   # the swap came after every auto-fire tap
+        finally:
+            floors.reset_after_prestige()
+
+    def test_the_suits_follow_the_bomb_this_check_chose(self):
+        """Owner 2026-12-18: the suit row reads the slot the check ends with
+        (the new bomb), not the one it found; a check without a decision
+        (farm pulse) keeps the slot it read."""
+        from features import floors
+        seen = []
+
+        def fake_check(decided):
+            def run(*a, **k):
+                floors._suit_pending = {"floor": 60, "exact": True, "hunting": False, "cfg": {},
+                                        "hold_mode": None, "force": None, "applied": "plenty",
+                                        "decided": decided}
+                floors._applied = "exp"
+                return "switched to exp"
+            return run
+
+        try:
+            for decided, want in ((True, "exp"), (False, "plenty")):
+                with mock.patch.object(floors, "_manage_autofire", side_effect=fake_check(decided)), \
+                        mock.patch("features.policy.drones.suit",
+                                   side_effect=lambda f: (seen.append(f.applied) or (None, False, "test"))):
+                    self.assertEqual(floors.manage_autofire(lambda: None, lambda *a: None,
+                                                            lambda *_a: None, lambda *_a: None),
+                                     "switched to exp")
+                self.assertEqual(seen[-1], want, decided)
         finally:
             floors.reset_after_prestige()
 
