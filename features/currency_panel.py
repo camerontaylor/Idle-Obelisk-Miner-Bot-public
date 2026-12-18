@@ -421,10 +421,24 @@ def _publish(result, started, log):
     kept in currency_panel_last_error next to them."""
     now = time.time()
     if result["dataset"]:
-        state.currency_panel = result["dataset"]
+        # 2026-12-19: tabs merge, each with its own timestamp, so a read of one
+        # tab (the sale's ores_w2) keeps the others (the targets' chests) and
+        # features/game_data.py can share a fresh tab between readers.
+        merged = dict(getattr(state, "currency_panel", None) or {})
+        merged.update(result["dataset"])
+        state.currency_panel = merged
         state.currency_panel_ts = now
         state.currency_panel_tabs = list(result["tabs"])
-        _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {now - started:.1f}s", log)
+        _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {time.monotonic() - started:.1f}s", log)
+    stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
+    for tab in result.get("requested") or result["tabs"]:
+        # A failed scan's rows are not trusted (econ.world2_count), so every
+        # tab it asked for loses its timestamp; a good scan stamps its tabs.
+        if result["ok"] and tab in (result["dataset"] or {}):
+            stamps[tab] = now
+        else:
+            stamps.pop(tab, None)
+    state.currency_panel_tab_ts = stamps
     if result["ok"]:
         state.currency_panel_last_error = ""
     else:
@@ -443,7 +457,8 @@ def scan(screen, tap, sleep, log=None, tabs=None, cancelled=None):
     ValueError for an unknown tab name (parse_tabs)."""
     names = parse_tabs(tabs)
     started = time.monotonic()
-    result = {"ok": False, "dataset": None, "tabs": [], "ended_on": None, "error": None, "info": {}}
+    result = {"ok": False, "dataset": None, "tabs": [], "requested": list(names),
+              "ended_on": None, "error": None, "info": {}}
     img = screen()
     if img is None:
         result["error"] = "no screenshot"

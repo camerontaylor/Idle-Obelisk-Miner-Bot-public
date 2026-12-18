@@ -302,8 +302,8 @@ WORKFLOWS = {
                  {'type': 'if', 'on_missing_template': 'false',
                   'note': 'settings SELL_MODE targets (owner 2026-12-18): read the World 2 bars for SELL_BAR_TARGETS',
                   'branches': [{'condition': {'kind': 'sell_targets_on'}, 'steps': [
-                      {'type': 'read_currency_panel', 'tabs': 'ores_w2', 'optional': True,
-                       'note': 'World 2 ore and bar counts; a failed read keeps every targeted ore'},
+                      {'type': 'read_currency_panel', 'tabs': 'ores_w2', 'optional': True, 'max_age_s': 60,
+                       'note': 'World 2 ore and bar counts (a read by a target within 60 s is shared); a failed read keeps every targeted ore'},
                   ]}]},
                  _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
@@ -988,7 +988,10 @@ WORKFLOWS = {
             # Platinize 9 farm (that one queues behind it).
             {'type': 'target_upgrade', 'name': 'Unlock Volcano Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_volcano_veins_tpl', 'veins': 'Jungle',
-             'costs': '-,Infernite,Blood-Onyx', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+             'costs': '-,Infernite,Blood-Onyx', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             # 2026-12-19: the export counts the zone vein research bought (7 after
+             # Deepsea, 9 after Valley, 10 after Jungle): 11 = Volcano bought.
+             'export_key': 'vein_researched_array', 'export_done_at': 11},
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
             # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,

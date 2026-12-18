@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Targets read progress from the shared data; one data grab serves every reader (owner)
+
+- Request: "The stats export contains a record of what upgrades have been purchased. We also have a resource reading mechanism from the resource overview page. These combined should make browsing to target pages unnecessary except for purchase. [...] consolidate data collection so that single data grabs are shared between places that use it."
+- New `features/game_data.py`: the latest stats export (parsed once per file change; `export_value("key")` / `"key[i]"`) and the Currencies panel balances with a timestamp per tab (`state.currency_panel_tab_ts`; `balance("Infernite")` = bars, `balance("Jungle veins")`, `refresh(tabs, max_age_s, ...)` reads only the stale tabs). A failed scan drops the times of the tabs it asked for and, as before, makes every balance unknown until a good read.
+- `features/currency_panel.py`: a scan now merges its tabs into `state.currency_panel` instead of replacing the dataset (a read of `ores_w2` keeps the `chests` veins). Fixed the read-time log (`read ores_w2 in 1791963560.8s`: `time.time()` minus a monotonic start).
+- Step `read_currency_panel` gains `max_age_s` (validation and the dashboard editor): tabs read within that many seconds by anyone are not read again. The Craft + Buy sale uses 60 s, so a target's read is shared. `econ.world2_count` and star chasing (`zodiac._read_levels`) read through `game_data`.
+- `features/targets.py`: each page visit reads the cost amounts ("have/need", `read_needs`; an amount that disagrees with the box colour is dropped) and stores them in `temp/targets.json` `_needs` with the purchase count. Between visits `_data_check` judges each cost from the panel balance against that amount: while a cost is short the page stays closed (the vein farm and bar farm decisions use the data's met list); it opens to buy when every known cost is met, when nothing is known (amounts unread, a stale tab, gems only) and at least every `PAGE_RECHECK_S` (30 min). Buy-only targets use the same check.
+- Steps can name `export_key` / `export_done_at`: counted as bought once the export reads at least that (a purchase made by hand); never takes a count back. Set on "Unlock Volcano Zone Veins" (`vein_researched_array` >= 11; the count is 10 after Jungle, history in the development notes).
+- Not done: page `upgrades` targets still scan the Upgrades page (levels reset each run and gold is not on the panel); no export mapping for statues, Workshop or run upgrades (meaning not verified).
+- Tests: new `tests/test_game_data.py` (export values, export done, tab freshness and merge, shared step read, needs off the Volcano row frame, data check decisions, a tick that stays off the page and farms the short veins); test_targets, test_econ (panel helpers now set per-tab times), test_currency_panel, test_zodiac, test_stats_export, test_workflow_safety, test_config_safety, test_workflow_engine, test_settings_patch_api, test_prestige_safety; node test_dashboard_editors.cjs.
+
 ### Drone suits: Veinseeker + Void while a target farms veins (owner, runtime)
 
 - Owner ~10:35: "When locked on a floor to harvest veins, the drone swapping mechanism should switch to vein drone and void."

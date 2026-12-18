@@ -677,7 +677,7 @@ class SellBarTargetsTest(unittest.TestCase):
         import config.app_state as state
         self.state = state
         saved = {k: getattr(state, k, None)
-                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_last_error")}
+                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_tab_ts", "currency_panel_last_error")}
         self.addCleanup(lambda: [setattr(state, k, v) for k, v in saved.items()])
         for key in ("SELL_MODE", "SELL_BAR_TARGETS"):
             patcher = mock.patch.object(s, key, getattr(s, key))
@@ -693,6 +693,7 @@ class SellBarTargetsTest(unittest.TestCase):
     def panel(self, bars, age=10.0, now=1000.0):
         self.state.currency_panel = {"ores_w2": {slug: {"ore": 1.0, "bars": b} for slug, b in bars.items()}}
         self.state.currency_panel_ts = now - age
+        self.state.currency_panel_tab_ts = {"ores_w2": now - age}
         self.state.currency_panel_last_error = ""
 
     def test_default_is_the_platinize_w2_checklist(self):
@@ -731,7 +732,7 @@ class SellBarTargetsTest(unittest.TestCase):
         s.SELL_BAR_TARGETS = "lapis=100"
         self.panel({"lapis": 500.0}, age=econ.BAR_COUNTS_MAX_AGE_S + 1)
         self.assertEqual(econ.apply_bar_targets(["Lapis", "Hailstone"], now=1000.0)[0], ["Hailstone"])
-        self.state.currency_panel, self.state.currency_panel_ts = None, 0.0
+        self.state.currency_panel, self.state.currency_panel_ts, self.state.currency_panel_tab_ts = None, 0.0, {}
         self.assertEqual(econ.apply_bar_targets(["Lapis"], now=1000.0)[0], [])
         # a failed read in this pass: the earlier, still young count is not used
         self.panel({"lapis": 500.0})
@@ -872,12 +873,13 @@ class SaleSkipsEmptyRowsTest(unittest.TestCase):
         import config.app_state as state
         self.state = state
         saved = {k: getattr(state, k, None)
-                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_last_error")}
+                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_tab_ts", "currency_panel_last_error")}
         self.addCleanup(lambda: [setattr(state, k, v) for k, v in saved.items()])
 
     def panel(self, ores, age=10.0, now=1000.0, error=""):
         self.state.currency_panel = {"ores_w2": {k: {"ore": v, "bars": 1.0} for k, v in ores.items()}}
         self.state.currency_panel_ts = now - age
+        self.state.currency_panel_tab_ts = {"ores_w2": now - age}
         self.state.currency_panel_last_error = error
 
     def test_zero_ore_rows_are_skipped_unread_kept(self):

@@ -1740,6 +1740,10 @@ def _target_cfg(step: dict) -> dict:
         # cost (the last cost box) is short, instead of waiting for the gems.
         "gems_short_ok": step.get("gems_short_ok") is True,
         "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
+        # Owner 2026-12-19: done from the stats export (features/game_data.py)
+        # once stats[export_key] >= export_done_at, without opening the page.
+        "export_key": str(step.get("export_key") or ""),
+        "export_done_at": _num("export_done_at", 0, float) if step.get("export_done_at") not in (None, "") else None,
     }
 
 
@@ -2886,7 +2890,8 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
     "currency_panel"). Starts and ends on the mine. Fails when the panel could
     not be read or closed again, or a tab name is unknown (the rows read are
     published either way); with `optional` it is skipped instead
-    (last_step_failed is then true)."""
+    (last_step_failed is then true). `max_age_s`: tabs read within that many
+    seconds (by any reader) are not read again (features/game_data.py)."""
     global _last_click_template_missed
     from features import currency_panel
     screen, tap_, sleep = _game_io()
@@ -2898,6 +2903,17 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
             _last_click_template_missed = True
             return True
         return False
+    max_age = step.get("max_age_s")
+    if max_age not in (None, ""):
+        # Shared reads (features/game_data.py): tabs another workflow read
+        # within max_age_s are not read again; only the stale ones are.
+        from features import game_data
+        stale = game_data.stale_tabs(tabs, float(max_age))
+        if not stale:
+            ages = ", ".join(f"{tab} {int(game_data.tab_age_s(tab) or 0)}s" for tab in tabs)
+            _log_step(f"[CURRENCY] fresh, shared read ({ages} old); not read again", wf)
+            return True
+        tabs = tuple(stale)
     result = currency_panel.scan(screen, tap_, sleep, lambda m: _log_step(m, wf),
                                  tabs=tabs, cancelled=_cancelled)
     if result["ok"]:

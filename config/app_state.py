@@ -202,6 +202,8 @@ currency_panel = None                # dict or None until the first successful s
 currency_panel_ts = 0.0              # unix ts of the last successful scan
 currency_panel_tabs = []             # the tabs that scan read
 currency_panel_last_error = ""       # last failure reason
+currency_panel_tab_ts = {}           # {tab: unix ts of its last good read}; tabs merge across scans
+                                     # (features/game_data.py: shared reads, per-tab freshness)
 
 # --- Detect Floor (features/detect_floor.py) ---
 detect_floor_enabled = True

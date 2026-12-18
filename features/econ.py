@@ -321,21 +321,12 @@ def world2_bars(slug, now=None):
 
 
 def world2_count(slug, key, now=None):
-    """`key` ("ore" or "bars") of one World 2 ore from the last Currencies panel read, or None
-    when it was not read, is older than BAR_COUNTS_MAX_AGE_S, or the last
-    scan failed (currency_panel_last_error: its rows, if any, are not trusted,
-    and an earlier good read must not stand in for it)."""
-    import time
-
-    import config.app_state as state
-    ts = float(getattr(state, "currency_panel_ts", 0.0) or 0.0)
-    if getattr(state, "currency_panel_last_error", ""):
-        return None
-    if ts <= 0 or (now if now is not None else time.time()) - ts > BAR_COUNTS_MAX_AGE_S:
-        return None
-    row = ((getattr(state, "currency_panel", None) or {}).get("ores_w2") or {}).get(slug)
-    value = row.get(key) if isinstance(row, dict) else None
-    return float(value) if isinstance(value, (int, float)) else None
+    """`key` ("ore" or "bars") of one World 2 ore from the Currencies panel, or None
+    when the ores_w2 tab was not read, is older than BAR_COUNTS_MAX_AGE_S, or
+    its last read failed (a failed read's rows are not trusted, and an earlier
+    good read must not stand in for it). Shared data: features/game_data.py."""
+    from features import game_data
+    return game_data.panel_value("ores_w2", slug, key, max_age_s=BAR_COUNTS_MAX_AGE_S, now=now)
 
 
 def drop_empty(ores, now=None):

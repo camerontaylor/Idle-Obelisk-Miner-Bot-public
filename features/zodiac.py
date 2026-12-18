@@ -108,7 +108,6 @@ def save_unknown(crop, floor):
 BASE_CAPS = {"aries": 20, "taurus": 20, "gemini": 20, "cancer": 20, "leo": 3, "virgo": 25,
              "libra": 20, "scorpio": 50, "sagittarius": 15, "capricorn": 20, "aquarius": 10,
              "pisces": 2}
-LATEST_EXPORT = Path(s.TEMP_DIR) / "stats_export" / "latest.json"   # stats_export.save
 _levels_cache = {"mtime": None, "levels": {}}
 
 
@@ -122,22 +121,17 @@ def levels_from_export(data):
 
 
 def _read_levels():
-    """{sign: level} from temp/stats_export/latest.json (the hourly export),
-    re-read when it changes; {} without an export and under OBELISK_NO_DEVICE."""
-    if os.environ.get("OBELISK_NO_DEVICE"):
+    """{sign: level} from the latest stats export (the hourly export, shared
+    through features/game_data.py and re-read when it changes); {} without
+    an export and under OBELISK_NO_DEVICE."""
+    from features import game_data
+    data = game_data.export()
+    if data is None:
         return {}
-    try:
-        import json
-        path = LATEST_EXPORT
-        if not path.is_file():
-            return {}
-        mtime = path.stat().st_mtime
-        if _levels_cache["mtime"] != mtime:
-            with open(path, encoding="utf-8") as fh:
-                _levels_cache.update(mtime=mtime, levels=levels_from_export(json.load(fh)))
-        return _levels_cache["levels"]
-    except Exception:
-        return {}
+    mtime = game_data.export_mtime()
+    if _levels_cache["mtime"] != mtime:
+        _levels_cache.update(mtime=mtime, levels=levels_from_export(data))
+    return _levels_cache["levels"]
 
 
 def maxed_signs(levels=None):
