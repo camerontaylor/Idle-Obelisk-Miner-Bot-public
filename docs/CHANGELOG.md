@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Currencies panel: the logged scan duration (fix)
+
+- Live 2026-12-18 16:05: `[CURRENCY] read ores_w2 in 1791963560.7s`. `_publish`
+  subtracted the scan's `time.monotonic()` start from `time.time()`. The log
+  now uses the monotonic clock; `currency_panel_ts` stays wall clock (the
+  age checks, `econ.world2_bars`). Log only: no read, value or timestamp
+  changed.
+- Verified: new `test_the_logged_duration_is_the_scan_time` in
+  `tests/test_currency_panel.py` (fails on the old line with 1791963560.2 s,
+  passes now); `test_currency_panel` 29 tests OK.
+
 ### Craft + Buy: sell by World 2 bar targets (owner, PR)
 
 - Owner: an alternate setting for the Craft + Buy sale that uses the

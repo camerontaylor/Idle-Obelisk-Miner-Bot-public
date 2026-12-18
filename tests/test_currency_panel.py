@@ -230,6 +230,13 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(cp.value("stars", "leo"), num("2156"))
         self.assertEqual(cp.value("ores_w2", "rafflenium", "ore"), num("128"))
 
+    def test_the_logged_duration_is_the_scan_time(self):
+        # 2026-12-18 live: "read ores_w2 in 1791963560.7s" (wall clock minus monotonic)
+        game, logs = FakeGame(), []
+        cp.scan(game.screen, game.tap, noop_sleep, logs.append, tabs="stars")
+        line = next(m for m in logs if m.startswith("[CURRENCY] read stars in "))
+        self.assertLess(float(line.rsplit(" ", 1)[1].rstrip("s")), 60.0, line)
+
     def test_only_the_requested_tabs_are_read(self):
         game = FakeGame()
         result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="stars")

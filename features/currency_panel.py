@@ -424,7 +424,8 @@ def _publish(result, started, log):
         state.currency_panel = result["dataset"]
         state.currency_panel_ts = now
         state.currency_panel_tabs = list(result["tabs"])
-        _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {now - started:.1f}s", log)
+        # `started` is time.monotonic() (scan); `now` is the wall clock for the age checks
+        _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {time.monotonic() - started:.1f}s", log)
     if result["ok"]:
         state.currency_panel_last_error = ""
     else:
