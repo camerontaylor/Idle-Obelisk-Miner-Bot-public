@@ -763,6 +763,32 @@ if __name__ == "__main__":
     unittest.main()
 
 
+    CHALLENGE = {"name": "Challenge: mine floor 61", "page": "challenge", "costs": ["Macawrock"],
+                 "purchases": 1, "min_charges": 300, "check_every_s": 300}
+
+    def test_a_restart_does_not_leave_the_challenge_climbing(self):
+        """2026-12-18: after a restart floors._max_floor is None; the challenge
+        takes the run's deepest floor from econ (floors.sync_max_floor) instead
+        of waiting for a climb that star following never makes."""
+        import numpy as np
+        from features import challenges, econ
+        img = np.zeros((1600, 900, 3), np.uint8)
+        saved = getattr(state, "target_floor", None)
+        self.addCleanup(lambda: setattr(state, "target_floor", saved))
+        self.assertIsNone(floors._max_floor)
+        with mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(challenges, "dot_pixels", return_value=0), \
+                mock.patch.object(targets, "_read_charges",
+                                  side_effect=lambda _img: targets._charges.update(plenty=5000)), \
+                mock.patch.object(econ, "deepest_floor", return_value=72), \
+                mock.patch.object(targets, "publish_claim"):
+            result = targets.challenge_tick(lambda: img, lambda *a: None, lambda _s: None,
+                                            lambda _m: None, self.CHALLENGE)
+        self.assertIn("floor 61", result)
+        self.assertNotIn("climbing", result)
+        self.assertEqual(state.target_floor, 61)
+
+
 class ResearchAfterDeepseaTest(unittest.TestCase):
     def test_rows_after_the_deepsea_unlock(self):
         # 2026-12-04 00:42: Deepsea bought; Beach veins (all short) and the

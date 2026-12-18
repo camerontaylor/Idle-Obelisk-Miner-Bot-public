@@ -15,6 +15,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Challenge target: mine floor 61 (owner, runtime)
 
 - Owner ~22:40: "target floor 61 for mining until the current challenge is complete (it can be interrupted for star buffs)". New step "Challenge: mine floor 61" (page `challenge`, costs Macawrock: `ore_map.best_floor` 61, Macawrock/Cocore) after "Rainbow Floor Multi 10" (done 22:31, level 10). Like the Demonite challenge: arms from 300 Plenty, farms with Plenty on auto-fire, yields its floor to star buffs, lets go at 0 Plenty, done at the yellow menu dot (0 px at 22:40, threshold 150). While unfinished the sale also keeps Macawrock (`targets.bars_still_needed`).
+- Live 22:58: after the deploy restart the challenge armed but reported "climbing (deepest floor None)" while star following parked on floor 41; another path synced the deepest floor and it moved to floor 61 at 23:00:36 (Plenty on auto-fire). Fix: `targets.challenge_tick` calls `floors.sync_max_floor` when `_max_floor` is unknown (the run's deepest floor survives in econ), as the upgrades target already did (`test_targets` `test_a_restart_does_not_leave_the_challenge_climbing`, fails without the fix).
 - Verified: `test_upgrade_targets` (new `test_floor_61_challenge_step_is_last`), `test_targets`, `test_econ`, `test_challenges`, `test_workflow_safety`.
 
 ### Drone suits follow the bomb the floor check chose (owner, runtime)

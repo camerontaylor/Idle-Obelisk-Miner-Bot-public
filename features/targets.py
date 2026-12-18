@@ -1318,6 +1318,14 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     floor = ore_map.best_floor(ores)
     if floor is None:
         return f"armed; no floor known for {ores}"
+    if floors._max_floor is None:
+        # After a restart: the run's deepest floor survives in econ (2026-12-18:
+        # the floor 61 challenge waited to "climb" while star following parked
+        # the miner on floor 41, so it never got there).
+        try:
+            floors.sync_max_floor(log)
+        except Exception:
+            pass
     reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if reached < floor:
         state.target_floor = None
