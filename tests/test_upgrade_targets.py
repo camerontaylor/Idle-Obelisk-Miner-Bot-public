@@ -852,6 +852,20 @@ class UpgradesNavigationTest(_Base):
         self.assertFalse(step.get("_disabled"))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
 
+    def test_remaining_platinize_steps_are_buy_only_in_order(self):
+        # owner 2026-12-18: the remaining platinizes (rows 8 and 9) built when resources permit
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]
+                 if str(st.get("name", "")).startswith("Platinize Statue")]
+        self.assertEqual([st["name"] for st in steps][-2:],
+                         ["Platinize Statue 8 (Beach)", "Platinize Statue 9 (Valley)"])
+        for st in steps[-2:]:
+            self.assertIs(st["farm"], False)
+            self.assertFalse(st.get("_disabled"))
+            self.assertEqual(st["page"], "construct_platinize")
+        self.assertTrue(validate_workflows({"wf": {"steps": steps[-2:]}}))
+
     def test_config_step_is_enabled_and_validates(self):
         # enabled 2026-12-16 after the live calibration (crop + Buy offset)
         from config import config_workflows as cfg_wf

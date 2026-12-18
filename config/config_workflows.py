@@ -999,6 +999,25 @@ WORKFLOWS = {
              'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Space',
              'costs': '-,Lunarium,Earth-C-137,Meteorite,Singularity,-', 'purchases': 1,
              'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-18 ~23:05: "Ensure remaining platinizing statues are set to be
+            # built when resources permit". Stats export 19:35/20:47: 7 of 9 statues
+            # platinized (statue_*_set1 = 3; statues 2 and 3 gilded only); the 7th (Deepsea,
+            # Lapis-Twinklestone) was built by the owner. The cost row follows the count
+            # (wiki order), so rows 8 and 9 remain. Buy-only (farm: False, like Platinize 1):
+            # each buys once every cost box shows met and holds no floor or prestige; the
+            # Statues tab shows only the next platinize, so 9 waits behind 8.
+            # Row 8: Beach 650k veins; Sandcasium 3.18t, Clamite 2.92t, Thunderstone 2.66t,
+            # Crabrock 2.48t; 4250 gems.
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 8 (Beach)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Beach',
+             'costs': '-,Sandcasium,Clamite,Thunderstone,Crabrock,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 900, 'farm': False},
+            # Row 9: Valley 850k veins (World 3), Tin 10q, Frostbite 3.47t, Icebloom 3.33t,
+            # Pinguinus 3.08t; 4500 gems.
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
+             'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 900, 'farm': False},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs

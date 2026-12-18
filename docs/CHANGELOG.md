@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Targets: the remaining platinizes (rows 8 and 9), buy-only (owner, runtime)
+
+- Owner ~23:05: "Ensure remaining platinizing statues are set to be built when resources permit." Stats exports: 6 platinized at 17:13/18:18, 7 at 19:35/20:47 (`statue_*_set1` = 3; statues 2 and 3 gilded only); the 7th (Deepsea: Lapis, Quartz, Glacialite, Twinklestone) was built by the owner. The cost row follows the count (wiki order; Platinize 4 Space was the 4th row read live), so rows 8 and 9 remain.
+- New steps after "Platinize Statue 4 (Space)": "Platinize Statue 8 (Beach)" (650k Beach veins; Sandcasium, Clamite, Thunderstone, Crabrock; 4250 gems) and "Platinize Statue 9 (Valley)" (850k Valley veins, World 3; Tin 10q, Frostbite, Icebloom, Pinguinus; 4500 gems). Buy-only like Platinize 1 (`farm: False`, check every 900 s): buys once every cost box shows met, holds no floor or prestige; 9 waits behind 8 (same Statues tab).
+- Side effect: while they are unfinished the sale keeps those seven World 2 ores (`targets.bars_still_needed`), on top of SELL_BAR_TARGETS.
+- Verified: workflow validation, `test_upgrade_targets` (new `test_remaining_platinize_steps_are_buy_only_in_order`), `test_targets`, `test_econ`, `test_policy_buy`, `test_workflow_safety`. Unverified live: the row 8/9 cost reads and a buy (gems 2740 < 4250 now).
+
 ### Challenge target: mine floor 61 (owner, runtime)
 
 - Owner ~22:40: "target floor 61 for mining until the current challenge is complete (it can be interrupted for star buffs)". New step "Challenge: mine floor 61" (page `challenge`, costs Macawrock: `ore_map.best_floor` 61, Macawrock/Cocore) after "Rainbow Floor Multi 10" (done 22:31, level 10). Like the Demonite challenge: arms from 300 Plenty, farms with Plenty on auto-fire, yields its floor to star buffs, lets go at 0 Plenty, done at the yellow menu dot (0 px at 22:40, threshold 150). While unfinished the sale also keeps Macawrock (`targets.bars_still_needed`).
