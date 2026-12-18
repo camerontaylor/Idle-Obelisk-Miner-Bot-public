@@ -786,6 +786,33 @@ def _bomb_count(img, name):
     return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
 
 
+# Bomb counts that turn green while free Cherry stacks are pending (owner
+# 2026-12-19; CHANGELOG 96c4efd "they turn counts green"). Not the Cherry's own
+# count (it stays white; its stack count shows green above the icon), and not
+# the slot the bomb rotation may leave empty.
+CHERRY_TELL_SLOTS = {"gem": (139, 1131), "d20": (411, 1131), "basic": (140, 1231),
+                     "chain": (232, 1231), "exp": (412, 1231), "infinity": (591, 1231),
+                     "transmuter": (681, 1231)}
+CHERRY_TELL_MIN = 3
+
+
+def cherry_pending(img):
+    """On an open bomb panel: True when free Cherry stacks are pending (at
+    least CHERRY_TELL_MIN counts green and none white or yellow beyond them),
+    False when as many are white or yellow, None when the frame cannot tell
+    (panel closed, counts covered)."""
+    from core.digit_reader import count_colour
+    colours = [count_colour(img, (cx - 38, cy + 22, cx + 42, cy + 46))
+               for cx, cy in CHERRY_TELL_SLOTS.values()]
+    green = colours.count("green")
+    plain = colours.count("white") + colours.count("yellow")
+    if green >= CHERRY_TELL_MIN and green > plain:
+        return True
+    if plain >= CHERRY_TELL_MIN and plain > green:
+        return False
+    return None
+
+
 def vein_count(img, gray=None):
     """Veinmorpher charges on an open bomb panel, None when its icon is not
     at its slot or the count is unreadable."""

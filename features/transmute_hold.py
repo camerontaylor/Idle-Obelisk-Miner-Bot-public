@@ -109,6 +109,18 @@ PRIME_TAP = True
 IDLE_S = 2.0
 SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
+# Owner 2026-12-19: free Cherry stacks (every panel count green) go to a
+# Battery Fire All, not to the slow Fire taps or hand presses of the hold:
+# the hold stops and queues CHERRY_SPEND_WORKFLOW, at most once per
+# CHERRY_RETRY_S, and after CHERRY_MAX_TRIES spends that leave the counts
+# green (or with the Battery empty) presses on until they turn white again.
+CHERRY_SPEND_WORKFLOW = "bomb_spend_cherry"
+CHERRY_RETRY_S = 30.0
+CHERRY_MAX_TRIES = 3
+BATTERY = (320, 1131)               # workflows._BOMB_SLOTS["battery"]
+# the spend workflow wants the lock: a yield like a waiting workflow (no
+# restore of drones / Chain, not logged as a wait; the queue line says it)
+CHERRY_WAIT = "free Cherry charges: waiting for the Battery Fire All"
 SUMMARY_EVERY_S = 300.0
 # pulse / alternate: no frame reuse (coordinator 2026-12-12, tap safety): the
 # bomb rotation and other workflows can switch the fire mode (Fire All spends
@@ -139,6 +151,8 @@ class _Host:
         self.repause_ts = 0.0     # last re-pause attempt (the resume transition)
         self.repauses = 0         # re-pauses done by the worker (since the last summary)
         self.setup_ts = 0.0
+        self.cherry_ts = -1e9     # last Battery Fire All queued for free Cherry stacks
+        self.cherry_tries = 0     # ... queued since the counts were last seen white
         self.holds = 0            # since the last summary
         self.held_s = 0.0
         self.taps = 0
@@ -429,7 +443,7 @@ def read(img, bomb="transmuter"):
     from features import bomb_select, catcher, floors
     out = {"on_mine": False, "rainbow": False, "panel": False,
            "selected": False, "slow": False, "fire_mode": "unknown", "counts": {},
-           "auto": False, "slot": None, "floor_auto": None}
+           "auto": False, "slot": None, "floor_auto": None, "cherry": None}
     if img is None:
         return out
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -454,6 +468,10 @@ def read(img, bomb="transmuter"):
             n = floors._bomb_count(img, name)
             if n is not None:
                 out["counts"][name] = n
+        out["cherry"] = floors.cherry_pending(img)
+        n = _read_count(img, BATTERY)
+        if n is not None:
+            out["counts"]["battery"] = n
         if bomb == "veinmorph":
             n = floors.vein_count(img, gray)
             if n is not None:
@@ -461,7 +479,44 @@ def read(img, bomb="transmuter"):
     return out
 
 
-_YIELDS = ("action lock busy", "a workflow waits for the lock")
+def _read_count(img, slot):
+    from core.digit_reader import read_int
+    cx, cy = slot
+    return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+
+
+def _cherry_spend(host, view, now, log):
+    """Owner 2026-12-19: free Cherry stacks pending on this frame (the panel
+    counts green) are spent by a Battery Fire All (CHERRY_SPEND_WORKFLOW,
+    queued urgent), not by the hold's slow Fire taps or hand presses. Returns
+    the reason the hold waits, "" when it may fire: no stacks, an empty or
+    unread Battery, or CHERRY_MAX_TRIES spends that left the counts green."""
+    pending = view.get("cherry")
+    if pending is False:
+        host.cherry_tries = 0
+    if not pending:
+        return ""
+    battery = view["counts"].get("battery")
+    if not battery or host.cherry_tries >= CHERRY_MAX_TRIES:
+        return ""
+    if now - host.cherry_ts < CHERRY_RETRY_S:
+        return CHERRY_WAIT
+    try:
+        from features import workflows
+        queued = workflows.queue_run(CHERRY_SPEND_WORKFLOW, priority="urgent", source="transmute hold")
+    except Exception as exc:
+        log(f"[TRANSMUTE_HOLD] could not queue '{CHERRY_SPEND_WORKFLOW}': {exc}")
+        return ""
+    if not queued:
+        return ""
+    host.cherry_ts = now
+    host.cherry_tries += 1
+    log(f"[TRANSMUTE_HOLD] free Cherry charges pending (counts green, Battery {battery}): "
+        f"queued '{CHERRY_SPEND_WORKFLOW}' (Battery Fire All), try {host.cherry_tries}/{CHERRY_MAX_TRIES}")
+    return CHERRY_WAIT
+
+
+_YIELDS = ("action lock busy", "a workflow waits for the lock", CHERRY_WAIT)
 
 
 def _note(host, reason, log):
@@ -902,6 +957,11 @@ def _step(host, io, log, now):
                    if view["auto"] else f"auto-fire is off, the decision put {slot_want} in the slot")
     if why:
         _note(host, why, log)
+        _set_status(host, "waiting", tag)
+        return IDLE_S
+    cherry = _cherry_spend(host, view, now, log)
+    if cherry:
+        _note(host, cherry, log)
         _set_status(host, "waiting", tag)
         return IDLE_S
     # The press gate (coordinator 2026-12-12, hard gate): this frame, captured

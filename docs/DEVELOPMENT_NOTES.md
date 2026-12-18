@@ -3348,8 +3348,9 @@ grouped into tracks: tap on the first detection, retap a track still seen
   - Star floor: no automatic move seen yet (needs an Auto-catch buff, e.g.
     from a Founders crate); check that the floor guard leaves Auto off
     meanwhile and turns it on after the buff.
-  - Bomb counts: Cherry's free-charge overlay and the capped Plenty, Mega,
-    Transmute slots are not read; digit templates come from six frames, so
+  - Bomb counts: Cherry's free-charge overlay number and the capped Plenty, Mega,
+    Transmute slots are not read (pending stacks are seen as green counts,
+    `floors.cherry_pending`, 2026-12-19); digit templates come from six frames, so
     an unreadable count is skipped, never guessed.
   - Founders (2026-12-03): no automatic claim seen yet; expect `[FOUNDERS]
     founders lootbox detected (score=1.000)`. How often balloons come is

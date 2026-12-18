@@ -1194,7 +1194,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_spend_cherry': {
-        'description': 'Fire All Battery bombs to spend free Cherry charges (queued by Founders after a claim); opens and closes the bomb panel only when it was closed',
+        'description': 'Fire All Battery bombs to spend free Cherry charges (queued by the transmute hold when the panel counts turn green, owner 2026-12-19; by Founders until 2026-12-14); opens and closes the bomb panel only when it was closed',
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,

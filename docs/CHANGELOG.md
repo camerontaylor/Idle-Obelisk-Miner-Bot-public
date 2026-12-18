@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Transmute hold: free Cherry stacks go to a Battery Fire All first (owner, runtime)
+
+- Owner: "For the transmute pulse / hold workflows, include a cherry bomb charge check, so that if there are cherry bomb charges they are spent on battery bomb (fire all) rather than on the slow bomb charge pulse." Manual Fire consumes pending Cherry stacks (the auto bomber's Cherry toggle stays paused), so each pulse tap or hand press used to spend one.
+- Detection: pending stacks turn every panel count green except the Cherry's own (its stack count shows green above the icon; CHANGELOG 96c4efd). New `digit_reader.count_colour` (green / white / yellow / None, `_ink`'s masks) and `floors.cherry_pending` (7 count boxes, 3 must agree; None when it cannot tell). `transmute_hold.read` adds `cherry` and the Battery count.
+- `transmute_hold._step` (every variant: long, pulse, alternate, inverted presses), after the frame gates and before setup or any Fire: stacks pending and Battery > 0 -> queue `bomb_spend_cherry` (open panel if closed, Fire All mode, Battery Fire All) urgent and wait; at most once per `CHERRY_RETRY_S` (30 s); after `CHERRY_MAX_TRIES` (3) spends that leave the counts green it fires on until they read white again. Battery 0 or unread, or no clear read: fires as before. The wait counts as a yield (no drone / Chain restore). The next setup puts the Transmuter and slow mode back, as after the bomb rotation.
+- Verified: `test_transmute_hold` (new `CherrySpendTest`: green frame `transmute_hold/transmuter_selected_fireall.png` True, white `floors/drones_running_bomb_panel.png` False, Battery reads 234; queue/wait/give-up/reset), `test_transmute_pulse`, `test_inverted_hold`, `test_hold_phase`, `test_hold_stock_start`, `test_autoplay`, `test_bomb_chain`. Live: the 07:16 frame read white (no stacks); first live spend not yet seen.
+
 ### Platinize Statue 9 farms its bars (Tin) while only gems are short (owner, runtime)
 
 - Owner ~05:00: "Target resource collection for the final statue (tin collection)". Platinize Statue 8 was bought 04:01 (gems ~4240 -> ~390). Step "Platinize Statue 9 (Valley)" now farms (no `farm: False`, check every 300 s): the unmet bars' best floor, Tin first (`ore_map.best_floor` 1; the Plat Strat guide farms Tin on floor 1). The 04:51 look read veins ok, Tin, Pinguinus and gems short.
