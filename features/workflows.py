@@ -2849,11 +2849,44 @@ def _step_bomb_chain(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_read_currency_panel(step: dict, wf: dict) -> bool:
+    """Read the mine HUD's "Currencies" panel (features/currency_panel.py):
+    open it with the cart button, tap only the tabs named in `tabs` (a comma
+    list of chests, ores_w1, ores_w2, stars; blank = all four), read their
+    rows and publish them to state.currency_panel (/api/state
+    "currency_panel"). Starts and ends on the mine. Fails when the panel could
+    not be read or a tab name is unknown; with `optional` it is skipped
+    instead (last_step_failed is then true)."""
+    global _last_click_template_missed
+    from features import currency_panel
+    screen, tap_, sleep = _game_io()
+    try:
+        tabs = currency_panel.parse_tabs(step.get("tabs"))
+    except ValueError as exc:
+        _log_step(f"[CURRENCY] {exc}", wf)
+        if bool(step.get("optional", False)):
+            _last_click_template_missed = True
+            return True
+        return False
+    result = currency_panel.scan(screen, tap_, sleep, lambda m: _log_step(m, wf),
+                                 tabs=tabs, cancelled=_cancelled)
+    if result["ok"]:
+        _log_step("[CURRENCY] read " + ", ".join(
+            f"{tab} ({len(result['dataset'].get(tab) or {})} rows)" for tab in result["tabs"]), wf)
+        return True
+    _log_step(f"[CURRENCY] read failed: {result['error']}", wf)
+    if bool(step.get("optional", False)):
+        _last_click_template_missed = True
+        return True
+    return False
+
+
 _STEP_EXECUTORS = {
     "buy_rows": _step_buy_rows,
     "sell_surplus": _step_sell_surplus,
     "exp_gain": _step_exp_gain,
     "read_upgrade_rows": _step_read_upgrade_rows,
+    "read_currency_panel": _step_read_currency_panel,
     "read_metrics": _step_read_metrics,
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,

@@ -80,7 +80,10 @@ class WorkflowTest(unittest.TestCase):
         completes = [s for s in steps if s.get("template", "").endswith("complete_challenge_tpl")]
         self.assertEqual(len(completes), 2)
         self.assertTrue(all(s["optional"] for s in completes))   # nothing to collect: no tap, no failure
-        self.assertEqual(steps[-1]["template"], "menu/close_menu_tpl")
+        closer = steps[-1]                     # _close_menu: menu X, else the HUD panels' X
+        self.assertEqual(closer["type"], "if")
+        self.assertEqual(closer["branches"][0]["steps"][0]["template"], "menu/close_menu_tpl")
+        self.assertEqual(closer["else_steps"][0]["template"], "hud/panel_close_tpl")
 
     def test_watcher_triggers_the_workflow(self):
         from features import watchers

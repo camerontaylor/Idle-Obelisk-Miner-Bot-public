@@ -123,6 +123,16 @@ def build_state_dict():
                 "next_check_remaining": max(0, int(getattr(state, 'detect_level_next_check_ts', 0.0) - now)),
                 "last_error": getattr(state, 'detect_level_last_error', ""),
             },
+            # The mine HUD's "Currencies" panel (features/currency_panel.py): the
+            # dataset of the last scan, exposed like detect_level's current_level.
+            "currency_panel": {
+                "tabs": dict(getattr(state, 'currency_panel', None) or {}),
+                "read": list(getattr(state, 'currency_panel_tabs', None) or []),
+                "last_ts": float(getattr(state, 'currency_panel_ts', 0.0)),
+                "last_age": (int(now - getattr(state, 'currency_panel_ts', 0.0))
+                             if getattr(state, 'currency_panel_ts', 0.0) > 0 else None),
+                "last_error": getattr(state, 'currency_panel_last_error', ""),
+            },
             "detect_floor": {
                 "enabled": getattr(state, 'detect_floor_enabled', True),
                 "current": getattr(state, 'current_floor', None),

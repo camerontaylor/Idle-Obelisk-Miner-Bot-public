@@ -43,7 +43,7 @@ MAX_CLOSES = 3           # back_to_mine attempts per stall
 SHEET_ROWS = (1100, 1600)
 SHEET_WHITE = 235        # min channel of a "near-white" pixel
 SHEET_FRAC = 0.5
-MENU_PAGES = ("menu_page", "main_menu", "floor_panel")
+MENU_PAGES = ("menu_page", "main_menu", "floor_panel", "currency_panel", "stat_pages")
 
 _thread = None
 _stop_evt = threading.Event()
@@ -81,7 +81,8 @@ def focus_package(text):
 
 def classify(img):
     """"system_sheet", a features.ui_nav page name ("mine", "menu_page",
-    "main_menu", "floor_panel", "unknown") or "no screenshot"."""
+    "main_menu", "floor_panel", "currency_panel", "stat_pages", "unknown") or
+    "no screenshot"."""
     if img is None:
         return "no screenshot"
     if white_fraction(img) >= SHEET_FRAC:

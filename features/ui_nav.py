@@ -7,8 +7,15 @@ Upgrades, Contracts, Workshop, Construct, Store, Chests, the Event screen,
 the main menu itself) has the shared X at about (550,1512)
 (workflows/menu/close_menu_tpl.png: 1.00 on every page fixture in
 tests/data, 0.27 on the mine). The floor panel closes with its own button
-(floors.PANEL_CLOSE). Anything else - a popup, a dialog, a loading screen -
-is "unknown", and back_to_mine never taps blindly on it.
+(floors.PANEL_CLOSE). The two HUD panels opened from the top-right buttons
+on the mine are pages of their own here: "currency_panel" (the cart button's
+"Currencies" panel, features/currency_panel.py) and "stat_pages" (the
+"Stat Pages" panel next to it). Both close with their own X at the bottom of
+the panel, about (450,1362) (workflows/hud/panel_close_tpl.png: 1.00 on both
+panels and on the All Stats page, 0.285 on the next best fixture; the shared
+menu X is not on them and scores 0.25 there). Anything else - a popup, a
+dialog, a loading screen - is "unknown", and back_to_mine never taps blindly
+on it.
 
 Callers must hold the action lock (this navigates).
 """
@@ -21,13 +28,24 @@ CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
 CLOSE_ROI = (405, 1471, 658, 1546)        # around the shared X (550,1512)
 CONSTRUCT_TILE = "workflows/menu/permanent/construct_tpl.png"
 MENU_TILE_ROI = (10, 100, 890, 770)
+# The HUD panels (2026-12-18): the title each panel draws and the X they share
+# at the bottom of the panel, well above the menu pages' X.
+PANEL_CLOSE_TPL = "workflows/hud/panel_close_tpl.png"
+PANEL_CLOSE_ROI = (405, 1320, 495, 1410)
+CURRENCY_PANEL_TPL = "workflows/hud/currency_panel_tpl.png"
+CURRENCY_PANEL_ROI = (85, 145, 265, 195)  # the "Currencies" title, top left of the panel
+STAT_PAGES_TPL = "workflows/hud/stat_pages_tpl.png"
+STAT_PAGES_ROI = (370, 145, 610, 195)     # the "Stat Pages" title, top centre
 
 # (name, template, roi, threshold, how to close: "match" = tap the match
-# centre, (x, y) = tap there, None = nothing to close). First match wins.
+# centre, "close_x"/"panel_x" = the shared X / the HUD panel X, (x, y) = tap
+# there, None = nothing to close). First match wins.
 PAGES = (
     ("mine", floors.HUD_UP, floors.HUD_ROI, 0.85, None),
     ("mine", floors.HUD_UP_TOP, floors.HUD_ROI, 0.85, None),   # floor 1: greyed up arrow
     ("floor_panel", floors.PANEL_TITLE, floors.PANEL_TITLE_ROI, 0.85, floors.PANEL_CLOSE),
+    ("currency_panel", CURRENCY_PANEL_TPL, CURRENCY_PANEL_ROI, 0.85, "panel_x"),
+    ("stat_pages", STAT_PAGES_TPL, STAT_PAGES_ROI, 0.85, "panel_x"),
     ("main_menu", CONSTRUCT_TILE, MENU_TILE_ROI, 0.85, "close_x"),
     ("menu_page", CLOSE_TPL, CLOSE_ROI, 0.9, "match"),
 )
@@ -54,14 +72,18 @@ def locate(img):
         if close == "close_x":
             x = floors._found(gray, CLOSE_TPL, CLOSE_ROI, 0.9)
             return name, ((x["cx"], x["cy"]) if x["found"] else None)
+        if close == "panel_x":
+            x = floors._found(gray, PANEL_CLOSE_TPL, PANEL_CLOSE_ROI, 0.9)
+            return name, ((x["cx"], x["cy"]) if x["found"] else None)
         return name, close
     return "unknown", None
 
 
 def where(img) -> str:
-    """Page name: "mine", "floor_panel", "main_menu", "menu_page", or
-    "unknown" / "no screenshot". "mine" only means the HUD floor arrow is
-    visible; it does not rule out a popup or dialog over the mine."""
+    """Page name: "mine", "floor_panel", "currency_panel", "stat_pages",
+    "main_menu", "menu_page", or "unknown" / "no screenshot". "mine" only
+    means the HUD floor arrow is visible; it does not rule out a popup or
+    dialog over the mine."""
     return locate(img)[0]
 
 

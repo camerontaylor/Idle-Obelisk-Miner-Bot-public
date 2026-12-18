@@ -23,9 +23,14 @@ class WhereTests(unittest.TestCase):
     def test_fixture_pages(self):
         cases = {
             "mine": ["floors/mine_deepest_floor.png", "catcher/star_0.png", "grainbow/paused_0.png",
-                     "event/mine_with_event_button.png", "items/bag.png", "founders/founders_crate_cave.png"],
+                     "event/mine_with_event_button.png", "items/bag.png", "founders/founders_crate_cave.png",
+                     "currency_panel/mine_hud.png"],
             "floor_panel": ["floors/floor_panel_world1_floors_1_17.png", "floors/floor_panel_world2_locked.png",
                             "targets/floor_panel_on_29.png"],
+            # the HUD panels from the top-right buttons (2026-12-18): their own X closes them
+            "currency_panel": ["currency_panel/panel_chests.png", "currency_panel/panel_ores_w1.png",
+                               "currency_panel/panel_ores_w2.png", "currency_panel/panel_stars.png"],
+            "stat_pages": ["currency_panel/stat_pages.png", "metrics/stats_pages_1.png"],
             "main_menu": ["targets/main_menu.png"],
             "menu_page": ["targets/workshop_page.png", "targets/construct_research.png",
                           "contracts/contracts_w2_lit.png", "freebies/store_freebie_pack.png",
@@ -44,6 +49,11 @@ class WhereTests(unittest.TestCase):
         self.assertLess(abs(point[0] - 550) + abs(point[1] - 1512), 30)   # the shared X
         self.assertEqual(ui_nav.locate(frame("floors/floor_panel_world1_floors_1_17.png"))[1],
                          ui_nav.floors.PANEL_CLOSE)
+        for name in ("currency_panel/panel_chests.png", "currency_panel/panel_stars.png",
+                     "currency_panel/stat_pages.png", "metrics/stats_pages_1.png"):
+            with self.subTest(name=name):
+                _page, point = ui_nav.locate(frame(name))
+                self.assertLess(abs(point[0] - 450) + abs(point[1] - 1362), 20)   # the panel X
 
 
 def frames(*imgs):
@@ -119,6 +129,19 @@ class BackToMineTests(unittest.TestCase):
         page, tap, _log = self.run_nav([frame("floors/mine_deepest_floor.png")])
         self.assertEqual(page, "mine")
         tap.assert_not_called()
+
+    def test_closes_the_currency_panel_with_its_own_x(self):
+        page, tap, log = self.run_nav([frame("currency_panel/panel_chests.png"),
+                                       frame("currency_panel/mine_hud.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 1))
+        self.assertLess(abs(tap.call_args.args[0] - 450) + abs(tap.call_args.args[1] - 1362), 20)
+        log.assert_not_called()
+
+    def test_closes_the_stat_pages_panel_with_its_own_x(self):
+        page, tap, log = self.run_nav([frame("currency_panel/stat_pages.png"),
+                                       frame("currency_panel/mine_hud.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 1))
+        log.assert_not_called()
 
 
 class TargetsCloseTests(unittest.TestCase):

@@ -195,6 +195,14 @@ detect_level_next_check_ts = 0.0
 detect_level_digits_loaded = 0       # count of digit_*_tpl.png templates discovered
 detect_level_last_error = ""         # last failure reason (for UI tooltip)
 
+# ========= Currency panel (features/currency_panel.py) =========
+# The mine HUD's "Currencies" panel (cart button): the dataset of the last
+# scan, {tab: rows} ("chests", "ores_w1", "ores_w2", "stars"; see the module).
+currency_panel = None                # dict or None until the first successful scan
+currency_panel_ts = 0.0              # unix ts of the last successful scan
+currency_panel_tabs = []             # the tabs that scan read
+currency_panel_last_error = ""       # last failure reason
+
 # --- Detect Floor (features/detect_floor.py) ---
 detect_floor_enabled = True
 current_floor = None                 # int or None when unknown

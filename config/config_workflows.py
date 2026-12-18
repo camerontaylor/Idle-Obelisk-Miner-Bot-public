@@ -115,6 +115,13 @@ def _menu_open(note, tile, tile_roi, retries=1, timeout_s=2.0):
 
 PIN_ROI = [40, 1465, 360, 1560]     # features/pins.py: the three page pins left of the menu button
 CLOSE_ROI = [405, 1471, 658, 1546]  # the shared X (features/ui_nav.py CLOSE_ROI): 1.00 on every page
+# The two HUD panels opened from the top-right buttons on the mine (owner
+# 2026-12-18): the "Currencies" panel (the cart button, features/currency_panel.py)
+# and the "Stat Pages" panel next to it. They close with their own X at the
+# bottom of the panel (features/ui_nav.py PANEL_CLOSE_*), not the shared X
+# (0.25 there). The currencies panel draws the shared Stat Pages button too.
+PANEL_CLOSE_TPL = 'hud/panel_close_tpl'
+PANEL_CLOSE_ROI = [405, 1320, 495, 1410]
 
 
 def _menu_page_open():
@@ -124,6 +131,27 @@ def _menu_page_open():
     the X is on the source page as well (review 2026-12-14)."""
     return {'kind': 'template_visible', 'template': 'menu/close_menu_tpl',
             'roi': list(CLOSE_ROI), 'threshold': 0.9}
+
+
+def _panel_open():
+    """Settle condition: the HUD panels' own X is visible, so the Currencies
+    panel or the Stat Pages panel is open (2026-12-18). Read only."""
+    return {'kind': 'template_visible', 'template': PANEL_CLOSE_TPL,
+            'roi': list(PANEL_CLOSE_ROI), 'threshold': 0.9}
+
+
+def _page_open_any():
+    """Settle condition: a menu page or one of the HUD panels is open. What
+    `_close_menu` waits to be gone."""
+    return {'kind': 'any', 'conditions': [_menu_page_open(), _panel_open()]}
+
+
+def _close_click(note, template, roi, timeout_s):
+    """The optional close tap and its settle (the page or panel X is gone)."""
+    return {'type': 'click_template', 'note': note, 'template': template, 'roi': list(roi),
+            'threshold': 0.9, 'optional': True, 'use_prev_screenshot': True,
+            'settle': {'kind': 'not', 'condition': _page_open_any()},
+            'settle_timeout_s': timeout_s}
 
 
 # A template only the named page shows, at the roi/threshold it is used with in
@@ -151,13 +179,17 @@ def _page_open(page):
 
 
 def _close_menu(note, timeout_s=0.8):
-    """Tap the shared X and continue as soon as it is gone (settle, read only)
-    instead of a fixed sleep (2026-12-14). `timeout_s` is the old wait, so a
-    dropped close costs the same and a normal one costs the poll."""
-    return {'type': 'click_template', 'note': note, 'template': 'menu/close_menu_tpl',
-            'roi': list(CLOSE_ROI), 'threshold': 0.9, 'optional': True,
-            'settle': {'kind': 'not', 'condition': _menu_page_open()},
-            'settle_timeout_s': timeout_s}
+    """Close what is open: the menu pages' shared X, else the HUD panels' own
+    X (owner 2026-12-18: the Currencies and Stat Pages panels close wherever a
+    menu page is closed). The branch condition takes the one fresh frame and
+    the tap reuses it; it continues as soon as the page or panel is gone
+    (settle, read only) instead of a fixed sleep (2026-12-14). `timeout_s` is
+    the old wait, so a dropped close costs the same and a normal one costs the
+    poll."""
+    return {'type': 'if', 'on_missing_template': 'false', 'note': note,
+            'branches': [{'condition': _menu_page_open(),
+                          'steps': [_close_click(note, 'menu/close_menu_tpl', CLOSE_ROI, timeout_s)]}],
+            'else_steps': [_close_click(note, PANEL_CLOSE_TPL, PANEL_CLOSE_ROI, timeout_s)]}
 
 
 def _open_page(pin, menu_note, tile, tile_roi, tile_note, page=None):
@@ -582,6 +614,26 @@ WORKFLOWS = {
         'steps': [
             _close_menu('close a menu left open'),
             {'type': 'stats_export', 'note': 'export, read the clipboard, save; ends on the mine'},
+        ],
+    },
+    # Owner 2026-12-18: the mine HUD's "Currencies" panel (the cart button,
+    # features/currency_panel.py; run live 2026-12-18: 74 of 74 rows read,
+    # 3 s). Off by default: run it from the dashboard, or switch it on for a
+    # periodic copy of the balances (set `tabs` to read only some of them).
+    'currency_panel': {
+        'description': 'Read the "Currencies" panel (cart button, top right): the chests and vein counts, the World 1 and World 2 ores (ore and bars each) and the stars, into state.currency_panel (/api/state "currency_panel"). Opens the panel, taps only the tabs asked for and closes it again',
+        'enabled_default': False,
+        'inactive': False,
+        'interval_s': 900,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Currencies: read the panel',
+        'order': 95,
+        'steps': [
+            _close_menu('close a menu left open'),
+            {'type': 'read_currency_panel', 'note': 'all four tabs: chests, ores_w1, ores_w2, stars'},
         ],
     },
     # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile
