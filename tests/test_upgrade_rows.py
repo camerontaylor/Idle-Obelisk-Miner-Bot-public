@@ -830,7 +830,7 @@ class StepTest(unittest.TestCase):
                     yield from walk(br.get("steps", []))
                 yield from walk(st.get("else_steps", []) or [])
         # craft_and_buy's scan is off on `runtime` for the long run (owner 2026-12-16);
-        # TEMPORARY 2026-12-18: on again to learn the Rainbow Floor Multi crop
+        # TEMPORARY 2026-12-18: on again (outside the buy branch) to learn the Rainbow Floor Multi crop
         for slug, labels in (("craft_and_buy", ["craft_and_buy"]), ("prestige", ["before_prestige"])):
             found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
             self.assertEqual([st.get("label") for st in found], labels, slug)

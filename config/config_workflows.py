@@ -367,10 +367,16 @@ WORKFLOWS = {
                     # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data).
                     # Off on `runtime` for the long never-prestige run (owner 2026-12-16): the
                     # scan scrolls the page for ~8 s each pass. Restore the step to turn it back on.
-                    # TEMPORARY (2026-12-18): on again to learn the Rainbow Floor Multi row crop.
-                    {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
-                     'label': 'craft_and_buy'},
+                    # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
+                    #  'label': 'craft_and_buy'},
              ]}]},
+            # TEMPORARY (2026-12-18): buy.upgrades is off live, so the buy branch never opens the
+            # Upgrades page. Open it and run the read-only row scan to learn the Rainbow Floor
+            # Multi row crop; removed again with the crop commit.
+            _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
+                       'Upgrades tile'),
+            {'type': 'read_upgrade_rows', 'note': 'TEMPORARY: learn the Rainbow Floor Multi crop',
+             'label': 'craft_and_buy'},
             _close_menu('close the page', timeout_s=0.3),
         ],
     },
