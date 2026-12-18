@@ -2855,8 +2855,9 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
     list of chests, ores_w1, ores_w2, stars; blank = all four), read their
     rows and publish them to state.currency_panel (/api/state
     "currency_panel"). Starts and ends on the mine. Fails when the panel could
-    not be read or a tab name is unknown; with `optional` it is skipped
-    instead (last_step_failed is then true)."""
+    not be read or closed again, or a tab name is unknown (the rows read are
+    published either way); with `optional` it is skipped instead
+    (last_step_failed is then true)."""
     global _last_click_template_missed
     from features import currency_panel
     screen, tap_, sleep = _game_io()

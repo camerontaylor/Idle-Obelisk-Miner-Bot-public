@@ -415,14 +415,18 @@ def _read_tabs(result, names, img, screen, tap, sleep, log, cancelled):
 
 
 def _publish(result, started, log):
-    """Store the scan in state (like detect_level's current_level) and log it."""
+    """Store the scan in state (like detect_level's current_level) and log it.
+    The rows are stored when they were read, also when the scan then failed
+    (a tab that would not select, a panel that would not close): the error is
+    kept in currency_panel_last_error next to them."""
     now = time.time()
-    if result["ok"]:
+    if result["dataset"]:
         state.currency_panel = result["dataset"]
         state.currency_panel_ts = now
         state.currency_panel_tabs = list(result["tabs"])
-        state.currency_panel_last_error = ""
         _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {now - started:.1f}s", log)
+    if result["ok"]:
+        state.currency_panel_last_error = ""
     else:
         state.currency_panel_last_error = result["error"] or "unknown error"
         _log(f"[CURRENCY] read failed: {state.currency_panel_last_error}", log)
@@ -433,9 +437,10 @@ def scan(screen, tap, sleep, log=None, tabs=None, cancelled=None):
     """Read the requested tabs of the Currencies panel and publish them to
     state.currency_panel. Starts and ends on the mine; never taps on a screen
     it does not know. Returns {"ok", "dataset", "tabs", "ended_on", "error",
-    "info"}: `dataset` is what was published ({tab: rows}), `info` per tab the
-    counts and warnings of read_rows. Raises ValueError for an unknown tab
-    name (parse_tabs)."""
+    "info"}: `dataset` is what was published ({tab: rows}; also when `ok` is
+    false with the error next to it), `info` per tab the counts and warnings of
+    read_rows. `ok` needs the rows read and the panel closed again. Raises
+    ValueError for an unknown tab name (parse_tabs)."""
     names = parse_tabs(tabs)
     started = time.monotonic()
     result = {"ok": False, "dataset": None, "tabs": [], "ended_on": None, "error": None, "info": {}}
@@ -463,5 +468,8 @@ def scan(screen, tap, sleep, log=None, tabs=None, cancelled=None):
         except Exception as exc:
             result["ended_on"] = f"unknown ({type(exc).__name__}: {exc})"
         if result["ended_on"] not in (None, "mine"):
-            _log(f"[CURRENCY] did not get back to the mine (ended on {result['ended_on']})", log)
+            note = f"the panel did not close (ended on {result['ended_on']})"
+            result["ok"] = False
+            result["error"] = f"{result['error']}; {note}" if result["error"] else note
+            _log(f"[CURRENCY] {note}", log)
     return _publish(result, started, log)

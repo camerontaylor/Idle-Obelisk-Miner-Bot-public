@@ -29,7 +29,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   only the requested tabs, reads, closes the panel with its X and publishes
   `state.currency_panel` = `{tab: rows}` plus `currency_panel_ts`,
   `currency_panel_tabs` and `currency_panel_last_error`; `value(tab, name,
-  field)` reads one value. `/api/state` gets a `"currency_panel"` section
+  field)` reads one value. The rows read are stored whenever there are any, and
+  a scan whose panel would not close again is a failure with the cleanup error
+  in `currency_panel_last_error` (review). `/api/state` gets a
+  `"currency_panel"` section
   (`tabs`, `read`, `last_ts`, `last_age`, `last_error`), the panel's analogue
   of `detect_level`.
 - Workflow step `read_currency_panel` (`tabs`, `optional`), in

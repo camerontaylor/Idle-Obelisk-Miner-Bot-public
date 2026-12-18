@@ -164,10 +164,11 @@ class FakeGame:
     tab 3; a tab button selects it, tabs 4 and 5 excepted; the X closes it).
     `ignore_tabs` makes the tab buttons do nothing (a failed select)."""
 
-    def __init__(self, open_tab=3, ignore_tabs=False):
+    def __init__(self, open_tab=3, ignore_tabs=False, ignore_close=False):
         self.state = "mine"
         self.open_tab = open_tab
         self.ignore_tabs = ignore_tabs
+        self.ignore_close = ignore_close
         self.taps = []
 
     TAB_FRAME = {1: "panel_chests.png", 2: "panel_ores_w1.png",
@@ -185,7 +186,8 @@ class FakeGame:
                 self.state = self.open_tab
             return
         if abs(x - 450) <= 45 and abs(y - 1362) <= 45:         # the panel's X
-            self.state = "mine"
+            if not self.ignore_close:
+                self.state = "mine"
             return
         if not self.ignore_tabs:
             for number, cx in cp.TAB_X.items():
@@ -302,6 +304,26 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(game.taps, [(450, 1362)])       # no cart tap, only the close
         self.assertEqual(result["ended_on"], "mine")
 
+    def test_a_panel_that_does_not_close_fails_and_keeps_the_rows_it_read(self):
+        game = FakeGame(open_tab=6, ignore_close=True)
+        with mock.patch.object(cp, "CLOSE_TIMEOUT_S", 0.0):
+            result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="stars")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "the panel did not close (ended on currency_panel)")
+        self.assertEqual(result["ended_on"], "currency_panel")
+        self.assertEqual(list(result["dataset"]), ["stars"])       # read, so published
+        self.assertEqual(state.currency_panel, result["dataset"])
+        self.assertEqual(state.currency_panel_tabs, ["stars"])
+        self.assertEqual(state.currency_panel_last_error,
+                         "the panel did not close (ended on currency_panel)")
+
+    def test_a_clean_close_clears_the_error(self):
+        state.currency_panel_last_error = "old error"
+        game = FakeGame(open_tab=6)
+        result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="stars")
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(state.currency_panel_last_error, "")
+
     def test_stat_pages_is_closed_before_the_cart(self):
         shots = [frame("stat_pages.png"), frame("mine_hud.png"), frame("panel_chests.png"),
                  frame("mine_hud.png")]
@@ -357,6 +379,16 @@ class WorkflowStepTests(unittest.TestCase):
                                return_value=(lambda: None, lambda x, y: None, noop_sleep)):
             self.assertFalse(workflows._step_read_currency_panel({}, {}))
             self.assertTrue(workflows._step_read_currency_panel({"optional": True}, {}))
+
+    def test_step_fails_when_the_panel_stays_open(self):
+        game = FakeGame(open_tab=6, ignore_close=True)
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(game.screen, game.tap, noop_sleep)), \
+                mock.patch.object(cp, "CLOSE_TIMEOUT_S", 0.0):
+            self.assertFalse(workflows._step_read_currency_panel({"tabs": "stars"}, {}))
+            self.assertEqual(sorted(state.currency_panel), ["stars"])   # rows kept
+            self.assertTrue(workflows._step_read_currency_panel(
+                {"tabs": "stars", "optional": True}, {}))
 
 
 class CloseHelperTests(unittest.TestCase):
