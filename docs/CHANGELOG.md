@@ -107,6 +107,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner asked for the stage 15 chance and the farming split after dirt polychrome and the epic card. `tools/arch_optimizer.py` profile updated (level 42, stage 14, cards, rows 14/20/21/25); `docs/ARCHAEOLOGY.md` section "Level 42, Stage 14". Push 4/38/0/0/0 (1.44% per run to stage 15); farm 3/2/18/0/19.
 - Verified: `check` matches the panel; 20,000-40,000 simulated runs. Unverified: split inferred from the panel; simulated rates.
 
+### Starburst drone buff: star logic skipped while it runs (owner, runtime)
+
+- Owner: "Add detection for [the Starburst drone] buff. When active, checking for stars can be skipped. (The frames should still be grabbed for use on level detection. Just star logic can be skipped.) That buff does auto star catching, so ours is redundant."
+- New template `images/workflows/hud/starburst_buff_tpl.png` (29x29, cut from a live frame with the buff in the top row, fixture `tests/data/hud/starburst_buff_active.png`), `floors.starburst_buff` (ROI x 0-80, y 500-1000, threshold 0.8). Scores: 1.00 on three live frames (also 45% darker), 0.60 on the Void fuel icon in the next row, <= 0.70 on 178 saved buff column frames without it.
+- `buff_zone.starburst_detect` (fast watcher, mine frames only, debounced like the other buff edges) keeps `state.starburst_buff_on` and logs `[BUFFZONE] Starburst buff on/gone`; `buff_zone.skip_stars()` is true in BUFF_ZONE_MODE act while it is on. The star stream then skips the star buffer, targets and taps (`Stream.push(stars=False)`); the frame still feeds the floor/level readers, the rainbow (Grainbow) check and the watchers, and the regular watcher tick keeps its cadence. The burst worker (STAR_STREAM_MODE off) skips the same way. Star-floor parking on the telescope buff is unchanged.
+- Verified: `tests.test_buff_zone`, `tests.test_star_stream`, `test_star_catcher`, `test_watchers`, `tests.test_buff_no_park_log`, `tests.test_settings_patch_api`. Unverified: whether the Starburst fuel also catches super stars (owner: it catches stars).
+
 ## 2026-12-17
 
 ### Stats export: the export's game speed lags, it is not structurally low (docs, setting hint)

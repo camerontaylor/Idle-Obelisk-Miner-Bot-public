@@ -105,6 +105,14 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   renamed or new row shows up as `row<index>` with the closest template and
   its score in `info["unnamed"]`.
 
+### Starburst drone fuel buff (owner 2026-12-18)
+
+- The Starburst drone fuel shows a green-gold spinning-top icon with a timer in
+  the HUD buff column (seen 2026-12-18 as the top row at (14, 620), above the
+  pink Void fuel and the green game speed chevrons). Owner: it catches stars
+  automatically, so the bot skips its own star logic while it shows
+  (docs/BUFF_ZONE_DETECTOR.md, "Starburst drone buff").
+
 ### How to click (settled 2026-12-12)
 
 - A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least

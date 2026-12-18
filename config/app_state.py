@@ -258,6 +258,7 @@ watcher_status = []                  # features/watchers.py: per watcher runs, h
 # Left buff column (features/floors.note_buffs, owner 2026-12-11): fed by the star
 # stream frames (buff_zone watcher) and the floor manager's own frame.
 buff_frame_ts = 0.0                  # last mine frame whose buff column was looked at
+starburst_buff_on = False           # Starburst drone fuel buff on (buff_zone.starburst_detect): star logic skipped
 exp_buff_seen_ts = 0.0               # last frame that showed the Elixir 3x Experience buff
 star_buff_seen_ts = 0.0              # last frame that showed a star buff (telescope 2x or 3x Super Star)
 smart_craft_trip = None              # {"origin", "floor", "until", "auto_was_on"} during a floor trip

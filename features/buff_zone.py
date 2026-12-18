@@ -45,6 +45,13 @@ mine HUD tells us two things the bot used to learn late or never.
    open it"). Every 30 s, cooldown 2 min: a tap that did not open it never
    loops.
 
+6. The Starburst drone fuel buff (owner 2026-12-18). It catches stars by
+   itself, so our star logic is redundant while it runs: `starburst_detect`
+   keeps the debounced state (state.starburst_buff_on) and `skip_stars()`
+   (mode act and the buff on) makes the star stream and the burst worker skip
+   star detection and taps. The frames are still taken and still feed the
+   floor and level readers, the rainbow (Grainbow) check and the watchers.
+
 Detectors run on every star stream frame (Watcher.fast) and on the regular
 ticks; they hold no lock and send nothing. An edge is debounced: the first
 frame after start (or after a gap over GAP_S) is only a baseline, so a buff
@@ -144,6 +151,7 @@ class Edge:
 _star = Edge()
 _recharge = Edge()
 _exp = Edge()
+_starburst = Edge()
 _zone = {"rise_ts": 0.0, "box_seen": False, "box_ts": 0.0, "mismatch": False, "box": None, "exp_rise_ts": 0.0}
 _tpl_state = {"ts": 0.0, "exists": False}
 _cap = {"sig": None, "pending": None, "last_eval": 0.0, "last_saved": 0.0, "saved": 0}
@@ -154,6 +162,8 @@ def reset() -> None:
     _star.reset()
     _recharge.reset()
     _exp.reset()
+    _starburst.reset()
+    state.starburst_buff_on = False
     _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, box=None, exp_rise_ts=0.0)
     _tpl_state.update(ts=0.0, exists=False)
     _cap.update(sig=None, pending=None, last_eval=0.0, last_saved=0.0, saved=0)
@@ -165,7 +175,7 @@ def _log(text: str, level: str = "TXT") -> None:
 
 def _publish(**extra) -> None:
     info = dict(getattr(state, "buff_zone", None) or {})
-    info.update(star_buff=_star.present, recharge=_recharge.present, exp_buff=_exp.present, box=_zone["box"],
+    info.update(star_buff=_star.present, recharge=_recharge.present, exp_buff=_exp.present, starburst=_starburst.present, box=_zone["box"],
                 mismatch=_zone["mismatch"], mode=mode())
     info.update(extra)
     state.buff_zone = info
@@ -284,6 +294,43 @@ def exp_buff_detect(img, gray=None, now=None):
         except Exception:
             pass
         _publish(exp_end_ts=now)
+    return None
+
+
+# ---------- Starburst drone fuel ----------
+
+def skip_stars() -> bool:
+    """True while the Starburst buff runs (it catches stars itself) and
+    BUFF_ZONE_MODE is act: star detection and star taps are skipped."""
+    return mode() == "act" and bool(getattr(state, "starburst_buff_on", False))
+
+
+def starburst_detect(img, gray=None, now=None):
+    """Watcher detect (never a hit): keep the debounced Starburst buff state
+    (state.starburst_buff_on) and log its start and end."""
+    now = time.time() if now is None else now
+    m = mode()
+    if m == "off":
+        if getattr(state, "starburst_buff_on", False):
+            state.starburst_buff_on = False
+            _starburst.reset()
+        return None
+    from features import floors
+    gray = _gray(img, gray)
+    if gray is None:
+        return None
+    was = bool(getattr(state, "starburst_buff_on", False))
+    _starburst.update(bool(floors.starburst_buff(gray)), now)
+    state.starburst_buff_on = _starburst.present
+    # A change of the debounced state, also a buff already on at start
+    # (the Edge baseline frame), which a rise edge alone would miss.
+    if _starburst.present and not was:
+        _log("Starburst buff on: star detection and taps skipped" if m == "act"
+             else "Starburst buff on (observe only, star logic still runs)")
+        _publish(starburst_start_ts=now)
+    elif was and not _starburst.present:
+        _log("Starburst buff gone: star detection and taps back on")
+        _publish(starburst_end_ts=now)
     return None
 
 
@@ -431,6 +478,8 @@ def register_watchers() -> None:
     watchers.register(W("exp_buff", exp_buff_detect, trigger=FLOOR_WORKFLOW,
                         priority="urgent", expires_s=60.0, cooldown_s=60.0, fast=True,
                         error_log="[BUFFZONE] 3x Experience buff watcher error"))
+    watchers.register(W("starburst_buff", starburst_detect, fast=True,
+                        error_log="[BUFFZONE] Starburst buff watcher error"))
     watchers.register(W("buff_bomb_recharge", recharge_detect, trigger=TOTEM_WORKFLOW,
                         priority="urgent", expires_s=45.0, cooldown_s=30.0, fast=True,
                         error_log="[BUFFZONE] recharge watcher error"))

@@ -194,9 +194,12 @@ class Stream:
     def times(self):
         return [f.ts for f in self.frames]
 
-    def push(self, img, before, ts, now=None, lead=None, gray=None, rainbow=True):
+    def push(self, img, before, ts, now=None, lead=None, gray=None, rainbow=True, stars=True):
         """Add one frame. `rainbow` False skips the rainbow test (no drone
-        pause mode set: Grainbow has nothing to do). Returns a dict:
+        pause mode set: Grainbow has nothing to do). `stars` False skips the
+        star buffer, targets and tracks (the Starburst buff catches stars
+        itself; the frame still gives gray, on_mine and the rainbow test).
+        Returns a dict:
         on_mine, gray, full (a new three-frame star set was checked), targets
         (detail dicts), taps [(track, target, "first" | "retap")], ended
         (tracks), rainbow_frame (this frame is rainbow), rainbow_run
@@ -232,6 +235,10 @@ class Stream:
         if out["all_rainbow"] != self.rainbow_on:
             self.rainbow_on = out["all_rainbow"]
             out["rainbow"] = "start" if self.rainbow_on else "end"
+        if not stars:
+            self.frames.clear()
+            out["ended"], self.tracks = self.tracks, []
+            return out
         if self.frames and ts - self.frames[-1].ts < STAR_GAP_S:
             return out
         self.frames.append(_Frame(img, before, ts, catcher._colour_mask(img, self.spec)))
@@ -633,7 +640,12 @@ def step(host, screen=None, tap=None):
             _status("no screenshot")
         return interval
     # Rainbows only matter while a drone pause mode is set (Grainbow's business).
-    r = stream.push(img, before, ts, rainbow=drone_pause._last_mode in PAUSE_MODES)
+    # Owner 2026-12-18: the Starburst drone buff catches stars itself, so the
+    # star logic is skipped while it runs; the frame still feeds the floor and
+    # level readers, the rainbow check and the watchers.
+    from features import buff_zone
+    skip_stars = buff_zone.skip_stars()
+    r = stream.push(img, before, ts, rainbow=drone_pause._last_mode in PAUSE_MODES, stars=not skip_stars)
     on_mine = r.get("on_mine", True)
     if not on_mine:
         _note_off_mine(before)
@@ -658,7 +670,7 @@ def step(host, screen=None, tap=None):
         _record_rainbow(stream, r)
     if live and r["full"]:
         catcher._remember(stream.images(), stream.times())
-    if live and (r["full"] or not r["on_mine"]) and time.time() - host.last_tick >= interval:
+    if live and (r["full"] or not r["on_mine"] or skip_stars) and time.time() - host.last_tick >= interval:
         # The watchers keep the Stars worker's cadence and read catcher._last.
         host.last_tick = time.time()
         sc.register_watchers()
@@ -709,6 +721,7 @@ def step(host, screen=None, tap=None):
                     f"-> temp/shadow/{ev.get('shot', '')}", "TXT")
     if live:
         _status("rainbow hold" if host.hold else
+                "Starburst buff: stars skipped" if skip_stars else
                 "caught" if any(t.last_tap_ts >= ts for t, _x, _k in r["taps"]) else
                 ("watching" if r["full"] else "filling"))
     if fast:

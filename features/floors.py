@@ -86,6 +86,16 @@ SUPER_STAR_BUFF_THR = 0.8
 EXP_BUFF = "workflows/hud/exp_3x_buff_tpl.png"
 EXP_BUFF_ROI = (0, 500, 200, 1000)
 EXP_BUFF_THR = 0.75
+# Owner 2026-12-18: the Starburst drone fuel buff (green-gold spinning top,
+# Drones -> Suits) catches stars by itself, so the bot's own star taps are
+# redundant while it runs (features/buff_zone.starburst_detect). 29x29 icon cut
+# from a live frame (tests/data/hud/starburst_buff_active.png, top row at
+# (14, 620)). Gray TM_CCOEFF_NORMED: 1.00 on live frames (also 45% darker),
+# 0.60 on the Void fuel icon in the next row, <= 0.70 on 178 saved buff column
+# frames without it. x stops at 80: the timer digits score up to 0.72.
+STARBURST_BUFF = "workflows/hud/starburst_buff_tpl.png"
+STARBURST_BUFF_ROI = (0, 500, 80, 1000)
+STARBURST_BUFF_THR = 0.8
 BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
@@ -2800,6 +2810,13 @@ def exp_buff(gray):
     if gray is None or not exp_buff_template_exists():
         return False
     return _found(gray, EXP_BUFF, EXP_BUFF_ROI, EXP_BUFF_THR)["found"]
+
+
+def starburst_buff(gray):
+    """The Starburst drone fuel buff shows in the HUD buff column."""
+    if gray is None:
+        return False
+    return _found(gray, STARBURST_BUFF, STARBURST_BUFF_ROI, STARBURST_BUFF_THR)["found"]
 
 
 def note_buffs(gray, now=None):

@@ -187,6 +187,11 @@ def check_once() -> str:
     if not floors.on_mine(gray):
         watchers.tick(img, gray, on_mine=False)
         return "not on the mine"
+    from features import buff_zone
+    if buff_zone.skip_stars():
+        # Owner 2026-12-18: the Starburst drone buff catches stars itself.
+        hits = watchers.tick(img, gray, on_mine=True)
+        return "rainbow floor: Grainbow queued" if hits.get("grainbow") else "Starburst buff: stars skipped"
     targets, since = catcher.observe(lambda: _frame()[0], _stop_evt.wait, catcher.STAR,
                                      exclude=catcher.STAR_EXCLUDE, first=(img, before))
     # The watchers read the observed frames (catcher._last) and this first

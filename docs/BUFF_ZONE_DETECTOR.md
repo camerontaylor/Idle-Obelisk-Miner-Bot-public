@@ -356,3 +356,17 @@ only when both are absent (same debounce: rise 2 frames, fall 4 misses over
   first frame with the super star row is saved. Cut the 3x icon from it, check it
   against the telescope, auto-catch and other rows (see the recharge cut), then
   commit the PNG.
+
+## Starburst drone buff (owner 2026-12-18, built)
+
+The Starburst drone fuel (green-gold spinning top, Drones -> Suits) catches
+stars by itself, so the bot's star logic is redundant while it runs.
+`floors.starburst_buff` matches `images/workflows/hud/starburst_buff_tpl.png`
+(ROI 0-80 x 500-1000, threshold 0.8; the timer digits score up to 0.72, so the
+ROI stops at x 80). The fast watcher `starburst_buff` (`buff_zone.starburst_detect`,
+mine frames only, the usual Edge debounce) keeps `state.starburst_buff_on`;
+`buff_zone.skip_stars()` (mode act and the buff on) makes `star_stream.step`
+push frames with `stars=False` (no star buffer, targets, tracks or taps) and the
+burst worker return early. Frame capture, the floor/level readers, the rainbow
+check and the watchers keep running. Observe mode logs the buff but keeps the
+star logic.
