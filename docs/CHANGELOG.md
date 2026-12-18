@@ -56,7 +56,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests/test_challenges.py` (the new close step shape). Ran
   test_currency_panel, test_ui_nav, test_challenges, test_overlay_guard,
   test_stuck_guard, test_workflow_engine, test_dashboard_security,
-  test_config_safety and `node --test tests/*.cjs`: all pass.
+  test_config_safety, test_incident_deep_delve_menu_retry and
+  `node --test tests/*.cjs`: all pass. The incident replay
+  `deep_delve_menu_retry` was re-blessed: the close step now logs the branch
+  choice and the panel-X miss instead of the menu-X miss (same taps, same
+  failure, 0.3 s more virtual time for the branch condition's frame).
 - Not verified: the workflow step inside a live workflow run (the panel was
   read through the module directly), a live read while the bot is mining, and
   the `panel_x` branch of `_close_menu` inside a real workflow. The dashboards
