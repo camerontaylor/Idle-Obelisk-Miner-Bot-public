@@ -81,6 +81,7 @@ KNOWN_CAPS = {
     "w2_lootbug_loot_multi": 18,
     "w2_triple_contract": 20, "w2_fuel_save_chance": 50,   # read in game 2026-12-16
     "w2_rainbow_vein_chance": 30,   # wiki Upgrades (read 2026-12-17; live 4/30 at level 196)
+    "w2_rainbow_floor_multi": 40,   # live 4/40 at level 200 (2026-12-18 21:28 scan)
 }
 
 

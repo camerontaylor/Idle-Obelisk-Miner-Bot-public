@@ -831,6 +831,13 @@ class UpgradesNavigationTest(_Base):
                          ("Rainbow Floor Multi 10", "upgrades", "w2_rainbow_floor_multi", 10, "Pinnaclite", 72))
         self.assertFalse(step.get("_disabled"))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+        # crop from the 2026-12-18 21:28 live scan: only the Rainbow Floor Multi row (top 887) matches
+        import cv2
+        img = cv2.imread(str(Path(__file__).parent / "data" / "metrics" / "upgrades_w2_rainbow_floor_multi_4_40.png"))
+        crop = upgrade_rows.Library().get("w2_rainbow_floor_multi")
+        self.assertIsNotNone(crop)
+        self.assertEqual(upgrade_rows.named_row_top(img, crop), 887)
+        self.assertEqual(upgrade_rows.KNOWN_CAPS.get("w2_rainbow_floor_multi"), 40)
 
     def test_config_step_is_enabled_and_validates(self):
         # enabled 2026-12-16 after the live calibration (crop + Buy offset)

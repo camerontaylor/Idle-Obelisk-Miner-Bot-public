@@ -370,13 +370,6 @@ WORKFLOWS = {
                     # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
                     #  'label': 'craft_and_buy'},
              ]}]},
-            # TEMPORARY (2026-12-18): buy.upgrades is off live, so the buy branch never opens the
-            # Upgrades page. Open it and run the read-only row scan to learn the Rainbow Floor
-            # Multi row crop; removed again with the crop commit.
-            _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
-                       'Upgrades tile'),
-            {'type': 'read_upgrade_rows', 'note': 'TEMPORARY: learn the Rainbow Floor Multi crop',
-             'label': 'craft_and_buy'},
             _close_menu('close the page', timeout_s=0.3),
         ],
     },
@@ -1047,8 +1040,8 @@ WORKFLOWS = {
             # multi. Target L10." World 2 row "Rainbow Floor Multi" (unlocks at player
             # level 200, reached 2026-12-18 ~21:10; Pinnaclite Bar + gold,
             # docs/OBELISK_PLAN.md). Farms ore_map's best Pinnaclite floor (72).
-            # The row crop w2_rainbow_floor_multi is cut from the first live scan
-            # with the row unlocked; until it is committed the step backs off.
+            # Crop w2_rainbow_floor_multi from the 21:28 live scan (row 4/40, Pinnaclite
+            # 3.49e9/2.23e9; tests/data/metrics/upgrades_w2_rainbow_floor_multi_4_40.png).
             {'type': 'target_upgrade', 'name': 'Rainbow Floor Multi 10',
              'page': 'upgrades', 'row': 'w2_rainbow_floor_multi', 'level': 10,
              'costs': 'Pinnaclite', 'arm_floor': 72,
