@@ -794,7 +794,8 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        self.assertEqual(names[-3:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10"])
+        self.assertEqual(names[-4:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
+                                      "Rainbow Floor Multi 10"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -808,7 +809,7 @@ class UpgradesNavigationTest(_Base):
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-1]
+        step = steps[-2]
         self.assertEqual(step["name"], "Rainbow Vein Chance 10")
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
@@ -818,6 +819,18 @@ class UpgradesNavigationTest(_Base):
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         self.assertIsNotNone(upgrade_rows.Library().get("w2_rainbow_vein_chance"))
         self.assertEqual(upgrade_rows.KNOWN_CAPS.get("w2_rainbow_vein_chance"), 30)
+
+    def test_rainbow_floor_multi_step_is_last(self):
+        # owner 2026-12-18: "Add a target for the final w2 upgrade, rainbow floor multi. Target L10."
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
+        step = steps[-1]
+        self.assertEqual((step["name"], step["page"], step["row"], step["level"], step["costs"],
+                          step["arm_floor"]),
+                         ("Rainbow Floor Multi 10", "upgrades", "w2_rainbow_floor_multi", 10, "Pinnaclite", 72))
+        self.assertFalse(step.get("_disabled"))
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
 
     def test_config_step_is_enabled_and_validates(self):
         # enabled 2026-12-16 after the live calibration (crop + Buy offset)

@@ -690,6 +690,30 @@ def _step_active(name):
     return True
 
 
+def bars_still_needed():
+    """Bar names (the ore behind each bar) that an unfinished target still
+    needs: every `target_upgrade` step in the loaded workflows that is not
+    `_disabled` and not done, `costs` bars only (owner 2026-12-18: the
+    Craft + Buy sale must never sell a target's ore). None when the workflows
+    could not be read (the caller keeps every ore: missing means never)."""
+    try:
+        from config import config_workflows as cfg_wf
+        workflows = list(cfg_wf.WORKFLOWS.values())
+    except Exception:
+        return None
+    out = []
+    for wf in workflows:
+        for st in (wf or {}).get("steps") or []:
+            if not isinstance(st, dict) or st.get("type") != "target_upgrade" or st.get("_disabled"):
+                continue
+            if step_done(st):
+                continue
+            for bar in parse_costs(st.get("costs")):
+                if bar and bar not in out:
+                    out.append(bar)
+    return out
+
+
 def parse_costs(text):
     """"Beepboopium, Radion-73,Cranium" -> ["Beepboopium", "Radion-73",
     "Cranium"]; "-" (or empty) marks a cost that is not a bar (veins, gems)."""

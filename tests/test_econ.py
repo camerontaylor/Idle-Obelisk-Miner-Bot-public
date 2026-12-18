@@ -347,6 +347,10 @@ class FramesTest(unittest.TestCase):
         self.assertFalse(m["found"])
 
     def test_sell_surplus_step_taps(self):
+        from features import targets
+        patcher = mock.patch.object(targets, "bars_still_needed", return_value=[])   # no target holds
+        patcher.start()
+        self.addCleanup(patcher.stop)
         frames = [frame("sell/w2_rows_sandcasium_locked.png"),   # lock all
                   frame("sell/w2_rows_all_locked.png"),          # quick jump button
                   frame("sell/after_quick_jump_w2.png"),         # page 1: Clamite
@@ -679,6 +683,10 @@ class SellBarTargetsTest(unittest.TestCase):
             patcher = mock.patch.object(s, key, getattr(s, key))
             patcher.start()
             self.addCleanup(patcher.stop)
+        from features import targets
+        patcher = mock.patch.object(targets, "bars_still_needed", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def panel(self, bars, age=10.0, now=1000.0):
         self.state.currency_panel = {"ores_w2": {slug: {"ore": 1.0, "bars": b} for slug, b in bars.items()}}
@@ -780,3 +788,39 @@ class SellBarTargetsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaleKeepsTargetOresTest(unittest.TestCase):
+    """Owner 2026-12-18: the Craft + Buy sale never sells an ore whose bar an
+    unfinished upgrade target still needs (econ.apply_target_holds)."""
+
+    WF = {"target_upgrade": {"steps": [
+        {"type": "target_upgrade", "name": "A", "page": "upgrades", "level": 10, "costs": "Cyrogem"},
+        {"type": "target_upgrade", "name": "B", "page": "upgrades", "level": 5, "costs": "Pinnaclite"},
+        {"type": "target_upgrade", "name": "C", "page": "upgrades", "level": 3, "costs": "Infernite",
+         "_disabled": True},
+        {"type": "target_upgrade", "name": "D", "page": "construct_platinize", "purchases": 1,
+         "costs": "-,Blood-Onyx,-"},
+    ]}}
+
+    def run_holds(self, ores, levels):
+        from features import targets
+        with mock.patch.dict(cw.WORKFLOWS, self.WF, clear=True), \
+                mock.patch.object(targets, "level_read", side_effect=lambda n: levels.get(n)), \
+                mock.patch.object(targets, "bought", return_value=0):
+            return econ.apply_target_holds(ores)
+
+    def test_unfinished_targets_keep_their_ore(self):
+        sell, kept = self.run_holds(["Infernite", "Blood-Onyx", "Cyrogem", "Pinnaclite", "Hailstone"],
+                                    {"A": 4, "B": None})
+        self.assertEqual(sell, ["Infernite", "Hailstone"])          # C disabled, Hailstone no target
+        self.assertEqual([o for o, _ in kept], ["Blood-Onyx", "Cyrogem", "Pinnaclite"])
+
+    def test_a_done_target_releases_its_ore(self):
+        sell, _ = self.run_holds(["Cyrogem", "Pinnaclite"], {"A": 10, "B": 5})
+        self.assertEqual(sell, ["Cyrogem", "Pinnaclite"])
+
+    def test_unreadable_workflows_keep_everything(self):
+        from features import targets
+        with mock.patch.object(targets, "bars_still_needed", return_value=None):
+            self.assertEqual(econ.apply_target_holds(["Lapis"])[0], [])

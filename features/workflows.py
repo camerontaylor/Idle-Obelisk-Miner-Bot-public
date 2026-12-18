@@ -2447,10 +2447,15 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     contract bars; rows still to craft) keep their ore for the Craft All
     that follows. With settings SELL_MODE "targets", an ore listed in
     SELL_BAR_TARGETS stays locked until its bars reach the target
-    (econ.apply_bar_targets). Records gold_from_surplus. Never fails."""
+    (econ.apply_bar_targets). An ore whose bar an unfinished upgrade target
+    needs is never unlocked (econ.apply_target_holds, owner 2026-12-18).
+    Records gold_from_surplus. Never fails."""
     from core.digit_reader import read_gold
     from features import econ, metrics
     ores = econ.surplus_for_pass()
+    ores, held = econ.apply_target_holds(ores)
+    if held:
+        _log_step("[SELL] kept for targets: " + "; ".join(f"{ore} ({why})" for ore, why in held), wf)
     ores, kept = econ.apply_bar_targets(ores)
     if kept:
         _log_step("[SELL] kept by SELL_BAR_TARGETS: " + "; ".join(f"{ore} ({why})" for ore, why in kept), wf)

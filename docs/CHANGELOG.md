@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Target Rainbow Floor Multi 10; the sale keeps target ores; four bar targets removed (owner, runtime)
+
+- Owner ~21:20: "Add a target for the final w2 upgrade, rainbow floor multi. Target L10." New step "Rainbow Floor Multi 10" (`config/config_workflows.py`): page `upgrades`, row `w2_rainbow_floor_multi`, Pinnaclite (ore_map best floor 72), `arm_floor` 72. The row unlocked at player level 200 (reached ~21:10); its icon crop is not in the library yet, so the step logs and backs off until it is committed. To learn the crop, the `read_upgrade_rows` step in `craft_and_buy` is TEMPORARILY on again (off since 2026-12-16); it goes off again with the crop commit.
+- Owner: "Confirm that the auto sell thing will not interfere and sell the ore (for any target)." It could: SELL_MODE was `targets` live and the sale's candidates included Cyrogem and Pinnaclite (not reached by the row scroll so far, by luck). New `targets.bars_still_needed` (bars of every `target_upgrade` step not `_disabled` and not done) and `econ.apply_target_holds`: `_step_sell_surplus` never unlocks those ores, in both sell modes (`[SELL] kept for targets: ...`); an unreadable workflow list keeps every ore. With the live progress file only Pinnaclite is held.
+- Owner: remove the bar targets of the first four World 2 ores. `SELL_BAR_TARGETS` patched live (backup in ~/scratch/obs): lapis, quartz, glacialite and twinklestone dropped; sandcasium, clamite, thunderstone, crabrock, frostbite, icebloom, pinguinus kept. Local setting only (`config/user_settings.json`).
+- Verified: `test_econ` (new `SaleKeepsTargetOresTest`), `test_upgrade_targets`, `test_upgrade_rows`, `test_targets`, `test_workflow_safety`. Unverified: the crop and the target arming and buying live.
+
 ### 3x Experience buff: no Veinmorpher privilege (runtime)
 
 - Owner: "Remove the veinmorpher privilege. There is no more scarcity for bombs." The 2026-12-11 (g) "Confirm lift" exception in `bomb_policy.exp_buff_fire` kept a Veinmorpher in excess on auto-fire outside prestige runs, so in the deep run the buff never fired the Exp Bomb (19:40 buff: `exp_autofire: unchanged`, value order `veinmorph excess`).

@@ -348,6 +348,22 @@ def apply_bar_targets(ores, now=None):
     return sell_targets.decide(ores, targets, lambda slug: world2_bars(slug, now))
 
 
+def apply_target_holds(ores):
+    """(sell, kept): an ore whose bar an unfinished upgrade target still needs
+    (targets.bars_still_needed) is never sold, in both SELL_MODEs (owner
+    2026-12-18). An unreadable target list keeps every ore."""
+    from features import targets
+    from features.policy import sell_targets
+    ores = list(ores)
+    needed = targets.bars_still_needed()
+    if needed is None:
+        return [], [(ore, "target list unreadable") for ore in ores]
+    held = {sell_targets.slug(b) for b in needed}
+    sell = [o for o in ores if sell_targets.slug(o) not in held]
+    kept = [(o, "an upgrade target needs its bars") for o in ores if sell_targets.slug(o) in held]
+    return sell, kept
+
+
 def summary(record=None):
     lvl = "unread" if _exp_gain_level is None else _exp_gain_level
     return (f"Exp Gain {lvl}/{target()}{' (released)' if _released else ''}, "

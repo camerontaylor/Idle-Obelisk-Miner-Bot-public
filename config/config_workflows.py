@@ -367,8 +367,9 @@ WORKFLOWS = {
                     # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data).
                     # Off on `runtime` for the long never-prestige run (owner 2026-12-16): the
                     # scan scrolls the page for ~8 s each pass. Restore the step to turn it back on.
-                    # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
-                    #  'label': 'craft_and_buy'},
+                    # TEMPORARY (2026-12-18): on again to learn the Rainbow Floor Multi row crop.
+                    {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
+                     'label': 'craft_and_buy'},
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],
@@ -1035,6 +1036,16 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 10',
              'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 10,
              'costs': 'Cyrogem', 'farm_floor': 70, 'arm_floor': 72,
+             'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-18: "Add a target for the final w2 upgrade, rainbow floor
+            # multi. Target L10." World 2 row "Rainbow Floor Multi" (unlocks at player
+            # level 200, reached 2026-12-18 ~21:10; Pinnaclite Bar + gold,
+            # docs/OBELISK_PLAN.md). Farms ore_map's best Pinnaclite floor (72).
+            # The row crop w2_rainbow_floor_multi is cut from the first live scan
+            # with the row unlocked; until it is committed the step backs off.
+            {'type': 'target_upgrade', 'name': 'Rainbow Floor Multi 10',
+             'page': 'upgrades', 'row': 'w2_rainbow_floor_multi', 'level': 10,
+             'costs': 'Pinnaclite', 'arm_floor': 72,
              'min_charges': 1700, 'check_every_s': 300},
         ],
     },
