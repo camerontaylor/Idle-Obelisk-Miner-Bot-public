@@ -360,7 +360,9 @@ only when both are absent (same debounce: rise 2 frames, fall 4 misses over
 ## Starburst drone buff (owner 2026-12-18, built)
 
 The Starburst drone fuel (green-gold spinning top, Drones -> Suits) catches
-stars by itself, so the bot's star logic is redundant while it runs.
+stars by itself (super stars too), so the bot's star logic is redundant while
+it runs, and our taps would take super stars from the challenge "Collect 1,000
+super stars via auto catch".
 `floors.starburst_buff` matches `images/workflows/hud/starburst_buff_tpl.png`
 (ROI 0-80 x 500-1000, threshold 0.8; the timer digits score up to 0.72, so the
 ROI stops at x 80). The fast watcher `starburst_buff` (`buff_zone.starburst_detect`,

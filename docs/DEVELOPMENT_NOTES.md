@@ -110,7 +110,9 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The Starburst drone fuel shows a green-gold spinning-top icon with a timer in
   the HUD buff column (seen 2026-12-18 as the top row at (14, 620), above the
   pink Void fuel and the green game speed chevrons). Owner: it catches stars
-  automatically, so the bot skips its own star logic while it shows
+  automatically, super stars included, so the bot skips its own star logic
+  while it shows; our taps would also take super stars from the challenge
+  "Collect 1,000 super stars via auto catch"
   (docs/BUFF_ZONE_DETECTOR.md, "Starburst drone buff").
 
 ### How to click (settled 2026-12-12)
