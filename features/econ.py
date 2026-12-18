@@ -316,7 +316,12 @@ def bar_targets():
 
 
 def world2_bars(slug, now=None):
-    """Bars of one World 2 ore from the last Currencies panel read, or None
+    """Bars of one World 2 ore (world2_count "bars")."""
+    return world2_count(slug, "bars", now)
+
+
+def world2_count(slug, key, now=None):
+    """`key` ("ore" or "bars") of one World 2 ore from the last Currencies panel read, or None
     when it was not read, is older than BAR_COUNTS_MAX_AGE_S, or the last
     scan failed (currency_panel_last_error: its rows, if any, are not trusted,
     and an earlier good read must not stand in for it)."""
@@ -329,8 +334,19 @@ def world2_bars(slug, now=None):
     if ts <= 0 or (now if now is not None else time.time()) - ts > BAR_COUNTS_MAX_AGE_S:
         return None
     row = ((getattr(state, "currency_panel", None) or {}).get("ores_w2") or {}).get(slug)
-    bars = row.get("bars") if isinstance(row, dict) else None
-    return float(bars) if isinstance(bars, (int, float)) else None
+    value = row.get(key) if isinstance(row, dict) else None
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def drop_empty(ores, now=None):
+    """(sell, empty): owner 2026-12-18: a row with 0 ore needs no unlock tap
+    (selling it makes no difference), so the pass skips ores the fresh
+    Currencies panel read shows at 0. An unread count keeps the ore."""
+    from features.policy import sell_targets
+    sell, empty = [], []
+    for ore in ores:
+        (empty if world2_count(sell_targets.slug(ore), "ore", now) == 0 else sell).append(ore)
+    return sell, empty
 
 
 def apply_bar_targets(ores, now=None):

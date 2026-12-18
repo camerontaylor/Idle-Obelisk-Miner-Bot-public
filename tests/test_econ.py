@@ -824,3 +824,30 @@ class SaleKeepsTargetOresTest(unittest.TestCase):
         from features import targets
         with mock.patch.object(targets, "bars_still_needed", return_value=None):
             self.assertEqual(econ.apply_target_holds(["Lapis"])[0], [])
+
+
+class SaleSkipsEmptyRowsTest(unittest.TestCase):
+    """Owner 2026-12-18: a row with 0 ore is left locked (no unlock tap)."""
+
+    def setUp(self):
+        import config.app_state as state
+        self.state = state
+        saved = {k: getattr(state, k, None)
+                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_last_error")}
+        self.addCleanup(lambda: [setattr(state, k, v) for k, v in saved.items()])
+
+    def panel(self, ores, age=10.0, now=1000.0, error=""):
+        self.state.currency_panel = {"ores_w2": {k: {"ore": v, "bars": 1.0} for k, v in ores.items()}}
+        self.state.currency_panel_ts = now - age
+        self.state.currency_panel_last_error = error
+
+    def test_zero_ore_rows_are_skipped_unread_kept(self):
+        self.panel({"lapis": 0.0, "quartz": 5.0, "blood_onyx": 0.0})
+        self.assertEqual(econ.drop_empty(["Lapis", "Quartz", "Blood-Onyx", "Hailstone"], now=1000.0),
+                         (["Quartz", "Hailstone"], ["Lapis", "Blood-Onyx"]))
+
+    def test_a_stale_or_failed_read_skips_nothing(self):
+        self.panel({"lapis": 0.0}, age=500.0)
+        self.assertEqual(econ.drop_empty(["Lapis"], now=1000.0), (["Lapis"], []))
+        self.panel({"lapis": 0.0}, error="scan failed")
+        self.assertEqual(econ.drop_empty(["Lapis"], now=1000.0), (["Lapis"], []))

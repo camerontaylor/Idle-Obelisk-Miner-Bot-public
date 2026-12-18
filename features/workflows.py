@@ -2448,7 +2448,8 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     that follows. With settings SELL_MODE "targets", an ore listed in
     SELL_BAR_TARGETS stays locked until its bars reach the target
     (econ.apply_bar_targets). An ore whose bar an unfinished upgrade target
-    needs is never unlocked (econ.apply_target_holds, owner 2026-12-18).
+    needs is never unlocked (econ.apply_target_holds, owner 2026-12-18), nor
+    a row the fresh panel read shows with 0 ore (econ.drop_empty).
     Records gold_from_surplus. Never fails."""
     from core.digit_reader import read_gold
     from features import econ, metrics
@@ -2459,6 +2460,9 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     ores, kept = econ.apply_bar_targets(ores)
     if kept:
         _log_step("[SELL] kept by SELL_BAR_TARGETS: " + "; ".join(f"{ore} ({why})" for ore, why in kept), wf)
+    ores, empty = econ.drop_empty(ores)
+    if empty:
+        _log_step("[SELL] no ore, row left locked: " + ", ".join(empty), wf)
     img, gray = _fresh_gray()
     if gray is None:
         _log_step("[SELL] no screenshot", wf)

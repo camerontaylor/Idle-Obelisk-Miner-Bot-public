@@ -12,6 +12,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Sale: rows with 0 ore are left locked (owner, runtime)
+
+- Owner: "The auto sell feature can skip toggling rows that have 0 ore (makes no difference)." New `econ.drop_empty` (with `econ.world2_count`, which `world2_bars` now uses): `_step_sell_surplus` drops ores the fresh Currencies panel read (SELL_MODE targets, at most 120 s old, no scan error) shows at 0 ore, so they get no unlock tap and need no scroll (`[SELL] no ore, row left locked: ...`). An unread count (pass mode, stale or failed read) keeps the ore as before.
+- Verified: `test_econ` (new `SaleSkipsEmptyRowsTest`), `test_currency_panel`, `test_workflow_safety`.
+
 ### Target Rainbow Floor Multi 10; the sale keeps target ores; four bar targets removed (owner, runtime)
 
 - Owner ~21:20: "Add a target for the final w2 upgrade, rainbow floor multi. Target L10." New step "Rainbow Floor Multi 10" (`config/config_workflows.py`): page `upgrades`, row `w2_rainbow_floor_multi`, Pinnaclite (ore_map best floor 72), `arm_floor` 72. The row unlocked at player level 200 (reached ~21:10); its icon crop is not in the library yet, so the step logs and backs off until it is committed. To learn the crop, the `read_upgrade_rows` step in `craft_and_buy` is TEMPORARILY on again (off since 2026-12-16); it goes off again with the crop commit.
