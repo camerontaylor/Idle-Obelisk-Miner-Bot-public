@@ -232,10 +232,17 @@ class ScanTests(unittest.TestCase):
 
     def test_the_logged_duration_is_the_scan_time(self):
         # 2026-12-18 live: "read ores_w2 in 1791963560.7s" (wall clock minus monotonic)
+        # A controlled clock: the scan starts at monotonic 100.0, every later reading is
+        # 103.5, the wall clock is far away (the bug subtracted across the two).
+        from types import SimpleNamespace
+        from unittest import mock
+        readings = iter([100.0])
+        clock = SimpleNamespace(monotonic=lambda: next(readings, 103.5), time=lambda: 1.79e9)
         game, logs = FakeGame(), []
-        cp.scan(game.screen, game.tap, noop_sleep, logs.append, tabs="stars")
-        line = next(m for m in logs if m.startswith("[CURRENCY] read stars in "))
-        self.assertLess(float(line.rsplit(" ", 1)[1].rstrip("s")), 60.0, line)
+        with mock.patch.object(cp, "time", clock):
+            cp.scan(game.screen, game.tap, noop_sleep, logs.append, tabs="stars")
+        self.assertIn("[CURRENCY] read stars in 3.5s", logs)
+        self.assertEqual(state.currency_panel_ts, 1.79e9)          # wall clock kept for the age checks
 
     def test_only_the_requested_tabs_are_read(self):
         game = FakeGame()
