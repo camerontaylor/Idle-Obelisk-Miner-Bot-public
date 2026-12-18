@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Star floor signs: a failed panel look is logged and retried after 60 s (runtime)
+
+- Owner: "Why is bot on deepest floor?" After the 12:57 restart (PR #117 deploy) the miner climbed to floor 72 (STAR_CHASE_FROM_FLOOR; the climb state is not kept over a restart). The first star floor panel look at 12:58:16 (the first gRPC input after the start) did not open Floor Select; `refresh_sign_floors` returned None without a log line, and `_sign_looked` made the next look wait SIGN_RECHECK_S (600 s). A star buff ran 13:00-13:05 with "known star floors []" and the miner stayed on 72.
+- `refresh_sign_floors` logs "[FLOORS] star floor panel did not open: signs not read, retry in 60s"; `_star_signs_due` retries after `floors.SIGN_RETRY_S` (60 s) when the last look is newer than the last read. A good read keeps the 600 s re-read.
+- Verified: `tests.test_star_parity` (two new tests), `tests.test_sign_rotation`, `tests.test_buff_no_park_log`, `tests.test_policy_activities`. Unverified: why that one panel open failed (a lost first gRPC tap or a game screen not ready).
+
 ### Craft + Buy: sell by World 2 bar targets (owner, PR)
 
 - Owner: an alternate setting for the Craft + Buy sale that uses the

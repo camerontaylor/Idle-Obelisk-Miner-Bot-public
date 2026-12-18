@@ -417,6 +417,10 @@ _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
 _sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
 SIGN_RECHECK_S = 600.0
+# A look whose panel did not open is retried after this, not SIGN_RECHECK_S:
+# 2026-12-18 the first look after a restart failed silently and the next was
+# not due for 10 min, so a star buff ran out with no star floor known.
+SIGN_RETRY_S = 60.0
 
 
 def reset_after_prestige():
@@ -2747,6 +2751,8 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     _sign_looked = time.time()
     floors, _tab = _read_sign_panel(screen, tap, sleep)
     if floors is None:
+        if log:
+            log(f"[FLOORS] star floor panel did not open: signs not read, retry in {SIGN_RETRY_S:.0f}s")
         return None
     tap(*PANEL_CLOSE)
     sleep(0.5)

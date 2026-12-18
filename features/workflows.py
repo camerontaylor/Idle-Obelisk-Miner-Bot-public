@@ -1914,13 +1914,18 @@ def _star_signs_due(decision, now) -> bool:
         # `_sign_looked` also moves on a failed panel attempt (live set it
         # before opening), so a broken panel is retried on the next interval,
         # not on every step.
-        last = max(float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0),
-                   float(getattr(floors, "_sign_looked", 0.0) or 0.0))
+        read = float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0)
+        looked = float(getattr(floors, "_sign_looked", 0.0) or 0.0)
+        last = max(read, looked)
         age = float(now) - last
     except (TypeError, ValueError):
         return True
     if star_claim and age >= SIGN_ROTATION_MIN_S and _sign_rotation_on_park(floors):
         return True        # the parked floor's sign moved: read the panel now
+    if looked > read:
+        # The last look failed (the panel did not open): retry soon, not
+        # after the full re-read interval (2026-12-18).
+        return age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S)
     return age >= floors.SIGN_RECHECK_S
 
 

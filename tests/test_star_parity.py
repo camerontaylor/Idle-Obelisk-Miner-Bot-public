@@ -130,6 +130,32 @@ class StarSignsDueGateTest(unittest.TestCase):
         floors._sign_floors_ts = 10000.0 - floors.SIGN_RECHECK_S + 1.0
         self.assertFalse(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
 
+    def test_a_failed_look_is_retried_after_a_minute_not_ten(self):
+        """2026-12-18: the first look after a restart did not open the panel
+        and the next was 600 s away; a star buff ran out meanwhile."""
+        decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
+        floors._sign_looked = 10000.0                      # failed: no read after it
+        with mock.patch.object(floors, "active_priority", return_value="stars"):
+            self.assertFalse(workflows._star_signs_due(decision, 10000.0 + floors.SIGN_RETRY_S - 1))
+            self.assertTrue(workflows._star_signs_due(decision, 10000.0 + floors.SIGN_RETRY_S))
+        # A successful look (read after the look started) keeps the long interval.
+        floors._sign_floors = (46,)
+        floors._sign_floors_ts = 10001.0
+        decision = mock.Mock(claim={"activity": "star_follow", "floor": 46})
+        with mock.patch.object(workflows, "_sign_rotation_on_park", return_value=False):
+            self.assertFalse(workflows._star_signs_due(decision, 10001.0 + floors.SIGN_RETRY_S + 1))
+            self.assertTrue(workflows._star_signs_due(decision, 10001.0 + floors.SIGN_RECHECK_S))
+
+    def test_a_panel_that_does_not_open_is_logged(self):
+        lines = []
+        img = np.zeros((1600, 900, 3), np.uint8)
+        with mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(floors, "_read_sign_panel", return_value=(None, 1)):
+            out = floors.refresh_sign_floors(lambda: img, lambda *a: None, lambda s: None, lines.append)
+        self.assertIsNone(out)
+        self.assertTrue(any("did not open" in line for line in lines), lines)
+        self.assertGreater(floors._sign_looked, 0.0)
+
     def test_a_non_star_mode_never_reads_a_free_floor(self):
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
         for mode in ("leveling", "contracts", "progression", "pets", "happybot"):
