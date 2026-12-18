@@ -126,6 +126,22 @@ _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): rea
                         'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
                         '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
 
+_SELLING_NOTE = ('<b>Selling</b> (Strategy tier, features/econ.py): how Craft + Buy picks the World 2 ores it '
+                  'sells when the Strategy card\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
+                  '<code>SELL_MODE</code> pass: every World 2 ore an earlier pass of this run crafted; targets: '
+                  'the same ores, but an ore listed in <code>SELL_BAR_TARGETS</code> is kept until its bars '
+                  '(Currencies panel, read by the pass itself) reach the target. Saved changes apply at once.')
+
+# Owner 2026-12-18: the first bar targets are the World 2 bars of the remaining Platinize
+# Statues, from the wiki's "Complete Resource Checklist"
+# (https://shminer.miraheze.org/wiki/Guides/Platinize_Statues, read 2026-12-18). Statue 7:
+# Lapis, Quartz, Glacialite, Twinklestone; 8: Sandcasium, Clamite, Thunderstone, Crabrock;
+# 9: Frostbite, Icebloom, Pinguinus (its Tin bars are World 1).
+SELL_BAR_TARGETS_PLATINIZE = (
+    "lapis=3.6e12, quartz=3.19e12, glacialite=2.85e12, twinklestone=2.58e12, "
+    "sandcasium=3.18e12, clamite=2.92e12, thunderstone=2.66e12, crabrock=2.48e12, "
+    "frostbite=3.47e12, icebloom=3.33e12, pinguinus=3.08e12")
+
 _TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
                 'that keep a menu navigation from repeating every tick, and the drone-suit shadow switch. '
                 'Saved changes apply at once where marked live; the rest needs a restart.')
@@ -139,6 +155,7 @@ SECTIONS = (
     Section("stars", "Star chasing", _STARS_NOTE, "Strategy"),
     Section("prestige", "Prestige and experience", _PRESTIGE_NOTE, "Strategy"),
     Section("contracts", "Contracts", _CONTRACTS_NOTE, "Strategy"),
+    Section("selling", "Selling", _SELLING_NOTE, "Strategy"),
     Section("tuning", "Tuning", _TUNING_NOTE, "Tuning"),
     Section("operation", "Operation", _OPERATION_NOTE, "System"),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE, "Tuning"),
@@ -267,6 +284,18 @@ SETTINGS = (
                  'this level, Craft + Buy buys only the pickaxe and Exp Gain (then Buy All again), and the '
                  'Exp Bomb never goes on auto-fire before that (overrides the floor tiers and excess rules)',
             min=0, max=100),
+    # Owner 2026-12-18: sell by bar targets (features/policy/sell_targets.py).
+    Setting("SELL_MODE", "selling", "pass", "choice",
+            hint='pass (default): Craft + Buy sells the World 2 ores an earlier pass of this run crafted '
+                 '(Sandcasium kept below EXP_GAIN_TARGET). targets: the same ores, but one listed in '
+                 'SELL_BAR_TARGETS is sold only once its bars reach the target; the pass reads the World 2 '
+                 'tab of the Currencies panel first, and an ore whose bars could not be read is kept. Needs '
+                 'Sell surplus ore on (Strategy card)',
+            choices=("pass", "targets")),
+    Setting("SELL_BAR_TARGETS", "selling", SELL_BAR_TARGETS_PLATINIZE, "text",
+            hint='SELL_MODE targets: World 2 bar targets as ore=bars,... (e.g. lapis=3.6e12, blood_onyx=1e12). '
+                 'A listed ore keeps its ore until its bars reach the number; an ore not listed is sold. World 1 '
+                 'ores are not accepted (never sold). Default: the World 2 bars of Platinize Statues 7 to 9'),
     # Owner 2026-12-09: contract floor jumps off; the Transmuter before prestige covers early contract bars.
     Setting("CONTRACT_FLOOR_FOLLOW", "contracts", True, "bool",
             hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
@@ -550,7 +579,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED", "STATS_EXPORT_GAME_SPEED",
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
-    "SUIT_PROTOCOL_ACTUATE",
+    "SUIT_PROTOCOL_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
