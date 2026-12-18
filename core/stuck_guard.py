@@ -68,7 +68,9 @@ EXCLUDED_SCOPES = frozenset({
     "stuck_guard",              # our own recovery taps
 })
 MODES = ("off", "observe", "act")
-KNOWN_MENUS = frozenset({"floor_panel", "main_menu", "menu_page"})
+# Pages features/ui_nav names and closes; the currencies and stat pages panels
+# are pages of their own since 2026-12-18 (they close with their own X).
+KNOWN_MENUS = frozenset({"floor_panel", "main_menu", "menu_page", "currency_panel", "stat_pages"})
 
 _local = threading.local()
 _known_points = {}              # (x, y) -> name, registered by feature modules

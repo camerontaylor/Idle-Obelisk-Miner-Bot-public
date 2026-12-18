@@ -59,6 +59,7 @@ const STEP_TYPES = [
   {value:'sell_surplus',    label:'Sell Surplus (Sell page: lock all, unlock crafted World 2 ores, Sell All)'},
   {value:'exp_gain',        label:'Exp Gain (Upgrades page: buy Experience Gain to EXP_GAIN_TARGET)'},
   {value:'read_upgrade_rows', label:'Read Upgrade Rows (Upgrades page: row levels from the bottom, temp/upgrade_rows.jsonl)'},
+  {value:'read_currency_panel', label:'Read Currencies (HUD cart panel: chests, ores, stars)'},
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, gold, pickaxe)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
@@ -191,6 +192,11 @@ const STEP_FIELDS = {
   ],
   'stats_export': [
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed export (clipboard unavailable, button not found) skips the step instead of failing the workflow.'},
+  ],
+  'read_currency_panel': [
+    {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), stars (Super Stars and the zodiac). Blank = all four. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
+    {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (panel did not open, unknown tab name) skips the step instead of failing the workflow.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'event_collect': [
     {k:'hold_ms',             label:'Hold per Ore (ms)',              type:'num', step:50, hint:'First press on each occupied slot (hold mode, and the HUD-row slots in path mode); a held finger hits on touch-down and about every 200-250 ms.'},

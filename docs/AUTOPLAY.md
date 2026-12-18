@@ -553,6 +553,31 @@ Coordinates are full-resolution screen pixels.
   (843,1077) does not react to taps). Bottom right: bomb
   panel toggle (816,1302), item bag (816,1395). Bottom bar: three pins at (100/200/300, 1511), owner-chosen via Setup Pins
   (default craft, upgrades, sell; since 2026-12-06 craft, upgrades, drones; shown on the mine and on every menu page, `features/pins.py`), main menu (450,1508), Store (765,1512).
+  Two HUD panels open from the top-right icons and cover the bottom bar (in
+  the 2026-12-18 frames the shared menu X is not visible while they are open;
+  the older capture `tests/data/metrics/stats_pages_1.png` still showed it, so
+  `_close_menu` looks for the menu X first and the panel X second):
+
+  - **Currencies panel** (cart icon, about (837,48); title
+    `workflows/hud/currency_panel_tpl.png`, ROI (85,145,265,195); 2026-12-18):
+    six tabs in one row at y 173, centres x 296 / 379 / 463 / 546 / 630 /
+    713 = chests, World 1 ores, World 2 ores, locked, locked, stars. The
+    selected tab is the one whose box has no red (the red count reads 0 for it
+    and 830+ for the others; the locked tabs read 0 the same way but are dark,
+    box mean 9.4 against 28-50). Rows start at y 200, pitch 33 px, dark fill
+    (25,20,15), names in x 110-296, numbers in x 328-470 (one column) or
+    x 328-470 (ore) and x 512-700 (bars). Chests: 27 slots, 16 filled (Item /
+    Relic / Mythic / Divine Chests, Drone Points, Skill Points, 10 vein
+    rows); World 1 ores: 26 rows Tin..Cranium, ore and bars each; World 2
+    ores: 20 rows Lapis..Pinnaclite; Stars: 24 slots, 12 filled (Super Stars,
+    Aries..Aquarius). `features/currency_panel.py` reads them by label
+    templates (`images/currency_panel/names/`, 74 masks cut by
+    `tools/cut_currency_names.py`) and number columns.
+  - **Stat Pages panel** (icon left of the cart, about (755,48); title
+    `workflows/hud/stat_pages_tpl.png`, ROI (370,145,610,195)).
+  - Both panels close with the same **X** at (450,1362)
+    (`workflows/hud/panel_close_tpl.png`, 1.00 on either panel, at most 0.28
+    on every other 900x1600 fixture).
 - **Main menu** (450,1508): Permanent (Prestige, Drones, Chests, Relics,
   Store, Workshop, Skill-Tree, Challenges, Cards, Pets, Construct,
   Stargazing, three locked tiles at obelisk 30/37/70), This Prestige (Craft

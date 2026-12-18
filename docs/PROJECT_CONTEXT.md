@@ -777,9 +777,31 @@ rationale is not documented:
   check. The tile tooltip lists each watcher's last hit, hits per hour and
   last error.
 - Screen navigation (`features/ui_nav.py`, experiment branch `exp/watchers`):
-  `where(img)` names the screen (mine, floor_panel, main_menu, menu_page or
-  unknown); `back_to_mine` closes pages, re-checks after each tap and never
-  taps on an unknown screen. It is used by `targets._close_page`.
+  `where(img)` names the screen (mine, floor_panel, currency_panel,
+  stat_pages, main_menu, menu_page or unknown); `back_to_mine` closes pages,
+  re-checks after each tap and never taps on an unknown screen. It is used by
+  `targets._close_page` and `features/currency_panel.py`. The two HUD panels
+  (Currencies, Stat Pages; top-right buttons) close with their own X at
+  (450,1362), not the shared menu X; `config_workflows._close_menu` branches
+  on `_menu_page_open()` and falls back to the panel X, so every workflow that
+  closes a menu page closes a HUD panel too. `core/stuck_guard.KNOWN_MENUS`
+  and `features/overlay_guard.MENU_PAGES` name both pages.
+- Currency panel (`features/currency_panel.py`, no worker, no setting):
+  `scan(screen, tap, sleep, log, tabs)` opens the "Currencies" panel with the
+  cart button from the mine, taps only the tabs named (`tabs` blank = all four
+  readable; an unknown name raises ValueError), reads their rows by label
+  templates (`images/currency_panel/names/`, cut by
+  `tools/cut_currency_names.py`) and numbers (`core.digit_reader`), closes the
+  panel with its X and publishes `state.currency_panel` = `{tab: rows}`
+  (`chests` and `stars`: slug -> number; `ores_w1`, `ores_w2`: slug ->
+  `{"ore", "bars"}`), plus `currency_panel_ts`, `currency_panel_tabs` and
+  `currency_panel_last_error`. `/api/state` exposes it under
+  `"currency_panel"` (`tabs`, `read`, `last_ts`, `last_age`, `last_error`) and
+  `currency_panel.value(tab, name, field)` reads one value. Called from the
+  workflow step `read_currency_panel` (`tabs`, `optional`) or from the
+  built-in workflow `currency_panel` (disabled by default, every 900 s). It
+  taps, so the caller holds the action lock. Layout and measurements in
+  AUTOPLAY.md "Game screen map" and DEVELOPMENT_NOTES.md.
 - Input gate (`core/tapper.py`): every `adb shell input` command goes through
   `send_input`, which serialises single commands (a tap never lands inside a
   hold or swipe) and records the last active input; `passive_tap` is the only

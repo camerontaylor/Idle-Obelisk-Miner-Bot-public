@@ -12,6 +12,63 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Currencies panel: read it into state, and close the HUD panels like menu pages (owner, runtime)
+
+- Owner: build an intake for the mine HUD's top-right "Currencies" panel (the
+  cart button at about (837,48)): parse the tabs it asks for, publish them as a
+  dataset like the level state, and make that panel and the "Stat Pages" panel
+  next to it closable wherever workflows close a main menu page.
+- New `features/currency_panel.py`. `parse_tabs` takes `chests`, `ores_w1`,
+  `ores_w2`, `stars` (one name, a list or a comma string; blank = all four; an
+  unknown name raises ValueError, the locked tabs 4 and 5 are not readable).
+  `read_rows` names each row by comparing its binarised name with the 74 masks
+  in `images/currency_panel/names/` (cut by the new
+  `tools/cut_currency_names.py` from `tests/data/currency_panel/`) and reads
+  the numbers with `core.digit_reader.read_cost_text` (one column for chests
+  and stars; ore and bars for the two ore tabs). `scan` opens the panel, taps
+  only the requested tabs, reads, closes the panel with its X and publishes
+  `state.currency_panel` = `{tab: rows}` plus `currency_panel_ts`,
+  `currency_panel_tabs` and `currency_panel_last_error`; `value(tab, name,
+  field)` reads one value. The rows read are stored whenever there are any, and
+  a scan whose panel would not close again is a failure with the cleanup error
+  in `currency_panel_last_error` (review). `/api/state` gets a
+  `"currency_panel"` section
+  (`tabs`, `read`, `last_ts`, `last_age`, `last_error`), the panel's analogue
+  of `detect_level`.
+- Workflow step `read_currency_panel` (`tabs`, `optional`), in
+  `config/validation.py`, `features/workflows.py` and the dashboard editor
+  (`web/static/js/dashboard-workflow-editor-core.js`), and a new built-in
+  workflow `currency_panel` (disabled by default, every 900 s, order 95).
+- Navigation: `features/ui_nav.py` names and closes the two HUD panels as
+  pages of their own (`currency_panel`, `stat_pages`) with new templates
+  `images/workflows/hud/{currency_panel_tpl,stat_pages_tpl,panel_close_tpl,
+  currency_cart_tpl}.png`. `_close_menu` in `config/config_workflows.py` is
+  now an `if` step: the shared menu X if it shows, else the panel X
+  (450,1362), settling on `not any[menu X, panel X]`. `core/stuck_guard.
+  KNOWN_MENUS` and `features/overlay_guard.MENU_PAGES` name both pages.
+- Verified: live on the emulator (read only, bot paused) all four tabs read
+  74 of 74 rows and published, and the Stat Pages panel opened, was detected
+  as `stat_pages` and closed with its X. Tests: new `tests/test_currency_panel.py`
+  (every row and value on the four fixtures, selected tab, `parse_tabs`, a
+  replayed game for `scan`: all tabs, requested tabs only, already-selected
+  tab, unknown tab, panel that does not open, missing cart button, not on the
+  mine, a tab that does not select, a panel left open, Stat Pages closed
+  first, the workflow step, and the `_close_menu` conditions on the
+  fixtures), `tests/test_ui_nav.py` (new pages, close points, `back_to_mine`
+  closing both panels), `tests/test_workflow_engine.py` and
+  `tests/test_challenges.py` (the new close step shape). Ran
+  test_currency_panel, test_ui_nav, test_challenges, test_overlay_guard,
+  test_stuck_guard, test_workflow_engine, test_dashboard_security,
+  test_config_safety, test_incident_deep_delve_menu_retry and
+  `node --test tests/*.cjs`: all pass. The incident replay
+  `deep_delve_menu_retry` was re-blessed: the close step now logs the branch
+  choice and the panel-X miss instead of the menu-X miss (same taps, same
+  failure, 0.3 s more virtual time for the branch condition's frame).
+- Not verified: the workflow step inside a live workflow run (the panel was
+  read through the module directly), a live read while the bot is mining, and
+  the `panel_x` branch of `_close_menu` inside a real workflow. The dashboards
+  show nothing for the dataset yet (state and API only).
+
 ### Archaeology at level 42, stage 14: push and farming splits (docs and tools only)
 
 - Owner asked for the stage 15 chance and the farming split after dirt polychrome and the epic card. `tools/arch_optimizer.py` profile updated (level 42, stage 14, cards, rows 14/20/21/25); `docs/ARCHAEOLOGY.md` section "Level 42, Stage 14". Push 4/38/0/0/0 (1.44% per run to stage 15); farm 3/2/18/0/19.

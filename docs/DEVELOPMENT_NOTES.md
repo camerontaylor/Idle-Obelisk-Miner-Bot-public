@@ -75,6 +75,35 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
+
+- The cart button at about (837,48) on the mine opens the "Currencies" panel
+  (its title sits at (85,145,265,195)); the button left of it, about
+  (755,48), opens the "Stat Pages" panel ("Stat Pages" title at
+  (370,145,610,195)). Both cover the whole screen including the bottom bar,
+  so the shared menu X at (550,1512) is not visible on them (0.25-0.27); they
+  close with their own X at (450,1362) (`workflows/hud/panel_close_tpl.png`,
+  1.00 on both panels, <= 0.28 on every other 900x1600 fixture). An older
+  capture, `tests/data/metrics/stats_pages_1.png`, still had the shared X
+  showing under the panel, which is why `_close_menu` checks the menu X
+  first.
+- The panel has six tabs in one row at y 173 (centres x 296 / 379 / 463 / 546
+  / 630 / 713): chests, World 1 ores, World 2 ores, locked, locked, stars.
+  Tapping a locked tab does nothing (it stays dark). The selected tab is the
+  one whose box has no red border: 0 red pixels against 830+ for the others;
+  a locked tab also has 0 red but a box mean of 9.4 against 28-50.
+- Rows: dark boxes (25,20,15) at x=115, pitch 33 px from y 200, names in
+  x 110-296 in the same white as the numbers. The game draws a slot for every
+  entry of the tab, empty ones without text (chests 16 of 27 filled, stars 12
+  of 24, World 1 ores 26 of 26, World 2 ores 20 of 20). Numbers: one column at
+  x 328-470 for chests and stars; ore at x 328-470 and bars at x 512-700 for
+  the ore tabs. `core.digit_reader.read_cost_text` reads them unchanged.
+- `features/currency_panel.py` names each row by comparing the binarised
+  name text with the 74 masks in `images/currency_panel/names/`
+  (`tools/cut_currency_names.py` regenerates them from the fixtures). A
+  renamed or new row shows up as `row<index>` with the closest template and
+  its score in `info["unnamed"]`.
+
 ### How to click (settled 2026-12-12)
 
 - A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least

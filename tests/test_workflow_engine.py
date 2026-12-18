@@ -577,10 +577,14 @@ class BuiltInSettleTests(unittest.TestCase):
     def test_the_close_helper_states_its_condition(self):
         from config import config_workflows as cw
         step = cw._close_menu("x")
-        self.assertEqual(step["settle"]["kind"], "not")
-        self.assertEqual(step["settle"]["condition"]["template"], "menu/close_menu_tpl")
-        self.assertEqual(step["settle_timeout_s"], 0.8)
+        self.assertEqual(step["branches"][0]["condition"]["template"], "menu/close_menu_tpl")
+        for click in (step["branches"][0]["steps"][0], step["else_steps"][0]):
+            self.assertEqual(click["settle"]["kind"], "not")
+            self.assertEqual([c["template"] for c in click["settle"]["condition"]["conditions"]],
+                             ["menu/close_menu_tpl", "hud/panel_close_tpl"])
+            self.assertEqual(click["settle_timeout_s"], 0.8)
         self.assertEqual(cw._menu_page_open()["template"], "menu/close_menu_tpl")
+        self.assertEqual(cw._panel_open()["template"], "hud/panel_close_tpl")
 
     def test_a_page_open_settles_on_the_destination_not_the_shared_x(self):
         """Review 2026-12-14: the shared X is on the page the pin/tile is tapped
@@ -598,6 +602,15 @@ class BuiltInSettleTests(unittest.TestCase):
         self.assertEqual(step['branches'][0]['steps'][0]['note'], 'craft pin')
         self.assertEqual(tile_step['note'], 'Craft tile')
 
+    def settle_templates(self, cond):
+        if not isinstance(cond, dict):
+            return []
+        out = [cond["template"]] if cond.get("template") else []
+        out += self.settle_templates(cond.get("condition"))
+        for sub in cond.get("conditions") or ():
+            out += self.settle_templates(sub)
+        return out
+
     def test_no_built_in_page_open_settles_on_the_shared_x(self):
         from config.config_workflows import WORKFLOWS
         for wf in WORKFLOWS.values():
@@ -605,10 +618,11 @@ class BuiltInSettleTests(unittest.TestCase):
                 settle = step.get('settle') or {}
                 if not isinstance(settle, dict):
                     continue
-                tpl = settle.get('template') or (settle.get('condition') or {}).get('template')
-                if tpl == 'menu/close_menu_tpl':
-                    # only the close step may use it, and only negated
+                if 'menu/close_menu_tpl' in self.settle_templates(settle):
+                    # only the close step may use it, and only negated (either X)
                     self.assertEqual(settle.get('kind'), 'not', step.get('note'))
+                    self.assertIn(step.get('template'),
+                                  ('menu/close_menu_tpl', 'hud/panel_close_tpl'), step.get('note'))
 
     def test_every_page_marker_template_exists(self):
         from pathlib import Path
