@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### Star chasing skips maxed stars (runtime)
+
+- Owner: stars that are maxed leave the Stargazing menu but still show on the floors and waste star time; check whether the stats export has the stargazing levels, check whether the current star (the purple arrow, Sagittarius, floor 46) is maxed, and exclude maxed stars unless that sign is the STAR_SIGN choice.
+- Found: the export's `stars_star_level_array` (23 entries) holds each star's level in the wiki's Stars table order (Aries ... Pisces first). 18:18: Aries 15, Taurus 15, Gemini 15, Cancer 11, Leo 1, Virgo 16, Libra 5, Scorpio 21, Sagittarius 15, Capricorn 13, Aquarius 4. Sagittarius is at its wiki base cap 15 and has not moved since 04:13 despite parks on it: the current star is maxed. Every other sign is below its base cap.
+- `zodiac.BASE_CAPS` (wiki base caps), `zodiac.levels_from_export` / `_read_levels` (temp/stats_export/latest.json, re-read when it changes, nothing under `OBELISK_NO_DEVICE`) and `zodiac.maxed_signs()` (level >= cap, never the STAR_SIGN sign). `floors.pick_sign` drops floors with a maxed sign (None when only those are left), so star_park, star_follow and vein_spend never pick one; `activities.star_park`/`star_follow` no longer keep or hold a park on a maxed sign (the park is released like a buff end). The panel log marks them (`46 sagittarius maxed`).
+- Live effect: with STAR_SIGN `leo` the happybot buff park on 46 Sagittarius was kept over Leo on 26; after the deploy the park leaves 46.
+- Verified: `tests.test_zodiac` (new `MaxedSignTest`), `tests.test_policy_activities` (new maxed-park test), `tests.test_veinmorph`, `tests.test_star_parity`, `tests.test_sign_rotation`, `tests.test_buff_no_park_log`; the reader on the live export returns `{sagittarius}`. Unverified: cap bonuses (super star "Star Level Caps +1", skill tree, pets) are not read, so a sign whose cap was raised would be skipped at its base cap; the export is hourly, so a sign that just maxed is chased up to an hour longer.
+
 ### Star floor signs: a failed panel look is logged and retried after 60 s (runtime)
 
 - Owner: "Why is bot on deepest floor?" After the 12:57 restart (PR #117 deploy) the miner climbed to floor 72 (STAR_CHASE_FROM_FLOOR; the climb state is not kept over a restart). The first star floor panel look at 12:58:16 (the first gRPC input after the start) did not open Floor Select; `refresh_sign_floors` returned None without a log line, and `_sign_looked` made the next look wait SIGN_RECHECK_S (600 s). A star buff ran 13:00-13:05 with "known star floors []" and the miner stayed on 72.

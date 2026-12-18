@@ -658,6 +658,26 @@ class StarParkModeParityTest(unittest.TestCase):
         self.assertIn("following", c.why)
         self.assertFalse(c.to_json()["buff_park"])
 
+    def test_a_maxed_park_is_not_kept(self):
+        """Owner 2026-12-18: a star at its level cap wastes star time; the
+        buff park leaves it for a star floor that still levels, or releases."""
+        names = {46: "sagittarius", 55: "scorpio"}
+        with mock.patch("features.floors._sign_names", names), \
+                mock.patch("features.zodiac.maxed_signs", return_value=frozenset({"sagittarius"})):
+            c = called("star_park", self._parked("happybot"))
+            self.assertEqual((c.activity, c.floor), ("star_park", 55))
+            only = self._parked("happybot")
+            only["star_floors"] = belief((46,))
+            self.assertIsNone(called("star_park", only))
+            follow = self._parked("stars")
+            follow["star_floors"] = belief((46,))
+            follow["star_buff"] = belief(False)
+            self.assertIsNone(called("star_follow", follow))
+        with mock.patch("features.floors._sign_names", names), \
+                mock.patch("features.zodiac.maxed_signs", return_value=frozenset()):
+            self.assertEqual(called("star_park", self._parked("happybot")).floor, activities.HOLD)
+            self.assertEqual(called("star_follow", follow).floor, activities.HOLD)
+
     def test_happybot_releases_the_park_when_the_buff_ends(self):
         b = self._parked("happybot")
         b["star_buff"] = belief(False)

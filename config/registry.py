@@ -364,7 +364,8 @@ SETTINGS = (
                  'up to veins_unlocked_to), before the zone rule above; when no star floor shows it, '
                  'STAR_PREFER_ZONE picks as before. any: no sign preference. A sign whose glyph is not '
                  'labelled yet (images/floors/signs) is never found; unread glyphs are kept in '
-                 'temp/zodiac_unknown',
+                 'temp/zodiac_unknown. Star floors whose sign is at its level cap (stats export) are skipped '
+                 'unless they carry this sign',
             choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
                      "sagittarius", "capricorn", "aquarius", "pisces")),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,

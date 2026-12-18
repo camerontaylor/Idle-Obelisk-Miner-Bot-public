@@ -2565,12 +2565,25 @@ def sign_note():
     """ ' (59 sagittarius, 22 ?)' for the log: the signs of the last read."""
     if not _sign_names:
         return ""
-    return " (" + ", ".join(f"{f} {n or '?'}" for f, n in sorted(_sign_names.items())) + ")"
+    from features import zodiac
+    maxed = zodiac.maxed_signs()
+    return " (" + ", ".join(f"{f} {n or '?'}" + (" maxed" if n in maxed else "")
+                            for f, n in sorted(_sign_names.items())) + ")"
 
 
 def sign_floors_of(sign, usable):
     """The floors in `usable` whose last read sign is `sign`."""
     return [f for f in usable if _sign_names.get(int(f)) == sign]
+
+
+def sign_maxed(floor):
+    """True when the last read sign on `floor` is at its level cap (from the
+    stats export; zodiac.maxed_signs). Never raises."""
+    try:
+        from features import zodiac
+        return floor is not None and _sign_names.get(int(floor)) in zodiac.maxed_signs()
+    except Exception:
+        return False
 
 
 def pick_sign(usable, prefer=None):
@@ -2583,8 +2596,17 @@ def pick_sign(usable, prefer=None):
     STAR_SIGN (owner 2026-12-13: "chases a particular star. In this case
     scorpio") comes first: a usable floor with that sign wins (the deepest
     of them), whatever the zone; when no usable floor has it, the rules
-    above pick as before."""
+    above pick as before.
+
+    Owner 2026-12-18: a star at its level cap (zodiac.maxed_signs, from the
+    stats export) is not a star floor here, unless it is the STAR_SIGN
+    choice. None when only maxed star floors are left."""
     from features import zodiac
+    maxed = zodiac.maxed_signs()
+    if maxed:
+        usable = [f for f in usable if _sign_names.get(int(f)) not in maxed]
+        if not usable:
+            return None
     sign = zodiac.wanted()
     if sign:
         mine = sign_floors_of(sign, usable)
