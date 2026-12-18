@@ -860,8 +860,11 @@ class UpgradesNavigationTest(_Base):
                  if str(st.get("name", "")).startswith("Platinize Statue")]
         self.assertEqual([st["name"] for st in steps][-2:],
                          ["Platinize Statue 8 (Beach)", "Platinize Statue 9 (Valley)"])
+        self.assertIs(steps[-2]["farm"], False)
+        # owner 2026-12-19: row 9 farms (Tin) while only the gems are short
+        self.assertNotIn("farm", steps[-1])
+        self.assertIs(steps[-1]["gems_short_ok"], True)
         for st in steps[-2:]:
-            self.assertIs(st["farm"], False)
             self.assertFalse(st.get("_disabled"))
             self.assertEqual(st["page"], "construct_platinize")
         self.assertTrue(validate_workflows({"wf": {"steps": steps[-2:]}}))

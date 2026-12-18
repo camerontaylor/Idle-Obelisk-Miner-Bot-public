@@ -411,6 +411,31 @@ class TargetFlowTest(unittest.TestCase):
         left = targets._blocked_until[self.CFG["name"]] - __import__("time").time()
         self.assertGreater(left, targets.MISSING_ROW_BACKOFF_S - 5)
 
+    def test_gems_short_ok_farms_the_bars_while_only_gems_are_short(self):
+        """Owner 2026-12-19 (Platinize 9, Tin): `gems_short_ok` keeps farming the
+        short bars while the gem box (the last cost) is short; a short vein box
+        still waits."""
+        cfg = dict(self.CFG, costs=[None, "Tin", "Frostbite", "Icebloom", "Pinguinus", None],
+                   page="construct_platinize", gems_short_ok=True)
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        page = {"met": [True, False, True, True, False, False], "lit": False, "cy": 469, "buy": (708, 395)}
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(floors, "_max_floor", 72):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                             lambda m: None, cfg)
+        self.assertNotIn("non-bar cost", r)
+        self.assertTrue(targets.holding_prestige())
+        self.assertEqual(state.target_floor, ore_map.best_floor(["Tin"]))
+        targets.release()
+        page = dict(page, met=[False, False, True, True, False, False])     # veins short too
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(targets, "vein_farm_floor", return_value=None):
+            targets._blocked_until.clear()
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                             lambda m: None, cfg)
+        self.assertIn("non-bar cost", r)
+        targets._blocked_until.clear()
+
     def test_non_bar_cost_short_releases(self):
         cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})

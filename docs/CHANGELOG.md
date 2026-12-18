@@ -10,6 +10,14 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-19
+
+### Platinize Statue 9 farms its bars (Tin) while only gems are short (owner, runtime)
+
+- Owner ~05:00: "Target resource collection for the final statue (tin collection)". Platinize Statue 8 was bought 04:01 (gems ~4240 -> ~390). Step "Platinize Statue 9 (Valley)" now farms (no `farm: False`, check every 300 s): the unmet bars' best floor, Tin first (`ore_map.best_floor` 1; the Plat Strat guide farms Tin on floor 1). The 04:51 look read veins ok, Tin, Pinguinus and gems short.
+- A short gem cost used to release a farming target ("waiting for a non-bar cost"), so the step would never farm with ~390 of 4500 gems. New step option `gems_short_ok` (validated boolean, `workflows._target_cfg`): `targets.tick` drops the gem box (the last cost) from the blocking costs; the Buy still waits until every box is met. A short vein box still waits. While armed the target holds prestige and keeps lootbug gem buys off (`target_saves_gems`), as every gem-cost target does.
+- Verified: `test_targets` (new `test_gems_short_ok_farms_the_bars_while_only_gems_are_short`, fails without the fix), `test_upgrade_targets`, `test_econ`, `test_policy_buy`, `test_workflow_safety`.
+
 ## 2026-12-18
 
 ### Targets: the remaining platinizes (rows 8 and 9), buy-only (owner, runtime)

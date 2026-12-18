@@ -1684,6 +1684,10 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             blocked = [i for i in blocked if i != 0]
         else:
             _vein_farm.pop(name, None)
+        if cfg.get("gems_short_ok") and costs:
+            # The gem box is the last cost (statues, platinize); gems come
+            # meanwhile and the Buy waits until every box is met.
+            blocked = [i for i in blocked if i != len(costs) - 1]
         if blocked and name not in _vein_farm:
             if getattr(state, "target_hold", ""):
                 log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")

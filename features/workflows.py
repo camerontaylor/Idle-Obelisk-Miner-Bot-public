@@ -1736,6 +1736,9 @@ def _target_cfg(step: dict) -> dict:
         # Buy only (features/targets.py): no holds or farming, `on_done`
         # settings once bought (owner 2026-12-13, platinized statues).
         "farm": step.get("farm", True) is not False,
+        # Owner 2026-12-19 (Platinize 9, Tin): farm the bars while only the gem
+        # cost (the last cost box) is short, instead of waiting for the gems.
+        "gems_short_ok": step.get("gems_short_ok") is True,
         "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
     }
 

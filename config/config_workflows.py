@@ -1013,11 +1013,14 @@ WORKFLOWS = {
              'costs': '-,Sandcasium,Clamite,Thunderstone,Crabrock,-', 'purchases': 1,
              'min_charges': 1700, 'check_every_s': 900, 'farm': False},
             # Row 9: Valley 850k veins (World 3), Tin 10q, Frostbite 3.47t, Icebloom 3.33t,
-            # Pinguinus 3.08t; 4500 gems.
+            # Pinguinus 3.08t; 4500 gems. Owner 2026-12-19 ~05:00: "Target resource collection
+            # for the final statue (tin collection)": farms (no `farm: False`) the unmet bars'
+            # best floor (Tin: floor 1, as the Plat Strat guide does), also while only the
+            # gems are short (`gems_short_ok`; ~390 of 4500 after Platinize 8 at 04:01).
             {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
              'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
              'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
-             'min_charges': 1700, 'check_every_s': 900, 'farm': False},
+             'min_charges': 1700, 'check_every_s': 300, 'gems_short_ok': True},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs
