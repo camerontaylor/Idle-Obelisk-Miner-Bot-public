@@ -27,7 +27,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - New pure `features/policy/sell_targets.py` (`parse`, `decide`);
   `econ.apply_bar_targets` filters `surplus_for_pass()` in `targets` mode:
   untargeted ores and ores whose bars reached the target are sold; bars below
-  target, unknown, or read more than 900 s ago keep the ore. The sell step
+  target, unknown, read more than 120 s ago, or a last scan that failed keep the
+  ore (CodeRabbit, PR #118). The sell step
   logs `[SELL] kept by SELL_BAR_TARGETS: ...`.
 - `craft_and_buy`: inside the `sell_surplus_on` branch, a `sell_targets_on`
   branch reads the Currencies panel's `ores_w2` tab (optional) before opening

@@ -293,7 +293,10 @@ def surplus_for_pass():
     return [o for o in world2_ores_up_to(prev) if o not in keep]
 
 
-BAR_COUNTS_MAX_AGE_S = 900    # an older Currencies panel read counts as unknown
+# The pass reads the panel a few seconds before the sale; Craft + Buy runs every
+# 2-5 min, so 120 s never reaches back to the previous pass's read (CodeRabbit,
+# PR #118: a failed read must not let an older count sell a targeted ore).
+BAR_COUNTS_MAX_AGE_S = 120
 
 
 def sell_mode():
@@ -314,11 +317,15 @@ def bar_targets():
 
 def world2_bars(slug, now=None):
     """Bars of one World 2 ore from the last Currencies panel read, or None
-    when it was not read or is older than BAR_COUNTS_MAX_AGE_S."""
+    when it was not read, is older than BAR_COUNTS_MAX_AGE_S, or the last
+    scan failed (currency_panel_last_error: its rows, if any, are not trusted,
+    and an earlier good read must not stand in for it)."""
     import time
 
     import config.app_state as state
     ts = float(getattr(state, "currency_panel_ts", 0.0) or 0.0)
+    if getattr(state, "currency_panel_last_error", ""):
+        return None
     if ts <= 0 or (now if now is not None else time.time()) - ts > BAR_COUNTS_MAX_AGE_S:
         return None
     row = ((getattr(state, "currency_panel", None) or {}).get("ores_w2") or {}).get(slug)

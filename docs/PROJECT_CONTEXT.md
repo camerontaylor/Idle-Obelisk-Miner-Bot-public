@@ -908,7 +908,7 @@ rationale is not documented:
     `SELL_BAR_TARGETS` ("ore=bars,..." over World 2 ores,
     `features/policy/sell_targets.py`; default the Platinize Statue 7-9 World
     2 bars) against `state.currency_panel["ores_w2"][slug]["bars"]` (at most
-    `econ.BAR_COUNTS_MAX_AGE_S` 900 s old; unknown keeps the ore); the
+    `econ.BAR_COUNTS_MAX_AGE_S` 120 s old and no `currency_panel_last_error`; unknown keeps the ore); the
     `craft_and_buy` sell branch reads that tab first under condition
     `sell_targets_on`. Conditions `exp_gain_pending`, `sell_surplus_on`, `sell_targets_on`,
     `contract_follow_on`, `prestige_transmuter_on`, `contract_plan_deep` /

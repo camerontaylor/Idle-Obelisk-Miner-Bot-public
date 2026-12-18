@@ -235,7 +235,7 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   "Selling"): the same pass first reads the World 2 tab of the Currencies panel
   (`read_currency_panel` tabs `ores_w2`), then sells only those surplus ores
   that have no target in `SELL_BAR_TARGETS` or whose bars reached it; the rest
-  stay locked. Unknown or older-than-15-min bar counts keep the ore. Default
+  stay locked. Unknown bar counts (a failed read in this pass, or one older than 120 s) keep the ore. Default
   targets: the World 2 bars of Platinize Statues 7-9 (Lapis 3.6e12 ...
   Pinguinus 3.08e12). Log `[SELL] kept by SELL_BAR_TARGETS: Quartz (bars ... <
   target ...)`. Needs `buy.sell_surplus` on in the active preset. Sell-row

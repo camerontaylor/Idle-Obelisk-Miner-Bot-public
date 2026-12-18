@@ -672,7 +672,8 @@ class SellBarTargetsTest(unittest.TestCase):
     def setUp(self):
         import config.app_state as state
         self.state = state
-        saved = {k: getattr(state, k, None) for k in ("currency_panel", "currency_panel_ts")}
+        saved = {k: getattr(state, k, None)
+                 for k in ("currency_panel", "currency_panel_ts", "currency_panel_last_error")}
         self.addCleanup(lambda: [setattr(state, k, v) for k, v in saved.items()])
         for key in ("SELL_MODE", "SELL_BAR_TARGETS"):
             patcher = mock.patch.object(s, key, getattr(s, key))
@@ -682,6 +683,7 @@ class SellBarTargetsTest(unittest.TestCase):
     def panel(self, bars, age=10.0, now=1000.0):
         self.state.currency_panel = {"ores_w2": {slug: {"ore": 1.0, "bars": b} for slug, b in bars.items()}}
         self.state.currency_panel_ts = now - age
+        self.state.currency_panel_last_error = ""
 
     def test_default_is_the_platinize_w2_checklist(self):
         from config import registry
@@ -720,6 +722,10 @@ class SellBarTargetsTest(unittest.TestCase):
         self.assertEqual(econ.apply_bar_targets(["Lapis", "Hailstone"], now=1000.0)[0], ["Hailstone"])
         self.state.currency_panel, self.state.currency_panel_ts = None, 0.0
         self.assertEqual(econ.apply_bar_targets(["Lapis"], now=1000.0)[0], [])
+        # a failed read in this pass: the earlier, still young count is not used
+        self.panel({"lapis": 500.0})
+        self.state.currency_panel_last_error = "not on the mine (main_menu)"
+        self.assertEqual(econ.apply_bar_targets(["Lapis", "Hailstone"], now=1000.0)[0], ["Hailstone"])
 
     def test_unreadable_targets_sell_nothing(self):
         s.SELL_MODE = "targets"
@@ -728,15 +734,32 @@ class SellBarTargetsTest(unittest.TestCase):
 
     def test_step_unlocks_only_the_filtered_ores(self):
         s.SELL_MODE = "targets"
-        s.SELL_BAR_TARGETS = "clamite=1e12"
-        self.panel({"clamite": 5.0}, now=0.0)
-        seen = []
-        with mock.patch.object(econ, "surplus_for_pass", return_value=["Clamite"]), \
+        s.SELL_BAR_TARGETS = "clamite=1e12"            # Clamite below target, Frostbite untargeted
+        frames = [frame("sell/w2_rows_sandcasium_locked.png"),   # lock all
+                  frame("sell/w2_rows_all_locked.png"),          # quick jump button
+                  frame("sell/after_quick_jump_w2.png"),         # page 1 (Clamite visible, kept)
+                  frame("sell/w2_rows_all_unlocked.png"),        # page 2: Frostbite
+                  frame("sell/w2_rows_all_unlocked.png"),        # gold before, Sell All arm
+                  frame("sell/w2_rows_all_unlocked.png"),        # confirm
+                  frame("sell/w2_rows_all_unlocked.png")]        # gold after
+        taps, seen = [], []
+        with mock.patch.object(econ, "surplus_for_pass", return_value=["Clamite", "Frostbite"]), \
                 mock.patch.object(econ, "world2_bars", return_value=5.0), \
-                mock.patch.object(workflows, "_fresh_gray", return_value=(None, None)), \
-                mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: seen.append(m)):
+                mock.patch.object(workflows, "get_screen", side_effect=[(f, 900, 1600) for f in frames]), \
+                mock.patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(workflows, "scroll", return_value=True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: seen.append(m)), \
+                mock.patch("features.metrics.record"):
             self.assertTrue(workflows._step_sell_surplus({}, {}))
         self.assertTrue(any("kept by SELL_BAR_TARGETS: Clamite" in m for m in seen), seen)
+        self.assertAlmostEqual(taps[0][0], 167, delta=5)                    # Lock All
+        self.assertAlmostEqual(taps[1][0], 538, delta=5)                    # quick jump World 2
+        unlocks = [tp for tp in taps[2:] if tp[0] == 80]
+        self.assertEqual(len(unlocks), 1, taps)                             # Frostbite only
+        self.assertAlmostEqual(unlocks[0][1], 1185 + workflows._SELL_LOCK_DY, delta=3)
+        self.assertFalse(any(abs(tp[1] - (975 + workflows._SELL_LOCK_DY)) < 10 for tp in unlocks))  # not Clamite
+        self.assertEqual(len(taps), 5)                                      # + Sell All arm and confirm
 
     def test_craft_and_buy_reads_the_w2_bars_before_selling(self):
         steps = cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"]
