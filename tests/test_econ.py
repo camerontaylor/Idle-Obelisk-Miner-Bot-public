@@ -684,7 +684,9 @@ class SellBarTargetsTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         from features import targets
-        patcher = mock.patch.object(targets, "bars_still_needed", return_value=[])
+        # the listed ores belong to unfinished targets (owner 2026-12-19: only those entries count)
+        self.needed = ["Lapis", "Quartz", "Glacialite", "Clamite"]
+        patcher = mock.patch.object(targets, "bars_still_needed", side_effect=lambda: list(self.needed))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -698,8 +700,9 @@ class SellBarTargetsTest(unittest.TestCase):
         from features.policy import sell_targets
         self.assertEqual(s.SELL_MODE, "pass")
         targets = sell_targets.parse(registry.SELL_BAR_TARGETS_PLATINIZE)
-        self.assertEqual(len(targets), 11)
+        self.assertEqual(len(targets), 13)
         self.assertEqual(targets["lapis"], 3.6e12)
+        self.assertEqual(targets["blood_onyx"], 8.55e9)     # the Volcano unlock (owner 2026-12-19)
         self.assertEqual(targets["pinguinus"], 3.08e12)
         self.assertNotIn("hailstone", targets)      # not a Platinize bar: sold
 
@@ -735,6 +738,42 @@ class SellBarTargetsTest(unittest.TestCase):
         self.state.currency_panel_last_error = "not on the mine (main_menu)"
         self.assertEqual(econ.apply_bar_targets(["Lapis", "Hailstone"], now=1000.0)[0], ["Hailstone"])
 
+    def test_entries_without_an_unfinished_target_are_ignored(self):
+        # Owner 2026-12-19: the list respects the known targets. Sandcasium's target
+        # (Platinize 8) is done, so its entry no longer keeps the ore.
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "lapis=100, sandcasium=100"
+        self.panel({"lapis": 50.0, "sandcasium": 50.0})
+        self.assertEqual(econ.active_bar_targets(), ({"lapis": 100.0}, ["sandcasium"]))
+        sell, kept = econ.apply_bar_targets(["Lapis", "Sandcasium"], now=1000.0)
+        self.assertEqual(sell, ["Sandcasium"])
+        self.assertEqual([o for o, _ in kept], ["Lapis"])
+
+    def test_target_holds_sell_only_the_excess_above_the_list(self):
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "lapis=100, quartz=100"
+        self.panel({"lapis": 150.0, "quartz": 99.0})       # glacialite (needed, unlisted) not read
+        sell, kept = econ.apply_target_holds(["Lapis", "Quartz", "Glacialite", "Hailstone"], now=1000.0)
+        self.assertEqual(sell, ["Lapis", "Hailstone"])
+        self.assertEqual([o for o, _ in kept], ["Quartz", "Glacialite"])
+        self.assertIn("99 < 100", kept[0][1])
+        # an unread count keeps a listed target ore
+        self.panel({"quartz": 500.0}, age=econ.BAR_COUNTS_MAX_AGE_S + 1)
+        self.assertEqual(econ.apply_target_holds(["Quartz"], now=1000.0)[0], [])
+        # "pass" mode: a target's ore is kept whatever the list says
+        s.SELL_MODE = "pass"
+        self.panel({"lapis": 150.0})
+        self.assertEqual(econ.apply_target_holds(["Lapis"], now=1000.0)[0], [])
+
+    def test_unreadable_target_list_keeps_every_entry(self):
+        s.SELL_MODE = "targets"
+        s.SELL_BAR_TARGETS = "sandcasium=100"
+        self.needed = None
+        from features import targets
+        with mock.patch.object(targets, "bars_still_needed", return_value=None):
+            self.assertEqual(econ.active_bar_targets(), ({"sandcasium": 100.0}, []))
+            self.assertEqual(econ.apply_target_holds(["Sandcasium"])[0], [])
+
     def test_unreadable_targets_sell_nothing(self):
         s.SELL_MODE = "targets"
         s.SELL_BAR_TARGETS = "tin=5"
@@ -760,7 +799,7 @@ class SellBarTargetsTest(unittest.TestCase):
                 mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: seen.append(m)), \
                 mock.patch("features.metrics.record"):
             self.assertTrue(workflows._step_sell_surplus({}, {}))
-        self.assertTrue(any("kept by SELL_BAR_TARGETS: Clamite" in m for m in seen), seen)
+        self.assertTrue(any("kept for targets: Clamite" in m for m in seen), seen)
         self.assertAlmostEqual(taps[0][0], 167, delta=5)                    # Lock All
         self.assertAlmostEqual(taps[1][0], 538, delta=5)                    # quick jump World 2
         unlocks = [tp for tp in taps[2:] if tp[0] == 80]

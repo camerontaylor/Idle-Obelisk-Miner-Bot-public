@@ -349,34 +349,78 @@ def drop_empty(ores, now=None):
     return sell, empty
 
 
+def target_bar_slugs():
+    """Slugs of the bars an unfinished upgrade target still needs
+    (targets.bars_still_needed), or None when the target list is unreadable."""
+    from features import targets
+    from features.policy import sell_targets
+    needed = targets.bars_still_needed()
+    return None if needed is None else {sell_targets.slug(b) for b in needed}
+
+
+def active_bar_targets(needed=None):
+    """SELL_BAR_TARGETS limited to the known targets (owner 2026-12-19: the
+    list respects every known target): (active, stale). `active` keeps the
+    entries whose bar an unfinished target still needs; `stale` names the
+    entries no unfinished target needs (a finished target's bars: sold like
+    any other ore). None, [] when the list is unreadable; with an unreadable
+    target list every entry stays active (missing means never)."""
+    limits = bar_targets()
+    if limits is None:
+        return None, []
+    needed = target_bar_slugs() if needed is None else needed
+    if needed is None:
+        return dict(limits), []
+    active = {k: v for k, v in limits.items() if k in needed}
+    return active, [k for k in limits if k not in needed]
+
+
 def apply_bar_targets(ores, now=None):
     """SELL_MODE "targets": (sell, kept) from the pass's candidate ores. An ore
-    without a target is sold; one with a target only once its bars reach it;
-    unknown bars or an unreadable SELL_BAR_TARGETS keep the ore. In "pass" mode
-    every candidate is sold."""
+    without an active target (active_bar_targets: listed and still needed by
+    an unfinished upgrade target) is sold; one with a target only once its
+    bars reach it; unknown bars or an unreadable SELL_BAR_TARGETS keep the
+    ore. In "pass" mode every candidate is sold."""
     from features.policy import sell_targets
     ores = list(ores)
     if sell_mode() != "targets":
         return ores, []
-    targets = bar_targets()
+    targets, _stale = active_bar_targets()
     if targets is None:
         return [], [(ore, "SELL_BAR_TARGETS unreadable") for ore in ores]
     return sell_targets.decide(ores, targets, lambda slug: world2_bars(slug, now))
 
 
-def apply_target_holds(ores):
+def apply_target_holds(ores, now=None):
     """(sell, kept): an ore whose bar an unfinished upgrade target still needs
     (targets.bars_still_needed) is never sold, in both SELL_MODEs (owner
-    2026-12-18). An unreadable target list keeps every ore."""
-    from features import targets
+    2026-12-18), except, in SELL_MODE "targets", the excess: an ore with a
+    SELL_BAR_TARGETS number goes on to the sale once its bars reach that
+    number (owner 2026-12-19; apply_bar_targets then sells it). An
+    unreadable target list keeps every ore."""
     from features.policy import sell_targets
     ores = list(ores)
-    needed = targets.bars_still_needed()
-    if needed is None:
+    held = target_bar_slugs()
+    if held is None:
         return [], [(ore, "target list unreadable") for ore in ores]
-    held = {sell_targets.slug(b) for b in needed}
-    sell = [o for o in ores if sell_targets.slug(o) not in held]
-    kept = [(o, "an upgrade target needs its bars") for o in ores if sell_targets.slug(o) in held]
+    limits = {}
+    if sell_mode() == "targets":
+        limits = active_bar_targets(held)[0] or {}
+    sell, kept = [], []
+    for ore in ores:
+        key = sell_targets.slug(ore)
+        if key not in held:
+            sell.append(ore)
+            continue
+        limit = limits.get(key)
+        bars = world2_bars(key, now) if limit is not None else None
+        if limit is not None and bars is not None and bars >= limit:
+            sell.append(ore)                      # only the excess above the target's bars
+        elif limit is not None:
+            kept.append((ore, "an upgrade target needs its bars ("
+                              + (f"{bars:.3g}" if bars is not None else "unknown") + f" < {limit:.3g})"))
+        else:
+            kept.append((ore, "an upgrade target needs its bars"))
     return sell, kept
 
 

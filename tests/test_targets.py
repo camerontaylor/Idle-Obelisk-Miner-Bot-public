@@ -94,6 +94,27 @@ class TargetPageTest(unittest.TestCase):
         for other in ("research_jungle_veins_unmet.png", "construct_research.png"):
             self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
 
+    def test_volcano_research_row(self):
+        # 2026-12-12 14:03 (row 1): Jungle veins 38/585e3, Infernite 234e6/8.55e9, Blood-Onyx 772e6/8.55e9
+        tpl = "workflows/targets/research_volcano_veins_tpl.png"
+        row = targets.read_row(_img("research_jungle_spawn_rate_unmet.png"), tpl, "construct_research")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [False, False, False])
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 550), 6)
+        for other in ("research_jungle_veins_unmet.png", "construct_research.png", "research_after_deepsea.png"):
+            self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
+
+    def test_volcano_step_is_first_in_the_queue_and_farms_jungle_veins(self):
+        # Owner 2026-12-19: at the front of the queue, its veins farmed on floor 66.
+        from config import config_workflows as cw
+        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
+        names = [st["name"] for st in steps if st.get("type") == "target_upgrade"]
+        step = next(st for st in steps if st.get("name") == "Unlock Volcano Zone Veins")
+        self.assertLess(names.index(step["name"]), names.index("Platinize Statue 9 (Valley)"))
+        self.assertEqual(targets.vein_farm_floor(step["veins"]), 66)
+        self.assertEqual(targets.parse_costs(step["costs"]), [None, "Infernite", "Blood-Onyx"])
+
     def test_platinize_row(self):
         # 2026-12-11 19:45: veins 37698/100e3, Tin/Copper/Mithril/Adamant ~1e9 of 6-18e12, gems 893/2500
         tpl = "workflows/targets/statues_gem_icon_tpl.png"

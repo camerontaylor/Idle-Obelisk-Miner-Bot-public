@@ -976,6 +976,19 @@ WORKFLOWS = {
             # "Jungle Vein Spawn Rate 2x" (Research row 2, Rafflenium + Carnivorian) was
             # removed 2026-12-16: owner confirmed it bought. Its label template stays
             # (tests/test_targets.py reads it).
+            # Owner 2026-12-19 ~10:10: "Add the [Volcano] veins upgrade as a target, at the
+            # front of current queue ... using Jungle [veins]. Include targeting fetching the
+            # veins." Research row 1 since the Jungle spawn rate (stats export 09:19:
+            # vein_researched_array 10, vein_2x_spawn_array 10). Seen 2026-12-12 14:03
+            # (tests/data/targets/research_jungle_spawn_rate_unmet.png, row 1): Jungle veins
+            # 38/585e3, two bars 8.55e9 each (icons orange shell, dark log = Infernite +
+            # Blood-Onyx, the zone's first two ores by the unlock pattern, INFERRED; floors
+            # 67-70). Short bars are farmed first, then the Jungle veins on floor 66
+            # (`veins`, vein_farm_floor). The first unfinished step, so it arms before the
+            # Platinize 9 farm (that one queues behind it).
+            {'type': 'target_upgrade', 'name': 'Unlock Volcano Zone Veins', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_volcano_veins_tpl', 'veins': 'Jungle',
+             'costs': '-,Infernite,Blood-Onyx', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
             # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,

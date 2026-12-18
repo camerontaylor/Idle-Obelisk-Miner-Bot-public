@@ -536,7 +536,7 @@ STEPS = {
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
                        "label_dy": optional(number(-500, 500, integer=True)),
                        "farm": boolean, "on_done": _on_done, "gems_short_ok": optional(boolean),
-                       "veins": optional(choice("", "Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach", "Valley"))},
+                       "veins": optional(choice("", "Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach", "Valley", "Jungle"))},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},
