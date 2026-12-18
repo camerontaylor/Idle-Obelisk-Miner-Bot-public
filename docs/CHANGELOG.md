@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Drone suits: Veinseeker + Void while a target farms veins (owner, runtime)
+
+- Owner ~10:35: "When locked on a floor to harvest veins, the drone swapping mechanism should switch to vein drone and void."
+- New suit condition `vein_farm` (`features/policy/drones.py`): true while a `target_upgrade` step holds its vein zone's last floor for short veins (`state.target_veins`, set by `targets.tick` only on the vein farm floor once the bars are met; already a belief and a `Facts` field). It is the first row of `stars_gold` and `stars_bars` (`config/strategies.VEIN_FARM_ROW`): Veinseeker + Void over every bomb row. Guards and the golden-clear row still come first; `off` has no rows. The live protocol is `stars_bars` (deep).
+- Verified: `test_policy_chain_drones` (new `test_vein_farm_wears_veinseeker_and_void`: both protocols, any bomb slot; guessed floor and pause leave the suits), `test_drone_suits`, `test_autoplay`, `test_arbiter`, `test_strategy_store`, `test_strategy_adapter`, `test_strategy_api`, `test_strategy_replay`, `node --test tests/test_dashboard_strategy.cjs`. Not yet seen live: the Volcano target is still farming its bars (floor 68); the swap comes when it moves to floor 66 for the Jungle veins.
+
 ### Target: Unlock Volcano Zone Veins first; sale bar targets follow the known targets (owner, runtime)
 
 - Owner ~10:10: "Add the jungle veins upgrade as a target, at the front of current queue. Include targetting fetching the veins. Ensure that the custom sell target list respects all known targets when it comes to choosing which excess to sell." Then: "Err volcano upgrade. Using jungle". Both Jungle research rows are bought (stats export 09:19: `vein_researched_array` 10, `vein_2x_spawn_array` 10); the open Research row is "Unlock Volcano Zone Veins" (seen 2026-12-12 14:03: Jungle veins 38/585e3, two bars 8.55e9 each; icons orange shell and dark log = Infernite + Blood-Onyx by the unlock pattern, INFERRED).

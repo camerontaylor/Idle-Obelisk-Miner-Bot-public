@@ -1,5 +1,13 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-19 (owner):** "When locked on a floor to harvest veins, the
+> drone swapping mechanism should switch to vein drone and void." New condition
+> `vein_farm` (a `target_upgrade` step holds its vein zone's last floor for the
+> short veins, `state.target_veins`, bars already met) is the first row of
+> `stars_gold` and `stars_bars`: Veinseeker + Void, over every bomb row. The
+> golden-clear row and the guards (pause, guessed floor, Grainbow between
+> clears) still come first; `off` still has no rows.
+
 > **Update 2026-12-16 (owner), supersedes the timing rules of section 3.3 and
 > the `stars_gold` rows below:**
 > - **No hold, no interval.** "Remove the holds please. Holds belong in

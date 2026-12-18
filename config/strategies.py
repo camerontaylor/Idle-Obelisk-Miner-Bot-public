@@ -108,22 +108,31 @@ SUIT_CHOICES = ("off",) + SUITS
 # gold; ~22:15 superseded "Elixir is not kept" for the star-chasing pair
 # (Veinmorpher: Void + Elixir, so the Elixir buffs stay while the Veinmorpher
 # runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
-SUIT_CONDITIONS = ("plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
+# Owner 2026-12-19: "When locked on a floor to harvest veins, the drone swapping
+# mechanism should switch to vein drone and void": `vein_farm` (a target_upgrade step
+# holds the floor for its short veins, state.target_veins) is the first row of every
+# protocol that swaps suits.
+SUIT_CONDITIONS = ("vein_farm", "plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
+VEIN_FARM_ROW = ("vein_farm", ("veinseeker", "void"))
 SUIT_PROTOCOLS = {
     # Owner 2026-12-16: "Anything where there is midas but not plenty should be
     # changed ... all cases not with plenty (main or pulsed) to be elixir and
     # starburst (changed from void)". Every known slot that is not Plenty
     # (Veinmorpher, Exp, Transmuter, destructive, off) now has a row.
     "stars_gold": {
-        "label": "Plenty (auto or pulsed): Chain + Midas; otherwise: Elixir + Starburst",
-        "rows": (("plenty_in_use", ("chain", "midas")),
+        "label": "Vein farm: Veinseeker + Void; Plenty (auto or pulsed): Chain + Midas; "
+                 "otherwise: Elixir + Starburst",
+        "rows": (VEIN_FARM_ROW,
+                 ("plenty_in_use", ("chain", "midas")),
                  ("always", ("elixir", "starburst"))),
     },
     # Owner 2026-12-13: Plenty engaged on auto-fire or pulsed by transmute+pulse
     # -> Chain Bomber + Void; no Plenty -> Elixir + Starburst.
     "stars_bars": {
-        "label": "Plenty (auto or pulsed): Chain + Void; otherwise: Elixir + Starburst",
-        "rows": (("plenty_in_use", ("chain", "void")),
+        "label": "Vein farm: Veinseeker + Void; Plenty (auto or pulsed): Chain + Void; "
+                 "otherwise: Elixir + Starburst",
+        "rows": (VEIN_FARM_ROW,
+                 ("plenty_in_use", ("chain", "void")),
                  ("always", ("elixir", "starburst"))),
     },
     "off": {"label": "No suit changes", "rows": ()},
