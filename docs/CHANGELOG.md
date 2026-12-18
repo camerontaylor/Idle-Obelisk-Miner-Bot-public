@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-18
 
+### 3x Experience buff: no Veinmorpher privilege (runtime)
+
+- Owner: "Remove the veinmorpher privilege. There is no more scarcity for bombs." The 2026-12-11 (g) "Confirm lift" exception in `bomb_policy.exp_buff_fire` kept a Veinmorpher in excess on auto-fire outside prestige runs, so in the deep run the buff never fired the Exp Bomb (19:40 buff: `exp_autofire: unchanged`, value order `veinmorph excess`).
+- Change: the exception and the `vein_count` argument are removed (arbiter row `features/policy/autofire._buff_row` and the legacy shadow `features/policy/legacy_autofire`). The other exceptions stay: target farming, Grainbow hunting, a preset floor minimum, and outside prestige runs floors from `BOMB_DESTRUCT_FLOOR` (60) unless Exp is in excess.
+- Verified: tests `test_veinmorph` (exceptions test rewritten), `test_legacy_autofire`, `test_arbiter`, `test_arbiter_cutover`, `test_policy_autofire`, `test_policy_journal`, `test_workflow_safety`. Live: watch the next 3x Experience buff for `3x Experience buff: Exp Bomb`.
+
 ### Star chasing skips maxed stars (runtime)
 
 - Owner: stars that are maxed leave the Stargazing menu but still show on the floors and waste star time; check whether the stats export has the stargazing levels, check whether the current star (the purple arrow, Sagittarius, floor 46) is maxed, and exclude maxed stars unless that sign is the STAR_SIGN choice.
