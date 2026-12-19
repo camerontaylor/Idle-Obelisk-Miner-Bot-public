@@ -796,6 +796,22 @@ Unverified: the cause itself; read the line at the next buff.
   test_autoplay, test_registry, test_workflow_engine, test_config_safety
   pass. Live: next rotation run.
 
+### Docs: the watchers proposal's real status in the doc index
+
+- AGENTS.md called [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) "not built".
+  Stages 1 and 2 are in main (`a853073`: the trigger queue and the
+  `trigger_workflow` step; `"display": "watch"` and the Watchers dashboard
+  section) and the 2026-12-05 experiment `features/watchers.py` hosts four
+  detectors on the Stars worker. Stage 3 (its own watcher thread, the
+  `watchers` configuration section, the condition whitelist) is not built;
+  the proposal's gate for it is one live day of trigger wait and lateness
+  lines. The index line now says that (PR #86).
+- Verified: each claim checked with `git ls-tree` / `git grep` on `fork/main`
+  (`features/watchers.py`, `_triggers`, `TRIGGER_EXPIRES_S`,
+  `TRIGGER_NO_GAME_RETRY_S`, `workflows_waiting_urgent`,
+  `_check_trigger_cycles`, `"display": optional(choice("watch"))`, the
+  `dashboard-status.js` watcher lines). Docs only; no code changed.
+
 ## 2026-12-14
 
 ### CI: `test_incident_endpoint` waits on the bundle writer, not on a clock
