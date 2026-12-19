@@ -311,6 +311,8 @@ class TargetFlowTest(unittest.TestCase):
         targets._charges.clear()
         targets._blocked_until.clear()
         targets._vein_farm.clear()
+        targets._gems_wait.clear()
+        targets._buy_only_next.clear()
         floors.reset_after_prestige()
         # These flows arm names ("t", "gild") that no loaded workflow has; a
         # saved arm with no step counts as gone (2026-12-17), so give each
@@ -459,6 +461,66 @@ class TargetFlowTest(unittest.TestCase):
                              lambda m: None, cfg)
         self.assertIn("non-bar cost", r)
         targets._blocked_until.clear()
+
+    def test_only_gems_short_releases_for_the_next_target(self):
+        """Owner 2026-12-19: Volcano Vein Spawn Rate 2x had Cyrogem and
+        Pinnaclite met (1.2e10/8.75e9) with gems short, and kept farming
+        Pinnaclite on floor 72. Only gems short: the hold is freed, the step
+        only looks to buy, and later steps are not queued behind it."""
+        cfg = dict(self.CFG, name="spawn", costs=[None, "Cyrogem", "Pinnaclite"],
+                   page="construct_research", gems_short_ok=True)
+        targets._charges.update({"plenty": 7000, "transmuter": 7000})
+        logs = []
+        page = {"met": [None, True, True], "lit": False, "cy": 469, "buy": (770, 550)}   # gems unknown (data)
+        with mock.patch.object(targets, "check_page", return_value=("short by the data", page, False)), \
+                mock.patch.object(floors, "target_yield", return_value=""), \
+                mock.patch.object(floors, "_max_floor", 72):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                             logs.append, cfg)
+        self.assertIn("waiting for gems", r)
+        self.assertFalse(targets.holding_prestige())
+        self.assertIsNone(getattr(state, "target_floor", None))
+        self.assertEqual(targets.armed_name(), "")
+        self.assertTrue(targets.waiting_gems("spawn"))
+        self.assertTrue(targets.waiting_nonbar("spawn"))      # later steps go ahead
+        self.assertTrue(any("only gems short" in m for m in logs), logs)
+        self.assertIn("buy only", targets.idle_reason(cfg))
+
+        # The next look is buy-only: no arm, even with another target armed.
+        targets._buy_only_next.clear()
+        look = mock.Mock(return_value=("not affordable yet", dict(page, met=[False, True, True]), False))
+        with mock.patch.object(targets, "check_page", look), \
+                mock.patch.object(targets, "_data_check", return_value=None):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                             logs.append, cfg)
+        self.assertIn("waiting for gems", r)
+        look.assert_called_once()
+        self.assertFalse(targets._armed)
+        self.assertTrue(targets.waiting_gems("spawn"))
+
+        # A bar spent meanwhile: the wait ends and the step arms as usual.
+        targets._buy_only_next.clear()
+        with mock.patch.object(targets, "check_page",
+                               return_value=("not affordable yet", dict(page, met=[False, True, False]), False)), \
+                mock.patch.object(targets, "_data_check", return_value=None):
+            targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                         logs.append, cfg)
+        self.assertFalse(targets.waiting_gems("spawn"))
+        self.assertFalse(targets._armed)
+
+    def test_gems_wait_step_is_not_queued_behind_an_armed_target(self):
+        from features import workflows
+        spawn = {"type": "target_upgrade", "name": "spawn", "page": "construct_research",
+                 "row_template": TPL, "costs": "-,Cyrogem,Pinnaclite", "gems_short_ok": True}
+        mon = {"type": "target_upgrade", "name": "mon", "page": "construct_monuments",
+               "row_template": TPL, "costs": "-,-,-,-", "veins": "Valley,Jungle,Volcano", "gems_short_ok": True}
+        wf = {"steps": [spawn, mon]}
+        with mock.patch.object(targets, "armed_name", return_value="mon"):
+            self.assertIn("queued behind mon", workflows._target_skip(spawn, wf, workflows._target_cfg(spawn)))
+            targets._gems_wait.add("spawn")
+            self.assertEqual(workflows._target_skip(spawn, wf, workflows._target_cfg(spawn)), "")
+        # and the next target is not queued behind the gem-waiting one
+        self.assertEqual(workflows._target_skip(mon, wf, workflows._target_cfg(mon)), "")
 
     def test_non_bar_cost_short_releases(self):
         cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")
