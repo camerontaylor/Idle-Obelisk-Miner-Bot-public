@@ -253,6 +253,11 @@ def gem_boxes(cfg):
     `veins` keeps its first "-" as veins, as before."""
     zones = vein_zones(cfg)
     rest = [i for i, c in enumerate(cfg.get("costs") or []) if c is None and i not in zones]
+    if rest == [0] and not cfg.get("veins") and not cfg.get("gems_short_ok"):
+        # A lone first "-" without `veins` is the zone unlocks' vein cost
+        # (Unlock Deepsea Zone Veins), not gems (CodeRabbit, PR #121); the
+        # spawn rate rows that list gems first say so with gems_short_ok.
+        return []
     return rest[-1:]
 
 
@@ -821,9 +826,11 @@ def _note_needs(name, needs):
     data = _load()
     stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
     entry = {"bought": int(data.get(name, 0) or 0), "needs": list(needs), "ts": round(time.time())}
-    if (stored.get(name) or {}).get("needs") == entry["needs"] \
-            and (stored.get(name) or {}).get("bought") == entry["bought"]:
-        return
+    old = stored.get(name) or {}
+    from features import game_data
+    if old.get("needs") == entry["needs"] and old.get("bought") == entry["bought"] \
+            and game_data.after_prestige(old.get("ts")):
+        return      # unchanged and still valid; a read after a prestige renews the time
     stored[name] = entry
     data[NEEDS_KEY] = stored
     _save(data)
@@ -925,8 +932,10 @@ def _note_upgrade_needs(name, level, bar_need, gold_need):
     entry = {"level": int(level), "bar_need": float(bar_need),
              "gold_need": float(gold_need) if gold_need else None, "ts": round(time.time())}
     old = stored.get(name) or {}
-    if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")):
-        return
+    from features import game_data
+    if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")) \
+            and game_data.after_prestige(old.get("ts")):
+        return      # unchanged and still valid; a read after a prestige renews the time
     stored[name] = entry
     data[NEEDS_KEY] = stored
     _save(data)
@@ -1991,7 +2000,9 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         return f"done ({name})"
     if not cfg.get("farm", True):
         return buy_only_tick(screen, tap, sleep, log, cfg)
-    if name in _gems_wait and not _armed and _armed_saved() != name:
+    if name in _gems_wait and _armed_saved() != name and getattr(state, "target_hold", "") != name:
+        # Only the buy-only look, also while another target is armed (CodeRabbit,
+        # PR #121): the full tick would release or replace that target's hold.
         return _gems_wait_tick(screen, tap, sleep, log, cfg)
     why = floors.target_yield()
     if cfg.get("page") == "challenge":

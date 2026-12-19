@@ -1466,7 +1466,7 @@ class LastMissingResourceTest(unittest.TestCase):
     PLAT9 = {"costs": [None, "Tin", "Frostbite", "Icebloom", "Pinguinus", None], "veins": "Valley"}
     VOLCANO = {"costs": [None, "Infernite", "Blood-Onyx"], "veins": "Jungle"}
     MONUMENT = {"costs": [None, None, None, None], "veins": "Valley,Jungle,Volcano"}
-    SPAWN = {"costs": [None, "Cyrogem", "Pinnaclite"]}
+    SPAWN = {"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}
 
     def test_the_last_missing_cost_is_picked(self):
         pick = targets.pick_resource

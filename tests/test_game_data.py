@@ -322,7 +322,7 @@ class HudAndExportTest(PanelStateMixin, unittest.TestCase):
         img = cv2.imread(str(DATA / "research_volcano_spawn_rate_unmet.png"))
         self.assertEqual(game_data.read_hud(img), {"gold": 1.53e16, "gems": 419.0})
         self.assertEqual(game_data.balance("gold", max_age_s=60), 1.53e16)
-        self.assertEqual(targets.cost_resources({"costs": [None, "Cyrogem", "Pinnaclite"]}),
+        self.assertEqual(targets.cost_resources({"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}),
                          ["gems", "Cyrogem", "Pinnaclite"])
 
     def test_ensure_export_runs_only_when_needed(self):
@@ -435,3 +435,52 @@ class UpgradesDataTest(PanelStateMixin, unittest.TestCase):
         self.assertIsNone(self.check(bars=2e9, gold=1e15))            # both met: buy on the page
         targets._note_level("u", 13)                                    # another level: page
         self.assertIsNone(self.check(bars=1e9, gold=1e15))
+
+
+class ReviewFixesTest(unittest.TestCase):
+    """CodeRabbit, PR #121."""
+
+    def test_a_lone_first_dash_without_veins_is_not_gems(self):
+        deepsea = {"costs": [None, "Lapis", "Quartz"]}
+        self.assertEqual(targets.gem_boxes(deepsea), [])
+        self.assertEqual(targets.cost_resources(deepsea), [None, "Lapis", "Quartz"])
+        spawn = {"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}
+        self.assertEqual(targets.gem_boxes(spawn), [0])
+        gild = {"costs": [None, "Obsidian", None]}
+        self.assertEqual(targets.gem_boxes(gild), [2])
+
+    def test_an_identical_read_after_a_prestige_renews_the_amounts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"), \
+                mock.patch.object(game_data, "prestiged_at", return_value=0.0) as pa:
+            targets._note_needs("x", [5.0])
+            targets._note_upgrade_needs("u", 3, 10.0, 20.0)
+            data = json.loads((Path(tmp.name) / "t.json").read_text())
+            data["_needs"]["x"]["ts"] = data["_needs"]["u"]["ts"] = 100
+            (Path(tmp.name) / "t.json").write_text(json.dumps(data))
+            pa.return_value = 200.0                      # prestiged after those reads
+            self.assertIsNone(targets.stored_needs("x"))
+            targets._note_needs("x", [5.0])              # the same amounts, read again
+            targets._note_upgrade_needs("u", 3, 10.0, 20.0)
+            self.assertEqual(targets.stored_needs("x"), [5.0])
+            data = json.loads((Path(tmp.name) / "t.json").read_text())
+            self.assertGreater(data["_needs"]["u"]["ts"], 200)
+
+    def test_a_gem_waiting_target_only_looks_while_another_is_armed(self):
+        cfg = dict(VOLCANO, name="g", gems_short_ok=True)
+        saved = getattr(state, "target_hold", "")
+        self.addCleanup(lambda: setattr(state, "target_hold", saved))
+        state.target_hold = "other"
+        targets._gems_wait.add("g")
+        self.addCleanup(targets._gems_wait.discard, "g")
+        with mock.patch.object(targets, "_armed_saved", return_value="other"), \
+                mock.patch.object(targets, "_armed", True), \
+                mock.patch.object(targets, "bought", return_value=0), \
+                mock.patch.object(targets, "_gems_wait_tick", return_value="waiting for gems") as look, \
+                mock.patch.object(targets, "release") as rel:
+            r = targets.tick(None, None, None, lambda m: None, cfg)
+        self.assertEqual(r, "waiting for gems")
+        look.assert_called_once()
+        rel.assert_not_called()
+        self.assertEqual(state.target_hold, "other")
