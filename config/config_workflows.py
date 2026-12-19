@@ -1037,6 +1037,24 @@ WORKFLOWS = {
              'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
              'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
              'min_charges': 1700, 'check_every_s': 300, 'gems_short_ok': True},
+            # Owner 2026-12-19: the next two targets after Platinize 9. Read in game
+            # 2026-12-19 11:3x (tests/data/targets/research_volcano_spawn_rate_unmet.png):
+            # Research row "Volcano Vein Spawn Rate 2x": gems 419/900, Cyrogem
+            # 5.07e9/8.75e9, Pinnaclite 3.21e9/8.75e9 (gem box first). The export's
+            # vein_2x_spawn_array is 10 after Jungle, so 11 = bought.
+            {'type': 'target_upgrade', 'name': 'Volcano Vein Spawn Rate 2x', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_volcano_spawn_rate_tpl',
+             'costs': '-,Cyrogem,Pinnaclite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             'gems_short_ok': True, 'export_key': 'vein_2x_spawn_array', 'export_done_at': 11},
+            # Monuments tab (tests/data/targets/monuments_world3_unmet.png): World 3
+            # Monument, Valley veins 6.07e6/750e3, Jungle 137e3/750e3, Volcano
+            # 7113/750e3, gems 419/7500 (Obelisk 42 reached). Veins only, so no
+            # Plenty/Transmuter bank; the last short zone is farmed first (owner:
+            # last missing resource), gems come meanwhile.
+            {'type': 'target_upgrade', 'name': 'World 3 Monument', 'page': 'construct_monuments',
+             'row_template': 'workflows/targets/monuments_build_cost_tpl', 'veins': 'Valley,Jungle,Volcano',
+             'costs': '-,-,-,-', 'purchases': 1, 'min_charges': 0, 'check_every_s': 300,
+             'gems_short_ok': True},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs

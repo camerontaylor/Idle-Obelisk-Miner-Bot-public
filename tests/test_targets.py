@@ -385,14 +385,16 @@ class TargetFlowTest(unittest.TestCase):
             self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (False, False))
             floors._max_floor = 42
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
-        self.assertIn("floor 40 for", r)
+        # Owner 2026-12-19: the LAST missing cost (Cranium) is farmed, not the
+        # floor with the most unmet bars (40).
+        self.assertIn("floor 42 for ['Cranium']", r)
         self.assertEqual(moves, [])                              # the floor actuator moves
-        self.assertEqual(state.target_floor, 40)
+        self.assertEqual(state.target_floor, 42)
         self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
         self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
-        self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"), (False, False))  # floor 40: Buy All
+        self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"), (False, False))  # floor 42: Buy All
         self.assertEqual(workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false"), (True, False))  # no buying
 
     def test_next_floor_when_a_cost_is_met(self):
@@ -446,7 +448,8 @@ class TargetFlowTest(unittest.TestCase):
                              lambda m: None, cfg)
         self.assertNotIn("non-bar cost", r)
         self.assertTrue(targets.holding_prestige())
-        self.assertEqual(state.target_floor, ore_map.best_floor(["Tin"]))
+        # the last missing resource (owner 2026-12-19): Pinguinus before Tin
+        self.assertEqual(state.target_floor, ore_map.best_floor(["Pinguinus"]))
         targets.release()
         page = dict(page, met=[False, False, True, True, False, False])     # veins short too
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
@@ -1391,3 +1394,98 @@ class BuyOnlyTest(unittest.TestCase):
         self.assertIs(step["farm"], False)
         self.assertEqual(step["on_done"], {"stars": {"STAR_PREFER_ZONE": "deepest"},
                                            "bombs": {"PLENTY_FIRST": "off"}})
+
+
+class LastMissingResourceTest(unittest.TestCase):
+    """Owner 2026-12-19: a target farms the LAST missing resource in its cost
+    list (bars and veins alike), because of how the Void drone works; and the
+    next two targets, Volcano Vein Spawn Rate 2x and the World 3 Monument."""
+
+    PLAT9 = {"costs": [None, "Tin", "Frostbite", "Icebloom", "Pinguinus", None], "veins": "Valley"}
+    VOLCANO = {"costs": [None, "Infernite", "Blood-Onyx"], "veins": "Jungle"}
+    MONUMENT = {"costs": [None, None, None, None], "veins": "Valley,Jungle,Volcano"}
+    SPAWN = {"costs": [None, "Cyrogem", "Pinnaclite"]}
+
+    def test_the_last_missing_cost_is_picked(self):
+        pick = targets.pick_resource
+        self.assertEqual(pick(self.PLAT9, [True, False, True, True, False, False]), ("bar", "Pinguinus"))
+        self.assertEqual(pick(self.PLAT9, [True, False, True, True, True, False]), ("bar", "Tin"))
+        self.assertEqual(pick(self.VOLCANO, [False, False, True]), ("bar", "Infernite"))   # bars before veins
+        self.assertEqual(pick(self.VOLCANO, [False, True, True]), ("veins", "Jungle", 66))
+        self.assertEqual(pick(self.MONUMENT, [True, False, False, False]), ("veins", "Volcano", 72))
+        self.assertEqual(pick(self.MONUMENT, [True, False, True, False]), ("veins", "Jungle", 66))
+        self.assertIsNone(pick(self.MONUMENT, [True, True, True, False]))                 # gems only
+        self.assertEqual(pick(self.SPAWN, [False, None, True]), ("bar", "Cyrogem"))        # unread = missing
+
+    def test_vein_zones_and_gem_boxes(self):
+        self.assertEqual(targets.vein_zones(self.MONUMENT), {0: "Valley", 1: "Jungle", 2: "Volcano"})
+        self.assertEqual(targets.gem_boxes(self.MONUMENT), [3])
+        self.assertEqual(targets.gem_boxes(self.SPAWN), [0])
+        self.assertEqual(targets.gem_boxes(self.PLAT9), [5])
+        self.assertEqual(targets.cost_resources(self.MONUMENT),
+                         ["Valley veins", "Jungle veins", "Volcano veins", None])
+
+    def test_new_rows_read_on_their_frames(self):
+        img = _img("research_volcano_spawn_rate_unmet.png")
+        tpl = "workflows/targets/research_volcano_spawn_rate_tpl.png"
+        row = targets.read_row(img, tpl, "construct_research")
+        self.assertEqual((row["met"], bool(row["lit"])), ([False, False, False], False))
+        self.assertEqual([round(v) for v in targets.read_needs(img, row, "construct_research")],
+                         [900, 8750000000, 8750000000])
+        for other in ("research_jungle_spawn_rate_unmet.png", "research_after_deepsea.png",
+                      "construct_research.png", "research_jungle_veins_unmet.png"):
+            self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
+        img = _img("monuments_world3_unmet.png")
+        tpl = "workflows/targets/monuments_build_cost_tpl.png"
+        row = targets.read_row(img, tpl, "construct_monuments")
+        self.assertEqual((row["met"], row["buy"], bool(row["lit"])), ([True, False, False, False], (650, 1081), False))
+        self.assertEqual([round(v) for v in targets.read_needs(img, row, "construct_monuments")],
+                         [750000, 750000, 750000, 7500])
+
+    def test_monument_page_scrolls_the_build_button_into_view(self):
+        tpl = "workflows/targets/monuments_build_cost_tpl.png"
+        low, ok = _img("monuments_world3_scrolled_up.png"), _img("monuments_world3_unmet.png")
+        scrolls = []
+        with mock.patch.object(targets, "scroll", side_effect=lambda d, **k: scrolls.append((d, k["distance"]))):
+            img = targets._monument_view(lambda: ok, lambda s: None, low, tpl)
+        self.assertIs(img, ok)
+        self.assertEqual(scrolls, [("up", 443)])          # Build at 1443 -> about 1000
+        with mock.patch.object(targets, "scroll") as sc:
+            self.assertIs(targets._monument_view(lambda: ok, lambda s: None, ok, tpl), ok)
+        sc.assert_not_called()
+
+    def test_steps_follow_platinize_9_and_validate(self):
+        from config import config_workflows as cw
+        from config.validation import validate_workflows
+        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
+        names = [st["name"] for st in steps if st.get("type") == "target_upgrade"]
+        i = names.index("Platinize Statue 9 (Valley)")
+        self.assertEqual(names[i + 1:i + 3], ["Volcano Vein Spawn Rate 2x", "World 3 Monument"])
+        step = next(st for st in steps if st.get("name") == "World 3 Monument")
+        validate_workflows({"wf": {"steps": [step]}})
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": [dict(step, veins="Valley,Lava")]}})
+
+    def test_monument_tick_farms_volcano_veins_first(self):
+        cfg = {"name": "m", "page": "construct_monuments", "row_template": "x.png", "purchases": 1,
+               "min_charges": 0, "check_every_s": 300, "gems_short_ok": True, **self.MONUMENT}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        page = {"met": [True, False, False, False], "lit": False, "cy": 807, "buy": (650, 1081)}
+        with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"), \
+                mock.patch.object(targets, "_find_target_step", return_value=dict(cfg)), \
+                mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(targets, "_read_charges",
+                                  side_effect=lambda _i: targets._charges.update(plenty=0, transmuter=0)), \
+                mock.patch.object(floors, "target_yield", return_value=""), \
+                mock.patch.object(floors, "_max_floor", 72):
+            try:
+                r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                                 lambda m: None, cfg)
+                self.assertIn("floor 72 for ['Volcano veins']", r)
+                self.assertEqual(state.target_veins, "Volcano")
+            finally:
+                targets.release()
+                targets._vein_farm.clear()
+                targets._vein_short.clear()
+                targets._charges.clear()

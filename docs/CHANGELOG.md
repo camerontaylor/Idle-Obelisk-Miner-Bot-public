@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Targets farm the last missing resource; Volcano Vein Spawn Rate 2x and the World 3 Monument queued (owner, runtime)
+
+- Requests: "Add volcano vein spawn rate followed by world 3 monument as the next to targets." and "in all cases targets should pick the *final* missing resource in the list. Due to how void drone works."
+- `features/targets.py`: `pick_resource` picks the last missing cost of the row (a bar whose box is not met, or veins read short with a farm floor) and the tick farms only that: the bar's best floor (`ore_map.best_floor([bar])`), or the vein zone's last floor (`state.target_veins`, Veinseeker + Void). Before: the floor with the most unmet bars, veins only after every bar. Live effect: Platinize 9 (Tin and Icebloom short) farms Icebloom (World 2) before Tin (floor 1).
+- `veins` takes a comma list of zones for the first costs (`vein_zones`; validation and the dashboard field accept "Valley,Jungle,Volcano"); `gem_boxes` = the last "-" cost that is not a vein zone, so `gems_short_ok` also covers a row that lists gems first.
+- New page `construct_monuments` (Construct -> Monuments, tab (666,1405)): anchored on "Build Cost:" (`images/workflows/targets/monuments_build_cost_tpl.png`), four cost lines, Build at +274. The page keeps its scroll, so `_monument_view` scrolls until Build is above the tab bar (seen at 1443 after a swipe).
+- Steps after Platinize 9: "Volcano Vein Spawn Rate 2x" (Research; gems 419/900, Cyrogem 5.07e9/8.75e9, Pinnaclite 3.21e9/8.75e9; template "Volcano Vein", which scores at most 0.76 on other rows; `gems_short_ok`; `export_key` vein_2x_spawn_array >= 11) and "World 3 Monument" (Valley 6.07e6/750e3, Jungle 137e3/750e3, Volcano 7113/750e3 veins, gems 419/7500; `veins` Valley,Jungle,Volcano, `min_charges` 0, `gems_short_ok`). Obelisk 42 is reached (export).
+- Read in game 2026-12-19 (own pauses, about 4 and 3 min; frames in `tests/data/targets/research_volcano_spawn_rate_unmet.png`, `monuments_world3_unmet.png`, `monuments_world3_scrolled_up.png`). The Currencies panel showed Cyrogem 5.07e9 and Pinnaclite 3.21e9 like the row; the sale's 13:37:33 read (3.9e9, 1.39e9) came before that pass's Craft All turned the ores into bars.
+- Not done: the Volcano veins row of the Currencies chests tab has no name template yet (`row16`), so the monument's Volcano cost is judged on the page.
+- Tests: `tests/test_targets.py` LastMissingResourceTest (pick order, zones and gem boxes, the new rows and amounts on their frames, monument scroll, step order and validation, a monument tick on floor 72 for Volcano veins); two flow tests now expect the last missing bar (Cranium 42, Pinguinus). test_targets, test_game_data, test_workflow_safety, test_config_safety, test_upgrade_targets, test_econ, test_policy_chain_drones, test_suits_pulse; node test_dashboard_editors.cjs.
+
 ### Targets read progress from the shared data; one data grab serves every reader (owner)
 
 - Request: "The stats export contains a record of what upgrades have been purchased. We also have a resource reading mechanism from the resource overview page. These combined should make browsing to target pages unnecessary except for purchase. [...] consolidate data collection so that single data grabs are shared between places that use it."
