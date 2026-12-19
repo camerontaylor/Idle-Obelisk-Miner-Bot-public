@@ -26,7 +26,11 @@ class OreMapTest(unittest.TestCase):
         self.assertEqual(ore_map.floor_ores(7), {"Adamant": 0.8, "Runite": 0.2})   # seen in game
         self.assertEqual(ore_map.floor_ores(8), {"Adamant": 0.5, "Runite": 0.5})
         self.assertEqual(ore_map.floor_ores(9), {"Runite": 0.8, "Citrine": 0.2})
-        self.assertEqual(ore_map.floor_ores(73), {})
+        self.assertEqual(ore_map.floor_ores(73), {"Omeletite": 0.8, "Resinite": 0.2})   # World 3 (2026-12-20)
+        self.assertEqual(ore_map.floor_ores(84), {"Phalanxite": 0.5, "Guardium": 0.5})
+        self.assertEqual(ore_map.floor_ores(103), {})
+        self.assertEqual(ore_map.best_floor(["Guardium"]), 84)
+        self.assertEqual(ore_map.best_floor(["Omeletite"]), 73)
 
     def test_zone_floors(self):
         self.assertEqual(ore_map.zone_floors("Space"), (25, 30))
@@ -288,6 +292,45 @@ class MoveToWorldTests(unittest.TestCase):
         result, taps = self.run_move(29, [world2, world2, world1, mine, mine])
         self.assertEqual(result, "on floor 29")
         self.assertIn(floors.PANEL_CLOSE, taps)
+
+    def test_a_world3_move_taps_the_world3_tab_and_its_local_button(self):
+        # 2026-12-20: World 3 is floors 73-102 on the third tab (button 1 = 73)
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        result, taps = self.run_move(73, [world3] * 3 + [mine] * 3)
+        self.assertEqual(result, "moved to floor 73 (was None)")
+        self.assertIn(floors.WORLD3_TAB, taps)
+        self.assertIn(floors.floor_button(1), taps)
+
+    def test_world3_panel_reads(self):
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
+        self.assertEqual(floors.panel_world(world3), 3)
+        self.assertEqual(floors.panel_max_floor(world3), 74)      # was 86 ("42 per world")
+        self.assertIsNone(floors.panel_current_floor(world3))     # the miner is on 55
+        self.assertEqual((floors.panel_world(world2), floors.panel_current_floor(world2),
+                          floors.panel_max_floor(world2)), (2, 55, 72))
+        self.assertEqual([floors.tab_open(world2, w) for w in (1, 2, 3, 4)], [True, True, True, False])
+
+    def test_the_deepest_floor_read_follows_a_full_tab_to_the_next_world(self):
+        world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        shots = iter([world3, world3, mine, mine, mine])
+        taps = []
+        old = floors._max_floor
+        try:
+            floors._max_floor = None
+            with mock.patch.object(floors, "_open_panel", return_value=world2), \
+                    mock.patch.object(floors, "_note_panel"), \
+                    mock.patch.object(floors, "close_floor_select"):
+                value = floors._read_max_floor(lambda: next(shots, None), lambda *xy: taps.append(xy),
+                                               lambda _s: None)
+            self.assertEqual(value, 74)
+            self.assertEqual(floors._max_floor, 74)
+            self.assertIn(floors.WORLD3_TAB, taps)
+        finally:
+            floors._max_floor = old
 
     def test_a_locked_target_world_keeps_the_old_wait(self):
         # A locked world draws no floor buttons: the poll runs to the old 0.8 s
@@ -1074,7 +1117,7 @@ class SavingTest(unittest.TestCase):
             # page `upgrades` steps are done by their read level, not a count
             with mock.patch.object(targets, "armed_name", return_value=""), \
                     mock.patch.object(targets, "_load", return_value=names), \
-                    mock.patch.object(targets, "level_read", return_value=99):
+                    mock.patch.object(targets, "level_read", return_value=999):
                 self.assertEqual(targets.saving(), "")                      # everything bought
             with mock.patch.object(targets, "armed_name", return_value="Gild"):
                 self.assertIn("armed", targets.saving())
@@ -1404,7 +1447,7 @@ class BuyOnlyTest(unittest.TestCase):
             names = {s_["name"]: 99 for s_ in targets_steps() if s_.get("farm", True)}
             with mock.patch.object(targets, "armed_name", return_value=""), \
                     mock.patch.object(targets, "_load", return_value=names), \
-                    mock.patch.object(targets, "level_read", return_value=99):
+                    mock.patch.object(targets, "level_read", return_value=999):
                 self.assertEqual(targets.saving(), "")
         finally:
             st.workflows = old

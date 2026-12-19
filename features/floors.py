@@ -49,7 +49,7 @@ from core.file_logger import bot_log
 from core.poll import poll_frames
 from core.vision import IMG_DIR, find_template
 from game.bombs import BOMB_NAMES
-from game.zones import MIN_SIGN_FLOOR, WORLD1_LAST
+from game.zones import MIN_SIGN_FLOOR, WORLD1_LAST, world_offset
 from features import bomb_policy as bp
 from features.policy import strategy as policy
 
@@ -103,6 +103,8 @@ PANEL_TITLE = "workflows/hud/floor_select_title_tpl.png"
 PANEL_TITLE_ROI = (60, 100, 400, 170)
 WORLD1_TAB = (582, 134)
 WORLD2_TAB = (658, 134)
+WORLD3_TAB = (734, 134)            # 2026-12-20 frame: tab "3" at (733, 131)
+WORLD_TABS = (WORLD1_TAB, WORLD2_TAB, WORLD3_TAB)
 PANEL_CLOSE = (450, 1296)
 FLOOR_ROW0_Y, FLOOR_PITCH, FLOOR_ROWS = 186.0, 51.5, 21
 FLOOR_X = (341, 691)             # odd floors left, even floors right
@@ -668,6 +670,21 @@ def panel_deepest(img_bgr):
     return sel[0][0] >= max(x for x, _y in open_tabs) and current[0] == last
 
 
+def tab_open(img_bgr, world):
+    """On the open floor panel: the `world` tab is unlocked (a red or green
+    tab button; a locked tab is near-black)."""
+    if world < 1 or world > len(WORLD_TABS):
+        return False
+    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
+    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
+    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
+    tabs_roi = (540, 115, 860, 155)
+    x = WORLD_TABS[world - 1][0]
+    return any(abs(cx - x) <= 20 for cx, _cy in
+               _blobs(red, tabs_roi, w=(25, 70), h=(25, 45), area=500)
+               + _blobs(green, tabs_roi, w=(25, 70), h=(25, 45), area=500))
+
+
 def world_has_floors(img_bgr):
     """On the open floor panel: the shown world tab has floor buttons (False
     on a locked world: "Clear Floor 42 To Proceed")."""
@@ -686,7 +703,8 @@ def floor_button(floor):
 def panel_max_floor(img_bgr):
     """On the open floor panel: the deepest floor reached in this run (the
     panel lists only reached floors), or None when unreadable. A World 2 tab
-    adds 42 (World 1 is floors 1-42)."""
+    adds 42 (World 1 is floors 1-42), a World 3 tab 72 (2026-12-20: the old
+    "42 per world" put floor 74 at 86)."""
     b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
     green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
     red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
@@ -695,8 +713,7 @@ def panel_max_floor(img_bgr):
     if not sel or not buttons:
         return None
     floors = [2 * int(round((y - FLOOR_ROW0_Y) / FLOOR_PITCH)) + 1 + (1 if x > 500 else 0) for x, y in buttons]
-    world = 1 + int(round((sel[0][0] - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
-    return max(floors) + 42 * (world - 1)
+    return max(floors) + world_offset(_tab_world(sel[0][0]))
 
 
 def panel_current_floor(img_bgr):
@@ -710,19 +727,23 @@ def panel_current_floor(img_bgr):
         return None
     x, y = current[0]
     floor = 2 * int(round((y - FLOOR_ROW0_Y) / FLOOR_PITCH)) + 1 + (1 if x > 500 else 0)
-    world = 1 + int(round((sel[0][0] - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
-    return floor + 42 * (world - 1)
+    return floor + world_offset(_tab_world(sel[0][0]))
 
 
 def panel_world(img_bgr):
-    """On the open floor panel: the world of the shown tab (1 or 2), or None
+    """On the open floor panel: the world of the shown tab (1, 2 or 3), or None
     when the tab selection is unreadable. Same formula as panel_max_floor."""
     b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
     green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
     sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
     if not sel:
         return None
-    return 1 + int(round((sel[0][0] - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
+    return _tab_world(sel[0][0])
+
+
+def _tab_world(x):
+    """The world of the selected (green) tab at x: the tabs are 76 px apart."""
+    return 1 + int(round((x - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
 
 
 def _read_max_floor(screen, tap, sleep, log=lambda m: None):
@@ -733,6 +754,19 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
         return None
     _note_panel(img)
     value = panel_max_floor(img)
+    # The panel opens on the current floor's world; a full tab with the next
+    # world's tab open means the run went deeper (2026-12-20: on floor 55 the
+    # World 2 tab read 72 while 74 was reached).
+    world = panel_world(img)
+    while value is not None and world is not None and world < len(WORLD_TABS) \
+            and value >= world_offset(world + 1) and tab_open(img, world + 1):
+        tap(*WORLD_TABS[world])
+        nxt, _ = poll_frames(screen, lambda im, w=world + 1: panel_world(im) == w and world_has_floors(im),
+                             0.8, sleep=sleep)
+        deeper = panel_max_floor(nxt) if nxt is not None else None
+        if deeper is None or deeper <= value:
+            break
+        img, value, world = nxt, deeper, world + 1
     tap(*PANEL_CLOSE)
     poll_frames(screen, lambda frame: on_mine(_gray(frame)), 0.6, sleep=sleep)
     # owner 2026-12-09 19:56: Floor Select stayed open (a tap dropped during the

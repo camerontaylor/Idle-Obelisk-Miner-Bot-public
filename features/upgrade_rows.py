@@ -73,6 +73,7 @@ HEADING_MIN_SAT = 90
 # The 13-caps never showed a level above 12; the wiki's 16 for Golden Vein
 # Chance and Bar Output (read 2026-12-10) is not what this game shows.
 # Increase Upgrade Caps raises caps; a higher read cap wins over this table.
+PICKAXE_ROW = "all_upgrade_pickaxe"   # the All Worlds row (see pickaxe_row_top)
 KNOWN_CAPS = {
     "w2_bomb_damage": 47, "w2_pdmg_per_statue": 97, "w2_exp_gain": 97,
     "w2_pdmg_per_statue_2": 97, "w2_golden_vein_chance": 13,
@@ -82,6 +83,8 @@ KNOWN_CAPS = {
     "w2_triple_contract": 20, "w2_fuel_save_chance": 50,   # read in game 2026-12-16
     "w2_rainbow_vein_chance": 30,   # wiki Upgrades (read 2026-12-17; live 4/30 at level 196)
     "w2_rainbow_floor_multi": 40,   # live 4/40 at level 200 (2026-12-18 21:28 scan)
+    PICKAXE_ROW: 171,       # "92/171" on the 2026-12-20 list-top frame
+    "w3_pickaxe_damage": 50,        # wiki Upgrades (read 2026-12-20); level 0 shows no box
 }
 
 
@@ -90,7 +93,12 @@ def find_rows(img):
     if img is None or img.ndim != 3:
         return []
     col = img[:, ROW_X[0]:ROW_X[1]].astype(np.int16)
-    red = ((col[..., 2] > 120) & (col[..., 1] < 80) & (col[..., 0] < 80)).mean(axis=1) > 0.5
+    b, g, r = col[..., 0], col[..., 1], col[..., 2]
+    # World 1/2 rows have a red frame (BGR ~69,47,133), World 3 rows a green
+    # one (~23,102,17; 2026-12-20 frame). A locked World 3 row is darker
+    # green (~12,51,9) and has no Buy, so it is not a row here.
+    framed = ((r > 120) & (g < 80) & (b < 80)) | ((g > 85) & (r < 60) & (b < 60))
+    red = framed.mean(axis=1) > 0.5
     tops, start = [], None
     for y in range(ROW_SCAN[0], min(ROW_SCAN[1], img.shape[0])):
         if red[y] and start is None:
@@ -252,6 +260,61 @@ class Library:
             pass
         self.learned.append((name, crop))
         return name
+
+
+# The All Worlds "Upgrade Pickaxe" row above World 1 (owner 2026-12-20
+# target): a grey frame the colour of the page header, so find_rows cannot
+# see it; it is found below its "All Worlds Upgrade" heading instead and has
+# a single bar cost (no gold) centred under the label. Measured on the
+# 2026-12-20 list-top frame (tests/data/metrics/upgrades_all_pickaxe_92_171.png):
+# heading crop top 252, row top 352 (the level box "92/171" reads there and
+# the Buy is at top + 48 = 400, the Craft + Buy workflow's pickaxe tap).
+PICKAXE_HEADING_TPL = ICON_DIR.parent / "all_worlds_heading_tpl.png"
+PICKAXE_HEADING_X = (250, 650)
+PICKAXE_HEADING_MATCH = 0.85
+PICKAXE_TOP_DY = 100           # heading crop top -> row top
+PICKAXE_COST_X = (330, 470, 650)   # left-edge scan start/end, right edge
+_pickaxe_tpl = []
+
+
+def pickaxe_row_top(img):
+    """Top y of the Upgrade Pickaxe row (below the "All Worlds Upgrade"
+    heading), or None when the heading is not on the frame or the row would
+    be cut off by the page header or the Buy All bar."""
+    if img is None or img.ndim != 3:
+        return None
+    if not _pickaxe_tpl:
+        _pickaxe_tpl.append(cv2.imread(str(PICKAXE_HEADING_TPL)))
+    tpl = _pickaxe_tpl[0]
+    if tpl is None:
+        return None
+    y1, y2 = ROW_SCAN[0], min(ROW_SCAN[1], img.shape[0])
+    band = img[y1:y2, PICKAXE_HEADING_X[0]:PICKAXE_HEADING_X[1]]
+    if band.shape[0] < tpl.shape[0] or band.shape[1] < tpl.shape[1]:
+        return None
+    _min, best, _minloc, loc = cv2.minMaxLoc(cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED))
+    if best < PICKAXE_HEADING_MATCH:
+        return None
+    top = y1 + loc[1] + PICKAXE_TOP_DY
+    if top - 50 < HEADER_BOTTOM or top + ROW_MIN_H > ROW_SCAN[1]:
+        return None
+    return top
+
+
+def pickaxe_cost_at(img, top):
+    """The Upgrade Pickaxe row's cost {"bar_have", "bar_need", "gold_need"}:
+    one "have/need" bar line centred under the label (its icon moves with the
+    text width), so the box's left edge is scanned rightwards and the first
+    clean read wins (a box starting on the icon does not read). No gold cost:
+    gold_need is 0."""
+    from core.digit_reader import read_cost_text
+    x_from, x_to, x2 = PICKAXE_COST_X
+    for x1 in range(x_from, x_to, 2):
+        text = read_cost_text(img, (x1, top + COST_Y[0], x2, top + COST_Y[1]))
+        have, need = _cost_amount(text, "have"), _cost_amount(text, "need")
+        if have is not None and need is not None:
+            return {"bar_have": have, "bar_need": need, "gold_need": 0.0}
+    return {"bar_have": None, "bar_need": None, "gold_need": 0.0}
 
 
 def named_row_top(img, crop, below=None):

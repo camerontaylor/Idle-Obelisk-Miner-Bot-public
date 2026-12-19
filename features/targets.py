@@ -1408,12 +1408,21 @@ def _upgrades_library():
 
 
 def upgrades_library_has(row):
-    """True when the upgrade_rows library has a crop named `row`."""
-    return bool(row) and _upgrades_library().get(str(row)) is not None
+    """True when the upgrade_rows library has a crop named `row` (the All
+    Worlds Upgrade Pickaxe row needs none: it is found by its heading)."""
+    return _row_known(_upgrades_library(), row)
+
+
+def _row_known(library, row):
+    from features import upgrade_rows
+    row = str(row or "")
+    return bool(row) and (row == upgrade_rows.PICKAXE_ROW or library.get(row) is not None)
 
 
 def _upgrades_row_top(img, library, name, below=None):
     from features import upgrade_rows
+    if name == upgrade_rows.PICKAXE_ROW:
+        return upgrade_rows.pickaxe_row_top(img)
     crop = library.get(name)
     if crop is None:
         return None
@@ -1451,7 +1460,12 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
         if heading is not None:
             have_heading = True
             below = heading
-        if have_heading:
+        if name == upgrade_rows.PICKAXE_ROW:
+            # Above World 1: the first frame after the list top shows it.
+            top = _upgrades_row_top(img, library, name)
+            if top is not None:
+                return img, top, "found"
+        elif have_heading:
             top = _upgrades_row_top(img, library, name, below=below)
             if top is not None:
                 return img, top, "found"
@@ -1528,7 +1542,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
     row = str(cfg.get("row") or "")
     wanted = _wanted_level(cfg)
     library = _upgrades_library()
-    if library.get(row) is None:
+    if not _row_known(library, row):
         return "row icon missing from the library", None, False
     img = _open_page(screen, tap, sleep, UPGRADES_PAGE)
     if img is None:
@@ -1544,7 +1558,8 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return (status if status != "found" else SCAN_INCOMPLETE), None, False
         _save_upgrades_crop(name, frame, top)
         level, cap = upgrade_rows.level_cap_at(frame, top)
-        cost = upgrade_rows.cost_at(frame, top)
+        cost = (upgrade_rows.pickaxe_cost_at(frame, top) if row == upgrade_rows.PICKAXE_ROW
+                else upgrade_rows.cost_at(frame, top))
         try:
             gold_have = read_gold(frame)
         except Exception:
@@ -1552,7 +1567,8 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         bar_have, bar_need = cost.get("bar_have"), cost.get("bar_need")
         gold_need = cost.get("gold_need")
         bar_met = _cost_met(bar_have, bar_need)
-        gold_met = _cost_met(gold_have, gold_need)
+        # The Upgrade Pickaxe row has no gold cost (gold_need 0).
+        gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
         bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
         info = {"top": top, "level": level, "cap": cap, "bar": bar,
                 "bar_have": bar_have, "bar_need": bar_need,
@@ -1674,9 +1690,9 @@ def move_to(screen, tap, sleep, floor):
     img = floors._open_panel(screen, tap, sleep)
     if img is None:
         return "floor panel did not open"
-    world = 1 if floor <= floors.WORLD1_LAST else 2
-    world_tab = floors.WORLD1_TAB if world == 1 else floors.WORLD2_TAB
-    tap(*world_tab)
+    from game.zones import world_of, world_offset
+    world = world_of(floor)
+    tap(*floors.WORLD_TABS[world - 1])
     # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before). The
     # requested world must be the selected tab: on the transition the other
     # world's buttons are still drawn, and panel_current_floor then reads a
@@ -1690,8 +1706,7 @@ def move_to(screen, tap, sleep, floor):
         tap(*floors.PANEL_CLOSE)
         poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 0.5, sleep=sleep)
         return f"on floor {floor}"
-    local = floor - floors.WORLD1_LAST if floor > floors.WORLD1_LAST else floor
-    tap(*floors.floor_button(local))
+    tap(*floors.floor_button(floor - world_offset(world)))
     poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 1.5, sleep=sleep)
     floors._note_move(floor)
     return f"moved to floor {floor} (was {current})"

@@ -6,9 +6,22 @@ ore table) and the 2026-12-03 zone-art sweep; Stone and Magma added
 World 3 monument.
 """
 
-# World 1 is floors 1..42; World 2 starts at 43 (Deepsea).
+# World 1 is floors 1..42; World 2 starts at 43 (Deepsea). Worlds 2 and 3
+# have 30 floors each (wiki Floors: 43-72, 73-102; the Floor Select World 3
+# tab shows 73-74 in World 1's row layout, 2026-12-20 frame
+# tests/data/floors/floor_panel_world3_73_74.png).
 WORLD1_LAST = 42
 WORLD2_FIRST = WORLD1_LAST + 1
+WORLD2_LAST = 72
+WORLD3_LAST = 102
+WORLD_LAST = (WORLD1_LAST, WORLD2_LAST, WORLD3_LAST)
+
+
+def world_offset(world):
+    """Floors before `world`'s first floor: 0, 42, 72. A Floor Select tab
+    numbers its buttons from 1, so floor = local + world_offset(world)."""
+    w = max(1, int(world))
+    return 0 if w == 1 else WORLD_LAST[min(w, len(WORLD_LAST)) - 2]
 
 # A star floor is parked on during the climb only from here (Virtual, the
 # first zone with veins); before that the star buff is not worth the walk.
@@ -52,14 +65,18 @@ def zone_of(floor):
 
 
 def world_of(floor):
-    """1 for floors 1..42, 2 from 43 on; None when the floor is unknown."""
+    """1 for floors 1..42, 2 for 43..72, 3 from 73 on; None when the floor
+    is unknown."""
     try:
         floor = int(floor)
     except (TypeError, ValueError):
         return None
     if floor < 1:
         return None
-    return 1 if floor <= WORLD1_LAST else 2
+    for world, last in enumerate(WORLD_LAST, start=1):
+        if floor <= last:
+            return world
+    return len(WORLD_LAST)
 
 
 def has_veins(floor, unlocked_to=0):

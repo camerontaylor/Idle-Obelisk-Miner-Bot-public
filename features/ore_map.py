@@ -35,8 +35,17 @@ PAIRS = {
     55: ("Hailstone", "Frostbite"), 57: ("Frostbite", "Icebloom"), 59: ("Icebloom", "Pinguinus"),
     61: ("Macawrock", "Cocore"), 63: ("Cocore", "Rafflenium"), 65: ("Rafflenium", "Carnivorian"),
     67: ("Infernite", "Blood-Onyx"), 69: ("Blood-Onyx", "Cyrogem"), 71: ("Cyrogem", "Pinnaclite"),
+    # World 3 (wiki Ores oldid 36320 and Floors oldid 36502, read 2026-12-20
+    # by a research agent; the 99-100 row of Floors was cut off, Ransomite
+    # there is from the Ores page range 99-102). The game's Floor Select
+    # shows Omeletite and Resinite icons on 73-74 (2026-12-20 frame).
+    73: ("Omeletite", "Resinite"), 75: ("Resinite", "Impactium"), 77: ("Impactium", "Tricerastone"),
+    79: ("Duelysium", "Arcusite"), 81: ("Arcusite", "Phalanxite"), 83: ("Phalanxite", "Guardium"),
+    85: ("Cognite", "Telophite"), 87: ("Telophite", "Steamstone"), 89: ("Steamstone", "Equinine"),
+    91: ("Dynamite", "Genevium"), 93: ("Genevium", "Manhattite"), 95: ("Manhattite", "Rationium"),
+    97: ("Vaporium", "Palmite"), 99: ("Palmite", "Ransomite"), 101: ("Ransomite", "MVPD-1988"),
 }
-LAST_FLOOR = 72
+LAST_FLOOR = 102
 
 
 def _key(name):
@@ -72,6 +81,18 @@ ORES = {
     "Rafflenium": (1.90 * _QI, 5.78 * _M, "Health +500%"), "Carnivorian": (790.60 * _Q, 6.93 * _M, "Rainbow multi 0.50x"),
     "Infernite": (1.98 * _QI, 8.32 * _M, "Bomb recharge 0.40x"), "Blood-Onyx": (4.94 * _QI, 9.99 * _M, "Damage -70%"),
     "Cyrogem": (12.35 * _QI, 11.98 * _M, "Golden floor = 50%"), "Pinnaclite": (30.88 * _QI, 14.38 * _M, "Game speed -25%"),
+    # World 3 (wiki Ores, read 2026-12-20; the whole world also has "Game
+    # Speed is reduced by 30%", shown on the Floor Select World 3 tab).
+    "Omeletite": (1.08e21, 17.26 * _M, "Health +600%"), "Resinite": (3.8603e20, 20.71 * _M, "Ultra crit+ only"),
+    "Impactium": (9.6508e20, 34.85 * _M, "Golden floor = 50%"), "Tricerastone": (2.171e22, 29.82 * _M, "Health +800%"),
+    "Duelysium": (6.03e21, 35.78 * _M, "Ultra crit+ only"), "Arcusite": (1.508e22, 42.94 * _M, "Bomb recharge 0.30x"),
+    "Phalanxite": (3.77e22, 51.52 * _M, "Golden floor = 45%"), "Guardium": (9.425e22, 61.83 * _M, "Damage -85%"),
+    "Cognite": (2.3562e23, 74.19 * _M, "Rainbow multi 0.50x"), "Telophite": (5.8904e23, 89.03 * _M, "Omega crit+ only"),
+    "Steamstone": (1.47e24, 106.84 * _M, "Golden floor = 40%"), "Equinine": (3.68e24, 128.21 * _M, "Game speed -25%"),
+    "Dynamite": (2.761e25, 153.85 * _M, "Game speed -25%"), "Genevium": (6.903e25, 184.62 * _M, "Golden floor = 45%"),
+    "Manhattite": (1.7257e26, 221.54 * _M, "Omega crit+ only"), "Rationium": (3.88e27, 265.85 * _M, "Health +800%"),
+    "Vaporium": (1.08e27, 319.02 * _M, "Game speed -25%"), "Palmite": (2.427e28, 382.83 * _M, "Health +800%"),
+    "Ransomite": (6.74e27, 459.39 * _M, "Golden floor = 40%"), "MVPD-1988": (1.685e28, 551.27 * _M, "Rainbow multi 0.40x"),
 }
 
 
