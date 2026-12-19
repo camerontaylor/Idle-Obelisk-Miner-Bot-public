@@ -178,6 +178,8 @@ _levels = {}           # name -> last level read on the Upgrades page this run
 _missing_lib_until = {}   # name -> time: the named row crop is not in the library
 _caps = {}             # name -> highest cap read on the Upgrades page this run
 _last_page = {}        # name -> time of the last page visit (the data backstop)
+_open_fails = {}       # name -> page opens that failed in a row (kept armed meanwhile)
+PAGE_OPEN_TRIES = 5    # then the old release and back-off
 
 # Owner 2026-12-19: progress comes from the shared data (features/game_data.py),
 # not from opening the page. The page's cost amounts ("have/need") are read on
@@ -782,9 +784,13 @@ def read_needs(img_bgr, row, page):
     cy = row["cy"]
     met = row.get("met") or []
     for i, (x1, y1, x2, y2) in enumerate(LAYOUTS[page]["costs"]):
-        need = None
-        # The box as laid out first; a long amount can run past its right edge.
-        for dx2 in (0, 40):
+        best = None
+        # 2026-12-19: the laid-out box can clip the last character ("3.47e12"
+        # read as "3.47e1" = 34.7 on Platinize 9), and a wider box can take in
+        # the next column. Every width is tried and the longest read that
+        # parses and agrees with the box colour wins: a clipped read is a
+        # prefix of the full one.
+        for dx2 in (0, 20, 40, 60):
             text = read_cost_text(img_bgr, (x1, cy + y1, x2 + dx2, cy + y2))
             if not text or text.count("/") != 1:
                 continue
@@ -795,9 +801,9 @@ def read_needs(img_bgr, row, page):
             colour = met[i] if i < len(met) else None
             if colour is not None and (have >= amount) != bool(colour):
                 continue
-            need = amount
-            break
-        out.append(need)
+            if best is None or len(text) > best[0]:
+                best = (len(text), amount)
+        out.append(best[1] if best else None)
     return out
 
 
@@ -822,21 +828,27 @@ def stored_needs(name):
         return None
     if int(entry.get("bought", -1)) != int(data.get(name, 0) or 0):
         return None
+    from features import game_data
+    if not game_data.after_prestige(entry.get("ts")):
+        return None      # owner 2026-12-19: read before the last prestige = missing
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
             for v in entry["needs"]]
 
 
 def cost_resources(cfg):
-    """The resource behind each cost, as the Currencies panel names it: the bar
-    names of `costs`, "<zone> veins" for the vein costs (vein_zones), None
-    for the rest (gems, unknown)."""
+    """The resource behind each cost as the shared data names it: the bar
+    names of `costs`, "<zone> veins" for the vein costs (vein_zones), "gems"
+    for the gem box (gem_boxes), None for anything else."""
     zones = vein_zones(cfg)
+    gems = gem_boxes(cfg)
     out = []
     for i, bar in enumerate(cfg.get("costs") or []):
         if bar:
             out.append(bar)
         elif i in zones:
             out.append(f"{zones[i]} veins")
+        elif i in gems:
+            out.append("gems")       # the mine HUD count (game_data.read_hud)
         else:
             out.append(None)
     return out
@@ -893,6 +905,56 @@ def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     if all(met):
         return None
     return f"short by the data ({', '.join(detail)})", {"met": met, "lit": False, "source": "data"}
+
+
+def _note_upgrade_needs(name, level, bar_need, gold_need):
+    """Page `upgrades`: the next level's costs as read on the page, kept with
+    the level they belong to (NEEDS_KEY, like the Construct amounts)."""
+    data = _load()
+    stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
+    entry = {"level": int(level), "bar_need": float(bar_need),
+             "gold_need": float(gold_need) if gold_need else None, "ts": round(time.time())}
+    old = stored.get(name) or {}
+    if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")):
+        return
+    stored[name] = entry
+    data[NEEDS_KEY] = stored
+    _save(data)
+
+
+def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
+    """Page `upgrades` from the shared data (owner 2026-12-19: gold is on the
+    mine HUD, read with the level; the bar on the Currencies panel): with the
+    costs stored for the level known now, read after the last prestige, a
+    visit within PAGE_RECHECK_S and the bar or gold known short, returns
+    (result, info) and the page stays closed. None = open the page (to buy,
+    or because the data cannot tell)."""
+    from features import game_data
+    name = cfg["name"]
+    entry = ((_load().get(NEEDS_KEY) or {}) if isinstance(_load().get(NEEDS_KEY), dict) else {}).get(name)
+    level = level_read(name)
+    if not isinstance(entry, dict) or level is None or entry.get("level") != level \
+            or not game_data.after_prestige(entry.get("ts")):
+        return None
+    if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
+        return None
+    bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
+    max_age = float(cfg["check_every_s"])
+    tabs = game_data.tabs_for([bar]) if bar else []
+    if tabs:
+        game_data.refresh(tabs, max_age, screen, tap, sleep, log, cancelled)
+    bar_have = game_data.balance(bar, max_age_s=max_age) if bar else None
+    gold_have = game_data.balance("gold", max_age_s=max_age)
+    bar_need, gold_need = entry.get("bar_need"), entry.get("gold_need")
+    bar_met = _cost_met(bar_have, bar_need)
+    gold_met = _cost_met(gold_have, gold_need) if gold_need else True
+    if bar_met is not False and gold_met is not False:
+        return None
+    info = {"top": None, "level": level, "cap": None, "bar": bar,
+            "bar_have": bar_have, "bar_need": bar_need, "gold_have": gold_have, "gold_need": gold_need,
+            "bar_met": bar_met, "gold_met": gold_met,
+            "unmet": [] if bar_met is True else ([bar] if bar else []), "new_level": None, "source": "data"}
+    return ("bar short" if bar_met is False else "gold short"), info
 
 
 def export_done(cfg):
@@ -1088,6 +1150,22 @@ def _open_page(screen, tap, sleep, page, row_tpl=None):
         _close_page(screen, tap, sleep)
         return None
     tap(tile["cx"], tile["cy"])
+    if page != UPGRADES_PAGE:
+        # 2026-12-19 13:49: the Construct tile tap did not take; the main menu
+        # stayed and the check reported "row not found" (released Platinize 9
+        # for 30 min). The page is open only once the tile is gone; one more
+        # tap, then "page did not open".
+        for attempt in range(2):
+            img, gone = floors._wait_template(screen, sleep, TILES[page], tile_roi, 1.2, want=False)
+            if gone:
+                break
+            if attempt == 0 and img is not None:
+                again = floors._found(_gray(img), TILES[page], tile_roi, 0.85)
+                if again["found"]:
+                    tap(again["cx"], again["cy"])
+        else:
+            _close_page(screen, tap, sleep)
+            return None
     if page == UPGRADES_PAGE:
         # The Upgrades page is ready once its Buy All button is shown; the
         # row scan below scrolls the list itself.
@@ -1377,6 +1455,9 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
                 "bar_met": bar_met, "gold_met": gold_met,
                 "unmet": [] if bar_met is True else ([bar] if bar else []),
                 "new_level": None}
+        if level is not None and bar_need:
+            _last_page[cfg["name"]] = time.time()
+            _note_upgrade_needs(cfg["name"], level, bar_need, gold_need)
         if level is None:
             return "level unread", info, False
         if wanted > 0 and level >= wanted:
@@ -1770,8 +1851,12 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:
         _last_check = time.time()
-        result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
-                                                       cancelled=cancelled)
+        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
+        if shortcut is not None:
+            (result, info), bought_now = shortcut, False
+        else:
+            result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
+                                                           cancelled=cancelled)
         if info is None:
             if result == "row not found on the page" and _hidden_maxed(cfg, wanted):
                 last = level_read(name)
@@ -1816,6 +1901,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         elif result not in ("bar short", "gold short", "costs met"):
             # 2026-12-16: a failed Buy logged no reason; say which path ran.
             suffix = f" -> {result}"
+        if info.get("source") == "data":
+            suffix += " (from the data; page closed)"
         log(upgrades_progress_line(cfg, info, suffix))
         if target_done(cfg):
             release(log, f"{name} done")
@@ -1882,6 +1969,15 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         return "no screenshot"
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
+    if cfg.get("export_key") and cfg.get("export_max_age_s"):
+        # Owner 2026-12-19: the stats export on demand when this target needs it.
+        from features import game_data
+        game_data.ensure_export(cfg["export_max_age_s"], screen, tap, sleep, log, cancelled)
+        if _sync_export_done(cfg, log):
+            if getattr(state, "target_hold", "") == name or _armed_saved() == name:
+                release(log, f"{name} done (stats export)")
+            apply_on_done(cfg, log)
+            return f"done ({name})"
     _charges.pop("plenty", None)
     _charges.pop("transmuter", None)
     _read_charges(img)
@@ -1936,7 +2032,19 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             # More levels to buy: the bars may already cover the next one
             # (2026-12-04: Twinklestone rose 1.08m -> 17.3m in 5 min).
             _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
+        if row is None and result == "page did not open" \
+                and _open_fails.get(name, 0) + 1 < PAGE_OPEN_TRIES:
+            # Owner 2026-12-19: a page that did not open says nothing about the
+            # row; keep the hold and look again in a minute.
+            _open_fails[name] = _open_fails.get(name, 0) + 1
+            _last_check = time.time() - cfg["check_every_s"] + OFF_MINE_RETRY_S
+            log(f"[TARGET] {name}: the page did not open ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
+                f"still armed, again in {int(OFF_MINE_RETRY_S)} s")
+            return result
+        if row is not None or result != "page did not open":
+            _open_fails.pop(name, None)
         if row is None:
+            _open_fails.pop(name, None)
             if result == "row not found on the page":
                 log(f"[TARGET] {name}: row not found (maxed, hidden or the template is wrong)")
             # 2026-12-04 21:48: a missed row left the target armed, so it went

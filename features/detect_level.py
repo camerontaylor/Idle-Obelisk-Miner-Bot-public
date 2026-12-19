@@ -108,6 +108,13 @@ def _record_xp(level, img):
     from core.digit_reader import read_gold, read_xp
     from features import floors, metrics
     xp = read_xp(img) if img is not None and getattr(img, "ndim", 0) in (2, 3) else None
+    try:
+        # Owner 2026-12-19: gold and gems with each level scan, shared through
+        # features/game_data.py (targets judge gold and gem costs from them).
+        from features import game_data
+        game_data.read_hud(img)
+    except Exception:
+        pass
     bomb = floors._applied or "unknown"
     star = 1 if getattr(state, "star_floor_active", False) else 0
     metrics.record("level", int(level), log=False)

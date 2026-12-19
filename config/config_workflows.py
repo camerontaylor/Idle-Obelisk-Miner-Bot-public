@@ -1042,7 +1042,8 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Volcano Vein Spawn Rate 2x', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_volcano_spawn_rate_tpl',
              'costs': '-,Cyrogem,Pinnaclite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
-             'gems_short_ok': True, 'export_key': 'vein_2x_spawn_array', 'export_done_at': 11},
+             'gems_short_ok': True, 'export_key': 'vein_2x_spawn_array', 'export_done_at': 11,
+             'export_max_age_s': 3600},
             # Monuments tab (tests/data/targets/monuments_world3_unmet.png): World 3
             # Monument, Valley veins 6.07e6/750e3, Jungle 137e3/750e3, Volcano
             # 7113/750e3, gems 419/7500 (Obelisk 42 reached). Veins only, so no

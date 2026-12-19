@@ -1423,7 +1423,7 @@ class LastMissingResourceTest(unittest.TestCase):
         self.assertEqual(targets.gem_boxes(self.SPAWN), [0])
         self.assertEqual(targets.gem_boxes(self.PLAT9), [5])
         self.assertEqual(targets.cost_resources(self.MONUMENT),
-                         ["Valley veins", "Jungle veins", "Volcano veins", None])
+                         ["Valley veins", "Jungle veins", "Volcano veins", "gems"])
 
     def test_new_rows_read_on_their_frames(self):
         img = _img("research_volcano_spawn_rate_unmet.png")

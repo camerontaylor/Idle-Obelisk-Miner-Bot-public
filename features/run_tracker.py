@@ -47,6 +47,7 @@ _run = {
     "last_levelup_ts": 0.0,  # when best_level was first seen
     "levelups": [],          # [[ts, level], ...] of this run (for tuning and logs)
     "predict_first": None,   # [ts, level, remaining_min] when the XP predictor first said due (shadow)
+    "prestiged_at": 0.0,     # last confirmed prestige (workflow or level drop); 0 = none seen
 }
 _readings = []               # last raw readings (level) for the median filter
 _reading_ts = []             # their timestamps (a level-up dates from its first reading)
@@ -142,10 +143,16 @@ _SUMMARY_METRICS = ("pickaxe_level", "contract.exp_gain", "contract.prestige_poi
                     "bombs.exp", "gems")
 
 
-def _start_run(ts, reason, level=0):
+def _start_run(ts, reason, level=0, prestige=False):
     now = time.time()
     _log(f"[RUN] new run ({reason}); {_summary(now)}")
     _run["run_start_ts"] = ts
+    if prestige:
+        # Owner 2026-12-19: data read before this time (panel balances, HUD gold
+        # and gems, the stats export, stored cost amounts) counts as missing
+        # (features/game_data.py). A first reading with an unknown start is no
+        # prestige and leaves it alone.
+        _run["prestiged_at"] = ts
     _run["best_level"] = int(level)
     _run["last_levelup_ts"] = ts
     _run["levelups"] = [[ts, int(level)]] if level else []
@@ -175,7 +182,7 @@ def note_level(level, ts=None):
         if not _run["run_start_ts"]:
             _start_run(ts, "first reading, start unknown", filtered)
         elif best and filtered < best - _DROP_LEVELS:
-            _start_run(ts, f"level dropped {best} -> {filtered}", filtered)
+            _start_run(ts, f"level dropped {best} -> {filtered}", filtered, prestige=True)
             dropped = True
         elif filtered > best:
             # 2026-12-08: the median needs a second reading of the new level,
@@ -216,7 +223,15 @@ def mark_prestige():
         _load()
         _readings.clear()
         _reading_ts.clear()
-        _start_run(time.time(), "prestige confirmed by workflow")
+        _start_run(time.time(), "prestige confirmed by workflow", prestige=True)
+
+
+def prestiged_at():
+    """When the game last prestiged (epoch seconds; 0.0 when none was seen);
+    persisted across restarts with the run state."""
+    with _LOCK:
+        _load()
+        return float(_run.get("prestiged_at") or 0.0)
 
 
 def run_start_ts():
@@ -401,7 +416,7 @@ def reset_for_tests():
         _reading_ts.clear()
         _xp.clear()
         _run.update({"run_start_ts": 0.0, "best_level": 0, "last_levelup_ts": 0.0, "levelups": [],
-                     "predict_first": None})
+                     "predict_first": None, "prestiged_at": 0.0})
 
 
 PP_GROWTH_LOG = math.log(_PP_GROWTH)

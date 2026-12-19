@@ -192,6 +192,7 @@ const STEP_FIELDS = {
   ],
   'stats_export': [
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed export (clipboard unavailable, button not found) skips the step instead of failing the workflow.'},
+    {k:'max_age_s',           label:'Reuse an Export Younger Than (s)', type:'num', step:60, hint:'For a workflow that needs the export: a usable export (taken after the last prestige) younger than this is shared and the step does not export again. Blank = always export.'},
   ],
   'read_currency_panel': [
     {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), stars (Super Stars and the zodiac). Blank = all four. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
@@ -300,6 +301,7 @@ const STEP_FIELDS = {
     {k:'veins',               label:'Vein Zones of the First Costs',  type:'text', hint:'The vein zone of each vein cost, in row order: one zone (Gild Statue, zone unlocks: the first cost) or a comma list (World 3 Monument: Valley,Jungle,Volcano). Zones: Stone, Magma, Virtual, Space, Cloud, Atomic, Deepsea, Beach, Valley, Jungle, Volcano. Short veins are farmed on the zone\'s last floor (Virtual = 24) with the Veinmorpher, and star following prefers that zone. Owner 2026-12-19: the target farms the LAST missing resource of its cost list (bars and veins), one at a time. Stone/Magma: no known floor range, waits.'},
     {k:'export_key',          label:'Stats Export Key (done)',        type:'text', hint:'Optional: a key of the stats export (temp/stats_export/latest.json "stats"), "name" or "name[index]", that counts this purchase. With Done At, the target counts as bought once the export reads at least that, without opening the page (a purchase made by hand is picked up). Only for keys whose meaning was checked, e.g. vein_researched_array (zone vein research bought: 10 after Jungle).'},
     {k:'export_done_at',      label:'Stats Export Done At',           type:'num', step:1, hint:'The export value that means bought (e.g. 11 for Unlock Volcano Zone Veins).'},
+    {k:'export_max_age_s',    label:'Export On Demand Older Than (s)', type:'num', step:60, hint:'With a Stats Export Key: when the usable export is older than this (or from before the last prestige), the target runs the stats export itself (on the mine, holding the action lock) before judging done. Blank/0 = only the scheduled exports.'},
     {k:'label_dy',            label:'Label Offset (px)',              type:'num', step:1, hint:'Moves the row anchor from the label template to where a one-line label sits; a two-line Workshop label with the template on its first line needs +20.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
