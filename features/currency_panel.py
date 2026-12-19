@@ -429,6 +429,7 @@ def _publish(result, started, log):
         state.currency_panel = merged
         state.currency_panel_ts = now
         state.currency_panel_tabs = list(result["tabs"])
+        # `started` is time.monotonic() (scan); `now` is the wall clock for the age checks
         _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {time.monotonic() - started:.1f}s", log)
     stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
     for tab in result.get("requested") or result["tabs"]:

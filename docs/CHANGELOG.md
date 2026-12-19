@@ -16,7 +16,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 - Request: "The stats export contains a record of what upgrades have been purchased. We also have a resource reading mechanism from the resource overview page. These combined should make browsing to target pages unnecessary except for purchase. [...] consolidate data collection so that single data grabs are shared between places that use it."
 - New `features/game_data.py`: the latest stats export (parsed once per file change; `export_value("key")` / `"key[i]"`) and the Currencies panel balances with a timestamp per tab (`state.currency_panel_tab_ts`; `balance("Infernite")` = bars, `balance("Jungle veins")`, `refresh(tabs, max_age_s, ...)` reads only the stale tabs). A failed scan drops the times of the tabs it asked for and, as before, makes every balance unknown until a good read.
-- `features/currency_panel.py`: a scan now merges its tabs into `state.currency_panel` instead of replacing the dataset (a read of `ores_w2` keeps the `chests` veins). Fixed the read-time log (`read ores_w2 in 1791963560.8s`: `time.time()` minus a monotonic start).
+- `features/currency_panel.py`: a scan now merges its tabs into `state.currency_panel` instead of replacing the dataset (a read of `ores_w2` keeps the `chests` veins).
 - Step `read_currency_panel` gains `max_age_s` (validation and the dashboard editor): tabs read within that many seconds by anyone are not read again. The Craft + Buy sale uses 60 s, so a target's read is shared. `econ.world2_count` and star chasing (`zodiac._read_levels`) read through `game_data`.
 - `features/targets.py`: each page visit reads the cost amounts ("have/need", `read_needs`; an amount that disagrees with the box colour is dropped) and stores them in `temp/targets.json` `_needs` with the purchase count. Between visits `_data_check` judges each cost from the panel balance against that amount: while a cost is short the page stays closed (the vein farm and bar farm decisions use the data's met list); it opens to buy when every known cost is met, when nothing is known (amounts unread, a stale tab, gems only) and at least every `PAGE_RECHECK_S` (30 min). Buy-only targets use the same check.
 - Steps can name `export_key` / `export_done_at`: counted as bought once the export reads at least that (a purchase made by hand); never takes a count back. Set on "Unlock Volcano Zone Veins" (`vein_researched_array` >= 11; the count is 10 after Jungle, history in the development notes).
@@ -110,6 +110,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner: "Why is bot on deepest floor?" After the 12:57 restart (PR #117 deploy) the miner climbed to floor 72 (STAR_CHASE_FROM_FLOOR; the climb state is not kept over a restart). The first star floor panel look at 12:58:16 (the first gRPC input after the start) did not open Floor Select; `refresh_sign_floors` returned None without a log line, and `_sign_looked` made the next look wait SIGN_RECHECK_S (600 s). A star buff ran 13:00-13:05 with "known star floors []" and the miner stayed on 72.
 - `refresh_sign_floors` logs "[FLOORS] star floor panel did not open: signs not read, retry in 60s"; `_star_signs_due` retries after `floors.SIGN_RETRY_S` (60 s) when the last look is newer than the last read. A good read keeps the 600 s re-read.
 - Verified: `tests.test_star_parity` (two new tests), `tests.test_sign_rotation`, `tests.test_buff_no_park_log`, `tests.test_policy_activities`. Unverified: why that one panel open failed (a lost first gRPC tap or a game screen not ready).
+### Currencies panel: the logged scan duration (fix)
+
+- Live 2026-12-18 16:05: `[CURRENCY] read ores_w2 in 1791963560.7s`. `_publish`
+  subtracted the scan's `time.monotonic()` start from `time.time()`. The log
+  now uses the monotonic clock; `currency_panel_ts` stays wall clock (the
+  age checks, `econ.world2_bars`). Log only: no read, value or timestamp
+  changed.
+- Verified: new `test_the_logged_duration_is_the_scan_time` in
+  `tests/test_currency_panel.py` (fails on the old line with 1791963560.2 s,
+  passes now); `test_currency_panel` 29 tests OK.
 
 ### Craft + Buy: sell by World 2 bar targets (owner, PR)
 
