@@ -1474,7 +1474,7 @@ class LastMissingResourceTest(unittest.TestCase):
         self.assertEqual(pick(self.PLAT9, [True, False, True, True, True, False]), ("bar", "Tin"))
         self.assertEqual(pick(self.VOLCANO, [False, False, True]), ("bar", "Infernite"))   # bars before veins
         self.assertEqual(pick(self.VOLCANO, [False, True, True]), ("veins", "Jungle", 66))
-        self.assertEqual(pick(self.MONUMENT, [True, False, False, False]), ("veins", "Volcano", 72))
+        self.assertEqual(pick(self.MONUMENT, [True, False, False, False]), ("veins", "Volcano", 70))  # owner: floor 70
         self.assertEqual(pick(self.MONUMENT, [True, False, True, False]), ("veins", "Jungle", 66))
         self.assertIsNone(pick(self.MONUMENT, [True, True, True, False]))                 # gems only
         self.assertEqual(pick(self.SPAWN, [False, None, True]), ("bar", "Cyrogem"))        # unread = missing
@@ -1542,10 +1542,12 @@ class LastMissingResourceTest(unittest.TestCase):
                                   side_effect=lambda _i: targets._charges.update(plenty=0, transmuter=0)), \
                 mock.patch.object(floors, "target_yield", return_value=""), \
                 mock.patch.object(floors, "_max_floor", 72):
+            self.assertEqual(targets.vein_farm_floor("Volcano"), 70)
+            self.assertEqual(targets.vein_farm_floor("Jungle"), 66)
             try:
                 r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                                  lambda m: None, cfg)
-                self.assertIn("floor 72 for ['Volcano veins']", r)
+                self.assertIn("floor 70 for ['Volcano veins']", r)
                 self.assertEqual(state.target_veins, "Volcano")
             finally:
                 targets.release()

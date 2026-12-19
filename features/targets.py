@@ -274,11 +274,20 @@ def pick_resource(cfg, met):
     return pick
 
 
+# Owner 2026-12-19: Volcano veins are farmed on floor 70, the Volcano floor that
+# costs no gem income (floors 67-68 lower it directly, 71-72 through the game
+# speed). Zones not listed use their last floor.
+VEIN_FARM_FLOORS = {"volcano": 70}
+
+
 def vein_farm_floor(zone):
     """Owner 2026-12-07: a target farms its short veins on the last floor of
-    the vein zone (Virtual 19-24 -> 24); None for a zone without a range."""
+    the vein zone (Virtual 19-24 -> 24), unless VEIN_FARM_FLOORS names
+    another floor (Volcano -> 70); None for a zone without a range."""
     rng = ore_map.zone_floors(zone) if zone else None
-    return rng[1] if rng else None
+    if not rng:
+        return None
+    return VEIN_FARM_FLOORS.get(str(zone).strip().lower(), rng[1])
 
 
 def vein_short_zone():

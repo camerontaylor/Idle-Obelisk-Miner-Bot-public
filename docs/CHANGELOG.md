@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Volcano veins farmed on floor 70 (owner, runtime)
+
+- Request: "Specify target floor for the collection of volcano veins to floor 70. That's the one that doesn't impact gem income (either directly on the first 2, or via game speed on the final 2)."
+- `features/targets.py` `VEIN_FARM_FLOORS = {"volcano": 70}`: `vein_farm_floor` returns it for Volcano, the zone's last floor (72) otherwise. Live effect: the World 3 Monument farms its Volcano veins on floor 70 instead of 72.
+- Tests: test_targets (pick and monument tick expect 70; Jungle stays 66).
+
 ### Targets: only gems short -> release, buy-only looks, the next target farms (owner, runtime)
 
 - Problem (owner: "Bot appears to be mining for resource that it has an overkill amount of. (Just missing gems.) Preferred action would be to collect resources for the next target."): Volcano Vein Spawn Rate 2x read Cyrogem 2.46e10/8.75e9 and Pinnaclite 2.42e10/8.75e9 (met), gems short, and stayed armed on floor 72 for Pinnaclite: with nothing farmable missing, `pick_resource` returned None and the tick fell back to the last bar. The World 3 Monument (short Volcano veins) stayed queued behind it.
