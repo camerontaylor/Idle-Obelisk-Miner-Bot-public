@@ -431,6 +431,23 @@ class UpgradesTickTest(_Base):
         self.assertEqual(targets.level_read(NAME), 13)
         self.assertIn(f"[TARGET] {NAME}: armed (Plenty+Transmuter 2058); prestige held", self.logs)
 
+    def test_a_page_that_did_not_open_keeps_the_target_armed(self):
+        # 2026-12-20 09:28 / 09:45: both World 3 targets were released for it
+        self.arm()
+        targets._open_fails.clear()
+        with mock.patch.object(targets, "_upgrades_data_check", return_value=None):
+            for i in range(targets.PAGE_OPEN_TRIES - 1):
+                targets._last_check = 0.0
+                r = self.tick(check=lambda *a, **k: ("page did not open", None, False))
+                self.assertEqual(r, "page did not open")
+                self.assertTrue(targets._armed)
+                self.assertEqual(state.target_hold, NAME)
+            targets._last_check = 0.0
+            self.tick(check=lambda *a, **k: ("page did not open", None, False))
+        self.assertFalse(targets._armed)                     # the 5th in a row releases
+        self.assertTrue(any("still armed, again in" in m for m in self.logs))
+        targets._open_fails.clear()
+
     def test_a_failed_buy_is_logged_and_rechecked_soon(self):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             if not allow_buy:

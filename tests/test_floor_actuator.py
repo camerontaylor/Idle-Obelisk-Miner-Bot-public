@@ -166,7 +166,31 @@ class ReconcileTest(unittest.TestCase):
         move.assert_not_called()
         self.assertFalse(auto.call_args[0][0])
 
+    def test_a_confirmed_floor_skips_the_panel_until_the_recheck(self):
+        # 2026-12-20: the target claim opened Floor Select every ~31 s on its
+        # farm floor; failed opens came in bursts and released the target
+        actuator._panel_confirmed.clear()
+        claim = Claim("target_farm", 73)
+        with mock.patch.object(targets, "move_to", return_value="on floor 73") as move, \
+                mock.patch.object(targets, "note_farmed") as farmed:
+            first, _a = self._reconcile(claim, _beliefs(73), now=1000.0)
+            second, auto = self._reconcile(claim, _beliefs(73), now=1031.0)
+            guessed, _a = self._reconcile(claim, _beliefs(73, exact=False), now=1062.0)
+            later, _a = self._reconcile(claim, _beliefs(73), now=1000.0 + actuator.KNOWN_FLOOR_RECHECK_S + 1)
+        self.assertEqual((first, second, later), ("on floor 73", "on floor 73 (tracked)", "on floor 73"))
+        self.assertNotEqual(guessed, "on floor 73 (tracked)")      # not exact: no skip
+        self.assertEqual(move.call_count, 2)
+        self.assertFalse(auto.call_args[0][0])                     # Auto stays off on the farm floor
+        self.assertGreaterEqual(farmed.call_count, 2)
+        # a move to another floor forgets the confirmation
+        with mock.patch.object(targets, "move_to", return_value="moved to floor 54") as move:
+            self._reconcile(Claim("star_park", 54), _beliefs(73), now=1400.0)
+        with mock.patch.object(targets, "move_to", return_value="on floor 73") as move:
+            self._reconcile(claim, _beliefs(73), now=1401.0)
+        move.assert_called_once()
+
     def test_already_there_is_reported_by_the_panel(self):
+        actuator._panel_confirmed.clear()
         claim = Claim("star_follow", 40)
         with mock.patch.object(targets, "move_to", return_value="on floor 40") as move:
             result, _auto = self._reconcile(claim, _beliefs(40))

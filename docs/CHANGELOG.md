@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Fewer Floor Select opens on a held floor; an Upgrades page that did not open keeps the target (runtime)
+
+- Watcher 10:00: 11x "floor claim: target_farm -> floor panel did not open" (09:18-09:25) and 4 more (09:49-09:50); "Upgrade Pickaxe 102: page check failed (page did not open)" 09:28 and "W3 Pickaxe Damage 10" 09:45 released both targets. The target claim opened Floor Select every ~31 s only to read "on floor 73" (the panel button was not covered on a 10:00 frame; the failures come in bursts).
+- `features/actuators/floor.py`: a move claim for the floor the miner is exactly known to be on (tracked floor not stale) skips the panel for `KNOWN_FLOOR_RECHECK_S` (300 s) after Floor Select last showed it there ("on floor 73 (tracked)"); Auto stays off and the target's farm mark is kept. Any move forgets the confirmation.
+- `features/targets.py` `upgrades_tick`: "page did not open" keeps the hold and looks again in 60 s, up to `PAGE_OPEN_TRIES` (5) in a row, as on the Construct/Workshop pages since 2026-12-19.
+- Judged as intended or transient: "W3 Pickaxe Damage 10 ... held for Upgrade Pickaxe 102 (Omeletite: an amount is not known)" 09:40 (right after a pickaxe buy its level was 94 while its stored cost was for 93, so the earlier target's need was unknown and the hold is the safe answer); one stats_export abort 09:55; one "[SUITS] Drones page did not open" 09:02.
+- Tests: test_floor_actuator, test_upgrade_targets; test_targets, test_autoplay, test_star_parity.
+
 ### World 3 level boxes read (runtime)
 
 - Watcher 09:00: W3 Pickaxe Damage 10 tapped Buy six times (08:21-08:53), each "0/10 ... Buy tapped, no visible change". The buys took: the cost grew 8.07e9 x N (4.03e10, 4.84e10, 5.65e10) and the after-Buy frame shows "6/50". A World 3 row's level box has a green outline 34-40 px above the row top, not the black one 40-49 px above, so `upgrade_rows.has_level_box` said "no box" and the level read 0. It now also takes the green outline.
