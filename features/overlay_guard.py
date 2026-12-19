@@ -22,6 +22,10 @@ waited for):
                 Back is never sent while the game itself has the focus.
   game menu     a menu page, the main menu or the floor panel left open
                 -> features.ui_nav.back_to_mine (taps known close buttons only)
+  tap to        a full-screen game celebration that waits for a tap ("WORLD 3
+  continue      UNLOCKED! ... Tap anywhere to continue", 2026-12-20 02:21 after
+                the World 3 Monument was built: 40 min of "game not running")
+                -> one tap on that label, at most MAX_CONTINUES per stall
   anything else no input. After ESCALATE_S of stall: one "[OVERLAY] stalled"
                 line and an incident bundle (temp/incidents) for the watcher.
 
@@ -44,6 +48,10 @@ SHEET_ROWS = (1100, 1600)
 SHEET_WHITE = 235        # min channel of a "near-white" pixel
 SHEET_FRAC = 0.5
 MENU_PAGES = ("menu_page", "main_menu", "floor_panel", "currency_panel", "stat_pages")
+CONTINUE_TPL = "workflows/hud/tap_to_continue_tpl.png"   # "Tap anywhere to continue" (tests/data/overlay/world3_unlocked.png)
+CONTINUE_ROI = (0, 900, 900, 1500)
+CONTINUE_THR = 0.85                                       # 1.000 on its frame, <= 0.50 on every other fixture
+MAX_CONTINUES = 2
 
 _thread = None
 _stop_evt = threading.Event()
@@ -57,6 +65,7 @@ class _Host:
         self.since = None         # first check that saw the game not running
         self.backs = 0
         self.closes = 0
+        self.continues = 0
         self.escalated = False
         self.last_kind = None
 
@@ -87,8 +96,20 @@ def classify(img):
         return "no screenshot"
     if white_fraction(img) >= SHEET_FRAC:
         return "system_sheet"
+    if continue_label(img) is not None:
+        return "tap_to_continue"
     from features import ui_nav
     return ui_nav.where(img)
+
+
+def continue_label(img):
+    """(x, y) of a "Tap anywhere to continue" label, or None."""
+    if img is None:
+        return None
+    from features import floors
+    gray = floors._gray(img)
+    m = floors._found(gray, CONTINUE_TPL, CONTINUE_ROI, CONTINUE_THR)
+    return (int(m["cx"]), int(m["cy"])) if m["found"] else None
 
 
 def _default_io():
@@ -129,8 +150,12 @@ def _default_io():
         except Exception:
             pass
 
+    def tap(x, y):
+        tapper.tap(x, y, name="overlay continue")
+
     return {"running": lambda: is_game_running(), "screen": screen, "back": back, "focus": focus,
-            "close_menus": close_menus, "incident": incident, "save": save, "sleep": _stop_evt.wait}
+            "close_menus": close_menus, "incident": incident, "save": save, "sleep": _stop_evt.wait,
+            "tap": tap}
 
 
 def step(host, io=None, log=None, now=None):
@@ -166,6 +191,8 @@ def step(host, io=None, log=None, now=None):
         acted = _with_lock(lambda: _back(host, io, log))
     elif kind in MENU_PAGES and host.closes < MAX_CLOSES:
         acted = _with_lock(lambda: _close(host, io, log))
+    elif kind == "tap_to_continue" and host.continues < MAX_CONTINUES:
+        acted = _with_lock(lambda: _continue(host, io, log, img))
     if acted:
         return 2.0
     if stalled >= ESCALATE_S and not host.escalated:
@@ -220,6 +247,25 @@ def _back(host, io, log):
         _close(host, io, log)
     else:
         log(f"[OVERLAY] after Back: {after}")
+
+
+def _continue(host, io, log, img):
+    """One tap on the "Tap anywhere to continue" label of a fresh frame (the
+    label itself: nothing of the game lies under a full-screen celebration),
+    then the menus it may leave open (the Construct page) are closed."""
+    where = continue_label(img)
+    if where is None:
+        return
+    host.continues += 1
+    log(f"[OVERLAY] a 'Tap anywhere to continue' screen -> one tap on the label "
+        f"({host.continues}/{MAX_CONTINUES})")
+    io["tap"](*where)
+    io["sleep"](1.5)
+    after, _pkg = _kind(io["screen"](), io)
+    if after in MENU_PAGES:
+        _close(host, io, log)
+    else:
+        log(f"[OVERLAY] after the tap: {after}")
 
 
 def _close(host, io, log):

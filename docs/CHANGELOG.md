@@ -10,6 +10,15 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-20
+
+### World 3 Monument built; "Tap anywhere to continue" screens cleared by the overlay guard
+
+- 02:20:49 `[TARGET] World 3 Monument (buy only): Buy tapped, page covered (dialog?)`: the Build worked and the game showed a full-screen "WORLD 3 UNLOCKED! ... World 3 Statues can now be built! / Tap anywhere to continue". `[RUNNING]` went False at 02:21:40 and every feature skipped "game not running" for about 40 min (the watcher reported it at 03:00). The automator dismissed it at 03:00 (own pause; a fresh screenshot showed the screen; one tap on the label, then the menu's X; frame `tests/data/overlay/world3_unlocked.png`). Behind it: Construct -> Monuments, "You unlocked even more new stuff"; the next one reads "Obelisk Level 64 To Unlock". Toasts afterwards: "New Code Unlocked! WTHREEPTWO (Options > Enter Code)", "World 3 Statues can now be Built!", "Chain Drone is now Grade 25!".
+- `features/overlay_guard.py`: new screen kind `tap_to_continue` (template `images/workflows/hud/tap_to_continue_tpl.png`, the "Tap anywhere to continue" label; 1.000 on its frame, at most 0.50 on every other fixture). After the usual 60 s of "not running" the guard taps that label once (at most `MAX_CONTINUES` 2 per stall, holding the action lock, never while paused) and closes the menus it leaves open.
+- `config/config_workflows.py` World 3 Monument: `export_key` `worlds_unlocked`, `export_done_at` 3 (2 in the 02:09 export, before the build), so the next export counts it bought (the covered page meant no count).
+- Tests: test_overlay_guard (the kind, the label position, no match on other frames, one tap then the menus closed, no Back key), test_targets.
+
 ## 2026-12-19
 
 ### Targets: a later purchase never spends what an earlier target needs (owner, runtime)

@@ -1052,7 +1052,11 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'World 3 Monument', 'page': 'construct_monuments',
              'row_template': 'workflows/targets/monuments_build_cost_tpl', 'veins': 'Valley,Jungle,Volcano',
              'costs': '-,-,-,-', 'purchases': 1, 'min_charges': 0, 'check_every_s': 300,
-             'gems_short_ok': True},
+             'gems_short_ok': True,
+             # Built 2026-12-20 02:20:49 (the Build tap was followed by the full-screen
+             # "WORLD 3 UNLOCKED!" celebration, so the purchase was not counted); the
+             # export's worlds_unlocked was 2 before, so 3 = built.
+             'export_key': 'worlds_unlocked', 'export_done_at': 3},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs
