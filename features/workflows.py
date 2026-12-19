@@ -1769,7 +1769,10 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
         # A saved arm whose step was renamed or removed holds nothing
         # (2026-12-17): it must not queue the other targets behind it.
         armed = ""
-    if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"]:
+    if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"] \
+            and not targets.waiting_gems(cfg["name"]):
+        # (A step waiting only for gems holds nothing and only looks to buy,
+        # like a buy-only step: owner 2026-12-19.)
         return f"{cfg['name']} queued behind {armed} (armed)"
     for other in (wf or {}).get("steps") or []:
         if other is step or armed == cfg["name"]:

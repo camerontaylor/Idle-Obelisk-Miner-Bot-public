@@ -168,6 +168,8 @@ _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _pick = None           # what the armed target farms: ("bar", name) or ("veins", zone, floor)
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
+_gems_wait = set()     # names whose farmable costs are met and only gems are short
+_last_met = {}         # name -> met list of the last buy-only look
 _vein_short = {}       # name -> vein zone, while that target's veins cost is short
 _buy_only_next = {}    # name -> time of the next look of a buy-only target
 _on_done_retry = {}    # name -> time before which a failed on_done is not retried
@@ -350,7 +352,14 @@ def armed_name():
 
 def waiting_nonbar(name):
     """True while `name` waits for a veins/gems cost (no re-arm before then)."""
-    return time.time() < _blocked_until.get(name, 0.0)
+    return time.time() < _blocked_until.get(name, 0.0) or name in _gems_wait
+
+
+def waiting_gems(name):
+    """True while `name` has every farmable cost met and only waits for gems
+    (owner 2026-12-19): it holds nothing, only looks to buy, and the next
+    target farms meanwhile."""
+    return name in _gems_wait
 
 
 def saving():
@@ -560,7 +569,7 @@ def idle_reason(cfg):
         left = _missing_lib_until.get(name, 0.0) - time.time()
         if left > 0:
             return f"waiting for the row icon {cfg.get('row') or ''} in the library (next look in {int(left)} s)"
-    if not cfg.get("farm", True):
+    if not cfg.get("farm", True) or (name in _gems_wait and not (holds or saved)):
         left = _buy_only_next.get(name, 0.0) - time.time()
         return f"buy only (next look in {int(left)} s)" if left > 0 else ""
     if cfg.get("page") == "challenge":
@@ -631,6 +640,7 @@ def buy_only_tick(screen, tap, sleep, log, cfg):
     else:
         result, row, done_now = check_page(screen, tap, sleep, log, cfg)
     if row is not None:
+        _last_met[name] = list(row["met"])
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}"
                          for c, m in zip(cfg["costs"], row["met"]))
         log(f"[TARGET] {name} (buy only): {result}; costs {marks}")
@@ -1850,6 +1860,33 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     return f"farming floor {floor} for {wanted_bars}"
 
 
+def _gems_only_short(cfg, met):
+    """True when a `gems_short_ok` step has nothing farmable missing
+    (pick_resource) and a gem box is not read met: only gems hold the Buy."""
+    if not cfg.get("gems_short_ok") or pick_resource(cfg, met) is not None:
+        return False
+    if any(m is False for i, m in enumerate(met) if i not in gem_boxes(cfg)):
+        return False          # a short cost the farm cannot fix (vein zone without floors)
+    return any((met[i] if i < len(met) else None) is not True for i in gem_boxes(cfg))
+
+
+def _gems_wait_tick(screen, tap, sleep, log, cfg):
+    """A look of a target waiting for gems only: buy_only_tick (shared data,
+    the page when needed, a lit Buy is tapped). When the look shows a
+    farmable cost short again (bars spent elsewhere), the wait ends and the
+    next tick arms the target as usual."""
+    name = cfg["name"]
+    result = buy_only_tick(screen, tap, sleep, log, cfg)
+    if bought(name) >= cfg["purchases"]:
+        _gems_wait.discard(name)
+        return result
+    met = _last_met.pop(name, None)
+    if met is not None and pick_resource(cfg, met) is not None:
+        _gems_wait.discard(name)
+        log(f"[TARGET] {name}: a farmable cost is short again -> armed at the next look")
+    return f"waiting for gems ({result})"
+
+
 def tick(screen, tap, sleep, log, cfg, cancelled=None):
     """One check; returns a short result."""
     global _armed, _farm_floor, _last_check, _unmet, _pick
@@ -1860,12 +1897,15 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
     if bought(name) >= cfg["purchases"]:
         _vein_short.pop(name, None)
         _vein_farm.pop(name, None)
+        _gems_wait.discard(name)
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
         apply_on_done(cfg, log)
         return f"done ({name})"
     if not cfg.get("farm", True):
         return buy_only_tick(screen, tap, sleep, log, cfg)
+    if name in _gems_wait and not _armed and _armed_saved() != name:
+        return _gems_wait_tick(screen, tap, sleep, log, cfg)
     why = floors.target_yield()
     if cfg.get("page") == "challenge":
         # CodeRabbit F9: the yield is decided first, so a challenge tick cannot
@@ -1987,6 +2027,17 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         _pick = pick_resource(cfg, met)
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))
         log(f"[TARGET] {name}: {result}; costs {marks}")
+        if _gems_only_short(cfg, met) and name not in _vein_farm:
+            # Owner 2026-12-19: with every farmable cost met and only gems
+            # short, farming the last bar again is wasted; the hold is freed
+            # so the next target collects its resources, and this one only
+            # looks to buy (buy_only_tick) until a farmable cost runs short.
+            log(f"[TARGET] {name}: only gems short -> released; buy-only looks, the next target farms")
+            release(None)
+            _armed = False
+            _gems_wait.add(name)
+            _buy_only_next[name] = time.time() + cfg["check_every_s"]
+            return "waiting for gems (buy only)"
         if not _unmet and not row["lit"] and name not in _vein_farm:
             log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
     state.target_hold = name

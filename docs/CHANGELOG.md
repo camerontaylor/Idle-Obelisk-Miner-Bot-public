@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Targets: only gems short -> release, buy-only looks, the next target farms (owner, runtime)
+
+- Problem (owner: "Bot appears to be mining for resource that it has an overkill amount of. (Just missing gems.) Preferred action would be to collect resources for the next target."): Volcano Vein Spawn Rate 2x read Cyrogem 2.46e10/8.75e9 and Pinnaclite 2.42e10/8.75e9 (met), gems short, and stayed armed on floor 72 for Pinnaclite: with nothing farmable missing, `pick_resource` returned None and the tick fell back to the last bar. The World 3 Monument (short Volcano veins) stayed queued behind it.
+- `features/targets.py`: when a `gems_short_ok` step has every farmable cost met and only a gem box is not met (`_gems_only_short`; read short or unknown), the hold is released (prestige and floor free) and the step enters a gem wait (`_gems_wait`, `waiting_gems`): each `check_every_s` it does a buy-only look (`buy_only_tick`: shared data, the page when needed, a lit Buy is tapped). When a look finds a farmable cost short again, the wait ends and the step arms as usual. `waiting_nonbar` counts the gem wait, so later steps are not queued behind it; `idle_reason` treats it like a buy-only step.
+- `features/workflows.py` `_target_skip`: a step in the gem wait is not "queued behind" the armed target (it holds nothing and only looks to buy), so it still buys when the gems arrive while the next target farms.
+- `tests/test_upgrade_targets.py`: four step-order tests had gone stale with the Platinize 9 move (failing on `runtime` b67a9f1); their indices now skip the last step.
+- Verified: `tools/run_tests.sh tests.test_targets tests.test_upgrade_targets tests.test_workflow_engine tests.test_workflow_safety` (226 OK; new `test_only_gems_short_releases_for_the_next_target`, `test_gems_wait_step_is_not_queued_behind_an_armed_target`). Unverified in game: the live release and the Monument arming after deploy (check bot.log for "only gems short").
+
 ### Platinize Statue 9 moved to the end of the target queue (owner)
 
 - Request: "Move plat 9 to the end." The step now follows "Challenge: mine floor 61"; Volcano Vein Spawn Rate 2x and the World 3 Monument come first. Platinize 9 was armed (floor 59, Icebloom), and an armed target keeps priority, so the deploy's PRE step removed `_armed`, `_armed_page` and `_farm_floor` from `temp/targets.json` (backup in `~/scratch/obs/`); its `_needs` amounts stay.
