@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Targets: a later purchase never spends what an earlier target needs (owner, runtime)
+
+- Request: "Ensure that lower priority purchases with overlapping requirements are not purchased before earlier ones. Ie. Don't spend the gems on plat 9 before world 3."
+- `features/targets.py` `purchase_held(cfg)`, checked right before the Buy tap on the Construct/Workshop rows (`check_page`) and on the Upgrades page (`check_upgrades_page`): for every unfinished, enabled target earlier in the queue that shares a resource (gems, a bar, a vein zone, gold), the balance after this purchase must still cover that target's stored amount; otherwise the result is "held for <target> (...)" and nothing is tapped. An unknown amount or balance also holds (missing means never). Farming is unchanged: the later target still collects its resources.
+- Live case: Platinize 9 (gems 4500, Valley veins 850e3) waits for the World 3 Monument (gems 7500, Valley veins 750e3), which is earlier in the queue.
+- `_walk_target_steps` (the queue walk, nested `if` steps included) is shared with `bars_still_needed`.
+- Tests: test_targets PurchasePriorityTest (gems held for the monument, enough for both, Valley veins shared, unknown amount holds, a done target claims nothing, the first target is never held, check_page taps nothing when held); test_game_data, test_upgrade_targets, test_econ.
+
 ### HUD gems read on gray frames; misread cost amounts cleared (runtime)
 
 - Live after PR #121 (14:48): the World 3 Monument's data check showed "gems ?". The level scan passes its cached gray frame and `game_data.read_hud` took BGR frames only; gold kept reaching temp/metrics.csv through its own reader. `read_hud` now takes gray frames (gold 1.53e16 and gems 419 on the gray fixture).

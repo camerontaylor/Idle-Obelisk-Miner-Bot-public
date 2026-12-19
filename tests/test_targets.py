@@ -1554,3 +1554,72 @@ class LastMissingResourceTest(unittest.TestCase):
                 targets._vein_farm.clear()
                 targets._vein_short.clear()
                 targets._charges.clear()
+
+
+class PurchasePriorityTest(unittest.TestCase):
+    """Owner 2026-12-19: "Ensure that lower priority purchases with overlapping
+    requirements are not purchased before earlier ones. Ie. Don't spend the
+    gems on plat 9 before world 3." """
+
+    MON = {"type": "target_upgrade", "name": "World 3 Monument", "page": "construct_monuments",
+           "veins": "Valley,Jungle,Volcano", "costs": "-,-,-,-", "purchases": 1, "gems_short_ok": True}
+    UPG = {"type": "target_upgrade", "name": "Fuel", "page": "upgrades", "row": "w2_fuel_save_chance",
+           "level": 13, "costs": "Infernite", "purchases": 1}
+    PLAT = {"type": "target_upgrade", "name": "Platinize Statue 9 (Valley)", "page": "construct_platinize",
+            "veins": "Valley", "costs": "-,Tin,Frostbite,Icebloom,Pinguinus,-", "purchases": 1,
+            "gems_short_ok": True, "check_every_s": 300}
+
+    def setUp(self):
+        from config import config_workflows as cw
+        from features import game_data
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.balances = {}
+        for p in (mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "t.json"),
+                  mock.patch.object(cw, "WORKFLOWS", {"target_upgrade": {"steps": [self.MON, self.UPG, self.PLAT]}}),
+                  mock.patch.object(game_data, "prestiged_at", return_value=0.0),
+                  mock.patch.object(game_data, "balance",
+                                    side_effect=lambda res, max_age_s=None, now=None: self.balances.get(res))):
+            p.start()
+            self.addCleanup(p.stop)
+        targets._note_needs("World 3 Monument", [750e3, 750e3, 750e3, 7500.0])
+        targets._note_needs("Platinize Statue 9 (Valley)", [850e3, 1e16, 3.47e12, 3.33e12, 3.08e12, 4500.0])
+        self.cfg = dict(self.PLAT, costs=targets.parse_costs(self.PLAT["costs"]))
+        self.balances.update({"Valley veins": 7e6, "Tin": 1.1e16, "Frostbite": 4e12, "Icebloom": 4e12,
+                              "Pinguinus": 4e12})
+
+    def test_gems_stay_with_the_earlier_monument(self):
+        self.balances["gems"] = 5000.0                    # Platinize 9 affordable, the monument not
+        held = targets.purchase_held(self.cfg)
+        self.assertIn("held for World 3 Monument (gems", held)
+        self.balances["gems"] = 12000.0                   # enough for both
+        self.assertEqual(targets.purchase_held(self.cfg), "")
+        self.balances["Valley veins"] = 1.2e6             # Valley veins shared too: 1.2e6 - 850e3 < 750e3
+        self.assertIn("Valley veins", targets.purchase_held(self.cfg))
+
+    def test_unknown_amounts_hold_and_done_targets_do_not(self):
+        self.balances["gems"] = None
+        self.assertIn("not known", targets.purchase_held(self.cfg))
+        self.balances["gems"] = 5000.0
+        targets._add_bought("World 3 Monument")           # done: it no longer claims anything
+        self.assertEqual(targets.purchase_held(self.cfg), "")
+
+    def test_the_first_target_is_never_held(self):
+        cfg = dict(self.MON, costs=targets.parse_costs(self.MON["costs"]))
+        self.balances["gems"] = 7600.0
+        self.assertEqual(targets.purchase_held(cfg), "")
+
+    def test_check_page_does_not_tap_a_held_buy(self):
+        row = {"cy": 685, "met": [True] * 6, "lit": True, "buy": (708, 611)}
+        taps = []
+        cfg = dict(self.cfg, row_template="x.png")
+        self.balances["gems"] = 5000.0
+        with mock.patch.object(targets, "_open_page", return_value=_img("construct_statues_lit.png")), \
+                mock.patch.object(targets, "read_row", return_value=row), \
+                mock.patch.object(targets, "read_needs", return_value=[850e3, 1e16, 3.47e12, 3.33e12, 3.08e12, 4500.0]), \
+                mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_close_page"):
+            result, out, bought = targets.check_page(None, lambda *a: taps.append(a), lambda s: None,
+                                                     lambda m: None, cfg)
+        self.assertIn("held for World 3 Monument", result)
+        self.assertFalse(bought)
+        self.assertEqual(taps, [])

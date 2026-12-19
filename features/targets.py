@@ -1012,6 +1012,93 @@ def _sync_export_done(cfg, log):
     return True
 
 
+def _walk_target_steps(steps):
+    """The `target_upgrade` steps of a step list in run order. Targets inside
+    `if` branches and `else_steps` count too (CodeRabbit, PR #120); a
+    disabled `if` hides everything under it, as at runtime."""
+    for st in steps or []:
+        if not isinstance(st, dict) or st.get("_disabled"):
+            continue
+        if st.get("type") == "if":
+            for br in st.get("branches") or []:
+                if isinstance(br, dict):
+                    yield from _walk_target_steps(br.get("steps"))
+            yield from _walk_target_steps(st.get("else_steps"))
+        elif st.get("type") == "target_upgrade":
+            yield st
+
+
+def _step_name(step):
+    return str(step.get("name") or step.get("row_template") or "target")
+
+
+def _claims(step):
+    """{resource: amount this target still has to pay} for one target (a raw
+    step or a normalised cfg): the stored cost amounts of a Construct row
+    (cost_resources order), or the bar and gold of the Upgrades row's next
+    level. An amount is None when it was never read (or is stale)."""
+    name = _step_name(step)
+    costs = step.get("costs")
+    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    norm = {"costs": costs, "veins": step.get("veins") or "", "gems_short_ok": step.get("gems_short_ok") is True}
+    if step.get("page") == UPGRADES_PAGE:
+        data = _load()
+        entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
+        from features import game_data
+        ok = isinstance(entry, dict) and entry.get("level") == level_read(name) \
+            and game_data.after_prestige(entry.get("ts"))
+        out = {}
+        if costs and costs[0]:
+            out[costs[0]] = entry.get("bar_need") if ok else None
+        out["gold"] = entry.get("gold_need") if ok else None
+        return out
+    needs = stored_needs(name) or []
+    return {res: (needs[i] if i < len(needs) else None)
+            for i, res in enumerate(cost_resources(norm)) if res}
+
+
+def purchase_held(cfg):
+    """Owner 2026-12-19: a lower-priority purchase must not spend what an
+    earlier target in the queue still needs ("don't spend the gems on plat 9
+    before world 3"). For every unfinished, enabled target before `cfg` in the
+    queue that shares a resource with it, the balance after this purchase
+    must still cover that target's amount. Returns "" when the Buy may go
+    ahead, else the reason (also when an amount or balance is unknown:
+    missing means never)."""
+    from features import game_data
+    name = cfg["name"]
+    try:
+        from config import config_workflows as cfg_wf
+        workflows = list(cfg_wf.WORKFLOWS.values())
+    except Exception:
+        return "the target queue could not be read"
+    earlier = []
+    for wf in workflows:
+        steps = list(_walk_target_steps((wf or {}).get("steps")))
+        names = [_step_name(st) for st in steps]
+        if name not in names:
+            continue
+        earlier = [st for st in steps[:names.index(name)] if not step_done(st)]
+        break
+    if not earlier:
+        return ""
+    mine = _claims(cfg)
+    max_age = float(cfg.get("check_every_s") or 300.0)
+    for st in earlier:
+        theirs = _claims(st)
+        for res, need in mine.items():
+            if res not in theirs:
+                continue
+            other = theirs[res]
+            have = game_data.balance(res, max_age_s=max_age)
+            if need is None or other is None or have is None:
+                return f"held for {_step_name(st)} ({res}: an amount is not known)"
+            if have - need < other:
+                return (f"held for {_step_name(st)} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
+                        f"would leave less than its {_fmt_amount(other)})")
+    return ""
+
+
 def bars_still_needed():
     """Bar names (the ore behind each bar) that an unfinished target still
     needs: every `target_upgrade` step in the loaded workflows that is not
@@ -1024,23 +1111,9 @@ def bars_still_needed():
     except Exception:
         return None
 
-    def walk(steps):
-        # Targets inside `if` branches and `else_steps` count too (CodeRabbit,
-        # PR #120); a disabled `if` hides everything under it, as at runtime.
-        for st in steps or []:
-            if not isinstance(st, dict) or st.get("_disabled"):
-                continue
-            if st.get("type") == "if":
-                for br in st.get("branches") or []:
-                    if isinstance(br, dict):
-                        yield from walk(br.get("steps"))
-                yield from walk(st.get("else_steps"))
-            elif st.get("type") == "target_upgrade":
-                yield st
-
     out = []
     for wf in workflows:
-        for st in walk((wf or {}).get("steps")):
+        for st in _walk_target_steps((wf or {}).get("steps")):
             if step_done(st):
                 continue
             for bar in parse_costs(st.get("costs")):
@@ -1268,6 +1341,10 @@ def check_page(screen, tap, sleep, log, cfg):
             pass      # the amounts are a shortcut; the page check stands without them
         if not row["lit"]:
             return "not affordable yet", row, False
+        held = purchase_held(cfg)
+        if held:
+            # Owner 2026-12-19: an earlier target with the same resource goes first.
+            return held, row, False
         lay = LAYOUTS[page]
         before = None
         if lay["level"]:
@@ -1496,6 +1573,10 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return ("gold short" if gold_met is False else "gold cost unread"), info, False
         if not allow_buy:
             return "costs met", info, False
+        held = purchase_held(cfg)
+        if held:
+            # Owner 2026-12-19: an earlier target with the same resource goes first.
+            return held, info, False
         # The row must be still: re-find it on fresh frames until its top
         # repeats (2026-12-16: the tap came ~1 s after a 600 ms fling).
         settled = False
