@@ -612,6 +612,10 @@ def _add_bought(name):
     data = _load()
     data[name] = int(data.get(name, 0)) + 1
     _save(data)
+    # The purchase spent bars/veins: no reader may share a balance read before it
+    # (the sale would compare a pre-purchase count with SELL_BAR_TARGETS).
+    from features import game_data
+    game_data.invalidate()
     return data[name]
 
 
@@ -806,10 +810,11 @@ def data_progress(cfg, max_age_s, now=None):
 
 def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     """Decide from the shared data whether the page needs opening. Returns
-    (result, row) when the data shows a cost short (the page stays closed),
-    None when the page must be opened: amounts never read, every known cost
-    met (a purchase visit), nothing known, or PAGE_RECHECK_S since the last
-    visit. Reads the Currencies tabs the costs live on when they are older
+    (result, row) when every required cost is known and one is short (the
+    page stays closed), None when the page must be opened: amounts never
+    read, a required cost unknown (gems, unless `gems_short_ok` makes the gem
+    box irrelevant), every cost met (a purchase visit), or PAGE_RECHECK_S
+    since the last visit. Reads the Currencies tabs the costs live on when they are older
     than check_every_s (a read by the sale moments ago is shared)."""
     from features import game_data
     name = cfg["name"]
@@ -825,8 +830,12 @@ def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     if progress is None:
         return None
     met, detail = progress
-    known = [m for m in met if m is not None]
-    if not known or all(known):
+    gem_box = len(cfg.get("costs") or []) - 1 if cfg.get("gems_short_ok") else None
+    if any(m is None and i != gem_box for i, m in enumerate(met)):
+        # A required cost the data cannot see (gems, an unread amount, a stale
+        # tab) may be the blocker that releases the hold: the page decides.
+        return None
+    if all(met):
         return None
     return f"short by the data ({', '.join(detail)})", {"met": met, "lit": False, "source": "data"}
 
@@ -869,11 +878,24 @@ def bars_still_needed():
         workflows = list(cfg_wf.WORKFLOWS.values())
     except Exception:
         return None
+
+    def walk(steps):
+        # Targets inside `if` branches and `else_steps` count too (CodeRabbit,
+        # PR #120); a disabled `if` hides everything under it, as at runtime.
+        for st in steps or []:
+            if not isinstance(st, dict) or st.get("_disabled"):
+                continue
+            if st.get("type") == "if":
+                for br in st.get("branches") or []:
+                    if isinstance(br, dict):
+                        yield from walk(br.get("steps"))
+                yield from walk(st.get("else_steps"))
+            elif st.get("type") == "target_upgrade":
+                yield st
+
     out = []
     for wf in workflows:
-        for st in (wf or {}).get("steps") or []:
-            if not isinstance(st, dict) or st.get("type") != "target_upgrade" or st.get("_disabled"):
-                continue
+        for st in walk((wf or {}).get("steps")):
             if step_done(st):
                 continue
             for bar in parse_costs(st.get("costs")):

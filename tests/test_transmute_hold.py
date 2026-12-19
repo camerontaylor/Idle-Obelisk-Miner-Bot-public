@@ -245,6 +245,16 @@ class CherrySpendTest(unittest.TestCase):
         self._step(host, {"cherry": False}, now + 1)
         self.assertEqual(host.cherry_tries, 0)
 
+    def test_a_white_panel_resets_even_when_a_gate_refuses(self):
+        # CodeRabbit PR #120: the reset ran only past the slot gate, so an
+        # exhausted counter survived a white frame with auto-fire off.
+        host = th._Host()
+        host.cherry_tries = th.CHERRY_MAX_TRIES
+        _wait, sent, logs, _q = self._step(host, {"cherry": False, "auto": False}, 2000.0)
+        self.assertEqual(sent, [])
+        self.assertTrue(any("auto-fire is off" in m for m in logs), logs)
+        self.assertEqual(host.cherry_tries, 0)
+
     def test_fires_on_when_the_battery_is_empty_or_stacks_unknown(self):
         for view in ({"cherry": True, "counts": {"transmuter": 900, "plenty": 800, "battery": 0}},
                      {"cherry": True},                 # Battery unread

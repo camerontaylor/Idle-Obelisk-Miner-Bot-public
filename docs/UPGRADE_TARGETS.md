@@ -309,8 +309,8 @@ field.
 ### Step and calibration
 
 `config/config_workflows.py`: `{"type": "target_upgrade", "name": "Rainbow
-Vein Chance 15", "page": "upgrades", "row": "w2_rainbow_vein_chance",
-"level": 15, "costs": "Cyrogem", "farm_floor": 70, "arm_floor": 72,
+Vein Chance 10", "page": "upgrades", "row": "w2_rainbow_vein_chance",
+"level": 10, "costs": "Cyrogem", "farm_floor": 70, "arm_floor": 72,
 "min_charges": 1700, "check_every_s": 300}`, queued after "Fuel Save Chance
 13".
 

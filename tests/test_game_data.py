@@ -117,6 +117,14 @@ class BalanceTest(PanelStateMixin, unittest.TestCase):
             self.assertEqual(game_data.refresh(["chests", "ores_w2"], 60, None, None, None), [])
         self.assertEqual(calls, [("chests",)])
 
+    def test_a_failed_scan_makes_every_tab_stale(self):
+        # CodeRabbit PR #120: balances are untrusted after a failed scan, so a
+        # fresh-looking tab must be read again, not shared.
+        self.panel({"ores_w2": {}}, age=10.0)
+        self.assertEqual(game_data.stale_tabs(["ores_w2"], 60), [])
+        state.currency_panel_last_error = "tab 6 (stars) did not select"
+        self.assertEqual(game_data.stale_tabs(["ores_w2"], 60), ["ores_w2"])
+
     def test_the_step_shares_a_fresh_read(self):
         self.panel({"ores_w2": {}}, age=10.0)
         with mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
@@ -156,8 +164,35 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
     def test_needs_belong_to_the_purchase_count(self):
         targets._note_needs("x", [1.0, 2.0])
         self.assertEqual(targets.stored_needs("x"), [1.0, 2.0])
+        self.panel({"ores_w2": {}}, age=1.0)
         targets._add_bought("x")
         self.assertIsNone(targets.stored_needs("x"))       # the next level may cost more
+        # the purchase spent from the panel: nobody shares the old balances
+        self.assertEqual(game_data.stale_tabs(["ores_w2"], 60), ["ores_w2"])
+
+    def test_an_unknown_required_cost_opens_the_page(self):
+        # CodeRabbit PR #120: a gild with short bars and unseen gems must reach
+        # the page (short gems release the hold); with gems_short_ok they do not count.
+        gild = {"name": "g", "page": "construct_statues", "costs": [None, "Infernite", None],
+                "veins": "Jungle", "purchases": 1, "check_every_s": 300}
+        targets._note_needs("g", [1.0, 8.55e9, 1300.0])
+        targets._last_page["g"] = time.time()
+        self.panel({"chests": {"jungle_veins": 5.0}, "ores_w2": {"infernite": {"ore": 1.0, "bars": 1.0}}})
+        with mock.patch.object(currency_panel, "scan"):
+            self.assertIsNone(targets._data_check(None, None, None, lambda m: None, gild))
+            out = targets._data_check(None, None, None, lambda m: None, dict(gild, gems_short_ok=True))
+        self.assertEqual(out[1]["met"], [True, False, None])
+
+    def test_nested_targets_keep_their_bars(self):
+        wf = {"steps": [{"type": "if", "branches": [{"condition": {}, "steps": [
+                  {"type": "target_upgrade", "name": "n1", "costs": "Cyrogem", "purchases": 1}]}],
+                         "else_steps": [{"type": "target_upgrade", "name": "n2", "costs": "-,Pinnaclite",
+                                         "purchases": 1}]},
+                        {"type": "if", "_disabled": True, "branches": [{"steps": [
+                            {"type": "target_upgrade", "name": "n3", "costs": "Lapis", "purchases": 1}]}]}]}
+        from config import config_workflows as cw
+        with mock.patch.object(cw, "WORKFLOWS", {"w": wf}):
+            self.assertEqual(targets.bars_still_needed(), ["Cyrogem", "Pinnaclite"])
 
     def _check(self, veins, infernite, onyx=9e9, age=10.0):
         self.panel({"chests": {"jungle_veins": veins},

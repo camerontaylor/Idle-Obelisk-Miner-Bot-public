@@ -534,8 +534,13 @@ class ExpBuffDetectorTests(unittest.TestCase):
 
     def test_registered_fast_on_the_floor_manager(self):
         saved = list(watchers.registered())
-        self.addCleanup(lambda: [watchers.unregister(w.name) for w in watchers.registered()]
-                        or [watchers.register(w) for w in saved])
+        def restore():
+            # Separate loops: `[...] or [...]` never ran the restore (CodeRabbit, PR #120).
+            for w in watchers.registered():
+                watchers.unregister(w.name)
+            for w in saved:
+                watchers.register(w)
+        self.addCleanup(restore)
         buff_zone.register_watchers()
         w = watchers.get("exp_buff")
         self.assertEqual((w.trigger, w.priority, w.fast), ("floor_manager", "urgent", True))
@@ -605,8 +610,13 @@ class StarburstTests(unittest.TestCase):
 
     def test_the_watcher_runs_on_every_mine_frame(self):
         saved = list(watchers.registered())
-        self.addCleanup(lambda: [watchers.unregister(w.name) for w in watchers.registered()]
-                        or [watchers.register(w) for w in saved])
+        def restore():
+            # Separate loops: `[...] or [...]` never ran the restore (CodeRabbit, PR #120).
+            for w in watchers.registered():
+                watchers.unregister(w.name)
+            for w in saved:
+                watchers.register(w)
+        self.addCleanup(restore)
         buff_zone.register_watchers()
         w = watchers.get("starburst_buff")
         self.assertEqual((w.fast, w.needs_mine, w.trigger), (True, True, None))

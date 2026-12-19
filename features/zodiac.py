@@ -125,10 +125,9 @@ def _read_levels():
     through features/game_data.py and re-read when it changes); {} without
     an export and under OBELISK_NO_DEVICE."""
     from features import game_data
-    data = game_data.export()
+    data, mtime = game_data.export_with_mtime()
     if data is None:
         return {}
-    mtime = game_data.export_mtime()
     if _levels_cache["mtime"] != mtime:
         _levels_cache.update(mtime=mtime, levels=levels_from_export(data))
     return _levels_cache["levels"]

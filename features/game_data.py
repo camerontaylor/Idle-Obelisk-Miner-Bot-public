@@ -62,9 +62,16 @@ def export():
     return _export_cache["data"]
 
 
+def export_with_mtime():
+    """(export, mtime) from one cache state, so a caller caching something
+    derived from the export never files old data under a newer mtime."""
+    data = export()
+    return (data, _export_cache["mtime"]) if data is not None else (None, None)
+
+
 def export_mtime():
     """When the export file was written (epoch seconds), or None."""
-    return _export_cache["mtime"] if export() is not None else None
+    return export_with_mtime()[1]
 
 
 def export_value(key):
@@ -115,8 +122,22 @@ def tab_fresh(tab, max_age_s, now=None):
 
 
 def stale_tabs(tabs, max_age_s, now=None):
-    """The tabs of `tabs` that are older than max_age_s (or never read)."""
+    """The tabs of `tabs` that are older than max_age_s (or never read).
+    After a failed scan every tab counts as stale: panel_value trusts no
+    balance until a good read, so a fresh-looking tab must be read again."""
+    if getattr(state, "currency_panel_last_error", ""):
+        return list(tabs)
     return [tab for tab in tabs if not tab_fresh(tab, max_age_s, now)]
+
+
+def invalidate(tabs=None):
+    """Forget when `tabs` (None = every tab) were read: a purchase spent from
+    them, so the next reader reads the panel again instead of sharing a
+    balance from before the purchase."""
+    stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
+    for tab in (list(stamps) if tabs is None else tabs):
+        stamps.pop(tab, None)
+    state.currency_panel_tab_ts = stamps
 
 
 def panel_value(tab, slug, field="value", max_age_s=None, now=None):

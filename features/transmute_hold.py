@@ -938,6 +938,11 @@ def _step(host, io, log, now):
         host.counts_last[name] = n
     host.phase_rainbow = bool(view["rainbow"])
     host.rainbow_frame = bool(view.get("rainbow"))   # logged per press only (owner: not a stop)
+    if view.get("cherry") is False:
+        # A white panel ends the Cherry spend attempts on this frame, also when
+        # a gate below refuses it (CodeRabbit, PR #120): an exhausted counter
+        # must not skip the next stack's Battery Fire All.
+        host.cherry_tries = 0
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else f"{NAMES.get(bomb, bomb)} empty" if view["counts"].get(bomb) == 0
            else "Transmuter empty" if pressing and view["counts"].get("transmuter") == 0
