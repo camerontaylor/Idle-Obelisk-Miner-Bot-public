@@ -12,6 +12,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Upgrade Pickaxe 102 first (owner, runtime)
+
+- Owner ~08:30, with a screenshot of the Upgrade Pickaxe row (92/171, Omeletite 8.06e9/53.7e9): "This one first please". `Upgrade Pickaxe 102` now comes before `W3 Pickaxe Damage 10` in the queue. The armed target keeps priority over the queue order, so the deploy's PRE step (bot stopped) removed the saved arm (`_armed` "W3 Pickaxe Damage 10", `_armed_page`) from `temp/targets.json`; both farm Omeletite on floor 73.
+- Tests: test_upgrade_targets.
+
 ### Archaeology read: glyphs "4", "Q", "b"; rows 28-31 exact, branch `arch-glyphs-4qb`
 
 - Problem: the first live read after stage 20 (13:55) failed the stat split (Strength 4 and Agility 4 read "?": no stat-box "4") and read row 31 as "Duake Attacks +1, ?uake Cooldown -2s" and row 29 as "... Ahility Cooldowns -1s" (no "Q", no "b").

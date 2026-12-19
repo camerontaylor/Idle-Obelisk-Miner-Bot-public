@@ -835,7 +835,7 @@ class UpgradesNavigationTest(_Base):
         # (owner 2026-12-20: the three World 3 pickaxe targets before Platinize 9)
         self.assertEqual(names[-9:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
                                       "Rainbow Floor Multi 10", "Challenge: mine floor 61",
-                                      "W3 Pickaxe Damage 10", "Upgrade Pickaxe 102",
+                                      "Upgrade Pickaxe 102", "W3 Pickaxe Damage 10",
                                       "Workshop W3 Pickaxe Damage 10", "Platinize Statue 9 (Valley)"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
@@ -900,7 +900,7 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         from features import ore_map
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        w3, pick, shop = steps[-4:-1]
+        pick, w3, shop = steps[-4:-1]          # owner 2026-12-20: Upgrade Pickaxe first
         self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
                          ("W3 Pickaxe Damage 10", "upgrades", "w3_pickaxe_damage", 10, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),

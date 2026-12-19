@@ -1155,11 +1155,12 @@ WORKFLOWS = {
             #   Omeletite/Resinite/Impactium icons match the game). Levels 1-10: ~1.3e14 /
             #   1.1e14 / 8.0e13. Guardium is farmed first (last missing, 50% on 84), so it
             #   waits for the climb to floor 84.
-            {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 10',
-             'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 10,
-             'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-20 ~08:30: Upgrade Pickaxe first ("This one first please").
             {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 102',
              'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 102,
+             'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 10',
+             'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 10,
              'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
             {'type': 'target_upgrade', 'name': 'Workshop W3 Pickaxe Damage 10', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_w3_pickaxe_damage_tpl',
