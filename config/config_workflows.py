@@ -1159,12 +1159,14 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 102',
              'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 102,
              'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 10',
-             'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 10,
+            # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
+            # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
+            {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 7',
+             'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 7,
              'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Workshop W3 Pickaxe Damage 10', 'page': 'workshop',
+            {'type': 'target_upgrade', 'name': 'Workshop W3 Pickaxe Damage 7', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_w3_pickaxe_damage_tpl',
-             'costs': 'Arcusite,Phalanxite,Guardium', 'purchases': 10, 'min_charges': 1700,
+             'costs': 'Arcusite,Phalanxite,Guardium', 'purchases': 7, 'min_charges': 1700,
              'check_every_s': 300},
             # Owner 2026-12-19: Platinize 9 moved to the end of the queue (after the
             # Volcano Vein Spawn Rate 2x and World 3 Monument targets).

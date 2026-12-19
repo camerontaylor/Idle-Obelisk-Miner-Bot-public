@@ -852,8 +852,8 @@ class UpgradesNavigationTest(_Base):
         # (owner 2026-12-20: the three World 3 pickaxe targets before Platinize 9)
         self.assertEqual(names[-9:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
                                       "Rainbow Floor Multi 10", "Challenge: mine floor 61",
-                                      "Upgrade Pickaxe 102", "W3 Pickaxe Damage 10",
-                                      "Workshop W3 Pickaxe Damage 10", "Platinize Statue 9 (Valley)"])
+                                      "Upgrade Pickaxe 102", "W3 Pickaxe Damage 7",
+                                      "Workshop W3 Pickaxe Damage 7", "Platinize Statue 9 (Valley)"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -919,11 +919,11 @@ class UpgradesNavigationTest(_Base):
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         pick, w3, shop = steps[-4:-1]          # owner 2026-12-20: Upgrade Pickaxe first
         self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
-                         ("W3 Pickaxe Damage 10", "upgrades", "w3_pickaxe_damage", 10, "Omeletite", 73))
+                         ("W3 Pickaxe Damage 7", "upgrades", "w3_pickaxe_damage", 7, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
                          ("Upgrade Pickaxe 102", "upgrades", upgrade_rows.PICKAXE_ROW, 102, "Omeletite"))
         self.assertEqual((shop["name"], shop["page"], shop["costs"], shop["purchases"]),
-                         ("Workshop W3 Pickaxe Damage 10", "workshop", "Arcusite,Phalanxite,Guardium", 10))
+                         ("Workshop W3 Pickaxe Damage 7", "workshop", "Arcusite,Phalanxite,Guardium", 7))
         for step in (w3, pick, shop):
             self.assertFalse(step.get("_disabled"))
             self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))

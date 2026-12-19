@@ -12,6 +12,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### World 3 pickaxe targets lowered to 7 (owner, runtime)
+
+- Owner ~10:10: "Lower target for w3 upgrades to tier 7 from 10." `W3 Pickaxe Damage 10` -> `W3 Pickaxe Damage 7` (level 7; it read 6/50 at 08:53) and `Workshop W3 Pickaxe Damage 10` -> `Workshop W3 Pickaxe Damage 7` (7 purchases; levels 1-7 ~6.3e13 / 5.1e13 / 3.8e13 Arcusite / Phalanxite / Guardium by the wiki). Upgrade Pickaxe 102 (the All Worlds row) unchanged. The deploy's PRE step (bot stopped) moved the renamed steps' saved progress in `temp/targets.json` (levels, cost reads, counts) to the new names.
+- Tests: test_upgrade_targets.
+
 ### Fewer Floor Select opens on a held floor; an Upgrades page that did not open keeps the target (runtime)
 
 - Watcher 10:00: 11x "floor claim: target_farm -> floor panel did not open" (09:18-09:25) and 4 more (09:49-09:50); "Upgrade Pickaxe 102: page check failed (page did not open)" 09:28 and "W3 Pickaxe Damage 10" 09:45 released both targets. The target claim opened Floor Select every ~31 s only to read "on floor 73" (the panel button was not covered on a 10:00 frame; the failures come in bursts).
