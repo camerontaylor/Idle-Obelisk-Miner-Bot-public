@@ -1033,11 +1033,8 @@ WORKFLOWS = {
             # for the final statue (tin collection)": farms (no `farm: False`) the unmet bars'
             # best floor (Tin: floor 1, as the Plat Strat guide does), also while only the
             # gems are short (`gems_short_ok`; ~390 of 4500 after Platinize 8 at 04:01).
-            {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
-             'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
-             'min_charges': 1700, 'check_every_s': 300, 'gems_short_ok': True},
-            # Owner 2026-12-19: the next two targets after Platinize 9. Read in game
+            # Owner 2026-12-19: the next two targets (Platinize 9, first queued here,
+            # was moved to the end of the queue the same day). Read in game
             # 2026-12-19 11:3x (tests/data/targets/research_volcano_spawn_rate_unmet.png):
             # Research row "Volcano Vein Spawn Rate 2x": gems 419/900, Cyrogem
             # 5.07e9/8.75e9, Pinnaclite 3.21e9/8.75e9 (gem box first). The export's
@@ -1108,6 +1105,12 @@ WORKFLOWS = {
             # with Plenty on auto-fire, yields to star buffs, done at the yellow menu dot.
             {'type': 'target_upgrade', 'name': 'Challenge: mine floor 61', 'page': 'challenge',
              'costs': 'Macawrock', 'purchases': 1, 'min_charges': 300, 'check_every_s': 300},
+            # Owner 2026-12-19: Platinize 9 moved to the end of the queue (after the
+            # Volcano Vein Spawn Rate 2x and World 3 Monument targets).
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
+             'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 300, 'gems_short_ok': True},
         ],
     },
     'catch_stars': {

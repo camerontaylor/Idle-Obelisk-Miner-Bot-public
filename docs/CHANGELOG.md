@@ -12,6 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Platinize Statue 9 moved to the end of the target queue (owner)
+
+- Request: "Move plat 9 to the end." The step now follows "Challenge: mine floor 61"; Volcano Vein Spawn Rate 2x and the World 3 Monument come first. Platinize 9 was armed (floor 59, Icebloom), and an armed target keeps priority, so the deploy's PRE step removed `_armed`, `_armed_page` and `_farm_floor` from `temp/targets.json` (backup in `~/scratch/obs/`); its `_needs` amounts stay.
+
 ### Currencies panel: Volcano Veins row named (owner: "Retry currency grab")
 
 - The chests tab shows a 17th row since the Volcano unlock, read as `row16` (unnamed). Grabbed live 2026-12-19 13:5x (own pause, about 2 min; panel opened with the cart, chests tab, closed with its X): "Volcano Veins" 7113. `TAB_ROWS` gains `volcano_veins`; the frame replaces `tests/data/currency_panel/panel_chests.png` (expected values updated, 17 of 27 filled) and `tools/cut_currency_names.py` cut `images/currency_panel/names/volcano_veins.png` (the other 74 templates unchanged, `--check` clean).

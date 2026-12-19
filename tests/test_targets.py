@@ -1454,13 +1454,14 @@ class LastMissingResourceTest(unittest.TestCase):
             self.assertIs(targets._monument_view(lambda: ok, lambda s: None, ok, tpl), ok)
         sc.assert_not_called()
 
-    def test_steps_follow_platinize_9_and_validate(self):
+    def test_step_order_and_validation(self):
         from config import config_workflows as cw
         from config.validation import validate_workflows
         steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
         names = [st["name"] for st in steps if st.get("type") == "target_upgrade"]
-        i = names.index("Platinize Statue 9 (Valley)")
-        self.assertEqual(names[i + 1:i + 3], ["Volcano Vein Spawn Rate 2x", "World 3 Monument"])
+        i = names.index("Volcano Vein Spawn Rate 2x")
+        self.assertEqual(names[i + 1], "World 3 Monument")
+        self.assertEqual(names[-1], "Platinize Statue 9 (Valley)")      # owner 2026-12-19: moved to the end
         step = next(st for st in steps if st.get("name") == "World 3 Monument")
         validate_workflows({"wf": {"steps": [step]}})
         with self.assertRaises(ValueError):
