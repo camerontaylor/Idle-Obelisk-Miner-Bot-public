@@ -78,6 +78,7 @@ class BalanceTest(PanelStateMixin, unittest.TestCase):
         self.assertEqual(game_data.resource_source("Blood-Onyx"), ("ores_w2", "blood_onyx", "bars"))
         self.assertEqual(game_data.resource_source("Tin"), ("ores_w1", "tin", "bars"))
         self.assertEqual(game_data.resource_source("Jungle veins"), ("chests", "jungle_veins", "value"))
+        self.assertEqual(game_data.resource_source("Volcano veins"), ("chests", "volcano_veins", "value"))
         self.assertIsNone(game_data.resource_source("gems"))
         self.assertEqual(game_data.tabs_for(["Jungle veins", "Infernite", "Tin"]), ["chests", "ores_w1", "ores_w2"])
 

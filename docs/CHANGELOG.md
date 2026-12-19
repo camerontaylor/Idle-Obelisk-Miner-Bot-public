@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### Currencies panel: Volcano Veins row named (owner: "Retry currency grab")
+
+- The chests tab shows a 17th row since the Volcano unlock, read as `row16` (unnamed). Grabbed live 2026-12-19 13:5x (own pause, about 2 min; panel opened with the cart, chests tab, closed with its X): "Volcano Veins" 7113. `TAB_ROWS` gains `volcano_veins`; the frame replaces `tests/data/currency_panel/panel_chests.png` (expected values updated, 17 of 27 filled) and `tools/cut_currency_names.py` cut `images/currency_panel/names/volcano_veins.png` (the other 74 templates unchanged, `--check` clean).
+- Effect: `game_data.balance("Volcano veins")` reads, so the World 3 Monument's Volcano cost is judged from the data like the others; the earlier attempt (13:3x) closed the panel when a banner crossed the tab row.
+- Tests: test_currency_panel, test_game_data, test_targets.
+
 ### Targets farm the last missing resource; Volcano Vein Spawn Rate 2x and the World 3 Monument queued (owner, runtime)
 
 - Requests: "Add volcano vein spawn rate followed by world 3 monument as the next to targets." and "in all cases targets should pick the *final* missing resource in the list. Due to how void drone works."
@@ -20,7 +26,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - New page `construct_monuments` (Construct -> Monuments, tab (666,1405)): anchored on "Build Cost:" (`images/workflows/targets/monuments_build_cost_tpl.png`), four cost lines, Build at +274. The page keeps its scroll, so `_monument_view` scrolls until Build is above the tab bar (seen at 1443 after a swipe).
 - Steps after Platinize 9: "Volcano Vein Spawn Rate 2x" (Research; gems 419/900, Cyrogem 5.07e9/8.75e9, Pinnaclite 3.21e9/8.75e9; template "Volcano Vein", which scores at most 0.76 on other rows; `gems_short_ok`; `export_key` vein_2x_spawn_array >= 11) and "World 3 Monument" (Valley 6.07e6/750e3, Jungle 137e3/750e3, Volcano 7113/750e3 veins, gems 419/7500; `veins` Valley,Jungle,Volcano, `min_charges` 0, `gems_short_ok`). Obelisk 42 is reached (export).
 - Read in game 2026-12-19 (own pauses, about 4 and 3 min; frames in `tests/data/targets/research_volcano_spawn_rate_unmet.png`, `monuments_world3_unmet.png`, `monuments_world3_scrolled_up.png`). The Currencies panel showed Cyrogem 5.07e9 and Pinnaclite 3.21e9 like the row; the sale's 13:37:33 read (3.9e9, 1.39e9) came before that pass's Craft All turned the ores into bars.
-- Not done: the Volcano veins row of the Currencies chests tab has no name template yet (`row16`), so the monument's Volcano cost is judged on the page.
+- Volcano veins row: named in the entry above.
 - Tests: `tests/test_targets.py` LastMissingResourceTest (pick order, zones and gem boxes, the new rows and amounts on their frames, monument scroll, step order and validation, a monument tick on floor 72 for Volcano veins); two flow tests now expect the last missing bar (Cranium 42, Pinguinus). test_targets, test_game_data, test_workflow_safety, test_config_safety, test_upgrade_targets, test_econ, test_policy_chain_drones, test_suits_pulse; node test_dashboard_editors.cjs.
 
 ### Targets read progress from the shared data; one data grab serves every reader (owner)
