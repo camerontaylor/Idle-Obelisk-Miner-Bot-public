@@ -167,6 +167,43 @@ class UpgradesPageCheckTest(_Base):
                                      top + targets.UPGRADES_BUY_OFFSET[1])])
         self.assertEqual(len(list((Path(self.tmp.name) / "crops").glob("*.png"))), 1)
 
+    def test_the_upgrade_pickaxe_row_is_found_by_its_heading_and_has_no_gold_cost(self):
+        # owner 2026-12-20: the All Worlds Upgrade Pickaxe row (grey frame, above
+        # World 1, one Omeletite cost, no gold); no library icon is needed
+        scan = _frame("upgrades_all_pickaxe_92_171.png")
+        self.assertFalse(self.library.get(upgrade_rows.PICKAXE_ROW))
+        after = scan.copy()
+        met = {"bar_have": 60e9, "bar_need": 53.7e9, "gold_need": 0.0}
+        with mock.patch.object(upgrade_rows, "pickaxe_cost_at", return_value=met):
+            result, info, bought_now = self.check(
+                [scan, scan, scan, after], {id(scan): (92, 171), id(after): (93, 171)},
+                {}, None, row=upgrade_rows.PICKAXE_ROW, level=102)
+        self.assertEqual(result, "bought")
+        self.assertTrue(bought_now)
+        self.assertEqual((info["level"], info["new_level"], info["gold_met"]), (92, 93, True))
+        self.assertEqual(self.taps, [(targets.UPGRADES_BUY_OFFSET[0], 352 + targets.UPGRADES_BUY_OFFSET[1])])
+        # the real cost line on the frame: Omeletite short, nothing tapped
+        self.taps.clear()
+        result, info, bought_now = self.check(
+            [scan, scan], {id(scan): (92, 171)}, {}, None,
+            row=upgrade_rows.PICKAXE_ROW, level=102)
+        self.assertEqual((result, info["bar_have"], info["bar_need"]), ("bar short", 1.13e9, 53.7e9))
+        self.assertEqual(self.taps, [])
+
+    def test_a_buy_forgets_the_spent_bar_tab_and_hud_gold(self):
+        # CodeRabbit PR #122: no reader may share the pre-buy balances
+        from features import game_data
+        scan, _top = self.frame_and_top()
+        after = scan.copy()
+        with mock.patch.object(game_data, "invalidate") as inv, \
+                mock.patch.object(game_data, "forget_hud") as forget:
+            result, _info, _bought = self.check(
+                [scan, scan, scan, after], {id(scan): (13, 21), id(after): (14, 21)},
+                {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
+        self.assertEqual(result, "bought")
+        inv.assert_called_once_with(game_data.tabs_for(["Rafflenium"]))
+        forget.assert_called_once_with("gold")
+
     def test_the_buy_counts_only_when_the_level_rises(self):
         scan, _top = self.frame_and_top()
         after = scan.copy()
@@ -795,9 +832,11 @@ class UpgradesNavigationTest(_Base):
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
         # (owner 2026-12-19: Platinize Statue 9 moved to the end of the queue)
-        self.assertEqual(names[-6:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
+        # (owner 2026-12-20: the three World 3 pickaxe targets before Platinize 9)
+        self.assertEqual(names[-9:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
                                       "Rainbow Floor Multi 10", "Challenge: mine floor 61",
-                                      "Platinize Statue 9 (Valley)"])
+                                      "W3 Pickaxe Damage 10", "Upgrade Pickaxe 102",
+                                      "Workshop W3 Pickaxe Damage 10", "Platinize Statue 9 (Valley)"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -811,7 +850,7 @@ class UpgradesNavigationTest(_Base):
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-4]          # Platinize 9 is last (owner 2026-12-19)
+        step = steps[-7]          # then the 3 World 3 pickaxe targets and Platinize 9
         self.assertEqual(step["name"], "Rainbow Vein Chance 10")
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
@@ -827,7 +866,7 @@ class UpgradesNavigationTest(_Base):
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-3]          # Platinize 9 is last (owner 2026-12-19)
+        step = steps[-6]          # then the 3 World 3 pickaxe targets and Platinize 9
         self.assertEqual((step["name"], step["page"], step["row"], step["level"], step["costs"],
                           step["arm_floor"]),
                          ("Rainbow Floor Multi 10", "upgrades", "w2_rainbow_floor_multi", 10, "Pinnaclite", 72))
@@ -847,12 +886,48 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         from features import ore_map
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-2]          # Platinize 9 is last (owner 2026-12-19)
+        step = steps[-5]          # then the 3 World 3 pickaxe targets and Platinize 9
         self.assertEqual((step["name"], step["page"], step["costs"]),
                          ("Challenge: mine floor 61", "challenge", "Macawrock"))
         self.assertEqual(ore_map.best_floor(["Macawrock"]), 61)
         self.assertFalse(step.get("_disabled"))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+
+    def test_world3_pickaxe_steps(self):
+        # owner 2026-12-20: the World 3 pickaxe targets, each to 10 (Upgrade
+        # Pickaxe: ten more levels, 92 -> 102), before Platinize 9
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        from features import ore_map
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
+        w3, pick, shop = steps[-4:-1]
+        self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
+                         ("W3 Pickaxe Damage 10", "upgrades", "w3_pickaxe_damage", 10, "Omeletite", 73))
+        self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
+                         ("Upgrade Pickaxe 102", "upgrades", upgrade_rows.PICKAXE_ROW, 102, "Omeletite"))
+        self.assertEqual((shop["name"], shop["page"], shop["costs"], shop["purchases"]),
+                         ("Workshop W3 Pickaxe Damage 10", "workshop", "Arcusite,Phalanxite,Guardium", 10))
+        for step in (w3, pick, shop):
+            self.assertFalse(step.get("_disabled"))
+            self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+        tracked = upgrade_rows.Library()          # (_Base patches the targets' library)
+        self.assertIsNotNone(tracked.get("w3_pickaxe_damage"))
+        self.assertTrue(targets._row_known(tracked, upgrade_rows.PICKAXE_ROW))
+        self.assertEqual(ore_map.best_floor(["Omeletite"]), 73)
+        self.assertEqual(ore_map.best_floor(["Guardium"]), 84)
+        # the green World 3 row on the 2026-12-20 frame: found, named, level 0, both costs
+        import cv2
+        data = Path(__file__).parent / "data"
+        img = cv2.imread(str(data / "metrics" / "upgrades_w3_pickaxe_damage_0.png"))
+        crop = upgrade_rows.Library().get("w3_pickaxe_damage")
+        self.assertEqual(upgrade_rows.named_row_top(img, crop), 1107)
+        self.assertEqual(upgrade_rows.level_cap_at(img, 1107)[0], 0)
+        self.assertEqual(upgrade_rows.cost_at(img, 1107),
+                         {"bar_have": 1.13e9, "bar_need": 8.07e9, "gold_need": 200e12})
+        # the Workshop row: label found, three costs short, Buy at the layout offset
+        shop_img = cv2.imread(str(data / "targets" / "workshop_w3_pickaxe_damage_0_33.png"))
+        row = targets.read_row(shop_img, shop["row_template"] + ".png", "workshop")
+        self.assertEqual((row["cy"], row["met"], row["buy"]), (989, [False, False, False], (770, 1031)))
 
     def test_remaining_platinize_steps_are_buy_only_in_order(self):
         # owner 2026-12-18: the remaining platinizes (rows 8 and 9) built when resources permit

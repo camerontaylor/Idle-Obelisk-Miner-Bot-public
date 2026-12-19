@@ -26,7 +26,11 @@ class OreMapTest(unittest.TestCase):
         self.assertEqual(ore_map.floor_ores(7), {"Adamant": 0.8, "Runite": 0.2})   # seen in game
         self.assertEqual(ore_map.floor_ores(8), {"Adamant": 0.5, "Runite": 0.5})
         self.assertEqual(ore_map.floor_ores(9), {"Runite": 0.8, "Citrine": 0.2})
-        self.assertEqual(ore_map.floor_ores(73), {})
+        self.assertEqual(ore_map.floor_ores(73), {"Omeletite": 0.8, "Resinite": 0.2})   # World 3 (2026-12-20)
+        self.assertEqual(ore_map.floor_ores(84), {"Phalanxite": 0.5, "Guardium": 0.5})
+        self.assertEqual(ore_map.floor_ores(103), {})
+        self.assertEqual(ore_map.best_floor(["Guardium"]), 84)
+        self.assertEqual(ore_map.best_floor(["Omeletite"]), 73)
 
     def test_zone_floors(self):
         self.assertEqual(ore_map.zone_floors("Space"), (25, 30))
@@ -289,6 +293,45 @@ class MoveToWorldTests(unittest.TestCase):
         self.assertEqual(result, "on floor 29")
         self.assertIn(floors.PANEL_CLOSE, taps)
 
+    def test_a_world3_move_taps_the_world3_tab_and_its_local_button(self):
+        # 2026-12-20: World 3 is floors 73-102 on the third tab (button 1 = 73)
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        result, taps = self.run_move(73, [world3] * 3 + [mine] * 3)
+        self.assertEqual(result, "moved to floor 73 (was None)")
+        self.assertIn(floors.WORLD3_TAB, taps)
+        self.assertIn(floors.floor_button(1), taps)
+
+    def test_world3_panel_reads(self):
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
+        self.assertEqual(floors.panel_world(world3), 3)
+        self.assertEqual(floors.panel_max_floor(world3), 74)      # was 86 ("42 per world")
+        self.assertIsNone(floors.panel_current_floor(world3))     # the miner is on 55
+        self.assertEqual((floors.panel_world(world2), floors.panel_current_floor(world2),
+                          floors.panel_max_floor(world2)), (2, 55, 72))
+        self.assertEqual([floors.tab_open(world2, w) for w in (1, 2, 3, 4)], [True, True, True, False])
+
+    def test_the_deepest_floor_read_follows_a_full_tab_to_the_next_world(self):
+        world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        mine = _floor_img("mine_deepest_floor.png")
+        shots = iter([world3, world3, mine, mine, mine])
+        taps = []
+        old = floors._max_floor
+        try:
+            floors._max_floor = None
+            with mock.patch.object(floors, "_open_panel", return_value=world2), \
+                    mock.patch.object(floors, "_note_panel"), \
+                    mock.patch.object(floors, "close_floor_select"):
+                value = floors._read_max_floor(lambda: next(shots, None), lambda *xy: taps.append(xy),
+                                               lambda _s: None)
+            self.assertEqual(value, 74)
+            self.assertEqual(floors._max_floor, 74)
+            self.assertIn(floors.WORLD3_TAB, taps)
+        finally:
+            floors._max_floor = old
+
     def test_a_locked_target_world_keeps_the_old_wait(self):
         # A locked world draws no floor buttons: the poll runs to the old 0.8 s
         # and the move continues as before (read only, never fails).
@@ -297,6 +340,22 @@ class MoveToWorldTests(unittest.TestCase):
         result, taps = self.run_move(50, [locked] * 3 + [mine] * 3)
         self.assertEqual(result, "moved to floor 50 (was None)")
         self.assertIn(floors.floor_button(50 - floors.WORLD1_LAST), taps)
+
+
+class PickaxeOnlyBuyingTest(unittest.TestCase):
+    """CodeRabbit PR #122: in World 3 the Upgrade Pickaxe row costs the world's
+    first bar (Omeletite), so pickaxe-only buying would spend an armed World 3
+    target's bar; it stays for targets paying a World 1/2 bar."""
+
+    def check(self, step):
+        with mock.patch.object(targets, "armed_name", return_value=step["name"]), \
+                mock.patch.object(targets, "_target_step", return_value=step):
+            return targets.armed_pickaxe_only()
+
+    def test_world3_bar_targets_buy_no_pickaxe(self):
+        self.assertFalse(self.check({"name": "W3", "page": "upgrades", "costs": "Omeletite"}))
+        self.assertTrue(self.check({"name": "W2", "page": "upgrades", "costs": "Pinnaclite"}))
+        self.assertFalse(self.check({"name": "Shop", "page": "workshop", "costs": "Lapis,Quartz,Glacialite"}))
 
 
 class TargetFlowTest(unittest.TestCase):
@@ -1074,7 +1133,7 @@ class SavingTest(unittest.TestCase):
             # page `upgrades` steps are done by their read level, not a count
             with mock.patch.object(targets, "armed_name", return_value=""), \
                     mock.patch.object(targets, "_load", return_value=names), \
-                    mock.patch.object(targets, "level_read", return_value=99):
+                    mock.patch.object(targets, "level_read", return_value=999):
                 self.assertEqual(targets.saving(), "")                      # everything bought
             with mock.patch.object(targets, "armed_name", return_value="Gild"):
                 self.assertIn("armed", targets.saving())
@@ -1404,7 +1463,7 @@ class BuyOnlyTest(unittest.TestCase):
             names = {s_["name"]: 99 for s_ in targets_steps() if s_.get("farm", True)}
             with mock.patch.object(targets, "armed_name", return_value=""), \
                     mock.patch.object(targets, "_load", return_value=names), \
-                    mock.patch.object(targets, "level_read", return_value=99):
+                    mock.patch.object(targets, "level_read", return_value=999):
                 self.assertEqual(targets.saving(), "")
         finally:
             st.workflows = old
@@ -1554,3 +1613,85 @@ class LastMissingResourceTest(unittest.TestCase):
                 targets._vein_farm.clear()
                 targets._vein_short.clear()
                 targets._charges.clear()
+
+
+class PurchasePriorityTest(unittest.TestCase):
+    """Owner 2026-12-19: "Ensure that lower priority purchases with overlapping
+    requirements are not purchased before earlier ones. Ie. Don't spend the
+    gems on plat 9 before world 3." """
+
+    MON = {"type": "target_upgrade", "name": "World 3 Monument", "page": "construct_monuments",
+           "veins": "Valley,Jungle,Volcano", "costs": "-,-,-,-", "purchases": 1, "gems_short_ok": True}
+    UPG = {"type": "target_upgrade", "name": "Fuel", "page": "upgrades", "row": "w2_fuel_save_chance",
+           "level": 13, "costs": "Infernite", "purchases": 1}
+    PLAT = {"type": "target_upgrade", "name": "Platinize Statue 9 (Valley)", "page": "construct_platinize",
+            "veins": "Valley", "costs": "-,Tin,Frostbite,Icebloom,Pinguinus,-", "purchases": 1,
+            "gems_short_ok": True, "check_every_s": 300}
+
+    def setUp(self):
+        from config import config_workflows as cw
+        from features import game_data
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.balances = {}
+        for p in (mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "t.json"),
+                  mock.patch.object(cw, "WORKFLOWS", {"target_upgrade": {"steps": [self.MON, self.UPG, self.PLAT]}}),
+                  mock.patch.object(game_data, "prestiged_at", return_value=0.0),
+                  mock.patch.object(game_data, "balance",
+                                    side_effect=lambda res, max_age_s=None, now=None: self.balances.get(res))):
+            p.start()
+            self.addCleanup(p.stop)
+        targets._note_needs("World 3 Monument", [750e3, 750e3, 750e3, 7500.0])
+        targets._note_needs("Platinize Statue 9 (Valley)", [850e3, 1e16, 3.47e12, 3.33e12, 3.08e12, 4500.0])
+        self.cfg = dict(self.PLAT, costs=targets.parse_costs(self.PLAT["costs"]))
+        self.balances.update({"Valley veins": 7e6, "Tin": 1.1e16, "Frostbite": 4e12, "Icebloom": 4e12,
+                              "Pinguinus": 4e12})
+
+    def test_the_no_gold_pickaxe_row_claims_no_gold(self):
+        # CodeRabbit PR #122: its zero gold need is kept as 0, never "unknown",
+        # and the row claims no gold even before its costs were read
+        from features import upgrade_rows
+        step = {"type": "target_upgrade", "name": "Upgrade Pickaxe 102", "page": "upgrades",
+                "row": upgrade_rows.PICKAXE_ROW, "level": 102, "costs": "Omeletite"}
+        self.assertEqual(targets._claims(step), {"Omeletite": None})
+        targets._note_upgrade_needs("Upgrade Pickaxe 102", 92, 53.7e9, 0.0)
+        self.assertEqual(targets._load()[targets.NEEDS_KEY]["Upgrade Pickaxe 102"]["gold_need"], 0.0)
+        with mock.patch.object(targets, "level_read", return_value=92):
+            self.assertEqual(targets._claims(step), {"Omeletite": 53.7e9})
+        self.assertIn("gold", targets._claims(self.UPG))    # a gold-costing row still claims gold
+
+    def test_gems_stay_with_the_earlier_monument(self):
+        self.balances["gems"] = 5000.0                    # Platinize 9 affordable, the monument not
+        held = targets.purchase_held(self.cfg)
+        self.assertIn("held for World 3 Monument (gems", held)
+        self.balances["gems"] = 12000.0                   # enough for both
+        self.assertEqual(targets.purchase_held(self.cfg), "")
+        self.balances["Valley veins"] = 1.2e6             # Valley veins shared too: 1.2e6 - 850e3 < 750e3
+        self.assertIn("Valley veins", targets.purchase_held(self.cfg))
+
+    def test_unknown_amounts_hold_and_done_targets_do_not(self):
+        self.balances["gems"] = None
+        self.assertIn("not known", targets.purchase_held(self.cfg))
+        self.balances["gems"] = 5000.0
+        targets._add_bought("World 3 Monument")           # done: it no longer claims anything
+        self.assertEqual(targets.purchase_held(self.cfg), "")
+
+    def test_the_first_target_is_never_held(self):
+        cfg = dict(self.MON, costs=targets.parse_costs(self.MON["costs"]))
+        self.balances["gems"] = 7600.0
+        self.assertEqual(targets.purchase_held(cfg), "")
+
+    def test_check_page_does_not_tap_a_held_buy(self):
+        row = {"cy": 685, "met": [True] * 6, "lit": True, "buy": (708, 611)}
+        taps = []
+        cfg = dict(self.cfg, row_template="x.png")
+        self.balances["gems"] = 5000.0
+        with mock.patch.object(targets, "_open_page", return_value=_img("construct_statues_lit.png")), \
+                mock.patch.object(targets, "read_row", return_value=row), \
+                mock.patch.object(targets, "read_needs", return_value=[850e3, 1e16, 3.47e12, 3.33e12, 3.08e12, 4500.0]), \
+                mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_close_page"):
+            result, out, bought = targets.check_page(None, lambda *a: taps.append(a), lambda s: None,
+                                                     lambda m: None, cfg)
+        self.assertIn("held for World 3 Monument", result)
+        self.assertFalse(bought)
+        self.assertEqual(taps, [])

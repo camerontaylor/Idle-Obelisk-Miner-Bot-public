@@ -10,7 +10,48 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-20
+
+### World 3 pickaxe targets, World 3 floors on Floor Select, delve to floor 102 (owner)
+
+- Request: "Add targets for the pickaxe upgrades on world 3, and also the first w3 pickaxe damage upgrade. After those are done the bot should continue delving floors to the end of w3." Owner answers: the Workshop World 3 Pickaxe Damage row and the All Worlds Upgrade Pickaxe row, plus the Upgrades World 3 Pickaxe Damage row; each to 10 (Upgrade Pickaxe was 92/171: read as ten more, 102).
+- `config/config_workflows.py`: three targets before Platinize 9: `W3 Pickaxe Damage 10` (page `upgrades`, row `w3_pickaxe_damage`, Omeletite + gold, arm floor 73), `Upgrade Pickaxe 102` (page `upgrades`, row `all_upgrade_pickaxe`, Omeletite, no gold) and `Workshop W3 Pickaxe Damage 10` (page `workshop`, Arcusite / Phalanxite / Guardium, 10 purchases; farms Guardium on floor 84 first by the last-missing rule).
+- `features/upgrade_rows.py`: World 3 rows have a green frame; `find_rows` takes red or bright green frames (a locked World 3 row is darker green and stays out). The Upgrade Pickaxe row (grey frame, above World 1) is found by its "All Worlds Upgrade" heading (`pickaxe_row_top`, template `images/workflows/menu/this_prestige/upgrades/all_worlds_heading_tpl.png`); its single bar line is read by `pickaxe_cost_at` (left edge scanned past the bar icon), gold need 0. Icon crop `rows/w3_pickaxe_damage.png`; `KNOWN_CAPS` adds 171 and 50.
+- `features/targets.py`: the pickaxe row needs no library icon and is matched before the World 2 heading; a zero gold cost counts as met. `move_to` picks the world tab and button from `game.zones.world_of` / `world_offset` (World 3: floors 73-102 on the third tab).
+- `features/floors.py`: World 3 tab (734, 134). `panel_current_floor` / `panel_max_floor` added 42 per world, so World 3 floor 74 read as 86 (05:13 live: "floor 86 (panel)", "deepest floor 86"); they now add 0 / 42 / 72. `_read_max_floor` follows a full tab to the next open world tab (the panel opens on the current floor's world: on floor 55 the World 2 tab reads 72 while 74 was reached).
+- `features/ore_map.py`: World 3 ore pairs 73-101 and the 20 ores' HP, XP and modifiers (wiki Ores/Floors, read 2026-12-20); `LAST_FLOOR` 102. `game/crit.py`: Resinite (73-76) and Duelysium (79-80) are "Ultra crit+ only" crit floors.
+- Delve to the end of World 3: settings `STAR_CHASE_FROM_FLOOR` 72 -> 102 (see the local table below). In the `deep` strategy (progression, never prestige) star following waits for that floor, so free floor time climbs with floor Auto; the targets hold their farm floors first, and the Workshop target needs the climb to 84 anyway.
+- Live fix at deploy: `temp/econ_state.json` `run_deepest` 86 -> 74 and the floor profile learned as "86" renamed to 74 (`temp/floor_profiles.json`); both were floor 74 read with the old offset.
+- Frames (2026-12-20 07:38-07:41, own pauses under 1 min each): `tests/data/metrics/upgrades_w3_pickaxe_damage_0.png`, `upgrades_all_pickaxe_92_171.png`, `tests/data/targets/workshop_w3_pickaxe_damage_0_33.png`, `tests/data/floors/floor_panel_world3_73_74.png`, `floor_panel_world2_current_55_w3_open.png`.
+- Tests: test_game, test_upgrade_rows (green row, pickaxe row, its cost), test_upgrade_targets (the three steps, the pickaxe row bought on its bar alone and short on the real line), test_targets (World 3 move, panel reads, the deepest read across tabs, World 3 ore pairs); test_autoplay, test_policy_activities, test_detect_floor, test_floor_actuator, test_econ, test_challenges, test_smart_craft, test_inverted_hold, test_policy_chain_drones, test_star_parity, test_config_safety, test_workflow_safety.
+- Not verified live yet: the World 3 Upgrades row scan and Buy, the pickaxe row Buy, the Workshop World 3 row, moves to World 3 floors, the climb past 74, floor detection on World 3 floors (no shipped profiles), star signs on the World 3 tab (not read).
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` | `stars.STAR_CHASE_FROM_FLOOR` 72 -> 102 (owner 2026-12-20: delve to the end of World 3) |
+
+### World 3 Monument built; "Tap anywhere to continue" screens cleared by the overlay guard
+
+- 02:20:49 `[TARGET] World 3 Monument (buy only): Buy tapped, page covered (dialog?)`: the Build worked and the game showed a full-screen "WORLD 3 UNLOCKED! ... World 3 Statues can now be built! / Tap anywhere to continue". `[RUNNING]` went False at 02:21:40 and every feature skipped "game not running" for about 40 min (the watcher reported it at 03:00). The automator dismissed it at 03:00 (own pause; a fresh screenshot showed the screen; one tap on the label, then the menu's X; frame `tests/data/overlay/world3_unlocked.png`). Behind it: Construct -> Monuments, "You unlocked even more new stuff"; the next one reads "Obelisk Level 64 To Unlock". Toasts afterwards: "New Code Unlocked! WTHREEPTWO (Options > Enter Code)", "World 3 Statues can now be Built!", "Chain Drone is now Grade 25!".
+- `features/overlay_guard.py`: new screen kind `tap_to_continue` (template `images/workflows/hud/tap_to_continue_tpl.png`, the "Tap anywhere to continue" label; 1.000 on its frame, at most 0.50 on every other fixture). After the usual 60 s of "not running" the guard taps that label once (at most `MAX_CONTINUES` 2 per stall, holding the action lock, never while paused) and closes the menus it leaves open.
+- `config/config_workflows.py` World 3 Monument: `export_key` `worlds_unlocked`, `export_done_at` 3 (2 in the 02:09 export, before the build), so the next export counts it bought (the covered page meant no count).
+- Tests: test_overlay_guard (the kind, the label position, no match on other frames, one tap then the menus closed, no Back key), test_targets.
+
 ## 2026-12-19
+
+### Targets: a later purchase never spends what an earlier target needs (owner, runtime)
+
+- Request: "Ensure that lower priority purchases with overlapping requirements are not purchased before earlier ones. Ie. Don't spend the gems on plat 9 before world 3."
+- `features/targets.py` `purchase_held(cfg)`, checked right before the Buy tap on the Construct/Workshop rows (`check_page`) and on the Upgrades page (`check_upgrades_page`): for every unfinished, enabled target earlier in the queue that shares a resource (gems, a bar, a vein zone, gold), the balance after this purchase must still cover that target's stored amount; otherwise the result is "held for <target> (...)" and nothing is tapped. An unknown amount or balance also holds (missing means never). Farming is unchanged: the later target still collects its resources.
+- Live case: Platinize 9 (gems 4500, Valley veins 850e3) waits for the World 3 Monument (gems 7500, Valley veins 750e3), which is earlier in the queue.
+- `_walk_target_steps` (the queue walk, nested `if` steps included) is shared with `bars_still_needed`.
+- Tests: test_targets PurchasePriorityTest (gems held for the monument, enough for both, Valley veins shared, unknown amount holds, a done target claims nothing, the first target is never held, check_page taps nothing when held); test_game_data, test_upgrade_targets, test_econ.
+
+### HUD gems read on gray frames; misread cost amounts cleared (runtime)
+
+- Live after PR #121 (14:48): the World 3 Monument's data check showed "gems ?". The level scan passes its cached gray frame and `game_data.read_hud` took BGR frames only; gold kept reaching temp/metrics.csv through its own reader. `read_hud` now takes gray frames (gold 1.53e16 and gems 419 on the gray fixture).
+- The deploy's PRE step removed the `_needs` entries written by the old reader (Platinize 9: Frostbite 34.7, Pinguinus 30.8; Volcano Vein Spawn Rate 2x: 8.7), so the next page visit reads them again with the fixed reader (backup in `~/scratch/obs/`).
+- Tests: test_game_data.
 
 ### Shared data: prestige cutoff, gold and gems from the HUD, export on demand, Upgrades targets off the page; two fixes (owner)
 

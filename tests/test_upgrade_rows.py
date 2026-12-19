@@ -138,6 +138,28 @@ class FrameTest(unittest.TestCase):
         self.assertEqual(ur.find_rows(cv2.cvtColor(self.a, cv2.COLOR_BGR2GRAY)), [])
 
 
+class World3AndPickaxeRowTest(unittest.TestCase):
+    """2026-12-20 frames (owner: World 3 pickaxe targets)."""
+
+    def test_a_green_world3_row_is_a_row_and_a_locked_one_is_not(self):
+        img = cv2.imread(str(DATA / "upgrades_w3_pickaxe_damage_0.png"))
+        # five red World 2 rows, the green World 3 Pickaxe Damage row; the
+        # locked "Unlock At Level 210" row below it is not a row
+        self.assertEqual(ur.find_rows(img), [320, 493, 667, 840, 1107])
+        self.assertEqual(ur.level_cap_at(img, 1107), (0, None))
+
+    def test_the_upgrade_pickaxe_row_under_the_all_worlds_heading(self):
+        img = cv2.imread(str(DATA / "upgrades_all_pickaxe_92_171.png"))
+        top = ur.pickaxe_row_top(img)
+        self.assertEqual(top, 352)
+        self.assertEqual(ur.level_cap_at(img, top), (92, 171))
+        self.assertEqual(ur.pickaxe_cost_at(img, top),
+                         {"bar_have": 1.13e9, "bar_need": 53.7e9, "gold_need": 0.0})
+        self.assertNotIn(top, ur.find_rows(img))     # its grey frame is not a row frame
+        self.assertIsNone(ur.pickaxe_row_top(cv2.imread(str(DATA / "upgrades_w3_pickaxe_damage_0.png"))))
+        self.assertEqual(ur.KNOWN_CAPS[ur.PICKAXE_ROW], 171)
+
+
 class HeadingTest(unittest.TestCase):
     def test_the_world2_heading_is_found_only_where_it_is(self):
         self.assertEqual(ur.find_heading(cv2.imread(str(FRAME_TOP))), 632)

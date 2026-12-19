@@ -558,9 +558,25 @@ def target_page(name):
 def armed_pickaxe_only():
     """True while the armed target is a page `upgrades` target: Craft + Buy
     stays pickaxe-only on every floor for it (owner 2026-12-16, to protect
-    its bars from Buy All; Workshop/Construct targets unchanged)."""
+    its bars from Buy All; Workshop/Construct targets unchanged). Not when
+    the target pays a World 3 bar: there the Upgrade Pickaxe row costs the
+    world's first bar (Omeletite, 2026-12-20 frame), so its taps would spend
+    the target's bar (CodeRabbit, PR #122); the buy table then buys nothing
+    while the target collects."""
     name = armed_name()
-    return bool(name) and target_page(name) == UPGRADES_PAGE
+    return bool(name) and target_page(name) == UPGRADES_PAGE and not _pays_world3_bar(name)
+
+
+def _pays_world3_bar(name):
+    from game.zones import WORLD2_LAST
+    st = _target_step(name)
+    if st is None:
+        return False
+    costs = st.get("costs")
+    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    bar = costs[0] if costs and costs[0] else ""
+    floor = ore_map.best_floor([bar]) if bar else None
+    return bool(floor) and floor > WORLD2_LAST
 
 
 def idle_reason(cfg):
@@ -939,7 +955,7 @@ def _note_upgrade_needs(name, level, bar_need, gold_need):
     data = _load()
     stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
     entry = {"level": int(level), "bar_need": float(bar_need),
-             "gold_need": float(gold_need) if gold_need else None, "ts": round(time.time())}
+             "gold_need": float(gold_need) if gold_need is not None else None, "ts": round(time.time())}
     old = stored.get(name) or {}
     from features import game_data
     if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")) \
@@ -1012,6 +1028,97 @@ def _sync_export_done(cfg, log):
     return True
 
 
+def _walk_target_steps(steps):
+    """The `target_upgrade` steps of a step list in run order. Targets inside
+    `if` branches and `else_steps` count too (CodeRabbit, PR #120); a
+    disabled `if` hides everything under it, as at runtime."""
+    for st in steps or []:
+        if not isinstance(st, dict) or st.get("_disabled"):
+            continue
+        if st.get("type") == "if":
+            for br in st.get("branches") or []:
+                if isinstance(br, dict):
+                    yield from _walk_target_steps(br.get("steps"))
+            yield from _walk_target_steps(st.get("else_steps"))
+        elif st.get("type") == "target_upgrade":
+            yield st
+
+
+def _step_name(step):
+    return str(step.get("name") or step.get("row_template") or "target")
+
+
+def _claims(step):
+    """{resource: amount this target still has to pay} for one target (a raw
+    step or a normalised cfg): the stored cost amounts of a Construct row
+    (cost_resources order), or the bar and gold of the Upgrades row's next
+    level. An amount is None when it was never read (or is stale)."""
+    name = _step_name(step)
+    costs = step.get("costs")
+    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    norm = {"costs": costs, "veins": step.get("veins") or "", "gems_short_ok": step.get("gems_short_ok") is True}
+    if step.get("page") == UPGRADES_PAGE:
+        data = _load()
+        entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
+        from features import game_data
+        ok = isinstance(entry, dict) and entry.get("level") == level_read(name) \
+            and game_data.after_prestige(entry.get("ts"))
+        out = {}
+        if costs and costs[0]:
+            out[costs[0]] = entry.get("bar_need") if ok else None
+        from features import upgrade_rows
+        if step.get("row") != upgrade_rows.PICKAXE_ROW:
+            # The Upgrade Pickaxe row costs no gold (CodeRabbit, PR #122):
+            # it claims none, read or not.
+            out["gold"] = entry.get("gold_need") if ok else None
+        return out
+    needs = stored_needs(name) or []
+    return {res: (needs[i] if i < len(needs) else None)
+            for i, res in enumerate(cost_resources(norm)) if res}
+
+
+def purchase_held(cfg):
+    """Owner 2026-12-19: a lower-priority purchase must not spend what an
+    earlier target in the queue still needs ("don't spend the gems on plat 9
+    before world 3"). For every unfinished, enabled target before `cfg` in the
+    queue that shares a resource with it, the balance after this purchase
+    must still cover that target's amount. Returns "" when the Buy may go
+    ahead, else the reason (also when an amount or balance is unknown:
+    missing means never)."""
+    from features import game_data
+    name = cfg["name"]
+    try:
+        from config import config_workflows as cfg_wf
+        workflows = list(cfg_wf.WORKFLOWS.values())
+    except Exception:
+        return "the target queue could not be read"
+    earlier = []
+    for wf in workflows:
+        steps = list(_walk_target_steps((wf or {}).get("steps")))
+        names = [_step_name(st) for st in steps]
+        if name not in names:
+            continue
+        earlier = [st for st in steps[:names.index(name)] if not step_done(st)]
+        break
+    if not earlier:
+        return ""
+    mine = _claims(cfg)
+    max_age = float(cfg.get("check_every_s") or 300.0)
+    for st in earlier:
+        theirs = _claims(st)
+        for res, need in mine.items():
+            if res not in theirs:
+                continue
+            other = theirs[res]
+            have = game_data.balance(res, max_age_s=max_age)
+            if need is None or other is None or have is None:
+                return f"held for {_step_name(st)} ({res}: an amount is not known)"
+            if have - need < other:
+                return (f"held for {_step_name(st)} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
+                        f"would leave less than its {_fmt_amount(other)})")
+    return ""
+
+
 def bars_still_needed():
     """Bar names (the ore behind each bar) that an unfinished target still
     needs: every `target_upgrade` step in the loaded workflows that is not
@@ -1024,23 +1131,9 @@ def bars_still_needed():
     except Exception:
         return None
 
-    def walk(steps):
-        # Targets inside `if` branches and `else_steps` count too (CodeRabbit,
-        # PR #120); a disabled `if` hides everything under it, as at runtime.
-        for st in steps or []:
-            if not isinstance(st, dict) or st.get("_disabled"):
-                continue
-            if st.get("type") == "if":
-                for br in st.get("branches") or []:
-                    if isinstance(br, dict):
-                        yield from walk(br.get("steps"))
-                yield from walk(st.get("else_steps"))
-            elif st.get("type") == "target_upgrade":
-                yield st
-
     out = []
     for wf in workflows:
-        for st in walk((wf or {}).get("steps")):
+        for st in _walk_target_steps((wf or {}).get("steps")):
             if step_done(st):
                 continue
             for bar in parse_costs(st.get("costs")):
@@ -1268,6 +1361,10 @@ def check_page(screen, tap, sleep, log, cfg):
             pass      # the amounts are a shortcut; the page check stands without them
         if not row["lit"]:
             return "not affordable yet", row, False
+        held = purchase_held(cfg)
+        if held:
+            # Owner 2026-12-19: an earlier target with the same resource goes first.
+            return held, row, False
         lay = LAYOUTS[page]
         before = None
         if lay["level"]:
@@ -1331,12 +1428,21 @@ def _upgrades_library():
 
 
 def upgrades_library_has(row):
-    """True when the upgrade_rows library has a crop named `row`."""
-    return bool(row) and _upgrades_library().get(str(row)) is not None
+    """True when the upgrade_rows library has a crop named `row` (the All
+    Worlds Upgrade Pickaxe row needs none: it is found by its heading)."""
+    return _row_known(_upgrades_library(), row)
+
+
+def _row_known(library, row):
+    from features import upgrade_rows
+    row = str(row or "")
+    return bool(row) and (row == upgrade_rows.PICKAXE_ROW or library.get(row) is not None)
 
 
 def _upgrades_row_top(img, library, name, below=None):
     from features import upgrade_rows
+    if name == upgrade_rows.PICKAXE_ROW:
+        return upgrade_rows.pickaxe_row_top(img)
     crop = library.get(name)
     if crop is None:
         return None
@@ -1374,7 +1480,12 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
         if heading is not None:
             have_heading = True
             below = heading
-        if have_heading:
+        if name == upgrade_rows.PICKAXE_ROW:
+            # Above World 1: the first frame after the list top shows it.
+            top = _upgrades_row_top(img, library, name)
+            if top is not None:
+                return img, top, "found"
+        elif have_heading:
             top = _upgrades_row_top(img, library, name, below=below)
             if top is not None:
                 return img, top, "found"
@@ -1451,7 +1562,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
     row = str(cfg.get("row") or "")
     wanted = _wanted_level(cfg)
     library = _upgrades_library()
-    if library.get(row) is None:
+    if not _row_known(library, row):
         return "row icon missing from the library", None, False
     img = _open_page(screen, tap, sleep, UPGRADES_PAGE)
     if img is None:
@@ -1467,7 +1578,8 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return (status if status != "found" else SCAN_INCOMPLETE), None, False
         _save_upgrades_crop(name, frame, top)
         level, cap = upgrade_rows.level_cap_at(frame, top)
-        cost = upgrade_rows.cost_at(frame, top)
+        cost = (upgrade_rows.pickaxe_cost_at(frame, top) if row == upgrade_rows.PICKAXE_ROW
+                else upgrade_rows.cost_at(frame, top))
         try:
             gold_have = read_gold(frame)
         except Exception:
@@ -1475,7 +1587,8 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         bar_have, bar_need = cost.get("bar_have"), cost.get("bar_need")
         gold_need = cost.get("gold_need")
         bar_met = _cost_met(bar_have, bar_need)
-        gold_met = _cost_met(gold_have, gold_need)
+        # The Upgrade Pickaxe row has no gold cost (gold_need 0).
+        gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
         bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
         info = {"top": top, "level": level, "cap": cap, "bar": bar,
                 "bar_have": bar_have, "bar_need": bar_need,
@@ -1496,6 +1609,10 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return ("gold short" if gold_met is False else "gold cost unread"), info, False
         if not allow_buy:
             return "costs met", info, False
+        held = purchase_held(cfg)
+        if held:
+            # Owner 2026-12-19: an earlier target with the same resource goes first.
+            return held, info, False
         # The row must be still: re-find it on fresh frames until its top
         # repeats (2026-12-16: the tap came ~1 s after a 600 ms fling).
         settled = False
@@ -1522,6 +1639,12 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         info["tap"] = (bx, top + bdy)
         log(f"[TARGET] {name}: Buy tap at ({bx},{top + bdy}) on level {level}")
         tap(bx, top + bdy)
+        # The tap may have spent the bar and the gold: no reader (purchase_held
+        # included) may share a balance read before it (CodeRabbit, PR #122).
+        from features import game_data
+        game_data.invalidate(game_data.tabs_for([bar]) if bar else [])
+        if gold_need:
+            game_data.forget_hud("gold")
 
         def after_read(im):
             if im is None:
@@ -1593,9 +1716,9 @@ def move_to(screen, tap, sleep, floor):
     img = floors._open_panel(screen, tap, sleep)
     if img is None:
         return "floor panel did not open"
-    world = 1 if floor <= floors.WORLD1_LAST else 2
-    world_tab = floors.WORLD1_TAB if world == 1 else floors.WORLD2_TAB
-    tap(*world_tab)
+    from game.zones import world_of, world_offset
+    world = world_of(floor)
+    tap(*floors.WORLD_TABS[world - 1])
     # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before). The
     # requested world must be the selected tab: on the transition the other
     # world's buttons are still drawn, and panel_current_floor then reads a
@@ -1609,8 +1732,7 @@ def move_to(screen, tap, sleep, floor):
         tap(*floors.PANEL_CLOSE)
         poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 0.5, sleep=sleep)
         return f"on floor {floor}"
-    local = floor - floors.WORLD1_LAST if floor > floors.WORLD1_LAST else floor
-    tap(*floors.floor_button(local))
+    tap(*floors.floor_button(floor - world_offset(world)))
     poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 1.5, sleep=sleep)
     floors._note_move(floor)
     return f"moved to floor {floor} (was {current})"

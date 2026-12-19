@@ -203,3 +203,40 @@ class StepTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TapToContinueTest(unittest.TestCase):
+    """2026-12-20 02:21: "WORLD 3 UNLOCKED! ... Tap anywhere to continue" after the
+    World 3 Monument was built held the bot 40 min on "game not running"."""
+
+    def test_the_celebration_is_its_own_kind(self):
+        img = _img("overlay/world3_unlocked.png")
+        self.assertEqual(og.classify(img), "tap_to_continue")
+        x, y = og.continue_label(img)
+        self.assertLess(abs(x - 450) + abs(y - 1250), 10)
+        for other in ("overlay/play_billing_error_sheet.png", "floors/mine_deepest_floor.png",
+                      "freebies/store_freebie_pack.png", "targets/main_menu.png"):
+            self.assertIsNone(og.continue_label(_img(other)), other)
+
+    def test_one_tap_on_the_label_then_menus_closed(self):
+        lock = threading.Lock()
+        img = _img("overlay/world3_unlocked.png")
+        frames = [img, _img("targets/main_menu.png")]
+        calls, logs = [], []
+        io = {"running": lambda: False, "focus": lambda: "com.checkbox.minershminer",
+              "screen": lambda: frames.pop(0) if len(frames) > 1 else frames[0],
+              "back": lambda: calls.append("back"), "tap": lambda x, y: calls.append(("tap", x, y)),
+              "close_menus": lambda log: calls.append("close") or "mine",
+              "incident": lambda r, d: calls.append("incident"), "save": lambda i, k: None,
+              "sleep": lambda _s: None}
+        with mock.patch.object(s, "OVERLAY_GUARD", "on", create=True), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch.object(state, "emulator_restarting", False, create=True), \
+                mock.patch.object(state, "workflows_waiting", {}), \
+                mock.patch.object(state, "ingame_action_lock", lock):
+            host = og._Host()
+            og.step(host, io=io, log=logs.append, now=0)
+            og.step(host, io=io, log=logs.append, now=60)
+        self.assertEqual([c[0] if isinstance(c, tuple) else c for c in calls], ["tap", "close"])
+        self.assertNotIn("back", calls)
+        self.assertTrue(any("Tap anywhere to continue" in m for m in logs))

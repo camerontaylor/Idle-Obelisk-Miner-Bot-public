@@ -1052,7 +1052,11 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'World 3 Monument', 'page': 'construct_monuments',
              'row_template': 'workflows/targets/monuments_build_cost_tpl', 'veins': 'Valley,Jungle,Volcano',
              'costs': '-,-,-,-', 'purchases': 1, 'min_charges': 0, 'check_every_s': 300,
-             'gems_short_ok': True},
+             'gems_short_ok': True,
+             # Built 2026-12-20 02:20:49 (the Build tap was followed by the full-screen
+             # "WORLD 3 UNLOCKED!" celebration, so the purchase was not counted); the
+             # export's worlds_unlocked was 2 before, so 3 = built.
+             'export_key': 'worlds_unlocked', 'export_done_at': 3},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs
@@ -1106,6 +1110,36 @@ WORKFLOWS = {
             # with Plenty on auto-fire, yields to star buffs, done at the yellow menu dot.
             {'type': 'target_upgrade', 'name': 'Challenge: mine floor 61', 'page': 'challenge',
              'costs': 'Macawrock', 'purchases': 1, 'min_charges': 300, 'check_every_s': 300},
+            # Owner 2026-12-20: "Add targets for the pickaxe upgrades on world 3, and
+            # also the first w3 pickaxe damage upgrade" (each to 10; owner choices:
+            # Workshop W3 Pickaxe Damage and the All Worlds Upgrade Pickaxe row). "After
+            # those are done the bot should continue delving floors to the end of W3"
+            # (settings STAR_CHASE_FROM_FLOOR 102: progression climbs before following
+            # stars). Measured on the 2026-12-20 frames (tests/data/metrics/
+            # upgrades_w3_pickaxe_damage_0.png, upgrades_all_pickaxe_92_171.png,
+            # tests/data/targets/workshop_w3_pickaxe_damage_0_33.png):
+            # - Upgrades World 3 row 1 "Pickaxe Damage" (+0.04x, cap 50, level 205):
+            #   level 0, Omeletite 1.13e9/8.07e9 (egg icon), gold 149e15/200e12. Omeletite
+            #   80% on floor 73 ("Health +600%").
+            # - Upgrade Pickaxe (All Worlds, 92/171): one bar cost, Omeletite
+            #   1.13e9/53.7e9 (the pickaxe takes the current world's first ore), no gold.
+            #   "10" read as ten more levels: 102.
+            # - Workshop World 3 "Pickaxe Damage" (+0.08x, 0/33): Arcusite, Phalanxite,
+            #   Guardium 5.10e12 / 4.10e12 / 3.10e12 at level 1, x1.2 per level (wiki
+            #   Workshop/Costs; the level-1 amounts and the Bomb Damage row's
+            #   Omeletite/Resinite/Impactium icons match the game). Levels 1-10: ~1.3e14 /
+            #   1.1e14 / 8.0e13. Guardium is farmed first (last missing, 50% on 84), so it
+            #   waits for the climb to floor 84.
+            {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 10',
+             'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 10,
+             'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 102',
+             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 102,
+             'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Workshop W3 Pickaxe Damage 10', 'page': 'workshop',
+             'row_template': 'workflows/targets/workshop_w3_pickaxe_damage_tpl',
+             'costs': 'Arcusite,Phalanxite,Guardium', 'purchases': 10, 'min_charges': 1700,
+             'check_every_s': 300},
             # Owner 2026-12-19: Platinize 9 moved to the end of the queue (after the
             # Volcano Vein Spawn Rate 2x and World 3 Monument targets).
             {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',

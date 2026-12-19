@@ -246,7 +246,9 @@ def read_hud(img, now=None):
     """Read gold and gems off a mine frame and keep them (owner 2026-12-19:
     "gold and gems can be grabbed when levels are"; called by the level
     scan, features/detect_level.py). Unread values keep the earlier ones."""
-    if img is None or getattr(img, "ndim", 0) != 3:
+    if img is None or getattr(img, "ndim", 0) not in (2, 3):
+        # The level scan passes the cached gray frame (2026-12-19: gems read as
+        # "?" live because only BGR frames were taken); both readers take gray.
         return {}
     from core.digit_reader import parse_amount, read_gold, read_xp_text
     now = time.time() if now is None else now
@@ -259,6 +261,13 @@ def read_hud(img, now=None):
             _hud[key] = (float(value), now)
             out[key] = float(value)
     return out
+
+
+def forget_hud(*keys):
+    """Drop HUD balances a purchase just spent (e.g. "gold" after an Upgrades
+    Buy), so no reader shares the pre-buy value until the next level scan."""
+    for key in keys:
+        _hud.pop(key, None)
 
 
 def hud_value(key, max_age_s=None, now=None):
