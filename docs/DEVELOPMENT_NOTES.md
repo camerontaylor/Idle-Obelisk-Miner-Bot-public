@@ -598,6 +598,46 @@ analysis by the phase-calibration agent, not an owner observation.
 - The Upgrades list ends in identical "Unlock At Level N" rows; scroll
   measurement treats them as ambiguous ("list position unknown"), which ends
   the scan correctly.
+- Upgrades list geometry (2026-12-14, 900x1600, `tests/data/metrics/upgrades_*.png`
+  and the live `temp/upgrade_rows/scan_*.png`): the list area is y 165-1390; the row
+  pitch is 173.4 px (a 96-97 px row box and a 76-77 px gap), so 7 rows fit; the
+  level box sits 40-49 px above the row top; the World 2 heading template top is
+  103 px above the first World 2 row. At the list top with World 1 maxed: "All
+  Worlds Upgrade" 257, Upgrade Pickaxe row 340, "World 1 Upgrades" 530, "All World
+  1 Upgrades Maxed!" 593, "World 2 Upgrades" 632, first World 2 row 735. World 2
+  rows are laid out in unlock order, an enabled prefix then a disabled suffix
+  ("Unlock At Level" 155, 160, ... 190), then two bare "Unlock At Level 195/200"
+  bars with no icon, then the green World 3 divider and "Reach World 3 To Unlock"
+  bars. A disabled row has no red right edge but its dimmed icon still matches the
+  library at 0.9999 and its buy column shows the "Unlock At" box (template matched
+  1.0 on itself, 0.91 on another frame, 0.17 in an enabled row). The bare bars are
+  dark maroon (BGR 33,24,79 at x 820-832) and never pass the red test.
+- The Upgrades list's scrollbar thumb (`upgrade_rows.scroll_thumb`, #73): x 886-898,
+  109-111 px tall, its top at y 165 at the list top, drawn in every frame of the page
+  including the blank space below the last rows. Within one game state it moves 55 px
+  while the content moves 780 px (14.2 px per thumb px, the 21:52 frames).
+- The thumb is not a page signature (all 918 fixtures scanned, 2026-12-14): the same
+  column is bright on the Workshop (256 px), Store (280-311), relics (442), prestige
+  card (430), challenges (199), a mine HUD frame (417) and a Play billing sheet (262),
+  and the Upgrades height also matches `smart_craft/list_shift_similar_rows_*.png`.
+  Read it only on a frame confirmed to be the Upgrades page (what #73 assumes).
+- The page anchor that does not scroll is the Buy All button,
+  `images/workflows/menu/this_prestige/upgrades/buy_all_tpl.png` at ROI
+  (600,1395,880,1470): 0.829-0.914 on all 15 Upgrades page fixtures, at most 0.478 on
+  the 203 other testable frames (the Contracts page). 5 page fixtures show the anchor
+  and a 109-111 px thumb but no `find_rows` row at all (rows dark or maxed), so "no
+  rows" alone never proves the list end.
+- One scroll gesture moves the Upgrades list by about its duration, not its distance
+  (2026-12-14): a 300 ms / 1000 px flick moves ~300 px (#73), a 600 ms / 650 px drag
+  780-810 px (measured 784 and 795), a 900 ms / 1000 px drag about 1:1 (#73,
+  unverified live), and the 2026-11-27 400 px / 1000 ms drag 782-807 px. A slow, long
+  drag is the efficient gesture; measure the travel, do not assume it. The live
+  `read_upgrade_rows` cycles cost 8 gestures (5 flicks to the heading and 3 drags to
+  read 9 rows, 21:52) and the pickaxe + Exp Gain cycle of 20:01 cost 12 gestures on
+  the page (4 pickaxe flicks, 4 Exp Gain flicks to the bottom plus 1 correction, 1
+  seek, 2 read drags). The Experience Gain row is the 4th World 2 row, four rows
+  below the heading. Design proposal:
+  [UPGRADE_ROWS_SCAN_PROPOSAL.md](UPGRADE_ROWS_SCAN_PROPOSAL.md).
 
 - Two-cost Upgrades rows exist (2026-11-25 live: Pickaxe Crit Chance tin 0/2 + copper 10/2); their first cost icon starts at x=158, left of the single-cost icon (x=340). The cost-icon search area therefore starts at x=150 (was 180, which missed the tin cost). On 251 saved frames the wider area changed no other read.
 - "Upgrade Pickaxe" (All Worlds Upgrade, first row of the list) changes its bar type with its level: adamant (11-22), Demonite 28/95 (2026-11-23), copper 10/15 at level 2/171 after the prestige (2026-11-25). Upgrades-page "Pickaxe Damage" rows were all Maxed then, so this row is the remaining pickaxe damage source.
