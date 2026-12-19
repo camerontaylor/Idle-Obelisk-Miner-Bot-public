@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-19
 
+### HUD gems read on gray frames; misread cost amounts cleared (runtime)
+
+- Live after PR #121 (14:48): the World 3 Monument's data check showed "gems ?". The level scan passes its cached gray frame and `game_data.read_hud` took BGR frames only; gold kept reaching temp/metrics.csv through its own reader. `read_hud` now takes gray frames (gold 1.53e16 and gems 419 on the gray fixture).
+- The deploy's PRE step removed the `_needs` entries written by the old reader (Platinize 9: Frostbite 34.7, Pinguinus 30.8; Volcano Vein Spawn Rate 2x: 8.7), so the next page visit reads them again with the fixed reader (backup in `~/scratch/obs/`).
+- Tests: test_game_data.
+
 ### Shared data: prestige cutoff, gold and gems from the HUD, export on demand, Upgrades targets off the page; two fixes (owner)
 
 - Request: "Fix 1 and 2. Have the game store a prestiged at time, and a timestamp for the data reads (invalidate/treat as missing if prestige newer). Allow stats export to be called if the information is required by a workflow. Gold is on the mine page. Gold and gems can be grabbed when levels are. That should replace the need to read target on the upgrade page."

@@ -321,6 +321,8 @@ class HudAndExportTest(PanelStateMixin, unittest.TestCase):
         # HUD of 2026-12-19: gold 15.3e15, gems 419
         img = cv2.imread(str(DATA / "research_volcano_spawn_rate_unmet.png"))
         self.assertEqual(game_data.read_hud(img), {"gold": 1.53e16, "gems": 419.0})
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)       # the level scan's cached frame is gray
+        self.assertEqual(game_data.read_hud(gray), {"gold": 1.53e16, "gems": 419.0})
         self.assertEqual(game_data.balance("gold", max_age_s=60), 1.53e16)
         self.assertEqual(targets.cost_resources({"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}),
                          ["gems", "Cyrogem", "Pinnaclite"])
