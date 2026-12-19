@@ -12,6 +12,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### World 3 level boxes read (runtime)
+
+- Watcher 09:00: W3 Pickaxe Damage 10 tapped Buy six times (08:21-08:53), each "0/10 ... Buy tapped, no visible change". The buys took: the cost grew 8.07e9 x N (4.03e10, 4.84e10, 5.65e10) and the after-Buy frame shows "6/50". A World 3 row's level box has a green outline 34-40 px above the row top, not the black one 40-49 px above, so `upgrade_rows.has_level_box` said "no box" and the level read 0. It now also takes the green outline.
+- Fixture `tests/data/metrics/upgrades_w3_pickaxe_damage_6_50.png` (the 08:53 after-Buy frame). Tests: test_upgrade_rows, test_upgrade_targets.
+
 ### Upgrade Pickaxe 102 first (owner, runtime)
 
 - Owner ~08:30, with a screenshot of the Upgrade Pickaxe row (92/171, Omeletite 8.06e9/53.7e9): "This one first please". `Upgrade Pickaxe 102` now comes before `W3 Pickaxe Damage 10` in the queue. The armed target keeps priority over the queue order, so the deploy's PRE step (bot stopped) removed the saved arm (`_armed` "W3 Pickaxe Damage 10", `_armed_page`) from `temp/targets.json`; both farm Omeletite on floor 73.
