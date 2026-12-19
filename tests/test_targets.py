@@ -342,6 +342,22 @@ class MoveToWorldTests(unittest.TestCase):
         self.assertIn(floors.floor_button(50 - floors.WORLD1_LAST), taps)
 
 
+class PickaxeOnlyBuyingTest(unittest.TestCase):
+    """CodeRabbit PR #122: in World 3 the Upgrade Pickaxe row costs the world's
+    first bar (Omeletite), so pickaxe-only buying would spend an armed World 3
+    target's bar; it stays for targets paying a World 1/2 bar."""
+
+    def check(self, step):
+        with mock.patch.object(targets, "armed_name", return_value=step["name"]), \
+                mock.patch.object(targets, "_target_step", return_value=step):
+            return targets.armed_pickaxe_only()
+
+    def test_world3_bar_targets_buy_no_pickaxe(self):
+        self.assertFalse(self.check({"name": "W3", "page": "upgrades", "costs": "Omeletite"}))
+        self.assertTrue(self.check({"name": "W2", "page": "upgrades", "costs": "Pinnaclite"}))
+        self.assertFalse(self.check({"name": "Shop", "page": "workshop", "costs": "Lapis,Quartz,Glacialite"}))
+
+
 class TargetFlowTest(unittest.TestCase):
     CFG = {"name": "t", "page": "workshop", "row_template": TPL, "costs": ["Beepboopium", "Radion-73", "Cranium"],
            "purchases": 1, "min_charges": 1200, "check_every_s": 300}
@@ -1630,6 +1646,19 @@ class PurchasePriorityTest(unittest.TestCase):
         self.cfg = dict(self.PLAT, costs=targets.parse_costs(self.PLAT["costs"]))
         self.balances.update({"Valley veins": 7e6, "Tin": 1.1e16, "Frostbite": 4e12, "Icebloom": 4e12,
                               "Pinguinus": 4e12})
+
+    def test_the_no_gold_pickaxe_row_claims_no_gold(self):
+        # CodeRabbit PR #122: its zero gold need is kept as 0, never "unknown",
+        # and the row claims no gold even before its costs were read
+        from features import upgrade_rows
+        step = {"type": "target_upgrade", "name": "Upgrade Pickaxe 102", "page": "upgrades",
+                "row": upgrade_rows.PICKAXE_ROW, "level": 102, "costs": "Omeletite"}
+        self.assertEqual(targets._claims(step), {"Omeletite": None})
+        targets._note_upgrade_needs("Upgrade Pickaxe 102", 92, 53.7e9, 0.0)
+        self.assertEqual(targets._load()[targets.NEEDS_KEY]["Upgrade Pickaxe 102"]["gold_need"], 0.0)
+        with mock.patch.object(targets, "level_read", return_value=92):
+            self.assertEqual(targets._claims(step), {"Omeletite": 53.7e9})
+        self.assertIn("gold", targets._claims(self.UPG))    # a gold-costing row still claims gold
 
     def test_gems_stay_with_the_earlier_monument(self):
         self.balances["gems"] = 5000.0                    # Platinize 9 affordable, the monument not

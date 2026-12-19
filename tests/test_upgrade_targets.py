@@ -190,6 +190,20 @@ class UpgradesPageCheckTest(_Base):
         self.assertEqual((result, info["bar_have"], info["bar_need"]), ("bar short", 1.13e9, 53.7e9))
         self.assertEqual(self.taps, [])
 
+    def test_a_buy_forgets_the_spent_bar_tab_and_hud_gold(self):
+        # CodeRabbit PR #122: no reader may share the pre-buy balances
+        from features import game_data
+        scan, _top = self.frame_and_top()
+        after = scan.copy()
+        with mock.patch.object(game_data, "invalidate") as inv, \
+                mock.patch.object(game_data, "forget_hud") as forget:
+            result, _info, _bought = self.check(
+                [scan, scan, scan, after], {id(scan): (13, 21), id(after): (14, 21)},
+                {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
+        self.assertEqual(result, "bought")
+        inv.assert_called_once_with(game_data.tabs_for(["Rafflenium"]))
+        forget.assert_called_once_with("gold")
+
     def test_the_buy_counts_only_when_the_level_rises(self):
         scan, _top = self.frame_and_top()
         after = scan.copy()

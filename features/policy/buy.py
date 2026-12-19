@@ -195,7 +195,7 @@ def legacy_upgrades_action(record):
     if _buy_field(record.buy, "upgrades", True) is not True:
         return Action(NONE, "legacy: buy.upgrades is off")
     name = targets.armed_name()
-    if name and targets.target_page(name) == "upgrades":
+    if name and targets.armed_pickaxe_only():
         return Action(PICKAXE, f"legacy: upgrade target {name} armed: pickaxe only on every floor")
     if name and not targets.waiting_nonbar(name):
         return Action(NONE, f"legacy: target {name} collects its resources")

@@ -558,9 +558,25 @@ def target_page(name):
 def armed_pickaxe_only():
     """True while the armed target is a page `upgrades` target: Craft + Buy
     stays pickaxe-only on every floor for it (owner 2026-12-16, to protect
-    its bars from Buy All; Workshop/Construct targets unchanged)."""
+    its bars from Buy All; Workshop/Construct targets unchanged). Not when
+    the target pays a World 3 bar: there the Upgrade Pickaxe row costs the
+    world's first bar (Omeletite, 2026-12-20 frame), so its taps would spend
+    the target's bar (CodeRabbit, PR #122); the buy table then buys nothing
+    while the target collects."""
     name = armed_name()
-    return bool(name) and target_page(name) == UPGRADES_PAGE
+    return bool(name) and target_page(name) == UPGRADES_PAGE and not _pays_world3_bar(name)
+
+
+def _pays_world3_bar(name):
+    from game.zones import WORLD2_LAST
+    st = _target_step(name)
+    if st is None:
+        return False
+    costs = st.get("costs")
+    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    bar = costs[0] if costs and costs[0] else ""
+    floor = ore_map.best_floor([bar]) if bar else None
+    return bool(floor) and floor > WORLD2_LAST
 
 
 def idle_reason(cfg):
@@ -939,7 +955,7 @@ def _note_upgrade_needs(name, level, bar_need, gold_need):
     data = _load()
     stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
     entry = {"level": int(level), "bar_need": float(bar_need),
-             "gold_need": float(gold_need) if gold_need else None, "ts": round(time.time())}
+             "gold_need": float(gold_need) if gold_need is not None else None, "ts": round(time.time())}
     old = stored.get(name) or {}
     from features import game_data
     if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")) \
@@ -1050,7 +1066,11 @@ def _claims(step):
         out = {}
         if costs and costs[0]:
             out[costs[0]] = entry.get("bar_need") if ok else None
-        out["gold"] = entry.get("gold_need") if ok else None
+        from features import upgrade_rows
+        if step.get("row") != upgrade_rows.PICKAXE_ROW:
+            # The Upgrade Pickaxe row costs no gold (CodeRabbit, PR #122):
+            # it claims none, read or not.
+            out["gold"] = entry.get("gold_need") if ok else None
         return out
     needs = stored_needs(name) or []
     return {res: (needs[i] if i < len(needs) else None)
@@ -1619,6 +1639,12 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         info["tap"] = (bx, top + bdy)
         log(f"[TARGET] {name}: Buy tap at ({bx},{top + bdy}) on level {level}")
         tap(bx, top + bdy)
+        # The tap may have spent the bar and the gold: no reader (purchase_held
+        # included) may share a balance read before it (CodeRabbit, PR #122).
+        from features import game_data
+        game_data.invalidate(game_data.tabs_for([bar]) if bar else [])
+        if gold_need:
+            game_data.forget_hud("gold")
 
         def after_read(im):
             if im is None:
