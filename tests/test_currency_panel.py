@@ -38,13 +38,13 @@ FIXTURES = {
     "stars": "panel_stars.png",
 }
 EXPECTED = {
-    "chests": [
-        ("item_chests", "6960"), ("relic_chests", "23"), ("mythic_chests", "0"),
-        ("divine_chests", "0"), ("drone_points", "121e6"), ("skill_points", "22"),
-        ("stone_veins", "41.9e6"), ("magma_veins", "8.54e6"), ("virtual_veins", "4.26e6"),
-        ("space_veins", "4.31e6"), ("cloud_veins", "3.54e6"), ("atomic_veins", "2.46e6"),
-        ("deepsea_veins", "2.94e6"), ("beach_veins", "2.12e6"), ("valley_veins", "2.78e6"),
-        ("jungle_veins", "120e3"),
+    "chests": [   # frame of 2026-12-19 13:5x (Volcano Veins shown since the Volcano unlock)
+        ("item_chests", "8285"), ("relic_chests", "2"), ("mythic_chests", "0"),
+        ("divine_chests", "0"), ("drone_points", "200e6"), ("skill_points", "2"),
+        ("stone_veins", "96.6e6"), ("magma_veins", "14.5e6"), ("virtual_veins", "8.11e6"),
+        ("space_veins", "7.87e6"), ("cloud_veins", "6.54e6"), ("atomic_veins", "5.84e6"),
+        ("deepsea_veins", "5.39e6"), ("beach_veins", "3.54e6"), ("valley_veins", "6.19e6"),
+        ("jungle_veins", "137e3"), ("volcano_veins", "7113"),
     ],
     "ores_w1": [
         ("tin", ("56.8e6", "152e12")), ("copper", ("67.2e6", "166e12")),
@@ -80,7 +80,7 @@ EXPECTED = {
         ("aquarius", "4220"),
     ],
 }
-SLOTS = {"chests": (27, 16), "ores_w1": (26, 26), "ores_w2": (20, 20), "stars": (24, 12)}
+SLOTS = {"chests": (27, 17), "ores_w1": (26, 26), "ores_w2": (20, 20), "stars": (24, 12)}
 
 
 class ReadRowsTests(unittest.TestCase):

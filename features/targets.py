@@ -80,9 +80,10 @@ TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
          "construct_research": "workflows/menu/permanent/construct_tpl.png",
          "construct_statues": "workflows/menu/permanent/construct_tpl.png",
          "construct_platinize": "workflows/menu/permanent/construct_tpl.png",
+         "construct_monuments": "workflows/menu/permanent/construct_tpl.png",
          "upgrades": "workflows/menu/this_prestige/upgrades_tpl.png"}
 TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405),
-        "construct_platinize": (450, 1405)}
+        "construct_platinize": (450, 1405), "construct_monuments": (666, 1405)}
 TILE_ROI = (10, 100, 890, 770)
 TILE_ROIS = {"upgrades": (10, 769, 890, 1400)}
 # The Upgrades page is ready when its Buy All button is shown (the same check
@@ -118,7 +119,19 @@ LAYOUTS = {
                             "costs": [(130, -14, 300, 16), (130, -167, 300, -137), (393, -167, 560, -137),
                                       (130, -89, 300, -59), (393, -89, 560, -59), (393, -14, 500, 16)],
                             "crop": (80, -185, 820, 65)},
+    # Monuments tab (2026-12-19, tests/data/targets/monuments_world3_unmet.png):
+    # the World 3 Monument panel, anchored on its "Build Cost:" label (635,807);
+    # four cost lines (Valley, Jungle, Volcano veins, gems) at 856/898/940/981
+    # and Build at (650,1081). The page keeps its scroll, so check_page scrolls
+    # until the Build button is on screen (MONUMENT_*).
+    "construct_monuments": {"buy": (650, 274), "level": None, "gone_ok": False,
+                            "costs": [(560, 33, 760, 65), (560, 75, 760, 107), (560, 117, 760, 149),
+                                      (560, 158, 760, 190)],
+                            "crop": (460, -30, 850, 310)},
 }
+MONUMENT_BUY_MAX_Y = 1330   # the tab bar starts at ~1365
+MONUMENT_SCROLL_AREA = (100, 300, 800, 1300)
+MONUMENT_SCROLL_TRIES = 3
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
 # Page `upgrades` (owner 2026-12-16, docs/UPGRADE_TARGETS.md): a run upgrade
@@ -153,7 +166,10 @@ _last_check = 0.0
 RECHECK_AFTER_BUY_S = 30.0
 _charges = {}
 _unmet = None          # unmet bar names from the last page check
+_pick = None           # what the armed target farms: ("bar", name) or ("veins", zone, floor)
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
+_gems_wait = set()     # names whose farmable costs are met and only gems are short
+_last_met = {}         # name -> met list of the last buy-only look
 _vein_short = {}       # name -> vein zone, while that target's veins cost is short
 _buy_only_next = {}    # name -> time of the next look of a buy-only target
 _on_done_retry = {}    # name -> time before which a failed on_done is not retried
@@ -164,6 +180,8 @@ _levels = {}           # name -> last level read on the Upgrades page this run
 _missing_lib_until = {}   # name -> time: the named row crop is not in the library
 _caps = {}             # name -> highest cap read on the Upgrades page this run
 _last_page = {}        # name -> time of the last page visit (the data backstop)
+_open_fails = {}       # name -> page opens that failed in a row (kept armed meanwhile)
+PAGE_OPEN_TRIES = 5    # then the old release and back-off
 
 # Owner 2026-12-19: progress comes from the shared data (features/game_data.py),
 # not from opening the page. The page's cost amounts ("have/need") are read on
@@ -219,11 +237,64 @@ def clear_claim():
         state.floor_claim_hold = False
 
 
+def vein_zones(cfg):
+    """The vein zones of a step's first costs, in row order: `veins` is one
+    zone ("Jungle": cost 0) or a comma list ("Valley,Jungle,Volcano": costs
+    0, 1, 2 of the World 3 Monument). Only costs marked "-" count as veins."""
+    zones = [z.strip().capitalize() for z in str(cfg.get("veins") or "").split(",")]
+    costs = cfg.get("costs") or []
+    return {i: z for i, z in enumerate(zones) if z and i < len(costs) and costs[i] is None}
+
+
+def gem_boxes(cfg):
+    """Index of the gem box as a list ([] if none): the last "-" cost that is
+    not a vein zone (last on statues, platinize and the monument; the only
+    "-" on the vein spawn rate rows, which list gems first). A step without
+    `veins` keeps its first "-" as veins, as before."""
+    zones = vein_zones(cfg)
+    rest = [i for i, c in enumerate(cfg.get("costs") or []) if c is None and i not in zones]
+    if rest == [0] and not cfg.get("veins") and not cfg.get("gems_short_ok"):
+        # A lone first "-" without `veins` is the zone unlocks' vein cost
+        # (Unlock Deepsea Zone Veins), not gems (CodeRabbit, PR #121); the
+        # spawn rate rows that list gems first say so with gems_short_ok.
+        return []
+    return rest[-1:]
+
+
+def pick_resource(cfg, met):
+    """Owner 2026-12-19: farm the LAST missing resource in the row's cost list
+    (bars and veins alike; the Void drone works on one). Returns ("bar", name),
+    ("veins", zone, floor) or None when nothing farmable is missing. A bar
+    counts as missing unless its box reads met; veins only when read short
+    and their zone has a farm floor."""
+    zones = vein_zones(cfg)
+    pick = None
+    for i, bar in enumerate(cfg.get("costs") or []):
+        m = met[i] if i < len(met) else None
+        if bar:
+            if m is not True:
+                pick = ("bar", bar)
+        elif i in zones and m is False:
+            vfloor = vein_farm_floor(zones[i])
+            if vfloor is not None:
+                pick = ("veins", zones[i], vfloor)
+    return pick
+
+
+# Owner 2026-12-19: Volcano veins are farmed on floor 70, the Volcano floor that
+# costs no gem income (floors 67-68 lower it directly, 71-72 through the game
+# speed). Zones not listed use their last floor.
+VEIN_FARM_FLOORS = {"volcano": 70}
+
+
 def vein_farm_floor(zone):
     """Owner 2026-12-07: a target farms its short veins on the last floor of
-    the vein zone (Virtual 19-24 -> 24); None for a zone without a range."""
+    the vein zone (Virtual 19-24 -> 24), unless VEIN_FARM_FLOORS names
+    another floor (Volcano -> 70); None for a zone without a range."""
     rng = ore_map.zone_floors(zone) if zone else None
-    return rng[1] if rng else None
+    if not rng:
+        return None
+    return VEIN_FARM_FLOORS.get(str(zone).strip().lower(), rng[1])
 
 
 def vein_short_zone():
@@ -254,7 +325,7 @@ def reset_after_prestige():
 
 
 def release(log=None, why=""):
-    global _armed, _farm_floor, _unmet
+    global _armed, _farm_floor, _unmet, _pick
     if getattr(state, "target_hold", "") and log:
         log(f"[TARGET] released ({why})")
     if _armed or _armed_saved():
@@ -263,6 +334,7 @@ def release(log=None, why=""):
     _armed = False
     _farm_floor = None
     _unmet = None
+    _pick = None
     state.target_hold = ""
     state.target_floor = None
     state.target_veins = ""
@@ -296,7 +368,14 @@ def armed_name():
 
 def waiting_nonbar(name):
     """True while `name` waits for a veins/gems cost (no re-arm before then)."""
-    return time.time() < _blocked_until.get(name, 0.0)
+    return time.time() < _blocked_until.get(name, 0.0) or name in _gems_wait
+
+
+def waiting_gems(name):
+    """True while `name` has every farmable cost met and only waits for gems
+    (owner 2026-12-19): it holds nothing, only looks to buy, and the next
+    target farms meanwhile."""
+    return name in _gems_wait
 
 
 def saving():
@@ -506,7 +585,7 @@ def idle_reason(cfg):
         left = _missing_lib_until.get(name, 0.0) - time.time()
         if left > 0:
             return f"waiting for the row icon {cfg.get('row') or ''} in the library (next look in {int(left)} s)"
-    if not cfg.get("farm", True):
+    if not cfg.get("farm", True) or (name in _gems_wait and not (holds or saved)):
         left = _buy_only_next.get(name, 0.0) - time.time()
         return f"buy only (next look in {int(left)} s)" if left > 0 else ""
     if cfg.get("page") == "challenge":
@@ -577,6 +656,7 @@ def buy_only_tick(screen, tap, sleep, log, cfg):
     else:
         result, row, done_now = check_page(screen, tap, sleep, log, cfg)
     if row is not None:
+        _last_met[name] = list(row["met"])
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}"
                          for c, m in zip(cfg["costs"], row["met"]))
         log(f"[TARGET] {name} (buy only): {result}; costs {marks}")
@@ -728,9 +808,13 @@ def read_needs(img_bgr, row, page):
     cy = row["cy"]
     met = row.get("met") or []
     for i, (x1, y1, x2, y2) in enumerate(LAYOUTS[page]["costs"]):
-        need = None
-        # The box as laid out first; a long amount can run past its right edge.
-        for dx2 in (0, 40):
+        best = None
+        # 2026-12-19: the laid-out box can clip the last character ("3.47e12"
+        # read as "3.47e1" = 34.7 on Platinize 9), and a wider box can take in
+        # the next column. Every width is tried and the longest read that
+        # parses and agrees with the box colour wins: a clipped read is a
+        # prefix of the full one.
+        for dx2 in (0, 20, 40, 60):
             text = read_cost_text(img_bgr, (x1, cy + y1, x2 + dx2, cy + y2))
             if not text or text.count("/") != 1:
                 continue
@@ -741,9 +825,9 @@ def read_needs(img_bgr, row, page):
             colour = met[i] if i < len(met) else None
             if colour is not None and (have >= amount) != bool(colour):
                 continue
-            need = amount
-            break
-        out.append(need)
+            if best is None or len(text) > best[0]:
+                best = (len(text), amount)
+        out.append(best[1] if best else None)
     return out
 
 
@@ -751,9 +835,11 @@ def _note_needs(name, needs):
     data = _load()
     stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
     entry = {"bought": int(data.get(name, 0) or 0), "needs": list(needs), "ts": round(time.time())}
-    if (stored.get(name) or {}).get("needs") == entry["needs"] \
-            and (stored.get(name) or {}).get("bought") == entry["bought"]:
-        return
+    old = stored.get(name) or {}
+    from features import game_data
+    if old.get("needs") == entry["needs"] and old.get("bought") == entry["bought"] \
+            and game_data.after_prestige(old.get("ts")):
+        return      # unchanged and still valid; a read after a prestige renews the time
     stored[name] = entry
     data[NEEDS_KEY] = stored
     _save(data)
@@ -768,20 +854,27 @@ def stored_needs(name):
         return None
     if int(entry.get("bought", -1)) != int(data.get(name, 0) or 0):
         return None
+    from features import game_data
+    if not game_data.after_prestige(entry.get("ts")):
+        return None      # owner 2026-12-19: read before the last prestige = missing
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
             for v in entry["needs"]]
 
 
 def cost_resources(cfg):
-    """The resource behind each cost, as the Currencies panel names it: the bar
-    names of `costs`, "<zone> veins" for a first cost of veins (the step's
-    `veins` zone), None for the rest (gems, unknown)."""
+    """The resource behind each cost as the shared data names it: the bar
+    names of `costs`, "<zone> veins" for the vein costs (vein_zones), "gems"
+    for the gem box (gem_boxes), None for anything else."""
+    zones = vein_zones(cfg)
+    gems = gem_boxes(cfg)
     out = []
     for i, bar in enumerate(cfg.get("costs") or []):
         if bar:
             out.append(bar)
-        elif i == 0 and cfg.get("veins"):
-            out.append(f"{cfg['veins']} veins")
+        elif i in zones:
+            out.append(f"{zones[i]} veins")
+        elif i in gems:
+            out.append("gems")       # the mine HUD count (game_data.read_hud)
         else:
             out.append(None)
     return out
@@ -830,14 +923,66 @@ def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     if progress is None:
         return None
     met, detail = progress
-    gem_box = len(cfg.get("costs") or []) - 1 if cfg.get("gems_short_ok") else None
-    if any(m is None and i != gem_box for i, m in enumerate(met)):
+    gems = gem_boxes(cfg) if cfg.get("gems_short_ok") else []
+    if any(m is None and i not in gems for i, m in enumerate(met)):
         # A required cost the data cannot see (gems, an unread amount, a stale
         # tab) may be the blocker that releases the hold: the page decides.
         return None
     if all(met):
         return None
     return f"short by the data ({', '.join(detail)})", {"met": met, "lit": False, "source": "data"}
+
+
+def _note_upgrade_needs(name, level, bar_need, gold_need):
+    """Page `upgrades`: the next level's costs as read on the page, kept with
+    the level they belong to (NEEDS_KEY, like the Construct amounts)."""
+    data = _load()
+    stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
+    entry = {"level": int(level), "bar_need": float(bar_need),
+             "gold_need": float(gold_need) if gold_need else None, "ts": round(time.time())}
+    old = stored.get(name) or {}
+    from features import game_data
+    if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")) \
+            and game_data.after_prestige(old.get("ts")):
+        return      # unchanged and still valid; a read after a prestige renews the time
+    stored[name] = entry
+    data[NEEDS_KEY] = stored
+    _save(data)
+
+
+def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
+    """Page `upgrades` from the shared data (owner 2026-12-19: gold is on the
+    mine HUD, read with the level; the bar on the Currencies panel): with the
+    costs stored for the level known now, read after the last prestige, a
+    visit within PAGE_RECHECK_S and the bar or gold known short, returns
+    (result, info) and the page stays closed. None = open the page (to buy,
+    or because the data cannot tell)."""
+    from features import game_data
+    name = cfg["name"]
+    entry = ((_load().get(NEEDS_KEY) or {}) if isinstance(_load().get(NEEDS_KEY), dict) else {}).get(name)
+    level = level_read(name)
+    if not isinstance(entry, dict) or level is None or entry.get("level") != level \
+            or not game_data.after_prestige(entry.get("ts")):
+        return None
+    if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
+        return None
+    bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
+    max_age = float(cfg["check_every_s"])
+    tabs = game_data.tabs_for([bar]) if bar else []
+    if tabs:
+        game_data.refresh(tabs, max_age, screen, tap, sleep, log, cancelled)
+    bar_have = game_data.balance(bar, max_age_s=max_age) if bar else None
+    gold_have = game_data.balance("gold", max_age_s=max_age)
+    bar_need, gold_need = entry.get("bar_need"), entry.get("gold_need")
+    bar_met = _cost_met(bar_have, bar_need)
+    gold_met = _cost_met(gold_have, gold_need) if gold_need else True
+    if bar_met is not False and gold_met is not False:
+        return None
+    info = {"top": None, "level": level, "cap": None, "bar": bar,
+            "bar_have": bar_have, "bar_need": bar_need, "gold_have": gold_have, "gold_need": gold_need,
+            "bar_met": bar_met, "gold_met": gold_met,
+            "unmet": [] if bar_met is True else ([bar] if bar else []), "new_level": None, "source": "data"}
+    return ("bar short" if bar_met is False else "gold short"), info
 
 
 def export_done(cfg):
@@ -1033,6 +1178,22 @@ def _open_page(screen, tap, sleep, page, row_tpl=None):
         _close_page(screen, tap, sleep)
         return None
     tap(tile["cx"], tile["cy"])
+    if page != UPGRADES_PAGE:
+        # 2026-12-19 13:49: the Construct tile tap did not take; the main menu
+        # stayed and the check reported "row not found" (released Platinize 9
+        # for 30 min). The page is open only once the tile is gone; one more
+        # tap, then "page did not open".
+        for attempt in range(2):
+            img, gone = floors._wait_template(screen, sleep, TILES[page], tile_roi, 1.2, want=False)
+            if gone:
+                break
+            if attempt == 0 and img is not None:
+                again = floors._found(_gray(img), TILES[page], tile_roi, 0.85)
+                if again["found"]:
+                    tap(again["cx"], again["cy"])
+        else:
+            _close_page(screen, tap, sleep)
+            return None
     if page == UPGRADES_PAGE:
         # The Upgrades page is ready once its Buy All button is shown; the
         # row scan below scrolls the list itself.
@@ -1056,6 +1217,31 @@ def _open_page(screen, tap, sleep, page, row_tpl=None):
     return img
 
 
+def _monument_view(screen, sleep, img, tpl, label_dy=0):
+    """The Monuments page keeps its scroll (2026-12-19: after a swipe the
+    Build button sat under the tab bar). Scroll until the row's Build button
+    is on screen: up (content up) by the overshoot when the row is seen too
+    low, down toward the top when it is not seen (the World 3 panel is the
+    second one). Returns the last frame (None when a capture failed)."""
+    page = "construct_monuments"
+    for attempt in range(MONUMENT_SCROLL_TRIES + 1):
+        if img is None:
+            return None
+        row = read_row(img, tpl, page, label_dy)
+        if row is not None and row["buy"][1] <= MONUMENT_BUY_MAX_Y:
+            return img
+        if attempt == MONUMENT_SCROLL_TRIES:
+            return img
+        if row is not None:
+            scroll("up", area=MONUMENT_SCROLL_AREA, distance=max(150, row["buy"][1] - 1000),
+                   duration_ms=UPGRADES_SCROLL_MS)
+        else:
+            scroll("down", area=MONUMENT_SCROLL_AREA, distance=900, duration_ms=UPGRADES_SCROLL_MS)
+        sleep(UPGRADES_SCROLL_WAIT_S)
+        img = screen()
+    return img
+
+
 def check_page(screen, tap, sleep, log, cfg):
     """Open the page, read (and buy) the row, close it. Returns
     (result, row or None, bought_now)."""
@@ -1063,6 +1249,10 @@ def check_page(screen, tap, sleep, log, cfg):
         return check_upgrades_page(screen, tap, sleep, log, cfg)
     page, name, tpl = cfg["page"], cfg["name"], cfg["row_template"]
     img = _open_page(screen, tap, sleep, page, row_tpl=tpl)
+    if img is not None and page == "construct_monuments":
+        img = _monument_view(screen, sleep, img, tpl, cfg.get("label_dy", 0))
+        if img is None:
+            _close_page(screen, tap, sleep)       # the page is open: leave it
     if img is None:
         return "page did not open", None, False
     try:
@@ -1293,6 +1483,9 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
                 "bar_met": bar_met, "gold_met": gold_met,
                 "unmet": [] if bar_met is True else ([bar] if bar else []),
                 "new_level": None}
+        if level is not None and bar_need:
+            _last_page[cfg["name"]] = time.time()
+            _note_upgrade_needs(cfg["name"], level, bar_need, gold_need)
         if level is None:
             return "level unread", info, False
         if wanted > 0 and level >= wanted:
@@ -1686,8 +1879,12 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:
         _last_check = time.time()
-        result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
-                                                       cancelled=cancelled)
+        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
+        if shortcut is not None:
+            (result, info), bought_now = shortcut, False
+        else:
+            result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
+                                                           cancelled=cancelled)
         if info is None:
             if result == "row not found on the page" and _hidden_maxed(cfg, wanted):
                 last = level_read(name)
@@ -1732,6 +1929,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         elif result not in ("bar short", "gold short", "costs met"):
             # 2026-12-16: a failed Buy logged no reason; say which path ran.
             suffix = f" -> {result}"
+        if info.get("source") == "data":
+            suffix += " (from the data; page closed)"
         log(upgrades_progress_line(cfg, info, suffix))
         if target_done(cfg):
             release(log, f"{name} done")
@@ -1766,9 +1965,36 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     return f"farming floor {floor} for {wanted_bars}"
 
 
+def _gems_only_short(cfg, met):
+    """True when a `gems_short_ok` step has nothing farmable missing
+    (pick_resource) and a gem box is not read met: only gems hold the Buy."""
+    if not cfg.get("gems_short_ok") or pick_resource(cfg, met) is not None:
+        return False
+    if any(m is False for i, m in enumerate(met) if i not in gem_boxes(cfg)):
+        return False          # a short cost the farm cannot fix (vein zone without floors)
+    return any((met[i] if i < len(met) else None) is not True for i in gem_boxes(cfg))
+
+
+def _gems_wait_tick(screen, tap, sleep, log, cfg):
+    """A look of a target waiting for gems only: buy_only_tick (shared data,
+    the page when needed, a lit Buy is tapped). When the look shows a
+    farmable cost short again (bars spent elsewhere), the wait ends and the
+    next tick arms the target as usual."""
+    name = cfg["name"]
+    result = buy_only_tick(screen, tap, sleep, log, cfg)
+    if bought(name) >= cfg["purchases"]:
+        _gems_wait.discard(name)
+        return result
+    met = _last_met.pop(name, None)
+    if met is not None and pick_resource(cfg, met) is not None:
+        _gems_wait.discard(name)
+        log(f"[TARGET] {name}: a farmable cost is short again -> armed at the next look")
+    return f"waiting for gems ({result})"
+
+
 def tick(screen, tap, sleep, log, cfg, cancelled=None):
     """One check; returns a short result."""
-    global _armed, _farm_floor, _last_check, _unmet
+    global _armed, _farm_floor, _last_check, _unmet, _pick
     if cfg.get("page") == UPGRADES_PAGE:
         return upgrades_tick(screen, tap, sleep, log, cfg, cancelled=cancelled)
     name = cfg["name"]
@@ -1776,12 +2002,17 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
     if bought(name) >= cfg["purchases"]:
         _vein_short.pop(name, None)
         _vein_farm.pop(name, None)
+        _gems_wait.discard(name)
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
         apply_on_done(cfg, log)
         return f"done ({name})"
     if not cfg.get("farm", True):
         return buy_only_tick(screen, tap, sleep, log, cfg)
+    if name in _gems_wait and _armed_saved() != name and getattr(state, "target_hold", "") != name:
+        # Only the buy-only look, also while another target is armed (CodeRabbit,
+        # PR #121): the full tick would release or replace that target's hold.
+        return _gems_wait_tick(screen, tap, sleep, log, cfg)
     why = floors.target_yield()
     if cfg.get("page") == "challenge":
         # CodeRabbit F9: the yield is decided first, so a challenge tick cannot
@@ -1798,6 +2029,15 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         return "no screenshot"
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
+    if cfg.get("export_key") and cfg.get("export_max_age_s"):
+        # Owner 2026-12-19: the stats export on demand when this target needs it.
+        from features import game_data
+        game_data.ensure_export(cfg["export_max_age_s"], screen, tap, sleep, log, cancelled)
+        if _sync_export_done(cfg, log):
+            if getattr(state, "target_hold", "") == name or _armed_saved() == name:
+                release(log, f"{name} done (stats export)")
+            apply_on_done(cfg, log)
+            return f"done ({name})"
     _charges.pop("plenty", None)
     _charges.pop("transmuter", None)
     _read_charges(img)
@@ -1852,7 +2092,19 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             # More levels to buy: the bars may already cover the next one
             # (2026-12-04: Twinklestone rose 1.08m -> 17.3m in 5 min).
             _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
+        if row is None and result == "page did not open" \
+                and _open_fails.get(name, 0) + 1 < PAGE_OPEN_TRIES:
+            # Owner 2026-12-19: a page that did not open says nothing about the
+            # row; keep the hold and look again in a minute.
+            _open_fails[name] = _open_fails.get(name, 0) + 1
+            _last_check = time.time() - cfg["check_every_s"] + OFF_MINE_RETRY_S
+            log(f"[TARGET] {name}: the page did not open ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
+                f"still armed, again in {int(OFF_MINE_RETRY_S)} s")
+            return result
+        if row is not None or result != "page did not open":
+            _open_fails.pop(name, None)
         if row is None:
+            _open_fails.pop(name, None)
             if result == "row not found on the page":
                 log(f"[TARGET] {name}: row not found (maxed, hidden or the template is wrong)")
             # 2026-12-04 21:48: a missed row left the target armed, so it went
@@ -1869,25 +2121,29 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             _blocked_until[name] = time.time() + wait
             return result
         met = row["met"]
+        zones = vein_zones(cfg)
         blocked = [i for i, c in enumerate(costs) if c is None and i < len(met) and met[i] is False]
-        if cfg.get("veins") and 0 in blocked:
-            _vein_short[name] = cfg["veins"]
+        short_zones = [zones[i] for i in blocked if i in zones]
+        if short_zones:
+            _vein_short[name] = short_zones[-1]
         else:
             _vein_short.pop(name, None)
-        # Owner 2026-12-07: short veins (the first cost, the step's `veins`
-        # zone) are farmed like a bar on the zone's last floor, Veinmorpher
-        # on auto-fire while it has the standard buffer. A short gem cost
-        # does not stop it (gems come meanwhile); gems alone still release.
-        vfloor = vein_farm_floor(cfg.get("veins")) if 0 in blocked else None
-        if vfloor is not None:
-            _vein_farm[name] = (str(cfg["veins"]), vfloor)
-            blocked = [i for i in blocked if i != 0]
+        # Owner 2026-12-07: short veins (the step's `veins` zones) are farmed
+        # like a bar on the zone's last floor, Veinmorpher on auto-fire while
+        # it has the standard buffer. A short gem cost does not stop it (gems
+        # come meanwhile); gems alone still release.
+        farmable = [i for i in blocked if i in zones and vein_farm_floor(zones[i]) is not None]
+        if farmable:
+            _vein_farm[name] = (zones[farmable[-1]], vein_farm_floor(zones[farmable[-1]]))
+            blocked = [i for i in blocked if i not in farmable]
         else:
             _vein_farm.pop(name, None)
         if cfg.get("gems_short_ok") and costs:
-            # The gem box is the last cost (statues, platinize); gems come
-            # meanwhile and the Buy waits until every box is met.
-            blocked = [i for i in blocked if i != len(costs) - 1]
+            # The gem box (gem_boxes: last on statues, platinize and the
+            # monument, first on the spawn rate rows); gems come meanwhile and
+            # the Buy waits until every box is met.
+            gems = gem_boxes(cfg)
+            blocked = [i for i in blocked if i not in gems]
         if blocked and name not in _vein_farm:
             if getattr(state, "target_hold", ""):
                 log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")
@@ -1896,22 +2152,37 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             _blocked_until[name] = time.time() + cfg["check_every_s"]
             return "waiting for a non-bar cost (veins/gems)"
         _unmet = [c for i, c in enumerate(costs) if c and (i >= len(met) or met[i] is not True)]
+        _pick = pick_resource(cfg, met)
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))
         log(f"[TARGET] {name}: {result}; costs {marks}")
+        if _gems_only_short(cfg, met) and name not in _vein_farm:
+            # Owner 2026-12-19: with every farmable cost met and only gems
+            # short, farming the last bar again is wasted; the hold is freed
+            # so the next target collects its resources, and this one only
+            # looks to buy (buy_only_tick) until a farmable cost runs short.
+            log(f"[TARGET] {name}: only gems short -> released; buy-only looks, the next target farms")
+            release(None)
+            _armed = False
+            _gems_wait.add(name)
+            _buy_only_next[name] = time.time() + cfg["check_every_s"]
+            return "waiting for gems (buy only)"
         if not _unmet and not row["lit"] and name not in _vein_farm:
             log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
     state.target_hold = name
     # A gem cost (the Gild) must not be spent by the lootbug Buy Checked.
-    state.target_saves_gems = cfg["page"] in ("construct_statues", "construct_platinize")
-    wanted = _unmet if _unmet else [c for c in costs if c]
-    # The best floor overall, not the best reached so far: holding the miner
-    # on floor 40 must not keep it from ever reaching 42 (Cranium).
-    floor = ore_map.best_floor(wanted)
+    state.target_saves_gems = cfg["page"] in ("construct_statues", "construct_platinize", "construct_monuments")
+    # Owner 2026-12-19: the last missing resource in the cost list is farmed
+    # (pick_resource), one at a time; with nothing missing the last bar's floor.
     veins = ""
-    if not _unmet and name in _vein_farm:
-        # Bars first (the Transmuter farms them fast), then the veins.
-        veins, floor = _vein_farm[name]
+    if _pick and _pick[0] == "veins":
+        veins, floor = _pick[1], _pick[2]
         wanted = [f"{veins} veins"]
+    else:
+        bars = [c for c in costs if c]
+        wanted = [_pick[1]] if _pick else bars[-1:]
+        # The best floor overall, not the best reached so far: holding the miner
+        # on floor 40 must not keep it from ever reaching 42 (Cranium).
+        floor = ore_map.best_floor(wanted) if wanted else None
     # The saved farm floor was reached in this run (a prestige clears it);
     # after a restart _max_floor is unknown until the floor panel is read.
     reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))

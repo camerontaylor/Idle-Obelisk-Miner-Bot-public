@@ -1204,6 +1204,16 @@ def _step_stats_export(step: dict, wf: dict) -> bool:
     global _last_click_template_missed
     from features import stats_export
     screen, tap_, sleep = _game_io()
+    max_age = step.get("max_age_s")
+    if max_age not in (None, ""):
+        # Owner 2026-12-19: a workflow that needs the export runs this step with
+        # max_age_s; a usable export (taken after the last prestige) that young
+        # is shared instead of exporting again (features/game_data.py).
+        from features import game_data
+        age = game_data.export_age_s()
+        if age is not None and age <= float(max_age):
+            _log_step(f"[STATS] export is {int(age)} s old (within {int(float(max_age))} s); shared, not exported again", wf)
+            return True
 
     def swipe(area, distance, duration_ms):
         if not scroll("up", area=area, distance=distance, duration_ms=duration_ms):
@@ -1744,6 +1754,9 @@ def _target_cfg(step: dict) -> dict:
         # once stats[export_key] >= export_done_at, without opening the page.
         "export_key": str(step.get("export_key") or ""),
         "export_done_at": _num("export_done_at", 0, float) if step.get("export_done_at") not in (None, "") else None,
+        # Owner 2026-12-19: run the stats export on demand when the usable one
+        # is older than this (or from before the last prestige); 0/None = never.
+        "export_max_age_s": _num("export_max_age_s", 0.0, float),
     }
 
 
@@ -1769,7 +1782,10 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
         # A saved arm whose step was renamed or removed holds nothing
         # (2026-12-17): it must not queue the other targets behind it.
         armed = ""
-    if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"]:
+    if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"] \
+            and not targets.waiting_gems(cfg["name"]):
+        # (A step waiting only for gems holds nothing and only looks to buy,
+        # like a buy-only step: owner 2026-12-19.)
         return f"{cfg['name']} queued behind {armed} (armed)"
     for other in (wf or {}).get("steps") or []:
         if other is step or armed == cfg["name"]:

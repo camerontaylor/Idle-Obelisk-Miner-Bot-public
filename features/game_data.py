@@ -31,10 +31,27 @@ from pathlib import Path
 import config.app_state as state
 import config.settings as s
 
+# --- prestige cutoff ----------------------------------------------------------
+
+def prestiged_at():
+    """When the game last prestiged (features/run_tracker.py), 0.0 if unknown.
+    Owner 2026-12-19: any data read before it counts as missing."""
+    try:
+        from features import run_tracker
+        return run_tracker.prestiged_at()
+    except Exception:
+        return 0.0
+
+
+def after_prestige(ts):
+    """True when a read taken at `ts` is newer than the last prestige."""
+    return bool(ts) and float(ts) >= prestiged_at()
+
+
 # --- stats export -----------------------------------------------------------
 
 _EXPORT_PATH = None          # tests set a path; None = temp/stats_export/latest.json
-_export_cache = {"mtime": None, "data": None}
+_export_cache = {"mtime": None, "data": None, "taken": None}
 
 
 def export_path():
@@ -58,8 +75,60 @@ def export():
                 data = json.load(fh)
         except (OSError, ValueError):
             return None
-        _export_cache.update(mtime=mtime, data=data if isinstance(data, dict) else None)
+        _export_cache.update(mtime=mtime, data=data if isinstance(data, dict) else None,
+                             taken=_taken_at(data, mtime))
+    if not after_prestige(_export_cache.get("taken")):
+        return None              # taken before the last prestige: missing
     return _export_cache["data"]
+
+
+def _taken_at(data, mtime):
+    """When the export was taken: its own `time` (GameMaker days, UTC), else
+    the file time."""
+    try:
+        from features import stats_export
+        when = stats_export.export_time(data) if isinstance(data, dict) else None
+        if when is not None:
+            return when.timestamp()
+    except Exception:
+        pass
+    return mtime
+
+
+def export_age_s(now=None):
+    """Seconds since the usable export was taken, or None (none, or taken
+    before the last prestige)."""
+    if export() is None:
+        return None
+    return max(0.0, (now if now is not None else time.time()) - float(_export_cache["taken"] or 0.0))
+
+
+def ensure_export(max_age_s, screen, tap, sleep, log=None, cancelled=None):
+    """Owner 2026-12-19: run the stats export now when a workflow needs its
+    data and the usable export is missing, from before the last prestige or
+    older than max_age_s. The caller holds the action lock and is on the mine.
+    Returns True when a usable export is there afterwards."""
+    age = export_age_s()
+    if age is not None and age <= float(max_age_s):
+        return True
+    from core.scroll import scroll
+    from features import stats_export
+
+    def swipe(area, distance, duration_ms):
+        if not scroll("up", area=area, distance=distance, duration_ms=duration_ms):
+            raise stats_export.ExportError("scroll failed")
+    why = "none usable" if age is None else f"{int(age)} s old"
+    if log:
+        log(f"[STATS] export needed ({why}, wanted within {int(max_age_s)} s); exporting now")
+    try:
+        result = stats_export.export(screen, tap, swipe, sleep, log or (lambda m: None), cancelled=cancelled)
+    except Exception as exc:
+        if log:
+            log(f"[STATS] on-demand export failed: {type(exc).__name__}: {exc}")
+        return False
+    if not result.get("ok") and log:
+        log(f"[STATS] on-demand export failed: {result.get('error')}")
+    return export_age_s() is not None
 
 
 def export_with_mtime():
@@ -98,14 +167,16 @@ def export_value(key):
 
 
 def reset_export_cache():
-    _export_cache.update(mtime=None, data=None)
+    _export_cache.update(mtime=None, data=None, taken=None)
 
 
 # --- Currencies panel balances ---------------------------------------------
 
 def tab_ts(tab):
-    """When `tab` was last read without error (epoch seconds), 0.0 if never."""
-    return float((getattr(state, "currency_panel_tab_ts", None) or {}).get(tab, 0.0) or 0.0)
+    """When `tab` was last read without error (epoch seconds), 0.0 if never
+    or before the last prestige (owner 2026-12-19: then it counts as missing)."""
+    ts = float((getattr(state, "currency_panel_tab_ts", None) or {}).get(tab, 0.0) or 0.0)
+    return ts if after_prestige(ts) else 0.0
 
 
 def tab_age_s(tab, now=None):
@@ -165,6 +236,42 @@ def _names():
     return out
 
 
+# --- mine HUD: gold and gems ------------------------------------------------
+
+GEMS_ROI = (540, 40, 670, 76)    # HUD gem count right of the gold box (2026-12-19 frames: 419, 495)
+_hud = {}                        # {"gold": (value, ts), "gems": (value, ts)}
+
+
+def read_hud(img, now=None):
+    """Read gold and gems off a mine frame and keep them (owner 2026-12-19:
+    "gold and gems can be grabbed when levels are"; called by the level
+    scan, features/detect_level.py). Unread values keep the earlier ones."""
+    if img is None or getattr(img, "ndim", 0) != 3:
+        return {}
+    from core.digit_reader import parse_amount, read_gold, read_xp_text
+    now = time.time() if now is None else now
+    out = {}
+    gold = read_gold(img)
+    text = read_xp_text(img, GEMS_ROI)
+    gems = parse_amount(text) if text and "/" not in text else None
+    for key, value in (("gold", gold), ("gems", gems)):
+        if isinstance(value, (int, float)):
+            _hud[key] = (float(value), now)
+            out[key] = float(value)
+    return out
+
+
+def hud_value(key, max_age_s=None, now=None):
+    """Gold or gems from the last level scan, or None (unread, stale, or read
+    before the last prestige)."""
+    value, ts = _hud.get(key, (None, 0.0))
+    if value is None or not after_prestige(ts):
+        return None
+    if max_age_s is not None and (now if now is not None else time.time()) - ts > float(max_age_s):
+        return None
+    return value
+
+
 def resource_source(name):
     """Where the panel shows a target cost: (tab, slug, field) or None.
     "Infernite" -> ("ores_w2", "infernite", "bars") (a cost names the bar),
@@ -181,8 +288,11 @@ def resource_source(name):
 
 
 def balance(name, max_age_s=None, now=None):
-    """The balance behind a cost name ("Infernite" bars, "Jungle veins"), or
-    None (not on the panel, unread or stale)."""
+    """The balance behind a cost name ("Infernite" bars, "Jungle veins",
+    "gems" and "gold" from the mine HUD), or None (unread, stale or from
+    before the last prestige)."""
+    if str(name or "").strip().lower() in ("gems", "gold"):
+        return hud_value(str(name).strip().lower(), max_age_s=max_age_s, now=now)
     src = resource_source(name)
     if src is None:
         return None

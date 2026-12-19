@@ -226,7 +226,10 @@ conditions read these values.
   met/short without opening the page; done from `export_key`), the Craft +
   Buy sale (`econ.world2_count`), star chasing (star levels) and the step
   `read_currency_panel` (`max_age_s` reuses a fresh tab). New readers of the
-  export or the panel go through it.
+  export or the panel go through it. Since 2026-12-19 it also holds the mine
+  HUD gold and gems (read with each level scan), runs the stats export on
+  demand (`ensure_export`, step `stats_export` `max_age_s`) and treats every
+  read from before the last prestige (`run_tracker.prestiged_at`) as missing.
 - **Smart Craft:** independent worker in `features/smart_craft.py` with its
   own switch (`smart_craft_toggle`), status tile (verified bars crafted and
   upgrades bought; last cycle result as tooltip) and countdown. Settings live

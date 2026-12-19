@@ -78,6 +78,7 @@ class BalanceTest(PanelStateMixin, unittest.TestCase):
         self.assertEqual(game_data.resource_source("Blood-Onyx"), ("ores_w2", "blood_onyx", "bars"))
         self.assertEqual(game_data.resource_source("Tin"), ("ores_w1", "tin", "bars"))
         self.assertEqual(game_data.resource_source("Jungle veins"), ("chests", "jungle_veins", "value"))
+        self.assertEqual(game_data.resource_source("Volcano veins"), ("chests", "volcano_veins", "value"))
         self.assertIsNone(game_data.resource_source("gems"))
         self.assertEqual(game_data.tabs_for(["Jungle veins", "Infernite", "Tin"]), ["chests", "ores_w1", "ores_w2"])
 
@@ -248,3 +249,238 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrestigeCutoffTest(PanelStateMixin, unittest.TestCase):
+    """Owner 2026-12-19: data read before the last prestige counts as missing."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(game_data, "prestiged_at", return_value=0.0)
+        self.prestige = patcher.start()
+        self.addCleanup(patcher.stop)
+        saved = dict(game_data._hud)
+        self.addCleanup(lambda: (game_data._hud.clear(), game_data._hud.update(saved)))
+
+    def test_panel_hud_and_needs_before_the_prestige_are_missing(self):
+        now = time.time()
+        self.panel({"ores_w2": {"cyrogem": {"ore": 1.0, "bars": 5e9}}}, age=100.0, now=now)
+        game_data._hud.update(gold=(1.5e16, now - 100.0), gems=(495.0, now - 100.0))
+        self.assertEqual(game_data.balance("Cyrogem", max_age_s=300), 5e9)
+        self.assertEqual(game_data.balance("gems", max_age_s=300), 495.0)
+        self.prestige.return_value = now - 50.0          # prestiged after those reads
+        self.assertIsNone(game_data.balance("Cyrogem", max_age_s=300))
+        self.assertIsNone(game_data.balance("gems", max_age_s=300))
+        self.assertEqual(game_data.stale_tabs(["ores_w2"], 300), ["ores_w2"])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"):
+            self.prestige.return_value = 0.0
+            targets._note_needs("x", [1.0])
+            self.assertEqual(targets.stored_needs("x"), [1.0])
+            self.prestige.return_value = time.time() + 1
+            self.assertIsNone(targets.stored_needs("x"))
+
+    def test_an_export_from_before_the_prestige_is_missing(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "latest.json"
+        path.write_text(json.dumps({"stats": {"vein_2x_spawn_array": 10.0}}))   # no `time`: file time
+        with mock.patch.object(game_data, "_EXPORT_PATH", path):
+            game_data.reset_export_cache()
+            self.addCleanup(game_data.reset_export_cache)
+            self.assertEqual(game_data.export_value("vein_2x_spawn_array"), 10.0)
+            self.assertLess(game_data.export_age_s(), 60)
+            self.prestige.return_value = time.time() + 1
+            self.assertIsNone(game_data.export_value("vein_2x_spawn_array"))
+            self.assertIsNone(game_data.export_age_s())
+
+    def test_run_tracker_keeps_the_prestige_time(self):
+        from features import run_tracker
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(run_tracker.s, "TEMP_DIR", Path(d)), \
+                mock.patch.object(run_tracker, "bot_log", lambda *a, **k: None):
+            run_tracker.reset_for_tests()
+            run_tracker.note_level(150, 1000.0)          # first reading: no prestige
+            self.assertEqual(run_tracker.prestiged_at(), 0.0)
+            run_tracker.mark_prestige()
+            self.assertGreater(run_tracker.prestiged_at(), 0.0)
+            run_tracker.reset_for_tests()
+
+
+class HudAndExportTest(PanelStateMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        saved = dict(game_data._hud)
+        self.addCleanup(lambda: (game_data._hud.clear(), game_data._hud.update(saved)))
+        patcher = mock.patch.object(game_data, "prestiged_at", return_value=0.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_gold_and_gems_off_the_mine_hud(self):
+        # HUD of 2026-12-19: gold 15.3e15, gems 419
+        img = cv2.imread(str(DATA / "research_volcano_spawn_rate_unmet.png"))
+        self.assertEqual(game_data.read_hud(img), {"gold": 1.53e16, "gems": 419.0})
+        self.assertEqual(game_data.balance("gold", max_age_s=60), 1.53e16)
+        self.assertEqual(targets.cost_resources({"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}),
+                         ["gems", "Cyrogem", "Pinnaclite"])
+
+    def test_ensure_export_runs_only_when_needed(self):
+        from features import stats_export
+        with mock.patch.object(game_data, "export_age_s", return_value=100.0), \
+                mock.patch.object(stats_export, "export") as ex:
+            self.assertTrue(game_data.ensure_export(3600, None, None, None))
+        ex.assert_not_called()
+        ages = iter([None, 1.0])
+        with mock.patch.object(game_data, "export_age_s", side_effect=lambda: next(ages)), \
+                mock.patch.object(stats_export, "export", return_value={"ok": True}) as ex:
+            self.assertTrue(game_data.ensure_export(3600, None, None, None, log=lambda m: None))
+        ex.assert_called_once()
+
+    def test_the_export_step_shares_a_young_export(self):
+        from features import stats_export
+        with mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
+                mock.patch.object(game_data, "export_age_s", return_value=120.0), \
+                mock.patch.object(stats_export, "export") as ex:
+            self.assertTrue(workflows._step_stats_export({"max_age_s": 3600}, {"name": "w"}))
+        ex.assert_not_called()
+
+
+class ReadNeedsTest(unittest.TestCase):
+    def test_platinize_9_amounts_are_not_clipped(self):
+        # 2026-12-19 13:46 crop: the laid-out box read "3.47e1" (34.7) for Frostbite
+        # and "3.08e1" for Pinguinus; every amount must read in full.
+        import numpy as np
+        crop = cv2.imread(str(DATA / "platinize_9_row_crop.png"))
+        img = np.zeros((1600, 900, 3), np.uint8)
+        img[500:500 + crop.shape[0], 80:80 + crop.shape[1]] = crop
+        row = targets.read_row(img, "workflows/targets/statues_gem_icon_tpl.png", "construct_platinize")
+        needs = targets.read_needs(img, row, "construct_platinize")
+        self.assertEqual([float(f"{v:.3g}") for v in needs], [850e3, 10e15, 3.47e12, 3.33e12, 3.08e12, 4500.0])
+
+
+class PageOpenTest(unittest.TestCase):
+    def test_a_tile_tap_that_does_not_take_is_page_did_not_open(self):
+        menu = cv2.imread(str(DATA / "main_menu.png"))
+        taps = []
+        with mock.patch.object(targets, "_close_page"):
+            out = targets._open_page(lambda: menu, lambda *a: taps.append(a), lambda s: None,
+                                     "construct_research", row_tpl=VOLCANO_TPL)
+        self.assertIsNone(out)
+        self.assertEqual(len(taps), 3)          # menu button, tile, tile again; no tab tap
+
+    def test_tick_stays_armed_after_a_failed_open(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = dict(VOLCANO, name="o", export_key="")
+        mine = cv2.imread(str(DATA / "mine_bombs_1029.png"))
+        logs = []
+        with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"), \
+                mock.patch.object(targets, "_find_target_step", return_value=dict(cfg)), \
+                mock.patch.object(targets, "check_page", return_value=("page did not open", None, False)), \
+                mock.patch.object(targets, "_read_charges",
+                                  side_effect=lambda _i: targets._charges.update(plenty=1029, transmuter=1029)), \
+                mock.patch.object(targets.floors, "target_yield", return_value=""):
+            try:
+                for i in range(targets.PAGE_OPEN_TRIES - 1):
+                    targets._last_check = 0.0
+                    r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, cfg)
+                    self.assertEqual(r, "page did not open")
+                    self.assertTrue(targets._armed)
+                    self.assertNotIn("o", targets._blocked_until)
+                targets._last_check = 0.0
+                targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, cfg)
+                self.assertFalse(targets._armed)               # the fifth: released as before
+                self.assertIn("o", targets._blocked_until)
+            finally:
+                targets.release()
+                targets._open_fails.clear()
+                targets._blocked_until.clear()
+                targets._charges.clear()
+
+
+class UpgradesDataTest(PanelStateMixin, unittest.TestCase):
+    CFG = {"name": "u", "page": "upgrades", "row": "w2_rainbow_vein_chance", "level": 15,
+           "costs": ["Cyrogem"], "check_every_s": 300}
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for patcher in (mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"),
+                        mock.patch.object(game_data, "prestiged_at", return_value=0.0)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        saved = dict(game_data._hud)
+        self.addCleanup(lambda: (game_data._hud.clear(), game_data._hud.update(saved)))
+        self.addCleanup(targets._levels.clear)
+        self.addCleanup(targets._last_page.clear)
+
+    def check(self, bars, gold):
+        self.panel({"ores_w2": {"cyrogem": {"ore": 1.0, "bars": bars}}})
+        game_data._hud["gold"] = (gold, time.time())
+        with mock.patch.object(currency_panel, "scan") as scan:
+            out = targets._upgrades_data_check(None, None, None, lambda m: None, self.CFG)
+        scan.assert_not_called()
+        return out
+
+    def test_short_by_the_data_keeps_the_page_closed(self):
+        targets._note_level("u", 12)
+        targets._note_upgrade_needs("u", 12, 1.56e9, 620e9)
+        targets._last_page["u"] = time.time()
+        result, info = self.check(bars=1e9, gold=1e15)
+        self.assertEqual((result, info["bar_met"], info["gold_met"], info["source"]), ("bar short", False, True, "data"))
+        result, info = self.check(bars=2e9, gold=1e11)
+        self.assertEqual(result, "gold short")
+        self.assertIsNone(self.check(bars=2e9, gold=1e15))            # both met: buy on the page
+        targets._note_level("u", 13)                                    # another level: page
+        self.assertIsNone(self.check(bars=1e9, gold=1e15))
+
+
+class ReviewFixesTest(unittest.TestCase):
+    """CodeRabbit, PR #121."""
+
+    def test_a_lone_first_dash_without_veins_is_not_gems(self):
+        deepsea = {"costs": [None, "Lapis", "Quartz"]}
+        self.assertEqual(targets.gem_boxes(deepsea), [])
+        self.assertEqual(targets.cost_resources(deepsea), [None, "Lapis", "Quartz"])
+        spawn = {"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}
+        self.assertEqual(targets.gem_boxes(spawn), [0])
+        gild = {"costs": [None, "Obsidian", None]}
+        self.assertEqual(targets.gem_boxes(gild), [2])
+
+    def test_an_identical_read_after_a_prestige_renews_the_amounts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"), \
+                mock.patch.object(game_data, "prestiged_at", return_value=0.0) as pa:
+            targets._note_needs("x", [5.0])
+            targets._note_upgrade_needs("u", 3, 10.0, 20.0)
+            data = json.loads((Path(tmp.name) / "t.json").read_text())
+            data["_needs"]["x"]["ts"] = data["_needs"]["u"]["ts"] = 100
+            (Path(tmp.name) / "t.json").write_text(json.dumps(data))
+            pa.return_value = 200.0                      # prestiged after those reads
+            self.assertIsNone(targets.stored_needs("x"))
+            targets._note_needs("x", [5.0])              # the same amounts, read again
+            targets._note_upgrade_needs("u", 3, 10.0, 20.0)
+            self.assertEqual(targets.stored_needs("x"), [5.0])
+            data = json.loads((Path(tmp.name) / "t.json").read_text())
+            self.assertGreater(data["_needs"]["u"]["ts"], 200)
+
+    def test_a_gem_waiting_target_only_looks_while_another_is_armed(self):
+        cfg = dict(VOLCANO, name="g", gems_short_ok=True)
+        saved = getattr(state, "target_hold", "")
+        self.addCleanup(lambda: setattr(state, "target_hold", saved))
+        state.target_hold = "other"
+        targets._gems_wait.add("g")
+        self.addCleanup(targets._gems_wait.discard, "g")
+        with mock.patch.object(targets, "_armed_saved", return_value="other"), \
+                mock.patch.object(targets, "_armed", True), \
+                mock.patch.object(targets, "bought", return_value=0), \
+                mock.patch.object(targets, "_gems_wait_tick", return_value="waiting for gems") as look, \
+                mock.patch.object(targets, "release") as rel:
+            r = targets.tick(None, None, None, lambda m: None, cfg)
+        self.assertEqual(r, "waiting for gems")
+        look.assert_called_once()
+        rel.assert_not_called()
+        self.assertEqual(state.target_hold, "other")

@@ -433,6 +433,20 @@ def _resource_min(value, path):
     number(0, 100000, integer=True)(value, path)
 
 
+_VEIN_ZONES = ("Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach",
+               "Valley", "Jungle", "Volcano")
+
+
+def _vein_zones(value, path):
+    """target_upgrade `veins`: "" or one zone, or a comma list of zones for
+    the first costs in row order ("Valley,Jungle,Volcano", World 3 Monument)."""
+    if not isinstance(value, str):
+        _error(path, "expected a vein zone or a comma list of them")
+    for part in value.split(","):
+        if part.strip() and part.strip() not in _VEIN_ZONES:
+            _error(path, "expected " + "/".join(_VEIN_ZONES) + " (comma list allowed)")
+
+
 def _on_done(value, path):
     """target_upgrade `on_done`: {section: {key: value}} of live registry
     settings (config/registry.py LIVE_KEYS), applied once the target is bought."""
@@ -499,7 +513,7 @@ STEPS = {
                       "arrive_s": optional(number(0, 30)),
                       "field_cap": optional(number(0, 100, integer=True)),
                       "snowflakes": optional(boolean)},
-    "stats_export": {"optional": boolean},
+    "stats_export": {"optional": boolean, "max_age_s": optional(number(0, 604800))},
     "read_currency_panel": {"tabs": text, "optional": boolean, "max_age_s": optional(number(0, 86400))},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),
                        "min_run_s": optional(N), "min_stall_s": optional(N), "max_stall_s": optional(POS),
@@ -526,7 +540,7 @@ STEPS = {
     "floor_confirm": {"min_stale_s": optional(POS)},
     "bomb_chain": {"bombs": text, "jitter": optional(number(0, 50, integer=True)),
                    "arm_interval_s": optional(number(0, 5)), "after_fire_s": optional(number(0, 5))},
-    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "construct_platinize", "challenge", "upgrades"),
+    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "construct_platinize", "construct_monuments", "challenge", "upgrades"),
                        "row": optional(text),
                        "level": optional(number(1, 1000, integer=True)),
                        "arm_floor": optional(number(1, 999, integer=True)),
@@ -537,7 +551,8 @@ STEPS = {
                        "label_dy": optional(number(-500, 500, integer=True)),
                        "farm": boolean, "on_done": _on_done, "gems_short_ok": optional(boolean),
                        "export_key": optional(text), "export_done_at": optional(number(0, 1e9)),
-                       "veins": optional(choice("", "Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach", "Valley", "Jungle"))},
+                       "export_max_age_s": optional(number(0, 604800)),
+                       "veins": optional(_vein_zones)},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},

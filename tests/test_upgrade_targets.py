@@ -794,8 +794,10 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        self.assertEqual(names[-5:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
-                                      "Rainbow Floor Multi 10", "Challenge: mine floor 61"])
+        # (owner 2026-12-19: Platinize Statue 9 moved to the end of the queue)
+        self.assertEqual(names[-6:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
+                                      "Rainbow Floor Multi 10", "Challenge: mine floor 61",
+                                      "Platinize Statue 9 (Valley)"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -809,7 +811,7 @@ class UpgradesNavigationTest(_Base):
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-3]
+        step = steps[-4]          # Platinize 9 is last (owner 2026-12-19)
         self.assertEqual(step["name"], "Rainbow Vein Chance 10")
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
@@ -825,7 +827,7 @@ class UpgradesNavigationTest(_Base):
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-2]
+        step = steps[-3]          # Platinize 9 is last (owner 2026-12-19)
         self.assertEqual((step["name"], step["page"], step["row"], step["level"], step["costs"],
                           step["arm_floor"]),
                          ("Rainbow Floor Multi 10", "upgrades", "w2_rainbow_floor_multi", 10, "Pinnaclite", 72))
@@ -845,7 +847,7 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         from features import ore_map
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-1]
+        step = steps[-2]          # Platinize 9 is last (owner 2026-12-19)
         self.assertEqual((step["name"], step["page"], step["costs"]),
                          ("Challenge: mine floor 61", "challenge", "Macawrock"))
         self.assertEqual(ore_map.best_floor(["Macawrock"]), 61)
