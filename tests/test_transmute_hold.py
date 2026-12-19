@@ -199,6 +199,75 @@ class GateTest(unittest.TestCase):
         self.assertEqual(host.presses_rainbow, 0)
 
 
+class CherrySpendTest(unittest.TestCase):
+    """Owner 2026-12-19: free Cherry stacks (every panel count green) go to a
+    Battery Fire All (bomb_spend_cherry), not to the hold's slow Fire."""
+
+    GREEN = {"cherry": True, "counts": {"transmuter": 900, "plenty": 800, "battery": 234}}
+
+    def test_green_counts_read_as_pending_stacks(self):
+        from features import floors
+        green = cv2.imread(str(DATA / "transmuter_selected_fireall.png"))   # Cherry overlay 365
+        white = cv2.imread(str(DATA.parent / "floors" / "drones_running_bomb_panel.png"))
+        self.assertIs(floors.cherry_pending(green), True)
+        self.assertIs(floors.cherry_pending(white), False)
+        self.assertEqual(th._read_count(green, th.BATTERY), 234)
+        self.assertIsNone(floors.cherry_pending(np.zeros((1600, 900, 3), np.uint8)))
+
+    def _step(self, host, view, now, queued=True):
+        with _Env(view=view), mock.patch("features.workflows.queue_run", return_value=queued) as q:
+            wait, sent, logs, host = _run(host=host, now=now)
+        return wait, sent, logs, q
+
+    def test_pending_stacks_queue_a_battery_fire_all_instead_of_firing(self):
+        host = th._Host()
+        wait, sent, logs, q = self._step(host, self.GREEN, 1000.0)
+        self.assertEqual(sent, [])
+        self.assertEqual(wait, th.IDLE_S)
+        q.assert_called_once_with("bomb_spend_cherry", priority="urgent", source="transmute hold")
+        self.assertIn("Battery 234", logs[-1])
+        # within CHERRY_RETRY_S: still no Fire and no second queue
+        _wait, sent, _logs, q = self._step(host, self.GREEN, 1010.0)
+        self.assertEqual(sent, [])
+        q.assert_not_called()
+
+    def test_gives_up_after_max_tries_and_resets_on_white(self):
+        host = th._Host()
+        now = 1000.0
+        for _ in range(th.CHERRY_MAX_TRIES):
+            _wait, sent, _logs, q = self._step(host, self.GREEN, now)
+            self.assertEqual(sent, [])
+            q.assert_called_once()
+            now += th.CHERRY_RETRY_S
+        _wait, sent, _logs, q = self._step(host, self.GREEN, now)
+        q.assert_not_called()
+        self.assertTrue(sent)                          # the hold fires again
+        self._step(host, {"cherry": False}, now + 1)
+        self.assertEqual(host.cherry_tries, 0)
+
+    def test_a_white_panel_resets_even_when_a_gate_refuses(self):
+        # CodeRabbit PR #120: the reset ran only past the slot gate, so an
+        # exhausted counter survived a white frame with auto-fire off.
+        host = th._Host()
+        host.cherry_tries = th.CHERRY_MAX_TRIES
+        _wait, sent, logs, _q = self._step(host, {"cherry": False, "auto": False}, 2000.0)
+        self.assertEqual(sent, [])
+        self.assertTrue(any("auto-fire is off" in m for m in logs), logs)
+        self.assertEqual(host.cherry_tries, 0)
+
+    def test_fires_on_when_the_battery_is_empty_or_stacks_unknown(self):
+        for view in ({"cherry": True, "counts": {"transmuter": 900, "plenty": 800, "battery": 0}},
+                     {"cherry": True},                 # Battery unread
+                     {"cherry": None, "counts": dict(self.GREEN["counts"])}):
+            _wait, sent, _logs, q = self._step(th._Host(), view, 1000.0)
+            q.assert_not_called()
+            self.assertTrue(sent, view)
+
+    def test_a_refused_queue_does_not_stop_the_hold(self):
+        _wait, sent, _logs, _q = self._step(th._Host(), self.GREEN, 1000.0, queued=False)
+        self.assertTrue(sent)
+
+
 class PolicyTest(unittest.TestCase):
     """bomb_policy.transmute_hold_pick (owner 2026-12-11)."""
 

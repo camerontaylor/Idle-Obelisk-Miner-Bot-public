@@ -351,8 +351,7 @@ def decide(obs):
         pick, why = bp.exp_buff_fire(want, active=True, exp_count=obs.exp_mem, applied=applied,
                                      ex=obs.ex, ex_range=obs.ex_range, farming=obs.farming,
                                      hunting=hunting, floor=int(obs.exact) if obs.exact else None,
-                                     destruct_floor=obs.destruct_floor, prestige=_exp_first(obs),
-                                     vein_count=obs.vein)
+                                     destruct_floor=obs.destruct_floor, prestige=_exp_first(obs))
         if why:
             reasons.append(why)
             want = pick

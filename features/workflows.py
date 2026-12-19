@@ -1736,7 +1736,14 @@ def _target_cfg(step: dict) -> dict:
         # Buy only (features/targets.py): no holds or farming, `on_done`
         # settings once bought (owner 2026-12-13, platinized statues).
         "farm": step.get("farm", True) is not False,
+        # Owner 2026-12-19 (Platinize 9, Tin): farm the bars while only the gem
+        # cost (the last cost box) is short, instead of waiting for the gems.
+        "gems_short_ok": step.get("gems_short_ok") is True,
         "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
+        # Owner 2026-12-19: done from the stats export (features/game_data.py)
+        # once stats[export_key] >= export_done_at, without opening the page.
+        "export_key": str(step.get("export_key") or ""),
+        "export_done_at": _num("export_done_at", 0, float) if step.get("export_done_at") not in (None, "") else None,
     }
 
 
@@ -1914,13 +1921,18 @@ def _star_signs_due(decision, now) -> bool:
         # `_sign_looked` also moves on a failed panel attempt (live set it
         # before opening), so a broken panel is retried on the next interval,
         # not on every step.
-        last = max(float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0),
-                   float(getattr(floors, "_sign_looked", 0.0) or 0.0))
+        read = float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0)
+        looked = float(getattr(floors, "_sign_looked", 0.0) or 0.0)
+        last = max(read, looked)
         age = float(now) - last
     except (TypeError, ValueError):
         return True
     if star_claim and age >= SIGN_ROTATION_MIN_S and _sign_rotation_on_park(floors):
         return True        # the parked floor's sign moved: read the panel now
+    if looked > read:
+        # The last look failed (the panel did not open): retry soon, not
+        # after the full re-read interval (2026-12-18).
+        return age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S)
     return age >= floors.SIGN_RECHECK_S
 
 
@@ -2442,13 +2454,29 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     contract bars; rows still to craft) keep their ore for the Craft All
     that follows. With settings SELL_MODE "targets", an ore listed in
     SELL_BAR_TARGETS stays locked until its bars reach the target
-    (econ.apply_bar_targets). Records gold_from_surplus. Never fails."""
+    (econ.apply_bar_targets); entries no unfinished upgrade target needs are
+    ignored (owner 2026-12-19). An ore whose bar an unfinished upgrade target
+    needs is never unlocked (econ.apply_target_holds, owner 2026-12-18) unless
+    its bars reached its SELL_BAR_TARGETS number (the excess), nor
+    a row the fresh panel read shows with 0 ore (econ.drop_empty).
+    Records gold_from_surplus. Never fails."""
     from core.digit_reader import read_gold
     from features import econ, metrics
     ores = econ.surplus_for_pass()
+    ores, held = econ.apply_target_holds(ores)
+    if held:
+        _log_step("[SELL] kept for targets: " + "; ".join(f"{ore} ({why})" for ore, why in held), wf)
     ores, kept = econ.apply_bar_targets(ores)
     if kept:
         _log_step("[SELL] kept by SELL_BAR_TARGETS: " + "; ".join(f"{ore} ({why})" for ore, why in kept), wf)
+    if econ.sell_mode() == "targets":
+        stale = econ.active_bar_targets()[1]
+        if stale:
+            _log_step("[SELL] SELL_BAR_TARGETS entries no unfinished target needs (sold as surplus): "
+                      + ", ".join(stale), wf)
+    ores, empty = econ.drop_empty(ores)
+    if empty:
+        _log_step("[SELL] no ore, row left locked: " + ", ".join(empty), wf)
     img, gray = _fresh_gray()
     if gray is None:
         _log_step("[SELL] no screenshot", wf)
@@ -2862,7 +2890,8 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
     "currency_panel"). Starts and ends on the mine. Fails when the panel could
     not be read or closed again, or a tab name is unknown (the rows read are
     published either way); with `optional` it is skipped instead
-    (last_step_failed is then true)."""
+    (last_step_failed is then true). `max_age_s`: tabs read within that many
+    seconds (by any reader) are not read again (features/game_data.py)."""
     global _last_click_template_missed
     from features import currency_panel
     screen, tap_, sleep = _game_io()
@@ -2874,6 +2903,17 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
             _last_click_template_missed = True
             return True
         return False
+    max_age = step.get("max_age_s")
+    if max_age not in (None, ""):
+        # Shared reads (features/game_data.py): tabs another workflow read
+        # within max_age_s are not read again; only the stale ones are.
+        from features import game_data
+        stale = game_data.stale_tabs(tabs, float(max_age))
+        if not stale:
+            ages = ", ".join(f"{tab} {int(game_data.tab_age_s(tab) or 0)}s" for tab in tabs)
+            _log_step(f"[CURRENCY] fresh, shared read ({ages} old); not read again", wf)
+            return True
+        tabs = tuple(stale)
     result = currency_panel.scan(screen, tap_, sleep, lambda m: _log_step(m, wf),
                                  tabs=tabs, cancelled=_cancelled)
     if result["ok"]:

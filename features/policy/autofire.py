@@ -564,7 +564,12 @@ def hold_mode(f):
     return hold_bands.hold_mode_for(f.floor, f.floor_exact, f.cfg)
 
 
-def _hold_applies(f, mode=None):
+# Owner 2026-12-16: the Transmuter pulse (long / pulse / alternate) also runs
+# while the Veinmorpher is the auto-fire bomb, not only Plenty.
+HOLD_SLOTS = ("plenty", "veinmorph")
+
+
+def _hold_applies(f, mode=None, slot=None):
     """The hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD): the
     floor's band names a mode, the miner is not hunting, and on a guessed
     floor the slot already fires that mode's slot bomb (Plenty for long, the
@@ -582,12 +587,13 @@ def _hold_applies(f, mode=None):
         return False
     if f.hunting is not False:
         return False
+    slot = hold_bands.SLOT_BOMB[mode] if slot is None else slot
     if mode != "inverted":
         start = f.stocks.start
-        if not (hold_bands.stocked(f.count("plenty"), start, f.hold_running)
+        if not (hold_bands.stocked(f.count(slot), start, f.hold_running)
                 and hold_bands.stocked(f.count("transmuter"), start, f.hold_running)):
             return False
-    if not f.floor_exact and f.applied != hold_bands.SLOT_BOMB[mode]:
+    if not f.floor_exact and f.applied != slot:
         return False
     return True
 
@@ -678,7 +684,10 @@ def hand(f, bomb):
     decides (the Transmuter it forces is the prestige's, not the hold's).
     """
     mode = hold_mode(f)
-    if mode not in hold_bands.MODES or bomb != hold_bands.SLOT_BOMB[mode] or not _hold_applies(f, mode):
+    if mode not in hold_bands.MODES:
+        return None
+    slots = (hold_bands.SLOT_BOMB[mode],) if mode == "inverted" else HOLD_SLOTS
+    if bomb not in slots or not _hold_applies(f, mode, bomb):
         return None
     if mode == "inverted":
         # `_pick_before_hold` already carries guard 7's substitute (audit N3),
@@ -708,7 +717,6 @@ def _buff_row(f, pick, reason):
                                  farming=(f.activity == "target_farm"), hunting=f.hunting,
                                  floor=f.floor if f.floor_exact else None,
                                  destruct_floor=f.destruct_floor, prestige=f.prestige,
-                                 vein_count=f.count("veinmorph"),
                                  min_floor=int(f.exp.get("min_floor") or 0))
     return (bomb, why) if why else (pick, reason)
 

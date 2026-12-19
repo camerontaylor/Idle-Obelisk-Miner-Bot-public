@@ -60,6 +60,29 @@ def _mostly_yellow(area):
     return int(yellow.sum()) > 2 * int(white.sum()) and int(yellow.sum()) >= 20
 
 
+def count_colour(img_bgr, roi, min_px=20):
+    """The ink colour of a bomb charge count (cnt font) in roi: "green" (free
+    Cherry stacks pending: every count but the Cherry's own turns green),
+    "yellow" (at the cap), "white", or None when the box holds too little
+    ink to tell. The colour masks are _ink's."""
+    if img_bgr is None or img_bgr.ndim != 3:
+        return None
+    x1, y1, x2, y2 = (int(v) for v in roi)
+    area = img_bgr[max(0, y1):y2, max(0, x1):x2]
+    if area.size == 0:
+        return None
+    b, g, r = (area[..., i].astype(int) for i in range(3))
+    lo = np.minimum(np.minimum(b, g), r)
+    hi = np.maximum(np.maximum(b, g), r)
+    px = {"green": int(((g >= 110) & (g > r + 60) & (g > b + 60)).sum()),
+          "white": int(((lo >= 105) & (hi - lo < 50)).sum()),
+          "yellow": int(((r >= 110) & (g >= 110) & (np.abs(r - g) < 30) & (b * 2 < r)).sum())}
+    best = max(px, key=px.get)
+    if px[best] < min_px or px[best] <= 2 * (sum(px.values()) - px[best]):
+        return None
+    return best
+
+
 def _ink(area, font):
     if font in ("hud", "xp", "floor"):
         return (area if area.ndim == 2 else area.max(axis=2)) >= 170

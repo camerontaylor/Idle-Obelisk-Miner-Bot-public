@@ -316,36 +316,103 @@ def bar_targets():
 
 
 def world2_bars(slug, now=None):
-    """Bars of one World 2 ore from the last Currencies panel read, or None
-    when it was not read, is older than BAR_COUNTS_MAX_AGE_S, or the last
-    scan failed (currency_panel_last_error: its rows, if any, are not trusted,
-    and an earlier good read must not stand in for it)."""
-    import time
+    """Bars of one World 2 ore (world2_count "bars")."""
+    return world2_count(slug, "bars", now)
 
-    import config.app_state as state
-    ts = float(getattr(state, "currency_panel_ts", 0.0) or 0.0)
-    if getattr(state, "currency_panel_last_error", ""):
-        return None
-    if ts <= 0 or (now if now is not None else time.time()) - ts > BAR_COUNTS_MAX_AGE_S:
-        return None
-    row = ((getattr(state, "currency_panel", None) or {}).get("ores_w2") or {}).get(slug)
-    bars = row.get("bars") if isinstance(row, dict) else None
-    return float(bars) if isinstance(bars, (int, float)) else None
+
+def world2_count(slug, key, now=None):
+    """`key` ("ore" or "bars") of one World 2 ore from the Currencies panel, or None
+    when the ores_w2 tab was not read, is older than BAR_COUNTS_MAX_AGE_S, or
+    its last read failed (a failed read's rows are not trusted, and an earlier
+    good read must not stand in for it). Shared data: features/game_data.py."""
+    from features import game_data
+    return game_data.panel_value("ores_w2", slug, key, max_age_s=BAR_COUNTS_MAX_AGE_S, now=now)
+
+
+def drop_empty(ores, now=None):
+    """(sell, empty): owner 2026-12-18: a row with 0 ore needs no unlock tap
+    (selling it makes no difference), so the pass skips ores the fresh
+    Currencies panel read shows at 0. An unread count keeps the ore."""
+    from features.policy import sell_targets
+    sell, empty = [], []
+    for ore in ores:
+        (empty if world2_count(sell_targets.slug(ore), "ore", now) == 0 else sell).append(ore)
+    return sell, empty
+
+
+def target_bar_slugs():
+    """Slugs of the bars an unfinished upgrade target still needs
+    (targets.bars_still_needed), or None when the target list is unreadable."""
+    from features import targets
+    from features.policy import sell_targets
+    needed = targets.bars_still_needed()
+    return None if needed is None else {sell_targets.slug(b) for b in needed}
+
+
+def active_bar_targets(needed=None):
+    """SELL_BAR_TARGETS limited to the known targets (owner 2026-12-19: the
+    list respects every known target): (active, stale). `active` keeps the
+    entries whose bar an unfinished target still needs; `stale` names the
+    entries no unfinished target needs (a finished target's bars: sold like
+    any other ore). None, [] when the list is unreadable; with an unreadable
+    target list every entry stays active (missing means never)."""
+    limits = bar_targets()
+    if limits is None:
+        return None, []
+    needed = target_bar_slugs() if needed is None else needed
+    if needed is None:
+        return dict(limits), []
+    active = {k: v for k, v in limits.items() if k in needed}
+    return active, [k for k in limits if k not in needed]
 
 
 def apply_bar_targets(ores, now=None):
     """SELL_MODE "targets": (sell, kept) from the pass's candidate ores. An ore
-    without a target is sold; one with a target only once its bars reach it;
-    unknown bars or an unreadable SELL_BAR_TARGETS keep the ore. In "pass" mode
-    every candidate is sold."""
+    without an active target (active_bar_targets: listed and still needed by
+    an unfinished upgrade target) is sold; one with a target only once its
+    bars reach it; unknown bars or an unreadable SELL_BAR_TARGETS keep the
+    ore. In "pass" mode every candidate is sold."""
     from features.policy import sell_targets
     ores = list(ores)
     if sell_mode() != "targets":
         return ores, []
-    targets = bar_targets()
+    targets, _stale = active_bar_targets()
     if targets is None:
         return [], [(ore, "SELL_BAR_TARGETS unreadable") for ore in ores]
     return sell_targets.decide(ores, targets, lambda slug: world2_bars(slug, now))
+
+
+def apply_target_holds(ores, now=None):
+    """(sell, kept): an ore whose bar an unfinished upgrade target still needs
+    (targets.bars_still_needed) is never sold, in both SELL_MODEs (owner
+    2026-12-18), except, in SELL_MODE "targets", the excess: an ore with a
+    SELL_BAR_TARGETS number goes on to the sale once its bars reach that
+    number (owner 2026-12-19; apply_bar_targets then sells it). An
+    unreadable target list keeps every ore."""
+    from features.policy import sell_targets
+    ores = list(ores)
+    held = target_bar_slugs()
+    if held is None:
+        return [], [(ore, "target list unreadable") for ore in ores]
+    limits = {}
+    if sell_mode() == "targets":
+        limits = active_bar_targets(held)[0] or {}
+    sell, kept = [], []
+    for ore in ores:
+        key = sell_targets.slug(ore)
+        if key not in held:
+            sell.append(ore)
+            continue
+        limit = limits.get(key)
+        bars = world2_bars(key, now) if limit is not None else None
+        if limit is not None and bars is not None and bars >= limit:
+            sell.append(ore)                      # only the excess above the target's bars
+        elif limit is not None:
+            kept.append((ore, "an upgrade target needs its bars ("
+                              + (f"{bars:.3g}" if bars is not None else "unknown") + f" < {limit:.3g})"))
+        else:
+            kept.append((ore, "an upgrade target needs its bars"))
+    return sell, kept
 
 
 def summary(record=None):

@@ -302,8 +302,8 @@ WORKFLOWS = {
                  {'type': 'if', 'on_missing_template': 'false',
                   'note': 'settings SELL_MODE targets (owner 2026-12-18): read the World 2 bars for SELL_BAR_TARGETS',
                   'branches': [{'condition': {'kind': 'sell_targets_on'}, 'steps': [
-                      {'type': 'read_currency_panel', 'tabs': 'ores_w2', 'optional': True,
-                       'note': 'World 2 ore and bar counts; a failed read keeps every targeted ore'},
+                      {'type': 'read_currency_panel', 'tabs': 'ores_w2', 'optional': True, 'max_age_s': 60,
+                       'note': 'World 2 ore and bar counts (a read by a target within 60 s is shared); a failed read keeps every targeted ore'},
                   ]}]},
                  _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400]),
                  {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
@@ -364,9 +364,11 @@ WORKFLOWS = {
                           'kind': 'gold', 'label': 'after_buy_all'},
                      ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
-                    # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data)
-                    {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
-                     'label': 'craft_and_buy'},
+                    # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data).
+                    # Off on `runtime` for the long never-prestige run (owner 2026-12-16): the
+                    # scan scrolls the page for ~8 s each pass. Restore the step to turn it back on.
+                    # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
+                    #  'label': 'craft_and_buy'},
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],
@@ -974,6 +976,22 @@ WORKFLOWS = {
             # "Jungle Vein Spawn Rate 2x" (Research row 2, Rafflenium + Carnivorian) was
             # removed 2026-12-16: owner confirmed it bought. Its label template stays
             # (tests/test_targets.py reads it).
+            # Owner 2026-12-19 ~10:10: "Add the [Volcano] veins upgrade as a target, at the
+            # front of current queue ... using Jungle [veins]. Include targeting fetching the
+            # veins." Research row 1 since the Jungle spawn rate (stats export 09:19:
+            # vein_researched_array 10, vein_2x_spawn_array 10). Seen 2026-12-12 14:03
+            # (tests/data/targets/research_jungle_spawn_rate_unmet.png, row 1): Jungle veins
+            # 38/585e3, two bars 8.55e9 each (icons orange shell, dark log = Infernite +
+            # Blood-Onyx, the zone's first two ores by the unlock pattern, INFERRED; floors
+            # 67-70). Short bars are farmed first, then the Jungle veins on floor 66
+            # (`veins`, vein_farm_floor). The first unfinished step, so it arms before the
+            # Platinize 9 farm (that one queues behind it).
+            {'type': 'target_upgrade', 'name': 'Unlock Volcano Zone Veins', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_volcano_veins_tpl', 'veins': 'Jungle',
+             'costs': '-,Infernite,Blood-Onyx', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             # 2026-12-19: the export counts the zone vein research bought (7 after
+             # Deepsea, 9 after Valley, 10 after Jungle): 11 = Volcano bought.
+             'export_key': 'vein_researched_array', 'export_done_at': 11},
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
             # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,
@@ -988,6 +1006,37 @@ WORKFLOWS = {
              'costs': '-,Tin,Copper,Mithril,Adamant,-', 'purchases': 1, 'min_charges': 1700,
              'check_every_s': 900, 'farm': False,
              'on_done': {'stars': {'STAR_PREFER_ZONE': 'deepest'}, 'bombs': {'PLENTY_FIRST': 'off'}}},
+            # Owner 2026-12-17 ~18:40: "Add the next statue platinize as a target"; "just need
+            # to farm singularity until it is finished then buy". Stats export 18:18: three
+            # statues platinized (statue_0/6/7_set1 = 3), so this is the 4th: wiki row 4
+            # Space 250k; Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t;
+            # 3250 gems. Farms (no `farm: False`): the unmet bar's best floor, then buys.
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 4 (Space)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Space',
+             'costs': '-,Lunarium,Earth-C-137,Meteorite,Singularity,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-18 ~23:05: "Ensure remaining platinizing statues are set to be
+            # built when resources permit". Stats export 19:35/20:47: 7 of 9 statues
+            # platinized (statue_*_set1 = 3; statues 2 and 3 gilded only); the 7th (Deepsea,
+            # Lapis-Twinklestone) was built by the owner. The cost row follows the count
+            # (wiki order), so rows 8 and 9 remain. Buy-only (farm: False, like Platinize 1):
+            # each buys once every cost box shows met and holds no floor or prestige; the
+            # Statues tab shows only the next platinize, so 9 waits behind 8.
+            # Row 8: Beach 650k veins; Sandcasium 3.18t, Clamite 2.92t, Thunderstone 2.66t,
+            # Crabrock 2.48t; 4250 gems.
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 8 (Beach)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Beach',
+             'costs': '-,Sandcasium,Clamite,Thunderstone,Crabrock,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 900, 'farm': False},
+            # Row 9: Valley 850k veins (World 3), Tin 10q, Frostbite 3.47t, Icebloom 3.33t,
+            # Pinguinus 3.08t; 4500 gems. Owner 2026-12-19 ~05:00: "Target resource collection
+            # for the final statue (tin collection)": farms (no `farm: False`) the unmet bars'
+            # best floor (Tin: floor 1, as the Plat Strat guide does), also while only the
+            # gems are short (`gems_short_ok`; ~390 of 4500 after Platinize 8 at 04:01).
+            {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
+             'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
+             'min_charges': 1700, 'check_every_s': 300, 'gems_short_ok': True},
             # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
             # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
             # then "boost the target to 17"; costs
@@ -1019,11 +1068,28 @@ WORKFLOWS = {
             # 101e12/620e9). Crop w2_rainbow_vein_chance from that live frame
             # (tests/data/metrics/upgrades_w2_rainbow_vein_chance_4_30.png).
             # farm_floor 70: ore_map's best Cyrogem floor 71 drops Pinnaclite
-            # 80% (game speed -25%).
-            {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 15',
-             'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 15,
+            # 80% (game speed -25%). Owner 2026-12-17 ~16:30: "Switch Rainbow
+            # Vein Chance target to 10 levels" (was 15).
+            {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 10',
+             'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 10,
              'costs': 'Cyrogem', 'farm_floor': 70, 'arm_floor': 72,
              'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-18: "Add a target for the final w2 upgrade, rainbow floor
+            # multi. Target L10." World 2 row "Rainbow Floor Multi" (unlocks at player
+            # level 200, reached 2026-12-18 ~21:10; Pinnaclite Bar + gold,
+            # docs/OBELISK_PLAN.md). Farms ore_map's best Pinnaclite floor (72).
+            # Crop w2_rainbow_floor_multi from the 21:28 live scan (row 4/40, Pinnaclite
+            # 3.49e9/2.23e9; tests/data/metrics/upgrades_w2_rainbow_floor_multi_4_40.png).
+            {'type': 'target_upgrade', 'name': 'Rainbow Floor Multi 10',
+             'page': 'upgrades', 'row': 'w2_rainbow_floor_multi', 'level': 10,
+             'costs': 'Pinnaclite', 'arm_floor': 72,
+             'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-18 ~22:40: "target floor 61 for mining until the current
+            # [challenge] is complete (it can be interrupted for star buffs)". A challenge
+            # target like the Demonite one: farms Macawrock's best floor (61, with Cocore)
+            # with Plenty on auto-fire, yields to star buffs, done at the yellow menu dot.
+            {'type': 'target_upgrade', 'name': 'Challenge: mine floor 61', 'page': 'challenge',
+             'costs': 'Macawrock', 'purchases': 1, 'min_charges': 300, 'check_every_s': 300},
         ],
     },
     'catch_stars': {
@@ -1144,7 +1210,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_spend_cherry': {
-        'description': 'Fire All Battery bombs to spend free Cherry charges (queued by Founders after a claim); opens and closes the bomb panel only when it was closed',
+        'description': 'Fire All Battery bombs to spend free Cherry charges (queued by the transmute hold when the panel counts turn green, owner 2026-12-19; by Founders until 2026-12-14); opens and closes the bomb panel only when it was closed',
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,

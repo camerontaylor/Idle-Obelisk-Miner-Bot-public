@@ -196,6 +196,7 @@ const STEP_FIELDS = {
   'read_currency_panel': [
     {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), stars (Super Stars and the zodiac). Blank = all four. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (panel did not open, unknown tab name) skips the step instead of failing the workflow.'},
+    {k:'max_age_s',           label:'Reuse a Read Younger Than (s)',  type:'num', step:30, hint:'Shared reads: a tab any workflow (or a target) read within this many seconds is not read again; only the older tabs are. Blank = always read.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'event_collect': [
@@ -296,7 +297,9 @@ const STEP_FIELDS = {
     {k:'purchases',           label:'Purchases Wanted',               type:'num', step:1},
     {k:'min_charges',         label:'Min Plenty+Transmuter Charges',  type:'num', step:50, hint:'Bank this many charges before arming (prestige is held from then on until the row is bought). Owner: about 1700 (cap 1061 per bomb); running out makes farming slow.'},
     {k:'check_every_s',       label:'Page Check Every (s)',           type:'num', step:30},
-    {k:'veins',               label:'Vein Zone of the First Cost',    type:'select', options:['','Stone','Magma','Virtual','Space','Cloud','Atomic','Deepsea','Beach','Valley'], hint:'For a row whose first cost is veins (Gild Statue, zone unlocks): while that cost is short, the target farms them on the zone\'s last floor (Virtual = 24) with the Veinmorpher, and star following prefers this zone (Space = 25-30). Stone/Magma: no known floor range, waits.'},
+    {k:'veins',               label:'Vein Zone of the First Cost',    type:'select', options:['','Stone','Magma','Virtual','Space','Cloud','Atomic','Deepsea','Beach','Valley','Jungle'], hint:'For a row whose first cost is veins (Gild Statue, zone unlocks): while that cost is short, the target farms them on the zone\'s last floor (Virtual = 24) with the Veinmorpher, and star following prefers this zone (Space = 25-30). Stone/Magma: no known floor range, waits.'},
+    {k:'export_key',          label:'Stats Export Key (done)',        type:'text', hint:'Optional: a key of the stats export (temp/stats_export/latest.json "stats"), "name" or "name[index]", that counts this purchase. With Done At, the target counts as bought once the export reads at least that, without opening the page (a purchase made by hand is picked up). Only for keys whose meaning was checked, e.g. vein_researched_array (zone vein research bought: 10 after Jungle).'},
+    {k:'export_done_at',      label:'Stats Export Done At',           type:'num', step:1, hint:'The export value that means bought (e.g. 11 for Unlock Volcano Zone Veins).'},
     {k:'label_dy',            label:'Label Offset (px)',              type:'num', step:1, hint:'Moves the row anchor from the label template to where a one-line label sits; a two-line Workshop label with the template on its first line needs +20.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],

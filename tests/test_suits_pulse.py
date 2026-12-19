@@ -60,7 +60,8 @@ class PulseSlotTest(unittest.TestCase):
 class StarsBarsTest(unittest.TestCase):
     def test_rows_validate(self):
         self.assertEqual(strategies.suit_rows("stars_bars"),
-                         (("plenty_in_use", ("chain", "void")), ("always", ("elixir", "starburst"))))
+                         (("vein_farm", ("veinseeker", "void")),     # owner 2026-12-19: a target farming veins
+                          ("plenty_in_use", ("chain", "void")), ("always", ("elixir", "starburst"))))
         self.assertIn("stars_bars", strategies.SUIT_PROTOCOL_CHOICES)
 
     def test_plenty_on_auto_or_pulsed(self):

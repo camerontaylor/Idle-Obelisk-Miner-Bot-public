@@ -168,6 +168,16 @@ def _star_active(beliefs):
     return bool(_v(beliefs, "star_floor_active", False))
 
 
+def _park_maxed(beliefs):
+    """The parked floor's last read sign is at its level cap (owner
+    2026-12-18: maxed stars waste star time); never keep a park there."""
+    try:
+        from features import floors
+        return floors.sign_maxed(_parked_floor(beliefs))
+    except Exception:
+        return False
+
+
 def _on_park(beliefs):
     """The read (exact) floor still matches the remembered star floor.
 
@@ -317,7 +327,8 @@ def star_park(beliefs, p):
         return None
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
-    if buff_park and _star_active(beliefs) and parked and _on_park(beliefs):
+    if buff_park and _star_active(beliefs) and parked and _on_park(beliefs) \
+            and not _park_maxed(beliefs):
         # The old buff park's rule: a buff park stays put; a deeper sign does
         # not move it. The park is released when the buff ends.
         return Claim("star_park", HOLD, None,
@@ -328,6 +339,8 @@ def star_park(beliefs, p):
     target = _pick_star(p, min_floor)
     label = "keeping the park" if buff_park else "following"
     if target is None:
+        if _park_maxed(beliefs):
+            return None
         if _star_active(beliefs) and parked:
             if _on_park(beliefs):
                 return Claim("star_park", HOLD, None,
@@ -435,7 +448,8 @@ def star_follow(beliefs, p):
             return None
     target = _pick_star(p, 1)
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs):
+        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs) \
+                and not _park_maxed(beliefs):
             return Claim("star_follow", HOLD, None,
                          f"following stars: parked on floor {_parked_floor(beliefs)}")
         return None

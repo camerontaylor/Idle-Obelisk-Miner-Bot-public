@@ -215,6 +215,28 @@ class StepTest(unittest.TestCase):
         self.assertAlmostEqual(ts, 2 * DT)
         self.assertTrue(offer.call_args.kwargs["on_mine"])
 
+    def test_starburst_buff_skips_star_logic_but_keeps_the_frames(self):
+        """Owner 2026-12-18: while the Starburst drone buff runs, no star
+        detection or taps; the floor reader and the watchers still get frames."""
+        from features import buff_zone
+        taps, ticks = [], []
+        host = star_stream._Host(live=True)
+        host.last_tick = -1e9
+        with patch.object(buff_zone, "skip_stars", return_value=True), \
+             patch("features.detect_floor.offer_frame") as offer, \
+             patch("features.watchers.tick", side_effect=lambda *a, **k: ticks.append(k) or {}), \
+             patch.object(star_stream.catcher, "star_targets") as targets:
+            self.run_steps(host, 6, tap=lambda *a: taps.append(a) or "tapped")
+        self.assertEqual(taps, [])
+        targets.assert_not_called()
+        self.assertEqual(len(host.stream.frames), 0)
+        self.assertEqual(offer.call_count, 6)
+        self.assertEqual(len(ticks), 6)
+        self.assertFalse(ticks[0].get("fast_only", False), "the regular watcher tick keeps its cadence")
+        # Buff gone: the star logic is back.
+        self.run_steps(host, 4, tap=lambda *a: taps.append(a) or "tapped")
+        self.assertEqual(len(taps), 1)
+
     def test_off_the_mine_frames_keep_the_period_and_skip_star_code(self):
         """Owner 2026-12-15: menus keep the stream's frame period (the floor
         banner shows about 1 s, top-left over menus); only star code stops."""

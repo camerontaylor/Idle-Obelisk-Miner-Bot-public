@@ -631,6 +631,19 @@ class TransmuteHoldTest(unittest.TestCase):
         self.assertIn("transmute hold", why)
         self.assertEqual(autofire.hand(f, bomb), {"bomb": "transmuter", "style": "hold"})
 
+    def test_the_transmuter_pulse_runs_beside_a_veinmorpher_auto_fire(self):
+        """Owner 2026-12-16: the Transmuter pulse also runs while the
+        Veinmorpher is the auto-fire bomb, not only Plenty; it needs the
+        Veinmorpher and the Transmuter stocked, not Plenty."""
+        b = make(floor=30, plenty=0, transmuter=400, veinmorph=300,
+                 cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(autofire.hand(f, "veinmorph"), {"bomb": "transmuter", "style": "hold"})
+        empty = make(floor=30, plenty=300, transmuter=0, veinmorph=300,
+                     cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+        self.assertIsNone(autofire.hand(facts.build(empty, deep(), now=NOW), "veinmorph"))
+        self.assertIsNone(autofire.hand(f, "exp"))
+
     def test_the_force_switch_changes_nothing_off_the_hold_floor(self):
         """Review follow-up 2 (F6): the force is a pick override on the hold
         floor. Off it the hold keeps its own conditions (legacy `on` never

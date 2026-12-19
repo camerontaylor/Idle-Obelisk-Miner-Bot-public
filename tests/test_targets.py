@@ -94,6 +94,27 @@ class TargetPageTest(unittest.TestCase):
         for other in ("research_jungle_veins_unmet.png", "construct_research.png"):
             self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
 
+    def test_volcano_research_row(self):
+        # 2026-12-12 14:03 (row 1): Jungle veins 38/585e3, Infernite 234e6/8.55e9, Blood-Onyx 772e6/8.55e9
+        tpl = "workflows/targets/research_volcano_veins_tpl.png"
+        row = targets.read_row(_img("research_jungle_spawn_rate_unmet.png"), tpl, "construct_research")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [False, False, False])
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 550), 6)
+        for other in ("research_jungle_veins_unmet.png", "construct_research.png", "research_after_deepsea.png"):
+            self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
+
+    def test_volcano_step_is_first_in_the_queue_and_farms_jungle_veins(self):
+        # Owner 2026-12-19: at the front of the queue, its veins farmed on floor 66.
+        from config import config_workflows as cw
+        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
+        names = [st["name"] for st in steps if st.get("type") == "target_upgrade"]
+        step = next(st for st in steps if st.get("name") == "Unlock Volcano Zone Veins")
+        self.assertLess(names.index(step["name"]), names.index("Platinize Statue 9 (Valley)"))
+        self.assertEqual(targets.vein_farm_floor(step["veins"]), 66)
+        self.assertEqual(targets.parse_costs(step["costs"]), [None, "Infernite", "Blood-Onyx"])
+
     def test_platinize_row(self):
         # 2026-12-11 19:45: veins 37698/100e3, Tin/Copper/Mithril/Adamant ~1e9 of 6-18e12, gems 893/2500
         tpl = "workflows/targets/statues_gem_icon_tpl.png"
@@ -410,6 +431,31 @@ class TargetFlowTest(unittest.TestCase):
         # World 3 hides the World 2 gild row: back off 30 min, not check_every_s.
         left = targets._blocked_until[self.CFG["name"]] - __import__("time").time()
         self.assertGreater(left, targets.MISSING_ROW_BACKOFF_S - 5)
+
+    def test_gems_short_ok_farms_the_bars_while_only_gems_are_short(self):
+        """Owner 2026-12-19 (Platinize 9, Tin): `gems_short_ok` keeps farming the
+        short bars while the gem box (the last cost) is short; a short vein box
+        still waits."""
+        cfg = dict(self.CFG, costs=[None, "Tin", "Frostbite", "Icebloom", "Pinguinus", None],
+                   page="construct_platinize", gems_short_ok=True)
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        page = {"met": [True, False, True, True, False, False], "lit": False, "cy": 469, "buy": (708, 395)}
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(floors, "_max_floor", 72):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                             lambda m: None, cfg)
+        self.assertNotIn("non-bar cost", r)
+        self.assertTrue(targets.holding_prestige())
+        self.assertEqual(state.target_floor, ore_map.best_floor(["Tin"]))
+        targets.release()
+        page = dict(page, met=[False, False, True, True, False, False])     # veins short too
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(targets, "vein_farm_floor", return_value=None):
+            targets._blocked_until.clear()
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                             lambda m: None, cfg)
+        self.assertIn("non-bar cost", r)
+        targets._blocked_until.clear()
 
     def test_non_bar_cost_short_releases(self):
         cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")
@@ -761,6 +807,32 @@ class TargetFlowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    CHALLENGE = {"name": "Challenge: mine floor 61", "page": "challenge", "costs": ["Macawrock"],
+                 "purchases": 1, "min_charges": 300, "check_every_s": 300}
+
+    def test_a_restart_does_not_leave_the_challenge_climbing(self):
+        """2026-12-18: after a restart floors._max_floor is None; the challenge
+        takes the run's deepest floor from econ (floors.sync_max_floor) instead
+        of waiting for a climb that star following never makes."""
+        import numpy as np
+        from features import challenges, econ
+        img = np.zeros((1600, 900, 3), np.uint8)
+        saved = getattr(state, "target_floor", None)
+        self.addCleanup(lambda: setattr(state, "target_floor", saved))
+        self.assertIsNone(floors._max_floor)
+        with mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(challenges, "dot_pixels", return_value=0), \
+                mock.patch.object(targets, "_read_charges",
+                                  side_effect=lambda _img: targets._charges.update(plenty=5000)), \
+                mock.patch.object(econ, "deepest_floor", return_value=72), \
+                mock.patch.object(targets, "publish_claim"):
+            result = targets.challenge_tick(lambda: img, lambda *a: None, lambda _s: None,
+                                            lambda _m: None, self.CHALLENGE)
+        self.assertIn("floor 61", result)
+        self.assertNotIn("climbing", result)
+        self.assertEqual(state.target_floor, 61)
 
 
 class ResearchAfterDeepseaTest(unittest.TestCase):

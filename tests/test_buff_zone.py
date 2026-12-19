@@ -534,11 +534,92 @@ class ExpBuffDetectorTests(unittest.TestCase):
 
     def test_registered_fast_on_the_floor_manager(self):
         saved = list(watchers.registered())
-        self.addCleanup(lambda: [watchers.unregister(w.name) for w in watchers.registered()]
-                        or [watchers.register(w) for w in saved])
+        def restore():
+            # Separate loops: `[...] or [...]` never ran the restore (CodeRabbit, PR #120).
+            for w in watchers.registered():
+                watchers.unregister(w.name)
+            for w in saved:
+                watchers.register(w)
+        self.addCleanup(restore)
         buff_zone.register_watchers()
         w = watchers.get("exp_buff")
         self.assertEqual((w.trigger, w.priority, w.fast), ("floor_manager", "urgent", True))
+
+
+class StarburstTests(unittest.TestCase):
+    """Owner 2026-12-18: the Starburst drone fuel buff catches stars itself, so
+    the star logic is skipped while it runs (mode act only)."""
+
+    OTHERS = ("exp_3x_buff_floor58.png", "exp_3x_buff_row2.png", "no_star_gen_buff.png",
+              "star_gen_buff_active.png", "super_star_buff_floor9.png",
+              "super_star_with_telescope_and_autocatch.png", "bomb_recharge_buff_active.png")
+
+    def setUp(self):
+        buff_zone.reset()
+        self.addCleanup(buff_zone.reset)
+        self.raw = True
+        for p in (mock.patch.object(buff_zone, "bot_log"),
+                  mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.gray = np.zeros((10, 10), np.uint8)
+
+    @staticmethod
+    def gray_of(name):
+        return cv2.cvtColor(frame(name), cv2.COLOR_BGR2GRAY)
+
+    def test_the_template_finds_the_icon_and_nothing_else(self):
+        self.assertTrue(floors.starburst_buff(self.gray_of("starburst_buff_active.png")))
+        for name in self.OTHERS:
+            self.assertFalse(floors.starburst_buff(self.gray_of(name)), name)
+
+    def run_detect(self, values, start=100.0, step=0.5):
+        with mock.patch.object(floors, "starburst_buff", side_effect=lambda g: values.pop(0)):
+            n = len(values)
+            for k in range(n):
+                buff_zone.starburst_detect(None, self.gray, start + step * k)
+
+    def test_a_buff_already_on_at_start_skips_stars_at_once(self):
+        self.run_detect([True])
+        self.assertTrue(state.starburst_buff_on)
+        self.assertTrue(buff_zone.skip_stars())
+        self.assertTrue(state.buff_zone["starburst"])
+
+    def test_rise_needs_two_frames_and_fall_four_misses_over_1_5_s(self):
+        self.run_detect([False, True])
+        self.assertFalse(buff_zone.skip_stars())
+        self.run_detect([True], start=101.0)
+        self.assertTrue(buff_zone.skip_stars())
+        self.run_detect([False, False, False], start=101.5)
+        self.assertTrue(buff_zone.skip_stars(), "a banner over the column is not the end")
+        self.run_detect([False], start=103.0)
+        self.assertFalse(buff_zone.skip_stars())
+
+    def test_observe_tracks_the_buff_but_keeps_the_star_logic(self):
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True):
+            self.run_detect([True])
+            self.assertTrue(state.starburst_buff_on)
+            self.assertFalse(buff_zone.skip_stars())
+
+    def test_mode_off_clears_the_state(self):
+        self.run_detect([True])
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
+            buff_zone.starburst_detect(None, self.gray, 101.0)
+            self.assertFalse(state.starburst_buff_on)
+            self.assertFalse(buff_zone.skip_stars())
+
+    def test_the_watcher_runs_on_every_mine_frame(self):
+        saved = list(watchers.registered())
+        def restore():
+            # Separate loops: `[...] or [...]` never ran the restore (CodeRabbit, PR #120).
+            for w in watchers.registered():
+                watchers.unregister(w.name)
+            for w in saved:
+                watchers.register(w)
+        self.addCleanup(restore)
+        buff_zone.register_watchers()
+        w = watchers.get("starburst_buff")
+        self.assertEqual((w.fast, w.needs_mine, w.trigger), (True, True, None))
 
 
 if __name__ == "__main__":

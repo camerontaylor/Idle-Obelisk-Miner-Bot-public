@@ -794,7 +794,8 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        self.assertEqual(names[-3:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 15"])
+        self.assertEqual(names[-5:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
+                                      "Rainbow Floor Multi 10", "Challenge: mine floor 61"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -808,16 +809,65 @@ class UpgradesNavigationTest(_Base):
         from config import config_workflows as cfg_wf
         from config.validation import validate_workflows
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        step = steps[-1]
-        self.assertEqual(step["name"], "Rainbow Vein Chance 15")
+        step = steps[-3]
+        self.assertEqual(step["name"], "Rainbow Vein Chance 10")
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"],
                           step["farm_floor"], step["arm_floor"], step["min_charges"],
                           step["check_every_s"]),
-                         ("upgrades", "w2_rainbow_vein_chance", 15, "Cyrogem", 70, 72, 1700, 300))
+                         ("upgrades", "w2_rainbow_vein_chance", 10, "Cyrogem", 70, 72, 1700, 300))
         self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
         self.assertIsNotNone(upgrade_rows.Library().get("w2_rainbow_vein_chance"))
         self.assertEqual(upgrade_rows.KNOWN_CAPS.get("w2_rainbow_vein_chance"), 30)
+
+    def test_rainbow_floor_multi_step_is_last(self):
+        # owner 2026-12-18: "Add a target for the final w2 upgrade, rainbow floor multi. Target L10."
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
+        step = steps[-2]
+        self.assertEqual((step["name"], step["page"], step["row"], step["level"], step["costs"],
+                          step["arm_floor"]),
+                         ("Rainbow Floor Multi 10", "upgrades", "w2_rainbow_floor_multi", 10, "Pinnaclite", 72))
+        self.assertFalse(step.get("_disabled"))
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+        # crop from the 2026-12-18 21:28 live scan: only the Rainbow Floor Multi row (top 887) matches
+        import cv2
+        img = cv2.imread(str(Path(__file__).parent / "data" / "metrics" / "upgrades_w2_rainbow_floor_multi_4_40.png"))
+        crop = upgrade_rows.Library().get("w2_rainbow_floor_multi")
+        self.assertIsNotNone(crop)
+        self.assertEqual(upgrade_rows.named_row_top(img, crop), 887)
+        self.assertEqual(upgrade_rows.KNOWN_CAPS.get("w2_rainbow_floor_multi"), 40)
+
+    def test_floor_61_challenge_step_is_last(self):
+        # owner 2026-12-18: mine floor 61 until the current challenge completes
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        from features import ore_map
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
+        step = steps[-1]
+        self.assertEqual((step["name"], step["page"], step["costs"]),
+                         ("Challenge: mine floor 61", "challenge", "Macawrock"))
+        self.assertEqual(ore_map.best_floor(["Macawrock"]), 61)
+        self.assertFalse(step.get("_disabled"))
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+
+    def test_remaining_platinize_steps_are_buy_only_in_order(self):
+        # owner 2026-12-18: the remaining platinizes (rows 8 and 9) built when resources permit
+        from config import config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]
+                 if str(st.get("name", "")).startswith("Platinize Statue")]
+        self.assertEqual([st["name"] for st in steps][-2:],
+                         ["Platinize Statue 8 (Beach)", "Platinize Statue 9 (Valley)"])
+        self.assertIs(steps[-2]["farm"], False)
+        # owner 2026-12-19: row 9 farms (Tin) while only the gems are short
+        self.assertNotIn("farm", steps[-1])
+        self.assertIs(steps[-1]["gems_short_ok"], True)
+        for st in steps[-2:]:
+            self.assertFalse(st.get("_disabled"))
+            self.assertEqual(st["page"], "construct_platinize")
+        self.assertTrue(validate_workflows({"wf": {"steps": steps[-2:]}}))
 
     def test_config_step_is_enabled_and_validates(self):
         # enabled 2026-12-16 after the live calibration (crop + Buy offset)

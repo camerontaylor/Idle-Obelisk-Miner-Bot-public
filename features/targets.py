@@ -17,10 +17,18 @@ Phases (logged as [TARGET]):
            guard, star following and contract floor taps) with the
            Transmuter (else Plenty) on auto-fire, and Craft + Buy buys only
            the pickaxe instead of Buy All (condition `target_farming`).
-Every `check_every_s` the row is opened: its crop is saved to temp/targets/
-(progress for whoever checks on the bot), each cost is classified by its
-text colour (grey = not enough yet, white = met), the farm floor re-picked,
-and a lit Buy is tapped. Once the wanted purchases are made every hold is
+Every `check_every_s` progress is checked. Owner 2026-12-19: from the shared
+data first (features/game_data.py): the cost amounts read off the row on its
+last visit (NEEDS_KEY) against the Currencies panel balances (bars, veins;
+a tab older than check_every_s is re-read, a fresh read by the sale is
+shared). While the data shows a cost short the page stays closed. It is
+opened to buy (every known cost met), when the data cannot tell (amounts
+never read, a stale tab, only unseen costs such as gems) and at least every
+PAGE_RECHECK_S. On the page its crop is saved to temp/targets/ (progress for
+whoever checks on the bot), each cost is classified by its text colour (grey
+= not enough yet, white = met) and its amount read, the farm floor re-picked,
+and a lit Buy is tapped. A step with `export_key`/`export_done_at` also
+counts as bought once the stats export shows it (a purchase made by hand). Once the wanted purchases are made every hold is
 released and the step idles ("done"); the count is kept in
 temp/targets.json under the target name.
 
@@ -155,6 +163,17 @@ _vein_farm = {}        # name -> (zone, floor): the target farms its own veins t
 _levels = {}           # name -> last level read on the Upgrades page this run
 _missing_lib_until = {}   # name -> time: the named row crop is not in the library
 _caps = {}             # name -> highest cap read on the Upgrades page this run
+_last_page = {}        # name -> time of the last page visit (the data backstop)
+
+# Owner 2026-12-19: progress comes from the shared data (features/game_data.py),
+# not from opening the page. The page's cost amounts ("have/need") are read on
+# a visit and kept under NEEDS_KEY in temp/targets.json with the purchase count
+# they belong to; between visits each cost is met or short by the Currencies
+# panel balance against that amount. The page is opened only to buy (every
+# cost met by the data, or a cost the data cannot see), and at least every
+# PAGE_RECHECK_S while armed (a misread amount must not hide a lit Buy for long).
+NEEDS_KEY = "_needs"
+PAGE_RECHECK_S = 1800.0
 
 
 def vein_prefer():
@@ -401,7 +420,7 @@ def step_done(step):
         want = int(step.get("purchases") or 1)
     except (TypeError, ValueError):
         want = 1
-    return bought(name) >= want
+    return bought(name) >= want or export_done(step)
 
 
 _LOOKUP_FAILED = object()
@@ -536,8 +555,9 @@ def apply_on_done(cfg, log):
 
 
 def buy_only_tick(screen, tap, sleep, log, cfg):
-    """One look of a buy-only target (`farm: false`): open the row every
-    check_every_s and buy it when lit. No holds, no farm floor."""
+    """One look of a buy-only target (`farm: false`) every check_every_s: the
+    shared data first (_data_check), the row opened only when the data does
+    not show a cost short; a lit Buy is tapped. No holds, no farm floor."""
     name = cfg["name"]
     left = _buy_only_next.get(name, 0.0) - time.time()
     if left > 0:
@@ -551,7 +571,11 @@ def buy_only_tick(screen, tap, sleep, log, cfg):
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
     _buy_only_next[name] = time.time() + cfg["check_every_s"]
-    result, row, done_now = check_page(screen, tap, sleep, log, cfg)
+    shortcut = _data_check(screen, tap, sleep, log, cfg)
+    if shortcut is not None:
+        (result, row), done_now = shortcut, False
+    else:
+        result, row, done_now = check_page(screen, tap, sleep, log, cfg)
     if row is not None:
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}"
                          for c, m in zip(cfg["costs"], row["met"]))
@@ -588,6 +612,10 @@ def _add_bought(name):
     data = _load()
     data[name] = int(data.get(name, 0)) + 1
     _save(data)
+    # The purchase spent bars/veins: no reader may share a balance read before it
+    # (the sale would compare a pre-purchase count with SELL_BAR_TARGETS).
+    from features import game_data
+    game_data.invalidate()
     return data[name]
 
 
@@ -688,6 +716,192 @@ def _step_active(name):
             return not step_done(st)
         return bought(name) < int(st.get("purchases", 1) or 1)
     return True
+
+
+def read_needs(img_bgr, row, page):
+    """The amount each cost of an open row asks for ("have/need" -> need), in
+    LAYOUTS[page]["costs"] order; None where the text is unread or does not
+    agree with the box colour (have >= need must be what the colour says: a
+    misread amount is worse than none, the page is then checked again)."""
+    from core.digit_reader import parse_amount, read_cost_text
+    out = []
+    cy = row["cy"]
+    met = row.get("met") or []
+    for i, (x1, y1, x2, y2) in enumerate(LAYOUTS[page]["costs"]):
+        need = None
+        # The box as laid out first; a long amount can run past its right edge.
+        for dx2 in (0, 40):
+            text = read_cost_text(img_bgr, (x1, cy + y1, x2 + dx2, cy + y2))
+            if not text or text.count("/") != 1:
+                continue
+            have_s, need_s = text.split("/")
+            have, amount = parse_amount(have_s), parse_amount(need_s)
+            if have is None or amount is None or amount <= 0:
+                continue
+            colour = met[i] if i < len(met) else None
+            if colour is not None and (have >= amount) != bool(colour):
+                continue
+            need = amount
+            break
+        out.append(need)
+    return out
+
+
+def _note_needs(name, needs):
+    data = _load()
+    stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
+    entry = {"bought": int(data.get(name, 0) or 0), "needs": list(needs), "ts": round(time.time())}
+    if (stored.get(name) or {}).get("needs") == entry["needs"] \
+            and (stored.get(name) or {}).get("bought") == entry["bought"]:
+        return
+    stored[name] = entry
+    data[NEEDS_KEY] = stored
+    _save(data)
+
+
+def stored_needs(name):
+    """The cost amounts last read for `name`, or None when none were read
+    since its last purchase (a purchase can change the next level's cost)."""
+    data = _load()
+    entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
+    if not isinstance(entry, dict) or not isinstance(entry.get("needs"), list):
+        return None
+    if int(entry.get("bought", -1)) != int(data.get(name, 0) or 0):
+        return None
+    return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+            for v in entry["needs"]]
+
+
+def cost_resources(cfg):
+    """The resource behind each cost, as the Currencies panel names it: the bar
+    names of `costs`, "<zone> veins" for a first cost of veins (the step's
+    `veins` zone), None for the rest (gems, unknown)."""
+    out = []
+    for i, bar in enumerate(cfg.get("costs") or []):
+        if bar:
+            out.append(bar)
+        elif i == 0 and cfg.get("veins"):
+            out.append(f"{cfg['veins']} veins")
+        else:
+            out.append(None)
+    return out
+
+
+def data_progress(cfg, max_age_s, now=None):
+    """(met, detail) of each cost from the shared data, or None when no
+    amounts are stored. met[i]: True/False from the Currencies balance
+    against the stored amount, None when either is unknown or stale."""
+    from features import game_data
+    needs = stored_needs(cfg["name"])
+    if not needs:
+        return None
+    met, detail = [], []
+    for i, res in enumerate(cost_resources(cfg)):
+        need = needs[i] if i < len(needs) else None
+        have = game_data.balance(res, max_age_s=max_age_s, now=now) if res else None
+        if need is None or have is None:
+            met.append(None)
+            detail.append(f"{res or '-'} ?")
+        else:
+            met.append(have >= need)
+            detail.append(f"{res} {_fmt_amount(have)}/{_fmt_amount(need)}")
+    return met, detail
+
+
+def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
+    """Decide from the shared data whether the page needs opening. Returns
+    (result, row) when every required cost is known and one is short (the
+    page stays closed), None when the page must be opened: amounts never
+    read, a required cost unknown (gems, unless `gems_short_ok` makes the gem
+    box irrelevant), every cost met (a purchase visit), or PAGE_RECHECK_S
+    since the last visit. Reads the Currencies tabs the costs live on when they are older
+    than check_every_s (a read by the sale moments ago is shared)."""
+    from features import game_data
+    name = cfg["name"]
+    if cfg.get("page") not in LAYOUTS or not stored_needs(name):
+        return None
+    if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
+        return None
+    max_age = float(cfg["check_every_s"])
+    tabs = game_data.tabs_for([r for r in cost_resources(cfg) if r])
+    if tabs:
+        game_data.refresh(tabs, max_age, screen, tap, sleep, log, cancelled)
+    progress = data_progress(cfg, max_age)
+    if progress is None:
+        return None
+    met, detail = progress
+    gem_box = len(cfg.get("costs") or []) - 1 if cfg.get("gems_short_ok") else None
+    if any(m is None and i != gem_box for i, m in enumerate(met)):
+        # A required cost the data cannot see (gems, an unread amount, a stale
+        # tab) may be the blocker that releases the hold: the page decides.
+        return None
+    if all(met):
+        return None
+    return f"short by the data ({', '.join(detail)})", {"met": met, "lit": False, "source": "data"}
+
+
+def export_done(cfg):
+    """True when the stats export shows the step bought: `export_key` (a key of
+    its `stats`, "name" or "name[index]") reads at least `export_done_at`.
+    Only for keys whose meaning was checked (vein_researched_array counts the
+    zone vein research bought: 7 after Deepsea, 9 after Valley, 10 after Jungle)."""
+    key, at = cfg.get("export_key"), cfg.get("export_done_at")
+    if not key or at in (None, ""):
+        return False
+    from features import game_data
+    value = game_data.export_value(key)
+    return value is not None and value >= float(at)
+
+
+def _sync_export_done(cfg, log):
+    """Count the wanted purchases as made when the export shows them (bought
+    by hand, or before the bot counted it); the export never takes a count back."""
+    name = cfg["name"]
+    if bought(name) >= cfg["purchases"] or not export_done(cfg):
+        return False
+    data = _load()
+    data[name] = int(cfg["purchases"])
+    _save(data)
+    log(f"[TARGET] {name}: the stats export shows it bought "
+        f"({cfg.get('export_key')} >= {cfg.get('export_done_at')}); counted as done")
+    return True
+
+
+def bars_still_needed():
+    """Bar names (the ore behind each bar) that an unfinished target still
+    needs: every `target_upgrade` step in the loaded workflows that is not
+    `_disabled` and not done, `costs` bars only (owner 2026-12-18: the
+    Craft + Buy sale must never sell a target's ore). None when the workflows
+    could not be read (the caller keeps every ore: missing means never)."""
+    try:
+        from config import config_workflows as cfg_wf
+        workflows = list(cfg_wf.WORKFLOWS.values())
+    except Exception:
+        return None
+
+    def walk(steps):
+        # Targets inside `if` branches and `else_steps` count too (CodeRabbit,
+        # PR #120); a disabled `if` hides everything under it, as at runtime.
+        for st in steps or []:
+            if not isinstance(st, dict) or st.get("_disabled"):
+                continue
+            if st.get("type") == "if":
+                for br in st.get("branches") or []:
+                    if isinstance(br, dict):
+                        yield from walk(br.get("steps"))
+                yield from walk(st.get("else_steps"))
+            elif st.get("type") == "target_upgrade":
+                yield st
+
+    out = []
+    for wf in workflows:
+        for st in walk((wf or {}).get("steps")):
+            if step_done(st):
+                continue
+            for bar in parse_costs(st.get("costs")):
+                if bar and bar not in out:
+                    out.append(bar)
+    return out
 
 
 def parse_costs(text):
@@ -857,6 +1071,11 @@ def check_page(screen, tap, sleep, log, cfg):
             _save_missing(name, img)
             return "row not found on the page", None, False
         _save_crop(name, img, row["cy"], page)
+        _last_page[name] = time.time()
+        try:
+            _note_needs(name, read_needs(img, row, page))
+        except Exception:
+            pass      # the amounts are a shortcut; the page check stands without them
         if not row["lit"]:
             return "not affordable yet", row, False
         lay = LAYOUTS[page]
@@ -1294,6 +1513,14 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     floor = ore_map.best_floor(ores)
     if floor is None:
         return f"armed; no floor known for {ores}"
+    if floors._max_floor is None:
+        # After a restart: the run's deepest floor survives in econ (2026-12-18:
+        # the floor 61 challenge waited to "climb" while star following parked
+        # the miner on floor 41, so it never got there).
+        try:
+            floors.sync_max_floor(log)
+        except Exception:
+            pass
     reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if reached < floor:
         state.target_floor = None
@@ -1545,6 +1772,7 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
     if cfg.get("page") == UPGRADES_PAGE:
         return upgrades_tick(screen, tap, sleep, log, cfg, cancelled=cancelled)
     name = cfg["name"]
+    _sync_export_done(cfg, log)
     if bought(name) >= cfg["purchases"]:
         _vein_short.pop(name, None)
         _vein_farm.pop(name, None)
@@ -1611,7 +1839,11 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:
         _last_check = time.time()
-        result, row, done_now = check_page(screen, tap, sleep, log, cfg)
+        shortcut = _data_check(screen, tap, sleep, log, cfg, cancelled)
+        if shortcut is not None:
+            (result, row), done_now = shortcut, False
+        else:
+            result, row, done_now = check_page(screen, tap, sleep, log, cfg)
         if done_now and bought(name) >= cfg["purchases"]:
             release(log, f"{name} bought")
             apply_on_done(cfg, log)
@@ -1652,6 +1884,10 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             blocked = [i for i in blocked if i != 0]
         else:
             _vein_farm.pop(name, None)
+        if cfg.get("gems_short_ok") and costs:
+            # The gem box is the last cost (statues, platinize); gems come
+            # meanwhile and the Buy waits until every box is met.
+            blocked = [i for i in blocked if i != len(costs) - 1]
         if blocked and name not in _vein_farm:
             if getattr(state, "target_hold", ""):
                 log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")

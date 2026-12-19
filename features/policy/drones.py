@@ -21,7 +21,11 @@ names the rows, top row wins):
    0 golden clear    - a golden rainbow floor is being cleared and
                        `drones.chain_clear` is on: the Plenty pair, urgent
                        (worn before the clear fires)
-   1 plenty_in_use   - the Bomb of Plenty is the auto-fire bomb, the farm
+   1 vein_farm       - a target_upgrade step is locked on its vein zone's
+                       last floor farming the short veins (state.target_veins;
+                       owner 2026-12-19): Veinseeker + Void, in every protocol
+                       that swaps suits
+   1b plenty_in_use  - the Bomb of Plenty is the auto-fire bomb, the farm
                        pulse fires it, or transmute+pulse pulses it by hand
                        (owner 2026-12-13): Chain Bomber + Midas
    2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb or the bomb
@@ -130,6 +134,10 @@ def right_toggle(f):
 
 
 def _condition_holds(condition, f):
+    if condition == "vein_farm":
+        # A target holds the floor for its short veins (targets.tick sets
+        # state.target_veins only on the vein farm floor, bars already met).
+        return bool(f.target_veins)
     if condition == "plenty_in_use":
         return bool(f.plenty_engaged)
     if condition == "veinmorph_in_use":

@@ -80,5 +80,66 @@ class PickSignTest(unittest.TestCase):
         self.assertEqual(floors.sign_note(), " (22 aries, 40 scorpio, 59 sagittarius)")
 
 
+# The 2026-12-18 18:18 export: Sagittarius (index 8) at its cap 15.
+EXPORT = {"stats": {"stars_star_level_array": [15, 15, 15, 11, 1, 16, 5, 21, 15, 13, 4] + [0] * 12}}
+
+
+class MaxedSignTest(unittest.TestCase):
+    """Owner 2026-12-18: a maxed star leaves the Stargazing menu but still
+    shows on the floors; star chasing skips it."""
+
+    def setUp(self):
+        self._names = floors._sign_names
+        floors._sign_names = {22: "aries", 40: "scorpio", 46: "sagittarius", 59: "leo"}
+        self.levels = mock.patch.object(zodiac, "_read_levels",
+                                        return_value=zodiac.levels_from_export(EXPORT))
+        self.levels.start()
+
+    def tearDown(self):
+        self.levels.stop()
+        floors._sign_names = self._names
+
+    def test_export_order_is_the_sign_order(self):
+        levels = zodiac.levels_from_export(EXPORT)
+        self.assertEqual(levels["scorpio"], 21)
+        self.assertEqual(levels["sagittarius"], 15)
+        self.assertEqual(levels["pisces"], 0)
+        self.assertEqual(zodiac.levels_from_export({}), {})
+        self.assertEqual(zodiac.levels_from_export({"stats": {"stars_star_level_array": "x"}}), {})
+
+    def test_only_signs_at_their_cap_are_maxed(self):
+        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
+            self.assertEqual(zodiac.maxed_signs(), {"sagittarius"})
+            self.assertEqual(zodiac.maxed_signs({"leo": 3, "virgo": 24}), {"leo"})
+
+    def test_the_wanted_sign_is_never_maxed(self):
+        with mock.patch.object(s, "STAR_SIGN", "sagittarius", create=True):
+            self.assertEqual(zodiac.maxed_signs(), frozenset())
+            self.assertEqual(floors.pick_sign([22, 46]), 46)
+
+    def test_pick_sign_skips_maxed_floors(self):
+        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
+            self.assertEqual(floors.pick_sign([22, 40, 46]), 40)
+            self.assertEqual(floors.pick_sign([22, 46], prefer=(40, 48)), 22)
+            self.assertIsNone(floors.pick_sign([46]))
+            self.assertTrue(floors.sign_maxed(46))
+            self.assertFalse(floors.sign_maxed(40))
+            self.assertFalse(floors.sign_maxed(None))
+            self.assertIn("46 sagittarius maxed", floors.sign_note())
+
+    def test_no_export_skips_nothing(self):
+        with mock.patch.object(zodiac, "_read_levels", return_value={}), \
+                mock.patch.object(s, "STAR_SIGN", "any", create=True):
+            self.assertEqual(floors.pick_sign([22, 46]), 46)
+
+    def test_no_device_reads_no_export(self):
+        self.levels.stop()
+        try:
+            with mock.patch.dict("os.environ", {"OBELISK_NO_DEVICE": "1"}):
+                self.assertEqual(zodiac._read_levels(), {})
+        finally:
+            self.levels.start()
+
+
 if __name__ == "__main__":
     unittest.main()

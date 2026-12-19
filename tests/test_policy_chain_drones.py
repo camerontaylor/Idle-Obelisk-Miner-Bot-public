@@ -232,6 +232,24 @@ class SuitTableTest(unittest.TestCase):
         unsure = dataclasses.replace(live(applied="exp"), applied_exact=False)
         self.assertEqual(drones.suit(unsure)[:2], (None, False))              # remembered, unsure: leave
 
+    def test_vein_farm_wears_veinseeker_and_void(self):
+        """Owner 2026-12-19: locked on a floor to harvest veins -> Veinseeker +
+        Void, over every bomb row, in both swapping protocols."""
+        for protocol in ("stars_gold", "stars_bars"):
+            rows = strategy(drones={"protocol": protocol})
+            for applied in ("veinmorph", "plenty", "transmuter", None):
+                f = dataclasses.replace(live(applied=applied, strategy=rows), target_veins=True)
+                want, urgent, why = drones.suit(f)
+                self.assertEqual((want, urgent), (("veinseeker", "void"), False), (protocol, applied))
+                self.assertIn("vein_farm", why)
+            # not farming veins: the bomb rows decide as before
+            self.assertNotEqual(drones.suit(live(applied="veinmorph", strategy=rows))[0], ("veinseeker", "void"))
+        # a guessed floor or the owner's pause still leave the suits alone
+        guessed = dataclasses.replace(live(exact=False, applied="veinmorph"), target_veins=True)
+        self.assertIsNone(drones.suit(guessed)[0])
+        paused = dataclasses.replace(live(paused=True, applied="veinmorph"), target_veins=True)
+        self.assertIsNone(drones.suit(paused)[0])
+
     def test_protocol_off_has_no_rows(self):
         rows = strategy(drones={"protocol": "off"})
         self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))

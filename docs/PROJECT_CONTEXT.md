@@ -220,6 +220,13 @@ conditions read these values.
   outside the bot while it is paused. After each export it measures the
   auto-fire period on the mine and sets `GAME_SPEED` from it
   (`STATS_EXPORT_GAME_SPEED`); the export's own game speed can lag.
+- **Shared game data** (2026-12-19, `features/game_data.py`): the one reader
+  of the latest stats export and of the Currencies panel balances (one
+  timestamp per tab), so one grab serves every user: the targets (cost
+  met/short without opening the page; done from `export_key`), the Craft +
+  Buy sale (`econ.world2_count`), star chasing (star levels) and the step
+  `read_currency_panel` (`max_age_s` reuses a fresh tab). New readers of the
+  export or the panel go through it.
 - **Smart Craft:** independent worker in `features/smart_craft.py` with its
   own switch (`smart_craft_toggle`), status tile (verified bars crafted and
   upgrades bought; last cycle result as tooltip) and countdown. Settings live

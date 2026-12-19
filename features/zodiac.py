@@ -96,6 +96,52 @@ def save_unknown(crop, floor):
         pass
 
 
+# Stargazing wiki "Max Level (base)" (read 2026-12-18, v2.2.64). The stats
+# export's `stars_star_level_array` (23 entries, one per star) follows the
+# wiki's table order, whose first twelve are SIGNS: on 2026-12-06 the
+# discovered Libra and Aquarius read 0 at index 6 and 10, and Scorpio, chased
+# since 2026-12-13, is the highest (index 7). Cap bonuses (super star upgrade
+# "Star Level Caps +1", skill tree, pets, ...) raise these; none is seen yet
+# (no level above its base cap; Sagittarius stuck at 15 since 2026-12-18
+# 04:13 while parked on it). Owner 2026-12-18: a maxed star leaves the
+# Stargazing menu but still shows on the floors and wastes star time.
+BASE_CAPS = {"aries": 20, "taurus": 20, "gemini": 20, "cancer": 20, "leo": 3, "virgo": 25,
+             "libra": 20, "scorpio": 50, "sagittarius": 15, "capricorn": 20, "aquarius": 10,
+             "pisces": 2}
+_levels_cache = {"mtime": None, "levels": {}}
+
+
+def levels_from_export(data):
+    """{sign: level} from a parsed stats export ({} when it has no star levels)."""
+    try:
+        arr = (data.get("stats") or {}).get("stars_star_level_array") or []
+        return {name: int(float(arr[i])) for i, name in enumerate(SIGNS) if i < len(arr)}
+    except (AttributeError, TypeError, ValueError):
+        return {}
+
+
+def _read_levels():
+    """{sign: level} from the latest stats export (the hourly export, shared
+    through features/game_data.py and re-read when it changes); {} without
+    an export and under OBELISK_NO_DEVICE."""
+    from features import game_data
+    data, mtime = game_data.export_with_mtime()
+    if data is None:
+        return {}
+    if _levels_cache["mtime"] != mtime:
+        _levels_cache.update(mtime=mtime, levels=levels_from_export(data))
+    return _levels_cache["levels"]
+
+
+def maxed_signs(levels=None):
+    """The signs at their level cap (BASE_CAPS), which star chasing skips.
+    The STAR_SIGN choice is never skipped. Empty when no export is read."""
+    levels = _read_levels() if levels is None else levels
+    keep = wanted()
+    return frozenset(name for name, level in (levels or {}).items()
+                     if name != keep and name in BASE_CAPS and level >= BASE_CAPS[name])
+
+
 def wanted():
     """settings STAR_SIGN (Floors, live): the sign star chasing goes for, or
     None ("any": the zone / deepest rules alone)."""

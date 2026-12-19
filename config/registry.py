@@ -130,17 +130,24 @@ _SELLING_NOTE = ('<b>Selling</b> (Strategy tier, features/econ.py): how Craft + 
                   'sells when the Strategy card\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
                   '<code>SELL_MODE</code> pass: every World 2 ore an earlier pass of this run crafted; targets: '
                   'the same ores, but an ore listed in <code>SELL_BAR_TARGETS</code> is kept until its bars '
-                  '(Currencies panel, read by the pass itself) reach the target. Saved changes apply at once.')
+                  '(Currencies panel, read by the pass itself) reach the target. In both modes an ore an '
+                  'unfinished upgrade target needs is kept (in targets mode only up to its listed number), and '
+                  'a list entry no unfinished target needs is ignored. Saved changes apply at once.')
 
 # Owner 2026-12-18: the first bar targets are the World 2 bars of the remaining Platinize
 # Statues, from the wiki's "Complete Resource Checklist"
 # (https://shminer.miraheze.org/wiki/Guides/Platinize_Statues, read 2026-12-18). Statue 7:
 # Lapis, Quartz, Glacialite, Twinklestone; 8: Sandcasium, Clamite, Thunderstone, Crabrock;
 # 9: Frostbite, Icebloom, Pinguinus (its Tin bars are World 1).
+# Owner 2026-12-19: the list respects the known targets: an entry only holds while an
+# unfinished target_upgrade step needs that bar (econ.active_bar_targets), so the
+# Platinize 7 and 8 entries (both built) no longer keep their ore. Added: the Volcano
+# unlock's Infernite and Blood-Onyx (8.55e9 each, Research row seen 2026-12-12).
 SELL_BAR_TARGETS_PLATINIZE = (
     "lapis=3.6e12, quartz=3.19e12, glacialite=2.85e12, twinklestone=2.58e12, "
     "sandcasium=3.18e12, clamite=2.92e12, thunderstone=2.66e12, crabrock=2.48e12, "
-    "frostbite=3.47e12, icebloom=3.33e12, pinguinus=3.08e12")
+    "frostbite=3.47e12, icebloom=3.33e12, pinguinus=3.08e12, "
+    "infernite=8.55e9, blood_onyx=8.55e9")
 
 _TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
                 'that keep a menu navigation from repeating every tick, and the drone-suit shadow switch. '
@@ -294,8 +301,11 @@ SETTINGS = (
             choices=("pass", "targets")),
     Setting("SELL_BAR_TARGETS", "selling", SELL_BAR_TARGETS_PLATINIZE, "text",
             hint='SELL_MODE targets: World 2 bar targets as ore=bars,... (e.g. lapis=3.6e12, blood_onyx=1e12). '
-                 'A listed ore keeps its ore until its bars reach the number; an ore not listed is sold. World 1 '
-                 'ores are not accepted (never sold). Default: the World 2 bars of Platinize Statues 7 to 9'),
+                 'An entry counts only while an unfinished upgrade target needs that bar: the ore is kept until '
+                 'its bars reach the number, then the excess is sold. A target\'s bar without an entry is always '
+                 'kept; an entry no unfinished target needs is ignored (sold like any ore). World 1 ores are '
+                 'not accepted (never sold). Default: the World 2 bars of Platinize Statues 7 to 9 and the '
+                 'Volcano unlock'),
     # Owner 2026-12-09: contract floor jumps off; the Transmuter before prestige covers early contract bars.
     Setting("CONTRACT_FLOOR_FOLLOW", "contracts", True, "bool",
             hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
@@ -364,7 +374,8 @@ SETTINGS = (
                  'up to veins_unlocked_to), before the zone rule above; when no star floor shows it, '
                  'STAR_PREFER_ZONE picks as before. any: no sign preference. A sign whose glyph is not '
                  'labelled yet (images/floors/signs) is never found; unread glyphs are kept in '
-                 'temp/zodiac_unknown',
+                 'temp/zodiac_unknown. Star floors whose sign is at its level cap (stats export) are skipped '
+                 'unless they carry this sign',
             choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
                      "sagittarius", "capricorn", "aquarius", "pisces")),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,

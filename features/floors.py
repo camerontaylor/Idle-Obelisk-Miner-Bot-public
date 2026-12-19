@@ -86,6 +86,16 @@ SUPER_STAR_BUFF_THR = 0.8
 EXP_BUFF = "workflows/hud/exp_3x_buff_tpl.png"
 EXP_BUFF_ROI = (0, 500, 200, 1000)
 EXP_BUFF_THR = 0.75
+# Owner 2026-12-18: the Starburst drone fuel buff (green-gold spinning top,
+# Drones -> Suits) catches stars by itself, so the bot's own star taps are
+# redundant while it runs (features/buff_zone.starburst_detect). 29x29 icon cut
+# from a live frame (tests/data/hud/starburst_buff_active.png, top row at
+# (14, 620)). Gray TM_CCOEFF_NORMED: 1.00 on live frames (also 45% darker),
+# 0.60 on the Void fuel icon in the next row, <= 0.70 on 178 saved buff column
+# frames without it. x stops at 80: the timer digits score up to 0.72.
+STARBURST_BUFF = "workflows/hud/starburst_buff_tpl.png"
+STARBURST_BUFF_ROI = (0, 500, 80, 1000)
+STARBURST_BUFF_THR = 0.8
 BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
@@ -407,6 +417,10 @@ _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
 _sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
 SIGN_RECHECK_S = 600.0
+# A look whose panel did not open is retried after this, not SIGN_RECHECK_S:
+# 2026-12-18 the first look after a restart failed silently and the next was
+# not due for 10 min, so a star buff ran out with no star floor known.
+SIGN_RETRY_S = 60.0
 
 
 def reset_after_prestige():
@@ -770,6 +784,33 @@ def _bomb_count(img, name):
     from core.digit_reader import read_int
     cx, cy = AF_BOMBS[name]
     return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+
+
+# Bomb counts that turn green while free Cherry stacks are pending (owner
+# 2026-12-19; CHANGELOG 96c4efd "they turn counts green"). Not the Cherry's own
+# count (it stays white; its stack count shows green above the icon), and not
+# the slot the bomb rotation may leave empty.
+CHERRY_TELL_SLOTS = {"gem": (139, 1131), "d20": (411, 1131), "basic": (140, 1231),
+                     "chain": (232, 1231), "exp": (412, 1231), "infinity": (591, 1231),
+                     "transmuter": (681, 1231)}
+CHERRY_TELL_MIN = 3
+
+
+def cherry_pending(img):
+    """On an open bomb panel: True when free Cherry stacks are pending (at
+    least CHERRY_TELL_MIN counts green and none white or yellow beyond them),
+    False when as many are white or yellow, None when the frame cannot tell
+    (panel closed, counts covered)."""
+    from core.digit_reader import count_colour
+    colours = [count_colour(img, (cx - 38, cy + 22, cx + 42, cy + 46))
+               for cx, cy in CHERRY_TELL_SLOTS.values()]
+    green = colours.count("green")
+    plain = colours.count("white") + colours.count("yellow")
+    if green >= CHERRY_TELL_MIN and green > plain:
+        return True
+    if plain >= CHERRY_TELL_MIN and plain > green:
+        return False
+    return None
 
 
 def vein_count(img, gray=None):
@@ -2007,14 +2048,71 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     that ends without a decision of its own (an early return, a decide
     failure, an exception) clears it, so no stale decision or timestamp
     outlives a check (review follow-up 1, M3)."""
-    global _decision_check, last_decision, last_decision_ts
+    global _decision_check, last_decision, last_decision_ts, _suit_pending
     _decision_check += 1
+    _suit_pending = None
     try:
-        return _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
-                                resource_min=resource_min, force=force)
+        result = _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
+                                  resource_min=resource_min, force=force)
     finally:
         if _decision_published != _decision_check:
             last_decision, last_decision_ts = None, 0.0
+    pending, _suit_pending = _suit_pending, None
+    if pending is not None:
+        # Owner 2026-12-18: the suits follow the bomb this check chose, not the
+        # one it found (before: one check of lag, and a swap undone 4-5 s later
+        # when the decision changed the bomb).
+        stop = _settle_suits(screen, tap, sleep, log, pending)
+        if stop:
+            return stop
+    return result
+
+
+_suit_pending = None   # the check's suit inputs, settled after its bomb decision
+
+
+def _settle_suits(screen, tap, sleep, log, p):
+    """Phase 4d suits: the protocol row for the bomb in the slot once the
+    check is done (`_applied`; a check that made no decision, such as a farm
+    pulse, keeps the slot it read). The Grainbow run owns the suits while
+    hunting (its golden clear row acts there, urgent), and a paused bot
+    changes nothing. Returns "suit swap left the mine" when a failed visit
+    left the Drones menu open, else ""."""
+    from features import drone_suits
+    from features.policy import drones as drone_policy, facts
+    applied = _applied if p["decided"] else p["applied"]
+    suit_facts = facts.live(floor=p["floor"], exact=p["exact"], applied=applied, hunting=p["hunting"],
+                            strategy=policy.current(), cfg=p["cfg"],
+                            paused=bool(getattr(state, "automation_paused", False)),
+                            target_floor=getattr(state, "target_floor", None),
+                            target_veins=bool(getattr(state, "target_veins", "")),
+                            away=False,       # a floor check is not a leave
+                            hold_mode=p["hold_mode"],
+                            pulse_bomb=hold_pulse())
+    suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
+    # The comparison fields: `suit_interim` is the pair the live interim
+    # switcher acts on for the bomb in the slot (`suit_switch` says whether
+    # it is on), next to the protocol's pair and who is allowed to act.
+    last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
+                      suit_actuate=drone_suits.protocol_actuate_enabled(),
+                      suit_switch=drone_suits.switch_enabled(),
+                      suit_interim=drone_suits.interim_pair(applied))
+    if suit_want and p["hunting"] is not True and not getattr(state, "automation_paused", False):
+        # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
+        # is off, when the interim is the one acting) and opens no menu then.
+        # This is the ONE suit decision per auto-fire check (audit B2): the
+        # call holds the floor and the hold fact, so guard 1 (a guessed
+        # floor keeps the suits) is honoured. `urgent` is the golden clear (no
+        # hold). `force` is the prestige's forced bomb: a forced step never
+        # opens the Drones menu, whatever the strategy's prestige rule says.
+        rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
+                                 blocked=("prestige" if p["force"] or prestige_runs() else ""))
+        last_trace["suit_status"] = rec["status"]
+        if "not back on the mine" in str(rec.get("why") or ""):
+            # A failed visit left the Drones menu open (CodeRabbit F4 on PR #13).
+            log("[FLOORS] suit swap left the Drones menu open")
+            return "suit swap left the mine"
+    return ""
 
 
 def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
@@ -2027,6 +2125,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     `force`: the workflow's forced bomb (the prestige's bomb, strategy
     buy.prestige_bomb), row 1's input."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
+    global _suit_pending
     last_trace.clear()
     # Review follow-up 1 (M3): a check without a decision of its own clears
     # the decision and its timestamp - at its end (manage_autofire), not at its
@@ -2170,44 +2269,11 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             if _applied is not None:
                 log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
             _applied = seen
-        # Phase 4d suits: the protocol row for the bomb in use, after the
-        # slot read so the bomb is the screen's answer. The Grainbow run owns
-        # the suits while hunting (its golden clear row acts there, urgent),
-        # and a paused bot changes nothing.
-        suit_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
-                                strategy=policy.current(), cfg=table_cfg,
-                                paused=bool(getattr(state, "automation_paused", False)),
-                                target_floor=getattr(state, "target_floor", None),
-                                target_veins=bool(getattr(state, "target_veins", "")),
-                                away=False,       # a floor check is not a leave
-                                hold_mode=hold_fact(exact, force),
-                                pulse_bomb=hold_pulse())
-        suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
-        from features import drone_suits
-        # The comparison fields: `suit_interim` is the pair the live interim
-        # switcher acts on for the bomb in the slot (`suit_switch` says whether
-        # it is on), next to the protocol's pair and who is allowed to act.
-        last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
-                          suit_actuate=drone_suits.protocol_actuate_enabled(),
-                          suit_switch=drone_suits.switch_enabled(),
-                          suit_interim=drone_suits.interim_pair(_applied))
-        if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
-            # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
-            # is off, when the interim is the one acting) and opens no menu then.
-            # This is the ONE suit decision per auto-fire step (audit B2): the
-            # call holds the floor and the hold fact, so guard 1 (a guessed
-            # floor keeps the suits) is honoured; the workflow step no longer
-            # settles a second time. `urgent` is the golden clear (no hold).
-            # `force` is the prestige's forced bomb: a forced step never opens the
-            # Drones menu, whatever the strategy's prestige rule says.
-            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
-                                     blocked=("prestige" if force or prestige_runs() else ""))
-            last_trace["suit_status"] = rec["status"]
-            if "not back on the mine" in str(rec.get("why") or ""):
-                # A failed visit left the Drones menu open: the panel reads and the
-                # auto-fire taps below would land on it (CodeRabbit F4 on PR #13).
-                log("[FLOORS] suit swap left the Drones menu open -> floor check stops")
-                return "suit swap left the mine"
+        # Phase 4d suits: settled by manage_autofire after the bomb decision
+        # (owner 2026-12-18), from these inputs and the slot the check ends with.
+        _suit_pending = {"floor": floor, "exact": bool(exact), "hunting": hunting, "cfg": table_cfg,
+                         "hold_mode": hold_fact(exact, force), "force": force,
+                         "applied": _applied, "decided": False}
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
@@ -2245,6 +2311,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
                 farming, vein_farm)
     want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
+    if _suit_pending is not None:
+        _suit_pending["decided"] = True
     if want is None:
         return _settled("no bomb decision (slot kept)")
     _log_decide(last_decision[0] if last_decision else None, want, log)
@@ -2551,12 +2619,25 @@ def sign_note():
     """ ' (59 sagittarius, 22 ?)' for the log: the signs of the last read."""
     if not _sign_names:
         return ""
-    return " (" + ", ".join(f"{f} {n or '?'}" for f, n in sorted(_sign_names.items())) + ")"
+    from features import zodiac
+    maxed = zodiac.maxed_signs()
+    return " (" + ", ".join(f"{f} {n or '?'}" + (" maxed" if n in maxed else "")
+                            for f, n in sorted(_sign_names.items())) + ")"
 
 
 def sign_floors_of(sign, usable):
     """The floors in `usable` whose last read sign is `sign`."""
     return [f for f in usable if _sign_names.get(int(f)) == sign]
+
+
+def sign_maxed(floor):
+    """True when the last read sign on `floor` is at its level cap (from the
+    stats export; zodiac.maxed_signs). Never raises."""
+    try:
+        from features import zodiac
+        return floor is not None and _sign_names.get(int(floor)) in zodiac.maxed_signs()
+    except Exception:
+        return False
 
 
 def pick_sign(usable, prefer=None):
@@ -2569,8 +2650,17 @@ def pick_sign(usable, prefer=None):
     STAR_SIGN (owner 2026-12-13: "chases a particular star. In this case
     scorpio") comes first: a usable floor with that sign wins (the deepest
     of them), whatever the zone; when no usable floor has it, the rules
-    above pick as before."""
+    above pick as before.
+
+    Owner 2026-12-18: a star at its level cap (zodiac.maxed_signs, from the
+    stats export) is not a star floor here, unless it is the STAR_SIGN
+    choice. None when only maxed star floors are left."""
     from features import zodiac
+    maxed = zodiac.maxed_signs()
+    if maxed:
+        usable = [f for f in usable if _sign_names.get(int(f)) not in maxed]
+        if not usable:
+            return None
     sign = zodiac.wanted()
     if sign:
         mine = sign_floors_of(sign, usable)
@@ -2737,6 +2827,8 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     _sign_looked = time.time()
     floors, _tab = _read_sign_panel(screen, tap, sleep)
     if floors is None:
+        if log:
+            log(f"[FLOORS] star floor panel did not open: signs not read, retry in {SIGN_RETRY_S:.0f}s")
         return None
     tap(*PANEL_CLOSE)
     sleep(0.5)
@@ -2800,6 +2892,13 @@ def exp_buff(gray):
     if gray is None or not exp_buff_template_exists():
         return False
     return _found(gray, EXP_BUFF, EXP_BUFF_ROI, EXP_BUFF_THR)["found"]
+
+
+def starburst_buff(gray):
+    """The Starburst drone fuel buff shows in the HUD buff column."""
+    if gray is None:
+        return False
+    return _found(gray, STARBURST_BUFF, STARBURST_BUFF_ROI, STARBURST_BUFF_THR)["found"]
 
 
 def note_buffs(gray, now=None):

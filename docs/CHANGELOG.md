@@ -10,8 +10,106 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-19
+
+### Targets read progress from the shared data; one data grab serves every reader (owner)
+
+- Request: "The stats export contains a record of what upgrades have been purchased. We also have a resource reading mechanism from the resource overview page. These combined should make browsing to target pages unnecessary except for purchase. [...] consolidate data collection so that single data grabs are shared between places that use it."
+- New `features/game_data.py`: the latest stats export (parsed once per file change; `export_value("key")` / `"key[i]"`) and the Currencies panel balances with a timestamp per tab (`state.currency_panel_tab_ts`; `balance("Infernite")` = bars, `balance("Jungle veins")`, `refresh(tabs, max_age_s, ...)` reads only the stale tabs). A failed scan drops the times of the tabs it asked for and, as before, makes every balance unknown until a good read.
+- `features/currency_panel.py`: a scan now merges its tabs into `state.currency_panel` instead of replacing the dataset (a read of `ores_w2` keeps the `chests` veins).
+- Step `read_currency_panel` gains `max_age_s` (validation and the dashboard editor): tabs read within that many seconds by anyone are not read again. The Craft + Buy sale uses 60 s, so a target's read is shared. `econ.world2_count` and star chasing (`zodiac._read_levels`) read through `game_data`.
+- `features/targets.py`: each page visit reads the cost amounts ("have/need", `read_needs`; an amount that disagrees with the box colour is dropped) and stores them in `temp/targets.json` `_needs` with the purchase count. Between visits `_data_check` judges each cost from the panel balance against that amount: while a cost is short the page stays closed (the vein farm and bar farm decisions use the data's met list); it opens to buy when every known cost is met, when nothing is known (amounts unread, a stale tab, gems only) and at least every `PAGE_RECHECK_S` (30 min). Buy-only targets use the same check.
+- Steps can name `export_key` / `export_done_at`: counted as bought once the export reads at least that (a purchase made by hand); never takes a count back. Set on "Unlock Volcano Zone Veins" (`vein_researched_array` >= 11; the count is 10 after Jungle, history in the development notes).
+- Not done: page `upgrades` targets still scan the Upgrades page (levels reset each run and gold is not on the panel); no export mapping for statues, Workshop or run upgrades (meaning not verified).
+- Tests: new `tests/test_game_data.py` (export values, export done, tab freshness and merge, shared step read, needs off the Volcano row frame, data check decisions, a tick that stays off the page and farms the short veins); test_targets, test_econ (panel helpers now set per-tab times), test_currency_panel, test_zodiac, test_stats_export, test_workflow_safety, test_config_safety, test_workflow_engine, test_settings_patch_api, test_prestige_safety; node test_dashboard_editors.cjs.
+
+### Drone suits: Veinseeker + Void while a target farms veins (owner, runtime)
+
+- Owner ~10:35: "When locked on a floor to harvest veins, the drone swapping mechanism should switch to vein drone and void."
+- New suit condition `vein_farm` (`features/policy/drones.py`): true while a `target_upgrade` step holds its vein zone's last floor for short veins (`state.target_veins`, set by `targets.tick` only on the vein farm floor once the bars are met; already a belief and a `Facts` field). It is the first row of `stars_gold` and `stars_bars` (`config/strategies.VEIN_FARM_ROW`): Veinseeker + Void over every bomb row. Guards and the golden-clear row still come first; `off` has no rows. The live protocol is `stars_bars` (deep).
+- Verified: `test_policy_chain_drones` (new `test_vein_farm_wears_veinseeker_and_void`: both protocols, any bomb slot; guessed floor and pause leave the suits), `test_drone_suits`, `test_autoplay`, `test_arbiter`, `test_strategy_store`, `test_strategy_adapter`, `test_strategy_api`, `test_strategy_replay`, `node --test tests/test_dashboard_strategy.cjs`. Not yet seen live: the Volcano target is still farming its bars (floor 68); the swap comes when it moves to floor 66 for the Jungle veins.
+
+### Target: Unlock Volcano Zone Veins first; sale bar targets follow the known targets (owner, runtime)
+
+- Owner ~10:10: "Add the jungle veins upgrade as a target, at the front of current queue. Include targetting fetching the veins. Ensure that the custom sell target list respects all known targets when it comes to choosing which excess to sell." Then: "Err volcano upgrade. Using jungle". Both Jungle research rows are bought (stats export 09:19: `vein_researched_array` 10, `vein_2x_spawn_array` 10); the open Research row is "Unlock Volcano Zone Veins" (seen 2026-12-12 14:03: Jungle veins 38/585e3, two bars 8.55e9 each; icons orange shell and dark log = Infernite + Blood-Onyx by the unlock pattern, INFERRED).
+- New step "Unlock Volcano Zone Veins" (`construct_research`, template `research_volcano_veins_tpl` = the word "Volcano" from row 1 of `tests/data/targets/research_jungle_spawn_rate_unmet.png`; the whole "Unlock ... Zone Veins" title scored 0.864 on the Deepsea row, the word alone 0.685), costs `-,Infernite,Blood-Onyx`, `veins: 'Jungle'`: short bars are farmed first (floors 67-70), then the Jungle veins on floor 66. It is the first unfinished target step, so Platinize 9's farm queues behind it. `veins` now accepts `Jungle` (validation, dashboard editor).
+- Sale (`econ`): a SELL_BAR_TARGETS entry counts only while an unfinished target step needs that bar (`econ.active_bar_targets`); entries for finished targets (Platinize 7 and 8: Sandcasium, Thunderstone, Crabrock were still held at 10:07) are ignored and logged once per pass. In SELL_MODE targets, `apply_target_holds` now lets a target's ore through to the sale once its bars reach its listed number (only the excess is sold); a target's bar without an entry, or with an unread count, is still kept whole. Default list + `infernite=8.55e9, blood_onyx=8.55e9`.
+- Deploy: Platinize 9's saved arm (`temp/targets.json` `_armed`) released at the restart so the Volcano step arms first (the armed target otherwise keeps priority).
+- Verified: `test_targets` (Volcano row read: met [False]*3, Buy y 550, no match on the Jungle/Deepsea rows; step order and floor 66), `test_econ` (stale entries ignored, excess above the list sold, unread count kept, pass mode keeps all, unreadable target list keeps every entry), `test_prestige_safety`, `test_policy_activities`, `test_policy_prestige`, `test_policy_autofire`, `test_legacy_autofire`, `test_settings_patch_api`, `test_workflow_safety`, `test_config_safety`, `test_workflow_engine`, `test_veinmorph`, `node --test tests/test_dashboard_editors.cjs`.
+- Live (addd045, deployed 10:15:21, 0 tracebacks): 10:24:42 "Unlock Volcano Zone Veins: armed (Plenty+Transmuter 14296); prestige held"; the row crop (`temp/targets/Unlock_Volcano_Zone_Veins_20261219_102442.png`) reads Jungle veins 188e3/585e3, 818e6/8.55e9, 6.63e9/8.55e9; 10:26:43 "farming floor 68 for ['Infernite', 'Blood-Onyx']"; every other target, Platinize 9 included, "queued behind Unlock Volcano Zone Veins". Bar names confirmed by the Currencies panel (Infernite 860e6, Blood-Onyx 6.78e9 bars). Not yet seen live: the switch to floor 66 for the veins, the purchase, and a sale pass with the new holds.
+- Local `config/user_settings.json` (automator, 10:16):
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `selling.SELL_BAR_TARGETS` | sandcasium ... pinguinus (Platinize 8 and 9) | same **+ infernite=8.55e9, blood_onyx=8.55e9** (live key; the Platinize 8 entries are now ignored by the code) |
+| `temp/targets.json` | `_armed`, `_armed_page`, `_farm_floor` | Platinize Statue 9 (Valley), construct_platinize, 1 | removed before the restart (backup `~/scratch/obs/targets.backup.101507.json`) |
+
+### Transmute hold: free Cherry stacks go to a Battery Fire All first (owner, runtime)
+
+- Owner: "For the transmute pulse / hold workflows, include a cherry bomb charge check, so that if there are cherry bomb charges they are spent on battery bomb (fire all) rather than on the slow bomb charge pulse." Manual Fire consumes pending Cherry stacks (the auto bomber's Cherry toggle stays paused), so each pulse tap or hand press used to spend one.
+- Detection: pending stacks turn every panel count green except the Cherry's own (its stack count shows green above the icon; CHANGELOG 96c4efd). New `digit_reader.count_colour` (green / white / yellow / None, `_ink`'s masks) and `floors.cherry_pending` (7 count boxes, 3 must agree; None when it cannot tell). `transmute_hold.read` adds `cherry` and the Battery count.
+- `transmute_hold._step` (every variant: long, pulse, alternate, inverted presses), after the frame gates and before setup or any Fire: stacks pending and Battery > 0 -> queue `bomb_spend_cherry` (open panel if closed, Fire All mode, Battery Fire All) urgent and wait; at most once per `CHERRY_RETRY_S` (30 s); after `CHERRY_MAX_TRIES` (3) spends that leave the counts green it fires on until they read white again. Battery 0 or unread, or no clear read: fires as before. The wait counts as a yield (no drone / Chain restore). The next setup puts the Transmuter and slow mode back, as after the bomb rotation.
+- Verified: `test_transmute_hold` (new `CherrySpendTest`: green frame `transmute_hold/transmuter_selected_fireall.png` True, white `floors/drones_running_bomb_panel.png` False, Battery reads 234; queue/wait/give-up/reset), `test_transmute_pulse`, `test_inverted_hold`, `test_hold_phase`, `test_hold_stock_start`, `test_autoplay`, `test_bomb_chain`. Live: the 07:16 frame read white (no stacks); first live spend not yet seen.
+
+### Platinize Statue 9 farms its bars (Tin) while only gems are short (owner, runtime)
+
+- Owner ~05:00: "Target resource collection for the final statue (tin collection)". Platinize Statue 8 was bought 04:01 (gems ~4240 -> ~390). Step "Platinize Statue 9 (Valley)" now farms (no `farm: False`, check every 300 s): the unmet bars' best floor, Tin first (`ore_map.best_floor` 1; the Plat Strat guide farms Tin on floor 1). The 04:51 look read veins ok, Tin, Pinguinus and gems short.
+- A short gem cost used to release a farming target ("waiting for a non-bar cost"), so the step would never farm with ~390 of 4500 gems. New step option `gems_short_ok` (validated boolean, `workflows._target_cfg`): `targets.tick` drops the gem box (the last cost) from the blocking costs; the Buy still waits until every box is met. A short vein box still waits. While armed the target holds prestige and keeps lootbug gem buys off (`target_saves_gems`), as every gem-cost target does.
+- Verified: `test_targets` (new `test_gems_short_ok_farms_the_bars_while_only_gems_are_short`, fails without the fix), `test_upgrade_targets`, `test_econ`, `test_policy_buy`, `test_workflow_safety`.
+
 ## 2026-12-18
 
+### Targets: the remaining platinizes (rows 8 and 9), buy-only (owner, runtime)
+
+- Owner ~23:05: "Ensure remaining platinizing statues are set to be built when resources permit." Stats exports: 6 platinized at 17:13/18:18, 7 at 19:35/20:47 (`statue_*_set1` = 3; statues 2 and 3 gilded only); the 7th (Deepsea: Lapis, Quartz, Glacialite, Twinklestone) was built by the owner. The cost row follows the count (wiki order; Platinize 4 Space was the 4th row read live), so rows 8 and 9 remain.
+- New steps after "Platinize Statue 4 (Space)": "Platinize Statue 8 (Beach)" (650k Beach veins; Sandcasium, Clamite, Thunderstone, Crabrock; 4250 gems) and "Platinize Statue 9 (Valley)" (850k Valley veins, World 3; Tin 10q, Frostbite, Icebloom, Pinguinus; 4500 gems). Buy-only like Platinize 1 (`farm: False`, check every 900 s): buys once every cost box shows met, holds no floor or prestige; 9 waits behind 8 (same Statues tab).
+- Side effect: while they are unfinished the sale keeps those seven World 2 ores (`targets.bars_still_needed`), on top of SELL_BAR_TARGETS.
+- Verified: workflow validation, `test_upgrade_targets` (new `test_remaining_platinize_steps_are_buy_only_in_order`), `test_targets`, `test_econ`, `test_policy_buy`, `test_workflow_safety`. Unverified live: the row 8/9 cost reads and a buy (gems 2740 < 4250 now).
+
+### Challenge target: mine floor 61 (owner, runtime)
+
+- Owner ~22:40: "target floor 61 for mining until the current challenge is complete (it can be interrupted for star buffs)". New step "Challenge: mine floor 61" (page `challenge`, costs Macawrock: `ore_map.best_floor` 61, Macawrock/Cocore) after "Rainbow Floor Multi 10" (done 22:31, level 10). Like the Demonite challenge: arms from 300 Plenty, farms with Plenty on auto-fire, yields its floor to star buffs, lets go at 0 Plenty, done at the yellow menu dot (0 px at 22:40, threshold 150). While unfinished the sale also keeps Macawrock (`targets.bars_still_needed`).
+- Live 22:58: after the deploy restart the challenge armed but reported "climbing (deepest floor None)" while star following parked on floor 41; another path synced the deepest floor and it moved to floor 61 at 23:00:36 (Plenty on auto-fire). Fix: `targets.challenge_tick` calls `floors.sync_max_floor` when `_max_floor` is unknown (the run's deepest floor survives in econ), as the upgrades target already did (`test_targets` `test_a_restart_does_not_leave_the_challenge_climbing`, fails without the fix).
+- Verified: `test_upgrade_targets` (new `test_floor_61_challenge_step_is_last`), `test_targets`, `test_econ`, `test_challenges`, `test_workflow_safety`.
+
+### Drone suits follow the bomb the floor check chose (owner, runtime)
+
+- Problem: the auto-fire check settled the suits (`drone_suits.settle`) after the slot read but before the bomb decision, so the suits followed the bomb the check found. A new bomb's pair waited for the next check (16-35 s measured today), and twice (21:35:05, 21:41:29) Chain + Midas went on for the outgoing Plenty and Elixir + Starburst came back 4-5 s later. Owner: "Please make the obvious order change."
+- Change: `floors._manage_autofire` records the suit inputs (`_suit_pending`); `floors.manage_autofire` settles them with `_settle_suits` after the check, on the slot the check ended with (a check without a decision, such as a farm pulse, keeps the slot it read). Same guards (Grainbow hunting, pause, prestige/forced bomb, guessed floor via the protocol row); a swap that leaves the Drones menu open still returns "suit swap left the mine", now after the auto-fire taps.
+- Verified: `test_autoplay` (new `test_the_suits_follow_the_bomb_this_check_chose`; the menu-open test now checks the swap comes after the taps), `test_drone_suits`, `test_suits_pulse`, `test_arbiter_cutover`, `test_transmute_hold`, `test_targets`, `test_workflow_safety`.
+
+### Sale: rows with 0 ore are left locked (owner, runtime)
+
+- Owner: "The auto sell feature can skip toggling rows that have 0 ore (makes no difference)." New `econ.drop_empty` (with `econ.world2_count`, which `world2_bars` now uses): `_step_sell_surplus` drops ores the fresh Currencies panel read (SELL_MODE targets, at most 120 s old, no scan error) shows at 0 ore, so they get no unlock tap and need no scroll (`[SELL] no ore, row left locked: ...`). An unread count (pass mode, stale or failed read) keeps the ore as before.
+- Verified: `test_econ` (new `SaleSkipsEmptyRowsTest`), `test_currency_panel`, `test_workflow_safety`.
+
+### Target Rainbow Floor Multi 10; the sale keeps target ores; four bar targets removed (owner, runtime)
+
+- Owner ~21:20: "Add a target for the final w2 upgrade, rainbow floor multi. Target L10." New step "Rainbow Floor Multi 10" (`config/config_workflows.py`): page `upgrades`, row `w2_rainbow_floor_multi`, Pinnaclite (ore_map best floor 72), `arm_floor` 72. The row unlocked at player level 200 (reached ~21:10); its icon crop is not in the library yet, so the step logs and backs off until it is committed. To learn the crop, the `read_upgrade_rows` step in `craft_and_buy` is TEMPORARILY on again (off since 2026-12-16); it goes off again with the crop commit.
+- Owner: "Confirm that the auto sell thing will not interfere and sell the ore (for any target)." It could: SELL_MODE was `targets` live and the sale's candidates included Cyrogem and Pinnaclite (not reached by the row scroll so far, by luck). New `targets.bars_still_needed` (bars of every `target_upgrade` step not `_disabled` and not done) and `econ.apply_target_holds`: `_step_sell_surplus` never unlocks those ores, in both sell modes (`[SELL] kept for targets: ...`); an unreadable workflow list keeps every ore. With the live progress file only Pinnaclite is held.
+- Owner: remove the bar targets of the first four World 2 ores. `SELL_BAR_TARGETS` patched live (backup in ~/scratch/obs): lapis, quartz, glacialite and twinklestone dropped; sandcasium, clamite, thunderstone, crabrock, frostbite, icebloom, pinguinus kept. Local setting only (`config/user_settings.json`).
+- Crop: `buy.upgrades` is off in the live strategy, so Craft + Buy never opened the Upgrades page; a TEMPORARY step (deploy 21:27) opened it and ran the read-only row scan outside the buy branch. The 21:28 scan learned `row_22` = Rainbow Floor Multi (4/40, Pinnaclite 3.49e9/2.23e9, gold 9.23e15/850e9), committed as `w2_rainbow_floor_multi.png` (matches only its row, top 887 in `tests/data/metrics/upgrades_w2_rainbow_floor_multi_4_40.png`; <= 0.58 against every other crop) with `KNOWN_CAPS` 40. The temporary step is removed again (row scan off on `runtime` as before).
+- Verified: `test_econ` (new `SaleKeepsTargetOresTest`), `test_upgrade_targets`, `test_upgrade_rows`, `test_targets`, `test_workflow_safety`. Unverified: the crop and the target arming and buying live.
+
+### 3x Experience buff: no Veinmorpher privilege (runtime)
+
+- Owner: "Remove the veinmorpher privilege. There is no more scarcity for bombs." The 2026-12-11 (g) "Confirm lift" exception in `bomb_policy.exp_buff_fire` kept a Veinmorpher in excess on auto-fire outside prestige runs, so in the deep run the buff never fired the Exp Bomb (19:40 buff: `exp_autofire: unchanged`, value order `veinmorph excess`).
+- Change: the exception and the `vein_count` argument are removed (arbiter row `features/policy/autofire._buff_row` and the legacy shadow `features/policy/legacy_autofire`). The other exceptions stay: target farming, Grainbow hunting, a preset floor minimum, and outside prestige runs floors from `BOMB_DESTRUCT_FLOOR` (60) unless Exp is in excess.
+- Verified: tests `test_veinmorph` (exceptions test rewritten), `test_legacy_autofire`, `test_arbiter`, `test_arbiter_cutover`, `test_policy_autofire`, `test_policy_journal`, `test_workflow_safety`. Live: watch the next 3x Experience buff for `3x Experience buff: Exp Bomb`.
+
+### Star chasing skips maxed stars (runtime)
+
+- Owner: stars that are maxed leave the Stargazing menu but still show on the floors and waste star time; check whether the stats export has the stargazing levels, check whether the current star (the purple arrow, Sagittarius, floor 46) is maxed, and exclude maxed stars unless that sign is the STAR_SIGN choice.
+- Found: the export's `stars_star_level_array` (23 entries) holds each star's level in the wiki's Stars table order (Aries ... Pisces first). 18:18: Aries 15, Taurus 15, Gemini 15, Cancer 11, Leo 1, Virgo 16, Libra 5, Scorpio 21, Sagittarius 15, Capricorn 13, Aquarius 4. Sagittarius is at its wiki base cap 15 and has not moved since 04:13 despite parks on it: the current star is maxed. Every other sign is below its base cap.
+- `zodiac.BASE_CAPS` (wiki base caps), `zodiac.levels_from_export` / `_read_levels` (temp/stats_export/latest.json, re-read when it changes, nothing under `OBELISK_NO_DEVICE`) and `zodiac.maxed_signs()` (level >= cap, never the STAR_SIGN sign). `floors.pick_sign` drops floors with a maxed sign (None when only those are left), so star_park, star_follow and vein_spend never pick one; `activities.star_park`/`star_follow` no longer keep or hold a park on a maxed sign (the park is released like a buff end). The panel log marks them (`46 sagittarius maxed`).
+- Live effect: with STAR_SIGN `leo` the happybot buff park on 46 Sagittarius was kept over Leo on 26; after the deploy the park leaves 46.
+- Verified: `tests.test_zodiac` (new `MaxedSignTest`), `tests.test_policy_activities` (new maxed-park test), `tests.test_veinmorph`, `tests.test_star_parity`, `tests.test_sign_rotation`, `tests.test_buff_no_park_log`; the reader on the live export returns `{sagittarius}`. Unverified: cap bonuses (super star "Star Level Caps +1", skill tree, pets) are not read, so a sign whose cap was raised would be skipped at its base cap; the export is hourly, so a sign that just maxed is chased up to an hour longer.
+
+### Star floor signs: a failed panel look is logged and retried after 60 s (runtime)
+
+- Owner: "Why is bot on deepest floor?" After the 12:57 restart (PR #117 deploy) the miner climbed to floor 72 (STAR_CHASE_FROM_FLOOR; the climb state is not kept over a restart). The first star floor panel look at 12:58:16 (the first gRPC input after the start) did not open Floor Select; `refresh_sign_floors` returned None without a log line, and `_sign_looked` made the next look wait SIGN_RECHECK_S (600 s). A star buff ran 13:00-13:05 with "known star floors []" and the miner stayed on 72.
+- `refresh_sign_floors` logs "[FLOORS] star floor panel did not open: signs not read, retry in 60s"; `_star_signs_due` retries after `floors.SIGN_RETRY_S` (60 s) when the last look is newer than the last read. A good read keeps the 600 s re-read.
+- Verified: `tests.test_star_parity` (two new tests), `tests.test_sign_rotation`, `tests.test_buff_no_park_log`, `tests.test_policy_activities`. Unverified: why that one panel open failed (a lost first gRPC tap or a game screen not ready).
 ### Currencies panel: the logged scan duration (fix)
 
 - Live 2026-12-18 16:05: `[CURRENCY] read ores_w2 in 1791963560.7s`. `_publish`
@@ -118,11 +216,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner asked for the stage 15 chance and the farming split after dirt polychrome and the epic card. `tools/arch_optimizer.py` profile updated (level 42, stage 14, cards, rows 14/20/21/25); `docs/ARCHAEOLOGY.md` section "Level 42, Stage 14". Push 4/38/0/0/0 (1.44% per run to stage 15); farm 3/2/18/0/19.
 - Verified: `check` matches the panel; 20,000-40,000 simulated runs. Unverified: split inferred from the panel; simulated rates.
 
+### Starburst drone buff: star logic skipped while it runs (owner, runtime)
+
+- Owner: "Add detection for [the Starburst drone] buff. When active, checking for stars can be skipped. (The frames should still be grabbed for use on level detection. Just star logic can be skipped.) That buff does auto star catching, so ours is redundant."
+- New template `images/workflows/hud/starburst_buff_tpl.png` (29x29, cut from a live frame with the buff in the top row, fixture `tests/data/hud/starburst_buff_active.png`), `floors.starburst_buff` (ROI x 0-80, y 500-1000, threshold 0.8). Scores: 1.00 on three live frames (also 45% darker), 0.60 on the Void fuel icon in the next row, <= 0.70 on 178 saved buff column frames without it.
+- `buff_zone.starburst_detect` (fast watcher, mine frames only, debounced like the other buff edges) keeps `state.starburst_buff_on` and logs `[BUFFZONE] Starburst buff on/gone`; `buff_zone.skip_stars()` is true in BUFF_ZONE_MODE act while it is on. The star stream then skips the star buffer, targets and taps (`Stream.push(stars=False)`); the frame still feeds the floor/level readers, the rainbow (Grainbow) check and the watchers, and the regular watcher tick keeps its cadence. The burst worker (STAR_STREAM_MODE off) skips the same way. Star-floor parking on the telescope buff is unchanged.
+- Verified: `tests.test_buff_zone`, `tests.test_star_stream`, `test_star_catcher`, `test_watchers`, `tests.test_buff_no_park_log`, `tests.test_settings_patch_api`; live 11:13:42 "Starburst buff on" on the first frames after the deploy. Owner: the fuel catches super stars too, and the reason for the skip is an upcoming challenge "Collect 1,000 super stars via auto catch", which our own taps would have taken from the auto-catch.
+
 ## 2026-12-17
 
 ### Stats export: the export's game speed lags, it is not structurally low (docs, setting hint)
 
 - The first hourly run with the speed check (runtime 18df2a0, 18:18:25) logged `export 2.2572, measured 2.26 (553.5 ms over 21 clears); GAME_SPEED 2.26 unchanged`. The 1.6% gap seen at 13:43 (2.2248) is gone, so the docs, the code comment and the `STATS_EXPORT_GAME_SPEED` hint now say the export value can lag (cause unknown) instead of "reads ~1.6% low". No behaviour change.
+
+### Target: Platinize Statue 4 (Space), farmed (owner, runtime)
+
+- Owner ~18:40: "Add the next statue platinize as a target", "just need to farm singularity until it is finished then buy". The 18:18 stats export shows three statues platinized (`statue_0/6/7_set1` = 3), so the next is the 4th (wiki row: Space veins 250k; Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t; 3250 gems).
+- Step "Platinize Statue 4 (Space)" on page `construct_platinize` after "Platinize Statue 1 (Stone)" in `config/config_workflows.py`, farming (no `farm: False`): the page check marks each cost box met/short and farms `ore_map.best_floor` of the short bars only (Singularity alone: floor 30), Space veins after the bars, then taps Platinize Statue.
+- Verified: workflow validation, `tests.test_targets`, `tests.test_upgrade_targets`, `tests.test_policy_buy`. Unverified: the live cost read for this row (the platinize page layout was calibrated on Platinize 1).
+
+### Target: Rainbow Vein Chance 10 (was 15; owner, runtime)
+
+- Owner ~16:30: "Switch Rainbow Vein Chance target to 10 levels". Step renamed "Rainbow Vein Chance 10", `level` 10 in `config/config_workflows.py`; other fields unchanged (Cyrogem, `farm_floor` 70, `arm_floor` 72). Live level was 6/30 at 16:29.
+- Verified: `tests.test_upgrade_targets`, `tests.test_upgrade_rows`. The saved arm under the old name is not restored by name; the renamed step re-arms through its normal page check (the stale arm was migrated by hand; PR #115 now drops it).
 
 ### Targets: a saved arm whose step was renamed or removed no longer blocks
 
@@ -156,7 +272,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: `core/emu_grpc.py` `Client.get_clipboard()` / `set_clipboard()` (ClipData codec); `features/stats_export.py` (mine -> main menu -> Stats -> scroll to the button -> arm + export -> read the clipboard -> save `temp/stats_export/stats_<time>.json` and `latest.json` -> back to the mine; a sentinel written first so an old clipboard never counts); workflow step `stats_export` (validation, dashboard editor) and default workflow "Stats: export JSON" (off by default, hourly when on; run it from the dashboard); `tools/stats_export.py` (one run outside the bot during a pause, or `--summary` of a saved export). Templates `images/workflows/menu/misc/stats_tile_tpl.png`, `stats_header_tpl.png`, `export_stats_json_tpl.png` (the older unused `misc/stats_tpl.png` no longer matches the menu and is left as it was).
 - Verified: live during an automator hold 2026-12-17 13:06-13:08 by hand (the same taps; gRPC `getClipboard` returned the full 11,490-byte JSON after a sentinel); `tests/test_stats_export.py` (the flow on those live frames with a fake clipboard: success, stale clipboard, no clipboard -> no taps, button never found; template and armed reads; ClipData round trip) plus `test_workflow_engine`, `test_workflow_safety`, `test_emu_grpc`, `test_stuck_guard` and `test_dashboard_editors.cjs`.
 - Verified end to end: `tools/stats_export.py --device emulator-5554 --paused` on the live game during an automator hold, 2026-12-17 13:15:45-13:15:47: export read and saved (283 keys), back on the mine. The page reopened at the bottom, so it needed 0 scrolls. An earlier attempt at 13:12 was aborted before any tap because the Stargazing page was open by hand.
-- Not verified: the workflow step running inside the bot (same code, the bot's gRPC input and capture instead of adb).
+- Verified in the bot (runtime 1d2c058, after the 13:39 restart): a manual run of "Stats: export JSON" (`wf_run:stats_export`) at 13:43:46-48 logged `[STATS] exported ... keys=283`, wrote `temp/stats_export/latest.json` and ended on the mine (gRPC capture and input). Side effect of the existing leave-the-mine hook, not this code: "[FLOORS] leaving the mine -> drones on" turned the drones on while the workflow ran (passed to the automator to check).
 
 ### Archaeology: epic order, Flat Damage + Super Crit vs Exp/Fragment Gain (docs only)
 
@@ -175,6 +291,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: `check` matches the stats panel; candidates and one-level ROI at 20,000 simulated runs. Unverified in game: simulated rates; Armor Pen, Crit and Flat Damage +2 levels inferred from the panel.
 
 ## 2026-12-16
+
+### Craft + Buy: World 2 row scan off for the long run (owner, on `runtime` only)
+
+- Owner 2026-12-16: "Deactivate the upgrade monitoring that occurs during buy
+  (not applicable to this long run)". The `read_upgrade_rows` step after each
+  Buy All in `craft_and_buy` is commented out (`config/config_workflows.py`).
+  It took about 8 s of page scrolling each pass and fed the Dwarf-quest row
+  data (`temp/upgrade_rows.jsonl`). The before-prestige scan stays. The Exp
+  Bomb gate is unaffected: Exp Gain is saved and only rises, and it is 50
+  against the gate of 24.
+- Temporary: kept on `runtime`, not in `main`. Restore the step to turn it
+  back on.
+- Verified: `test_upgrade_rows` (config test updated), `test_upgrade_targets`,
+  `test_smart_craft`.
 
 ### Transmuter mark detector for every zone; per-clear mark tracker (owner)
 
@@ -195,6 +325,21 @@ Local, unversioned changes (`config/user_workflows.json`,
   1 rainbow burst, 1 without a tap.
 - Not verified: `track video` on a screen recording; menus with bomb icons
   beside white numbers (stats panel) score as marked, so only mine frames count.
+
+### Transmute hold: the Transmuter pulse also beside the Veinmorpher (owner, on `runtime`)
+
+- Owner 2026-12-16: "Set the transmute hold pulse to also fire when
+  veinmorpher is primary (not just plenty)". The long / pulse / alternate
+  modes now also send the Transmuter hand input while the Veinmorpher is the
+  auto-fire bomb (`autofire.HOLD_SLOTS`); the hold then needs the
+  Veinmorpher and the Transmuter stocked (stocks.start), not Plenty. The
+  inverted mode is unchanged. The worker's slot check already follows the
+  decision's slot bomb; the long-mode finger lift and the start log line now
+  name it.
+- Verified: new `test_policy_autofire` test; `test_transmute_hold`,
+  `test_transmute_pulse`, `test_hold_*`, `test_inverted_hold`,
+  `test_arbiter*`, `test_policy_chain_drones`, `test_mine_holds` all OK.
+- First quick change committed straight to `runtime` and deployed at once.
 
 ### Game speed setting replaces the auto-fire period (owner)
 
