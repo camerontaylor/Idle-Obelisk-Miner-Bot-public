@@ -82,6 +82,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Workshop World 3 targets in batches of 5 (owner, runtime)
+
+- Owner: "Add all 3 of the workshop upgrades as targets. In batches of 5 (so
+  that it does max 5 of each then there are new targets for each with the
+  next 5, etc)." `config_workflows._workshop_w3_batches()` generates the
+  `target_upgrade` steps for the three Workshop World 3 rows: Bomb Damage
+  (cap 28), Morph Chance (33) and Pickaxe Damage (33), named after the level
+  each batch ends at ("Workshop W3 Bomb Damage 5", "... 10", ..., "... 28").
+  Each round goes cheapest first: Bomb Damage, Morph Chance, Pickaxe Damage.
+  That is 20 steps; the last batch of each row buys 3. They replace
+  "Workshop W3 Pickaxe Damage 7", which had made no purchases. Platinize 9
+  stays last (owner choice, after being told the late batches may block it
+  for a long time).
+- New label templates `workshop_w3_bomb_damage_tpl` and
+  `workshop_w3_morph_chance_tpl`, cut from
+  `tests/data/targets/workshop_w3_pickaxe_damage_0_33.png`. On that frame
+  each template scores 1.0 on its own row and below 0.6 on the others.
+- Verified: test_upgrade_targets (new batch test: order, caps, `read_row` for
+  all three rows) and test_targets. Running the 26 config/target modules
+  together shows 4 auto-fire failures in test_arbiter/test_autoplay. Unchanged
+  `runtime` fails the same 4, and both modules pass alone, so this is an
+  existing test-order leak.
+- Unverified: no batch has bought live yet. Workshop targets count their
+  purchases by step name, so a level bought by hand is not counted.
+
 ### Drones back on at once after a star buff ends; a late Floor Select is closed (owner, runtime)
 
 - Owner: "Drone unpause is happening too slowly. When the game switches to

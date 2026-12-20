@@ -181,6 +181,33 @@ def _page_open(page):
     return {'kind': 'template_visible', 'template': tpl, 'roi': list(roi), 'threshold': thr}
 
 
+def _workshop_w3_batches():
+    """Owner 2026-12-20: "Add all 3 of the workshop upgrades as targets. In
+    batches of 5" (at most 5 levels of each row, then the next 5 of each).
+    Workshop World 3 rows (tests/data/targets/workshop_w3_pickaxe_damage_0_33.png,
+    all at level 0): Bomb Damage 0/28 (Omeletite/Resinite/Impactium 75e9),
+    Morph Chance 0/33 (Resinite/Impactium/Tricerastone 2.1/3.1/4.1e12),
+    Pickaxe Damage 0/33 (Arcusite/Phalanxite/Guardium 5.1/4.1/3.1e12). Each
+    round runs cheapest first (a step waits while an earlier one is
+    unfinished, and Pickaxe Damage needs Guardium from floor 84). The step
+    name carries the level the batch ends at; Workshop targets count their own
+    purchases per name, so each batch buys `purchases` levels."""
+    rows = [('Bomb Damage', 'workshop_w3_bomb_damage_tpl', 'Omeletite,Resinite,Impactium', 28),
+            ('Morph Chance', 'workshop_w3_morph_chance_tpl', 'Resinite,Impactium,Tricerastone', 33),
+            ('Pickaxe Damage', 'workshop_w3_pickaxe_damage_tpl', 'Arcusite,Phalanxite,Guardium', 33)]
+    steps = []
+    for start in range(0, max(cap for *_, cap in rows), 5):
+        for label, tpl, costs, cap in rows:
+            if start >= cap:
+                continue
+            end = min(start + 5, cap)
+            steps.append({'type': 'target_upgrade', 'name': f'Workshop W3 {label} {end}',
+                          'page': 'workshop', 'row_template': f'workflows/targets/{tpl}',
+                          'costs': costs, 'purchases': end - start, 'min_charges': 1700,
+                          'check_every_s': 300})
+    return steps
+
+
 def _close_menu(note, timeout_s=0.8):
     """Close what is open: the menu pages' shared X, else the HUD panels' own
     X (owner 2026-12-18: the Currencies and Stat Pages panels close wherever a
@@ -1171,10 +1198,9 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 7',
              'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 7,
              'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Workshop W3 Pickaxe Damage 7', 'page': 'workshop',
-             'row_template': 'workflows/targets/workshop_w3_pickaxe_damage_tpl',
-             'costs': 'Arcusite,Phalanxite,Guardium', 'purchases': 7, 'min_charges': 1700,
-             'check_every_s': 300},
+            # Owner 2026-12-20: all three Workshop World 3 rows in batches of 5
+            # (replaces "Workshop W3 Pickaxe Damage 7", nothing bought on it yet).
+            *_workshop_w3_batches(),
             # Owner 2026-12-19: Platinize 9 moved to the end of the queue (after the
             # Volcano Vein Spawn Rate 2x and World 3 Monument targets).
             {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
