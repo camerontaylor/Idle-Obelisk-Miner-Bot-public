@@ -1897,8 +1897,9 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     returned "tapped": waits to landing + CLICKS_DELAY_MS, optionally gates
     on a fresh frame's Transmuter labels (CLICKS_GATE marks), then sends up
     to CLICKS presses at mine_holds.HOLDS[0] through io["ptap"] until CLICKS
-    were sent, the window end or next_tap less INPUT_MIN_GAP_MS (the clamp
-    keeps the Transmuter timing untouched), the pulse frame's GATE_VALID_S,
+    were sent, the window end or next_tap less the next step's capture
+    reserve (frame capture + PULSE_RECAPTURE_S; the clamp keeps the
+    Transmuter timing untouched), the pulse frame's GATE_VALID_S,
     busy() or an input want (star taps interleave, never suppressed).
     Passive inputs: never takes the action lock, never a leave-mine point.
     `clk` is the pulse's PhaseClock (kept in the signature for the trace)."""
@@ -1913,8 +1914,12 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     delay = _clicks_delay_ms() / 1000.0
     window = _clicks_window_ms() / 1000.0
     gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+    # the next pulse step must still capture and check its frame before the
+    # next Transmuter tap: keep the same reserve its wait leaves
+    # (frame capture + PULSE_RECAPTURE_S), at least the input gap
+    reserve = max(gap, (host.frame_capture_s or 0.05) + PULSE_RECAPTURE_S)
     start = landing + delay
-    end = min(landing + window, next_tap - gap)
+    end = min(landing + window, next_tap - reserve)
     gate = _clicks_gate()
     wait = io.get("pulse_wait") or _pulse_wait
     if start > now and not wait(start - now):

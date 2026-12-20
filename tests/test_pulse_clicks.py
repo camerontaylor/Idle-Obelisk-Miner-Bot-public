@@ -221,11 +221,11 @@ class BurstTest(unittest.TestCase):
         for pt, downs in bursts:
             L = _landing(pt)
             next_tap = L + PERIOD - 0.060 - LATENCY   # every tick (TAP_EVERY 600)
-            end = min(L + 1.000, next_tap - 0.030)
+            end = min(L + 1.000, next_tap - max(0.030, 0.005 + th.PULSE_RECAPTURE_S))   # capture reserve
             self.assertLessEqual(len(downs), 8)
             self.assertLess(len(downs), 8)             # the clamp cuts the burst short
             self.assertTrue(all(d["t"] + d["ms"] / 1000.0 <= end + 1e-6 for d in downs), downs)
-        self.assertTrue(any(len(d) == 7 for _pt, d in bursts), [len(d) for _pt, d in bursts])
+        self.assertTrue(any(len(d) == 5 for _pt, d in bursts), [len(d) for _pt, d in bursts])
 
     def test_frame_expiry_drops_late_presses(self):
         sim = _Sim(seconds=6.0, TRANSMUTE_HOLD_CLICKS=8,

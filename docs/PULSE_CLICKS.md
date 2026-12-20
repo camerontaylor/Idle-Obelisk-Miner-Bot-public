@@ -32,8 +32,10 @@ respawn. The trial tests this (arm `C8X` and the phase-shift risk below).
   the next tap is at about L + 516 - 110 = **L + 406 ms**.
 - Over gRPC a press registers 98 % at 20.5 ms and 100 % at 25 ms gaps
   (DEVELOPMENT_NOTES "Touch timing is per frame"). Live `TAP_HOLD_MS` and
-  `INPUT_MIN_GAP_MS` are 30 ms each. One press then costs about 60 ms, so a
-  320 ms window holds about **5 presses**. Over adb a press is 100 ms plus a
+  `INPUT_MIN_GAP_MS` are 30 ms each. One press then costs about 60 ms. The
+  burst must also leave the next pulse step time to capture and check its
+  frame (frame capture + `PULSE_RECAPTURE_S` 150 ms before the next tap), so
+  at 516 ms the usable window is about L+40 to L+250: **3-4 presses**. Over adb a press is 100 ms plus a
   ~200 ms call, so **clicks are gRPC-only**.
 - One press at the mine point `mine_holds.HOLDS[0]` (430, 810) reaches the
   whole field (the range buff, owner 2026-12-11).
@@ -78,7 +80,11 @@ Per pulse tick, after the Transmuter tap returned "tapped" with the planned
 landing `L` (`_pulse_phase` in `features/transmute_hold.py`):
 
 1. **Window.** `start = L + CLICKS_DELAY_MS`;
-   `end = min(L + CLICKS_WINDOW_MS, next_transmuter_tap - INPUT_MIN_GAP_MS)`.
+   `end = min(L + CLICKS_WINDOW_MS, next_transmuter_tap - reserve)`, with
+   `reserve = max(INPUT_MIN_GAP_MS, frame capture + PULSE_RECAPTURE_S)`: the
+   same lead the pulse step's own wait keeps for its next capture (coordinator
+   review: clamping only to the input gap left ~45 ms for that capture and
+   checks, so a long burst could push the Transmuter to the following tick).
    The next Transmuter tap is `L + ticks*period + offset - latency - pulse_late`,
    the same formula as the step's return value. The clamp keeps the Transmuter
    timing untouched in every arm, including the overrun arm.
@@ -105,7 +111,7 @@ landing `L` (`_pulse_phase` in `features/transmute_hold.py`):
 
 Safety (the "precaution shot" rule): the pulse's verified frame authorises
 inputs for `GATE_VALID_S`. Any press that would start later than
-`arrived + GATE_VALID_S` is not sent (the window normally ends at L+360, and
+`arrived + GATE_VALID_S` is not sent (the window normally ends near L+250, and
 the frame arrives about 0.2-0.4 s before L, so a few late presses may drop;
 the trace counts them). The presses are passive inputs, never take the action
 lock, and never touch a `tapper.LEAVE_MINE_BOXES` point.
@@ -155,10 +161,10 @@ pre-authorised through the automator, < 15 min each).
 |---|---|---|---|---|---|
 | B0 | 0 | - | - | - | baseline (pulse only) |
 | C2 | 2 | 40 | 360 | off | light softening |
-| C5 | 5 | 40 | 360 | off | fill the window |
+| C5 | 5 | 40 | 360 | off | fill the window (the clamp allows ~3-4 at 516 ms) |
 | C5L | 5 | 150 | 360 | off | later start (delayed kills settle first) |
 | C5G | 5 | 40 | 360 | marks | gated |
-| C8X | 8 | 40 | 1000 | off | overrun through the refill, up to the next Transmuter tap (harm check) |
+| C8X | 8 | 40 | 1000 | off | no window limit, only the clamp (harm check; the refill at ~L+400 is past the clamp, so a true overrun would need the Transmuter to move) |
 
 - Session S1: B0, C2, C5 (12 min).
 - Session S2: B0, C5L, C5G (12 min).
@@ -282,7 +288,7 @@ branch. No PR, merge or deploy. Not yet seen live; the trial has not been run.
   floor/phase timing and gRPC after the wait, optionally captures one frame
   through `io["screen"]` and skips when `transmute_marks.labels_marked` is
   false, then presses `mine_holds.HOLDS[0]` through `io["ptap"]` until the
-  count, the window end, `next_tap - INPUT_MIN_GAP_MS`, `arrived +
+  count, the window end, `next_tap - reserve` (see Window), `arrived +
   GATE_VALID_S`, `_stop_evt`, `busy()`, `tapper.input_wanted()` or a
   non-`"tapped"` ptap result. `io` gained `pulse_wait` and `wanted` in
   `_default_io`; tests can stub both. `press_ms` 0 resolves to `TAP_HOLD_MS`
