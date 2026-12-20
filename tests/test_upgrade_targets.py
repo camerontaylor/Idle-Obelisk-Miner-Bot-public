@@ -929,7 +929,8 @@ class UpgradesNavigationTest(_Base):
         self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
                          ("W3 Pickaxe Damage 7", "upgrades", "w3_pickaxe_damage", 7, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
-                         ("Upgrade Pickaxe 99", "upgrades", upgrade_rows.PICKAXE_ROW, 99, "Omeletite"))
+                         ("Upgrade Pickaxe 99", "upgrades", upgrade_rows.PICKAXE_ROW, 99, "Resinite"))
+        self.assertEqual(pick["farm_floor"], 76)          # Resinite / Impactium 50/50
         self.assertEqual((shop["name"], shop["page"], shop["costs"], shop["purchases"]),
                          ("Workshop W3 Pickaxe Damage 7", "workshop", "Arcusite,Phalanxite,Guardium", 7))
         for step in (w3, pick, shop):

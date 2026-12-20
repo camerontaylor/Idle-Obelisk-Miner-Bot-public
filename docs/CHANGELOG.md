@@ -12,6 +12,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Upgrade Pickaxe farms Resinite on floor 76 (owner, runtime)
+
+- Owner ~11:40, with frames of the rows: the All Worlds Upgrade Pickaxe row "does a couple of upgrades per resource, for all resources" (Omeletite 92-94, Resinite 10.6e9/59.6e9 at 95/171); W3 Pickaxe Damage reads 8/50 (done at 7). `Upgrade Pickaxe 99`: costs Resinite, `farm_floor` 76 (Resinite / Impactium 50/50, the likely next resource; deepest was 75, so the target climbs there). The buy itself reads the row's have/need line, so only the farm floor and the purchase reservation use the name. Not built: reading the row's bar icon to follow the resource by itself.
+- Tests: test_upgrade_targets.
+
 ### Upgrade Pickaxe target 99 (owner, runtime)
 
 - Owner ~11:35: "I thought I lowered it to 7." The "tier 7" request covered the pickaxe row too: ten more levels became seven, 92 + 7 = 99 (was 102; it read 95/102 at 11:33). `Upgrade Pickaxe 102` -> `Upgrade Pickaxe 99`; the deploy's PRE step (bot stopped) moved its saved progress and the arm to the new name.

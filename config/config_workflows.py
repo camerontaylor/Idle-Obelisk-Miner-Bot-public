@@ -1157,9 +1157,15 @@ WORKFLOWS = {
             #   waits for the climb to floor 84.
             # Owner 2026-12-20 ~08:30: Upgrade Pickaxe first ("This one first please").
             # Owner ~11:35: the "tier 7" covers this one too: 92 + 7 = 99.
+            # Owner ~11:40: the All Worlds row "does a couple of upgrades per resource,
+            # for all resources" (92-94 Omeletite, 95 Resinite 10.6e9/59.6e9). The buy
+            # reads the row's own have/need line; the name only picks the farm floor:
+            # floor 76 is Resinite/Impactium 50/50 (the next resource is likely
+            # Impactium), reached by the climb.
             {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 99',
              'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 99,
-             'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
+             'costs': 'Resinite', 'farm_floor': 76, 'arm_floor': 73, 'min_charges': 1700,
+             'check_every_s': 300},
             # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
             # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
             {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 7',
