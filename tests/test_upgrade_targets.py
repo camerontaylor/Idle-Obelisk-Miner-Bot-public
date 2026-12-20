@@ -447,6 +447,14 @@ class UpgradesTickTest(_Base):
         self.assertFalse(targets._armed)                     # the 5th in a row releases
         self.assertTrue(any("still armed, again in" in m for m in self.logs))
         targets._open_fails.clear()
+        # an incomplete scan says nothing about the row either (10:23 live)
+        self.arm()
+        with mock.patch.object(targets, "_upgrades_data_check", return_value=None):
+            targets._last_check = 0.0
+            r = self.tick(check=lambda *a, **k: (targets.SCAN_INCOMPLETE, None, False))
+        self.assertEqual(r, targets.SCAN_INCOMPLETE)
+        self.assertTrue(targets._armed)
+        targets._open_fails.clear()
 
     def test_a_failed_buy_is_logged_and_rechecked_soon(self):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):

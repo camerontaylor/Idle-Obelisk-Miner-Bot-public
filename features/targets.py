@@ -2007,15 +2007,16 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         else:
             result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
                                                            cancelled=cancelled)
-        if info is None and result == "page did not open" \
+        if info is None and result in ("page did not open", SCAN_INCOMPLETE) \
                 and _open_fails.get(name, 0) + 1 < PAGE_OPEN_TRIES:
+            # (2026-12-20 10:23: "scan incomplete" released Upgrade Pickaxe 102 too.)
             # As on the Construct/Workshop pages (owner 2026-12-19): a page that
             # did not open says nothing about the row. 2026-12-20 09:28 and 09:45
             # both World 3 targets were released for it; keep the hold and look
             # again in a minute.
             _open_fails[name] = _open_fails.get(name, 0) + 1
             _last_check = time.time() - cfg["check_every_s"] + OFF_MINE_RETRY_S
-            log(f"[TARGET] {name}: the page did not open ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
+            log(f"[TARGET] {name}: {result} ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
                 f"still armed, again in {int(OFF_MINE_RETRY_S)} s")
             return result
         _open_fails.pop(name, None)

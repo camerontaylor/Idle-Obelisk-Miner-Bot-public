@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Star sign reads wait for their own Floor Select tab; incomplete Upgrades scans keep the target (runtime)
+
+- Owner ~11:00, with a Floor Select frame on the World 3 tab (miner on 75): "Star chasing might be confused with w3 tab". The panel opens on the current floor's world (World 3 now); the sign read tapped the World 1 tab, slept 0.8 s and read whatever showed, and the World 2 read did the same, so a slow or dropped tab switch read World 3 signs as World 1/2 floors. `floors._show_tab` now taps a tab and waits until `panel_world` shows it (one more tap, then no read); a tab that never shows leaves the remembered star floors as they were.
+- Watcher 11:00: "Upgrade Pickaxe 102: page check failed (scan incomplete)" 10:23 released the target at once. An incomplete scan now keeps the hold like "page did not open" (60 s, up to 5 in a row).
+- Tests: test_targets, test_star_parity, test_upgrade_targets; test_autoplay, test_zodiac.
+
 ### World 3 pickaxe targets lowered to 7 (owner, runtime)
 
 - Owner ~10:10: "Lower target for w3 upgrades to tier 7 from 10." `W3 Pickaxe Damage 10` -> `W3 Pickaxe Damage 7` (level 7; it read 6/50 at 08:53) and `Workshop W3 Pickaxe Damage 10` -> `Workshop W3 Pickaxe Damage 7` (7 purchases; levels 1-7 ~6.3e13 / 5.1e13 / 3.8e13 Arcusite / Phalanxite / Guardium by the wiki). Upgrade Pickaxe 102 (the All Worlds row) unchanged. The deploy's PRE step (bot stopped) moved the renamed steps' saved progress in `temp/targets.json` (levels, cost reads, counts) to the new names.
