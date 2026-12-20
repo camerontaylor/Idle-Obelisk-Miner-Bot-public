@@ -624,6 +624,29 @@ needs only Str 3 (112; Str 2 gives 109).
 Epic Flat Damage + Super Crit past 14 no longer frees Strength (Str is at
 the breakpoint minimum of 3); see the epic order above.
 
+### Level 44, Stage 15 (2026-12-20, first `arch_read` profile)
+
+Profile from the live `arch_read` (complete, 0 failures; `check` matches all
+25 popup values with Axolotl rank 7). The Agility Skill Buff is maxed: each
+Agility point now gives 10 stamina (popup 170 at Agi 2), which changes the
+push completely. 20,000 runs (farm) and 4,000 runs (reach):
+
+| Build | Rare/min | Common/min | Epic/min | XP/min |
+|---|---|---|---|---|
+| 3/2/18/0/21 (live) | 0.3325 | 0.3891 | 0.1628 | 22.95 |
+| **4/0/23/0/17** (rare) | 0.3819 | 0.4535 | 0.1646 | 21.66 |
+| 4/1/22/0/17 | 0.3681 | 0.4274 | 0.1672 | 22.09 |
+| 4/4/23/0/13 (epic) | 0.3483 | 0.3958 | 0.1715 | 21.28 |
+
+Stage reach per run (new highest stage; 17, 18 and 20 unlock legendary rows):
+
+| Build | >=16 | >=17 | >=18 | >=19 | >=20 |
+|---|---|---|---|---|---|
+| 3/2/18/0/21 (live) | 0% | 0% | 0% | 0% | 0% |
+| **6/38/0/0/0** | 100% | 98.1% | 89.0% | 43.6% | 6.9% |
+| 10/34/0/0/0 | 100% | 97.5% | 86.1% | 37.4% | 5.9% |
+| 16/28/0/0/0 | 99.8% | 94.1% | 67.4% | 19.2% | 1.7% |
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

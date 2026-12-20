@@ -12,6 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Archaeology at level 44, stage 15: splits from the first live read (docs only)
+
+- Farm 4/0/23/0/17 (+15% rare on the live split); push 6/38/0/0/0 reaches stage 18 in 89% of runs and 20 in 7% (Agility Skill Buff maxed: 10 stamina per Agility). Simulated from `temp/archaeology/latest.json`.
+
 ### Archaeology read on demand (owner), branch `arch-read`
 
 - Request: "Add the automation in game. It is something I have run manually so many times it is worth it. Don't have it scheduled. Have it run on demand." The Stats export has no Archaeology data, so the bot reads the screens.
