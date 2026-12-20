@@ -616,7 +616,8 @@ analysis by the phase-calibration agent, not an owner observation.
   - Live since 2026-12-20: n 4 from floor 77, with floors 77+ on the pulse.
   - Trial on floor 84, same day (PULSE_CLICKS.md "Trial results"): sets/min
     10.6 with no clicks, 13-15 at 2-3 presses per tick, 17.7 at 4.8.
-    Refills land 270-430 ms after a landing, so there is no phase shift.
+    With clicks, refills land a median 324-442 ms after a landing (no clicks:
+    356-481), before the next Transmuter, so there is no phase shift.
   - Owner: clicks after the marks keep the bomb effects.
   - On deep floors ores die one by one (vein rocks last), so the dark-share
     clear does not apply; use `click_trial.refill_metrics`.

@@ -252,12 +252,12 @@ and `trace.jsonl`.
 
 | Arm | Presses per tick sent | Sets/min (refills) | Median set | Refill after landing |
 |---|---|---|---|---|
-| B0 (4 runs) | 0 | 9.4 / 10.6 / 10.9 / 11.4 (mean 10.6) | 5.7-6.4 s | 306-426 ms |
-| C2 | 1.9 | 13.1 | 4.3 s | 397 ms |
-| C5 | 2.4 | 13.4 | 4.6 s | 397 ms |
-| C5L (delay 150) | 2.9 | 14.6 | 4.2 s | 301 ms |
-| C5G (marks gate) | 2.8 (26 % of ticks skipped as unmarked) | 15.1 | 4.1 s | 270 ms |
-| C8X (window 1000, only the clamp) | 4.8 | **17.7** | 3.4 s | 324 ms |
+| B0 (4 runs) | 0 | 9.4 / 10.6 / 10.9 / 11.4 (mean 10.6) | 5.7-6.4 s | 356-481 ms |
+| C2 | 1.9 | 13.1 | 4.3 s | 442 ms |
+| C5 | 2.4 | 13.4 | 4.6 s | 340 ms |
+| C5L (delay 150) | 2.9 | 14.6 | 4.2 s | 334 ms |
+| C5G (marks gate) | 2.8 (26 % of ticks skipped as unmarked) | 15.1 | 4.1 s | 324 ms |
+| C8X (window 1000, only the clamp) | 4.8 | **17.7** | 3.4 s | 339 ms |
 
 - **Speed follows the presses actually sent per tick**, about +1.5 sets/min
   per press per tick. C8X gives about +65 % over no clicks.
@@ -265,9 +265,12 @@ and `trace.jsonl`.
   "frame expired") cap the presses at 2-3 per tick. C8X reaches 4.8 because
   on ticks the pulse skips, the clamp to the next Transmuter tap leaves a
   longer window.
-- **No phase-shift harm seen.** Refills land 270-430 ms after an auto
-  landing in every arm, before the next Transmuter (about 476 ms). So a new
-  set is marked by the Transmuter and Plenty before the next burst can hit it.
+- **No phase-shift harm seen.** With clicks, refills land a median 324-442
+  ms after an auto landing, before the next Transmuter (about 476 ms). So a
+  new set is marked by the Transmuter and Plenty before the next burst can
+  hit it. Without clicks the median is 356-481 ms (some refills land after
+  that Transmuter), so clicks move the refill earlier, not later. The refill
+  time is the first frame closer to the new state than to the old one.
 - **Marks on click kills:** owner 2026-12-20 confirmed that clicks after the
   marks keep the bomb effects. The resource panel's rise/min was too noisy
   over 4-min arms to measure yield per set (rows rotate: the rise is many

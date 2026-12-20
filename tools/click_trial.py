@@ -479,6 +479,7 @@ REFILL_BIN_S = 0.1     # refill detection: frames binned to this (median grid pe
 REFILL_K = 3           # ... the mean of K bins after vs K bins before each bin
 REFILL_THR = 8.0       # ... a persistent change of at least this (gray levels, grid mean) is a refill
 REFILL_GAP_S = 1.0     # ... peaks closer than this are one refill
+REFILL_MIN_BIN_FRAMES = 3   # ... a bin needs this many frames (the grab runs at ~50 fps)
 # Calibrated on floor 84, 2026-12-20 (S1c): click hits flicker the whole field
 # for a frame (frame-to-frame diff ~8), so single-frame diffs cannot tell a
 # refill; the before/after means can. Peaks checked on crops (dead set before,
@@ -503,13 +504,31 @@ def refill_metrics(frames, period_s=None):
     b = ((t - t[0]) / REFILL_BIN_S).astype(int)
     nb = int(b.max()) + 1
     grid = np.full((nb, g.shape[1]), np.nan, np.float32)
+    counts = np.bincount(b, minlength=nb)
     for i in np.unique(b):
-        grid[i] = np.median(g[b == i], axis=0)
+        if counts[i] >= REFILL_MIN_BIN_FRAMES:
+            grid[i] = np.median(g[b == i], axis=0)   # the bin median drops a lone flicker frame
+
+    def state(lo_bin, hi_bin):
+        """Mean of the bin medians lo..hi-1, or None unless every bin had
+        REFILL_MIN_BIN_FRAMES frames: with sparse capture (one frame per
+        bin) a single click-flicker frame would survive the bin median, so
+        such windows give no refill (CodeRabbit, PR #128)."""
+        lo_bin, hi_bin = max(0, lo_bin), min(nb, hi_bin)
+        win = grid[lo_bin:hi_bin]
+        if hi_bin <= lo_bin or np.isnan(win).any():
+            return None
+        return win.mean(axis=0)
     k = REFILL_K
     change = np.full(nb, np.nan)
     with np.errstate(all="ignore"):
         for i in range(k, nb - k):
-            change[i] = np.nanmean(np.abs(np.nanmean(grid[i + 1:i + 1 + k], 0) - np.nanmean(grid[i - k:i], 0)))
+            # per-cell median over the K bins on each side: one flicker bin
+            # (a click frame, or a sparse capture with one frame per bin)
+            # cannot make a refill on its own (CodeRabbit, PR #128)
+            before, after = state(i - k, i), state(i + 1, i + 1 + k)
+            if before is not None and after is not None:
+                change[i] = float(np.mean(np.abs(after - before)))
     gap = int(round(REFILL_GAP_S / REFILL_BIN_S))
     peaks = []
     for i in range(1, nb - 1):
@@ -519,7 +538,27 @@ def refill_metrics(frames, period_s=None):
         lo, hi = max(0, i - gap // 2), min(nb, i + gap // 2 + 1)
         if c >= np.nanmax(change[lo:hi]) and (not peaks or i - peaks[-1] >= gap):
             peaks.append(i)
-    times = [t[0] + (i + 0.5) * REFILL_BIN_S for i in peaks]
+    # the refill time: the first frame near the peak that is closer to the
+    # after-state than to the before-state (a plateau's first bin can precede
+    # the change and its landing; CodeRabbit, PR #128)
+    times = []
+    with np.errstate(all="ignore"):
+        for i in peaks:
+            # the median makes a plateau up to k+1 bins wide from the first
+            # peak bin: search all of it, against states outside it
+            before = state(i - k, i)
+            after = state(i + k + 1, i + 2 * k + 1)
+            if before is None or after is None:
+                times.append(t[0] + (i + 0.5) * REFILL_BIN_S)
+                continue
+            lo_t = t[0] + (i - 1) * REFILL_BIN_S
+            hi_t = t[0] + (i + k + 2) * REFILL_BIN_S
+            at = t[0] + (i + 0.5) * REFILL_BIN_S
+            for j in np.nonzero((t >= lo_t) & (t < hi_t))[0]:
+                if np.abs(g[j] - after).mean() < np.abs(g[j] - before).mean():
+                    at = float(t[j])
+                    break
+            times.append(at)
     span_min = (t[-1] - t[0]) / 60.0
     out["refills"] = len(times)
     if span_min > 0:

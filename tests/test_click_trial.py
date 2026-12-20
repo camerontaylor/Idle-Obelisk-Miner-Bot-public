@@ -350,6 +350,23 @@ class RefillMetricsTest(unittest.TestCase):
         m = ct.refill_metrics(self._frames(at, flicker_every=0))
         self.assertAlmostEqual(m["phase_ms"], 300, delta=110)
 
+    def test_sparse_single_frame_flicker_is_no_refill(self):
+        # CodeRabbit PR #128: 10 fps, one frame per bin, a lone +40 click frame
+        frames = [{"t": 1000.0 + i * 0.1, "fill": 0.1, "grid": [100.0 + (40.0 if i % 7 == 0 else 0.0)] * 8}
+                  for i in range(300)]
+        self.assertEqual(ct.refill_metrics(frames)["refills"], 0)
+
+    def test_refill_time_is_the_change_not_the_plateau_start(self):
+        # CodeRabbit PR #128: a change 30 ms after the landing at 1003.00
+        frames = []
+        for i in range(1500):
+            tt = 1000.01 + i * 0.02
+            v = 160.0 if tt >= 1003.03 else 100.0
+            frames.append({"t": tt, "fill": ((tt - 1000.0) % 0.5) / 0.5, "grid": [v] * 8})
+        m = ct.refill_metrics(frames)
+        self.assertEqual(m["refills"], 1)
+        self.assertAlmostEqual(m["phase_ms"], 30, delta=25)
+
     def test_no_grid_gives_nothing(self):
         m = ct.refill_metrics([{"t": 1.0 + i, "fill": 0.1} for i in range(50)])
         self.assertEqual(m["refills"], 0)

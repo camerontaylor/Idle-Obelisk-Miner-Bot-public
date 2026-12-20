@@ -24,17 +24,22 @@ Local, unversioned changes (`config/user_workflows.json`,
   table and method: [PULSE_CLICKS.md](PULSE_CLICKS.md) "Trial results".
   - Sets/min: 10.6 with no clicks; 13.1-15.1 at 1.9-2.9 presses per tick;
     17.7 at 4.8 (C8X: window 1000, only the clamp).
-  - Refills land 270-430 ms after a landing, before the next Transmuter, so
-    there is no phase-shift harm.
+  - With clicks, refills land a median 324-442 ms after a landing (no clicks:
+    356-481), before the next Transmuter (~476 ms), so there is no
+    phase-shift harm.
   - Recommendation (not applied): `TRANSMUTE_HOLD_CLICKS` 8 and
     `TRANSMUTE_HOLD_CLICKS_WINDOW_MS` 1000.
 - Tool fixes (branch `fix/click-trial-refills`, tools and tests only):
   - `click_trial` records a 16x20 gray field grid per frame;
   - `refill_metrics` counts sets/min from persistent field changes (the
     Stone-calibrated dark-share clear does not work on deep floors, where
-    ores die one by one and click hits flicker the field);
+    ores die one by one and click hits flicker the field). CodeRabbit round:
+    bins with fewer than 3 frames give no refill (sparse capture), and the
+    refill time is refined across the median plateau. A raw-frame median
+    variant was tried and rejected: it counted menus and partial deaths as
+    refills (checked on crops);
   - `run --grab` checks the gRPC device before any patch.
-  - Tests: `test_click_trial` (17).
+  - Tests: `test_click_trial` (19).
 - Not verified: yield per set (the resource panel is too noisy over 4-min
   arms).
 
