@@ -112,7 +112,12 @@ SUIT_CHOICES = ("off",) + SUITS
 # mechanism should switch to vein drone and void": `vein_farm` (a target_upgrade step
 # holds the floor for its short veins, state.target_veins) is the first row of every
 # protocol that swaps suits.
-SUIT_CONDITIONS = ("vein_farm", "plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
+# Owner 2026-12-20: "Starburst should never be used when not on a star parked":
+# `star_parked` (the star_park / star_follow activity on its star floor) is the
+# only row that wears Starburst; every other known slot wears Elixir + Void.
+SUIT_CONDITIONS = ("vein_farm", "plenty_in_use", "veinmorph_in_use", "transmuter_in_use",
+                   "star_parked", "always")
+STAR_PARK_ROW = ("star_parked", ("elixir", "starburst"))
 VEIN_FARM_ROW = ("vein_farm", ("veinseeker", "void"))
 SUIT_PROTOCOLS = {
     # Owner 2026-12-16: "Anything where there is midas but not plenty should be
@@ -121,19 +126,21 @@ SUIT_PROTOCOLS = {
     # (Veinmorpher, Exp, Transmuter, destructive, off) now has a row.
     "stars_gold": {
         "label": "Vein farm: Veinseeker + Void; Plenty (auto or pulsed): Chain + Midas; "
-                 "otherwise: Elixir + Starburst",
+                 "star parked: Elixir + Starburst; otherwise: Elixir + Void",
         "rows": (VEIN_FARM_ROW,
                  ("plenty_in_use", ("chain", "midas")),
-                 ("always", ("elixir", "starburst"))),
+                 STAR_PARK_ROW,
+                 ("always", ("elixir", "void"))),
     },
     # Owner 2026-12-13: Plenty engaged on auto-fire or pulsed by transmute+pulse
     # -> Chain Bomber + Void; no Plenty -> Elixir + Starburst.
     "stars_bars": {
         "label": "Vein farm: Veinseeker + Void; Plenty (auto or pulsed): Chain + Void; "
-                 "otherwise: Elixir + Starburst",
+                 "star parked: Elixir + Starburst; otherwise: Elixir + Void",
         "rows": (VEIN_FARM_ROW,
                  ("plenty_in_use", ("chain", "void")),
-                 ("always", ("elixir", "starburst"))),
+                 STAR_PARK_ROW,
+                 ("always", ("elixir", "void"))),
     },
     "off": {"label": "No suit changes", "rows": ()},
 }
@@ -174,14 +181,16 @@ PRESTIGE_BOMB_ORDER = (("exp", None), ("veinmorph", None), ("destruct", None),
                        ("resource", "excess"))
 PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None))
 # Deep run (owner decision h): in excess first (Veinmorpher, Transmuter,
-# Plenty, Exp), then destructive from the destruct floor, then the same four
-# while available. No park order: a star floor uses this order.
+# Plenty), then destructive from the destruct floor, then the same three and
+# Exp while available. No park order: a star floor uses this order. Owner
+# 2026-12-20: no "Exp in excess" entry (it put Exp on auto-fire ahead of the
+# destructive bombs on every World 3 floor).
 # This is the default order; the live setting DEEP_RESOURCE_BOMBS picks the
 # resource bombs and their rank and drops the Exp entries below
 # EXP_MIN_FLOOR (`bomb_policy.deep_order`, applied in `facts.value_order` for
 # a run that does not prestige). Live `5bd9c50`.
 DEEP_BOMB_ORDER = (("veinmorph", "excess"), ("transmuter", "excess"), ("plenty", "excess"),
-                   ("exp", "excess"), ("destruct", None), ("veinmorph", "available"),
+                   ("destruct", None), ("veinmorph", "available"),
                    ("transmuter", "available"), ("plenty", "available"), ("exp", "available"))
 
 
@@ -292,7 +301,8 @@ FIELDS = (
           "Which suit pair to wear, by the bomb in use (owner 2026-12-12 ~22:15: stars_gold - Plenty: "
           "Chain Bomber + Midas, Veinmorpher: Void + Elixir; other bombs leave the suits as they "
           "are). stars_bars (owner 2026-12-13): Plenty in use, on auto-fire or pulsed by "
-          "transmute+pulse - Chain Bomber + Void; otherwise Elixir + Starburst (not while the slot is "
+          "transmute+pulse - Chain Bomber + Void; on a star park Elixir + Starburst; otherwise "
+          "Elixir + Void (owner 2026-12-20: Starburst only star parked; not while the slot is "
           "unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
           "Veinmorpher rows of every protocol. off: no suit changes. Replaces the 4c "
           "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",

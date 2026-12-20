@@ -493,10 +493,12 @@ class DeepResourceBombsTest(unittest.TestCase):
         self.assertEqual(run(make(floor=59, cfg={"deep_resource_bombs": "plenty+transmuter",
                                                  "exp_min_floor": 60}, **counts),
                              self.no_delve())[0], "transmuter")
-        # the same counts with Exp in the order keep it, and at the floor too
+        # owner 2026-12-20: no "Exp in excess" entry, so with Exp in the
+        # order the available Plenty still comes first, and at the floor too
         self.assertEqual(run(make(floor=59, cfg={"deep_resource_bombs": "plenty"}, **counts),
-                             self.no_delve())[0], "exp")
-        self.assertEqual(run(make(floor=60, cfg=below, **counts), self.no_delve())[0], "exp")
+                             self.no_delve())[0], "plenty")
+        # at the destruct floor a destructive bomb comes before the available Exp
+        self.assertNotEqual(run(make(floor=60, cfg=below, **counts), self.no_delve())[0], "exp")
 
     def test_the_exp_limit_fallback_is_plenty_under_plenty(self):
         """Guard 7's substitute for an Exp pick that did not come from the
@@ -642,7 +644,19 @@ class TransmuteHoldTest(unittest.TestCase):
         empty = make(floor=30, plenty=300, transmuter=0, veinmorph=300,
                      cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
         self.assertIsNone(autofire.hand(facts.build(empty, deep(), now=NOW), "veinmorph"))
-        self.assertIsNone(autofire.hand(f, "exp"))
+        # Owner 2026-12-20: any auto-fire bomb but the Transmuter itself
+        for slot in ("exp", "mega", "infinity", "founders"):
+            b = make(floor=30, plenty=0, transmuter=400, veinmorph=0, **{slot: 300},
+                     cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+            self.assertEqual(autofire.hand(facts.build(b, deep(), now=NOW), slot),
+                             {"bomb": "transmuter", "style": "hold"}, slot)
+        self.assertIsNone(autofire.hand(f, "transmuter"))
+        self.assertIsNone(autofire.hand(f, "off"))
+
+    def test_the_deep_order_has_no_exp_in_excess_entry(self):
+        """Owner 2026-12-20: remove the "Exp in excess" rule from the deep order."""
+        self.assertNotIn(("exp", "excess"), strategies.DEEP_BOMB_ORDER)
+        self.assertIn(("exp", "available"), strategies.DEEP_BOMB_ORDER)
 
     def test_the_force_switch_changes_nothing_off_the_hold_floor(self):
         """Review follow-up 2 (F6): the force is a pick override on the hold
@@ -904,6 +918,11 @@ class FloorModeTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+def no_exp(order):
+    """bp.deep_value without Exp: no excess level for it (owner 2026-12-20)."""
+    return [name for name in order if name != "exp"]
+
+
 class DeepResourceOrderTest(unittest.TestCase):
     """The merged live settings: DEEP_RESOURCE_BOMBS (`5bd9c50`) ranks the
     deep order's resource bombs, EXP_MIN_FLOOR (`0d58b78`) drops the Exp Bomb
@@ -919,15 +938,15 @@ class DeepResourceOrderTest(unittest.TestCase):
 
     def test_the_default_choice_is_lives_deep_order(self):
         for floor in (30, 70):
-            self.assertEqual(self.excess(self.order(floor)), list(bp.deep_value(None)))
+            self.assertEqual(self.excess(self.order(floor)), no_exp(bp.deep_value(None)))
             self.assertEqual(self.excess(self.order(floor)),
-                             ["veinmorph", "transmuter", "plenty", "exp"])
+                             ["veinmorph", "transmuter", "plenty"])
 
     def test_the_choice_reranks_the_resource_bombs(self):
         self.assertEqual(self.excess(self.order(cfg={"deep_resource_bombs": "plenty+transmuter"})),
-                         list(bp.deep_value("plenty+transmuter")))
+                         no_exp(bp.deep_value("plenty+transmuter")))
         self.assertEqual(self.excess(self.order(cfg={"deep_resource_bombs": "plenty"})),
-                         list(bp.deep_value("plenty")))
+                         no_exp(bp.deep_value("plenty")))
         self.assertNotIn("transmuter", [name for name, _ in self.order(cfg={"deep_resource_bombs": "plenty"})])
 
     def test_an_unknown_choice_falls_back_to_the_live_default(self):

@@ -153,8 +153,8 @@ class CutoverTest(_Check, unittest.TestCase):
     def test_the_table_actuates_the_bomb(self):
         """Floor 40 and Exp in stock: the table says Exp, the tap is Exp."""
         taps, result, logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
-                                             counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                                             last_early={"plenty": 600, "transmuter": 200})
+                                             counts={"exp": 1200, "plenty": 0, "transmuter": 0},
+                                             last_early={"plenty": 0, "transmuter": 0})
         self.assertEqual(floors.last_decision[0].bomb, "exp")          # the request
         self.assertIn(floors.AF_BOMBS["exp"], taps)
         # The frame keeps showing Plenty (auto-fire on): the switch cannot be
@@ -172,8 +172,8 @@ class CutoverTest(_Check, unittest.TestCase):
         """The journal records the bomb the table actuated and, beside it, what
         the legacy chain would have done (the reverse shadow)."""
         _taps, _result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
-                                                counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                                                last_early={"plenty": 600, "transmuter": 200},
+                                                counts={"exp": 1200, "plenty": 0, "transmuter": 0},
+                                                last_early={"plenty": 0, "transmuter": 0},
                                                 then=frame("autofire_on_exp_spark"))
         self.assertEqual(rec["mode"], "cutover")
         self.assertEqual(rec["decision"]["bomb"], "exp")
@@ -189,15 +189,15 @@ class CutoverTest(_Check, unittest.TestCase):
         """The design section 8 line, once: a repeated decision adds nothing."""
         logs = []
         self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
-                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                   last_early={"plenty": 600, "transmuter": 200}, logs=logs)
+                   counts={"exp": 1200, "plenty": 0, "transmuter": 0},
+                   last_early={"plenty": 0, "transmuter": 0}, logs=logs)
         lines = [m for m in logs if m.startswith("[DECIDE] ")]
         self.assertEqual(len(lines), 1, logs)
         self.assertEqual(lines[0], "[DECIDE] deep | climb floor 40 | exp "
-                                   "(value order: exp excess -> exp)")
+                                   "(value order: exp available -> exp)")
         self.check(frame("autofire_on_plenty"), exact=40, applied="exp",
-                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                   last_early={"plenty": 600, "transmuter": 200}, logs=logs, reset=False)
+                   counts={"exp": 1200, "plenty": 0, "transmuter": 0},
+                   last_early={"plenty": 0, "transmuter": 0}, logs=logs, reset=False)
         self.assertEqual(floors.last_decision[0].bomb, "exp")
         self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
 
@@ -452,12 +452,13 @@ class DeepResourceBombsCutoverTest(_Check, unittest.TestCase):
 
     def test_above_the_exp_min_floor_the_two_agree(self):
         """With Exp in the order it ranks after the resource bombs: the
-        Transmuter in excess wins over it, and under `plenty` the excess Exp
-        wins over an available Plenty."""
+        Transmuter in excess wins over it, and under `plenty` the available
+        Plenty wins over an Exp in excess (owner 2026-12-20: no excess rank
+        for Exp)."""
         counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
         for choice, want in (("transmuter+plenty", "transmuter"),
                              ("plenty+transmuter", "transmuter"),
-                             ("plenty", "exp")):
+                             ("plenty", "plenty")):
             table, shadow = self.both(choice, exp_min_floor=30, exact=59, applied="off",
                                       counts=counts, last_early={"plenty": 800, "transmuter": 2900})
             self.assertEqual((table, shadow), (want, want), choice)

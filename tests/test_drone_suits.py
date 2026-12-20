@@ -219,7 +219,7 @@ class InterimPairTest(unittest.TestCase):
         rows = dict(strategies.SUIT_PROTOCOLS["stars_gold"]["rows"])
         self.assertEqual(tuple(rows["plenty_in_use"]), ds.PAIRS["plenty"])
         self.assertEqual(tuple(rows["always"]), ds.PAIRS["veinmorph"])
-        self.assertEqual(ds.PAIRS["veinmorph"], ("elixir", "starburst"))
+        self.assertEqual(ds.PAIRS["veinmorph"], ("elixir", "void"))   # owner 2026-12-20
 
     def test_swaps_at_once_one_slot_at_a_time(self):
         """Owner 2026-12-16: no hold before a swap, no wait after one."""
@@ -231,10 +231,10 @@ class InterimPairTest(unittest.TestCase):
         self.assertLessEqual(game.max_free, 1)                               # never two empty slots
         self.assertEqual(self.run_pair(game, "plenty", 1001), "in place")
         self.assertEqual(self.run_pair(game, "veinmorph", 1002), "switched")
-        self.assertEqual(game.eq, {"elixir", "starburst"})
+        self.assertEqual(game.eq, {"elixir", "void"})                        # owner 2026-12-20
         self.assertEqual(self.run_pair(game, "plenty", 1003), "switched")
         self.assertEqual(self.run_pair(game, "exp", 1004), "switched")      # Plenty -> Exp (PR #96 review)
-        self.assertEqual(game.eq, {"elixir", "starburst"})
+        self.assertEqual(game.eq, {"elixir", "void"})
 
     def test_failed_equip_puts_back_and_backs_off(self):
         game = _Grid({"starburst", "elixir"}, fail=("chain",))
@@ -249,11 +249,11 @@ class InterimPairTest(unittest.TestCase):
         self.assertTrue(any("backed off to 30 min" in m for m in game.log), game.log)
 
     def test_unowned_is_skipped_with_a_notice_and_blocked_waits(self):
-        game = _Grid({"chain", "midas"}, locked=("starburst", "angler", "prism", "minotaur"))
+        game = _Grid({"chain", "midas"}, locked=("void", "angler", "prism", "minotaur"))
         self.assertTrue(self.run_pair(game, "veinmorph", 80).startswith("switched"))
         self.assertIn("elixir", game.eq)
         self.assertEqual(len(game.eq), 2)
-        self.assertTrue(any("starburst not owned" in m for m in game.log), game.log)
+        self.assertTrue(any("void not owned" in m for m in game.log), game.log)
         ds.reset_pairs()
         game = _Grid({"midas", "frogger"})
         self.assertEqual(self.run_pair(game, "plenty", 80, blocked="paused"), "blocked (paused)")

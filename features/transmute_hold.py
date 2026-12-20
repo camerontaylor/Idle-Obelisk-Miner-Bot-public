@@ -1104,7 +1104,8 @@ def _long_hold_stop():
     hand = _hand()
     if not hand or (hand.get("bomb"), hand.get("style")) != LONG_HAND:
         return True
-    return _slot_bomb() not in ("plenty", "veinmorph")   # owner 2026-12-16: also the Veinmorpher
+    from features.policy.autofire import HOLD_SLOTS   # owner 2026-12-20: any slot but the Transmuter
+    return _slot_bomb() not in HOLD_SLOTS
 
 
 def wake_resume():

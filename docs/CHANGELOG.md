@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### No "Exp in excess" rank; Transmuter pulse beside any bomb; Starburst only star parked (owner, runtime)
+
+- Owner: "Remove the exp excess rule." `config/strategies.py` `DEEP_BOMB_ORDER`
+  loses `("exp", "excess")`: on World 3 floors with every stock near 8.3k it had
+  put Exp on auto-fire ahead of the destructive bombs. Exp keeps its "available"
+  entry (last). The legacy shadow (`bomb_policy.deep_pick`) gives Exp no excess
+  rank either, so the "decision differs" journal stays comparable.
+- Owner: "transmute pulse firing can work with anything else in auto except
+  itself." `autofire.HOLD_SLOTS` is every auto-fire bomb but the Transmuter
+  (Plenty, Veinmorpher, Exp, Mega, Infinity, Founders); the long hold's stop
+  check in `transmute_hold.py` reads the same list. A slot bomb with no tracked
+  count (Founders) is judged by the worker's frame check only.
+- Owner: "Starburst should never be used when not on a star parked." New suit
+  condition `star_parked` (activity `star_park` / `star_follow` on its star
+  floor): Elixir + Starburst. The `always` row of `stars_bars` and `stars_gold`
+  is now Elixir + Void (the pre-2026-12-16 pair); Plenty rows unchanged. The
+  interim comparison pairs (`drone_suits.PAIRS`) follow the non-park pair.
+- Verified: named test files (policy autofire, legacy autofire, arbiter
+  cutover, transmute hold, chain/drones, drone suits, suits pulse, autoplay).
+  Live behaviour after deploy: see the log check in the next entry or below.
+
 ### Upgrade Pickaxe farms Resinite on floor 76 (owner, runtime)
 
 - Owner ~11:40, with frames of the rows: the All Worlds Upgrade Pickaxe row "does a couple of upgrades per resource, for all resources" (Omeletite 92-94, Resinite 10.6e9/59.6e9 at 95/171); W3 Pickaxe Damage reads 8/50 (done at 7). `Upgrade Pickaxe 99`: costs Resinite, `farm_floor` 76 (Resinite / Impactium 50/50, the likely next resource; deepest was 75, so the target climbs there). The buy itself reads the row's have/need line, so only the farm floor and the purchase reservation use the name. Not built: reading the row's bar icon to follow the resource by itself.
