@@ -348,6 +348,43 @@ Trial arms (`tools/click_trial.py`, sets S4 = B0, F, H, C8X and S5 = H, F, B0):
 | H | hold, window 1000, reserve 60 |
 | C8X | trial-1 reference (press 30, gap 30, reserve capture + 150) |
 
+### Fast clicks vs hold: trial 2 (2026-12-20 23:00-23:28, floor 84)
+
+Same hold setup as trial 1 (the automator also switched target_farm off). But
+`GAME_SPEED` had fallen to 1.58 (the stats export: 2.43 -> 1.7 at 20:10, 1.58
+at 22:22), so the auto-fire period was 791 ms, and floor 84 had become easy.
+Data: `~/scratch/click-trial/{S4,S5}` and `trace.jsonl` on saturn.
+
+| Arm | Presses per tick | Sets/min (S4 / S5) | Median set | Transmuter pulses/min | Ticks without a pulse |
+|---|---|---|---|---|---|
+| B0 | 0 | 41.4 / 42.0 | 1.4 s | 67 / 71 | ~3 % |
+| F (press 22, gap 25, reserve 60) | 10.0 / 9.9 | 38.3 / 38.9 | 1.7 s | 60 / 59 | ~15 % |
+| H (hold, reserve 60) | 1 hold | 40.3 / 40.3 | 1.4 s | 37 / 38 | ~70 % |
+| C8X (trial-1 settings) | 6.9 | 40.9 | 1.4 s | 58 | ~1 % |
+
+- **Floor 84 no longer needs clicks.** With no clicks, sets die in about
+  1.4 s (under 2 ticks), against about 6 s (12 ticks) in trial 1 the same
+  afternoon. The cause is not established: the run's upgrades bought that
+  day (Upgrade Pickaxe and Workshop targets), buffs, and the game speed all
+  changed. No click style beats B0 there (F -7 %, H -3 %, C8X -2 %).
+- **The fast taps work as built:** about 10 presses per tick at about 47 ms
+  each, one fresh frame per burst, and no "frame expired".
+- **A 60 ms reserve is too short.** The next pulse step does not get its
+  frame and checks done before the Transmuter tap, so the pulse plans the
+  following landing:
+  - F loses about 15 % of the Transmuter ticks;
+  - H loses about 70 %: the hold keeps the input gate until 60 ms before the
+    tap;
+  - C8X, with the default reserve (capture + 150 ms), loses about 1 %.
+  Keep `CLICKS_RESERVE_MS` at 0 (the default) unless a faster next-step
+  path is built.
+- **Hold vs taps is not settled.** On a floor where the bombs kill a set
+  within 2 ticks, neither adds speed, and H's lost Transmuter ticks cost
+  marks. Whether the game repeat-mines on a hold needs a floor where sets
+  take many ticks.
+- **Next step, if the owner wants it:** re-run B0 / C8X / F-with-default-reserve
+  / H-with-default-reserve on the deepest floor where a set takes 4+ ticks.
+
 ## Stage 2 (after the trial)
 
 - If `marks`-gated clicks win, consider a per-tick adaptive n: keep clicking
