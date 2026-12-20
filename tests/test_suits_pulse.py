@@ -127,3 +127,33 @@ class FloorsPulseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StarParkedLivePathTest(unittest.TestCase):
+    """Owner 2026-12-20: Starburst only star parked. The live suit call
+    (`floors._settle_suits`) must hand the decision's activity and the parked
+    view to the facts; deploy 173ff3e did not, so a star park kept Elixir +
+    Void."""
+
+    def settle(self, activity, parked):
+        p = {"floor": 55, "exact": True, "hunting": False, "cfg": {}, "hold_mode": "off",
+             "decided": False, "applied": "exp", "force": False}
+        decision = types.SimpleNamespace(activity=activity)
+        with mock.patch.object(floors, "last_decision", (decision, {})), \
+                mock.patch.object(floors.state, "star_floor_active", parked, create=True), \
+                mock.patch.object(floors.state, "automation_paused", False, create=True), \
+                mock.patch.object(floors.policy, "current", return_value=BARS), \
+                mock.patch.object(floors, "hold_pulse", return_value=None), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch("features.drone_suits.settle", return_value={"status": "shadow"}) as settle:
+            floors._settle_suits(None, None, None, lambda m: None, p)
+        return floors.last_trace["suit_table"], settle
+
+    def test_a_star_park_wears_starburst(self):
+        want, settle = self.settle("star_park", True)
+        self.assertEqual(want, ("elixir", "starburst"))
+        self.assertEqual(settle.call_args.args[4], ("elixir", "starburst"))
+
+    def test_off_a_park_no_starburst(self):
+        self.assertEqual(self.settle("climb", False)[0], ("elixir", "void"))
+        self.assertEqual(self.settle("star_park", False)[0], ("elixir", "void"))

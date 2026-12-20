@@ -2115,7 +2115,13 @@ def _settle_suits(screen, tap, sleep, log, p):
     from features import drone_suits
     from features.policy import drones as drone_policy, facts
     applied = _applied if p["decided"] else p["applied"]
+    # Owner 2026-12-20 (Starburst only star parked): the suit's star_parked row
+    # needs the activity of this check's decision and the parked view the
+    # floor actuator keeps (state.star_floor_active).
+    decision = last_decision[0] if last_decision else None
+    activity = str(getattr(decision, "activity", None) or "climb")
     suit_facts = facts.live(floor=p["floor"], exact=p["exact"], applied=applied, hunting=p["hunting"],
+                            activity=activity, parked=bool(getattr(state, "star_floor_active", False)),
                             strategy=policy.current(), cfg=p["cfg"],
                             paused=bool(getattr(state, "automation_paused", False)),
                             target_floor=getattr(state, "target_floor", None),

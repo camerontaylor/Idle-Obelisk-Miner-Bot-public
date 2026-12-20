@@ -31,7 +31,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   interim comparison pairs (`drone_suits.PAIRS`) follow the non-park pair.
 - Verified: named test files (policy autofire, legacy autofire, arbiter
   cutover, transmute hold, chain/drones, drone suits, suits pulse, autoplay).
-  Live behaviour after deploy: see the log check in the next entry or below.
+  Live 12:23: Mega on auto-fire on floor 78 with "pulse: firing the Transmuter
+  (slow) while mega auto-fires"; Elixir + Void while climbing.
+- Fix (same day): the live suit call `floors._settle_suits` built its facts
+  with `facts.live()` without the activity or the parked view, so a star park
+  (floor 55, 12:45) kept Elixir + Void. It now passes the check's decision
+  activity and `state.star_floor_active` (`facts.live(parked=...)`); test
+  `StarParkedLivePathTest` goes through `_settle_suits`.
 
 ### Upgrade Pickaxe farms Resinite on floor 76 (owner, runtime)
 

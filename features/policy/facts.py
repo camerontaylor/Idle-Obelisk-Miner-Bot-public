@@ -535,7 +535,7 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
 def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
          golden_clear=False, plenty_firing=None, activity="climb", away=False, hold_mode="off",
-         pulse_bomb=None):
+         pulse_bomb=None, parked=False):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/floors.py and the Grainbow run). The
     auto-fire table keeps `build()`; this factory is for actuators that hold
@@ -557,7 +557,8 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
         target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),
-        away=bool(away), hold_mode=str(hold_mode or "off"), pulse_bomb=pulse_bomb)
+        away=bool(away), hold_mode=str(hold_mode or "off"), pulse_bomb=pulse_bomb,
+        parked=bool(parked))
 
 
 def bomb_entries(value):
