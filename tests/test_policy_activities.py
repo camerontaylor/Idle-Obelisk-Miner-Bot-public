@@ -650,6 +650,16 @@ class StarParkModeParityTest(unittest.TestCase):
         self.assertTrue(c.buff_park)
         self.assertIn("keeping the park", c.why)
 
+    def test_a_buff_park_whose_sign_rotated_away_moves(self):
+        """Owner 2026-12-20 ("floor not star"): floor 55 was parked, the signs
+        rotated (50, 51, 58, 59 read): the park moves to the deepest star floor
+        instead of holding a floor that has no star any more."""
+        b = self._parked("happybot")
+        b["star_floors"] = belief((50, 51, 58, 59))
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 59))
+        self.assertTrue(c.buff_park)
+
     def test_stars_follows_the_deeper_floor_during_the_buff(self):
         b = self._parked("stars")
         c = called("star_park", b)

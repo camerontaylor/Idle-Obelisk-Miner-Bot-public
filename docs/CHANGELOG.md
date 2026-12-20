@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### A buff park leaves a floor whose sign rotated away (owner, runtime)
+
+- Owner: "floor not star". 13:00 the signs rotated (HUD rotation seen, panel
+  re-read: 50, 51, 58, 59) while a star-buff park held floor 55, which no
+  longer had a sign; the buff park's "stay put" rule (a deeper sign does not
+  move it) never checked that its own floor still has one.
+  `activities.star_park` keeps the park only while the parked floor is in the
+  last sign read; otherwise it moves to the deepest star floor (59 here).
+- Verified: test_policy_activities (new case with the live sign lists).
+
 ### No "Exp in excess" rank; Transmuter pulse beside any bomb; Starburst only star parked (owner, runtime)
 
 - Owner: "Remove the exp excess rule." `config/strategies.py` `DEEP_BOMB_ORDER`

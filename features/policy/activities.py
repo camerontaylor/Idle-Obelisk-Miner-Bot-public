@@ -327,8 +327,12 @@ def star_park(beliefs, p):
         return None
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
+    # Owner 2026-12-20 ("floor not star"): the park is kept only while its
+    # floor still has a sign in the last panel read; after a sign rotation
+    # moved the star away, the park follows the deepest star floor again.
+    sign_kept = not p.star_floors or _int(parked, 0) in p.star_floors
     if buff_park and _star_active(beliefs) and parked and _on_park(beliefs) \
-            and not _park_maxed(beliefs):
+            and not _park_maxed(beliefs) and sign_kept:
         # The old buff park's rule: a buff park stays put; a deeper sign does
         # not move it. The park is released when the buff ends.
         return Claim("star_park", HOLD, None,
