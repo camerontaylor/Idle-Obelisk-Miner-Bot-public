@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Archaeology read: glyphs "4", "Q", "b"; rows 28-31 exact, branch `arch-glyphs-4qb`
+
+- Problem: the first live read after stage 20 (13:55) failed the stat split (Strength 4 and Agility 4 read "?": no stat-box "4") and read row 31 as "Duake Attacks +1, ?uake Cooldown -2s" and row 29 as "... Ahility Cooldowns -1s" (no "Q", no "b").
+- Glyphs cut from the saved frames (`tests/data/archaeology/upgrades_top_s20.png`, `upgrades_s20.png`, labelled in `tools/cut_arch_glyphs.py` LABELS): 30 new large templates ("Q", "b", the stat-box digits, and variants of letters already known).
+- `features/archaeology.py`: rows 28-31 match their exact in-game text ("Archaeology Exp Gain +5%, Maximum Stamina +1%", "Armor Penetration +2%, Ability Cooldowns -1s", "Crit Damage +2%, Super Crit Damage +2%", "Quake Attacks +1, Quake Cooldown -2s") and are no longer tentative; their keyword fallback is gone (33, 35, 36 keep theirs). An exact text whose level box max contradicts the row's cap is left unidentified.
+- Verified: `tools/run_tests.sh tests.test_archaeology` (stage-20 split 4/4/23/0/13, rows 23 and 28-31 with effects and boxes, "Damage" still not "Quake"); `cut_arch_glyphs.py --check` reads every label back; the unlabelled live frames list_01..03 and popup.png read with no "?".
+- Not verified: rows 33, 35, 36 (stage 22+) are still unseen.
+
 ### Archaeology: legendary fragments and legendary rows evaluated (docs only)
 
 - Owner asked to score legendary fragments, epic over rare. Legendary needs deep splits (rare -42%, epic -20%) and the legendary rows add only a few percent each, so the farm split 4/0/23/0/17 stays; legendary order Exp Gain/Max Stamina, then Quake. Costs from the wiki (base x 1.2^level, matched in game). Simulated.

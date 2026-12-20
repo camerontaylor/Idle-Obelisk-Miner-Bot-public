@@ -124,19 +124,24 @@ ROWS = (
     {"row": 18, "kind": "fragment", "pattern": r"enrage", "cap": 15, "hidden_max": True},
     {"row": 25, "kind": "fragment", "pattern": r"strength", "cap": 5, "hidden_max": True, "stage": 13},
     {"row": 26, "kind": "fragment", "pattern": r"agility", "cap": 5, "hidden_max": True, "stage": 15},
-    # Stage 17-26 rows (wiki Archaeology, Ascension 0 upgrade table, oldid
+    # Stage 17-20 rows, exact as read in game after stage 20 (2026-12-20). Their
+    # card is read as a fragment card.
+    {"row": 28, "kind": "fragment", "text": "ArchaeologyExpGain+5%,MaximumStamina+1%", "cap": 15,
+     "hidden_max": True, "stage": 17},
+    {"row": 29, "kind": "fragment", "text": "ArmorPenetration+2%,AbilityCooldowns-1s", "cap": 10,
+     "hidden_max": True, "stage": 18},
+    {"row": 30, "kind": "fragment", "text": "CritDamage+2%,SuperCritDamage+2%", "cap": 20, "hidden_max": True,
+     "stage": 20},
+    {"row": 31, "kind": "fragment", "text": "QuakeAttacks+1,QuakeCooldown-2s", "cap": 10, "hidden_max": True,
+     "stage": 20},
+    # Stage 22-26 rows (wiki Archaeology, Ascension 0 upgrade table, oldid
     # 35056; never seen in game yet). The in-game wording is unknown, so they
     # match by `keys`: lower-case fragments of the description (spaces
     # removed) that must all appear in order, where an unknown glyph ("?")
-    # stands for any one character. Their card colour (legendary, rare,
-    # mythic fragments) is unknown too, so `kind` is not checked. Ambiguous
+    # stands for any one character. Their card colour (rare, mythic
+    # fragments) is unknown too, so `kind` is not checked. Ambiguous
     # matches are narrowed by the level box's max (= `cap`), else left
     # unidentified.
-    {"row": 28, "kind": "fragment", "keys": ("expgain", "stamina"), "cap": 15, "hidden_max": True, "stage": 17},
-    {"row": 29, "kind": "fragment", "keys": ("armorpen", "cooldown"), "cap": 10, "hidden_max": True, "stage": 18},
-    {"row": 30, "kind": "fragment", "keys": ("critdamage", "supercritdamage"), "cap": 20, "hidden_max": True,
-     "stage": 20},
-    {"row": 31, "kind": "fragment", "keys": ("quake", "cooldown"), "cap": 10, "hidden_max": True, "stage": 20},
     {"row": 33, "kind": "fragment", "keys": ("perception",), "cap": 5, "hidden_max": True, "stage": 22},
     {"row": 35, "kind": "fragment", "keys": ("intellect",), "cap": 5, "hidden_max": True, "stage": 24},
     {"row": 36, "kind": "fragment", "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
@@ -288,7 +293,8 @@ def _keys_match(text, keys):
 
 def identify(kind, text, box_max=None):
     """(engine row or None, tentative) for a row's description text.
-    Exact texts first (by card kind); then the loose `pattern`s (by kind; a
+    Exact texts first (by card kind; a level box max other than the row's
+    cap leaves it unidentified); then the loose `pattern`s (by kind; a
     text with an unknown glyph never matches those) and the `keys` (any
     kind, unknown glyphs as wildcards). Several loose matches are narrowed to
     the one whose cap equals the level box's max; still several, or none:
@@ -299,6 +305,8 @@ def identify(kind, text, box_max=None):
     if "?" not in key:
         for spec in ROWS:
             if spec["kind"] == kind and spec.get("text") == key:
+                if box_max is not None and spec.get("cap") is not None and spec["cap"] != box_max:
+                    return None, False      # the level box contradicts the text
                 return spec["row"], False
     low = key.lower()
     found = []
