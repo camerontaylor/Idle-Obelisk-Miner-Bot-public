@@ -172,7 +172,13 @@ pre-authorised through the automator, < 15 min each).
 
 Run each set on a deep W3 floor (the current farm floor, 76-78). Repeat S1 on
 a floor that clears in one tick (W2, for example 59) as a control: there the
-clicks should add no speed, and any lost marks show the cost directly.
+clicks should add no speed, and any lost marks show the cost directly. The
+tool's `CONTROL` set (B0lo, C2lo, C5lo) is S1 with
+`TRANSMUTE_HOLD_CLICKS_MIN_FLOOR` 0, because the default minimum of 73 would
+switch the clicks off there. Every arm sets all five click keys, and the run
+restores the saved values. Owner 2026-12-20: clicks after the marks keep the
+bomb effects (confirmed in game), so Q2 is answered. The trial now measures
+speed (Q1) and the phase-shift harm (Q3).
 
 ### Data per arm
 

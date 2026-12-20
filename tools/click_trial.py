@@ -41,7 +41,8 @@ from tools import resource_rates, xp_rates  # noqa: E402  (after the path fix)
 DEFAULT_BASE_URL = "http://127.0.0.1:6001"
 SECTION = "transmute_hold"
 ARM_KEYS = ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
-            "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_GATE")
+            "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
+            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR")   # every arm sets all five; the run restores them
 SETTLE_S = 30.0              # the first 30 s of each arm are dropped (settling)
 CLEAR_BOMB_WINDOW_S = 0.040  # a clear within 0-40 ms after a landing counts as a bomb kill
 CROP_FX = 0.5                # half-size field crops
@@ -49,9 +50,10 @@ CROP_BEFORE, CROP_AFTER, CROP_EVERY = 3, 2, 50
 GRAB_CLEAR_DARK = 0.08       # provisional dark share for keeping crops at grab time (Stone: fresh 0.02, cleared 0.14)
 
 
-def _arm(clicks, delay=40, window=360, gate="off"):
+def _arm(clicks, delay=40, window=360, gate="off", min_floor=73):
     return {"TRANSMUTE_HOLD_CLICKS": clicks, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": delay,
-            "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": window, "TRANSMUTE_HOLD_CLICKS_GATE": gate}
+            "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": window, "TRANSMUTE_HOLD_CLICKS_GATE": gate,
+            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": min_floor}
 
 
 ARMS = {
@@ -61,12 +63,17 @@ ARMS = {
     "C5L": _arm(5, delay=150),
     "C5G": _arm(5, gate="marks"),
     "C8X": _arm(8, window=1000),
+    # the one-tick control floor (e.g. 59) is below the default click minimum
+    # (73): these arms lower it to 0; the restore puts it back (CodeRabbit, PR #127)
+    "B0lo": _arm(0, min_floor=0),
+    "C2lo": _arm(2, min_floor=0),
+    "C5lo": _arm(5, min_floor=0),
 }
 ARM_SETS = {
     "S1": ("B0", "C2", "C5"),
     "S2": ("B0", "C5L", "C5G"),
     "S3": ("B0", "C8X", "B0"),
-    "CONTROL": ("B0", "C2", "C5"),
+    "CONTROL": ("B0lo", "C2lo", "C5lo"),
 }
 
 
@@ -329,13 +336,22 @@ def run(args):
             restore = json.loads(restore_path.read_text(encoding="utf-8"))
             patch_settings(base, restore[SECTION])
         except Exception as exc:
-            print(f"[click_trial] restore failed: {exc}", file=sys.stderr)
+            # keep restore.json for a manual restore and fail the run (CodeRabbit, PR #127)
+            print(f"[click_trial] RESTORE FAILED, the last arm may still be live: {exc}; "
+                  f"restore {restore_path} by hand", file=sys.stderr)
+            restore_failed = exc
+        else:
+            restore_failed = None
+            restore_path.rename(out / "restored.json")
+            print("[click_trial] settings restored", file=sys.stderr)
         for sig, old in ((signal.SIGINT, old_int), (signal.SIGTERM, old_term)):
             if old is not None:
                 try:
                     signal.signal(sig, old)
                 except (ValueError, TypeError):
                     pass
+    if restore_failed is not None:
+        raise RuntimeError(f"settings restore failed: {restore_failed}")
     return 0
 
 
@@ -679,7 +695,7 @@ def main(argv=None):
         try:
             return run(args)
         except KeyboardInterrupt:
-            print("[click_trial] interrupted; settings restored", file=sys.stderr)
+            print("[click_trial] interrupted", file=sys.stderr)
             return 130
         except Exception as exc:
             print(f"[click_trial] {exc}", file=sys.stderr)

@@ -39,6 +39,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   L+40..L+250, so 3-4 presses. `click_trial run` refuses an `--out` that
   already holds a `restore.json` (an unrestored earlier run), and restores
   on SIGTERM as well as SIGINT.
+- CodeRabbit round (PR #127):
+  - a burst whose first press cannot fit before the window end returns
+    without waiting;
+  - after the wait, the burst re-reads the live click minimum floor;
+  - each press is checked against the window and the frame age at its real
+    start (after the tapper's input gap, `io["free_at"]`).
+  - `click_trial`: a failed restore exits 1, keeps `restore.json` and says
+    so (a successful one renames it `restored.json`). Every arm sets
+    `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR` (73), and the `CONTROL` arms set it to
+    0 for the one-tick floor.
+- Owner 2026-12-20: clicks after the marks keep the bomb effects (seen in
+  game).
 - Verified: named tests `test_pulse_clicks`, `test_click_trial`,
   `test_transmute_pulse`, `test_transmute_hold`, `test_hold_phase`,
   `test_suits_pulse`, `test_settings_patch_api`, `test_registry`,

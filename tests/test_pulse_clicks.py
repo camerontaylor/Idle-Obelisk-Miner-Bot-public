@@ -111,7 +111,11 @@ class _Sim:
             clock["t"] += max(0.0, sec)
             return True
 
-        self.io.io.update(screen=do_screen, ptap=ptap, clock=lambda: clock["t"],
+        def free_at():
+            gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+            return touch["lift"] + gap if touch["lift"] is not None and input_method == "grpc" else 0.0
+
+        self.io.io.update(screen=do_screen, ptap=ptap, free_at=free_at, clock=lambda: clock["t"],
                           mono=lambda: clock["t"], pulse_wait=wait, sleep=lambda _s: None)
 
         def th_hold_bar(fill_fn):
@@ -248,6 +252,41 @@ class BurstTest(unittest.TestCase):
         sim = _Sim(seconds=4.0, floor=73, TRANSMUTE_HOLD_CLICKS=5,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertTrue(sim.click_down)
+
+    def test_no_room_skips_without_waiting(self):
+        # CodeRabbit PR #127: delay 400 past window 360 must not wait into the reserve
+        waits = []
+        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_CLICKS_DELAY_MS=400,
+                   TRANSMUTE_HOLD_TAP_EVERY_MS=600,
+                   wait_fn=lambda clock, sec: (waits.append(sec), clock.__setitem__("t", clock["t"] + sec))[-1] or True)
+        base = _Sim(seconds=4.0, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
+        sim.run()
+        self.assertEqual(sim.click_down, [])
+        self.assertGreater(sim.host.clicks_skipped, 0)
+        n = min(len(base.pulse_taps), len(sim.pulse_taps))
+        self.assertGreaterEqual(n, 4)
+        for a_, b_ in zip(base.pulse_taps[:n], sim.pulse_taps[:n]):
+            self.assertAlmostEqual(a_, b_, delta=0.02)
+
+    def test_min_floor_raised_during_the_wait_stops_the_burst(self):
+        # CodeRabbit PR #127: the live minimum is re-read after the wait
+        def wait_fn(clock, sec):
+            clock["t"] += sec
+            s.TRANSMUTE_HOLD_CLICKS_MIN_FLOOR = 80
+            return True
+        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600,
+                   wait_fn=wait_fn).run()
+        self.assertEqual(sim.click_down, [])
+
+    def test_presses_end_by_the_window_with_the_input_gap(self):
+        # CodeRabbit PR #127: the gap before each press counts against the window end
+        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=8, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=200,
+                   TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
+        bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
+        self.assertTrue(bursts)
+        for pt, downs in bursts:
+            end = _landing(pt) + 0.200
+            self.assertTrue(all(d["t"] + d["ms"] / 1000.0 <= end + 1e-6 for d in downs), downs)
 
 
 class InterruptTest(unittest.TestCase):

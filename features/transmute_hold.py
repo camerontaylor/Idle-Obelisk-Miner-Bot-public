@@ -1921,6 +1921,15 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     start = landing + delay
     end = min(landing + window, next_tap - reserve)
     gate = _clicks_gate()
+    press_ms = _clicks_press_ms()
+    press_s = max(press_ms, tapper.min_press_ms()) / 1000.0   # what the tapper sends
+    if start + press_s > end:
+        # no press fits (delay past the window or the clamp): do not wait
+        # into the next pulse step's capture reserve (CodeRabbit, PR #127)
+        host.clicks_skipped += 1
+        _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=None,
+               presses=[], reason="no room")
+        return
     wait = io.get("pulse_wait") or _pulse_wait
     if start > now and not wait(start - now):
         host.clicks_skipped += 1
@@ -1931,6 +1940,7 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     floor = _known_floor()
     why = (blocked(floor) or ("not a pulse floor" if floor is None or floor_mode(int(floor)) != "pulse" else "")
            or ("not phase timing" if pulse_timing() != "phase" else "")
+           or ("clicks off here" if not _clicks_on(floor) else "")
            or ("input is " + tapper.input_method() if tapper.input_method() != "grpc" else ""))
     if why:
         host.clicks_skipped += 1
@@ -1953,19 +1963,19 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
                    presses=[], reason="unmarked")
             return
     n = _clicks_n()
-    press_ms = _clicks_press_ms()
-    press_s = press_ms / 1000.0
     point = mine_holds.HOLDS[0]
+    free_at = io.get("free_at") or (lambda: 0.0)   # the tapper's pacing: last lift + INPUT_MIN_GAP_MS
     wanted = io.get("wanted") or tapper.input_wanted
     presses = []
     sent = 0
     reason = "count"
     while sent < n:
         now = mono()
-        if now + press_s > end:
+        down = max(now, free_at())          # the press goes out after the input gap
+        if down + press_s > end:
             reason = "window"
             break
-        if now > arrived + GATE_VALID_S:
+        if down > arrived + GATE_VALID_S:
             reason = "frame expired"
             host.clicks_skipped += 1
             break

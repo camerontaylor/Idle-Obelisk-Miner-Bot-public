@@ -69,6 +69,7 @@ class RunTrialTest(unittest.TestCase):
         "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 55,
         "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": 410,
         "TRANSMUTE_HOLD_CLICKS_GATE": "marks",
+        "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 70,
     }
 
     def _settings(self):
@@ -76,7 +77,7 @@ class RunTrialTest(unittest.TestCase):
         sec.update({"TRANSMUTE_HOLD": "pulse", "OTHER": 1})
         return {SECTION: sec, "web": {}}
 
-    def _fake(self, calls, settings=None, fail_on=None, interrupt_on=None):
+    def _fake(self, calls, fail_restore=False, settings=None, fail_on=None, interrupt_on=None):
         def fake(base, path, payload=None, timeout=10.0):
             calls.append((base, path, payload))
             if path == "/api/config/settings":
@@ -88,6 +89,8 @@ class RunTrialTest(unittest.TestCase):
             if path == "/api/config/settings/patch":
                 vals = (payload or {}).get(SECTION, {})
                 if fail_on is not None and vals.get("TRANSMUTE_HOLD_CLICKS") == fail_on:
+                    raise RuntimeError("patch failed")
+                if fail_restore and vals == self.SAVED:
                     raise RuntimeError("patch failed")
                 if interrupt_on is not None and vals.get("TRANSMUTE_HOLD_CLICKS") == interrupt_on:
                     raise KeyboardInterrupt
@@ -109,7 +112,8 @@ class RunTrialTest(unittest.TestCase):
             self.assertEqual(patches[-1], self.SAVED)
             for p in patches:
                 self.assertEqual(set(p), set(ct.ARM_KEYS))
-            saved = json.loads((Path(d) / "restore.json").read_text())
+            self.assertFalse((Path(d) / "restore.json").exists())     # restored: renamed
+            saved = json.loads((Path(d) / "restored.json").read_text())
             self.assertEqual(saved, {SECTION: self.SAVED})
             lines = [json.loads(x) for x in (Path(d) / "arms.jsonl").read_text().splitlines()]
             self.assertEqual([x["arm"] for x in lines], ["B0", "C2", "C5"])
@@ -155,6 +159,28 @@ class RunTrialTest(unittest.TestCase):
             self.assertEqual(code, 130)
             patches = [p[SECTION] for _b, path, p in calls if path == "/api/config/settings/patch"]
             self.assertEqual(patches[-1], self.SAVED)
+
+    def test_a_failed_restore_fails_the_run_and_keeps_restore_json(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            err = io.StringIO()
+            with mock.patch.object(ct, "http_json", side_effect=self._fake(calls, fail_restore=True)):
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d])
+            self.assertEqual(code, 1)
+            self.assertTrue((Path(d) / "restore.json").exists())
+            self.assertIn("RESTORE FAILED", err.getvalue())
+            self.assertNotIn("settings restored", err.getvalue())
+            # the directory is refused until restored by hand
+            with mock.patch.object(ct, "http_json", side_effect=self._fake([])):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d]), 1)
+
+    def test_control_arms_lower_the_click_minimum(self):
+        arms = ct.load_arms("CONTROL")
+        self.assertEqual([n for n, _k in arms], ["B0lo", "C2lo", "C5lo"])
+        self.assertTrue(all(k["TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"] == 0 for _n, k in arms))
+        self.assertTrue(all(k["TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"] == 73 for _n, k in ct.load_arms("S1")))
 
     def test_arms_file_list_and_objects(self):
         with tempfile.TemporaryDirectory() as d:
