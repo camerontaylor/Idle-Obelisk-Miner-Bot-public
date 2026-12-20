@@ -552,6 +552,8 @@ def _scroll_to_top(screen, swipe, sleep, cancelled):
 
 def _merge(rows, found, data):
     for r in found:
+        if any("?" in (r.get(k) or "") for k in ("text", "effect", "box")):
+            data["_unknown_glyph"] = True   # before the filtering below (review, PR #124)
         if "locked_stage" in r:
             if r.get("locked_stage") is not None and r["locked_stage"] not in data["locked_stages"]:
                 data["locked_stages"].append(r["locked_stage"])
@@ -639,7 +641,7 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
     data = {"version": 1, "read_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when)), "ts": when,
             "complete": False, "failed": [], "popup": {}, "popup_text": {}, "split": None,
             "stat_points_unspent": None, "rows": [], "locked_stages": [], "fragments": {}, "cards": None,
-            "frames_dir": None, "_frames": []}
+            "frames_dir": None, "_frames": [], "_unknown_glyph": False}
     result = {"ok": False, "path": None, "data": data, "error": None, "ended_on": None}
     page = ui_nav.where(screen())
     if page != "mine":
@@ -676,8 +678,8 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
         if page != "mine":
             log(f"[ARCH] did not get back to the mine (ended on {page})")
     finish(data)
-    frames = data.pop("_frames", [])
-    if needs_frames(data):
+    frames, dropped_unknown = data.pop("_frames", []), data.pop("_unknown_glyph", False)
+    if dropped_unknown or needs_frames(data):
         try:
             data["frames_dir"] = str(save_frames(frames, data, now=when, out_dir=out_dir))
             log(f"[ARCH] frames of this read saved for the glyph set: {data['frames_dir']}")
@@ -721,7 +723,8 @@ def _keep(data, name, img):
 
 def needs_frames(data):
     """True when something did not read: a failure, or an unknown glyph ("?")
-    in any text read, even in a row that was still identified."""
+    in any text kept, even in a row that was still identified (read_all also
+    counts texts _merge dropped: unreadable locked rows, repeated rows)."""
     if data.get("failed"):
         return True
     texts = list((data.get("popup_text") or {}).values())
@@ -739,18 +742,23 @@ def save_frames(frames, data, now=None, out_dir=None) -> Path:
     stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now if now is not None else time.time()))
     folder = root / stamp
     folder.mkdir(parents=True, exist_ok=True)
-    seen, panels = {}, {}
-    for name, img in frames:
-        seen[name] = seen.get(name, 0) + 1
-        file = f"{name}_{seen[name]}" if seen[name] > 1 else name
-        cv2.imwrite(str(folder / f"{file}.png"), img)
-        # panel tops per frame: the --panel argument of tools/cut_arch_glyphs.py
-        panels[file] = [{"top": int(t), "locked": bool(lk), "kind": None if lk else _card_kind(img, t)}
-                        for t, _b, lk in find_panels(img)]
-    atomic_write_json(folder / "read.json", {
-        "read_at": data.get("read_at"), "failed": data.get("failed", []), "rows": data.get("rows", []),
-        "popup_text": data.get("popup_text", {}), "locked_stages": data.get("locked_stages", []),
-        "panels": panels})
+    try:
+        seen, panels = {}, {}
+        for name, img in frames:
+            seen[name] = seen.get(name, 0) + 1
+            file = f"{name}_{seen[name]}" if seen[name] > 1 else name
+            if not cv2.imwrite(str(folder / f"{file}.png"), img):
+                raise OSError(f"could not write {folder / file}.png")   # before older sets are pruned
+            # panel tops per frame: the --panel argument of tools/cut_arch_glyphs.py
+            panels[file] = [{"top": int(t), "locked": bool(lk), "kind": None if lk else _card_kind(img, t)}
+                            for t, _b, lk in find_panels(img)]
+        atomic_write_json(folder / "read.json", {
+            "read_at": data.get("read_at"), "failed": data.get("failed", []), "rows": data.get("rows", []),
+            "popup_text": data.get("popup_text", {}), "locked_stages": data.get("locked_stages", []),
+            "panels": panels})
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)   # a partial set must not push a whole one out
+        raise
     sets = sorted(p for p in root.iterdir() if p.is_dir())
     for old in sets[:-FRAMES_KEEP]:
         shutil.rmtree(old, ignore_errors=True)

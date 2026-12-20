@@ -367,6 +367,29 @@ class FrameDiagnosticTests(unittest.TestCase):
         self.assertEqual(saved["frames_dir"], str(folder))
         self.assertNotIn("_frames", saved)
 
+    def test_unknown_glyph_in_a_dropped_reading_saves_frames(self):
+        # an unreadable locked row is dropped by _merge, but its "?" still counts (review, PR #124)
+        real = arch.read_rows
+
+        def rows_with_bad_lock(img):
+            return real(img) + [{"top": 1300, "locked_stage": None, "text": "HighestSta?e17ToUnlock"}]
+        game = FakeGame()
+        with mock.patch.object(arch, "read_rows", side_effect=rows_with_bad_lock):
+            result = arch.read_all(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                                   now=0, out_dir=self.out)
+        self.assertEqual(result["data"]["failed"], [])
+        self.assertIsNotNone(result["data"]["frames_dir"])
+        self.assertNotIn("_unknown_glyph", json.loads((self.out / "latest.json").read_text()))
+
+    def test_failed_png_write_keeps_older_sets(self):
+        img = frame("upgrades_bottom")
+        data = {"failed": ["x"], "rows": []}
+        for i in range(3):
+            arch.save_frames([("list_00", img)], data, now=1_800_000_000 + i, out_dir=self.out)
+        with mock.patch.object(arch.cv2, "imwrite", return_value=False), self.assertRaises(OSError):
+            arch.save_frames([("list_00", img)], data, now=1_800_000_100, out_dir=self.out)
+        self.assertEqual(len(list((self.out / "frames").iterdir())), 3)   # the partial set is gone too
+
     def test_clean_read_saves_no_frames(self):
         game = FakeGame()
         result = arch.read_all(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
