@@ -105,6 +105,67 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(arch.identify("fragment", "Something New +1"), (None, False))
         self.assertEqual(arch.identify("fragment", "Flat ?amage +2"), (None, False))
 
+    def test_identify_late_rows(self):
+        # wiki wording, as the reader would join it (spaces dropped)
+        for text, mx, row in (("Archaeology Exp Gain +5%, Maximum Stamina +1%", 15, 28),
+                              ("Archaeology Exp Gain +5%, Max Stamina +1%", 15, 28),
+                              ("Armor Penetration +2%, Ability Cooldown -1s", 10, 29),
+                              ("Crit Damage +2%, Super Crit Damage +2%", 20, 30),
+                              ("Quake Attacks +1, Quake Cooldown -2s", 10, 31),
+                              ("Perception Skill Buff", 5, 33),
+                              ("Mod Chance +0.01% per Perception, Armor Pen +1 per Perception", 5, 33),
+                              ("Intellect Skill Buff", 5, 35),
+                              ("Damage +2%, Armor Penetration +3", 20, 36)):
+            self.assertEqual(arch.identify("fragment", text, mx), (row, True), text)
+            self.assertEqual(arch.identify("fragment", text), (row, True), text)
+            # the card colour of legendary/rare/mythic rows is unknown: not checked
+            self.assertEqual(arch.identify("gem", text, mx), (row, True), text)
+
+    def test_identify_with_unknown_glyphs(self):
+        # Q and k not in the glyph set yet: "?" stands for any one character
+        self.assertEqual(arch.identify("fragment", "?ua?e Attac?s +1, ?ua?e Cooldown -2s", 10), (31, True))
+        self.assertEqual(arch.identify("fragment", "Archaeology Exp Gain +5%, Maximum Stamina +1?", 15), (28, True))
+        # too little read to tell: unidentified, never guessed
+        self.assertEqual(arch.identify("fragment", "???? ??????? +1, ????? ???????? -2s", 10), (None, False))
+        self.assertEqual(arch.identify("fragment", "?????? +1", 10), (None, False))
+        # old loose patterns never match through unknown glyphs
+        self.assertEqual(arch.identify("fragment", "Flat ?amage +2"), (None, False))
+
+    def test_identify_level_box(self):
+        # the level box's max must agree with the matched row's cap
+        self.assertEqual(arch.identify("fragment", "Quake Attacks +1, Quake Cooldown -2s", 20), (None, False))
+        self.assertEqual(arch.identify("fragment", "Flat Damage +1", 20), (None, False))
+        # two loose matches (row 28 keys and row 11 pattern), narrowed by the box
+        text = "Archaeology Exp Gain +2%, Max Stamina +1%"
+        self.assertEqual(arch.identify("fragment", text), (None, False))
+        self.assertEqual(arch.identify("fragment", text, 15), (28, True))
+        self.assertEqual(arch.identify("fragment", text, 25), (11, True))
+
+    def test_unidentified_new_row_reported_and_blocks_inference(self):
+        rows = [{"row": r, "level": lv, "kind": "gem" if r < 6 else "fragment", "text": "x", "box": f"{lv}/{mx}"}
+                for r, (lv, mx) in LEVELS.items()]
+        rows.append({"row": None, "level": 0, "max": 10, "kind": "fragment", "text": "???? ??????? +1", "box": "0/10"})
+        data = arch.finish({"popup": {"arch_level": 46, "highest_stage": 20}, "rows": rows, "failed": []})
+        self.assertFalse(data["complete"])
+        self.assertIn("unidentified row fragment '???? ??????? +1' '0/10'", data["failed"])
+        self.assertEqual(data["assumed_max"], [])
+        self.assertNotIn("28", data["engine_upgrades"])
+
+    def test_engine_late_rows(self):
+        rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items()]
+        engine, assumed, failed = arch.engine_upgrades(rows, 15)
+        self.assertEqual(failed, [])
+        late = (28, 29, 30, 31, 33, 35, 36)
+        self.assertEqual({r: engine[r] for r in late}, dict.fromkeys(late, 0))   # not unlocked at stage 15
+        rows += [{"row": 28, "level": 3}, {"row": 29, "level": 0}]
+        engine, assumed, failed = arch.engine_upgrades(rows, 18)
+        self.assertEqual((engine[28], engine[29], engine[30], engine[33]), (3, 0, 0, 0))
+        self.assertNotIn(28, assumed)
+        # stage 20 unlocks 30 and 31: not on screen (and nothing unidentified) = maxed, as the older rows
+        engine, assumed, failed = arch.engine_upgrades(rows, 20)
+        self.assertEqual((engine[30], engine[31]), (20, 10))
+        self.assertIn(30, assumed)
+
     def test_engine_rows(self):
         rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items()]
         engine, assumed, failed = arch.engine_upgrades(rows, 15)
@@ -261,6 +322,85 @@ class FlowTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(game.taps, [])
         self.assertFalse((self.out / "latest.json").exists())
+
+
+class FrameDiagnosticTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_needs_frames(self):
+        clean = {"failed": [], "popup_text": {"Damage": "118"},
+                 "rows": [{"text": "Flat Damage +2,", "effect": "+1 > +2", "box": "1/25"}]}
+        self.assertFalse(arch.needs_frames(clean))
+        self.assertTrue(arch.needs_frames(dict(clean, failed=["x"])))
+        # an identified row with an unknown glyph still saves the frames
+        self.assertTrue(arch.needs_frames(dict(clean, rows=[{"text": "?uake", "effect": "", "box": "0/10"}])))
+        self.assertTrue(arch.needs_frames(dict(clean, popup_text={"Damage": "1?8"})))
+
+    def test_save_frames_keeps_the_last_three(self):
+        img = frame("upgrades_bottom")
+        data = {"read_at": "t", "failed": ["unidentified row"], "rows": []}
+        folders = [arch.save_frames([("list_00", img), ("list_00", img)], data, now=1_800_000_000 + i,
+                                    out_dir=self.out) for i in range(5)]
+        kept = sorted(p.name for p in (self.out / "frames").iterdir())
+        self.assertEqual(kept, [f.name for f in folders[-arch.FRAMES_KEEP:]])
+        last = folders[-1]
+        self.assertEqual(sorted(p.name for p in last.iterdir()), ["list_00.png", "list_00_2.png", "read.json"])
+        info = json.loads((last / "read.json").read_text())
+        self.assertEqual(info["failed"], ["unidentified row"])
+        self.assertEqual([p["top"] for p in info["panels"]["list_00"] if not p["locked"]], [358, 548])
+
+    def test_failed_read_saves_its_frames(self):
+        game = FakeGame(popup_opens=False)
+        result = arch.read_all(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                               now=0, out_dir=self.out)
+        folder = Path(result["data"]["frames_dir"])
+        names = sorted(p.name for p in folder.glob("*.png"))
+        self.assertIn("list_top.png", names)
+        self.assertIn("cards_00.png", names)
+        self.assertNotIn("popup.png", names)            # never opened
+        saved = json.loads((self.out / "latest.json").read_text())
+        self.assertEqual(saved["frames_dir"], str(folder))
+        self.assertNotIn("_frames", saved)
+
+    def test_clean_read_saves_no_frames(self):
+        game = FakeGame()
+        result = arch.read_all(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                               now=0, out_dir=self.out)
+        self.assertIsNone(result["data"]["frames_dir"])
+        self.assertFalse((self.out / "frames").exists())
+
+
+class OptimizerProfileTests(unittest.TestCase):
+    def test_late_rows_reach_upgrades(self):
+        from tools import arch_optimizer as opt
+        data = {"read_at": "2026-12-21T10:00:00", "arch_level": 47, "highest_stage": 22,
+                "engine_upgrades": {"3": 1, "20": 16, "28": 4, "29": 2, "30": 1, "31": 3, "33": 0, "35": 0, "36": 0},
+                "split": {"Str": 3, "Agi": 2, "Per": 18, "Int": 0, "Luck": 24}, "cards": {"dirt1": 3}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "latest.json"
+            path.write_text(json.dumps(data))
+            prof, _popup, notes = opt.profile_from_game(str(path))
+        self.assertEqual({r: prof["UPGRADES"][r] for r in (28, 29, 30, 31, 33, 35, 36)},
+                         {28: 4, 29: 2, 30: 1, 31: 3, 33: 0, 35: 0, 36: 0})
+        self.assertEqual(sorted(opt.LATE_ROWS), [28, 29, 30, 31, 33, 35, 36])
+        self.assertTrue(any(n.startswith("stage 17+ rows read: 28 ") and "31 Quake" in n for n in notes), notes)
+        saved = dict(opt.UPGRADES)
+        try:
+            opt.apply_profile(prof)
+            self.assertEqual(opt.UPGRADES[31], 3)
+            self.assertEqual(opt.UPGRADES[9], 25)       # hand-set rows the read lacks stay
+        finally:
+            opt.UPGRADES.clear()
+            opt.UPGRADES.update(saved)
+        # engine caps and stages agree with the reader's rows
+        for spec in arch.ROWS:
+            if spec["row"] in opt.LATE_ROWS:
+                self.assertEqual((spec["stage"], spec["cap"]), opt.LATE_ROWS[spec["row"]][:2], spec)
 
 
 class WorkflowTests(unittest.TestCase):

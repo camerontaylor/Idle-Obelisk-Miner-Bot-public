@@ -31,6 +31,7 @@ tools/cut_arch_glyphs.py). A value that does not read is recorded as failed,
 never as zero. Callers hold the action lock (this navigates).
 """
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -123,7 +124,26 @@ ROWS = (
     {"row": 18, "kind": "fragment", "pattern": r"enrage", "cap": 15, "hidden_max": True},
     {"row": 25, "kind": "fragment", "pattern": r"strength", "cap": 5, "hidden_max": True, "stage": 13},
     {"row": 26, "kind": "fragment", "pattern": r"agility", "cap": 5, "hidden_max": True, "stage": 15},
+    # Stage 17-26 rows (wiki Archaeology, Ascension 0 upgrade table, oldid
+    # 35056; never seen in game yet). The in-game wording is unknown, so they
+    # match by `keys`: lower-case fragments of the description (spaces
+    # removed) that must all appear in order, where an unknown glyph ("?")
+    # stands for any one character. Their card colour (legendary, rare,
+    # mythic fragments) is unknown too, so `kind` is not checked. Ambiguous
+    # matches are narrowed by the level box's max (= `cap`), else left
+    # unidentified.
+    {"row": 28, "kind": "fragment", "keys": ("expgain", "stamina"), "cap": 15, "hidden_max": True, "stage": 17},
+    {"row": 29, "kind": "fragment", "keys": ("armorpen", "cooldown"), "cap": 10, "hidden_max": True, "stage": 18},
+    {"row": 30, "kind": "fragment", "keys": ("critdamage", "supercritdamage"), "cap": 20, "hidden_max": True,
+     "stage": 20},
+    {"row": 31, "kind": "fragment", "keys": ("quake", "cooldown"), "cap": 10, "hidden_max": True, "stage": 20},
+    {"row": 33, "kind": "fragment", "keys": ("perception",), "cap": 5, "hidden_max": True, "stage": 22},
+    {"row": 35, "kind": "fragment", "keys": ("intellect",), "cap": 5, "hidden_max": True, "stage": 24},
+    {"row": 36, "kind": "fragment", "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
 )
+KEY_MIN_KNOWN = 0.6          # a key matches only when >= 60% of its characters read (not "?")
+TEXT_MAX_UNKNOWN = 0.3       # a description with more unknown glyphs than this is not matched by keys
+FRAMES_KEEP = 3              # diagnostic frame sets kept under temp/archaeology/frames/
 
 # Stats popup labels -> keys of the saved "popup" values.
 POPUP_KEYS = {
@@ -242,19 +262,59 @@ def _card_kind(img, top):
     return "gem" if b > r + 40 else "fragment"
 
 
-def identify(kind, text):
-    """(engine row or None, tentative) for a row's description text."""
+def _find_key(text, key, start=0):
+    """End index of the first match of `key` in `text` at or after `start`,
+    where "?" in text matches any character; None when absent or when fewer
+    than KEY_MIN_KNOWN of the key's characters were actually read."""
+    n = len(key)
+    for i in range(start, len(text) - n + 1):
+        window = text[i:i + n]
+        if all(c == k or c == "?" for c, k in zip(window, key)):
+            if sum(c != "?" for c in window) >= KEY_MIN_KNOWN * n:
+                return i + n
+    return None
+
+
+def _keys_match(text, keys):
+    if text.count("?") > TEXT_MAX_UNKNOWN * len(text):
+        return False
+    pos = 0
+    for key in keys:
+        pos = _find_key(text, key, pos)
+        if pos is None:
+            return False
+    return True
+
+
+def identify(kind, text, box_max=None):
+    """(engine row or None, tentative) for a row's description text.
+    Exact texts first (by card kind); then the loose `pattern`s (by kind; a
+    text with an unknown glyph never matches those) and the `keys` (any
+    kind, unknown glyphs as wildcards). Several loose matches are narrowed to
+    the one whose cap equals the level box's max; still several, or none:
+    None (the row is reported as unidentified, never guessed)."""
     key = (text or "").replace(" ", "")
-    if not key or "?" in key:
+    if not key:
         return None, False
-    for spec in ROWS:
-        if spec["kind"] == kind and spec.get("text") == key:
-            return spec["row"], False
+    if "?" not in key:
+        for spec in ROWS:
+            if spec["kind"] == kind and spec.get("text") == key:
+                return spec["row"], False
     low = key.lower()
+    found = []
     for spec in ROWS:
-        if spec["kind"] == kind and spec.get("pattern") and re.search(spec["pattern"], low):
-            return spec["row"], True
-    return None, False
+        if spec.get("pattern") and "?" not in low and spec["kind"] == kind and re.search(spec["pattern"], low):
+            found.append(spec)
+        elif spec.get("keys") and _keys_match(low, spec["keys"]):
+            found.append(spec)
+    if len(found) > 1 and box_max is not None:
+        found = [spec for spec in found if spec.get("cap") == box_max]
+    if len(found) != 1:
+        return None, False
+    spec = found[0]
+    if box_max is not None and spec.get("cap") is not None and spec["cap"] != box_max:
+        return None, False          # the level box contradicts the match
+    return spec["row"], True
 
 
 def read_rows(img):
@@ -274,7 +334,7 @@ def read_rows(img):
         text = " ".join(desc)
         box, _ = mono_text.read_line(img, (668, top - 8, 794, top + 31), "large")
         m = re.fullmatch(r"(\d+)/(\d+)", box.replace(" ", ""))
-        row, tentative = identify(kind, text)
+        row, tentative = identify(kind, text, int(m.group(2)) if m else None)
         out.append({"top": top, "kind": kind, "text": text, "effect": lines[-1] if len(lines) >= 2 else "",
                     "level": int(m.group(1)) if m else None, "max": int(m.group(2)) if m else None,
                     "box": box, "row": row, "tentative": tentative})
@@ -462,6 +522,7 @@ def _read_popup(screen, tap, sleep, data, log, cancelled):
     img = screen()
     if not popup_open(img):
         raise ReadError("stats popup vanished before it was read")
+    _keep(data, "popup", img)
     values, texts, failed = read_popup(img)
     data["popup"], data["popup_text"] = values, texts
     data["failed"] += failed
@@ -506,6 +567,7 @@ def _merge(rows, found, data):
 
 def _read_list(screen, swipe, sleep, data, log, cancelled):
     img = _scroll_to_top(screen, swipe, sleep, cancelled)
+    _keep(data, "list_top", img)
     split, unspent, failed = read_split(img)
     data["split"], data["stat_points_unspent"] = split, unspent
     data["failed"] += failed
@@ -525,6 +587,7 @@ def _read_list(screen, swipe, sleep, data, log, cancelled):
         swipe("up", LIST_SCROLL_AREA, SCROLL_DISTANCE, SCROLL_MS)
         scrolls += 1
         img = _settled(screen, sleep, cancelled)
+        _keep(data, f"list_{scrolls:02d}", img)
         if not _on_arch(img) or popup_open(img):
             raise ReadError("left the Archaeology Upgrades list while scrolling down")
         _merge(rows, read_rows(img), data)
@@ -545,6 +608,7 @@ def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
     img = _open_from_menu(screen, tap, sleep, CARDS_TILE_TPL,
                           lambda i: _find(i, CARD_ODDS_TPL, CARD_ODDS_ROI)["found"], "Cards", cancelled)
     img = _settled(screen, sleep, cancelled) if img is None else img
+    _keep(data, "cards_00", img)
     cards, failed = read_cards(img)
     scrolls = 0
     while cards is None and scrolls < MAX_CARD_SCROLLS:
@@ -554,6 +618,7 @@ def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
         scrolls += 1
         sleep(SETTLE_S)
         img = screen()
+        _keep(data, f"cards_{scrolls:02d}", img)
         if not _find(img, CARD_ODDS_TPL, CARD_ODDS_ROI)["found"]:
             raise ReadError("left the Cards page while scrolling")
         cards, failed = read_cards(img)
@@ -567,11 +632,14 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
     `swipe(direction, area, distance, duration_ms)` drags as core/scroll.
     Returns {"ok", "path", "data", "error", "ended_on"}: "ok" when the file
     was saved (data["complete"] tells whether every part read). Starts and
-    ends on the mine; never taps on a screen it does not know."""
+    ends on the mine; never taps on a screen it does not know. When anything
+    failed or a glyph read as "?", the frames that were read are saved too
+    (data["frames_dir"], see save_frames)."""
     when = now if now is not None else time.time()
     data = {"version": 1, "read_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when)), "ts": when,
             "complete": False, "failed": [], "popup": {}, "popup_text": {}, "split": None,
-            "stat_points_unspent": None, "rows": [], "locked_stages": [], "fragments": {}, "cards": None}
+            "stat_points_unspent": None, "rows": [], "locked_stages": [], "fragments": {}, "cards": None,
+            "frames_dir": None, "_frames": []}
     result = {"ok": False, "path": None, "data": data, "error": None, "ended_on": None}
     page = ui_nav.where(screen())
     if page != "mine":
@@ -608,6 +676,13 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
         if page != "mine":
             log(f"[ARCH] did not get back to the mine (ended on {page})")
     finish(data)
+    frames = data.pop("_frames", [])
+    if needs_frames(data):
+        try:
+            data["frames_dir"] = str(save_frames(frames, data, now=when, out_dir=out_dir))
+            log(f"[ARCH] frames of this read saved for the glyph set: {data['frames_dir']}")
+        except Exception as exc:        # a diagnostic must never cost the read
+            log(f"[ARCH] could not save the frames: {type(exc).__name__}: {exc}")
     if data["popup"] or data["rows"] or data["split"] or data["cards"]:
         result["path"] = str(save(data, now=when, out_dir=out_dir))
         result["ok"] = True
@@ -635,6 +710,51 @@ def finish(data):
     data["tentative_rows"] = sorted(r["row"] for r in data.get("rows", []) if r.get("tentative"))
     data["complete"] = not data["failed"]
     return data
+
+
+def _keep(data, name, img):
+    """Remember a frame that was read, for save_frames (only the frames read,
+    not every poll: a run keeps about ten)."""
+    if img is not None and "_frames" in data:
+        data["_frames"].append((name, img.copy()))
+
+
+def needs_frames(data):
+    """True when something did not read: a failure, or an unknown glyph ("?")
+    in any text read, even in a row that was still identified."""
+    if data.get("failed"):
+        return True
+    texts = list((data.get("popup_text") or {}).values())
+    for r in data.get("rows") or []:
+        texts += [r.get("text") or "", r.get("effect") or "", r.get("box") or ""]
+    return any("?" in t for t in texts)
+
+
+def save_frames(frames, data, now=None, out_dir=None) -> Path:
+    """Save the frames of a read that did not read cleanly to
+    <out>/frames/<time>/ (PNG, named by step, plus read.json with what was
+    read and what failed), and keep only the newest FRAMES_KEEP sets. Cut new
+    glyphs from them with tools/cut_arch_glyphs.py --frame (docs/ARCHAEOLOGY.md)."""
+    root = (Path(out_dir) if out_dir else OUT_DIR) / "frames"
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now if now is not None else time.time()))
+    folder = root / stamp
+    folder.mkdir(parents=True, exist_ok=True)
+    seen, panels = {}, {}
+    for name, img in frames:
+        seen[name] = seen.get(name, 0) + 1
+        file = f"{name}_{seen[name]}" if seen[name] > 1 else name
+        cv2.imwrite(str(folder / f"{file}.png"), img)
+        # panel tops per frame: the --panel argument of tools/cut_arch_glyphs.py
+        panels[file] = [{"top": int(t), "locked": bool(lk), "kind": None if lk else _card_kind(img, t)}
+                        for t, _b, lk in find_panels(img)]
+    atomic_write_json(folder / "read.json", {
+        "read_at": data.get("read_at"), "failed": data.get("failed", []), "rows": data.get("rows", []),
+        "popup_text": data.get("popup_text", {}), "locked_stages": data.get("locked_stages", []),
+        "panels": panels})
+    sets = sorted(p for p in root.iterdir() if p.is_dir())
+    for old in sets[:-FRAMES_KEEP]:
+        shutil.rmtree(old, ignore_errors=True)
+    return folder
 
 
 def save(data, now=None, out_dir=None) -> Path:

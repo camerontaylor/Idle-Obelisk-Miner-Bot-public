@@ -859,9 +859,57 @@ stats tell. Rows not seen yet are matched by a loose pattern and marked in
 "unidentified" with its text and level box, to be added to `ROWS` in
 `features/archaeology.py`.
 
+**Rows from stage 17 on** (PR `arch-read-legendary`, 2026-12-20; none seen in
+game yet). The wiki's Ascension 0 table (oldid 35056) gives the unlocks; the
+reader matches them by keywords because the in-game wording is unknown, an
+unknown glyph ("?") counting as any one character as long as at least 60% of
+each keyword and 70% of the description read. The card colour is not checked
+(legendary, rare and mythic fragment rows have not been seen, and a blue card
+would otherwise pass for a gem row). Several loose matches are narrowed by the
+level box's max; a box max that contradicts the match leaves the row
+unidentified.
+
+| Stage | Description (wiki) | Engine row | Cap | Keywords (in order) |
+|---|---|---|---|---|
+| 17 | Archaeology Exp Gain +5%, Maximum Stamina +1% (legendary) | 28 | 15 | `expgain`, `stamina` |
+| 18 | Armor Penetration +2%, Ability Cooldown -1s (legendary) | 29 | 10 | `armorpen`, `cooldown` |
+| 20 | Crit Damage +2%, Super Crit Damage +2% (legendary) | 30 | 20 | `critdamage`, `supercritdamage` |
+| 20 | Quake Attacks +1, Quake Cooldown -2s (legendary) | 31 | 10 | `quake`, `cooldown` |
+| 22 | Perception Skill Buff: Mod Chance +0.01%, Armor Pen +1 (rare per wiki) | 33 | 5 | `perception` |
+| 24 | Intellect Skill Buff: Exp Gain +1%, Mod Chance +0.01% (epic per wiki) | 35 | 5 | `intellect` |
+| 26 | Damage +2%, Armor Penetration +3 (mythic per wiki) | 36 | 20 | `damage`, `armorpen` |
+
+Like the older rows they count as 0 below their stage and as maxed when
+unlocked but not on screen (only while every row on screen was identified).
+A row that matches nothing (or too little of it read) is listed in `failed`
+as "unidentified row" with its text and level box, and blocks that inference.
+
+**Frames for new glyphs.** The new descriptions likely use characters the
+glyph set lacks (Q, k, ...), which read as "?". Whenever a read has a failure
+or any "?" (even in a row that was still identified), it saves the frames it
+read (popup, list top, each list step, cards) to
+`temp/archaeology/frames/<time>/` with `read.json` (the rows and texts read,
+the failures, and `panels`: the panel tops and card kind of every frame), and
+records the folder in `frames_dir`. Only the newest 3 sets are kept. To extend
+the glyph set from one of them:
+
+1. In `read.json`, find the row (its `text` shows "?" where a glyph is
+   missing) and, under `panels`, the frame and `top` of its panel. Look at the
+   frame to get the exact text of each line and the level box.
+2. Cut it (one `--lines` argument per line: the description lines, then the
+   effect line):
+   `uv run python tools/cut_arch_glyphs.py --frame temp/archaeology/frames/<time>/list_03.png --panel 548 --lines "Quake Attacks +1," "Quake Cooldown -2s" "+0/-0s > +1/-2s" --box 0/10`.
+   It saves only glyphs not already covered, then reads that row and every
+   label back (exit code 1 on any mismatch).
+3. Copy the frame to `tests/data/archaeology/`, add the row to `LABELS` in
+   `tools/cut_arch_glyphs.py` (`_panel(top, lines, box)`), replace the row's
+   `keys` in `features/archaeology.py` `ROWS` with its exact `text` (spaces
+   removed), and add it to the reader tests.
+
 **Then**: `python3 tools/arch_optimizer.py --from-game check` (`--from-game-path FILE` for another read; or `search`,
 `compare`) takes ARCH_LEVEL, MAX_FLOOR, UPGRADES, CARDS and CURRENT from the
-file; AXOLOTL stays hand-set. `check` prints every popup value beside the
+file (rows 28-31, 33, 35 and 36 included; `LATE_ROWS` names them and the
+notes list those read above 0); AXOLOTL stays hand-set. `check` prints every popup value beside the
 engine's and marks mismatches, and suggests an AXOLOTL rank when only the
 fragment gain is off. On the 2026-12-20 frames only fragment gain differed
 (game 2.55x, engine 2.49x): it fits AXOLOTL 7, not the profile's 6.
