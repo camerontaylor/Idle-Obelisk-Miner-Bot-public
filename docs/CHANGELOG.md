@@ -42,7 +42,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   [PULSE_CLICKS.md](PULSE_CLICKS.md) "trial 2"):
   - floor 84 had become easy (no-click sets 1.4 s, against 6 s in trial 1);
   - no style beat no clicks (sets/min: B0 41-42, F 38-39, H 40, C8X 41);
-  - a 60 ms reserve made the Transmuter pulse miss ticks (F ~15 %, H ~70 %),
+  - a 60 ms reserve made the Transmuter pulse miss ticks (F 14-16 %, H 42-45 %,
+    no clicks 2-4 %),
     so keep the reserve at its default;
   - hold vs taps is unresolved and needs a floor where sets take many ticks.
   - Live click settings unchanged (4, min floor 77, defaults).

@@ -355,12 +355,17 @@ Same hold setup as trial 1 (the automator also switched target_farm off). But
 at 22:22), so the auto-fire period was 791 ms, and floor 84 had become easy.
 Data: `~/scratch/click-trial/{S4,S5}` and `trace.jsonl` on saturn.
 
-| Arm | Presses per tick | Sets/min (S4 / S5) | Median set | Transmuter pulses/min | Ticks without a pulse |
+| Arm | Presses per tick | Sets/min (S4 / S5) | Median set | Transmuter pulses/min | Missed Transmuter ticks (S4 / S5) |
 |---|---|---|---|---|---|
-| B0 | 0 | 41.4 / 42.0 | 1.4 s | 67 / 71 | ~3 % |
-| F (press 22, gap 25, reserve 60) | 10.0 / 9.9 | 38.3 / 38.9 | 1.7 s | 60 / 59 | ~15 % |
-| H (hold, reserve 60) | 1 hold | 40.3 / 40.3 | 1.4 s | 37 / 38 | ~70 % |
-| C8X (trial-1 settings) | 6.9 | 40.9 | 1.4 s | 58 | ~1 % |
+| B0 | 0 | 41.4 / 42.0 | 1.4 s | 67 / 71 | 3.8 / 2.4 % |
+| F (press 22, gap 25, reserve 60) | 10.0 / 9.9 | 38.3 / 38.9 | 1.7 s | 60 / 59 | 13.7 / 16.0 % |
+| H (hold, reserve 60) | 1 hold | 40.3 / 40.3 | 1.4 s | 37 / 38 | 41.7 / 45.0 % |
+| C8X (trial-1 settings) | 6.9 | 40.9 | 1.4 s | 58 | 5.6 % |
+
+Missed Transmuter ticks: from the trace's `pulse` landings, gaps between
+consecutive landings in ticks (791 ms). Over gaps of 1-4 ticks it is
+sum(gap - 1) / sum(gap). Longer gaps (1-3 per arm: workflows, pauses) are
+left out, which is also why pulses/min stays below the ~76 ticks per minute.
 
 - **Floor 84 no longer needs clicks.** With no clicks, sets die in about
   1.4 s (under 2 ticks), against about 6 s (12 ticks) in trial 1 the same
@@ -372,11 +377,12 @@ Data: `~/scratch/click-trial/{S4,S5}` and `trace.jsonl` on saturn.
 - **A 60 ms reserve is too short.** The next pulse step does not get its
   frame and checks done before the Transmuter tap, so the pulse plans the
   following landing:
-  - F loses about 15 % of the Transmuter ticks;
-  - H loses about 70 %: the hold keeps the input gate until 60 ms before the
+  - F misses 14-16 % of the Transmuter ticks;
+  - H misses 42-45 %: the hold keeps the input gate until 60 ms before the
     tap;
-  - C8X, with the default reserve (capture + 150 ms), loses about 1 %.
-  Keep `CLICKS_RESERVE_MS` at 0 (the default) unless a faster next-step
+  - C8X, with the default reserve (capture + 150 ms), misses 5.6 %, against
+    2.4-3.8 % with no clicks.
+  Keep `TRANSMUTE_HOLD_CLICKS_RESERVE_MS` at 0 (the default) unless a faster next-step
   path is built.
 - **Hold vs taps is not settled.** On a floor where the bombs kill a set
   within 2 ticks, neither adds speed, and H's lost Transmuter ticks cost
