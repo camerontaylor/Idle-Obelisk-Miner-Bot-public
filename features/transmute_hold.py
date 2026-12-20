@@ -216,6 +216,12 @@ class _Host:
         self.pulse_fallback = 0   # ... interval taps while the bar was unreadable
         self.pulse_skips = 0      # ... planned taps skipped (busy input, interrupted wait)
         self.pulse_late_sum = 0.0
+        # pulse clicks (docs/PULSE_CLICKS.md): rapid manual mine presses after
+        # each phase pulse's auto landing (TRANSMUTE_HOLD_CLICKS, gRPC only)
+        self.clicks_sent = 0      # presses sent (since the last summary)
+        self.clicks_skipped = 0   # burst attempts skipped (interrupted wait, gate, busy, failed tap)
+        self.click_bursts = 0     # bursts that sent at least one press
+        self.click_gate_off = 0   # bursts skipped by the marks gate
 
 
 def mode():
@@ -551,11 +557,15 @@ def _summary(host, now, log):
     if now - host.summary_ts < SUMMARY_EVERY_S:
         return
     if (host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped
-            or host.phase_busy_skips):
+            or host.phase_busy_skips or host.clicks_sent or host.click_bursts or host.clicks_skipped):
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
         cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
                if host.cycle_n else "")
+        clicks = (f", clicks {host.clicks_sent} in {host.click_bursts} bursts "
+                  f"(avg {(host.clicks_sent / host.click_bursts) if host.click_bursts else 0.0:.1f}/tick, "
+                  f"{host.clicks_skipped} skipped)"
+                  if host.clicks_sent or host.click_bursts or host.clicks_skipped else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
@@ -572,7 +582,7 @@ def _summary(host, now, log):
             + (f" ({host.pulse_phase} on phase {_pulse_offset_ms():+d} ms, {host.pulse_fallback} fallback, "
                f"{host.pulse_skips} skipped"
                + (f", late {host.pulse_late_sum / host.pulse_phase * 1000:+.0f} ms avg" if host.pulse_phase else "")
-               + ")" if host.pulse_phase or host.pulse_fallback or host.pulse_skips else "") + ", "
+               + ")" if host.pulse_phase or host.pulse_fallback or host.pulse_skips else "") + clicks + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
@@ -581,6 +591,7 @@ def _summary(host, now, log):
     host.presses_phase = host.phase_seen = host.phase_busy_skips = 0
     host.pulse_phase = host.pulse_fallback = host.pulse_skips = 0
     host.pulse_late_sum = 0.0
+    host.clicks_sent = host.clicks_skipped = host.click_bursts = host.click_gate_off = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -694,7 +705,8 @@ def _default_io():
 
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
             "wait": _phase_wait, "mono": time.monotonic, "default": True,
-            "clock": time.time, "input_busy": tapper.input_busy, "free_at": tapper.next_free_at}
+            "clock": time.time, "input_busy": tapper.input_busy, "free_at": tapper.next_free_at,
+            "wanted": tapper.input_wanted}
 
 
 WAKE_WORKFLOW = "floor_manager"   # the auto-fire / floor check (buff_zone.FLOOR_WORKFLOW)
@@ -1823,6 +1835,162 @@ def _pulse_clock(host):
 
 PULSE_LEAD_S = 0.01        # phase pulse: a tap planned closer than this to now takes the next landing
 PULSE_RECAPTURE_S = 0.15   # ... the next step's capture starts this long before the next planned tap
+CLICK_MARKS = "marks"       # TRANSMUTE_HOLD_CLICKS_GATE values: off | marks
+
+
+def _clicks_n():
+    """TRANSMUTE_HOLD_CLICKS: presses per auto tick (0 = off)."""
+    try:
+        return max(0, int(getattr(s, "TRANSMUTE_HOLD_CLICKS", 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _clicks_min_floor():
+    return int(getattr(s, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", 73))
+
+
+def _clicks_delay_ms():
+    return int(getattr(s, "TRANSMUTE_HOLD_CLICKS_DELAY_MS", 40))
+
+
+def _clicks_window_ms():
+    return int(getattr(s, "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", 360))
+
+
+def _clicks_press_ms():
+    """Press duration: TRANSMUTE_HOLD_CLICKS_PRESS_MS, 0 = TAP_HOLD_MS."""
+    ms = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_PRESS_MS", 0) or 0)
+    return ms if ms > 0 else int(getattr(s, "TAP_HOLD_MS", 40))
+
+
+def _clicks_gate():
+    """TRANSMUTE_HOLD_CLICKS_GATE: "off" or "marks"."""
+    value = str(getattr(s, "TRANSMUTE_HOLD_CLICKS_GATE", "off")).strip().lower()
+    return value if value in ("off", CLICK_MARKS) else "off"
+
+
+def _clicks_on(floor=None):
+    """Clicks configured (TRANSMUTE_HOLD_CLICKS > 0) and the read floor at
+    least TRANSMUTE_HOLD_CLICKS_MIN_FLOOR. The input backend is checked by
+    _click_burst (and the status tag)."""
+    if _clicks_n() <= 0:
+        return False
+    if floor is None:
+        floor = _known_floor()
+    return floor is not None and int(floor) >= _clicks_min_floor()
+
+
+def _clicks_tag():
+    """The status tag's click suffix "+c{n}d{delay}w{window}{g|x}" (g marks
+    gate, x off) when clicks are configured here over gRPC, else ""."""
+    from core import tapper
+    if not _clicks_on() or tapper.input_method() != "grpc":
+        return ""
+    return (f"+c{_clicks_n()}d{_clicks_delay_ms()}w{_clicks_window_ms()}"
+            f"{'g' if _clicks_gate() == CLICK_MARKS else 'x'}")
+
+
+def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
+    """Rapid manual mine presses after a phase pulse's auto landing
+    (docs/PULSE_CLICKS.md). Called from _pulse_phase after the Transmuter tap
+    returned "tapped": waits to landing + CLICKS_DELAY_MS, optionally gates
+    on a fresh frame's Transmuter labels (CLICKS_GATE marks), then sends up
+    to CLICKS presses at mine_holds.HOLDS[0] through io["ptap"] until CLICKS
+    were sent, the window end or next_tap less INPUT_MIN_GAP_MS (the clamp
+    keeps the Transmuter timing untouched), the pulse frame's GATE_VALID_S,
+    busy() or an input want (star taps interleave, never suppressed).
+    Passive inputs: never takes the action lock, never a leave-mine point.
+    `clk` is the pulse's PhaseClock (kept in the signature for the trace)."""
+    from core import tapper
+    from features import mine_holds
+    floor = _known_floor()
+    if (_clicks_n() <= 0 or floor is None or int(floor) < _clicks_min_floor()
+            or tapper.input_method() != "grpc"):
+        return
+    mono = _mono(io)
+    now = mono()
+    delay = _clicks_delay_ms() / 1000.0
+    window = _clicks_window_ms() / 1000.0
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+    start = landing + delay
+    end = min(landing + window, next_tap - gap)
+    gate = _clicks_gate()
+    wait = io.get("pulse_wait") or _pulse_wait
+    if start > now and not wait(start - now):
+        host.clicks_skipped += 1
+        _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=None,
+               presses=[], reason="wait interrupted")
+        return
+    # after the wait: live re-checks, as the phase tap does before it fires
+    floor = _known_floor()
+    why = (blocked(floor) or ("not a pulse floor" if floor is None or floor_mode(int(floor)) != "pulse" else "")
+           or ("not phase timing" if pulse_timing() != "phase" else "")
+           or ("input is " + tapper.input_method() if tapper.input_method() != "grpc" else ""))
+    if why:
+        host.clicks_skipped += 1
+        _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=None,
+               presses=[], reason=why)
+        return
+    labels = None
+    if gate == CLICK_MARKS:
+        img2 = None
+        try:
+            img2, _ts2 = io["screen"]()
+        except Exception:
+            img2 = None
+        from features import transmute_marks
+        labels = transmute_marks.count_labels(img2)
+        if not transmute_marks.labels_marked(labels):
+            host.clicks_skipped += 1
+            host.click_gate_off += 1
+            _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=labels,
+                   presses=[], reason="unmarked")
+            return
+    n = _clicks_n()
+    press_ms = _clicks_press_ms()
+    press_s = press_ms / 1000.0
+    point = mine_holds.HOLDS[0]
+    wanted = io.get("wanted") or tapper.input_wanted
+    presses = []
+    sent = 0
+    reason = "count"
+    while sent < n:
+        now = mono()
+        if now + press_s > end:
+            reason = "window"
+            break
+        if now > arrived + GATE_VALID_S:
+            reason = "frame expired"
+            host.clicks_skipped += 1
+            break
+        if _stop_evt.is_set():
+            reason = "stop"
+            host.clicks_skipped += 1
+            break
+        busy_why = busy()
+        if busy_why:
+            reason = busy_why
+            host.clicks_skipped += 1
+            break
+        if wanted():
+            reason = "input wanted"
+            host.clicks_skipped += 1
+            break
+        t_down = mono()
+        result = io["ptap"](point[0], point[1], ts, press_ms)
+        presses.append([t_down, result])
+        if result == "tapped":
+            sent += 1
+            host.clicks_sent += 1
+        else:
+            host.clicks_skipped += 1
+            reason = str(result)
+            break
+    if sent:
+        host.click_bursts += 1
+    _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=labels,
+           presses=presses, reason=reason)
 
 
 def _pulse_phase(host, io, img, ts, start, clock):
@@ -1848,7 +2016,7 @@ def _pulse_phase(host, io, img, ts, start, clock):
         host.pulse_bar_at = arrived
     now = mono()
     offset = _pulse_offset_ms() / 1000.0
-    tag = f"pulse@phase{_pulse_offset_ms():+d}"
+    tag = f"pulse@phase{_pulse_offset_ms():+d}" + _clicks_tag()
     if clk.anchor is None or now - host.pulse_bar_at > GATE_VALID_S:
         host.pulse_fallback += 1
         _trace(host, "pulse-fallback", reason="no bar read")
@@ -1898,6 +2066,8 @@ def _pulse_phase(host, io, img, ts, start, clock):
            late_ctl=host.pulse_late, latency=clk.latency, period=clk.period,
            frame_age=host.tap_start - arrived, rainbow=host.rainbow_frame)
     nxt = landing + ticks * clk.period + offset - clk.latency - host.pulse_late
+    if _clicks_n() > 0:
+        _click_burst(host, io, ts, arrived, landing, clk, nxt)
     return max(0.02, nxt - mono() - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
 
 

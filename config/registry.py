@@ -518,6 +518,31 @@ SETTINGS = (
                  'negative = before it. -60: it marks the fresh set 60 ms before Plenty clears it (the set '
                  'is back ~480 ms after a clear at the 600 ms period, so -120 to 0 lands on a fresh set)',
             unit="ms", min=-1500, max=1500),
+    # Owner 2026-12-20 (docs/PULSE_CLICKS.md): rapid manual mine presses after
+    # each phase pulse's auto landing, gRPC input only, off by default.
+    Setting("TRANSMUTE_HOLD_CLICKS", "transmute_hold", 0, "int",
+            hint='transmute+pulse with pulse timing phase: manual mine presses after each auto landing '
+                 '(0 = off). gRPC input only; presses stop before the set respawns and never delay the '
+                 'next Transmuter pulse (docs/PULSE_CLICKS.md)',
+            min=0, max=12),
+    Setting("TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "transmute_hold", 73, "int",
+            hint='pulse clicks: lowest read floor that clicks (the deep floors where a set needs several '
+                 'auto ticks)',
+            min=0, max=1000),
+    Setting("TRANSMUTE_HOLD_CLICKS_DELAY_MS", "transmute_hold", 40, "int",
+            hint='pulse clicks: first press starts this long after the predicted auto landing',
+            unit="ms", min=0, max=400),
+    Setting("TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "transmute_hold", 360, "int",
+            hint='pulse clicks: the last press ends by landing + this; clamped to the next Transmuter tap '
+                 'less INPUT_MIN_GAP_MS',
+            unit="ms", min=40, max=1000),
+    Setting("TRANSMUTE_HOLD_CLICKS_PRESS_MS", "transmute_hold", 0, "int",
+            hint='pulse clicks: press duration; 0 = TAP_HOLD_MS (the tapper minimum still applies)',
+            unit="ms", min=0, max=3000),
+    Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
+            hint='pulse clicks: off = click after every phase pulse; marks = click only when a fresh '
+                 'frame shows the set Transmuter-marked (count_labels)',
+            choices=("off", "marks")),
     Setting("TRANSMUTE_HOLD_CYCLE_MS", "transmute_hold", 1250, "int",
             hint='alternate: total time of one Fire tap + mine-field hold cycle',
             unit="ms", min=300, max=60000),
@@ -589,6 +614,8 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED", "STATS_EXPORT_GAME_SPEED",
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
+    "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
+    "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 })
