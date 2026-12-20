@@ -116,6 +116,10 @@ def check():
         img = cv2.imread(str(DATA / f"{frame}.png"))
         for roi, font, texts in labels:
             rois = _line_rois(img, roi, len(texts))
+            if len(rois) != len(texts):
+                bad += 1
+                print(f"MISMATCH {frame} {roi}: {len(rois)} line(s) found, {len(texts)} labelled")
+                continue
             for line_roi, text in zip(rois, texts):
                 got, score = mono_text.read_line(img, line_roi, font)
                 if got != text:

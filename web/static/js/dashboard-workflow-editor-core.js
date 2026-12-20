@@ -196,7 +196,7 @@ const STEP_FIELDS = {
     {k:'max_age_s',           label:'Reuse an Export Younger Than (s)', type:'num', step:60, hint:'For a workflow that needs the export: a usable export (taken after the last prestige) younger than this is shared and the step does not export again. Blank = always export.'},
   ],
   'arch_read': [
-    {k:'cards',               label:'Read Cards',                     type:'bool', hint:'Also open the Cards page and read the four Archaeology cards (default on).'},
+    {k:'cards',               label:'Read Cards',                     type:'bool', default:true, hint:'Also open the Cards page and read the four Archaeology cards (default on).'},
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (nothing saved) skips the step instead of failing the workflow. A partial read is saved with its failures listed.'},
   ],
   'read_currency_panel': [

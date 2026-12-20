@@ -116,6 +116,13 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn(26, assumed)
         _engine, _assumed, failed = arch.engine_upgrades(rows[1:], 15)
         self.assertEqual(failed, ["upgrade row 3 not read"])
+        # an unidentified row on screen (row 9 with a misread glyph, box 10/25)
+        # blocks the hidden-row inference: row 9 must not be exported as 25
+        engine, assumed, failed = arch.engine_upgrades(rows + [{"row": None, "level": 10, "max": 25}], 15)
+        self.assertEqual(assumed, [])
+        self.assertNotIn(9, engine)
+        self.assertIn("upgrade row 9 not seen; not assumed maxed while 1 row(s) on screen are unidentified", failed)
+        self.assertEqual(engine[3], 1)
 
     def test_parse_value(self):
         self.assertEqual([arch.parse_value(t) for t in ("44", "50.25%", "2.01x", "+10", "1/sec", "4?", "")],

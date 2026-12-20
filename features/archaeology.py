@@ -356,13 +356,21 @@ def read_cards(img):
 def engine_upgrades(rows, highest_stage):
     """({engine row: level}, [rows assumed maxed], [failed]) from the merged
     row readings. A hidden_max row that was not seen counts as its cap once
-    the highest stage has unlocked it; other rows not seen are failures."""
+    the highest stage has unlocked it; other rows not seen are failures.
+    While a row on screen was not identified (its text did not match), any
+    unseen row could be that one, so nothing is inferred from absence: the
+    unseen hidden_max rows are failures too (review, PR #123)."""
     seen = {r["row"]: r for r in rows if r.get("row") is not None}
+    unknown = sum(1 for r in rows if r.get("row") is None)
     out, assumed, failed = {}, [], []
     for spec in ROWS:
         row = spec["row"]
         if row in seen and seen[row].get("level") is not None:
             out[row] = seen[row]["level"]
+        elif spec.get("hidden_max") and row not in seen and highest_stage is not None \
+                and highest_stage >= spec.get("stage", 0) and unknown:
+            failed.append(f"upgrade row {row} not seen; not assumed maxed while {unknown} row(s) on "
+                          "screen are unidentified")
         elif spec.get("hidden_max") and row not in seen and highest_stage is not None \
                 and highest_stage >= spec.get("stage", 0):
             out[row] = spec["cap"]

@@ -827,7 +827,7 @@ Anything that did not read is listed in `failed` and left out (never zero);
 2026-12-13). On 2026-12-20 only rows 3, 4, 5, 20, 21, 22 and 23 were on screen;
 rows 8-18, 25 and 26 were not. A row the account has unlocked (by highest
 stage) that is not on screen is counted as its cap and listed in
-`assumed_max`. With that, the engine matched the popup exactly on damage 118,
+`assumed_max`; while any row on screen is unidentified nothing is inferred from absence (those rows fail instead). With that, the engine matched the popup exactly on damage 118,
 max stamina 170, armour penetration 61, crit 50.25% / 2.01x, super crit 5.60%,
 exp gain 1.92x and every mod chance and gain; so rows 18 (Enrage, was 11/15
 on 2026-12-18), 25 (was 3/5) and 26 (stage 15) are maxed, as far as those
@@ -836,7 +836,7 @@ stats tell. Rows not seen yet are matched by a loose pattern and marked in
 "unidentified" with its text and level box, to be added to `ROWS` in
 `features/archaeology.py`.
 
-**Then**: `python3 tools/arch_optimizer.py --from-game check` (or `search`,
+**Then**: `python3 tools/arch_optimizer.py --from-game check` (`--from-game-path FILE` for another read; or `search`,
 `compare`) takes ARCH_LEVEL, MAX_FLOOR, UPGRADES, CARDS and CURRENT from the
 file; AXOLOTL stays hand-set. `check` prints every popup value beside the
 engine's and marks mismatches, and suggests an AXOLOTL rank when only the

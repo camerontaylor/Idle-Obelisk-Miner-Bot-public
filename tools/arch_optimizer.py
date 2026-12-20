@@ -12,7 +12,8 @@ ARCH_OPTIMIZER environment variable, or ~/scratch/IoM-Arch-Optimizer-Web.
   python3 tools/arch_optimizer.py --set 15=10 --card dirt1=2 compare 20/0/14/0/0 27/0/6/0/1
   python3 tools/arch_optimizer.py --from-game check      # profile from the bot's read (workflow arch_read)
 
---from-game [PATH] (default temp/archaeology/latest.json, written by the bot's
+--from-game (temp/archaeology/latest.json; --from-game-path PATH for another
+file, both before the command; written by the bot's
 "Archaeology: read stats" workflow, features/archaeology.py) replaces
 ARCH_LEVEL, MAX_FLOOR, UPGRADES, CARDS and CURRENT below with what the bot
 read; AXOLOTL stays hand-set. `check` then also compares the engine's stats
@@ -121,7 +122,7 @@ POPUP_CHECK = (
 
 def compare_popup(p, popup):
     """Lines comparing engine stats with the game's popup; mismatches marked."""
-    out, bad = [], 0
+    out, bad, missing = [], 0, 0
     for key, attr, scale in POPUP_CHECK:
         if key not in popup:
             continue
@@ -129,13 +130,17 @@ def compare_popup(p, popup):
             value = getattr(p, attr)
             value = (value() if callable(value) else value) * scale
         except Exception as exc:   # an engine without this stat
-            out.append(f"  {key:22s} game {popup[key]:<8g} engine -  ({type(exc).__name__})")
+            out.append(f"  {key:22s} game {popup[key]:<8g} engine -  ({type(exc).__name__}, not compared)")
+            missing += 1
             continue
         game = float(popup[key])
         off = abs(value - game) > max(0.011, 0.005 * abs(game))
         bad += off
         out.append(f"  {key:22s} game {game:<8g} engine {value:<10.4g}{'  MISMATCH' if off else ''}")
-    out.append(f"{bad} mismatch(es)" if bad else "engine matches every popup value read")
+    if bad or missing:
+        out.append(f"{bad} mismatch(es), {missing} value(s) not compared")
+    else:
+        out.append("engine matches every popup value read")
     return out
 
 
@@ -251,8 +256,10 @@ def main():
                     help="engine default: abilities ready at the start of every run (not the game's behaviour)")
     ap.add_argument('--card', action='append', default=[], metavar='CARD=LEVEL',
                     help='override a block card for this run, e.g. dirt1=2 (gilded)')
-    ap.add_argument('--from-game', nargs='?', const=GAME_FILE, default=None, metavar='PATH',
-                    help='take the profile from the bot\'s Archaeology read (default temp/archaeology/latest.json)')
+    ap.add_argument('--from-game', action='store_true',
+                    help='take the profile from the bot\'s Archaeology read (temp/archaeology/latest.json)')
+    ap.add_argument('--from-game-path', default=None, metavar='PATH',
+                    help='like --from-game, from another read file')
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
@@ -269,9 +276,10 @@ def main():
     upg = {int(k): int(v) for k, v in (x.split('=') for x in args.set)}
     cards = {k: int(v) for k, v in (x.split('=') for x in args.card)}
     prof, popup = None, {}
-    if args.from_game:
-        prof, popup, notes = profile_from_game(args.from_game)
-        print(f"profile from {args.from_game}:")
+    game_file = args.from_game_path or (GAME_FILE if args.from_game else None)
+    if game_file:
+        prof, popup, notes = profile_from_game(game_file)
+        print(f"profile from {game_file}:")
         for note in notes:
             print(f"  note: {note}")
     load_engine(args.engine, cards, args.abilities_ready, prof)
