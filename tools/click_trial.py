@@ -47,6 +47,7 @@ SETTLE_S = 30.0              # the first 30 s of each arm are dropped (settling)
 CLEAR_BOMB_WINDOW_S = 0.040  # a clear within 0-40 ms after a landing counts as a bomb kill
 CROP_FX = 0.5                # half-size field crops
 CROP_BEFORE, CROP_AFTER, CROP_EVERY = 3, 2, 50
+GRID_SIZE = (16, 20)         # per-frame gray grid of the field (w, h) for refill detection
 GRAB_CLEAR_DARK = 0.08       # provisional dark share for keeping crops at grab time (Stone: fresh 0.02, cleared 0.14)
 
 
@@ -237,11 +238,15 @@ def grab_loop(out_dir, stop, serial=None):
             if img is None:
                 continue
             fill = hold_phase.read_fill(img)
-            crop = dark = None
+            crop = dark = grid = None
             if img.ndim == 3 and img.shape[:2] == (1600, 900):
                 field = img[y1:y2, x1:x2]
                 v = cv2.cvtColor(field, cv2.COLOR_BGR2HSV)[..., 2]
                 dark = float((v < hold_phase.DARK_V).mean())
+                # a coarse gray grid of the field on every frame: refills
+                # (a new set) show as large frame-to-frame changes (refill_events)
+                gray = cv2.cvtColor(field, cv2.COLOR_BGR2GRAY)
+                grid = cv2.resize(gray, GRID_SIZE, interpolation=cv2.INTER_AREA).flatten().tolist()
                 crop = cv2.resize(field, None, fx=CROP_FX, fy=CROP_FX)
             labels = transmute_marks.count_labels(img)
             keep = idx % CROP_EVERY == 0
@@ -256,7 +261,7 @@ def grab_loop(out_dir, stop, serial=None):
                         rows[bi]["crop"] = save_crop(bi, bcrop)
             name = save_crop(idx, crop) if keep and crop is not None else None
             rows.append({"t": t1, "t0": t0, "wall": wall, "fill": fill, "dark": dark,
-                         "labels": labels, "crop": name})
+                         "labels": labels, "crop": name, "grid": grid})
             buffer.append((idx, crop))
             prev_dark = dark
             idx += 1
