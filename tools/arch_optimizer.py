@@ -50,6 +50,19 @@ UPGRADES = {
     23: 0,             # Max Stamina +4 / Stamina Mod Gain +1 (epic, stage 12)
     25: 3,             # Strength Skill Buff (common, stage 13)
 }
+# Rows unlocked from highest stage 17 (wiki Ascension 0 table, oldid 35056):
+# engine row -> (stage, cap, description). Not in UPGRADES above (level 0 in
+# the engine) until the game shows them; --from-game passes the levels read
+# (features/archaeology.py ROWS; 0 while the highest stage is below `stage`).
+LATE_ROWS = {
+    28: (17, 15, 'Archaeology Exp Gain +5% / Max Stamina +1% (legendary)'),
+    29: (18, 10, 'Armor Penetration +2% / Ability Cooldown -1s (legendary)'),
+    30: (20, 20, 'Crit Damage +2% / Super Crit Damage +2% (legendary)'),
+    31: (20, 10, 'Quake Attacks +1 / Quake Cooldown -2s (legendary)'),
+    33: (22, 5, 'Perception Skill Buff: Mod Chance +0.01% / Armor Pen +1 per Perception'),
+    35: (24, 5, 'Intellect Skill Buff: Exp Gain +1% / Mod Chance +0.01% per Intellect'),
+    36: (26, 20, 'Damage +2% / Armor Penetration +3'),
+}
 AXOLOTL = 7           # Axolotl quest skin rank, -1 = not owned (2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
 CARDS = {'dirt1': 3, 'com1': 2, 'rare1': 2, 'epic1': 1}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (2026-12-18: dirt polychrome, epic found)
 CURRENT = {'Str': 14, 'Agi': 25, 'Per': 0, 'Int': 0, 'Luck': 3}
@@ -77,6 +90,10 @@ def profile_from_game(path):
         prof['MAX_FLOOR'] = int(data['highest_stage'])
     if data.get('engine_upgrades'):
         prof['UPGRADES'] = {int(k): int(v) for k, v in data['engine_upgrades'].items()}
+        late = {row: lv for row, lv in sorted(prof['UPGRADES'].items()) if row in LATE_ROWS and lv}
+        if late:
+            notes.append('stage 17+ rows read: ' + ', '.join(
+                f"{row} {LATE_ROWS[row][2].split(' (')[0]} {lv}/{LATE_ROWS[row][1]}" for row, lv in late.items()))
     cards = {k: int(v) for k, v in (data.get('cards') or {}).items() if v is not None}
     if cards:
         prof['CARDS'] = cards

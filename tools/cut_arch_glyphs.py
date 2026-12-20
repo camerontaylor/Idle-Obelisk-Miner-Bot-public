@@ -11,6 +11,19 @@ DEDUP against it, so the set stays small. Run again after adding labels:
 
 The check reads every label with the saved templates and prints any line
 that does not read back exactly.
+
+New characters from a live read: when arch_read meets a glyph it has no
+template for, it saves the frames it read to temp/archaeology/frames/<time>/
+with read.json (the rows read, with "?" for unknown glyphs, and the panel tops
+of every frame). Cut the row straight from such a frame, giving the panel top
+from read.json and the row's exact text, one argument per line (description
+lines, then the effect line), and its level box:
+
+  uv run python tools/cut_arch_glyphs.py --frame temp/archaeology/frames/<time>/list_03.png \
+      --panel 548 --lines "Quake Attacks +1," "Quake Cooldown -2s" "+0/-0s > +1/-2s" --box 0/10
+
+Then copy that frame to tests/data/archaeology/ and add the same row to
+LABELS below (_panel(top, lines, box)), so the check keeps covering it.
 """
 import argparse
 import sys
@@ -86,10 +99,18 @@ def _save(font, ch, glyph, dy):
     mono_text.clear_cache()
 
 
-def cut():
+def _load(frame):
+    path = Path(frame) if str(frame).endswith(".png") else DATA / f"{frame}.png"
+    img = cv2.imread(str(path))
+    if img is None:
+        raise SystemExit(f"cannot read {path}")
+    return img
+
+
+def cut(labels_by_frame=None):
     added = 0
-    for frame, labels in LABELS.items():
-        img = cv2.imread(str(DATA / f"{frame}.png"))
+    for frame, labels in (labels_by_frame or LABELS).items():
+        img = _load(frame)
         for roi, font, texts in labels:
             rois = _line_rois(img, roi, len(texts))
             if len(rois) != len(texts):
@@ -110,10 +131,10 @@ def cut():
     print(f"{added} glyph template(s) added")
 
 
-def check():
+def check(labels_by_frame=None):
     bad = 0
-    for frame, labels in LABELS.items():
-        img = cv2.imread(str(DATA / f"{frame}.png"))
+    for frame, labels in (labels_by_frame or LABELS).items():
+        img = _load(frame)
         for roi, font, texts in labels:
             rois = _line_rois(img, roi, len(texts))
             if len(rois) != len(texts):
@@ -132,10 +153,20 @@ def check():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="only read every label back")
+    ap.add_argument("--frame", help="a frame outside LABELS (e.g. from temp/archaeology/frames/)")
+    ap.add_argument("--panel", type=int, help="with --frame: the row's panel top (read.json \"panels\")")
+    ap.add_argument("--lines", nargs="+", help="with --frame: the row's text lines, effect line last")
+    ap.add_argument("--box", help="with --frame: the row's level box, e.g. 0/10")
     args = ap.parse_args()
+    extra = None
+    if args.frame:
+        if args.panel is None or not args.lines or not args.box:
+            ap.error("--frame needs --panel, --lines and --box")
+        extra = {args.frame: _panel(args.panel, args.lines, args.box)}
     if not args.check:
-        cut()
-    sys.exit(1 if check() else 0)
+        cut(extra)
+    bad = check(extra) if extra else 0
+    sys.exit(1 if bad + check() else 0)
 
 
 if __name__ == "__main__":
