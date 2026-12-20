@@ -647,6 +647,33 @@ Stage reach per run (new highest stage; 17, 18 and 20 unlock legendary rows):
 | 10/34/0/0/0 | 100% | 97.5% | 86.1% | 37.4% | 5.9% |
 | 16/28/0/0/0 | 99.8% | 94.1% | 67.4% | 19.2% | 1.7% |
 
+### Legendary fragments and the legendary rows (2026-12-20)
+
+Owner asked to include legendary fragments in the split, epic weighted
+slightly over rare. Legendary fragments drop only past stage 12, so a split
+that earns them is a deep split: 12/15/6/0/11 gives legendary 0.031/min but
+rare 0.194 and epic 0.133, against the farm split's rare 0.336-0.382 and epic
+0.165-0.178 (legendary ~0). One legendary costs about 4.5 rare + 1.4 epic of
+farming.
+
+Costs (wiki Archaeology/Costs, raw, read 2026-12-20; level L costs
+base x 1.2^L, checked against the game for rows 20 and 21 to the cent):
+Exp Gain/Max Stamina 7 legendary, Armor Pen %/Ability Cooldown 9, Crit Dmg/Super
+Crit Dmg 12, Quake 15, Perception Skill Buff 150 rare, Intellect Skill Buff
+125 epic, Damage/Armor Pen 6 mythic.
+
+Five levels of each legendary row (4,000 runs, about 1.5% noise; farm split
+0/3/21/0/20 / deep 12/15/6/0/11): Exp Gain/Max Stamina rare -2%, epic +1%,
+XP +13-15%; Armor Pen %/Ability Cooldown ~0; Crit Dmg/Super Crit Dmg +1-2%;
+Quake rare +2%, epic +4%. Epic rows for comparison: Exp/Fragment Gain 14->16
+(141 epic) +3% rare, +3% epic; Flat Damage + Super Crit 16->19 (235 epic)
++1% rare, +3.5% epic.
+
+Verdict: do not farm legendary; push only to unlock stages (push runs bring
+some legendary). Spend legendary on Exp Gain/Max Stamina, then Quake.
+Split with epic weighted 1.25x rare (20,000 runs): 4/0/23/0/17 (rare 0.382,
+epic 0.165) still leads; 4/4/23/0/13 (0.348, 0.171) when saving epic.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.

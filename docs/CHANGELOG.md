@@ -12,6 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Archaeology: legendary fragments and legendary rows evaluated (docs only)
+
+- Owner asked to score legendary fragments, epic over rare. Legendary needs deep splits (rare -42%, epic -20%) and the legendary rows add only a few percent each, so the farm split 4/0/23/0/17 stays; legendary order Exp Gain/Max Stamina, then Quake. Costs from the wiki (base x 1.2^level, matched in game). Simulated.
+
 ### Archaeology read: stage 17-26 rows and frames for new glyphs, branch `arch-read-legendary`
 
 - Problem: the account is about to push to stages 17-22, which unlock upgrade rows `arch_read` has never seen, likely with glyphs the template set lacks (Q, k).
