@@ -82,6 +82,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Drones back on at once after a star buff ends; a late Floor Select is closed (owner, runtime)
+
+- Owner: "Drone unpause is happening too slowly. When the game switches to
+  auto/delve mode the drones should be immediately turned back on." Log
+  14:35:13: the buff-end watcher released the park and queued the floor
+  check, which ran at 14:35:14 but still saw the star buff through the
+  BUFF_SEEN_S (10 s) grace and kept the park; the climb claim (floor Auto on,
+  right drone toggle running, same tick) came only at the next 30 s check,
+  14:36:05. `floors.release_buff_park` now clears `state.star_buff_seen_ts`.
+- 15:00:06: Floor Select opened after `_open_panel`'s 1.2 s wait, stayed open,
+  and hid the mine (no floor move, no toggle) until event_collect closed the
+  menu at 15:01:29. `_open_panel` takes one more 1.5 s look after a timeout and
+  closes a late panel.
+- Verified: test_autoplay (two new cases), star parity, detect_floor,
+  floor_auto, buff_zone, policy_activities.
+
 ### Fast pulse clicks and a hold comparison (owner)
 
 - Owner: "Why are the clicks that slow? These should be as fast as possible.

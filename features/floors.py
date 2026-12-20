@@ -2590,6 +2590,13 @@ def _open_panel(screen, tap, sleep):
     # 2026-12-14: poll the panel title (1.2 s in all before); timeout unchanged.
     img, opened = _wait_template(screen, sleep, PANEL_TITLE, PANEL_TITLE_ROI, 1.2)
     if img is None or not opened:
+        # 2026-12-20: a slow frame let the panel open after the timeout and it
+        # stayed open (mine hidden, drones left paused, ~80 s until another
+        # workflow closed the menu). One more look; a late panel is closed.
+        late_img, late = _wait_template(screen, sleep, PANEL_TITLE, PANEL_TITLE_ROI, 1.5)
+        if late_img is not None and late:
+            tap(*PANEL_CLOSE)
+            sleep(0.5)
         return None
     return img
 
@@ -3029,6 +3036,12 @@ def release_buff_park(log, why="star buff ended"):
         return False
     _buff_parked = False
     state.star_floor_active = False
+    # Owner 2026-12-20 ("drone unpause is happening too slowly"): the watcher
+    # has seen the icon missing over several frames, so the buff is over now.
+    # Without this the BUFF_SEEN_S grace kept `star_buff` true for the floor
+    # check the end queued, which kept the park, and the climb (floor Auto on,
+    # drones running) waited for the next 30 s check.
+    state.star_buff_seen_ts = 0.0
     log(f"[FLOORS] {why} -> leaving the star floor (floor Auto guard woken)")
     try:
         from features import floor_auto

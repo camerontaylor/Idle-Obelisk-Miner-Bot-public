@@ -2230,6 +2230,43 @@ class StarBuffParkTest(unittest.TestCase):
             # queued floor manager finds nothing left to do.
             self.assertFalse(floors.buff_parked())
 
+    def test_the_released_park_ends_the_star_buff_at_once(self):
+        """Owner 2026-12-20 ("drone unpause is happening too slowly"): the
+        floor check the buff end queues must not still see the buff through
+        the BUFF_SEEN_S grace, or it keeps the park for another 30 s check."""
+        from features import floor_auto, floors
+        img = np.zeros((1600, 900, 3), np.uint8)
+        with mock.patch.object(floor_auto, "wake"):
+            floors._buff_parked = True
+            self.buff = True
+            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
+            self.buff = False
+            state.star_buff_seen_ts = time.time()          # seen a moment ago
+            self.assertTrue(floors.star_buff_active())
+            for k in range(3):
+                floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k)
+            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+            self.assertFalse(floors.star_buff_active())
+
+    def test_a_late_floor_panel_is_closed(self):
+        """2026-12-20: Floor Select opened after the 1.2 s wait and stayed open;
+        a late panel is closed and the open still counts as failed."""
+        from features import floors
+        taps = []
+        looks = iter([(object(), False), (object(), True)])
+        with mock.patch.object(floors, "restore_for_hold"), \
+                mock.patch.object(floors, "_wait_template", side_effect=lambda *a, **k: next(looks)):
+            self.assertIsNone(floors._open_panel(lambda: None, lambda x, y, *a, **k: taps.append((x, y)),
+                                                 lambda t: None))
+        self.assertEqual(taps, [floors.PANEL_BUTTON, floors.PANEL_CLOSE])
+        looks = iter([(object(), False), (object(), False)])
+        taps.clear()
+        with mock.patch.object(floors, "restore_for_hold"), \
+                mock.patch.object(floors, "_wait_template", side_effect=lambda *a, **k: next(looks)):
+            self.assertIsNone(floors._open_panel(lambda: None, lambda x, y, *a, **k: taps.append((x, y)),
+                                                 lambda t: None))
+        self.assertEqual(taps, [floors.PANEL_BUTTON])      # never opened: nothing to close
+
 class WorldPanelTest(unittest.TestCase):
     def test_world2_locked_until_floor42(self):
         from features import floors
