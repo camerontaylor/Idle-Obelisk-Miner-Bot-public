@@ -601,6 +601,21 @@ analysis by the phase-calibration agent, not an owner observation.
   hundreds per second. Hence the slow-mode check before every Fire input.
   `pulse` defaults to 1250 ms to match. Selecting a bomb does not change the
   auto-fire slot (bomb panel notes), so Plenty keeps firing.
+- Pulse clicks (owner 2026-12-20, [PULSE_CLICKS.md](PULSE_CLICKS.md), built on
+  branch `feat/pulse-clicks`, off by default): after each phase pulse's auto
+  landing `_click_burst` sends up to `TRANSMUTE_HOLD_CLICKS` manual mine
+  presses at `mine_holds.HOLDS[0]` over gRPC (never adb), clamped before the
+  next Transmuter tap and stopped by busy/input want/stop/frame expiry. The
+  gate `TRANSMUTE_HOLD_CLICKS_GATE=marks` needs a fresh frame showing the set
+  marked; other keys are `MIN_FLOOR` 73, `DELAY_MS` 40, `WINDOW_MS` 360 and
+  `PRESS_MS` 0 = `TAP_HOLD_MS` (all `LIVE_KEYS`, summarized by the status tag
+  `pulse@phase-40+c{n}d{delay}w{window}{x|g}` and the `clicks` trace event).
+  `tools/click_trial.py run/analyze` patches the arms through the settings
+  endpoint, restores on exit/SIGINT, and cuts panel/metrics/frames/trace by
+  arm window into `report.md` and grids. Not yet seen live or run: the trial
+  is open for the clear phase, marks on click kills, refill delay at 2.42 and
+  the `marks` gate; the stage-2 `CLICKS_STOP=cleared` stop and per-zone
+  `field_state` calibration are not built.
 
 ### Upgrades and Craft
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
