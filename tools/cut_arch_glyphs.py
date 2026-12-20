@@ -13,7 +13,6 @@ The check reads every label with the saved templates and prints any line
 that does not read back exactly.
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -81,13 +80,9 @@ def _line_rois(img, roi, n):
 def _save(font, ch, glyph, dy):
     folder = mono_text.GLYPH_DIR / font
     folder.mkdir(parents=True, exist_ok=True)
-    index_path = folder / "index.json"
-    index = json.loads(index_path.read_text()) if index_path.is_file() else {}
-    n = sum(1 for meta in index.values() if meta["ch"] == ch)
-    name = f"{ord(ch):04x}_{n:02d}.png"
+    n = len(list(folder.glob(f"{ord(ch):04x}_dy*_*.png")))
+    name = f"{ord(ch):04x}_dy{int(dy):+d}_{n:02d}.png"
     cv2.imwrite(str(folder / name), np.round(glyph * 255).astype(np.uint8))
-    index[name] = {"ch": ch, "dy": int(dy)}
-    index_path.write_text(json.dumps(index, indent=1, sort_keys=True) + "\n")
     mono_text.clear_cache()
 
 

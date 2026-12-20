@@ -12,8 +12,9 @@ or "p" and "P" stay apart). A glyph that matches nothing well enough reads
 as "?"; callers decide whether a "?" makes the read unusable.
 
 Templates: images/workflows/archaeology/glyphs/<font>/, one greyscale PNG
-per sample plus index.json ({file: {"ch": char, "dy": int}}; file names use
-the code point, because macOS file names ignore case). They are cut from
+per sample named <code point hex>_dy<+n>_<nn>.png, e.g. 0041_dy+0_00.png for
+"A" (the code point, because macOS file names ignore case; no index file,
+because .gitignore drops every *.json). They are cut from
 labelled frames by tools/cut_arch_glyphs.py. Fonts:
   small - the Archaeology stats popup (16 px capitals) and the fragment
           balances in the header (17 px), pitch about 12 px;
@@ -21,7 +22,6 @@ labelled frames by tools/cut_arch_glyphs.py. Fonts:
           (18-19 px capitals), pitch 15 px.
 Built 2026-12-20 for features/archaeology.py.
 """
-import json
 from pathlib import Path
 
 import cv2
@@ -118,14 +118,11 @@ def templates(font):
     if font not in _cache:
         folder = GLYPH_DIR / font
         out = []
-        try:
-            index = json.loads((folder / "index.json").read_text())
-        except (OSError, ValueError):
-            index = {}
-        for name, meta in sorted(index.items()):
-            img = cv2.imread(str(folder / name), cv2.IMREAD_GRAYSCALE)
+        for path in sorted(folder.glob("*_dy*_*.png")):
+            code, dy, _n = path.stem.split("_")
+            img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             if img is not None:
-                out.append((meta["ch"], img.astype(np.float32) / 255.0, int(meta.get("dy", 0))))
+                out.append((chr(int(code, 16)), img.astype(np.float32) / 255.0, int(dy[2:])))
         _cache[font] = out
     return _cache[font]
 
