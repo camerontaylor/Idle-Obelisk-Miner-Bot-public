@@ -240,8 +240,7 @@ automator session, which holds the floor, keeps the auto bomb fixed, and turns
    the trace event, the summary line and the status tag described above. Use
    `io["ptap"]` (testable with the existing fake io), `_pulse_wait` and
    `busy()`. Add an io entry `"wanted"` (default `tapper.input_wanted`), and
-   for the gate an io `"frame"` (default: a fresh capture through the
-   worker's existing screen function).
+   use the existing `io["screen"]` for the gate's fresh frame.
 2. `config/settings.py` and `config/registry.py`: add the six keys, list them
    in `LIVE_KEYS`, and add validation (ints in range, the gate enum). The
    WebUI field comes from the registry. Check
