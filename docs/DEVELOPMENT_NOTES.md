@@ -612,10 +612,16 @@ analysis by the phase-calibration agent, not an owner observation.
   `pulse@phase-40+c{n}d{delay}w{window}{x|g}` and the `clicks` trace event).
   `tools/click_trial.py run/analyze` patches the arms through the settings
   endpoint, restores on exit/SIGINT, and cuts panel/metrics/frames/trace by
-  arm window into `report.md` and grids. Not yet seen live or run: the trial
-  is open for the clear phase, marks on click kills, refill delay at 2.42 and
-  the `marks` gate; the stage-2 `CLICKS_STOP=cleared` stop and per-zone
-  `field_state` calibration are not built.
+  arm window into `report.md` and grids.
+  - Live since 2026-12-20: n 4 from floor 77, with floors 77+ on the pulse.
+  - Trial on floor 84, same day (PULSE_CLICKS.md "Trial results"): sets/min
+    10.6 with no clicks, 13-15 at 2-3 presses per tick, 17.7 at 4.8.
+    Refills land 270-430 ms after a landing, so there is no phase shift.
+  - Owner: clicks after the marks keep the bomb effects.
+  - On deep floors ores die one by one (vein rocks last), so the dark-share
+    clear does not apply; use `click_trial.refill_metrics`.
+  - Still open: the stage-2 `CLICKS_STOP=cleared` stop, and yield per set
+    (the resource panel is too noisy over 4-min arms).
 
 ### Upgrades and Craft
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
