@@ -12,6 +12,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Pulse clicks: manual mine presses after each phase pulse landing (off by default, branch `feat/pulse-clicks`)
+
+- Problem: on deep W3 floors a rock set takes several auto-fire ticks to
+  clear. Owner design [PULSE_CLICKS.md](PULSE_CLICKS.md): after each phase
+  pulse's auto landing send n rapid manual mine presses over gRPC, stopping
+  before the set respawns and never delaying the next Transmuter tap.
+- Built (commits `a7ad3373`, `f0796512`; docs in the same branch):
+  `features/transmute_hold.py` `_click_burst` after a phase tap, six live
+  settings in `config/registry.py` (all default off: `TRANSMUTE_HOLD_CLICKS`
+  0, min floor 73, delay 40 ms, window 360 ms, press 0 = `TAP_HOLD_MS`, gate
+  `off|marks`), counters, status tag and trace `clicks` event.
+  `tools/click_trial.py` (`run` patches arms through the settings patch
+  endpoint, saves/restores `restore.json`, records `arms.jsonl`, optional
+  read-only `--grab`; `analyze` cuts logs by arm window and writes
+  `report.md` and grid images). Tests:
+  `tests/test_pulse_clicks.py` (17), `tests/test_click_trial.py` (10).
+- Deviations from the design: settings live only in `config/registry.py`
+  (`config/settings.py` installs the `transmute_hold` defaults from it); the
+  stage-2 `CLICKS_STOP=cleared` early stop is not built; the trial tool does
+  not check `bombs.exp` in metrics (protocol keeps Exp out of the slot).
+- Verified: named tests `test_pulse_clicks`, `test_click_trial`,
+  `test_transmute_pulse`, `test_transmute_hold`, `test_hold_phase`,
+  `test_suits_pulse`, `test_settings_patch_api`, `test_registry`,
+  `test_inverted_hold`, `test_mine_holds` (382 tests OK, no device).
+- Not yet verified live: with `TRANSMUTE_HOLD_CLICKS=0` the old path is
+  unchanged; no live settings patch, no taps and no trial run happened. The
+  trial and the `marks`/refill facts are open. Not merged or deployed.
+
 ### A buff park leaves a floor whose sign rotated away (owner, runtime)
 
 - Owner: "floor not star". 13:00 the signs rotated (HUD rotation seen, panel

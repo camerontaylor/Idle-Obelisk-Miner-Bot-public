@@ -1,6 +1,8 @@
 # Pulse + clicks: manual mine clicks after each auto landing (design, owner 2026-12-20)
 
-Status: design, not built. Implementation tasks at the end.
+Status: built 2026-12-20 on branch `feat/pulse-clicks` (off by default;
+`TRANSMUTE_HOLD_CLICKS=0`); not yet seen live, trial not run. Implementation
+notes and deviations are at the end.
 
 ## Problem and requirement
 
@@ -267,3 +269,67 @@ automator session, which holds the floor, keeps the auto bomb fixed, and turns
    pointer under "Transmute hold", and the AGENTS.md doc list line.
 6. Run the named test files with `tools/run_tests.sh` (`OBELISK_NO_DEVICE=1`).
    No live bot, no taps, no settings patches on the live dashboard.
+
+## Implementation status (2026-12-20)
+
+Built on branch `feat/pulse-clicks`, off by default: commits `a7ad3373`
+(feature, settings, tests) and `f0796512` (tool, tests); docs in the same
+branch. No PR, merge or deploy. Not yet seen live; the trial has not been run.
+
+- Bot (`features/transmute_hold.py`): `_click_burst` is called from
+  `_pulse_phase` only after a phase tap returned `"tapped"`. It waits to
+  `landing + CLICKS_DELAY_MS` with `_pulse_wait`, re-checks `blocked()`, pulse
+  floor/phase timing and gRPC after the wait, optionally captures one frame
+  through `io["screen"]` and skips when `transmute_marks.labels_marked` is
+  false, then presses `mine_holds.HOLDS[0]` through `io["ptap"]` until the
+  count, the window end, `next_tap - INPUT_MIN_GAP_MS`, `arrived +
+  GATE_VALID_S`, `_stop_evt`, `busy()`, `tapper.input_wanted()` or a
+  non-`"tapped"` ptap result. `io` gained `pulse_wait` and `wanted` in
+  `_default_io`; tests can stub both. `press_ms` 0 resolves to `TAP_HOLD_MS`
+  in `_clicks_press_ms` (the tapper's minimum press still applies). Counters,
+  summary suffix, trace event `clicks` and the status tag
+  (`pulse@phase-40+c5d40w360x` / `...g` for marks) are in. `clicks_skipped`
+  counts skipped burst attempts and each non-`"tapped"` press; `click_bursts`
+  counts bursts that sent at least one press. Trace `presses` entries are
+  `[monotonic t_down, result]`; `reason` is `count`, `window`, `frame
+  expired`, `stop`, `input wanted`, a busy reason, a ptap result, `unmarked`,
+  `wait interrupted`, or the post-wait refusal reason.
+- Settings: declared only in `config/registry.py` (six keys, defaults/ranges as
+  above, gate `off|marks`) and listed in `LIVE_KEYS`. `config/settings.py`
+  already installs every `transmute_hold` registry default with
+  `_registry.install_defaults(globals(), "transmute_hold")`, so no literal
+  constants were added there. No `CLICKS_STOP` key: the optional stage-2
+  `cleared` early stop is not built.
+- Tool (`tools/click_trial.py`): `run` patches only the four arm keys through
+  `/api/config/settings/patch`, saves `restore.json` before the first patch,
+  records `arms.jsonl` and restores in `finally` (SIGINT sets the stop event
+  and raises `KeyboardInterrupt`; main returns 130 after restoring). Live
+  floor and auto-fire bomb come from read-only `GET /api/state`
+  (`detect_floor.current`) and `GET /api/arbiter` (`decision.bomb`, floor
+  fallback `decision.floor`); if a read fails its field is `null` and that
+  arm's samples are not filtered on it. `--arms-file` object entries merge
+  over `B0` for omitted keys. `analyze` drops the first 30 s of each arm and
+  samples whose floor or auto bomb differs from the arm's start: panel rows by
+  `stats["rise_per_min"]` per icon (`bars/min`, `ore/min`, `resource/min`) with
+  `bars/ore` = summed bar rate / summed ore rate; kills/min = median
+  `xp_rates.rates` XP/min / `ore_map.floor_xp(floor)` (it does not check
+  `bombs.exp`; the protocol keeps Exp out of the slot); frames by a per-arm
+  Otsu threshold of the dark share (landings from a fill drop > 0.5, clears
+  from the upward crossing, bomb kill if the clear frame is 0-40 ms after the
+  nearest landing midpoint, ticks/set from landings after the last return up
+  to the clear with a fallback of 1, marked at death from `labels_marked` on
+  the frame before the clear, refill = clear to the next frame below the
+  threshold); trace from `pulse` and `clicks` events in the arm window
+  (presses/tick sent, skips by reason excluding `count`). Grid images
+  `grid_<n>_<arm>.png` are written only for arms with kept crops. The optional
+  `--grab` thread is read-only gRPC (`emu_grpc.get_client(device).screenshot()`),
+  keeps half-size field crops (1 in 50, 3 before and 2 after a provisional
+  dark-share rise above 0.08), and writes `frames.jsonl` on exit; a grab
+  startup failure prints and leaves the trial running.
+- Verified: `tools/run_tests.sh tests.test_pulse_clicks` (17 tests),
+  `tests.test_click_trial` (10 tests), and the named suite (`test_pulse_clicks`,
+  `test_click_trial`, `test_transmute_pulse`, `test_transmute_hold`,
+  `test_hold_phase`, `test_suits_pulse`, `test_settings_patch_api`,
+  `test_registry`, `test_inverted_hold`, `test_mine_holds`: 382 tests OK, no
+  device). Live state, live settings patch, `--grab` against the emulator and
+  the trial itself are unverified.
