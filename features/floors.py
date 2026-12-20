@@ -2105,6 +2105,16 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
 _suit_pending = None   # the check's suit inputs, settled after its bomb decision
 
 
+def claim_auto_floor():
+    """Owner 2026-12-20: the floor claim this check published delves, or puts
+    floor Auto on (the climb): the drones run on any floor then."""
+    if not getattr(state, "floor_claim_published", False):
+        return False
+    activity = str(getattr(state, "floor_claim_activity", "") or "")
+    return activity == "delve" or (bool(getattr(state, "floor_claim", None))
+                                   and not getattr(state, "floor_claim_hold", True))
+
+
 def _settle_suits(screen, tap, sleep, log, p):
     """Phase 4d suits: the protocol row for the bomb in the slot once the
     check is done (`_applied`; a check that made no decision, such as a farm
@@ -2241,7 +2251,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                                      target_floor=getattr(state, "target_floor", None),
                                      target_veins=bool(getattr(state, "target_veins", "")),
                                      away=False,       # a floor check is not a leave
-                                     hold_mode=hold_fact(exact, force))
+                                     hold_mode=hold_fact(exact, force),
+                                     auto_floor=claim_auto_floor())
             chain_want, chain_why = chain_policy.decide(table_facts)
             pause_want, pause_why = drone_policy.pause_mode(table_facts)
             fixed, fixed_why = drone_policy.fixed_toggles(table_facts)

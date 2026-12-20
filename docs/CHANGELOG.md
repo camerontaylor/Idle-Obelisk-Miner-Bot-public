@@ -97,6 +97,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   closes a late panel.
 - Verified: test_autoplay (two new cases), star parity, detect_floor,
   floor_auto, buff_zone, policy_activities.
+- Live 15:13:26 after that deploy: buff gone -> climb, floor Auto on, drones
+  running in the same second. But the right toggle row first paused them
+  (climb on floor 55, below DRONE_PAUSE_BELOW_FLOOR 62) and only the leave hook
+  of the floor Auto tap put them back. New fact `auto_floor` (the live floor
+  check's claim delves or has floor Auto on, `floors.claim_auto_floor`): the
+  right toggle runs, over the pause-below-floor row (for held floors).
+  Tests: test_policy_chain_drones.
 
 ### Fast pulse clicks and a hold comparison (owner)
 
