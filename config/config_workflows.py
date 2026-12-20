@@ -1156,8 +1156,9 @@ WORKFLOWS = {
             #   1.1e14 / 8.0e13. Guardium is farmed first (last missing, 50% on 84), so it
             #   waits for the climb to floor 84.
             # Owner 2026-12-20 ~08:30: Upgrade Pickaxe first ("This one first please").
-            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 102',
-             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 102,
+            # Owner ~11:35: the "tier 7" covers this one too: 92 + 7 = 99.
+            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 99',
+             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 99,
              'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
             # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
             # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).

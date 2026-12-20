@@ -860,7 +860,7 @@ class UpgradesNavigationTest(_Base):
         # (owner 2026-12-20: the three World 3 pickaxe targets before Platinize 9)
         self.assertEqual(names[-9:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
                                       "Rainbow Floor Multi 10", "Challenge: mine floor 61",
-                                      "Upgrade Pickaxe 102", "W3 Pickaxe Damage 7",
+                                      "Upgrade Pickaxe 99", "W3 Pickaxe Damage 7",
                                       "Workshop W3 Pickaxe Damage 7", "Platinize Statue 9 (Valley)"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
@@ -929,7 +929,7 @@ class UpgradesNavigationTest(_Base):
         self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
                          ("W3 Pickaxe Damage 7", "upgrades", "w3_pickaxe_damage", 7, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
-                         ("Upgrade Pickaxe 102", "upgrades", upgrade_rows.PICKAXE_ROW, 102, "Omeletite"))
+                         ("Upgrade Pickaxe 99", "upgrades", upgrade_rows.PICKAXE_ROW, 99, "Omeletite"))
         self.assertEqual((shop["name"], shop["page"], shop["costs"], shop["purchases"]),
                          ("Workshop W3 Pickaxe Damage 7", "workshop", "Arcusite,Phalanxite,Guardium", 7))
         for step in (w3, pick, shop):
