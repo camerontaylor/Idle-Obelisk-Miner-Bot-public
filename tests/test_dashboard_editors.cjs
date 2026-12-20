@@ -250,3 +250,18 @@ test('workflow editor accepts the upgrades page target fields', () => {
     assert.ok(fields.some(f => f.k === key), key);
   }
 });
+
+test('a bool field shows its declared default when the key is absent (arch_read cards)', () => {
+  const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
+    document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});
+  for (const file of ['dashboard-workflow-editor-core.js', 'dashboard-workflow-editor-render.js']) {
+    vm.runInContext(readFileSync(join(__dirname, '../web/static/js', file), 'utf8'), context);
+  }
+  const cards = vm.runInContext("STEP_FIELDS.arch_read.find(f => f.k === 'cards')", context);
+  const optional = vm.runInContext("STEP_FIELDS.arch_read.find(f => f.k === 'optional')", context);
+  context.cards = cards; context.optional = optional;
+  const yes = /<option value="true" selected>Yes<\/option>/;
+  assert.match(vm.runInContext("renderField(cards, undefined, 'arch_read', 'steps.1.cards', false, false)", context), yes);
+  assert.doesNotMatch(vm.runInContext("renderField(cards, false, 'arch_read', 'steps.1.cards', false, false)", context), yes);
+  assert.doesNotMatch(vm.runInContext("renderField(optional, undefined, 'arch_read', 'steps.1.optional', false, false)", context), yes);
+});

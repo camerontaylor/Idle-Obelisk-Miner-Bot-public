@@ -77,6 +77,30 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### Archaeology screens (2026-12-20, recorded frames in `tests/data/archaeology/`)
+
+- The stats popup opens from the coloured-blocks icon at (147,155) in the
+  Archaeology header (owner 2026-12-20; the green "i" at (813,157) is
+  something else). While it is open the icon is drawn enlarged. How it
+  closes is **unverified** (the bot taps the icon again and checks).
+- The Archaeology page opens on the Upgrades tab, scrolled to where it was
+  left (the recording opened at the gem rows, not the top).
+- Maxed upgrade rows are hidden. On 2026-12-20 (level 44, stage 15) only the
+  three gem rows and rows 20-23 were drawn; counting the hidden rows 8-18, 25
+  and 26 at their caps makes the optimizer engine match the popup exactly
+  (damage 118, stamina 170, armour penetration 61, crit, exp gain, mod
+  chances), so rows 18, 25 and 26 are maxed (**inference** from those stats).
+  Locked rows show "Highest Stage 17 / 18 / 20 To Unlock".
+- Fragment gain read 2.55x against the engine's 2.49x with AXOLOTL 6; it fits
+  Axolotl rank 7 (**inference**; the rank is not on these screens).
+- The menus use one monospaced pixel font: every character is its own run of
+  ink columns (pitch ~12 px in the popup and header, 15 px in the rows), so a
+  whole line reads glyph by glyph (`core/mono_text.py`).
+- Cards page: the Archaeology section is the last one; the common card (com1)
+  has a gold frame with a rainbow strip along its bottom edge (meaning not
+  known; read as gilded by the frame); f031 showed "Gilded Tier 1 Epic Arch
+  Card" (the fourth card) and f032 "Polychrome Tier 1 Dirt Arch Card" (the first).
+
 ### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
 
 - The cart button at about (837,48) on the mine opens the "Currencies" panel

@@ -1240,6 +1240,41 @@ def _step_stats_export(step: dict, wf: dict) -> bool:
     return False
 
 
+def _step_arch_read(step: dict, wf: dict) -> bool:
+    """Read the Archaeology screens (stats popup, stat split, upgrade rows,
+    fragment balances) and the Archaeology cards, saved to
+    temp/archaeology/latest.json (features/archaeology.py; owner 2026-12-20:
+    on demand only). Starts and ends on the mine. Fails when nothing was
+    saved; a partial read is saved with its failures listed. With `optional`
+    a failure is skipped instead (last_step_failed is then true)."""
+    global _last_click_template_missed
+    from features import archaeology
+    screen, tap_, sleep = _game_io()
+
+    def swipe(direction, area, distance, duration_ms):
+        if not scroll(direction, area=area, distance=distance, duration_ms=duration_ms):
+            raise archaeology.ReadError("scroll failed")
+
+    result = archaeology.read_all(screen, tap_, swipe, sleep, lambda m: _log_step(m, wf),
+                                  cancelled=_cancelled, cards=step.get("cards", True) is not False)
+    if result.get("ended_on") not in (None, "mine"):
+        _log_step(f"[ARCH] ended on {result['ended_on']}, not the mine", wf)
+    data = result["data"]
+    if result["ok"]:
+        state_txt = "complete" if data.get("complete") else f"partial ({len(data.get('failed', []))} failure(s))"
+        _log_step(f"[ARCH] read {state_txt}: level {data.get('arch_level')}, stage {data.get('highest_stage')}, "
+                  f"split {data.get('split')}, {len(data.get('rows', []))} rows, cards {data.get('cards')} "
+                  f"-> {result['path']}", wf)
+        for failure in data.get("failed", [])[:12]:
+            _log_step(f"[ARCH]   not read: {failure}", wf)
+        return True
+    _log_step(f"[ARCH] read failed: {result['error']}", wf)
+    if bool(step.get("optional", False)):
+        _last_click_template_missed = True
+        return True
+    return False
+
+
 def _step_prestige_check(step: dict, wf: dict) -> bool:
     """Decide whether a prestige pays off now (features/run_tracker.py).
     Never fails: last_step_ok is true when a prestige is due."""
@@ -2975,6 +3010,7 @@ _STEP_EXECUTORS = {
     "hold_and_wiggle": _step_hold_and_wiggle,
     "event_collect": _step_event_collect,
     "stats_export": _step_stats_export,
+    "arch_read": _step_arch_read,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
     "floor_auto": _step_floor_auto,
@@ -3864,8 +3900,8 @@ def _eligible_workflows():
     for slug, wf in cfg_wf.WORKFLOWS.items():
         if not isinstance(wf, dict):
             continue
-        if wf.get("inactive"):
-            continue
+        if wf.get("inactive") or wf.get("manual_only"):
+            continue        # manual_only: runs from the dashboard's Run button or a trigger, never on a timer
         _ensure_runtime_entry(slug, wf)
         rt = state.workflows[slug]
         if not _wf_auto_enabled(slug, rt):

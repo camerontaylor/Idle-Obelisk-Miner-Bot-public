@@ -175,8 +175,9 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
     h += _renderTplPicker(val, `id="${id}" ${dataAttr} ${dis}`);
   } else if(f.type==='bool'){
     h += `<select id="${id}" ${dataAttr} ${dis}>`;
-    h += `<option value="true" ${val===true?'selected':''}>Yes</option>`;
-    h += `<option value="false" ${val===false||val==null?'selected':''}>No</option>`;
+    const on = val==null ? f.default===true : val===true;   /* absent: the field's runtime default (off unless declared) */
+    h += `<option value="true" ${on?'selected':''}>Yes</option>`;
+    h += `<option value="false" ${on?'':'selected'}>No</option>`;
     h += `</select>`;
   } else if(f.type==='select'){
     h += `<select id="${id}" ${dataAttr} ${dis}>`;

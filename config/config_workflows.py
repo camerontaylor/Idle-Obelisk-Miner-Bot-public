@@ -14,6 +14,9 @@ WF dict shape:
         "order":                 sort key for UI list (int, low = top)
         "enabled_default":       auto-enable on bot startup (bool)
         "inactive":              hide from scheduler entirely (bool, user toggle)
+        "manual_only":           never auto-run on the interval, even with its Auto
+                                 switch on; only the dashboard's Run button or a
+                                 trigger starts it (bool, default False)
         "interval_s":            seconds between auto runs
         "interval_variance_pct": +/- random variance on interval (None = use global)
         "log_level":             "FULL"|"TXT"|"UI" or None = use global
@@ -622,6 +625,28 @@ WORKFLOWS = {
         'steps': [
             _close_menu('close a menu left open'),
             {'type': 'stats_export', 'note': 'export, read the clipboard, save; ends on the mine'},
+        ],
+    },
+    # Owner 2026-12-20: read the Archaeology screens on demand (features/archaeology.py):
+    # "Don't have it scheduled. Have it run on demand." manual_only keeps it off
+    # the timer even if its Auto switch is turned on; run it with the dashboard's
+    # Run button (wf_run:arch_read). tools/arch_optimizer.py --from-game reads
+    # the result.
+    'arch_read': {
+        'description': 'Main menu -> Archaeology: read the stats popup (level, highest stage, damage, stamina, chances), the stat split, every upgrade row level and the fragment balances; then main menu -> Cards: the four Archaeology cards. Saved to temp/archaeology/latest.json (+ a timestamped copy) for tools/arch_optimizer.py --from-game. On demand only; never taps a buy, stat or card button',
+        'enabled_default': False,
+        'inactive': False,
+        'manual_only': True,
+        'interval_s': 86400,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Archaeology: read stats',
+        'order': 96,
+        'steps': [
+            _close_menu('close a menu left open'),
+            {'type': 'arch_read', 'note': 'read Archaeology and its cards, save; ends on the mine'},
         ],
     },
     # Owner 2026-12-18: the mine HUD's "Currencies" panel (the cart button,

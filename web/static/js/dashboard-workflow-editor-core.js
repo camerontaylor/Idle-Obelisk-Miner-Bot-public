@@ -51,6 +51,7 @@ const STEP_TYPES = [
   {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
   {value:'event_collect',   label:'Event: Collect Ores'},
   {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
+  {value:'arch_read',       label:'Archaeology Read (stats, upgrades, cards -> temp/archaeology)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},
@@ -193,6 +194,10 @@ const STEP_FIELDS = {
   'stats_export': [
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed export (clipboard unavailable, button not found) skips the step instead of failing the workflow.'},
     {k:'max_age_s',           label:'Reuse an Export Younger Than (s)', type:'num', step:60, hint:'For a workflow that needs the export: a usable export (taken after the last prestige) younger than this is shared and the step does not export again. Blank = always export.'},
+  ],
+  'arch_read': [
+    {k:'cards',               label:'Read Cards',                     type:'bool', default:true, hint:'Also open the Cards page and read the four Archaeology cards (default on).'},
+    {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (nothing saved) skips the step instead of failing the workflow. A partial read is saved with its failures listed.'},
   ],
   'read_currency_panel': [
     {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), stars (Super Stars and the zodiac). Blank = all four. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
@@ -366,6 +371,7 @@ const WF_META_FIELDS = [
   {k:'interval_s',            label:'Interval (s)',          type:'num', step:1},
   {k:'interval_variance_pct', label:'Variance % (blank=use global)', type:'num', step:1},
   {k:'enabled_default',       label:'Enabled on Startup',    type:'bool'},
+  {k:'manual_only',           label:'Manual Only',           type:'bool', hint:'Never run on the interval, even with Auto on: only the Run button or a trigger starts it (e.g. the Archaeology read).'},
   {k:'display',               label:'Dashboard Display',     type:'select', options:['','watch'], blankLabel:'(countdown)', hint:'blank: a countdown row in the Workflows list. watch: a check-first workflow (its first step decides whether there is anything to do) shown in the Watchers section as "watching every N s, last hit, hits today" without a countdown. Scheduling and locking are the same.'},
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},

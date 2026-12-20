@@ -59,6 +59,7 @@ def build_state_dict():
                 "description": wf.get("description", ""),
                 "order": int(wf.get("order", 999)),
                 "inactive": bool(wf.get("inactive", False)),
+                "manual_only": bool(wf.get("manual_only", False)),
                 "interval_s": float(wf.get("interval_s", 60.0)),
                 "enabled": bool(rt.get("enabled", False)),
                 "next_due_ts": next_due,

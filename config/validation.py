@@ -514,6 +514,7 @@ STEPS = {
                       "field_cap": optional(number(0, 100, integer=True)),
                       "snowflakes": optional(boolean)},
     "stats_export": {"optional": boolean, "max_age_s": optional(number(0, 604800))},
+    "arch_read": {"optional": boolean, "cards": optional(boolean)},
     "read_currency_panel": {"tabs": text, "optional": boolean, "max_age_s": optional(number(0, 86400))},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),
                        "min_run_s": optional(N), "min_stall_s": optional(N), "max_stall_s": optional(POS),
@@ -566,7 +567,8 @@ STEPS = {
            "branches": lambda v, p: None, "else_steps": lambda v, p: None},
 }
 WF = {"name": text, "description": text, "order": number(-100000, integer=True),
-      "enabled_default": boolean, "inactive": boolean, "ignore_action_lock": boolean, "yield_urgent": boolean,
+      "enabled_default": boolean, "inactive": boolean, "manual_only": boolean,
+      "ignore_action_lock": boolean, "yield_urgent": boolean,
       "interval_s": POS, "interval_variance_pct": optional(PERCENT), "display": optional(choice("watch")),
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}

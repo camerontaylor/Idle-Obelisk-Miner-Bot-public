@@ -220,6 +220,18 @@ conditions read these values.
   outside the bot while it is paused. After each export it measures the
   auto-fire period on the mine and sets `GAME_SPEED` from it
   (`STATS_EXPORT_GAME_SPEED`); the export's own game speed can lag.
+- **Archaeology read** (2026-12-20, owner: on demand only): workflow
+  "Archaeology: read stats" (`arch_read`, step `arch_read`,
+  `features/archaeology.py`) opens Archaeology, reads the stats popup, the
+  stat split, every upgrade row and the fragment balances, then the four
+  Archaeology cards, and saves `temp/archaeology/latest.json` plus a
+  timestamped copy for `tools/arch_optimizer.py --from-game`. Text is read by
+  `core/mono_text.py` (the game's monospaced pixel font; glyphs in
+  `images/workflows/archaeology/glyphs/`, cut by `tools/cut_arch_glyphs.py`).
+  The workflow is `manual_only`: a new workflow flag that keeps it off the
+  scheduler even with Auto on (the dashboard shows no Auto button and "on
+  demand"); only the Run button or a trigger starts it. Details in
+  ARCHAEOLOGY.md "Reading the Game Automatically".
 - **Shared game data** (2026-12-19, `features/game_data.py`): the one reader
   of the latest stats export and of the Currencies panel balances (one
   timestamp per tab), so one grab serves every user: the targets (cost
