@@ -520,7 +520,7 @@ class VeinPriorityOutsidePrestigeTest(unittest.TestCase):
         b = vein(make(wf={"auto_prestige": False}, **kw), 1600, cap=60, prefer=(31, 36))
         self.assertEqual(run(b).bomb, "veinmorph")      # deep run: both in excess, the Veinmorpher
         b = vein(make(wf={"auto_prestige": False}, **kw), 600, cap=60, prefer=(31, 36))
-        self.assertEqual(run(b).bomb, "exp")            # deep run: excess (Exp) beats available
+        self.assertEqual(run(b).bomb, "veinmorph")      # deep run: Exp has no excess rank (owner 2026-12-20)
 
     def test_exp_after_gain_only_in_prestige_runs(self):
         with mock.patch.object(floors, "prestige_runs", return_value=False), \
@@ -585,7 +585,8 @@ class DeepPickTest(unittest.TestCase):
         self.assertEqual(self._pick({"exp": 2649, "plenty": 2635, "transmuter": 2635, "veinmorph": 1300}),
                          "transmuter")
         self.assertEqual(self._pick({"veinmorph": 2100, "transmuter": 2600}), "veinmorph")
-        self.assertEqual(self._pick({"exp": 2600, "veinmorph": 1900}), "exp")   # excess beats available
+        # owner 2026-12-20: Exp has no excess rank, the available Veinmorpher wins
+        self.assertEqual(self._pick({"exp": 2600, "veinmorph": 1900}), "veinmorph")
 
     def test_available_by_value_above_the_destruct_floor(self):
         self.assertEqual(self._pick({"veinmorph": 500, "transmuter": 1500, "exp": 1900}), "veinmorph")
@@ -595,7 +596,7 @@ class DeepPickTest(unittest.TestCase):
         self.assertEqual(self._pick({"veinmorph": 50, "plenty": 50}), "destruct")   # all empty: old rules
 
     def test_destructive_only_without_excess(self):
-        self.assertEqual(self._pick({"exp": 2100, "plenty": 1500}, deep=True), "exp")
+        self.assertEqual(self._pick({"exp": 2100, "plenty": 1500}, deep=True), "destruct")   # no Exp excess rank
         self.assertEqual(self._pick({"exp": 1500, "plenty": 1500}, deep=True), "destruct")
 
     def test_arbiter_deep_run_only(self):
@@ -662,7 +663,7 @@ class DeepResourceBombsTest(unittest.TestCase):
         full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
         self.assertEqual(self.pick("plenty", full), "plenty")
         low = {"veinmorph": 50, "transmuter": 2900, "plenty": 800, "exp": 2900}
-        self.assertEqual(self.pick("plenty", low), "exp")                      # Exp in excess, allowed here
+        self.assertEqual(self.pick("plenty", low), "plenty")                   # Exp has no excess rank (2026-12-20)
         noexp = bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True, deep=False,
                              ex=2000, ex_range=100, order=bp.deep_value("plenty", exp=False))[0]
         self.assertEqual(noexp, "plenty")                                      # below EXP_MIN_FLOOR: Plenty
