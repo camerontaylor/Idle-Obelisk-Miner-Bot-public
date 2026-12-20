@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-21
 
+### Target queue log: queued/done lines only when they change (runtime)
+
+- Watcher 2026-12-21 03:00: 814 "queued behind Upgrade Pickaxe 99 (armed)"
+  lines an hour (20 Workshop W3 batches every minute) plus the "done (...)"
+  lines of every finished step. `workflows._step_target_upgrade` now logs a
+  step's queued/done line only when it differs from the last one logged for
+  that step (`_target_quiet`); any other result logs as before.
+- Verified: test_targets (new case), test_upgrade_targets, test_workflow_engine.
+
 ### Manual Run clicks queue behind a busy workflow or lock (owner)
 
 - Owner: "fix manual running to make it queue instead of refuse. Like auto

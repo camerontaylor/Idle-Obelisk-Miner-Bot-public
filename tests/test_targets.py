@@ -949,8 +949,6 @@ class TargetFlowTest(unittest.TestCase):
         self.assertTrue(workflows._last_click_template_missed)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
     CHALLENGE = {"name": "Challenge: mine floor 61", "page": "challenge", "costs": ["Macawrock"],
@@ -1715,3 +1713,21 @@ class PurchasePriorityTest(unittest.TestCase):
         self.assertIn("held for World 3 Monument", result)
         self.assertFalse(bought)
         self.assertEqual(taps, [])
+
+
+class TargetQuietLogTest(unittest.TestCase):
+    """2026-12-21: a step's queued/done line is logged only when it changes."""
+
+    def test_repeats_are_quiet(self):
+        from features import workflows
+        workflows._target_quiet_last.clear()
+        self.assertFalse(workflows._target_quiet("A", "A queued behind B (armed)"))
+        self.assertTrue(workflows._target_quiet("A", "A queued behind B (armed)"))
+        self.assertFalse(workflows._target_quiet("A", "A queued behind C"))
+        self.assertFalse(workflows._target_quiet("D", "done (D)"))
+        self.assertTrue(workflows._target_quiet("D", "done (D)"))
+        workflows._target_quiet_last.clear()
+
+
+if __name__ == "__main__":
+    unittest.main()
