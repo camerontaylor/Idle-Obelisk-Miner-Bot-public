@@ -775,6 +775,13 @@ common / epic / XP per minute; base 0.0594 / 0.1158 / 0.00099 / 5.43):
 
 ## How to Re-run the Optimization
 
+The in-game Stats export (`features/stats_export.py`, hourly; checked
+2026-12-20, v2.2.64, 283 keys) has **no Archaeology data**: no Archaeology
+level, highest stage, stat split, upgrade levels, cards or fragment balances.
+`idols_array` and the pet quest/skin arrays are there, but their index for the
+Axolotl rank is not mapped. Read the profile from the Archaeology screens
+(Stats popup, skill page, Upgrades tab, cards).
+
 Use this after level-ups, fragment upgrades, new cards or a damage change.
 About 15 minutes; the tool is `tools/arch_optimizer.py`.
 
