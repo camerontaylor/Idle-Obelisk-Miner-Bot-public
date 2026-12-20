@@ -34,8 +34,19 @@ Local, unversioned changes (`config/user_workflows.json`,
   refresh, reserve, hold, own gap), `test_tapper` (+1), `test_click_trial`,
   `test_transmute_hold`, `test_transmute_pulse`, `test_settings_patch_api`,
   `test_registry`, `test_hold_phase`, `test_suits_pulse`,
-  `test_inverted_hold`, `test_mine_holds` (452 OK). Live trial: below once
-  run.
+  `test_inverted_hold`, `test_mine_holds` (452 OK). CodeRabbit round: the
+  reserve is at least `INPUT_MIN_GAP_MS`, and there is one refresh per press
+  (holds refresh first and stay within their frame); 456 OK. Merged as PR
+  #129 (`032b1aa8`) and deployed by the automator (runtime `e32a2a3`).
+- Live trial 2 (23:00-23:28, floor 84, `GAME_SPEED` 1.58, period 791 ms;
+  [PULSE_CLICKS.md](PULSE_CLICKS.md) "trial 2"):
+  - floor 84 had become easy (no-click sets 1.4 s, against 6 s in trial 1);
+  - no style beat no clicks (sets/min: B0 41-42, F 38-39, H 40, C8X 41);
+  - a 60 ms reserve made the Transmuter pulse miss ticks (F 14-16 %, H 42-45 %,
+    no clicks 2-4 %),
+    so keep the reserve at its default;
+  - hold vs taps is unresolved and needs a floor where sets take many ticks.
+  - Live click settings unchanged (4, min floor 77, defaults).
 
 ### Pulse clicks live from floor 77; floor-84 trial (owner)
 
