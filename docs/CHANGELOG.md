@@ -12,6 +12,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Pulse clicks live from floor 77; floor-84 trial (owner)
+
+- Owner: "Deploy and run, notify. Set transmute hold clicks to 77. Run tests
+  on 84."
+- Deploy: `runtime` fast-forwarded to `main` `f5a070c4` (PR #127) and
+  restarted.
+- The clicks run only in the phase pulse, so floors 77+ moved from the long
+  hold to the pulse (bands below).
+- Trial 15:23-16:44 on floor 84, with the automator holding the floor. Full
+  table and method: [PULSE_CLICKS.md](PULSE_CLICKS.md) "Trial results".
+  - Sets/min: 10.6 with no clicks; 13.1-15.1 at 1.9-2.9 presses per tick;
+    17.7 at 4.8 (C8X: window 1000, only the clamp).
+  - With clicks, refills land a median 324-442 ms after a landing (no clicks:
+    356-481), before the next Transmuter (~476 ms), so there is no
+    phase-shift harm.
+  - Recommendation (not applied): `TRANSMUTE_HOLD_CLICKS` 8 and
+    `TRANSMUTE_HOLD_CLICKS_WINDOW_MS` 1000.
+- Tool fixes (branch `fix/click-trial-refills`, tools and tests only):
+  - `click_trial` records a 16x20 gray field grid per frame;
+  - `refill_metrics` counts sets/min from persistent field changes (the
+    Stone-calibrated dark-share clear does not work on deep floors, where
+    ores die one by one and click hits flicker the field). CodeRabbit round:
+    bins with fewer than 3 frames give no refill (sparse capture), and the
+    refill time is refined across the median plateau. A raw-frame median
+    variant was tried and rejected: it counted menus and partial deaths as
+    refills (checked on crops);
+  - `run --grab` checks the gRPC device before any patch.
+  - Tests: `test_click_trial` (19).
+- Not verified: yield per set (the resource panel is too noisy over 4-min
+  arms).
+
+| File | Key | Before | After |
+|---|---|---|---|
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_CLICKS` | 0 | **4** (patched ~15:08, live) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_CLICKS_MIN_FLOOR` | 73 | **77** (owner) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `60:long,1:pulse` | **`77:pulse,60:long,1:pulse`** |
+| `config/user_settings.json` | the automator's trial hold (`DEEP_HOLD_FLOOR` 84, `TRANSMUTE_HOLD_FORCE` hold_floor, vein_spend, `EXP_BUFF_AUTOFIRE`, star_park off) | - | 15:21-16:44, restored by the automator after the trial |
+
 ### Pulse clicks: manual mine presses after each phase pulse landing (off by default, branch `feat/pulse-clicks`)
 
 - Problem: on deep W3 floors a rock set takes several auto-fire ticks to

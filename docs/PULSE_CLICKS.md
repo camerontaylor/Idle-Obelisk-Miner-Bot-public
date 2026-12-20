@@ -1,8 +1,9 @@
 # Pulse + clicks: manual mine clicks after each auto landing (design, owner 2026-12-20)
 
-Status: built 2026-12-20 on branch `feat/pulse-clicks` (off by default;
-`TRANSMUTE_HOLD_CLICKS=0`); not yet seen live, trial not run. Implementation
-notes and deviations are at the end.
+Status: built and merged (PR #127), live since 2026-12-20 with
+`TRANSMUTE_HOLD_CLICKS` 4 from floor 77. Trial run the same day on floor 84;
+results in "Trial results (2026-12-20, floor 84)". Implementation notes and
+deviations are at the end.
 
 ## Problem and requirement
 
@@ -238,6 +239,61 @@ speed (Q1) and the phase-shift harm (Q3).
 The trial runs on saturn beside the live bot. Coordinate it with the
 automator session, which holds the floor, keeps the auto bomb fixed, and turns
 `OBELISK_PHASE_TRACE` on for the bot. Not part of the implementation task.
+
+## Trial results (2026-12-20, floor 84)
+
+Setup: floor 84 (World 3, "Damage -85%"), held by the automator
+(`DEEP_HOLD_FLOOR` 84, `TRANSMUTE_HOLD_FORCE` hold_floor so Plenty stays on
+auto-fire, vein_spend, Exp-buff auto-fire and star_park off). Phase pulse
+-40 ms, `GAME_SPEED` 2.42 (period 516 ms), gRPC input with 30 ms presses and
+gaps. Each arm ran 4 min; the first 30 s were dropped. Data:
+`~/scratch/click-trial/{S1c,S2c,S3c}` on saturn (`report.md`, `frames.jsonl`)
+and `trace.jsonl`.
+
+| Arm | Presses per tick sent | Sets/min (refills) | Median set | Refill after landing |
+|---|---|---|---|---|
+| B0 (4 runs) | 0 | 9.4 / 10.6 / 10.9 / 11.4 (mean 10.6) | 5.7-6.4 s | 356-481 ms |
+| C2 | 1.9 | 13.1 | 4.3 s | 442 ms |
+| C5 | 2.4 | 13.4 | 4.6 s | 340 ms |
+| C5L (delay 150) | 2.9 | 14.6 | 4.2 s | 334 ms |
+| C5G (marks gate) | 2.8 (26 % of ticks skipped as unmarked) | 15.1 | 4.1 s | 324 ms |
+| C8X (window 1000, only the clamp) | 4.8 | **17.7** | 3.4 s | 339 ms |
+
+- **Speed follows the presses actually sent per tick**, about +1.5 sets/min
+  per press per tick. C8X gives about +65 % over no clicks.
+- With `n` 5, the 360 ms window and the frame-age limit (`GATE_VALID_S`,
+  "frame expired") cap the presses at 2-3 per tick. C8X reaches 4.8 because
+  on ticks the pulse skips, the clamp to the next Transmuter tap leaves a
+  longer window.
+- **No phase-shift harm seen.** With clicks, refills land a median 324-442
+  ms after an auto landing, before the next Transmuter (about 476 ms). So a
+  new set is marked by the Transmuter and Plenty before the next burst can
+  hit it. Without clicks the median is 356-481 ms (some refills land after
+  that Transmuter), so clicks move the refill earlier, not later. The refill
+  time is the first frame closer to the new state than to the old one.
+- **Marks on click kills:** owner 2026-12-20 confirmed that clicks after the
+  marks keep the bomb effects. The resource panel's rise/min was too noisy
+  over 4-min arms to measure yield per set (rows rotate: the rise is many
+  times the net).
+- **Deep-floor field facts:** the ores die one by one. The big vein rocks (in
+  purple swirls) last longest, and the field refills when the set is gone, so
+  the Stone-calibrated dark-share "clear" does not apply here. Each click hit
+  flickers the whole field for one frame (frame-to-frame grid diff of about
+  8), so refills are detected from the persistent change instead:
+  `refill_metrics`, 0.1 s bins, mean of 3 bins after vs 3 before, threshold
+  8. Thresholds 6-10 gave the same counts; peaks were checked on crops.
+- **Lost sessions:**
+  - The first S1 was ruined by a star park (floor 55/59 from 15:24:57 to
+    15:30:40).
+  - The first S2 had no per-frame grid. Its trace is still valid (presses
+    per tick: C5L 0.9, C5G 1.5).
+  - The S1/S3 re-runs from a worktree grabbed the wrong device
+    (`127.0.0.1:16384`). `run --grab` now checks the device first; pass
+    `--device emulator-5554`.
+
+Recommendation (not applied): `TRANSMUTE_HOLD_CLICKS` 8 and
+`TRANSMUTE_HOLD_CLICKS_WINDOW_MS` 1000. This is the C8X arm: the clamp to
+the next Transmuter tap is the only limit.
 
 ## Stage 2 (after the trial)
 
