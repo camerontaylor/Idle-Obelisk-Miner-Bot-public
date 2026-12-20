@@ -13,7 +13,7 @@ from unittest import mock
 import cv2
 
 import config.app_state as state
-from features import floors, targets, upgrade_rows, workflows
+from features import floors, ore_map, targets, upgrade_rows, workflows
 
 ROOT = Path(__file__).resolve().parents[1]
 METRICS = ROOT / "tests" / "data" / "metrics"
@@ -193,6 +193,29 @@ class UpgradesPageCheckTest(_Base):
             row=upgrade_rows.PICKAXE_ROW, level=102)
         self.assertEqual((result, info["bar_have"], info["bar_need"]), ("bar short", 1.13e9, 53.7e9))
         self.assertEqual(self.taps, [])
+
+    def test_the_upgrade_pickaxe_farms_the_bar_its_cost_icon_shows(self):
+        # owner 2026-12-21: the row's resource "always changes, through every
+        # resource"; the configured bar only stands until the icon is read
+        scan = _frame("upgrades_all_pickaxe_92_171.png")
+        self.cfg["costs"] = ["Tricerastone"]
+        result, info, _bought = self.check(
+            [scan, scan], {id(scan): (92, 171)}, {}, None,
+            row=upgrade_rows.PICKAXE_ROW, level=102)
+        self.assertEqual((result, info["bar"], info["unmet"]), ("bar short", "Omeletite", ["Omeletite"]))
+        self.assertTrue(any("costs Omeletite now (was Tricerastone)" in m for m in self.logs))
+        self.assertEqual(targets.read_bar(NAME), "Omeletite")
+        step = {"type": "target_upgrade", "name": NAME, "page": "upgrades",
+                "row": upgrade_rows.PICKAXE_ROW, "costs": "Tricerastone"}
+        self.assertEqual(targets.step_costs(step), ["Omeletite"])
+        self.assertEqual(ore_map.best_floor(targets.step_costs(step)), 73)
+        # another row keeps its configured bars
+        self.assertEqual(targets.step_costs(dict(step, row="w2_triple_contract")), ["Tricerastone"])
+        # a prestige makes the read stale
+        from features import game_data
+        with mock.patch.object(game_data, "prestiged_at", return_value=time.time() + 60):
+            self.assertIsNone(targets.read_bar(NAME))
+            self.assertEqual(targets.step_costs(step), ["Tricerastone"])
 
     def test_a_buy_forgets_the_spent_bar_tab_and_hud_gold(self):
         # CodeRabbit PR #122: no reader may share the pre-buy balances
@@ -939,7 +962,9 @@ class UpgradesNavigationTest(_Base):
                          ("W3 Pickaxe Damage 7", "upgrades", "w3_pickaxe_damage", 7, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
                          ("Upgrade Pickaxe 99", "upgrades", upgrade_rows.PICKAXE_ROW, 99, "Tricerastone"))
-        self.assertEqual(pick["farm_floor"], 77)          # Impactium / Tricerastone (2026-12-21)
+        # Owner 2026-12-21: the row's resource rotates; the bar read off its cost
+        # icon picks the floor (targets.step_costs), no fixed farm floor.
+        self.assertNotIn("farm_floor", pick)
         self.assertEqual((shop["name"], shop["page"], shop["costs"], shop["purchases"]),
                          ("Workshop W3 Pickaxe Damage 5", "workshop", "Arcusite,Phalanxite,Guardium", 5))
         for step in (w3, pick, shop):

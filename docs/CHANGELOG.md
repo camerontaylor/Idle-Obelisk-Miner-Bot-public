@@ -12,6 +12,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-21
 
+### Upgrade Pickaxe: farm the bar its cost icon shows (owner, runtime)
+
+- Owner: "Fix the pickaxe farm targeting. That always changes, through every
+  resource." Seen so far: Omeletite 92-94, Resinite 95-97, Tricerastone (horn)
+  98, so not the ore_map order (Impactium was skipped) and no fixed `costs`
+  can hold; the wiki Upgrades page lists the cost type as "varies".
+- `features/upgrade_rows.py` `pickaxe_cost_bar(img, top)`: matches the row's
+  cost line (x 250-660, dy 36-100) against the 66 wiki bar sprites
+  (`images/workflows/menu/this_prestige/upgrades/bars/<Name>.png`, wiki
+  "File:<Name> Bar.png", 32 px) drawn at 54 px (the game's 27/16 scale) over
+  the box's median colour, lowest mean squared difference; a name only below
+  800 and with the runner-up at least 1.5x worse. ~5 ms per read.
+- `features/targets.py`: `check_upgrades_page` reads it on the Upgrade Pickaxe
+  row, logs "the row costs X now (was Y)" on a change, farms that bar in the
+  same run and saves it (`_bar_read` in the target progress file; stale after
+  a prestige). `step_costs(step)` puts the saved bar in place of the step's
+  `costs` for that row: the workflow cfg (`workflows._target_cfg`), claims,
+  the sell guard (`bars_still_needed`) and the World 3 check. The `costs` of
+  the step only stands until the first read. `Upgrade Pickaxe 99` lost its
+  `farm_floor` 77 (the read bar's best floor decides).
+- Checked on frames: Omeletite 366 vs 895 next (fixture 92/171), Tricerastone
+  228 vs 974 (the 98 crop), four World 2 rows 289-480 vs 3236+. Tests:
+  `PickaxeCostBarTest` (test_upgrade_rows), `test_the_upgrade_pickaxe_farms_the_bar_its_cost_icon_shows`
+  (test_upgrade_targets). Unverified live: the target is done at 99, so the
+  read runs only once a higher level is set; sprites for bars past the World 3
+  ores and icons other than bars are not covered.
+
 ### Upgrade Pickaxe 99 farms floor 77 (the row's resource changed at 98) (runtime)
 
 - Watcher 05:00: 98/99 with "Resinite 2.34e10/4.25e10" unchanged for 2 h of

@@ -329,6 +329,65 @@ def pickaxe_cost_at(img, top):
     return {"bar_have": None, "bar_need": None, "gold_need": 0.0}
 
 
+# Owner 2026-12-21: the Upgrade Pickaxe row's cost resource "always changes,
+# through every resource" (Omeletite 92-94, Resinite 95-97, Tricerastone 98:
+# not the ore_map order, Impactium was skipped). Its bar icon is matched
+# against the wiki's 32 px bar sprites (`<Name>.png`, wiki "File:<Name>
+# Bar.png", read 2026-12-21), drawn at 54 px over the cost box's background:
+# the game scales the sprites by 27/16. Checked on frames: Omeletite 471 vs
+# 900 next, Tricerastone 228 vs 966, four World 2 rows 289-480 vs 3236+.
+BAR_SPRITE_DIR = ICON_DIR.parent / "bars"
+PICKAXE_BAR_BAND = (250, 660, 36, 100)   # x1, x2, dy1, dy2 from the row top
+PICKAXE_BAR_PX = 54
+PICKAXE_BAR_MAX = 800.0       # mean squared difference per channel, at most
+PICKAXE_BAR_RATIO = 1.5       # the runner-up at least this much worse
+_bar_sprites = []
+
+
+def _sprites():
+    if not _bar_sprites:
+        for path in sorted(BAR_SPRITE_DIR.glob("*.png")):
+            img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+            if img is None or img.ndim != 3:
+                continue
+            if img.shape[2] == 3:
+                img = np.dstack([img, np.full(img.shape[:2], 255, np.uint8)])
+            big = cv2.resize(img, (PICKAXE_BAR_PX, PICKAXE_BAR_PX),
+                             interpolation=cv2.INTER_AREA).astype(np.float32)
+            _bar_sprites.append((path.stem, big[:, :, :3], big[:, :, 3:4] / 255.0))
+    return _bar_sprites
+
+
+def bar_icon_scores(band):
+    """[(score, bar name)] best first for the bar icon somewhere in `band`
+    (BGR): each sprite over the band's median colour, lowest mean squared
+    difference."""
+    if band is None or band.ndim != 3 or band.shape[0] < PICKAXE_BAR_PX \
+            or band.shape[1] < PICKAXE_BAR_PX:
+        return []
+    bg = np.median(band.reshape(-1, 3), axis=0).astype(np.float32)
+    n = float(PICKAXE_BAR_PX * PICKAXE_BAR_PX * 3)
+    out = []
+    for name, rgb, alpha in _sprites():
+        comp = (rgb * alpha + bg * (1.0 - alpha)).astype(np.uint8)
+        out.append((float(cv2.matchTemplate(band, comp, cv2.TM_SQDIFF).min()) / n, name))
+    return sorted(out)
+
+
+def pickaxe_cost_bar(img, top):
+    """The bar the Upgrade Pickaxe row costs now (a wiki bar name such as
+    "Tricerastone"), or None when no sprite matches clearly."""
+    if img is None or top is None or img.ndim != 3:
+        return None
+    x1, x2, dy1, dy2 = PICKAXE_BAR_BAND
+    scores = bar_icon_scores(img[max(0, top + dy1):top + dy2, x1:x2])
+    if not scores or scores[0][0] > PICKAXE_BAR_MAX:
+        return None
+    if len(scores) > 1 and scores[1][0] < scores[0][0] * PICKAXE_BAR_RATIO:
+        return None
+    return scores[0][1]
+
+
 def named_row_top(img, crop, below=None):
     """Top y of the full row in `img` whose icon crop matches `crop` at
     ICON_MATCH, or None. Only rows below y `below` when given."""

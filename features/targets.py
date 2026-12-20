@@ -191,6 +191,7 @@ PAGE_OPEN_TRIES = 5    # then the old release and back-off
 # cost met by the data, or a cost the data cannot see), and at least every
 # PAGE_RECHECK_S while armed (a misread amount must not hide a lit Buy for long).
 NEEDS_KEY = "_needs"
+BAR_READ_KEY = "_bar_read"   # {name: {"bar", "level", "ts"}}: the Upgrade Pickaxe cost icon
 PAGE_RECHECK_S = 1800.0
 
 
@@ -572,8 +573,7 @@ def _pays_world3_bar(name):
     st = _target_step(name)
     if st is None:
         return False
-    costs = st.get("costs")
-    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    costs = step_costs(st)
     bar = costs[0] if costs and costs[0] else ""
     floor = ore_map.best_floor([bar]) if bar else None
     return bool(floor) and floor > WORLD2_LAST
@@ -1054,8 +1054,7 @@ def _claims(step):
     (cost_resources order), or the bar and gold of the Upgrades row's next
     level. An amount is None when it was never read (or is stale)."""
     name = _step_name(step)
-    costs = step.get("costs")
-    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    costs = step_costs(step)
     norm = {"costs": costs, "veins": step.get("veins") or "", "gems_short_ok": step.get("gems_short_ok") is True}
     if step.get("page") == UPGRADES_PAGE:
         data = _load()
@@ -1136,7 +1135,7 @@ def bars_still_needed():
         for st in _walk_target_steps((wf or {}).get("steps")):
             if step_done(st):
                 continue
-            for bar in parse_costs(st.get("costs")):
+            for bar in step_costs(st):
                 if bar and bar not in out:
                     out.append(bar)
     return out
@@ -1146,6 +1145,44 @@ def parse_costs(text):
     """"Beepboopium, Radion-73,Cranium" -> ["Beepboopium", "Radion-73",
     "Cranium"]; "-" (or empty) marks a cost that is not a bar (veins, gems)."""
     return [(c.strip() if c.strip() not in ("", "-") else None) for c in str(text or "").split(",")]
+
+
+def read_bar(name):
+    """The bar the Upgrade Pickaxe target's row showed at its last page
+    check after the last prestige, or None."""
+    data = _load()
+    entry = (data.get(BAR_READ_KEY) or {}).get(name) if isinstance(data.get(BAR_READ_KEY), dict) else None
+    if not isinstance(entry, dict) or not entry.get("bar"):
+        return None
+    from features import game_data
+    return str(entry["bar"]) if game_data.after_prestige(entry.get("ts")) else None
+
+
+def _note_read_bar(name, bar, level):
+    data = _load()
+    stored = data.get(BAR_READ_KEY) if isinstance(data.get(BAR_READ_KEY), dict) else {}
+    old = stored.get(name) if isinstance(stored.get(name), dict) else {}
+    from features import game_data
+    if old.get("bar") == bar and old.get("level") == level and game_data.after_prestige(old.get("ts")):
+        return
+    stored[name] = {"bar": bar, "level": level, "ts": time.time()}
+    data[BAR_READ_KEY] = stored
+    _save(data)
+
+
+def step_costs(step):
+    """A target step's `costs` as a list (parse_costs). Owner 2026-12-21: the
+    Upgrade Pickaxe row's resource "always changes, through every resource",
+    so for that row the bar read off its cost icon replaces the configured
+    one (which only stands until the first read)."""
+    costs = step.get("costs")
+    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    from features import upgrade_rows
+    if step.get("page") == UPGRADES_PAGE and step.get("row") == upgrade_rows.PICKAXE_ROW:
+        bar = read_bar(_step_name(step))
+        if bar:
+            return [bar]
+    return costs
 
 
 def cost_met(img_bgr, box):
@@ -1590,6 +1627,14 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         # The Upgrade Pickaxe row has no gold cost (gold_need 0).
         gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
         bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
+        if row == upgrade_rows.PICKAXE_ROW:
+            seen = upgrade_rows.pickaxe_cost_bar(frame, top)
+            if seen:
+                if seen != bar:
+                    log(f"[TARGET] {name}: the row costs {seen} now (was {bar or 'unknown'})")
+                bar = seen
+                cfg["costs"] = [seen]        # this run farms the bar on the row
+                _note_read_bar(name, seen, level)
         info = {"top": top, "level": level, "cap": cap, "bar": bar,
                 "bar_have": bar_have, "bar_need": bar_need,
                 "gold_have": gold_have, "gold_need": gold_need,
@@ -2074,6 +2119,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
             # A tap whose rise was not seen may still have bought: look again soon.
             _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
+        bar = info.get("bar") or bar         # the Upgrade Pickaxe row's icon read
         _unmet = info.get("unmet", [] if bar == "" else [bar])
     if _unmet is None:
         _unmet = [bar] if bar else []

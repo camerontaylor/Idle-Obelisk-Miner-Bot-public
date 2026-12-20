@@ -1193,9 +1193,12 @@ WORKFLOWS = {
             # Resinite bar (23.4e9/42.5e9 flat for 2 h while farming 76). The
             # resource after Resinite is Impactium or (the horn) Tricerastone;
             # floor 77 drops both (ore_map 77: Impactium / Tricerastone).
+            # Owner 2026-12-21: "That always changes, through every resource":
+            # the bot reads the bar off the row's cost icon (targets.step_costs);
+            # `costs` only stands until the first read, and no farm_floor.
             {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 99',
              'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 99,
-             'costs': 'Tricerastone', 'farm_floor': 77, 'arm_floor': 73, 'min_charges': 1700,
+             'costs': 'Tricerastone', 'arm_floor': 73, 'min_charges': 1700,
              'check_every_s': 300},
             # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
             # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
