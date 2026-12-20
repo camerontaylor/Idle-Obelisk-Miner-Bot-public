@@ -278,6 +278,10 @@ def run(args):
     check_arm_keys(settings)
     saved = {k: settings[SECTION][k] for k in ARM_KEYS}
     restore_path = out / "restore.json"
+    if restore_path.exists():
+        # a run in this directory may have ended without its restore: the
+        # live values now could be an arm's, so never overwrite the saved ones
+        raise RuntimeError(f"{restore_path} exists: restore it by hand or use a new --out")
     restore_path.write_text(json.dumps({SECTION: saved}, indent=1), encoding="utf-8")
     arms = load_arms(args.arms, args.arms_file)
     stop = threading.Event()
@@ -292,8 +296,10 @@ def run(args):
         stop.set()
         raise KeyboardInterrupt
 
+    old_term = None
     try:
         old_int = signal.signal(signal.SIGINT, _sigint)
+        old_term = signal.signal(signal.SIGTERM, _sigint)   # a kill restores too
     except (ValueError, TypeError):
         old_int = None
     lines = out / "arms.jsonl"
@@ -324,11 +330,12 @@ def run(args):
             patch_settings(base, restore[SECTION])
         except Exception as exc:
             print(f"[click_trial] restore failed: {exc}", file=sys.stderr)
-        if old_int is not None:
-            try:
-                signal.signal(signal.SIGINT, old_int)
-            except (ValueError, TypeError):
-                pass
+        for sig, old in ((signal.SIGINT, old_int), (signal.SIGTERM, old_term)):
+            if old is not None:
+                try:
+                    signal.signal(sig, old)
+                except (ValueError, TypeError):
+                    pass
     return 0
 
 

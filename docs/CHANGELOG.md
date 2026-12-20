@@ -32,6 +32,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`config/settings.py` installs the `transmute_hold` defaults from it); the
   stage-2 `CLICKS_STOP=cleared` early stop is not built; the trial tool does
   not check `bombs.exp` in metrics (protocol keeps Exp out of the slot).
+- Coordinator review (commit `9ea19ec5` and the next one): the burst now ends
+  `frame capture + PULSE_RECAPTURE_S` (not just `INPUT_MIN_GAP_MS`) before
+  the next Transmuter tap, the same lead the pulse step's wait keeps, so the
+  next step still captures its frame in time. At 516 ms this leaves about
+  L+40..L+250, so 3-4 presses. `click_trial run` refuses an `--out` that
+  already holds a `restore.json` (an unrestored earlier run), and restores
+  on SIGTERM as well as SIGINT.
 - Verified: named tests `test_pulse_clicks`, `test_click_trial`,
   `test_transmute_pulse`, `test_transmute_hold`, `test_hold_phase`,
   `test_suits_pulse`, `test_settings_patch_api`, `test_registry`,
