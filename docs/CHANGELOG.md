@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### Fast pulse clicks and a hold comparison (owner)
+
+- Owner: "Why are the clicks that slow? These should be as fast as possible.
+  ... Also compare fast clicks with hold." Trial 1 sent 2-5 presses per
+  tick: 60 ms per press, the burst ended at about L+250 (capture + 150 ms
+  before the next Transmuter tap), and presses stopped once the pulse frame
+  aged out.
+- Change (branch `feat/fast-clicks`, details in
+  [PULSE_CLICKS.md](PULSE_CLICKS.md) "Fast clicks and hold"):
+  - new live keys `TRANSMUTE_HOLD_CLICKS_GAP_MS`, `_RESERVE_MS` and
+    `_STYLE` (taps|hold);
+  - `tapper.passive_tap(gap_ms=)` and `next_free_at(gap_ms)` (the clicks' own
+    gap, other inputs unchanged);
+  - a mid-burst fresh frame (it must show the mine) instead of stopping at
+    `GATE_VALID_S`;
+  - the status tag suffix;
+  - `click_trial` arms F and H and sets S4/S5. Defaults keep the live
+    behaviour (0 = old gap and reserve, taps).
+- Verified: named tests `test_pulse_clicks` (+5 new: refresh, off-mine
+  refresh, reserve, hold, own gap), `test_tapper` (+1), `test_click_trial`,
+  `test_transmute_hold`, `test_transmute_pulse`, `test_settings_patch_api`,
+  `test_registry`, `test_hold_phase`, `test_suits_pulse`,
+  `test_inverted_hold`, `test_mine_holds` (452 OK). Live trial: below once
+  run.
+
 ### Pulse clicks live from floor 77; floor-84 trial (owner)
 
 - Owner: "Deploy and run, notify. Set transmute hold clicks to 77. Run tests

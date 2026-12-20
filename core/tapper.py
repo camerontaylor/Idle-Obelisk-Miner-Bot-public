@@ -332,7 +332,7 @@ def input_wanted() -> bool:
     return _waiters > 0
 
 
-def _pace():
+def _pace(gap_ms=None):
     """Wait out INPUT_MIN_GAP_MS since the last finger lift (caller holds
     the gate). The game drops a touch that follows another at once: over
     gRPC the drone toggle and the next tap went out back to back and the
@@ -344,7 +344,7 @@ def _pace():
     right behind another input goes out up to the gap later."""
     if _input_sink is not None or input_method() != "grpc":
         return
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+    gap = _gap_s(gap_ms)
     if gap <= 0:
         return
     wait = _last_lift + gap - time.monotonic()
@@ -352,13 +352,21 @@ def _pace():
         time.sleep(min(wait, gap))
 
 
-def next_free_at() -> float:
+def _gap_s(gap_ms=None) -> float:
+    """The pacing gap in seconds: `gap_ms` when given and > 0 (the pulse
+    clicks' own TRANSMUTE_HOLD_CLICKS_GAP_MS), else INPUT_MIN_GAP_MS."""
+    if gap_ms is not None and float(gap_ms) > 0:
+        return float(gap_ms) / 1000.0
+    return float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+
+
+def next_free_at(gap_ms=None) -> float:
     """When (time.monotonic) the next touch may go out without a pacing wait:
     the last lift + INPUT_MIN_GAP_MS over gRPC, else 0. For timed senders
     (the transmute phase press) that plan around the gap instead of queueing."""
     if _input_sink is not None or input_method() != "grpc":
         return 0.0                      # as _pace(): no pacing under the sink or over adb
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+    gap = _gap_s(gap_ms)
     return _last_lift + gap if gap > 0 else 0.0
 
 
@@ -613,13 +621,14 @@ def path(points, jitter: int = 4) -> bool:
 
 
 def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: int = 3,
-                hold_ms: int = None) -> str:
+                hold_ms: int = None, gap_ms: int = None) -> str:
     """Tap only if no active input was sent since `since_ts - settle_s`.
 
     Returns "tapped", "skipped" (another input may have changed the screen
     since the caller's frames) or "failed" (ADB error). Does not count as
     active input, so several passive taps from one set of frames all go out.
-    `hold_ms` (features/mine_holds.py) holds the touch that long."""
+    `hold_ms` (features/mine_holds.py) holds the touch that long; `gap_ms`
+    replaces INPUT_MIN_GAP_MS before this touch (the pulse clicks)."""
     args = _tap_args(x, y, jitter, hold_ms)
     with _gate():
         if _last_active_input_ts > float(since_ts) - float(settle_s):
@@ -628,7 +637,7 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
         if _input_sink is not None:
             _input_sink("passive_tap", args[1:3])
             return "tapped"
-        _pace()
+        _pace(gap_ms)
         try:
             args = _send_input_command(args)   # as sent: the recorder notes that
         except Exception:

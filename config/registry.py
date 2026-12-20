@@ -539,6 +539,18 @@ SETTINGS = (
     Setting("TRANSMUTE_HOLD_CLICKS_PRESS_MS", "transmute_hold", 0, "int",
             hint='pulse clicks: press duration; 0 = TAP_HOLD_MS (the tapper minimum still applies)',
             unit="ms", min=0, max=3000),
+    Setting("TRANSMUTE_HOLD_CLICKS_GAP_MS", "transmute_hold", 0, "int",
+            hint='pulse clicks: gap before each press; 0 = INPUT_MIN_GAP_MS (gRPC registers 100 % '
+                 'from about 25 ms)',
+            unit="ms", min=0, max=500),
+    Setting("TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "transmute_hold", 0, "int",
+            hint='pulse clicks: the burst ends this long before the next Transmuter tap, for the next '
+                 'pulse step\'s capture and checks; 0 = frame capture + 150 ms',
+            unit="ms", min=0, max=500),
+    Setting("TRANSMUTE_HOLD_CLICKS_STYLE", "transmute_hold", "taps", "choice",
+            hint='pulse clicks: taps = TRANSMUTE_HOLD_CLICKS presses; hold = one press held over the '
+                 'window (comparison, owner 2026-12-20)',
+            choices=("taps", "hold")),
     Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
             hint='pulse clicks: off = click after every phase pulse; marks = click only when a fresh '
                  'frame shows the set Transmuter-marked (count_labels)',
@@ -616,6 +628,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
+    "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 })

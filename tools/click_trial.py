@@ -42,7 +42,9 @@ DEFAULT_BASE_URL = "http://127.0.0.1:6001"
 SECTION = "transmute_hold"
 ARM_KEYS = ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
             "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
-            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR")   # every arm sets all five; the run restores them
+            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_PRESS_MS",
+            "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS",
+            "TRANSMUTE_HOLD_CLICKS_STYLE")   # every arm sets all of them; the run restores them
 SETTLE_S = 30.0              # the first 30 s of each arm are dropped (settling)
 CLEAR_BOMB_WINDOW_S = 0.040  # a clear within 0-40 ms after a landing counts as a bomb kill
 CROP_FX = 0.5                # half-size field crops
@@ -51,10 +53,13 @@ GRID_SIZE = (16, 20)         # per-frame gray grid of the field (w, h) for refil
 GRAB_CLEAR_DARK = 0.08       # provisional dark share for keeping crops at grab time (Stone: fresh 0.02, cleared 0.14)
 
 
-def _arm(clicks, delay=40, window=360, gate="off", min_floor=73):
+def _arm(clicks, delay=40, window=360, gate="off", min_floor=73, press=0, gap=0, reserve=0,
+         style="taps"):
     return {"TRANSMUTE_HOLD_CLICKS": clicks, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": delay,
             "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": window, "TRANSMUTE_HOLD_CLICKS_GATE": gate,
-            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": min_floor}
+            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": min_floor, "TRANSMUTE_HOLD_CLICKS_PRESS_MS": press,
+            "TRANSMUTE_HOLD_CLICKS_GAP_MS": gap, "TRANSMUTE_HOLD_CLICKS_RESERVE_MS": reserve,
+            "TRANSMUTE_HOLD_CLICKS_STYLE": style}
 
 
 ARMS = {
@@ -64,6 +69,10 @@ ARMS = {
     "C5L": _arm(5, delay=150),
     "C5G": _arm(5, gate="marks"),
     "C8X": _arm(8, window=1000),
+    # owner 2026-12-20: as fast as possible up to the next Transmuter tap, and
+    # one held press over the same window
+    "F": _arm(12, window=1000, press=22, gap=25, reserve=60),
+    "H": _arm(1, window=1000, reserve=60, style="hold"),
     # the one-tick control floor (e.g. 59) is below the default click minimum
     # (73): these arms lower it to 0; the restore puts it back (CodeRabbit, PR #127)
     "B0lo": _arm(0, min_floor=0),
@@ -75,6 +84,8 @@ ARM_SETS = {
     "S2": ("B0", "C5L", "C5G"),
     "S3": ("B0", "C8X", "B0"),
     "CONTROL": ("B0lo", "C2lo", "C5lo"),
+    "S4": ("B0", "F", "H", "C8X"),
+    "S5": ("H", "F", "B0"),
 }
 
 
