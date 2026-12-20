@@ -140,6 +140,9 @@ All live keys (`LIVE_KEYS`, read with `getattr(s, KEY)` at call time), in the
 | `TRANSMUTE_HOLD_CLICKS_WINDOW_MS` | 360 | the last press ends by landing + this (40-1000; clamped to the next Transmuter tap) |
 | `TRANSMUTE_HOLD_CLICKS_PRESS_MS` | 0 | press duration (0 = `TAP_HOLD_MS`; tapper minimum applies) |
 | `TRANSMUTE_HOLD_CLICKS_GATE` | `off` | `off` or `marks` (click only on a marked set) |
+| `TRANSMUTE_HOLD_CLICKS_GAP_MS` | 0 | gap before each click (0 = `INPUT_MIN_GAP_MS`); passed to `tapper.passive_tap(gap_ms=)` for that touch only |
+| `TRANSMUTE_HOLD_CLICKS_RESERVE_MS` | 0 | lead left before the next Transmuter tap (0 = frame capture + `PULSE_RECAPTURE_S` 150 ms) |
+| `TRANSMUTE_HOLD_CLICKS_STYLE` | `taps` | `taps`, or `hold` (one press held from the first press time to the window end) |
 
 ## Trial (testing mechanism)
 
@@ -294,6 +297,56 @@ and `trace.jsonl`.
 Recommendation (not applied): `TRANSMUTE_HOLD_CLICKS` 8 and
 `TRANSMUTE_HOLD_CLICKS_WINDOW_MS` 1000. This is the C8X arm: the clamp to
 the next Transmuter tap is the only limit.
+
+## Fast clicks and hold (owner 2026-12-20, after the trial)
+
+Owner: "Why are the clicks that slow? These should be as fast as possible.
+A longer window than the bomb phase doesn't seem to help (because we fire
+again then). Also compare fast clicks with hold."
+
+Why trial 1 was slow:
+- **Per press:** live `TAP_HOLD_MS` 30 plus `INPUT_MIN_GAP_MS` 30 is about
+  60 ms per press. gRPC registers 98 % at 20.5 ms presses and 100 % at
+  25 ms gaps ("Touch timing is per frame").
+- **Window end:** the burst stopped `frame capture + 150 ms` before the next
+  Transmuter tap, at about L+250 of a 516 ms tick. The next pulse step
+  actually needs a gRPC capture (~7 ms) plus `read()` and the bar read
+  (~10 ms, measured on a test frame).
+- **Frame age:** presses were dropped once the pulse frame aged past
+  `GATE_VALID_S` ("frame expired": 119-182 per arm).
+
+Changes (branch `feat/fast-clicks`):
+- **Clicks-only press and gap:** `CLICKS_PRESS_MS` / `CLICKS_GAP_MS`. The
+  gap goes through `tapper.passive_tap(gap_ms=)` and `next_free_at(gap_ms)`
+  for the click touches only; every other input keeps `INPUT_MIN_GAP_MS`.
+- **`CLICKS_RESERVE_MS`:** the lead before the next Transmuter tap is a
+  setting (0 keeps capture + 150 ms).
+- **Mid-burst frame refresh:** when the next press would end after the pulse
+  frame's `GATE_VALID_S`, the burst takes a fresh frame (`_click_refresh`:
+  `io["screen"]` plus `read()`, which must show the mine) and goes on from
+  it. A frame off the mine stops the burst ("frame expired"). The trace
+  `clicks` event carries `refreshes` and `style`; the summary counts fresh
+  frames.
+- **CodeRabbit round (PR #129):**
+  - The reserve is never below `INPUT_MIN_GAP_MS`: the Transmuter tap waits
+    that long after the last click lifts.
+  - One refresh per press: a fresh frame that still cannot cover the press,
+    or one that does not show the mine, ends the burst. No capture loop.
+  - A hold takes one fresh frame first when its frame does not cover the
+    whole window, and it never runs past `GATE_VALID_S` from its frame.
+- **`CLICKS_STYLE=hold`:** one press at (430, 810), held from the first
+  press time to the window end. It holds the input gate for its length, so a
+  star tap waits up to one window (~350 ms).
+- **Status tag:** appends `p{press}q{gap}r{reserve}` when set, and `h` for
+  hold.
+
+Trial arms (`tools/click_trial.py`, sets S4 = B0, F, H, C8X and S5 = H, F, B0):
+
+| Arm | Settings |
+|---|---|
+| F | `CLICKS` 12, window 1000, press 22, gap 25, reserve 60 (taps up to 60 ms before the next Transmuter tap) |
+| H | hold, window 1000, reserve 60 |
+| C8X | trial-1 reference (press 30, gap 30, reserve capture + 150) |
 
 ## Stage 2 (after the trial)
 

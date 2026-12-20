@@ -222,6 +222,7 @@ class _Host:
         self.clicks_skipped = 0   # burst attempts skipped (interrupted wait, gate, busy, failed tap)
         self.click_bursts = 0     # bursts that sent at least one press
         self.click_gate_off = 0   # bursts skipped by the marks gate
+        self.click_refreshes = 0  # fresh frames taken mid-burst (the pulse frame aged out)
 
 
 def mode():
@@ -564,7 +565,7 @@ def _summary(host, now, log):
                if host.cycle_n else "")
         clicks = (f", clicks {host.clicks_sent} in {host.click_bursts} bursts "
                   f"(avg {(host.clicks_sent / host.click_bursts) if host.click_bursts else 0.0:.1f}/tick, "
-                  f"{host.clicks_skipped} skipped)"
+                  f"{host.clicks_skipped} skipped, {host.click_refreshes} fresh frame(s))"
                   if host.clicks_sent or host.click_bursts or host.clicks_skipped else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
             f"{host.presses} hand press(es)"
@@ -592,6 +593,7 @@ def _summary(host, now, log):
     host.pulse_phase = host.pulse_fallback = host.pulse_skips = 0
     host.pulse_late_sum = 0.0
     host.clicks_sent = host.clicks_skipped = host.click_bursts = host.click_gate_off = 0
+    host.click_refreshes = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -703,10 +705,13 @@ def _default_io():
     def hold(x, y, since, stop, max_s):
         return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3)
 
+    def cptap(x, y, since, ms, gap_ms):   # pulse clicks: passive press with the clicks' own gap
+        return tapper.passive_tap(x, y, since, SETTLE_S, 3, hold_ms=ms, gap_ms=gap_ms)
+
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
             "wait": _phase_wait, "mono": time.monotonic, "default": True,
             "clock": time.time, "input_busy": tapper.input_busy, "free_at": tapper.next_free_at,
-            "wanted": tapper.input_wanted}
+            "wanted": tapper.input_wanted, "cptap": cptap, "click_free_at": tapper.next_free_at}
 
 
 WAKE_WORKFLOW = "floor_manager"   # the auto-fire / floor check (buff_zone.FLOOR_WORKFLOW)
@@ -1864,6 +1869,29 @@ def _clicks_press_ms():
     return ms if ms > 0 else int(getattr(s, "TAP_HOLD_MS", 40))
 
 
+def _clicks_gap_ms():
+    """TRANSMUTE_HOLD_CLICKS_GAP_MS: the gap before each click (0 = INPUT_MIN_GAP_MS)."""
+    ms = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_GAP_MS", 0) or 0)
+    return ms if ms > 0 else int(getattr(s, "INPUT_MIN_GAP_MS", 40))
+
+
+def _clicks_reserve_s(host):
+    """The lead the burst leaves before the next Transmuter tap for the next
+    pulse step's capture and checks: TRANSMUTE_HOLD_CLICKS_RESERVE_MS, or
+    with 0 the step's own lead (frame capture + PULSE_RECAPTURE_S)."""
+    ms = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", 0) or 0)
+    if ms > 0:
+        return ms / 1000.0
+    return (host.frame_capture_s or 0.05) + PULSE_RECAPTURE_S
+
+
+def _clicks_style():
+    """TRANSMUTE_HOLD_CLICKS_STYLE: "taps" (CLICKS presses) or "hold" (one
+    press held over the window, owner 2026-12-20: compare with taps)."""
+    value = str(getattr(s, "TRANSMUTE_HOLD_CLICKS_STYLE", "taps")).strip().lower()
+    return value if value in ("taps", "hold") else "taps"
+
+
 def _clicks_gate():
     """TRANSMUTE_HOLD_CLICKS_GATE: "off" or "marks"."""
     value = str(getattr(s, "TRANSMUTE_HOLD_CLICKS_GATE", "off")).strip().lower()
@@ -1887,8 +1915,14 @@ def _clicks_tag():
     from core import tapper
     if not _clicks_on() or tapper.input_method() != "grpc":
         return ""
-    return (f"+c{_clicks_n()}d{_clicks_delay_ms()}w{_clicks_window_ms()}"
-            f"{'g' if _clicks_gate() == CLICK_MARKS else 'x'}")
+    tag = (f"+c{_clicks_n()}d{_clicks_delay_ms()}w{_clicks_window_ms()}"
+           f"{'g' if _clicks_gate() == CLICK_MARKS else 'x'}")
+    # the fast-click keys only when set (keeps the trial-1 tags unchanged)
+    press = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_PRESS_MS", 0) or 0)
+    gap = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_GAP_MS", 0) or 0)
+    reserve = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", 0) or 0)
+    tag += (f"p{press}" if press else "") + (f"q{gap}" if gap else "") + (f"r{reserve}" if reserve else "")
+    return tag + ("h" if _clicks_style() == "hold" else "")
 
 
 def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
@@ -1913,11 +1947,14 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     now = mono()
     delay = _clicks_delay_ms() / 1000.0
     window = _clicks_window_ms() / 1000.0
-    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0
+    gap_ms = _clicks_gap_ms()
+    gap = gap_ms / 1000.0
     # the next pulse step must still capture and check its frame before the
-    # next Transmuter tap: keep the same reserve its wait leaves
-    # (frame capture + PULSE_RECAPTURE_S), at least the input gap
-    reserve = max(gap, (host.frame_capture_s or 0.05) + PULSE_RECAPTURE_S)
+    # next Transmuter tap: keep its lead (TRANSMUTE_HOLD_CLICKS_RESERVE_MS, or
+    # frame capture + PULSE_RECAPTURE_S), at least the input gap
+    # ... and the Transmuter tap itself waits INPUT_MIN_GAP_MS after the last
+    # click lifts, so never less than that (CodeRabbit, PR #129)
+    reserve = max(gap, float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0, _clicks_reserve_s(host))
     start = landing + delay
     end = min(landing + window, next_tap - reserve)
     gate = _clicks_gate()
@@ -1962,23 +1999,53 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
             _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=labels,
                    presses=[], reason="unmarked")
             return
-    n = _clicks_n()
+    style = _clicks_style()
+    n = 1 if style == "hold" else _clicks_n()
     point = mine_holds.HOLDS[0]
-    free_at = io.get("free_at") or (lambda: 0.0)   # the tapper's pacing: last lift + INPUT_MIN_GAP_MS
+    cptap = io.get("cptap")
+    if cptap is not None:
+        free_at = (lambda: (io.get("click_free_at") or (lambda _g=None: 0.0))(gap_ms))
+        press = (lambda ms: cptap(point[0], point[1], ts, ms, gap_ms))
+    else:                                   # test io: the plain passive tap and pacing
+        free_at = io.get("free_at") or (lambda: 0.0)
+        press = (lambda ms: io["ptap"](point[0], point[1], ts, ms))
     wanted = io.get("wanted") or tapper.input_wanted
     presses = []
     sent = 0
     reason = "count"
+    refreshes = 0
+    refreshed = False
     while sent < n:
         now = mono()
         down = max(now, free_at())          # the press goes out after the input gap
         if down + press_s > end:
             reason = "window"
             break
-        if down > arrived + GATE_VALID_S:
-            reason = "frame expired"
-            host.clicks_skipped += 1
-            break
+        short = down + press_s > arrived + GATE_VALID_S          # the frame cannot cover this press
+        if short or (style == "hold" and not refreshed and end > arrived + GATE_VALID_S):
+            # the frame no longer vouches for this press: a fresh frame (gRPC,
+            # ~7 ms) that shows the mine does (owner 2026-12-20: fill the
+            # window up to the next Transmuter tap). One refresh per press:
+            # a fresh frame that still does not cover it ends the burst
+            # (CodeRabbit, PR #129: no capture loop).
+            # (a hold whose frame covers only part of the window takes one
+            # fresh frame first, to use the whole window)
+            # A refresh that fails (no frame, or not the mine: a menu may be
+            # open) ends the burst, for a hold too.
+            if refreshed and not short:
+                pass                           # a hold after its one refresh: capped below
+            else:
+                fresh = None if refreshed else _click_refresh(io)
+                if fresh is None:
+                    reason = "frame expired"
+                    host.clicks_skipped += 1
+                    break
+                ts, arrived = fresh
+                refreshes += 1
+                refreshed = True
+                host.click_refreshes += 1
+                continue                       # re-plan this press on the fresh frame
+        refreshed = False
         if _stop_evt.is_set():
             reason = "stop"
             host.clicks_skipped += 1
@@ -1993,8 +2060,12 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
             host.clicks_skipped += 1
             break
         t_down = mono()
-        result = io["ptap"](point[0], point[1], ts, press_ms)
-        presses.append([t_down, result])
+        # a hold runs to the window end, but no longer than its frame vouches
+        # for (GATE_VALID_S from the frame's arrival)
+        hold_end = min(end, arrived + GATE_VALID_S)
+        ms = press_ms if style == "taps" else max(press_ms, int((hold_end - down) * 1000))
+        result = press(ms)
+        presses.append([t_down, result] if style == "taps" else [t_down, result, ms])
         if result == "tapped":
             sent += 1
             host.clicks_sent += 1
@@ -2005,7 +2076,19 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     if sent:
         host.click_bursts += 1
     _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=labels,
-           presses=presses, reason=reason)
+           presses=presses, reason=reason, style=style, refreshes=refreshes)
+
+
+def _click_refresh(io):
+    """A fresh frame for the rest of a click burst: (ts, arrival) when it
+    shows the mine HUD, else None. read() is the worker's own frame check."""
+    try:
+        img, ts = io["screen"]()
+    except Exception:
+        return None
+    if img is None or not read(img).get("on_mine"):
+        return None
+    return ts, _mono(io)()
 
 
 def _pulse_phase(host, io, img, ts, start, clock):

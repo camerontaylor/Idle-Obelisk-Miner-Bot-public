@@ -492,6 +492,16 @@ class InputGapTests(unittest.TestCase):
         self.tapper.s.INPUT_METHOD = "adb"
         self.assertEqual(self.tapper.next_free_at(), 0.0)               # adb never paces
 
+    def test_a_passive_tap_can_carry_its_own_gap(self):
+        # pulse clicks (TRANSMUTE_HOLD_CLICKS_GAP_MS): a shorter gap for that touch only
+        self.tapper.tap(10, 10, hold_ms=100)
+        self.assertEqual(self.tapper.passive_tap(20, 20, since_ts=1e12, hold_ms=100, gap_ms=25), "tapped")
+        self.tapper.tap(30, 30, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [0.025, 0.12])
+        self.tapper._last_lift = 1000.0
+        self.assertAlmostEqual(self.tapper.next_free_at(25), 1000.025)
+        self.assertAlmostEqual(self.tapper.next_free_at(0), 1000.12)    # 0 = INPUT_MIN_GAP_MS
+
     def test_input_busy_sees_the_gate_held_or_waited_for(self):
         for method in ("grpc", "adb"):
             with self.subTest(method=method):

@@ -70,6 +70,10 @@ class RunTrialTest(unittest.TestCase):
         "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": 410,
         "TRANSMUTE_HOLD_CLICKS_GATE": "marks",
         "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 70,
+        "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 0,
+        "TRANSMUTE_HOLD_CLICKS_GAP_MS": 0,
+        "TRANSMUTE_HOLD_CLICKS_RESERVE_MS": 0,
+        "TRANSMUTE_HOLD_CLICKS_STYLE": "taps",
     }
 
     def _settings(self):
