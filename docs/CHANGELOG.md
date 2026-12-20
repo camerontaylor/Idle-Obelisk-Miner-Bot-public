@@ -12,6 +12,82 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-20
 
+### A buff park leaves a floor whose sign rotated away (owner, runtime)
+
+- Owner: "floor not star". 13:00 the signs rotated (HUD rotation seen, panel
+  re-read: 50, 51, 58, 59) while a star-buff park held floor 55, which no
+  longer had a sign; the buff park's "stay put" rule (a deeper sign does not
+  move it) never checked that its own floor still has one.
+  `activities.star_park` keeps the park only while the parked floor is in the
+  last sign read; otherwise it moves to the deepest star floor (59 here).
+- Verified: test_policy_activities (new case with the live sign lists).
+
+### No "Exp in excess" rank; Transmuter pulse beside any bomb; Starburst only star parked (owner, runtime)
+
+- Owner: "Remove the exp excess rule." `config/strategies.py` `DEEP_BOMB_ORDER`
+  loses `("exp", "excess")`: on World 3 floors with every stock near 8.3k it had
+  put Exp on auto-fire ahead of the destructive bombs. Exp keeps its "available"
+  entry (last). The legacy shadow (`bomb_policy.deep_pick`) gives Exp no excess
+  rank either, so the "decision differs" journal stays comparable.
+- Owner: "transmute pulse firing can work with anything else in auto except
+  itself." `autofire.HOLD_SLOTS` is every auto-fire bomb but the Transmuter
+  (Plenty, Veinmorpher, Exp, Mega, Infinity, Founders); the long hold's stop
+  check in `transmute_hold.py` reads the same list. A slot bomb with no tracked
+  count (Founders) is judged by the worker's frame check only.
+- Owner: "Starburst should never be used when not on a star parked." New suit
+  condition `star_parked` (activity `star_park` / `star_follow` on its star
+  floor): Elixir + Starburst. The `always` row of `stars_bars` and `stars_gold`
+  is now Elixir + Void (the pre-2026-12-16 pair); Plenty rows unchanged. The
+  interim comparison pairs (`drone_suits.PAIRS`) follow the non-park pair.
+- Verified: named test files (policy autofire, legacy autofire, arbiter
+  cutover, transmute hold, chain/drones, drone suits, suits pulse, autoplay).
+  Live 12:23: Mega on auto-fire on floor 78 with "pulse: firing the Transmuter
+  (slow) while mega auto-fires"; Elixir + Void while climbing.
+- Fix (same day): the live suit call `floors._settle_suits` built its facts
+  with `facts.live()` without the activity or the parked view, so a star park
+  (floor 55, 12:45) kept Elixir + Void. It now passes the check's decision
+  activity and `state.star_floor_active` (`facts.live(parked=...)`); test
+  `StarParkedLivePathTest` goes through `_settle_suits`.
+
+### Upgrade Pickaxe farms Resinite on floor 76 (owner, runtime)
+
+- Owner ~11:40, with frames of the rows: the All Worlds Upgrade Pickaxe row "does a couple of upgrades per resource, for all resources" (Omeletite 92-94, Resinite 10.6e9/59.6e9 at 95/171); W3 Pickaxe Damage reads 8/50 (done at 7). `Upgrade Pickaxe 99`: costs Resinite, `farm_floor` 76 (Resinite / Impactium 50/50, the likely next resource; deepest was 75, so the target climbs there). The buy itself reads the row's have/need line, so only the farm floor and the purchase reservation use the name. Not built: reading the row's bar icon to follow the resource by itself.
+- Tests: test_upgrade_targets.
+
+### Upgrade Pickaxe target 99 (owner, runtime)
+
+- Owner ~11:35: "I thought I lowered it to 7." The "tier 7" request covered the pickaxe row too: ten more levels became seven, 92 + 7 = 99 (was 102; it read 95/102 at 11:33). `Upgrade Pickaxe 102` -> `Upgrade Pickaxe 99`; the deploy's PRE step (bot stopped) moved its saved progress and the arm to the new name.
+- Tests: test_upgrade_targets.
+
+### Star sign reads wait for their own Floor Select tab; incomplete Upgrades scans keep the target (runtime)
+
+- Owner ~11:00, with a Floor Select frame on the World 3 tab (miner on 75): "Star chasing might be confused with w3 tab". The panel opens on the current floor's world (World 3 now); the sign read tapped the World 1 tab, slept 0.8 s and read whatever showed, and the World 2 read did the same, so a slow or dropped tab switch read World 3 signs as World 1/2 floors. `floors._show_tab` now taps a tab and waits until `panel_world` shows it (one more tap, then no read); a tab that never shows leaves the remembered star floors as they were.
+- Watcher 11:00: "Upgrade Pickaxe 102: page check failed (scan incomplete)" 10:23 released the target at once. An incomplete scan now keeps the hold like "page did not open" (60 s, up to 5 in a row).
+- Tests: test_targets, test_star_parity, test_upgrade_targets; test_autoplay, test_zodiac.
+
+### World 3 pickaxe targets lowered to 7 (owner, runtime)
+
+- Owner ~10:10: "Lower target for w3 upgrades to tier 7 from 10." `W3 Pickaxe Damage 10` -> `W3 Pickaxe Damage 7` (level 7; it read 6/50 at 08:53) and `Workshop W3 Pickaxe Damage 10` -> `Workshop W3 Pickaxe Damage 7` (7 purchases; levels 1-7 ~6.3e13 / 5.1e13 / 3.8e13 Arcusite / Phalanxite / Guardium by the wiki). Upgrade Pickaxe 102 (the All Worlds row) unchanged. The deploy's PRE step (bot stopped) moved the renamed steps' saved progress in `temp/targets.json` (levels, cost reads, counts) to the new names.
+- Tests: test_upgrade_targets.
+
+### Fewer Floor Select opens on a held floor; an Upgrades page that did not open keeps the target (runtime)
+
+- Watcher 10:00: 11x "floor claim: target_farm -> floor panel did not open" (09:18-09:25) and 4 more (09:49-09:50); "Upgrade Pickaxe 102: page check failed (page did not open)" 09:28 and "W3 Pickaxe Damage 10" 09:45 released both targets. The target claim opened Floor Select every ~31 s only to read "on floor 73" (the panel button was not covered on a 10:00 frame; the failures come in bursts).
+- `features/actuators/floor.py`: a move claim for the floor the miner is exactly known to be on (tracked floor not stale) skips the panel for `KNOWN_FLOOR_RECHECK_S` (300 s) after Floor Select last showed it there ("on floor 73 (tracked)"); Auto stays off and the target's farm mark is kept. Any move forgets the confirmation.
+- `features/targets.py` `upgrades_tick`: "page did not open" keeps the hold and looks again in 60 s, up to `PAGE_OPEN_TRIES` (5) in a row, as on the Construct/Workshop pages since 2026-12-19.
+- Judged as intended or transient: "W3 Pickaxe Damage 10 ... held for Upgrade Pickaxe 102 (Omeletite: an amount is not known)" 09:40 (right after a pickaxe buy its level was 94 while its stored cost was for 93, so the earlier target's need was unknown and the hold is the safe answer); one stats_export abort 09:55; one "[SUITS] Drones page did not open" 09:02.
+- Tests: test_floor_actuator, test_upgrade_targets; test_targets, test_autoplay, test_star_parity.
+
+### World 3 level boxes read (runtime)
+
+- Watcher 09:00: W3 Pickaxe Damage 10 tapped Buy six times (08:21-08:53), each "0/10 ... Buy tapped, no visible change". The buys took: the cost grew 8.07e9 x N (4.03e10, 4.84e10, 5.65e10) and the after-Buy frame shows "6/50". A World 3 row's level box has a green outline 34-40 px above the row top, not the black one 40-49 px above, so `upgrade_rows.has_level_box` said "no box" and the level read 0. It now also takes the green outline.
+- Fixture `tests/data/metrics/upgrades_w3_pickaxe_damage_6_50.png` (the 08:53 after-Buy frame). Tests: test_upgrade_rows, test_upgrade_targets.
+
+### Upgrade Pickaxe 102 first (owner, runtime)
+
+- Owner ~08:30, with a screenshot of the Upgrade Pickaxe row (92/171, Omeletite 8.06e9/53.7e9): "This one first please". `Upgrade Pickaxe 102` now comes before `W3 Pickaxe Damage 10` in the queue. The armed target keeps priority over the queue order, so the deploy's PRE step (bot stopped) removed the saved arm (`_armed` "W3 Pickaxe Damage 10", `_armed_page`) from `temp/targets.json`; both farm Omeletite on floor 73.
+- Tests: test_upgrade_targets.
+
 ### Archaeology read: glyphs "4", "Q", "b"; rows 28-31 exact, branch `arch-glyphs-4qb`
 
 - Problem: the first live read after stage 20 (13:55) failed the stat split (Strength 4 and Agility 4 read "?": no stat-box "4") and read row 31 as "Duake Attacks +1, ?uake Cooldown -2s" and row 29 as "... Ahility Cooldowns -1s" (no "Q", no "b").

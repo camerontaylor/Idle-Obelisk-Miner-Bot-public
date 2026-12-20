@@ -32,6 +32,9 @@ names the rows, top row wins):
                        transmute+pulse pulses (no protocol uses it since
                        2026-12-16)
    3 transmuter_in_use - the Transmuter is the auto-fire bomb
+   3b star_parked    - parked on a star floor (star_park / star_follow on
+                       its star floor; owner 2026-12-20: the only row that
+                       wears Starburst)
    4 always          - every other bomb
 
 Protocol `stars_gold` (owner 2026-12-12: super stars and gold; 2026-12-16:
@@ -144,6 +147,12 @@ def _condition_holds(condition, f):
         return bool(f.veinmorph_engaged)
     if condition == "transmuter_in_use":
         return bool(f.transmuter_in_use)
+    if condition == "star_parked":
+        # Owner 2026-12-20: Starburst only while parked on a star floor (the
+        # star_park or star_follow activity, the miner on its star floor),
+        # with a known slot like "always".
+        return (f.activity in ("star_park", "star_follow") and bool(f.parked)
+                and f.applied is not None and bool(f.applied_exact))
     if condition == "always":
         # review P2 (PR #29): an unknown slot (an unsure icon after a restart
         # or prestige) may be Plenty firing; "every other bomb" needs a known

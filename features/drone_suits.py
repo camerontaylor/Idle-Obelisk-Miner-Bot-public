@@ -248,8 +248,10 @@ def _open_suits(screen, tap, sleep, log):
 # 2026-12-16: "I want the swap triggered and enacted immediately" - no hold
 # before a swap and no wait after a successful one; only a failed visit waits
 # (PAIR_RETRY_S, doubling to PAIR_BACKOFF_MAX_S).
-PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("elixir", "starburst")}
-PAIR_OTHER = ("elixir", "starburst")   # every other known slot (exp, transmuter, off, ...)
+# Owner 2026-12-20: Starburst only on a star park (the protocol's star_parked
+# row); this bomb-only interim cannot see a park, so it names the other pair.
+PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("elixir", "void")}
+PAIR_OTHER = ("elixir", "void")   # every other known slot (exp, transmuter, off, ...)
 PAIR_RETRY_S = 120.0         # after a failed visit only
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
 PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this

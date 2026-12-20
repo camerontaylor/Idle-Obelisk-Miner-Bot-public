@@ -2115,7 +2115,13 @@ def _settle_suits(screen, tap, sleep, log, p):
     from features import drone_suits
     from features.policy import drones as drone_policy, facts
     applied = _applied if p["decided"] else p["applied"]
+    # Owner 2026-12-20 (Starburst only star parked): the suit's star_parked row
+    # needs the activity of this check's decision and the parked view the
+    # floor actuator keeps (state.star_floor_active).
+    decision = last_decision[0] if last_decision else None
+    activity = str(getattr(decision, "activity", None) or "climb")
     suit_facts = facts.live(floor=p["floor"], exact=p["exact"], applied=applied, hunting=p["hunting"],
+                            activity=activity, parked=bool(getattr(state, "star_floor_active", False)),
                             strategy=policy.current(), cfg=p["cfg"],
                             paused=bool(getattr(state, "automation_paused", False)),
                             target_floor=getattr(state, "target_floor", None),
@@ -2768,15 +2774,31 @@ def star_max_floor():
     return cap if cap > 0 else None
 
 
+def _show_tab(screen, tap, sleep, world):
+    """Tap a Floor Select world tab and return a frame that shows that tab
+    (one more tap if the first did not take), or None. 2026-12-20 (owner:
+    "Star chasing might be confused with w3 tab"): the panel opens on the
+    current floor's world, World 3 since the climb, and the sign read took
+    whatever was shown 0.8 s after the tap, so a slow or dropped tab switch
+    read World 3 signs as World 1 (or World 2) floors."""
+    for _attempt in range(2):
+        tap(*WORLD_TABS[world - 1])
+        img, ok = poll_frames(screen, lambda im: panel_world(im) == world, 0.8, sleep=sleep)
+        if ok:
+            return img
+    return None
+
+
 def _world2_signs(screen, tap, sleep, names=None):
     """On the open floor panel: switch to the World 2 tab and read its sign
-    floors (+42). [] when World 2 is locked or unreadable. Owner 2026-12-06:
-    star tracking in World 2 (the Deepsea veins for the Beach unlock). The tab
-    has World 1's row layout (tests/data/floors/floor_panel_world2_current_44)."""
-    tap(*WORLD2_TAB)
-    sleep(0.8)
-    img = screen()
-    if img is None or not world_has_floors(img):
+    floors (+42). [] when World 2 is locked, None when the tab did not show
+    (the caller keeps the remembered list). Owner 2026-12-06: star tracking
+    in World 2 (the Deepsea veins for the Beach unlock). The tab has World
+    1's row layout (tests/data/floors/floor_panel_world2_current_44)."""
+    img = _show_tab(screen, tap, sleep, 2)
+    if img is None:
+        return None
+    if not world_has_floors(img):
         return []
     try:   # the latest World 2 panel, for checking the sign read by eye
         cv2.imwrite(str(s.TEMP_DIR / "floor_panel_world2_last.png"), img)
@@ -2800,11 +2822,10 @@ def _read_sign_panel(screen, tap, sleep):
     if opened is None:
         return None, 1
     _note_panel(opened)
-    tap(*WORLD1_TAB)
-    sleep(0.8)
-    img = screen()
+    img = _show_tab(screen, tap, sleep, 1)
     if img is None:
-        # A failed capture must not wipe the remembered star floors.
+        # A failed capture, or the World 1 tab never showed: the remembered
+        # star floors stay.
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return None, 1
@@ -2814,8 +2835,13 @@ def _read_sign_panel(screen, tap, sleep):
     # no floors; _max_floor is unknown after a restart).
     tab = 1
     if _max_floor is None or _max_floor > WORLD1_LAST:
-        floors = floors + _world2_signs(screen, tap, sleep, names)
+        more = _world2_signs(screen, tap, sleep, names)
         tab = 2
+        if more is None:
+            tap(*PANEL_CLOSE)
+            sleep(0.5)
+            return None, 1
+        floors = floors + more
     # The activities read the star floors from the beliefs; this is a record
     # of the panel look. A verified read replaces the remembered list, even
     # when it found no star floor.

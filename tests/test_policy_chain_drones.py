@@ -217,20 +217,40 @@ class SuitTableTest(unittest.TestCase):
         self.assertEqual((want, urgent), (("chain", "midas"), False))
         self.assertIn("plenty_in_use", why)
 
-    def test_veinmorph_in_use_wears_elixir_and_starburst(self):
-        """Owner 2026-12-16: Midas only with Plenty; the Veinmorpher (was Void
-        + Elixir) wears Elixir + Starburst like every bomb that is not Plenty."""
+    def test_veinmorph_in_use_wears_elixir_and_void(self):
+        """Owner 2026-12-16: Midas only with Plenty; owner 2026-12-20:
+        Starburst only on a star park, so the Veinmorpher off a park wears
+        Elixir + Void like every bomb that is not Plenty."""
         want, urgent, why = drones.suit(live(applied="veinmorph"))
-        self.assertEqual((want, urgent), (("elixir", "starburst"), False))
+        self.assertEqual((want, urgent), (("elixir", "void"), False))
         self.assertIn("always", why)
 
-    def test_other_bombs_wear_elixir_and_starburst(self):
+    def test_other_bombs_wear_elixir_and_void(self):
         for applied in ("exp", "transmuter", "mega", "infinity", "off"):
-            self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "starburst"), False),
+            self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "void"), False),
                              applied)
         self.assertEqual(drones.suit(live(applied=None))[:2], (None, False))   # unknown slot: leave
         unsure = dataclasses.replace(live(applied="exp"), applied_exact=False)
         self.assertEqual(drones.suit(unsure)[:2], (None, False))              # remembered, unsure: leave
+
+    def test_starburst_only_on_a_star_park(self):
+        """Owner 2026-12-20: "Starburst should never be used when not on a
+        star parked": star_park / star_follow on the star floor wears Elixir +
+        Starburst (Plenty keeps its pair), any other activity does not."""
+        for protocol in ("stars_gold", "stars_bars"):
+            rows = strategy(drones={"protocol": protocol})
+            for activity in ("star_park", "star_follow"):
+                f = dataclasses.replace(live(applied="veinmorph", strategy=rows),
+                                        activity=activity, parked=True)
+                want, _urgent, why = drones.suit(f)
+                self.assertEqual(want, ("elixir", "starburst"), (protocol, activity))
+                self.assertIn("star_parked", why)
+                # not yet on the star floor: no Starburst
+                off_floor = dataclasses.replace(f, parked=False)
+                self.assertEqual(drones.suit(off_floor)[0], ("elixir", "void"), (protocol, activity))
+            for activity in ("climb", "target_farm", "vein_spend", "delve"):
+                f = dataclasses.replace(live(applied="exp", strategy=rows), activity=activity, parked=True)
+                self.assertNotIn("starburst", drones.suit(f)[0], (protocol, activity))
 
     def test_vein_farm_wears_veinseeker_and_void(self):
         """Owner 2026-12-19: locked on a floor to harvest veins -> Veinseeker +

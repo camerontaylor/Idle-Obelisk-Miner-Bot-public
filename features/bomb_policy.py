@@ -297,12 +297,14 @@ def deep_pick(want, *, counts, applied, vein_ok, vein_avail_ok, deep, ex, ex_ran
     reason "" = `want` unchanged."""
     cats = {n: deep_category(counts.get(n), applied == n, ex, ex_range) for n in order}
     ok = {n: n != "veinmorph" or vein_ok for n in order}
-    rich = [n for n in order if ok[n] and cats[n] == "excess"]
+    # Owner 2026-12-20: an Exp stock in excess no longer outranks the rest
+    # (config/strategies.py DEEP_BOMB_ORDER has no "exp excess" entry).
+    rich = [n for n in order if ok[n] and cats[n] == "excess" and n != "exp"]
     if rich:
         return rich[0], f"{rich[0]} {counts[rich[0]]} in excess (>= {ex}), most valuable"
     if deep:
         return want, ""
-    avail = [n for n in order if ok[n] and cats[n] == "available"
+    avail = [n for n in order if ok[n] and (cats[n] == "available" or (n == "exp" and cats[n] == "excess"))
              and (n != "veinmorph" or vein_avail_ok)]
     if avail:
         return avail[0], f"{avail[0]} {counts[avail[0]]} available, most valuable (none in excess)"

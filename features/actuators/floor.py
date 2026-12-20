@@ -177,6 +177,12 @@ def _auto(on, screen, tap, sleep, log):
     return f"floor Auto still not {want}"
 
 
+# Floor -> when Floor Select last showed the miner on it (a claim for that
+# floor skips the panel while the tracked floor is exact and this is recent).
+KNOWN_FLOOR_RECHECK_S = 300.0
+_panel_confirmed = {}
+
+
 def _exact_floor(beliefs):
     try:
         floor = beliefs["floor"]
@@ -283,12 +289,30 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         if action.why.startswith(("Smart Craft trip", "guessed floor")):
             return action.why
         return result
+    exact = _exact_floor(beliefs)
+    if exact == action.floor and now - _panel_confirmed.get(action.floor, 0.0) < KNOWN_FLOOR_RECHECK_S:
+        # 2026-12-20: a target claim on its farm floor opened Floor Select every
+        # ~31 s only to read "on floor 73"; the opens failed in bursts ("floor
+        # panel did not open" x11 09:18-09:25) and a failed page/panel open
+        # released the target. The exact tracked floor is enough between
+        # panel confirmations (one every KNOWN_FLOOR_RECHECK_S).
+        if _read(claim, "activity") == "target_farm":
+            from features import targets
+            targets.note_farmed(action.floor)
+        _auto(False, screen, tap, sleep, log)
+        _sync_legacy(claim, action, beliefs)
+        return f"on floor {action.floor} (tracked)"
     # A move: `targets.move_to` reads the panel and checks the green current
     # button itself. A failed move is retried on the next tick: the target's
     # `_farm_floor` mark and the legacy views are updated only after a
     # successful result, so a failed move cannot look like success.
     from features import targets
     result = targets.move_to(screen, tap, sleep, action.floor)
+    if result.startswith("on floor"):
+        _panel_confirmed.clear()
+        _panel_confirmed[action.floor] = now
+    elif result.startswith("moved"):
+        _panel_confirmed.clear()
     if result.startswith(("moved", "on floor")):
         if _read(claim, "activity") == "target_farm":
             targets.note_farmed(action.floor)

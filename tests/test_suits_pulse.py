@@ -36,19 +36,20 @@ def suit(**kw):
 class PulseSlotTest(unittest.TestCase):
     """stars_gold (the live protocol) honours the pulsed bomb. Owner
     2026-12-16: every slot that is not Plenty (main or pulsed) wears
-    Elixir + Starburst."""
+    Elixir + Starburst; owner 2026-12-20: Starburst only on a star park, so
+    off a park that is Elixir + Void."""
 
-    def test_the_pulsed_veinmorpher_wears_elixir_and_starburst(self):
+    def test_the_pulsed_veinmorpher_wears_elixir_and_void(self):
         self.assertEqual(suit(applied="transmuter", pulse_bomb="veinmorph", strategy=GOLD),
-                         ("elixir", "starburst"))
+                         ("elixir", "void"))
 
     def test_the_pulsed_plenty_wears_its_pair(self):
         self.assertEqual(suit(applied="transmuter", pulse_bomb="plenty", strategy=GOLD),
                          ("chain", "midas"))
 
-    def test_no_plenty_wears_elixir_and_starburst(self):
+    def test_no_plenty_wears_elixir_and_void(self):
         for applied in ("transmuter", "veinmorph", "exp", "mega", "off"):
-            self.assertEqual(suit(applied=applied, strategy=GOLD), ("elixir", "starburst"), applied)
+            self.assertEqual(suit(applied=applied, strategy=GOLD), ("elixir", "void"), applied)
         self.assertEqual(suit(applied="plenty", strategy=GOLD), ("chain", "midas"))
         self.assertIsNone(suit(applied=None, strategy=GOLD))     # an unsure slot may be Plenty
 
@@ -61,7 +62,9 @@ class StarsBarsTest(unittest.TestCase):
     def test_rows_validate(self):
         self.assertEqual(strategies.suit_rows("stars_bars"),
                          (("vein_farm", ("veinseeker", "void")),     # owner 2026-12-19: a target farming veins
-                          ("plenty_in_use", ("chain", "void")), ("always", ("elixir", "starburst"))))
+                          ("plenty_in_use", ("chain", "void")),
+                          ("star_parked", ("elixir", "starburst")),   # owner 2026-12-20
+                          ("always", ("elixir", "void"))))
         self.assertIn("stars_bars", strategies.SUIT_PROTOCOL_CHOICES)
 
     def test_plenty_on_auto_or_pulsed(self):
@@ -72,13 +75,13 @@ class StarsBarsTest(unittest.TestCase):
         for applied, pulse in (("veinmorph", None), ("transmuter", "veinmorph"), ("transmuter", None),
                                ("exp", None), ("mega", None)):
             self.assertEqual(suit(applied=applied, pulse_bomb=pulse, strategy=BARS),
-                             ("elixir", "starburst"), (applied, pulse))
+                             ("elixir", "void"), (applied, pulse))
 
     def test_an_unknown_slot_leaves_the_suits(self):
         """Review P2: an unsure slot icon may be Plenty firing."""
         self.assertIsNone(suit(applied=None, strategy=BARS))
         self.assertEqual(suit(applied=None, pulse_bomb="plenty", strategy=BARS), ("chain", "void"))
-        self.assertEqual(suit(applied="off", strategy=BARS), ("elixir", "starburst"))
+        self.assertEqual(suit(applied="off", strategy=BARS), ("elixir", "void"))
 
     def test_guards_still_apply(self):
         self.assertIsNone(suit(applied="plenty", paused=True, strategy=BARS))
@@ -124,3 +127,33 @@ class FloorsPulseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StarParkedLivePathTest(unittest.TestCase):
+    """Owner 2026-12-20: Starburst only star parked. The live suit call
+    (`floors._settle_suits`) must hand the decision's activity and the parked
+    view to the facts; deploy 173ff3e did not, so a star park kept Elixir +
+    Void."""
+
+    def settle(self, activity, parked):
+        p = {"floor": 55, "exact": True, "hunting": False, "cfg": {}, "hold_mode": "off",
+             "decided": False, "applied": "exp", "force": False}
+        decision = types.SimpleNamespace(activity=activity)
+        with mock.patch.object(floors, "last_decision", (decision, {})), \
+                mock.patch.object(floors.state, "star_floor_active", parked, create=True), \
+                mock.patch.object(floors.state, "automation_paused", False, create=True), \
+                mock.patch.object(floors.policy, "current", return_value=BARS), \
+                mock.patch.object(floors, "hold_pulse", return_value=None), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch("features.drone_suits.settle", return_value={"status": "shadow"}) as settle:
+            floors._settle_suits(None, None, None, lambda m: None, p)
+        return floors.last_trace["suit_table"], settle
+
+    def test_a_star_park_wears_starburst(self):
+        want, settle = self.settle("star_park", True)
+        self.assertEqual(want, ("elixir", "starburst"))
+        self.assertEqual(settle.call_args.args[4], ("elixir", "starburst"))
+
+    def test_off_a_park_no_starburst(self):
+        self.assertEqual(self.settle("climb", False)[0], ("elixir", "void"))
+        self.assertEqual(self.settle("star_park", False)[0], ("elixir", "void"))

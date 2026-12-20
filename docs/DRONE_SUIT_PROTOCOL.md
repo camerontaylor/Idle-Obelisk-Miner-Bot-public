@@ -1,5 +1,10 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-20 (owner):** "Starburst should never be used when not on a
+> star parked." New condition `star_parked` (the `star_park` or `star_follow`
+> activity, the miner on its star floor): Elixir + Starburst, after the Plenty
+> row. The `always` row of `stars_gold` and `stars_bars` is Elixir + Void.
+
 > **Update 2026-12-19 (owner):** "When locked on a floor to harvest veins, the
 > drone swapping mechanism should switch to vein drone and void." New condition
 > `vein_farm` (a `target_upgrade` step holds its vein zone's last floor for the

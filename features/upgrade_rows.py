@@ -114,10 +114,22 @@ def find_rows(img):
 
 
 def has_level_box(img, top):
-    """The level box's pure black outline 40-49 px above the row top."""
+    """The level box's pure black outline 40-49 px above the row top, or a
+    World 3 box's green outline 34-40 px above it (2026-12-20: "6/50" over
+    the green Pickaxe Damage row read as level 0, so six real buys looked
+    unconfirmed)."""
     x1, x2 = LEVEL_X[0] + 10, LEVEL_X[1] - 10
-    return any(float((img[top - dy, x1:x2].max(axis=1) < 10).mean()) > 0.9
-               for dy in range(40, 50) if top - dy >= 0)
+    if any(float((img[top - dy, x1:x2].max(axis=1) < 10).mean()) > 0.9
+           for dy in range(40, 50) if top - dy >= 0):
+        return True
+    for dy in range(34, 41):
+        if top - dy < 0:
+            continue
+        line = img[top - dy, x1:x2].astype(np.int16)
+        b, g, r = line[:, 0], line[:, 1], line[:, 2]
+        if float(((g > 85) & (g > r + 50) & (g > b + 50)).mean()) > 0.9:
+            return True
+    return False
 
 
 def level_at(img, top):

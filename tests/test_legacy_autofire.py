@@ -50,9 +50,9 @@ class ReverseShadowTest(unittest.TestCase):
         buff, and the count read this check only for star hunting. Both
         inputs are in `Obs`: `exp` (this check) and `exp_mem`."""
         shallow = dict(floor=20, exact=20, applied="plenty",
-                       early={"plenty": 200, "transmuter": 0}, resource_min=1050)
+                       early={"plenty": 0, "transmuter": 0}, resource_min=1050)
         self.assertEqual(legacy.decide(obs(**shallow, exp=None, exp_mem=1200))[0], "exp")
-        self.assertEqual(legacy.decide(obs(**shallow, exp=None, exp_mem=None))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(**shallow, exp=None, exp_mem=None))[0], "off")
 
     def test_a_guessed_floor_keeps_what_is_applied(self):
         # Owner 2026-12-12: "when uncertain ... continuing with whatever it was doing".
@@ -83,8 +83,10 @@ class ReverseShadowTest(unittest.TestCase):
                                         floor=45, exact=45))
         self.assertEqual(bomb, "early")
         self.assertTrue(any("Exp Bomb held below floor 60" in r for r in reasons), reasons)
-        self.assertEqual(legacy.decide(obs(**pick, floor=60, exact=60))[0], "exp")
-        self.assertEqual(legacy.decide(obs(**dict(pick, exp_min_floor=0), floor=45, exact=45))[0], "exp")
+        # Exp has no excess rank (owner 2026-12-20): with Plenty empty it fires
+        dry = dict(pick, early={"plenty": 0, "transmuter": 0})
+        self.assertEqual(legacy.decide(obs(**dry, floor=60, exact=60))[0], "exp")
+        self.assertEqual(legacy.decide(obs(**dict(dry, exp_min_floor=0), floor=45, exact=45))[0], "exp")
         # a guessed floor counts (live 2988c5c): below the floor the applied
         # Exp is replaced, at or above it the applied Exp stays
         self.assertEqual(legacy.decide(obs(**dict(pick, applied="exp"), floor=None,
@@ -212,8 +214,9 @@ class DeepResourceBombsShadowTest(unittest.TestCase):
                          "plenty")
         self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", exp_min_floor=60,
                                           **low))[0], "transmuter")
-        # with Exp in the order (no limit) the excess stock wins
-        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **low))[0], "exp")
+        # with Exp in the order (no limit) the available Plenty still wins:
+        # Exp has no excess rank (owner 2026-12-20)
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **low))[0], "plenty")
 
     def test_the_exp_limit_fallback_is_plenty_under_plenty(self):
         # the 3x buff override picks Exp whatever the order says; the limit's
@@ -238,9 +241,9 @@ class DeepResourceBombsShadowTest(unittest.TestCase):
                     early={"plenty": 800, "transmuter": 2900})
         self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **park))[0],
                          "transmuter")
-        # Exp in the parked order is in excess here: it outranks the available
-        # Plenty, as the live parked pick did without a limit
-        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **park))[0], "exp")
+        # Exp in the parked order is in excess here, but has no excess rank
+        # (owner 2026-12-20): the available Plenty comes first
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **park))[0], "plenty")
         # below EXP_MIN_FLOOR on the parked floor, Exp is out of the order
         self.assertEqual(legacy.decide(obs(deep_choice="plenty", exp_min_floor=60,
                                           **park))[0], "plenty")

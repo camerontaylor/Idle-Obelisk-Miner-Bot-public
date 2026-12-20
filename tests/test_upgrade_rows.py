@@ -148,6 +148,13 @@ class World3AndPickaxeRowTest(unittest.TestCase):
         self.assertEqual(ur.find_rows(img), [320, 493, 667, 840, 1107])
         self.assertEqual(ur.level_cap_at(img, 1107), (0, None))
 
+    def test_a_world3_level_box_has_a_green_outline(self):
+        # 2026-12-20 08:53 live: "6/50" read as level 0, so the buys looked unconfirmed
+        img = cv2.imread(str(DATA / "upgrades_w3_pickaxe_damage_6_50.png"))
+        self.assertEqual(ur.find_rows(img)[-1], 1217)
+        self.assertEqual(ur.level_cap_at(img, 1217), (6, 50))
+        self.assertEqual(ur.level_cap_at(img, 950), (12, 40))      # a World 2 box still reads
+
     def test_the_upgrade_pickaxe_row_under_the_all_worlds_heading(self):
         img = cv2.imread(str(DATA / "upgrades_all_pickaxe_92_171.png"))
         top = ur.pickaxe_row_top(img)

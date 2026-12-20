@@ -431,6 +431,31 @@ class UpgradesTickTest(_Base):
         self.assertEqual(targets.level_read(NAME), 13)
         self.assertIn(f"[TARGET] {NAME}: armed (Plenty+Transmuter 2058); prestige held", self.logs)
 
+    def test_a_page_that_did_not_open_keeps_the_target_armed(self):
+        # 2026-12-20 09:28 / 09:45: both World 3 targets were released for it
+        self.arm()
+        targets._open_fails.clear()
+        with mock.patch.object(targets, "_upgrades_data_check", return_value=None):
+            for i in range(targets.PAGE_OPEN_TRIES - 1):
+                targets._last_check = 0.0
+                r = self.tick(check=lambda *a, **k: ("page did not open", None, False))
+                self.assertEqual(r, "page did not open")
+                self.assertTrue(targets._armed)
+                self.assertEqual(state.target_hold, NAME)
+            targets._last_check = 0.0
+            self.tick(check=lambda *a, **k: ("page did not open", None, False))
+        self.assertFalse(targets._armed)                     # the 5th in a row releases
+        self.assertTrue(any("still armed, again in" in m for m in self.logs))
+        targets._open_fails.clear()
+        # an incomplete scan says nothing about the row either (10:23 live)
+        self.arm()
+        with mock.patch.object(targets, "_upgrades_data_check", return_value=None):
+            targets._last_check = 0.0
+            r = self.tick(check=lambda *a, **k: (targets.SCAN_INCOMPLETE, None, False))
+        self.assertEqual(r, targets.SCAN_INCOMPLETE)
+        self.assertTrue(targets._armed)
+        targets._open_fails.clear()
+
     def test_a_failed_buy_is_logged_and_rechecked_soon(self):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             if not allow_buy:
@@ -835,8 +860,8 @@ class UpgradesNavigationTest(_Base):
         # (owner 2026-12-20: the three World 3 pickaxe targets before Platinize 9)
         self.assertEqual(names[-9:], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
                                       "Rainbow Floor Multi 10", "Challenge: mine floor 61",
-                                      "W3 Pickaxe Damage 10", "Upgrade Pickaxe 102",
-                                      "Workshop W3 Pickaxe Damage 10", "Platinize Statue 9 (Valley)"])
+                                      "Upgrade Pickaxe 99", "W3 Pickaxe Damage 7",
+                                      "Workshop W3 Pickaxe Damage 7", "Platinize Statue 9 (Valley)"])
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
         self.assertFalse(step.get("_disabled"))
         self.assertEqual((step["page"], step["row"], step["level"], step["costs"], step["arm_floor"]),
@@ -900,13 +925,14 @@ class UpgradesNavigationTest(_Base):
         from config.validation import validate_workflows
         from features import ore_map
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
-        w3, pick, shop = steps[-4:-1]
+        pick, w3, shop = steps[-4:-1]          # owner 2026-12-20: Upgrade Pickaxe first
         self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
-                         ("W3 Pickaxe Damage 10", "upgrades", "w3_pickaxe_damage", 10, "Omeletite", 73))
+                         ("W3 Pickaxe Damage 7", "upgrades", "w3_pickaxe_damage", 7, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
-                         ("Upgrade Pickaxe 102", "upgrades", upgrade_rows.PICKAXE_ROW, 102, "Omeletite"))
+                         ("Upgrade Pickaxe 99", "upgrades", upgrade_rows.PICKAXE_ROW, 99, "Resinite"))
+        self.assertEqual(pick["farm_floor"], 76)          # Resinite / Impactium 50/50
         self.assertEqual((shop["name"], shop["page"], shop["costs"], shop["purchases"]),
-                         ("Workshop W3 Pickaxe Damage 10", "workshop", "Arcusite,Phalanxite,Guardium", 10))
+                         ("Workshop W3 Pickaxe Damage 7", "workshop", "Arcusite,Phalanxite,Guardium", 7))
         for step in (w3, pick, shop):
             self.assertFalse(step.get("_disabled"))
             self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))

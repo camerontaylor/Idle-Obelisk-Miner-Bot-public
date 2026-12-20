@@ -332,6 +332,26 @@ class MoveToWorldTests(unittest.TestCase):
         finally:
             floors._max_floor = old
 
+    def test_the_sign_read_waits_for_its_own_tab(self):
+        # owner 2026-12-20: "Star chasing might be confused with w3 tab": the
+        # panel opens on World 3; a tab switch that does not show is no read
+        world3 = _floor_img("floor_panel_world3_73_74.png")
+        world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
+        taps = []
+        self.assertIsNone(floors._show_tab(lambda: world3, lambda *xy: taps.append(xy), lambda _s: None, 1))
+        self.assertEqual(taps, [floors.WORLD1_TAB, floors.WORLD1_TAB])     # one more tap, then give up
+        self.assertIs(floors._show_tab(lambda: world2, lambda *xy: None, lambda _s: None, 2), world2)
+        old = (floors._sign_floors, floors._max_floor)
+        try:
+            floors._sign_floors, floors._max_floor = (47, 53), 75
+            with mock.patch.object(floors, "_open_panel", return_value=world3), \
+                    mock.patch.object(floors, "_note_panel"):
+                out = floors._read_sign_panel(lambda: world3, lambda *xy: None, lambda _s: None)
+            self.assertEqual(out, (None, 1))
+            self.assertEqual(floors._sign_floors, (47, 53))      # the remembered list stays
+        finally:
+            floors._sign_floors, floors._max_floor = old
+
     def test_a_locked_target_world_keeps_the_old_wait(self):
         # A locked world draws no floor buttons: the poll runs to the old 0.8 s
         # and the move continues as before (read only, never fails).

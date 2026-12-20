@@ -565,8 +565,9 @@ def hold_mode(f):
 
 
 # Owner 2026-12-16: the Transmuter pulse (long / pulse / alternate) also runs
-# while the Veinmorpher is the auto-fire bomb, not only Plenty.
-HOLD_SLOTS = ("plenty", "veinmorph")
+# while the Veinmorpher is the auto-fire bomb, not only Plenty. Owner
+# 2026-12-20: it runs beside any bomb on auto-fire except the Transmuter itself.
+HOLD_SLOTS = ("plenty", "veinmorph", "exp", "mega", "infinity", "founders")
 
 
 def _hold_applies(f, mode=None, slot=None):
@@ -590,8 +591,10 @@ def _hold_applies(f, mode=None, slot=None):
     slot = hold_bands.SLOT_BOMB[mode] if slot is None else slot
     if mode != "inverted":
         start = f.stocks.start
-        if not (hold_bands.stocked(f.count(slot), start, f.hold_running)
-                and hold_bands.stocked(f.count("transmuter"), start, f.hold_running)):
+        # A slot bomb whose count the facts do not track (Founders) is judged
+        # by the worker's frame (that bomb on auto-fire), not by a stock.
+        slot_ok = slot not in facts.BOMBS or hold_bands.stocked(f.count(slot), start, f.hold_running)
+        if not (slot_ok and hold_bands.stocked(f.count("transmuter"), start, f.hold_running)):
             return False
     if not f.floor_exact and f.applied != slot:
         return False
