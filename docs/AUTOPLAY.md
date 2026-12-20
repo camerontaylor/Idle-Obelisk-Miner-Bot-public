@@ -706,6 +706,30 @@ Coordinates are full-resolution screen pixels.
 - **Buff column** (left, y 540-800): Lootbug count, Game Speed, 2x Ore, 3x
   Vein Spawn, Star Rate (telescope 2x), **Auto-catch** (star icon). Timers
   run at half the popup's minutes (16 min Auto-catch showed 7:40).
+- **Archaeology** (menu -> Archaeology tile (167,700); frames
+  `tests/data/archaeology/`, 2026-12-20): opens on the **Upgrades** tab.
+  Header: hamburger (80,155), the stats-popup icon (coloured blocks, (147,155);
+  opens the stats popup over y 215-745, two columns of "Label: value"), the
+  fragment balances in two rows of four boxes (values x 247-333 / 394-480 /
+  541-627 / 689-775, y 115-150 and 165-200: common, rare, epic, legendary;
+  the second row is 0 on this account) and a green "i" (813,157). Bottom tabs
+  at y ~1395-1445: Digsite (225), Upgrades (375), Idols (525), locked ?????
+  (675); the shared menu X (550,1512) and main menu button (450,1508) stay
+  visible. The list (y 214-1360) scrolls: top "Stat Points: N" (y 235), the
+  five stat panels 200 px apart (value box x 232-269, between the red "-" at
+  ~190 and "+" at ~310), the banner "Gem Upgrade Caps scale with Archaeology
+  Level", gem rows (blue cards), fragment rows (brown cards), then "Highest
+  Stage N To Unlock" rows. Each row: icon x 100-160, description panel
+  (25,20,15) x 178-640 (two description lines and the "now > next" effect
+  line), level box "level/max" x 664-797 just above the panel top, cost button
+  under it (never tapped by the bot). Maxed rows are hidden. Read by the
+  `arch_read` workflow (docs/ARCHAEOLOGY.md).
+- **Cards** (menu -> Cards tile (167,550)): "Card Odds" (685,131) and an "i"
+  at the top, a detail panel (y 180-400) for the last tapped card, then
+  sections (Veins, Stars, Archaeology last) with the cards 83 px apart, the
+  list y ~490-1360. Archaeology: dirt, common, rare, epic tier 1 at x 80 /
+  163 / 247 / 330, 77 px below the section title; frame silver = owned,
+  gold = gilded, rainbow = polychrome.
 - **Store** (menu -> Store): Freebie Pack row with "Banked: N/M" and a green
   Claim button.
 - **Cloud** (menu -> Cloud): see "Recovering a lost save" above.

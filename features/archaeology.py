@@ -1,0 +1,644 @@
+# features/archaeology.py - read the Archaeology screens (on demand)
+"""Owner 2026-12-20: "Add the automation in game ... Don't have it scheduled.
+Have it run on demand." The in-game Stats export has no Archaeology data, so
+this reads the screens and saves what tools/arch_optimizer.py needs
+(--from-game) to temp/archaeology/latest.json plus a timestamped copy.
+
+The way (frames in tests/data/archaeology/, recorded 2026-12-20, v2.2.64):
+  mine -> main menu (450,1508) -> "Archaeology" tile (167,700) -> the
+  Archaeology page, which opens on its Upgrades tab (bottom tabs Digsite /
+  Upgrades / Idols / ?????, y ~1395-1445);
+  stats popup: the coloured-blocks icon at (147,155) left of the fragment
+  balances opens it (owner 2026-12-20); a second tap on the same icon closes
+  it (assumed: the recorded frames show it open, then closed, without the tap);
+  the Upgrades list: scrolled to the top it starts with "Stat Points: N" and
+  the five stat panels (Strength .. Luck); then the gem rows (blue cards), the
+  fragment rows (brown cards) and "Highest Stage N To Unlock" rows (locked).
+  Maxed rows are hidden (row 9 Flat Damage +1 at 25/25 since 2026-12-13);
+  -> main menu -> "Cards" tile (167,550) -> the Archaeology card row, the
+  last section of the Cards page: dirt, common, rare, epic (tier 1), read by
+  the card frame (silver 1, gold 2, rainbow 3).
+
+What it never touches: the stat "-"/"+" buttons, any cost/buy button, the
+Digsite, Idols and locked tabs, Card Odds, Combine and the cards themselves.
+Every tap follows a template check of the current frame; an unexpected screen
+ends the read and features/ui_nav.back_to_mine closes what is open. Scrolls
+are drags at x 860, right of the cards and rows (x 80-820), where a drag that
+degraded into a tap would hit nothing.
+
+Text: core/mono_text.py (the game's monospaced pixel font; glyphs cut by
+tools/cut_arch_glyphs.py). A value that does not read is recorded as failed,
+never as zero. Callers hold the action lock (this navigates).
+"""
+import re
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from config.json_store import atomic_write_json
+from core import mono_text
+from features import floors, ui_nav
+
+TPL = "workflows/archaeology/"
+MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
+MAIN_MENU_ROI = (375, 1451, 528, 1574)
+ARCH_TILE_TPL = TPL + "arch_tile_tpl.png"
+CARDS_TILE_TPL = TPL + "cards_tile_tpl.png"
+TILE_ROI = (60, 450, 300, 800)
+DIGSITE_TAB_TPL = TPL + "digsite_tab_tpl.png"         # identifies the Archaeology page
+DIGSITE_TAB_ROI = (130, 1415, 320, 1475)
+UPGRADES_TAB_TPL = TPL + "upgrades_tab_tpl.png"
+UPGRADES_TAB_ROI = (280, 1415, 470, 1475)
+STATS_BUTTON_TPL = TPL + "stats_button_tpl.png"       # the coloured-blocks icon (closed state)
+STATS_BUTTON_ROI = (95, 110, 200, 205)
+POPUP_TPL = TPL + "popup_tpl.png"                     # "Archaeology Level" (first popup row)
+POPUP_ROI = (80, 212, 330, 262)
+CARD_ODDS_TPL = TPL + "card_odds_tpl.png"             # identifies the Cards page (never tapped)
+CARD_ODDS_ROI = (600, 100, 800, 165)
+CARDS_LABEL_TPL = TPL + "cards_arch_label_tpl.png"    # the "Archaeology" section title
+CARDS_LABEL_ROI = (30, 480, 300, 1365)
+THRESHOLD = 0.85
+CARDS_LABEL_THRESHOLD = 0.8                           # 0.87-1.00 on the Cards page (read only there)
+
+# Drags (finger direction as core/scroll.py: "up" shows what is below).
+LIST_SCROLL_AREA = (845, 260, 875, 1340)
+CARDS_SCROLL_AREA = (845, 520, 875, 1340)
+SCROLL_DISTANCE, SCROLL_MS = 650, 450   # overlap of ~500 px: every row (190 px) is whole in some frame
+TOP_DISTANCE = 1000
+MAX_TOP_SCROLLS = 6
+MAX_LIST_SCROLLS = 10
+MAX_CARD_SCROLLS = 8
+SETTLE_S = 0.7                          # the list coasts briefly after the release
+
+# Geometry (900 x 1600).
+VIEW_TOP, VIEW_BOTTOM = 214, 1360       # the scrolling list between header and tabs
+PANEL_BG = (25, 20, 15)                 # description panel (BGR), x 178-640
+LOCKED_BG = (13, 10, 8)                 # "Highest Stage N To Unlock" panel, x 198-702
+PANEL_H = (120, 135)                    # 127 px measured
+LOCKED_H = (100, 114)                   # 107 px measured
+CARD_KIND_X = 170                       # card body left of the panel: blue = gem, brown = fragment
+STAT_POINTS_ROI = (340, 225, 585, 265)  # "Stat Points: N" when scrolled to the top
+STAT_POINTS_TOP = (226, 246)            # glyph top of that line at the top position
+STAT_PITCH = 200                        # stat panels 200 px apart
+STAT_NAME_DY, STAT_VALUE_DY = 67, 147   # name band / value box below the Stat Points line top
+STATS = ("Strength", "Agility", "Perception", "Intellect", "Luck")
+STAT_KEYS = ("Str", "Agi", "Per", "Int", "Luck")
+POPUP_COLUMNS = ((98, 220, 447, 745), (484, 220, 845, 745))
+HEADER_X = (247, 394, 541, 689)
+HEADER_ROWS = ((115, 150), (165, 200))
+HEADER_NAMES = (("common", "rare", "epic", "legendary"), ("slot5", "slot6", "slot7", "slot8"))
+CARD_X = (80, 163, 247, 330)            # left edges of the four Archaeology cards
+CARD_W, CARD_H = 73, 106
+CARD_DY = 77                            # card top below the section title's top
+CARD_NAMES = ("dirt1", "com1", "rare1", "epic1")
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+OUT_DIR = BASE_DIR / "temp" / "archaeology"
+
+# Upgrade rows, engine numbering (IoM-Arch-Optimizer-Web core/player.py
+# UPGRADE_DEF / INTERNAL_UPGRADE_CAPS). `text`: the description with spaces
+# removed as read on 2026-12-20 (exact); `pattern`: a looser match for rows
+# not seen on screen yet (hidden or never recorded), marked tentative.
+# `hidden_max`: the row is hidden once maxed, so a row not seen while the
+# account's highest stage has unlocked it counts as `cap` (owner 2026-12-20
+# brief: row 9 hides at 25; the others are assumed to behave the same).
+ROWS = (
+    {"row": 3, "kind": "gem", "text": "MaxStamina+2,StaminaModChance+0.05%"},
+    {"row": 4, "kind": "gem", "text": "ArchaeologyExpGain+5%,ExpModChance+0.05%"},
+    {"row": 5, "kind": "gem", "text": "FragmentGain+2%,LootModChance+0.05%"},
+    {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25},
+    {"row": 21, "kind": "fragment", "text": "ArchaeologyExpGain+3%,FragmentGain+2%", "cap": 20},
+    {"row": 22, "kind": "fragment", "text": "FlurryStaminaGain+1,FlurryCooldown-1s", "cap": 10},
+    {"row": 23, "kind": "fragment", "text": "MaxStamina+4,StaminaModGain+1", "cap": 5},
+    {"row": 8, "kind": "fragment", "pattern": r"unlock.*abilit", "cap": 3, "hidden_max": True},
+    {"row": 9, "kind": "fragment", "pattern": r"^flatdamage\+1,?$", "cap": 25, "hidden_max": True},
+    {"row": 10, "kind": "fragment", "pattern": r"^armorpenetration\+1", "cap": 25, "hidden_max": True},
+    {"row": 11, "kind": "fragment", "pattern": r"^archaeologyexpgain\+2%", "cap": 25, "hidden_max": True},
+    {"row": 13, "kind": "fragment", "pattern": r"critchance.*critdamage", "cap": 25, "hidden_max": True},
+    {"row": 14, "kind": "fragment", "pattern": r"^maxstamina\+2,staminamodchance", "cap": 20, "hidden_max": True},
+    {"row": 15, "kind": "fragment", "pattern": r"^flatdamage\+2,?$", "cap": 20, "hidden_max": True},
+    {"row": 16, "kind": "fragment", "pattern": r"lootmodgain", "cap": 10, "hidden_max": True},
+    {"row": 18, "kind": "fragment", "pattern": r"enrage", "cap": 15, "hidden_max": True},
+    {"row": 25, "kind": "fragment", "pattern": r"strength", "cap": 5, "hidden_max": True, "stage": 13},
+    {"row": 26, "kind": "fragment", "pattern": r"agility", "cap": 5, "hidden_max": True, "stage": 15},
+)
+
+# Stats popup labels -> keys of the saved "popup" values.
+POPUP_KEYS = {
+    "Archaeology Level": "arch_level", "Highest Stage": "highest_stage", "Max Stamina": "max_stamina",
+    "Current Stamina": "current_stamina", "Damage": "damage", "Armor Penetration": "armor_pen",
+    "Atk Speed": "atk_speed", "Crit Chance": "crit_chance", "Crit Damage": "crit_damage",
+    "Super Crit Chance": "super_crit_chance", "Super Crit Damage": "super_crit_damage",
+    "Ability Instacharge": "ability_instacharge", "Gold Crosshair Chance": "gold_crosshair_chance",
+    "Gold Crosshair Multi": "gold_crosshair_multi", "Exp Gain": "exp_gain", "Fragment Gain": "fragment_gain",
+    "Exp Mod Chance": "exp_mod_chance", "Exp Mod Gain": "exp_mod_gain", "Loot Mod Chance": "loot_mod_chance",
+    "Loot Mod Gain": "loot_mod_gain", "Speed Mod Chance": "speed_mod_chance", "Speed Mod Gain": "speed_mod_gain",
+    "Speed Mod Atk Rate": "speed_mod_atk_rate", "Stamina Mod Chance": "stamina_mod_chance",
+    "Stamina Mod Gain": "stamina_mod_gain",
+}
+
+
+class ReadError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- readers
+
+def _gray(img):
+    return floors._gray(img) if img is not None and img.ndim == 3 else img
+
+
+def _find(img, tpl, roi, thr=THRESHOLD):
+    if img is None:
+        return {"found": False, "score": 0.0}
+    return floors._found(_gray(img), tpl, roi, thr)
+
+
+def parse_value(text):
+    """"44" -> 44.0, "50.25%" -> 50.25, "2.01x" -> 2.01, "+10" -> 10.0,
+    "1/sec" -> 1.0; None when the text is not one number."""
+    m = re.fullmatch(r"\+?(\d+(?:\.\d+)?)(?:%|x|/sec)?", (text or "").replace(" ", ""))
+    return float(m.group(1)) if m else None
+
+
+def parse_number(text):
+    """A plain number such as "89.90" or "0", else None."""
+    m = re.fullmatch(r"\d+(?:\.\d+)?", (text or "").replace(" ", ""))
+    return float(m.group(0)) if m else None
+
+
+def popup_open(img) -> bool:
+    return bool(_find(img, POPUP_TPL, POPUP_ROI)["found"])
+
+
+def read_popup(img):
+    """({key: value}, {label: text}, [failed labels]) from the stats popup."""
+    values, texts, failed = {}, {}, []
+    for roi in POPUP_COLUMNS:
+        for text, _score, _band in mono_text.read_block(img, roi, "small"):
+            label, sep, value = text.partition(":")
+            label = label.strip()
+            texts[label or text] = value.strip() if sep else text
+            key = POPUP_KEYS.get(label)
+            number = parse_value(value) if sep and "?" not in value else None
+            if key is None or number is None:
+                failed.append(f"popup line {text!r}")
+                continue
+            values[key] = number
+    for label, key in POPUP_KEYS.items():
+        if key not in values and not any(label in f for f in failed):
+            failed.append(f"popup {label!r} not found")
+    return values, texts, failed
+
+
+def read_header(img):
+    """({name: balance or None}, [failed names]) of the eight fragment boxes."""
+    out, failed = {}, []
+    for (y1, y2), names in zip(HEADER_ROWS, HEADER_NAMES):
+        for x, name in zip(HEADER_X, names):
+            text, _ = mono_text.read_line(img, (x, y1, x + 86, y2), "small")
+            out[name] = parse_number(text)
+            if out[name] is None:
+                failed.append(f"fragment {name} {text!r}")
+    return out, failed
+
+
+def _runs(mask, lo, hi):
+    out, y, n = [], 0, len(mask)
+    while y < n:
+        if mask[y]:
+            start = y
+            while y < n and mask[y]:
+                y += 1
+            if lo <= y - start <= hi:
+                out.append((start, y))
+        y += 1
+    return out
+
+
+def _colour_rows(img, x1, x2, colour, tol=6):
+    strip = img[:, x1:x2].astype(int)
+    return (np.abs(strip - np.array(colour)).max(axis=2) <= tol).all(axis=1)
+
+
+def find_panels(img):
+    """[(top, bottom, locked)] of the description panels wholly inside the
+    list view, top to bottom."""
+    if img is None or img.ndim != 3:
+        return []
+    unlocked = _colour_rows(img, 178, 192, PANEL_BG) & _colour_rows(img, 626, 636, PANEL_BG)
+    locked = _colour_rows(img, 200, 212, LOCKED_BG) & _colour_rows(img, 688, 700, LOCKED_BG)
+    out = [(a, b, False) for a, b in _runs(unlocked, *PANEL_H)]
+    out += [(a, b, True) for a, b in _runs(locked, *LOCKED_H)]
+    # the level box sits 9 px above an unlocked panel; it must be on screen too
+    out = [p for p in out if p[0] - (0 if p[2] else 12) > VIEW_TOP and p[1] < VIEW_BOTTOM]
+    return sorted(out)
+
+
+def _card_kind(img, top):
+    b, _g, r = (int(v) for v in img[top + 60, CARD_KIND_X])
+    return "gem" if b > r + 40 else "fragment"
+
+
+def identify(kind, text):
+    """(engine row or None, tentative) for a row's description text."""
+    key = (text or "").replace(" ", "")
+    if not key or "?" in key:
+        return None, False
+    for spec in ROWS:
+        if spec["kind"] == kind and spec.get("text") == key:
+            return spec["row"], False
+    low = key.lower()
+    for spec in ROWS:
+        if spec["kind"] == kind and spec.get("pattern") and re.search(spec["pattern"], low):
+            return spec["row"], True
+    return None, False
+
+
+def read_rows(img):
+    """The upgrade rows wholly visible in a frame: dicts with top, kind,
+    text, effect, level, max, row, tentative; locked rows as {"top",
+    "locked_stage"}."""
+    out = []
+    for top, bottom, locked in find_panels(img):
+        if locked:
+            text, _ = mono_text.read_line(img, (205, top + 4, 695, bottom - 4), "large")
+            m = re.fullmatch(r"HighestStage(\d+)ToUnlock", text.replace(" ", ""))
+            out.append({"top": top, "locked_stage": int(m.group(1)) if m else None, "text": text})
+            continue
+        lines = [t for t, _s, _b in mono_text.read_block(img, (184, top + 4, 636, bottom - 3), "large")]
+        desc = lines[:-1] if len(lines) >= 2 else lines
+        kind = _card_kind(img, top)
+        text = " ".join(desc)
+        box, _ = mono_text.read_line(img, (668, top - 8, 794, top + 31), "large")
+        m = re.fullmatch(r"(\d+)/(\d+)", box.replace(" ", ""))
+        row, tentative = identify(kind, text)
+        out.append({"top": top, "kind": kind, "text": text, "effect": lines[-1] if len(lines) >= 2 else "",
+                    "level": int(m.group(1)) if m else None, "max": int(m.group(2)) if m else None,
+                    "box": box, "row": row, "tentative": tentative})
+    return out
+
+
+def _stat_points_line(img):
+    """(text, glyph top) of the "Stat Points: N" line, or (None, None)."""
+    if img is None:
+        return None, None
+    for text, _s, (y1, _y2) in mono_text.read_block(img, STAT_POINTS_ROI, "large"):
+        if text.replace(" ", "").startswith("StatPoints:"):
+            return text, y1
+    return None, None
+
+
+def stat_points_top(img):
+    """Glyph top (screen y) of the "Stat Points: N" line, or None."""
+    return _stat_points_line(img)[1]
+
+
+def read_split(img):
+    """({"Str": n, ...} or None, unspent points or None, [failed]) from a
+    frame scrolled to the top of the Upgrades list."""
+    text, top = _stat_points_line(img)
+    if top is None:
+        return None, None, ["stat split: 'Stat Points' line not visible"]
+    failed = []
+    unspent = parse_number(text.replace(" ", "").partition(":")[2])
+    if unspent is None:
+        failed.append(f"stat points {text!r}")
+    split = {}
+    for i, (name, key) in enumerate(zip(STATS, STAT_KEYS)):
+        y = top + i * STAT_PITCH
+        label, _ = mono_text.read_line(img, (170, y + STAT_NAME_DY, 330, y + STAT_NAME_DY + 29), "large")
+        value, _ = mono_text.read_line(img, (232, y + STAT_VALUE_DY, 269, y + STAT_VALUE_DY + 29), "large")
+        number = parse_number(value)
+        if label.replace(" ", "") != name or number is None:
+            failed.append(f"stat {name}: {label!r} {value!r}")
+            continue
+        split[key] = int(number)
+    return (split if len(split) == len(STATS) else None), (int(unspent) if unspent is not None else None), failed
+
+
+def card_level(img, x, top):
+    """1 (silver), 2 (gold), 3 (rainbow) or None from a card's left frame."""
+    strip = img[top + 15:top + 90, x + 1:x + 5]
+    if strip.size == 0:
+        return None
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(float)
+    hue_std, sat, val = float(hsv[:, 0].std()), float(hsv[:, 1].mean()), float(hsv[:, 2].mean())
+    if sat < 60 and val > 170:
+        return 1
+    if hue_std < 12 and sat > 90 and 8 <= float(np.median(hsv[:, 0])) <= 30:
+        return 2
+    if hue_std > 30 and sat > 80:
+        return 3
+    return None
+
+
+def read_cards(img):
+    """({card: level}, [failed]) from a Cards page frame showing the whole
+    Archaeology row, or (None, [reason])."""
+    m = _find(img, CARDS_LABEL_TPL, CARDS_LABEL_ROI, CARDS_LABEL_THRESHOLD)
+    if not m["found"]:
+        return None, ["cards: Archaeology row not visible"]
+    top = m["y"] + CARD_DY
+    if top + CARD_H > VIEW_BOTTOM:
+        return None, ["cards: Archaeology row cut off"]
+    out, failed = {}, []
+    for x, name in zip(CARD_X, CARD_NAMES):
+        level = card_level(img, x, top)
+        out[name] = level
+        if level is None:
+            failed.append(f"card {name}: frame colour not recognised (missing card?)")
+    return out, failed
+
+
+def engine_upgrades(rows, highest_stage):
+    """({engine row: level}, [rows assumed maxed], [failed]) from the merged
+    row readings. A hidden_max row that was not seen counts as its cap once
+    the highest stage has unlocked it; other rows not seen are failures."""
+    seen = {r["row"]: r for r in rows if r.get("row") is not None}
+    out, assumed, failed = {}, [], []
+    for spec in ROWS:
+        row = spec["row"]
+        if row in seen and seen[row].get("level") is not None:
+            out[row] = seen[row]["level"]
+        elif spec.get("hidden_max") and row not in seen and highest_stage is not None \
+                and highest_stage >= spec.get("stage", 0):
+            out[row] = spec["cap"]
+            assumed.append(row)
+        elif spec.get("hidden_max") and highest_stage is not None and highest_stage < spec.get("stage", 0):
+            out[row] = 0
+        else:
+            failed.append(f"upgrade row {row} not read")
+    return out, assumed, failed
+
+
+# ---------------------------------------------------------------- the run
+
+def _poll(screen, sleep, pred, timeout_s, step_s=0.2, cancelled=None):
+    deadline = time.monotonic() + timeout_s
+    img = None
+    while True:
+        img = screen()
+        if img is not None and pred(img):
+            return img, True
+        if time.monotonic() >= deadline or (cancelled and cancelled()):
+            return img, False
+        sleep(step_s)
+
+
+def _on_arch(img):
+    return bool(_find(img, DIGSITE_TAB_TPL, DIGSITE_TAB_ROI)["found"])
+
+
+def _signature(img):
+    return tuple(p[0] for p in find_panels(img)), stat_points_top(img)
+
+
+def _settled(screen, sleep, cancelled=None):
+    """A frame after the list stopped moving: two frames 0.2 s apart with the
+    same panel positions (at most ~2 s)."""
+    sleep(SETTLE_S)
+    img = screen()
+    for _ in range(8):
+        sleep(0.2)
+        nxt = screen()
+        if img is not None and nxt is not None and _signature(img) == _signature(nxt):
+            return nxt
+        img = nxt
+        if cancelled and cancelled():
+            break
+    return img
+
+
+def _open_from_menu(screen, tap, sleep, tile_tpl, page_pred, what, cancelled):
+    """Main menu button -> tile -> wait for the page. Returns the page frame."""
+    img = screen()
+    m = _find(img, MAIN_MENU_TPL, MAIN_MENU_ROI)
+    if not m["found"]:
+        raise ReadError(f"main menu button not found before {what} (score={m['score']:.3f})")
+    tap(m["cx"], m["cy"])
+    img, ok = _poll(screen, sleep, lambda i: _find(i, tile_tpl, TILE_ROI)["found"], 2.5, cancelled=cancelled)
+    if not ok:
+        raise ReadError(f"{what} tile not found on the main menu")
+    m = _find(img, tile_tpl, TILE_ROI)
+    tap(m["cx"], m["cy"])
+    img, ok = _poll(screen, sleep, page_pred, 3.0, cancelled=cancelled)
+    if not ok:
+        raise ReadError(f"{what} page did not open")
+    return img
+
+
+def _upgrades_visible(img):
+    return bool(find_panels(img)) or stat_points_top(img) is not None
+
+
+def _read_popup(screen, tap, sleep, data, log, cancelled):
+    img = screen()
+    if not _on_arch(img) or popup_open(img):
+        raise ReadError("not on the Archaeology page before the stats popup")
+    button = _find(img, STATS_BUTTON_TPL, STATS_BUTTON_ROI)
+    if not button["found"]:
+        data["failed"].append(f"stats popup: button not found (score={button['score']:.3f})")
+        return
+    bx, by = button["cx"], button["cy"]
+    tap(bx, by)
+    img, ok = _poll(screen, sleep, popup_open, 2.0, cancelled=cancelled)
+    if not ok:
+        data["failed"].append("stats popup did not open")
+        if not _on_arch(img) or popup_open(img):
+            raise ReadError("unexpected screen after the stats popup button")
+        return
+    sleep(0.3)                                  # let the popup finish drawing
+    img = screen()
+    if not popup_open(img):
+        raise ReadError("stats popup vanished before it was read")
+    values, texts, failed = read_popup(img)
+    data["popup"], data["popup_text"] = values, texts
+    data["failed"] += failed
+    log(f"[ARCH] stats popup: {len(values)} of {len(POPUP_KEYS)} values read")
+    tap(bx, by)                                 # the same icon closes it (assumed; checked below)
+    img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and not popup_open(i), 2.0, cancelled=cancelled)
+    if not ok:
+        raise ReadError("stats popup did not close with a second tap on its button")
+
+
+def _scroll_to_top(screen, swipe, sleep, cancelled):
+    img = screen()
+    for attempt in range(MAX_TOP_SCROLLS + 1):
+        if not _on_arch(img) or popup_open(img):
+            raise ReadError("left the Archaeology Upgrades list while scrolling up")
+        top = stat_points_top(img)
+        if top is not None and STAT_POINTS_TOP[0] <= top <= STAT_POINTS_TOP[1]:
+            return img
+        if attempt == MAX_TOP_SCROLLS:
+            break
+        if cancelled and cancelled():
+            raise ReadError("cancelled")
+        swipe("down", LIST_SCROLL_AREA, TOP_DISTANCE, SCROLL_MS)
+        img = _settled(screen, sleep, cancelled)
+    raise ReadError(f"top of the Upgrades list not reached after {MAX_TOP_SCROLLS} scrolls")
+
+
+def _merge(rows, found, data):
+    for r in found:
+        if "locked_stage" in r:
+            if r.get("locked_stage") is not None and r["locked_stage"] not in data["locked_stages"]:
+                data["locked_stages"].append(r["locked_stage"])
+            continue
+        key = (r["kind"], r["text"].replace(" ", ""))
+        if key in rows:
+            old = rows[key]
+            if (old["level"], old["max"]) != (r["level"], r["max"]):
+                data["failed"].append(f"row {r['text']!r} read {old['box']!r} and {r['box']!r}")
+            continue
+        rows[key] = r
+
+
+def _read_list(screen, swipe, sleep, data, log, cancelled):
+    img = _scroll_to_top(screen, swipe, sleep, cancelled)
+    split, unspent, failed = read_split(img)
+    data["split"], data["stat_points_unspent"] = split, unspent
+    data["failed"] += failed
+    rows = {}
+    _merge(rows, read_rows(img), data)
+    header = read_header(img)
+    sig = _signature(img)
+    scrolls = 0
+    while True:
+        if data["locked_stages"]:
+            break                       # rows unlock in list order: nothing unlocked below a locked row
+        if scrolls >= MAX_LIST_SCROLLS:
+            data["failed"].append(f"upgrade list: end not reached after {scrolls} scrolls")
+            break
+        if cancelled and cancelled():
+            raise ReadError("cancelled")
+        swipe("up", LIST_SCROLL_AREA, SCROLL_DISTANCE, SCROLL_MS)
+        scrolls += 1
+        img = _settled(screen, sleep, cancelled)
+        if not _on_arch(img) or popup_open(img):
+            raise ReadError("left the Archaeology Upgrades list while scrolling down")
+        _merge(rows, read_rows(img), data)
+        header = read_header(img)
+        new = _signature(img)
+        if new == sig:
+            if scrolls == 1:            # the top is never the end: the drag did not scroll
+                data["failed"].append("upgrade list did not scroll")
+            break                       # the list did not move: the end
+        sig = new
+    data["fragments"], hfail = header
+    data["failed"] += hfail
+    data["rows"] = [{k: v for k, v in r.items() if k != "top"} for r in rows.values()]
+    log(f"[ARCH] upgrade list: {len(rows)} row(s) read in {scrolls} scroll(s), locked stages {data['locked_stages']}")
+
+
+def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
+    img = _open_from_menu(screen, tap, sleep, CARDS_TILE_TPL,
+                          lambda i: _find(i, CARD_ODDS_TPL, CARD_ODDS_ROI)["found"], "Cards", cancelled)
+    img = _settled(screen, sleep, cancelled) if img is None else img
+    cards, failed = read_cards(img)
+    scrolls = 0
+    while cards is None and scrolls < MAX_CARD_SCROLLS:
+        if cancelled and cancelled():
+            raise ReadError("cancelled")
+        swipe("up", CARDS_SCROLL_AREA, SCROLL_DISTANCE, SCROLL_MS)
+        scrolls += 1
+        sleep(SETTLE_S)
+        img = screen()
+        if not _find(img, CARD_ODDS_TPL, CARD_ODDS_ROI)["found"]:
+            raise ReadError("left the Cards page while scrolling")
+        cards, failed = read_cards(img)
+    data["cards"] = cards
+    data["failed"] += failed
+    log(f"[ARCH] cards: {cards} after {scrolls} scroll(s)")
+
+
+def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=None, cards=True):
+    """Read the Archaeology screens and the Archaeology cards and save them.
+    `swipe(direction, area, distance, duration_ms)` drags as core/scroll.
+    Returns {"ok", "path", "data", "error", "ended_on"}: "ok" when the file
+    was saved (data["complete"] tells whether every part read). Starts and
+    ends on the mine; never taps on a screen it does not know."""
+    when = now if now is not None else time.time()
+    data = {"version": 1, "read_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when)), "ts": when,
+            "complete": False, "failed": [], "popup": {}, "popup_text": {}, "split": None,
+            "stat_points_unspent": None, "rows": [], "locked_stages": [], "fragments": {}, "cards": None}
+    result = {"ok": False, "path": None, "data": data, "error": None, "ended_on": None}
+    page = ui_nav.where(screen())
+    if page != "mine":
+        page = ui_nav.back_to_mine(screen, tap, sleep, log)
+        if page != "mine":
+            result["error"] = f"not on the mine ({page})"
+            return result
+    try:
+        img = _open_from_menu(screen, tap, sleep, ARCH_TILE_TPL, _on_arch, "Archaeology", cancelled)
+        img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and _upgrades_visible(i), 1.5, cancelled=cancelled)
+        if not ok:
+            tab = _find(img, UPGRADES_TAB_TPL, UPGRADES_TAB_ROI)
+            if not (_on_arch(img) and tab["found"]):
+                raise ReadError("Archaeology Upgrades tab not found")
+            tap(tab["cx"], tab["cy"])
+            img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and _upgrades_visible(i), 2.0, cancelled=cancelled)
+            if not ok:
+                raise ReadError("Archaeology Upgrades list did not show")
+        _read_popup(screen, tap, sleep, data, log, cancelled)
+        _read_list(screen, swipe, sleep, data, log, cancelled)
+        if cards:
+            _read_cards(screen, tap, swipe, sleep, data, log, cancelled)
+    except Exception as exc:
+        result["error"] = str(exc) if isinstance(exc, ReadError) else f"{type(exc).__name__}: {exc}"
+        data["failed"].append(f"aborted: {result['error']}")
+    finally:
+        try:
+            page = ui_nav.where(screen())
+            if page != "mine":
+                page = ui_nav.back_to_mine(screen, tap, sleep, log)
+        except Exception as exc:
+            page = f"unknown ({type(exc).__name__}: {exc})"
+        result["ended_on"] = page
+        if page != "mine":
+            log(f"[ARCH] did not get back to the mine (ended on {page})")
+    finish(data)
+    if data["popup"] or data["rows"] or data["split"] or data["cards"]:
+        result["path"] = str(save(data, now=when, out_dir=out_dir))
+        result["ok"] = True
+    elif result["error"] is None:
+        result["error"] = "nothing read"
+    return result
+
+
+def finish(data):
+    """Derived fields: arch_level, highest_stage, engine_upgrades, complete."""
+    popup = data.get("popup") or {}
+    level, stage = popup.get("arch_level"), popup.get("highest_stage")
+    data["arch_level"] = int(level) if level is not None else None
+    data["highest_stage"] = int(stage) if stage is not None else None
+    unidentified = [r for r in data.get("rows", []) if r.get("row") is None]
+    for r in unidentified:
+        data["failed"].append(f"unidentified row {r['kind']} {r['text']!r} {r['box']!r}")
+    if data.get("rows"):
+        engine, assumed, failed = engine_upgrades(data["rows"], data["highest_stage"])
+        data["engine_upgrades"] = {str(k): v for k, v in sorted(engine.items())}
+        data["assumed_max"] = assumed
+        data["failed"] += failed
+    else:
+        data["engine_upgrades"], data["assumed_max"] = {}, []
+    data["tentative_rows"] = sorted(r["row"] for r in data.get("rows", []) if r.get("tentative"))
+    data["complete"] = not data["failed"]
+    return data
+
+
+def save(data, now=None, out_dir=None) -> Path:
+    out = Path(out_dir) if out_dir else OUT_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now if now is not None else time.time()))
+    path = out / f"arch_{stamp}.json"
+    atomic_write_json(path, data)
+    atomic_write_json(out / "latest.json", data)
+    return path
+
+
+def latest_path():
+    path = OUT_DIR / "latest.json"
+    return path if path.is_file() else None

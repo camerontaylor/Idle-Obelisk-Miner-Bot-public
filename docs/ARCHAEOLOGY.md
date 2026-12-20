@@ -1,8 +1,10 @@
 # Archaeology: Minos Idol and Early Fragment Farming
 
 Research notes for the Archaeology menu, focused on getting the **Minos** idol
-to 5 (Gem Upgrade cap +5). The bot does not automate Archaeology; this file is
-for the owner's manual play and for any future feature.
+to 5 (Gem Upgrade cap +5). The bot does not play Archaeology; since
+2026-12-20 it can **read** the Archaeology screens on demand (workflow
+"Archaeology: read stats", section "Reading the Game Automatically" below) for
+`tools/arch_optimizer.py`. The rest of this file is for the owner's manual play.
 
 Sources: the game wiki (<https://shminer.miraheze.org>), read 2026-12-08 via the
 MediaWiki API (`action=parse&prop=wikitext`), pages listed at the end; the
@@ -773,9 +775,89 @@ common / epic / XP per minute; base 0.0594 / 0.1158 / 0.00099 / 5.43):
 - Gem costs: floor(base x 1.05^n), bases 300 / 400 / 500; owner's gem plan
   puts Construct first.
 
+## Reading the Game Automatically (workflow `arch_read`, 2026-12-20)
+
+Owner 2026-12-20: "Add the automation in game. It is something I have run
+manually so many times it is worth it. Don't have it scheduled. Have it run on
+demand." Built in `features/archaeology.py` (text: `core/mono_text.py`), PR
+`arch-read`.
+
+**How to run it.** Dashboard -> Workflows -> "Archaeology: read stats" -> the
+Run button (or `/api/command` `wf_run:arch_read`). It has no Auto switch: the
+workflow is `manual_only` (never runs on its interval, even if enabled) and
+`enabled_default` false. The Auto WF master switch must be on (any manual run
+needs it). It takes the action lock like every workflow and waits while
+"Pause after current" is on. Expected 10-20 s (not timed live yet).
+
+**What it does** (every tap after a template check of the current frame; an
+unknown screen ends the read and closes the menus):
+
+1. mine -> main menu (450,1508) -> Archaeology tile (167,700); the page opens
+   on its Upgrades tab (if the list does not show, it taps the Upgrades tab
+   label, never Digsite, Idols or the locked tab);
+2. stats popup: the coloured-blocks icon at (147,155) (owner 2026-12-20), read
+   all 25 values, then the same icon again to close it;
+3. drags the Upgrades list to the top ("Stat Points: N" at y 235), reads the
+   unspent points and the five stat values (boxes between the "-" and "+"
+   buttons, which are never tapped);
+4. drags down 650 px at a time, reading every whole row: description (to
+   identify the row), the level box "level/max", the card colour (blue gem
+   row / brown fragment row); stops at the first "Highest Stage N To Unlock"
+   row (rows unlock in list order);
+5. main menu -> Cards tile (167,550) -> drags to the "Archaeology" section and
+   reads the four cards by their frame (silver 1, gold 2, rainbow 3); never
+   taps a card, Card Odds or Combine;
+6. the shared X back to the mine.
+
+Drags run at x 860, right of the rows and cards (x 80-820), so a drag that
+degraded into a tap would hit nothing.
+
+**What it saves**: `temp/archaeology/latest.json` and
+`temp/archaeology/arch_<time>.json`: `popup` (Archaeology level, highest
+stage, damage, stamina, armour penetration, every chance and multiplier as
+shown; `popup_text` the raw strings), `split` (Str/Agi/Per/Int/Luck),
+`stat_points_unspent`, `rows` (text, effect line, level, max, engine row),
+`locked_stages`, `engine_upgrades` (engine row -> level), `assumed_max`,
+`tentative_rows`, `cards` (dirt1/com1/rare1/epic1), `fragments` (common, rare,
+epic, legendary and the four second-row slots), `failed` and `complete`.
+Anything that did not read is listed in `failed` and left out (never zero);
+`complete` is true only when nothing failed.
+
+**Hidden rows.** Maxed rows are not drawn (row 9 Flat Damage +1 since
+2026-12-13). On 2026-12-20 only rows 3, 4, 5, 20, 21, 22 and 23 were on screen;
+rows 8-18, 25 and 26 were not. A row the account has unlocked (by highest
+stage) that is not on screen is counted as its cap and listed in
+`assumed_max`. With that, the engine matched the popup exactly on damage 118,
+max stamina 170, armour penetration 61, crit 50.25% / 2.01x, super crit 5.60%,
+exp gain 1.92x and every mod chance and gain; so rows 18 (Enrage, was 11/15
+on 2026-12-18), 25 (was 3/5) and 26 (stage 15) are maxed, as far as those
+stats tell. Rows not seen yet are matched by a loose pattern and marked in
+`tentative_rows`; a row whose text matches nothing is listed as
+"unidentified" with its text and level box, to be added to `ROWS` in
+`features/archaeology.py`.
+
+**Then**: `python3 tools/arch_optimizer.py --from-game check` (or `search`,
+`compare`) takes ARCH_LEVEL, MAX_FLOOR, UPGRADES, CARDS and CURRENT from the
+file; AXOLOTL stays hand-set. `check` prints every popup value beside the
+engine's and marks mismatches, and suggests an AXOLOTL rank when only the
+fragment gain is off. On the 2026-12-20 frames only fragment gain differed
+(game 2.55x, engine 2.49x): it fits AXOLOTL 7, not the profile's 6.
+
+**Unverified until the first live run**: the popup closing with a second tap
+on its icon (the recording shows it open, then closed, not the tap); that a
+drag at x 860 scrolls both lists; the scroll distances and the 0.7 s settle;
+whether the Cards page needs any drag (it opened mid-list in the recording);
+how an unowned Archaeology card looks (read as "not recognised", not 0).
+Glyph templates: `images/workflows/archaeology/glyphs/` (small: popup and
+header, large: rows, boxes, stats), cut by `tools/cut_arch_glyphs.py` from
+labelled lines of the recorded frames; frames the cut did not use read back
+exactly in the tests. A character never seen (e.g. a letter only a future row
+uses) reads "?" and fails that value.
+
 ## How to Re-run the Optimization
 
-The in-game Stats export (`features/stats_export.py`, hourly; checked
+Since 2026-12-20 step 2 and 3 can be replaced by the `arch_read` workflow
+and `--from-game` (section above). The in-game Stats export (`features/stats_export.py`, hourly; checked
 2026-12-20, v2.2.64, 283 keys) has **no Archaeology data**: no Archaeology
 level, highest stage, stat split, upgrade levels, cards or fragment balances.
 `idols_array` and the pet quest/skin arrays are there, but their index for the

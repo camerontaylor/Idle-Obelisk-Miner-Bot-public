@@ -10,6 +10,13 @@ ARCH_OPTIMIZER environment variable, or ~/scratch/IoM-Arch-Optimizer-Web.
   python3 tools/arch_optimizer.py search --jobs 4       # full grid of stat splits, then finalists
   python3 tools/arch_optimizer.py search --target reach  # splits most likely to set a new highest stage
   python3 tools/arch_optimizer.py --set 15=10 --card dirt1=2 compare 20/0/14/0/0 27/0/6/0/1
+  python3 tools/arch_optimizer.py --from-game check      # profile from the bot's read (workflow arch_read)
+
+--from-game [PATH] (default temp/archaeology/latest.json, written by the bot's
+"Archaeology: read stats" workflow, features/archaeology.py) replaces
+ARCH_LEVEL, MAX_FLOOR, UPGRADES, CARDS and CURRENT below with what the bot
+read; AXOLOTL stays hand-set. `check` then also compares the engine's stats
+with the stats popup values read.
 
 Builds are Str/Agi/Per/Int/Luck. Offline analysis only: no ADB, no bot imports.
 """
@@ -52,8 +59,89 @@ CAP = {'Str': 50, 'Agi': 50, 'Per': 25, 'Int': 25, 'Luck': 25}
 TIER = {'common': 1, 'rare': 2, 'epic': 3}
 
 
-def load_engine(path, cards=None, ready=False):
-    CARDS.update(cards or {})  # also runs in each pool worker (spawn start method)
+GAME_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         'temp', 'archaeology', 'latest.json')
+
+
+def profile_from_game(path):
+    """(profile dict, notes) from the bot's Archaeology read. The profile holds
+    only the values that were read; the hand-set ones stay for the rest."""
+    import json
+    with open(os.path.expanduser(path)) as fh:
+        data = json.load(fh)
+    prof, notes = {}, []
+    if data.get('arch_level') is not None:
+        prof['ARCH_LEVEL'] = int(data['arch_level'])
+    if data.get('highest_stage') is not None:
+        prof['MAX_FLOOR'] = int(data['highest_stage'])
+    if data.get('engine_upgrades'):
+        prof['UPGRADES'] = {int(k): int(v) for k, v in data['engine_upgrades'].items()}
+    cards = {k: int(v) for k, v in (data.get('cards') or {}).items() if v is not None}
+    if cards:
+        prof['CARDS'] = cards
+    if data.get('split'):
+        prof['CURRENT'] = {k: int(v) for k, v in data['split'].items()}
+    prof['READ_ON'] = f"{data.get('read_at', '?')} (game)"
+    missing = [k for k in ('ARCH_LEVEL', 'MAX_FLOOR', 'UPGRADES', 'CARDS', 'CURRENT') if k not in prof]
+    if missing:
+        notes.append(f"not in the read, hand-set values kept: {', '.join(missing)}")
+    if data.get('assumed_max'):
+        notes.append(f"rows not on screen, counted as maxed: {data['assumed_max']}")
+    if data.get('tentative_rows'):
+        notes.append(f"rows matched by a loose pattern (check): {data['tentative_rows']}")
+    for f in data.get('failed') or []:
+        notes.append(f"not read: {f}")
+    notes.append(f"AXOLOTL stays hand-set ({AXOLOTL}); the game screens do not show the skin rank")
+    return prof, data.get('popup') or {}, notes
+
+
+def apply_profile(prof):
+    g = globals()
+    for key, value in (prof or {}).items():
+        if isinstance(g.get(key), dict):
+            g[key].update(value)       # entries the read missed keep their hand-set value
+        else:
+            g[key] = value
+
+
+# (popup key, engine attribute, scale to the popup's unit)
+POPUP_CHECK = (
+    ('damage', 'damage', 1), ('max_stamina', 'max_sta', 1), ('armor_pen', 'armor_pen', 1),
+    ('atk_speed', 'atk_spd', 1), ('crit_chance', 'crit_chance', 100), ('crit_damage', 'crit_dmg_mult', 1),
+    ('super_crit_chance', 'super_crit_chance', 100), ('super_crit_damage', 'super_crit_dmg_mult', 1),
+    ('ability_instacharge', 'ability_insta_charge', 100), ('gold_crosshair_chance', 'gold_crosshair_chance', 100),
+    ('gold_crosshair_multi', 'gold_crosshair_mult', 1), ('exp_gain', 'exp_gain_mult', 1),
+    ('fragment_gain', 'frag_loot_gain_mult', 1), ('exp_mod_chance', 'exp_mod_chance', 100),
+    ('exp_mod_gain', 'exp_mod_gain', 1), ('loot_mod_chance', 'loot_mod_chance', 100),
+    ('loot_mod_gain', 'loot_mod_gain', 1), ('speed_mod_chance', 'speed_mod_chance', 100),
+    ('speed_mod_gain', 'speed_mod_gain', 1), ('speed_mod_atk_rate', 'speed_mod_attack_rate', 1),
+    ('stamina_mod_chance', 'stamina_mod_chance', 100), ('stamina_mod_gain', 'stamina_mod_gain', 1),
+)
+
+
+def compare_popup(p, popup):
+    """Lines comparing engine stats with the game's popup; mismatches marked."""
+    out, bad = [], 0
+    for key, attr, scale in POPUP_CHECK:
+        if key not in popup:
+            continue
+        try:
+            value = getattr(p, attr)
+            value = (value() if callable(value) else value) * scale
+        except Exception as exc:   # an engine without this stat
+            out.append(f"  {key:22s} game {popup[key]:<8g} engine -  ({type(exc).__name__})")
+            continue
+        game = float(popup[key])
+        off = abs(value - game) > max(0.011, 0.005 * abs(game))
+        bad += off
+        out.append(f"  {key:22s} game {game:<8g} engine {value:<10.4g}{'  MISMATCH' if off else ''}")
+    out.append(f"{bad} mismatch(es)" if bad else "engine matches every popup value read")
+    return out
+
+
+def load_engine(path, cards=None, ready=False, profile=None):
+    apply_profile(profile)     # also runs in each pool worker (spawn start method)
+    CARDS.update(cards or {})
     sys.path.insert(0, os.path.join(os.path.expanduser(path), 'public'))
     global Player, CombatSimulator
     from core.player import Player
@@ -163,6 +251,8 @@ def main():
                     help="engine default: abilities ready at the start of every run (not the game's behaviour)")
     ap.add_argument('--card', action='append', default=[], metavar='CARD=LEVEL',
                     help='override a block card for this run, e.g. dirt1=2 (gilded)')
+    ap.add_argument('--from-game', nargs='?', const=GAME_FILE, default=None, metavar='PATH',
+                    help='take the profile from the bot\'s Archaeology read (default temp/archaeology/latest.json)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
@@ -178,7 +268,13 @@ def main():
     args = ap.parse_args()
     upg = {int(k): int(v) for k, v in (x.split('=') for x in args.set)}
     cards = {k: int(v) for k, v in (x.split('=') for x in args.card)}
-    load_engine(args.engine, cards, args.abilities_ready)
+    prof, popup = None, {}
+    if args.from_game:
+        prof, popup, notes = profile_from_game(args.from_game)
+        print(f"profile from {args.from_game}:")
+        for note in notes:
+            print(f"  note: {note}")
+    load_engine(args.engine, cards, args.abilities_ready, prof)
 
     if args.cmd == 'check':
         p = make(CURRENT, upg)
@@ -187,13 +283,23 @@ def main():
         print(f"damage {p.damage:.0f}  max stamina {p.max_sta:.0f}  armor pen {p.armor_pen}  crit {p.crit_chance:.4f}"
               f"  crit dmg x{p.crit_dmg_mult:.2f}  fragment gain x{p.frag_loot_gain_mult:.2f}"
               f"  exp gain x{p.exp_gain_mult:.2f}  loot mod {p.loot_mod_chance:.4f}")
+        if popup:
+            print("engine vs the game's stats popup:")
+            for text in compare_popup(p, popup):
+                print(text)
+            if popup.get('fragment_gain') and AXOLOTL >= 0:
+                # Axolotl skin: fragment gain x(1 + 0.03 x (rank + 1)); the only hand-set input left
+                base = p.frag_loot_gain_mult / (1 + 0.03 * (AXOLOTL + 1))
+                rank = (popup['fragment_gain'] / base - 1) / 0.03 - 1
+                if abs(rank - AXOLOTL) >= 0.5:
+                    print(f"fragment gain fits AXOLOTL = {rank:.1f} (set {AXOLOTL}); update AXOLOTL if the rank changed")
         print(line('current', CURRENT, evaluate(CURRENT, 2000, 21, upg), upg))
     elif args.cmd == 'search':
         points = args.points or ARCH_LEVEL
         builds = list(grid(points))
         t0 = time.time()
         print(f"{len(builds)} splits of {points} points x {args.runs} runs, {args.jobs} jobs", flush=True)
-        with Pool(args.jobs, load_engine, (args.engine, cards, args.abilities_ready)) as pool:
+        with Pool(args.jobs, load_engine, (args.engine, cards, args.abilities_ready, prof)) as pool:
             first = pool.map(_job, [(b, args.runs, 7, upg) for b in builds], chunksize=64)
             first.sort(key=lambda x: -x[1][args.target])
             top = [b for b, _ in first[:args.top]]
@@ -204,7 +310,8 @@ def main():
             print(line(fmt(b), b, r, upg))
         print("Confirm the leaders (and current) with: compare <builds> (20,000 runs each)")
     else:
-        with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine, (args.engine, cards, args.abilities_ready)) as pool:
+        with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine,
+                  (args.engine, cards, args.abilities_ready, prof)) as pool:
             res = pool.map(_job, [(b, args.runs, 21, upg) for b in args.builds])
         for b, r in res:
             print(line(fmt(b), b, r, upg))
