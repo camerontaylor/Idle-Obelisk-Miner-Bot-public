@@ -64,6 +64,11 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertEqual(split, {"Str": 3, "Agi": 2, "Per": 18, "Int": 0, "Luck": 21})
         self.assertEqual(unspent, 0)
+        # first live read after stage 20 (2026-12-20 13:55): the stat-box "4"
+        split, unspent, failed = arch.read_split(frame("upgrades_top_s20"))
+        self.assertEqual(failed, [])
+        self.assertEqual(split, {"Str": 4, "Agi": 4, "Per": 23, "Int": 0, "Luck": 13})
+        self.assertEqual(unspent, 0)
         split, _, failed = arch.read_split(frame("upgrades_open"))
         self.assertIsNone(split)
         self.assertTrue(failed)
@@ -83,6 +88,22 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(seen.pop("locked"), {17, 18, 20})
         self.assertEqual(seen, {3: "gem", 4: "gem", 5: "gem", 20: "fragment", 21: "fragment",
                                 22: "fragment", 23: "fragment"})
+
+    def test_stage_20_rows(self):
+        # live frame 2026-12-20 13:55 (new glyphs Q, b and a stat-box 4 cut from it)
+        rows = arch.read_rows(frame("upgrades_s20"))
+        self.assertEqual(rows[-1], {"top": 1220, "locked_stage": 22, "text": "Highest Stage 22 To Unlock"})
+        got = [(r["row"], r["kind"], r["text"], r["effect"], r["box"], r["tentative"]) for r in rows[:-1]]
+        self.assertEqual(got, [
+            (23, "fragment", "Max Stamina +4, Stamina Mod Gain +1", "+8/+2 > +12/+3", "2/5", False),
+            (28, "fragment", "Archaeology Exp Gain +5%, Maximum Stamina +1%", "+0%/+0% > +5%/+1%", "0/15", False),
+            (29, "fragment", "Armor Penetration +2%, Ability Cooldowns -1s", "+0%/0s > +2%/-1s", "0/10", False),
+            (30, "fragment", "Crit Damage +2%, Super Crit Damage +2%", "+0%/+0% > +2%/+2%", "0/20", False),
+            (31, "fragment", "Quake Attacks +1, Quake Cooldown -2s", "+0/0s > +1/-2s", "0/10", False)])
+        self.assertFalse(any("?" in r["text"] + r["effect"] + r["box"] for r in rows[:-1]))
+        # "Q" and "D" stay apart: the older frames' "Damage" rows still read exactly
+        texts = [r["text"] for r in arch.read_rows(frame("upgrades_open"))]
+        self.assertIn("Flat Damage +2, Super Crit Chance +0.35%", texts)
 
     def test_partial_panels_are_skipped(self):
         # upgrades_s1: the stat panels above and the cut-off Flat Damage row below
@@ -106,13 +127,17 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(arch.identify("fragment", "Flat ?amage +2"), (None, False))
 
     def test_identify_late_rows(self):
-        # wiki wording, as the reader would join it (spaces dropped)
+        # rows 28-31: exact in-game text (seen 2026-12-20), no longer tentative
         for text, mx, row in (("Archaeology Exp Gain +5%, Maximum Stamina +1%", 15, 28),
-                              ("Archaeology Exp Gain +5%, Max Stamina +1%", 15, 28),
-                              ("Armor Penetration +2%, Ability Cooldown -1s", 10, 29),
+                              ("Armor Penetration +2%, Ability Cooldowns -1s", 10, 29),
                               ("Crit Damage +2%, Super Crit Damage +2%", 20, 30),
-                              ("Quake Attacks +1, Quake Cooldown -2s", 10, 31),
-                              ("Perception Skill Buff", 5, 33),
+                              ("Quake Attacks +1, Quake Cooldown -2s", 10, 31)):
+            self.assertEqual(arch.identify("fragment", text, mx), (row, False), text)
+            self.assertEqual(arch.identify("fragment", text), (row, False), text)
+        # the wiki's wording is not what the game shows: no longer matched
+        self.assertEqual(arch.identify("fragment", "Armor Penetration +2%, Ability Cooldown -1s", 10), (None, False))
+        # rows 33-36, still unseen: wiki wording, as the reader would join it (spaces dropped)
+        for text, mx, row in (("Perception Skill Buff", 5, 33),
                               ("Mod Chance +0.01% per Perception, Armor Pen +1 per Perception", 5, 33),
                               ("Intellect Skill Buff", 5, 35),
                               ("Damage +2%, Armor Penetration +3", 20, 36)):
@@ -122,9 +147,10 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(arch.identify("gem", text, mx), (row, True), text)
 
     def test_identify_with_unknown_glyphs(self):
-        # Q and k not in the glyph set yet: "?" stands for any one character
-        self.assertEqual(arch.identify("fragment", "?ua?e Attac?s +1, ?ua?e Cooldown -2s", 10), (31, True))
-        self.assertEqual(arch.identify("fragment", "Archaeology Exp Gain +5%, Maximum Stamina +1?", 15), (28, True))
+        # the unseen rows' keys: "?" stands for any one character
+        self.assertEqual(arch.identify("fragment", "Perception S?ill Buff", 5), (33, True))
+        # rows 28-31 match their exact text only
+        self.assertEqual(arch.identify("fragment", "?uake Attacks +1, ?uake Cooldown -2s", 10), (None, False))
         # too little read to tell: unidentified, never guessed
         self.assertEqual(arch.identify("fragment", "???? ??????? +1, ????? ???????? -2s", 10), (None, False))
         self.assertEqual(arch.identify("fragment", "?????? +1", 10), (None, False))
@@ -135,11 +161,11 @@ class ReaderTests(unittest.TestCase):
         # the level box's max must agree with the matched row's cap
         self.assertEqual(arch.identify("fragment", "Quake Attacks +1, Quake Cooldown -2s", 20), (None, False))
         self.assertEqual(arch.identify("fragment", "Flat Damage +1", 20), (None, False))
-        # two loose matches (row 28 keys and row 11 pattern), narrowed by the box
-        text = "Archaeology Exp Gain +2%, Max Stamina +1%"
+        # two loose matches (row 36 keys and row 10 pattern), narrowed by the box
+        text = "Armor Penetration +1, Damage +2%, Armor Penetration +3"
         self.assertEqual(arch.identify("fragment", text), (None, False))
-        self.assertEqual(arch.identify("fragment", text, 15), (28, True))
-        self.assertEqual(arch.identify("fragment", text, 25), (11, True))
+        self.assertEqual(arch.identify("fragment", text, 20), (36, True))
+        self.assertEqual(arch.identify("fragment", text, 25), (10, True))
 
     def test_unidentified_new_row_reported_and_blocks_inference(self):
         rows = [{"row": r, "level": lv, "kind": "gem" if r < 6 else "fragment", "text": "x", "box": f"{lv}/{mx}"}

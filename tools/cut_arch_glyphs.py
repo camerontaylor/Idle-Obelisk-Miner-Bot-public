@@ -19,11 +19,13 @@ of every frame). Cut the row straight from such a frame, giving the panel top
 from read.json and the row's exact text, one argument per line (description
 lines, then the effect line), and its level box:
 
-  uv run python tools/cut_arch_glyphs.py --frame temp/archaeology/frames/<time>/list_03.png \
-      --panel 548 --lines "Quake Attacks +1," "Quake Cooldown -2s" "+0/-0s > +1/-2s" --box 0/10
+  uv run python tools/cut_arch_glyphs.py --frame temp/archaeology/frames/<time>/list_04.png \
+      --panel 1020 --lines "Quake Attacks +1," "Quake Cooldown -2s" "+0/0s > +1/-2s" --box 0/10
 
 Then copy that frame to tests/data/archaeology/ and add the same row to
-LABELS below (_panel(top, lines, box)), so the check keeps covering it.
+LABELS below (_panel(top, lines, box)), so the check keeps covering it. A
+value box (e.g. a stat) is a plain (roi, "large", [text]) label; see
+"upgrades_top_s20".
 """
 import argparse
 import sys
@@ -80,6 +82,17 @@ LABELS = {
     + [((170, 302 + 200 * i, 330, 331 + 200 * i), "large", [name])
        for i, name in enumerate(("Strength", "Agility", "Perception", "Intellect", "Luck"))]
     + [((232, 382 + 200 * i, 269, 411 + 200 * i), "large", [v]) for i, v in enumerate(("3", "2", "18", "0", "21"))],
+    # First read after stage 20 (live frames 2026-12-20 13:55): split 4/4/23/0/13, rows 23 and 28-31.
+    "upgrades_top_s20": [((340, 230, 585, 262), "large", ["Stat Points: 0"])]
+    + [((170, 300 + 200 * i, 330, 329 + 200 * i), "large", [name])
+       for i, name in enumerate(("Strength", "Agility", "Perception", "Intellect", "Luck"))]
+    + [((232, 380 + 200 * i, 269, 409 + 200 * i), "large", [v]) for i, v in enumerate(("4", "4", "23", "0", "13"))],
+    "upgrades_s20": _panel(260, ["Max Stamina +4,", "Stamina Mod Gain +1", "+8/+2 > +12/+3"], "2/5")
+    + _panel(450, ["Archaeology Exp Gain +5%,", "Maximum Stamina +1%", "+0%/+0% > +5%/+1%"], "0/15")
+    + _panel(640, ["Armor Penetration +2%,", "Ability Cooldowns -1s", "+0%/0s > +2%/-1s"], "0/10")
+    + _panel(830, ["Crit Damage +2%,", "Super Crit Damage +2%", "+0%/+0% > +2%/+2%"], "0/20")
+    + _panel(1020, ["Quake Attacks +1,", "Quake Cooldown -2s", "+0/0s > +1/-2s"], "0/10")
+    + [((205, 1232, 695, 1330), "large", ["Highest Stage 22 To Unlock"])],
 }
 
 

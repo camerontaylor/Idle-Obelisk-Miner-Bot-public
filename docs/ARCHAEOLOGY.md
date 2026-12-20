@@ -886,22 +886,27 @@ stats tell. Rows not seen yet are matched by a loose pattern and marked in
 "unidentified" with its text and level box, to be added to `ROWS` in
 `features/archaeology.py`.
 
-**Rows from stage 17 on** (PR `arch-read-legendary`, 2026-12-20; none seen in
-game yet). The wiki's Ascension 0 table (oldid 35056) gives the unlocks; the
-reader matches them by keywords because the in-game wording is unknown, an
+**Rows from stage 17 on** (PR `arch-read-legendary`, 2026-12-20). The wiki's
+Ascension 0 table (oldid 35056) gives the unlocks. Rows 28-31 were read in
+game after stage 20 (live frames 2026-12-20 13:55; their cards read as
+fragment cards) and now match their exact text, not tentative; the stage-20
+read needed new glyphs ("Q", "b" and the stat-box "4", branch
+`arch-glyphs-4qb`). The unseen rows 33, 35 and 36 are still matched by
+keywords because the in-game wording is unknown, an
 unknown glyph ("?") counting as any one character as long as at least 60% of
 each keyword and 70% of the description read. The card colour is not checked
 (legendary, rare and mythic fragment rows have not been seen, and a blue card
 would otherwise pass for a gem row). Several loose matches are narrowed by the
 level box's max; a box max that contradicts the match leaves the row
-unidentified.
+unidentified. An exact text whose level box max differs from the row's cap
+is left unidentified too.
 
-| Stage | Description (wiki) | Engine row | Cap | Keywords (in order) |
+| Stage | Description (in game for 28-31, else wiki) | Engine row | Cap | Keywords (in order) |
 |---|---|---|---|---|
-| 17 | Archaeology Exp Gain +5%, Maximum Stamina +1% (legendary) | 28 | 15 | `expgain`, `stamina` |
-| 18 | Armor Penetration +2%, Ability Cooldown -1s (legendary) | 29 | 10 | `armorpen`, `cooldown` |
-| 20 | Crit Damage +2%, Super Crit Damage +2% (legendary) | 30 | 20 | `critdamage`, `supercritdamage` |
-| 20 | Quake Attacks +1, Quake Cooldown -2s (legendary) | 31 | 10 | `quake`, `cooldown` |
+| 17 | Archaeology Exp Gain +5%, Maximum Stamina +1% | 28 | 15 | exact text |
+| 18 | Armor Penetration +2%, Ability Cooldowns -1s | 29 | 10 | exact text |
+| 20 | Crit Damage +2%, Super Crit Damage +2% | 30 | 20 | exact text |
+| 20 | Quake Attacks +1, Quake Cooldown -2s | 31 | 10 | exact text |
 | 22 | Perception Skill Buff: Mod Chance +0.01%, Armor Pen +1 (rare per wiki) | 33 | 5 | `perception` |
 | 24 | Intellect Skill Buff: Exp Gain +1%, Mod Chance +0.01% (epic per wiki) | 35 | 5 | `intellect` |
 | 26 | Damage +2%, Armor Penetration +3 (mythic per wiki) | 36 | 20 | `damage`, `armorpen` |
@@ -911,8 +916,9 @@ unlocked but not on screen (only while every row on screen was identified).
 A row that matches nothing (or too little of it read) is listed in `failed`
 as "unidentified row" with its text and level box, and blocks that inference.
 
-**Frames for new glyphs.** The new descriptions likely use characters the
-glyph set lacks (Q, k, ...), which read as "?". Whenever a read has a failure
+**Frames for new glyphs.** New descriptions can use characters the glyph set
+lacks, which read as "?" (the stage-20 read lacked "Q", "b" and the stat-box
+"4"). Whenever a read has a failure
 or any "?" (even in a row that was still identified), it saves the frames it
 read (popup, list top, each list step, cards) to
 `temp/archaeology/frames/<time>/` with `read.json` (the rows and texts read,
@@ -925,7 +931,7 @@ the glyph set from one of them:
    frame to get the exact text of each line and the level box.
 2. Cut it (one `--lines` argument per line: the description lines, then the
    effect line):
-   `uv run python tools/cut_arch_glyphs.py --frame temp/archaeology/frames/<time>/list_03.png --panel 548 --lines "Quake Attacks +1," "Quake Cooldown -2s" "+0/-0s > +1/-2s" --box 0/10`.
+   `uv run python tools/cut_arch_glyphs.py --frame temp/archaeology/frames/<time>/list_04.png --panel 1020 --lines "Quake Attacks +1," "Quake Cooldown -2s" "+0/0s > +1/-2s" --box 0/10`.
    It saves only glyphs not already covered, then reads that row and every
    label back (exit code 1 on any mismatch).
 3. Copy the frame to `tests/data/archaeology/`, add the row to `LABELS` in
