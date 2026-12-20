@@ -302,7 +302,7 @@ class AnalyzeTest(unittest.TestCase):
             self.assertEqual(report.count("| bars/min bar_orange_flask | 300.00 |"), 1)
             expected_kills = f"{gain / ore_map.floor_xp(76):.2f}"
             self.assertEqual(report.count(f"| kills/min | {expected_kills} |"), 1)
-            self.assertIn("| clears/min | 60.00 |", report)
+            self.assertIn("| clears/min (dark share; Stone-calibrated) | 60.00 |", report)
             self.assertIn("| presses/tick sent | 2.33 |", report)
             self.assertIn("| skips by reason | skipped=1 |", report)
             self.assertTrue((out / "grid_1_C5.png").exists())
@@ -311,3 +311,68 @@ class AnalyzeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefillMetricsTest(unittest.TestCase):
+    """Synthetic frames at 50 fps: the grid level changes at each refill and
+    single-frame click flicker (one frame +40 gray) must not count."""
+
+    def _frames(self, refill_at, seconds=30.0, flicker_every=0.25):
+        frames = []
+        level = 100.0
+        n = int(seconds * 50)
+        flick = int(flicker_every * 50)
+        refills = list(refill_at)
+        for i in range(n):
+            t = i / 50.0
+            while refills and t >= refills[0]:
+                refills.pop(0)
+                level = 160.0 if level == 100.0 else 100.0
+            v = level + (40.0 if flick and i % flick == 0 else 0.0)
+            # bar fill: a reset every 0.5 s (landings at 0.5 k)
+            fill = (t % 0.5) / 0.5
+            frames.append({"t": 1000.0 + t, "fill": fill, "grid": [v] * 8})
+        return frames
+
+    def test_counts_refills_not_flicker(self):
+        at = [3.0, 7.0, 11.0, 15.0, 19.0, 23.0, 27.0]
+        m = ct.refill_metrics(self._frames(at))
+        self.assertEqual(m["refills"], len(at))
+        self.assertAlmostEqual(m["set_s"], 4.0, delta=0.2)
+        self.assertAlmostEqual(m["sets_per_min"], len(at) / (29.98 / 60.0), delta=0.5)
+
+    def test_flicker_only_is_no_refill(self):
+        m = ct.refill_metrics(self._frames([]))
+        self.assertEqual(m["refills"], 0)
+
+    def test_refill_phase_after_the_landing(self):
+        at = [3.3, 7.3, 11.3, 15.3, 19.3]          # 300 ms after a landing (0.5 s grid)
+        m = ct.refill_metrics(self._frames(at, flicker_every=0))
+        self.assertAlmostEqual(m["phase_ms"], 300, delta=110)
+
+    def test_no_grid_gives_nothing(self):
+        m = ct.refill_metrics([{"t": 1.0 + i, "fill": 0.1} for i in range(50)])
+        self.assertEqual(m["refills"], 0)
+        self.assertIsNone(m["sets_per_min"])
+
+
+class GrabPreflightTest(unittest.TestCase):
+    def test_a_failed_grab_refuses_before_any_patch(self):
+        calls = []
+        settings = {SECTION: dict(RunTrialTest.SAVED)}
+
+        def fake(base, path, payload=None, timeout=10.0):
+            calls.append(path)
+            return settings
+
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(ct, "http_json", side_effect=fake), \
+                    mock.patch("core.emu_grpc.get_client", side_effect=RuntimeError("not an emulator serial")):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d, "--grab",
+                                    "--device", "127.0.0.1:16384"])
+            self.assertEqual(code, 1)
+            self.assertIn("--device", err.getvalue())
+            self.assertNotIn("/api/config/settings/patch", calls)
+            self.assertFalse((Path(d) / "restore.json").exists())

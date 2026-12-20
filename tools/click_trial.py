@@ -196,6 +196,23 @@ def load_arms(names=None, arms_file=None):
 
 # ------------------------------------------------------------------ frame grabber (read only)
 
+def grab_preflight(serial=None):
+    """One read-only gRPC frame from the device the grab will use, or a
+    RuntimeError. Run from a worktree, the default device comes from that
+    checkout's settings, not the live bot's (2026-12-20: 127.0.0.1:16384
+    instead of emulator-5554 lost two sessions' frames): pass --device."""
+    from core import adb_helper, emu_grpc
+    device = serial or adb_helper.get_active_device()
+    try:
+        img = emu_grpc.get_client(device).screenshot()
+    except Exception as exc:
+        raise RuntimeError(f"--grab: no gRPC frame from {device!r} ({type(exc).__name__}: {exc}); "
+                           f"pass --device emulator-5554") from exc
+    if img is None:
+        raise RuntimeError(f"--grab: no gRPC frame from {device!r}; pass --device")
+    return device
+
+
 def grab_loop(out_dir, stop, serial=None):
     """Read-only gRPC frames while the trial runs: appends to
     DIR/frames.jsonl per frame (t, wall, fill, dark, labels, crop) and keeps
@@ -288,6 +305,8 @@ def run(args):
     base = args.base_url.rstrip("/")
     settings = fetch_settings(base)
     check_arm_keys(settings)
+    if args.grab:
+        grab_preflight(args.device)        # before any patch: a silent grab failure loses the frames
     saved = {k: settings[SECTION][k] for k in ARM_KEYS}
     restore_path = out / "restore.json"
     if restore_path.exists():
@@ -453,6 +472,71 @@ def frame_metrics(frames):
         refills = [c["refill"] for c in clears if c["refill"] is not None]
         if refills:
             out["refill_ms"] = 1000.0 * statistics.median(refills)
+    return out
+
+
+REFILL_BIN_S = 0.1     # refill detection: frames binned to this (median grid per bin)
+REFILL_K = 3           # ... the mean of K bins after vs K bins before each bin
+REFILL_THR = 8.0       # ... a persistent change of at least this (gray levels, grid mean) is a refill
+REFILL_GAP_S = 1.0     # ... peaks closer than this are one refill
+# Calibrated on floor 84, 2026-12-20 (S1c): click hits flicker the whole field
+# for a frame (frame-to-frame diff ~8), so single-frame diffs cannot tell a
+# refill; the before/after means can. Peaks checked on crops (dead set before,
+# fresh labelled set after). Thresholds 6-10 gave the same counts.
+
+
+def refill_metrics(frames, period_s=None):
+    """Sets per minute from the per-frame gray grid (frames.jsonl "grid"):
+    a refill is a peak of the persistent change |mean(next K bins) -
+    mean(previous K bins)| >= REFILL_THR, at least REFILL_GAP_S apart.
+    Also the refill phase after the last auto landing (bar reset), in ms.
+    On deep floors the ores die one by one, so a whole-field "clear" (the
+    dark share) does not happen; the refill (a new set) is what marks the
+    end of a set."""
+    import numpy as np
+    out = {"refills": 0, "sets_per_min": None, "set_s": None, "phase_ms": None}
+    data = sorted((f for f in frames if f.get("grid") and f.get("t") is not None), key=lambda f: f["t"])
+    if len(data) < 20:
+        return out
+    t = np.array([f["t"] for f in data])
+    g = np.array([f["grid"] for f in data], np.float32)
+    b = ((t - t[0]) / REFILL_BIN_S).astype(int)
+    nb = int(b.max()) + 1
+    grid = np.full((nb, g.shape[1]), np.nan, np.float32)
+    for i in np.unique(b):
+        grid[i] = np.median(g[b == i], axis=0)
+    k = REFILL_K
+    change = np.full(nb, np.nan)
+    with np.errstate(all="ignore"):
+        for i in range(k, nb - k):
+            change[i] = np.nanmean(np.abs(np.nanmean(grid[i + 1:i + 1 + k], 0) - np.nanmean(grid[i - k:i], 0)))
+    gap = int(round(REFILL_GAP_S / REFILL_BIN_S))
+    peaks = []
+    for i in range(1, nb - 1):
+        c = change[i]
+        if np.isnan(c) or c < REFILL_THR:
+            continue
+        lo, hi = max(0, i - gap // 2), min(nb, i + gap // 2 + 1)
+        if c >= np.nanmax(change[lo:hi]) and (not peaks or i - peaks[-1] >= gap):
+            peaks.append(i)
+    times = [t[0] + (i + 0.5) * REFILL_BIN_S for i in peaks]
+    span_min = (t[-1] - t[0]) / 60.0
+    out["refills"] = len(times)
+    if span_min > 0:
+        out["sets_per_min"] = len(times) / span_min
+    if len(times) > 2:
+        out["set_s"] = float(np.median(np.diff(times)))
+    landings = [(a["t"] + c["t"]) / 2.0 for a, c in zip(data, data[1:])
+                if a.get("fill") is not None and c.get("fill") is not None and c["fill"] < a["fill"] - 0.5]
+    if landings and times:
+        import bisect
+        phases = []
+        for x in times:
+            j = bisect.bisect_right(landings, x) - 1
+            if j >= 0 and (period_s is None or x - landings[j] <= 2 * period_s):
+                phases.append(1000.0 * (x - landings[j]))
+        if phases:
+            out["phase_ms"] = float(np.median(phases))
     return out
 
 
@@ -663,7 +747,11 @@ def analyze(args):
         arm_frames = [f for f in frames
                       if mstart <= float(f.get("t") or 0.0) <= mend]
         fm = frame_metrics(arm_frames)
-        rows.append(("clears/min", _fmt(fm.get("clears_per_min"))))
+        rm = refill_metrics(arm_frames)
+        rows.append(("sets/min (refills)", _fmt(rm.get("sets_per_min"))))
+        rows.append(("median set (s)", _fmt(rm.get("set_s"))))
+        rows.append(("refill after landing (ms, median)", _fmt(rm.get("phase_ms"), "{:.0f}")))
+        rows.append(("clears/min (dark share; Stone-calibrated)", _fmt(fm.get("clears_per_min"))))
         rows.append(("ticks/set", _fmt(fm.get("ticks_per_set"), "{:.1f}")))
         rows.append(("% clears on a landing", _fmt(fm.get("pct_on_landing"), "{:.1f}%")))
         rows.append(("% marked at death", _fmt(fm.get("pct_marked"), "{:.1f}%")))
