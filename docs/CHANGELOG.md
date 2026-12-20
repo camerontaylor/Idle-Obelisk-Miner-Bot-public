@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-21
 
+### Upgrade Pickaxe 99 farms floor 77 (the row's resource changed at 98) (runtime)
+
+- Watcher 05:00: 98/99 with "Resinite 2.34e10/4.25e10" unchanged for 2 h of
+  farming floor 76. The saved row crop (temp/targets) shows a white horn icon
+  from level 98, not the orange Resinite bar: the All Worlds row moved on to the
+  next resource (Impactium or Tricerastone; the horn suggests Tricerastone).
+  World 3 bars are not on the Currencies panel, so the data check could not
+  notice. The step now names Tricerastone and farms floor 77 (Impactium /
+  Tricerastone). Open: the bot still does not read the row's bar icon.
+
 ### Target queue log: queued/done lines only when they change (runtime)
 
 - Watcher 2026-12-21 03:00: 814 "queued behind Upgrade Pickaxe 99 (armed)"

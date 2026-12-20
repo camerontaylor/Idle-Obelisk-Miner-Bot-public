@@ -1189,9 +1189,13 @@ WORKFLOWS = {
             # reads the row's own have/need line; the name only picks the farm floor:
             # floor 76 is Resinite/Impactium 50/50 (the next resource is likely
             # Impactium), reached by the climb.
+            # 2026-12-21: from 98 the row shows a white horn icon, not the orange
+            # Resinite bar (23.4e9/42.5e9 flat for 2 h while farming 76). The
+            # resource after Resinite is Impactium or (the horn) Tricerastone;
+            # floor 77 drops both (ore_map 77: Impactium / Tricerastone).
             {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 99',
              'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 99,
-             'costs': 'Resinite', 'farm_floor': 76, 'arm_floor': 73, 'min_charges': 1700,
+             'costs': 'Tricerastone', 'farm_floor': 77, 'arm_floor': 73, 'min_charges': 1700,
              'check_every_s': 300},
             # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
             # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
