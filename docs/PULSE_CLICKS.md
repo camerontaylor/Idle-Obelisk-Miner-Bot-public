@@ -327,6 +327,13 @@ Changes (branch `feat/fast-clicks`):
   it. A frame off the mine stops the burst ("frame expired"). The trace
   `clicks` event carries `refreshes` and `style`; the summary counts fresh
   frames.
+- **CodeRabbit round (PR #129):**
+  - The reserve is never below `INPUT_MIN_GAP_MS`: the Transmuter tap waits
+    that long after the last click lifts.
+  - One refresh per press: a fresh frame that still cannot cover the press,
+    or one that does not show the mine, ends the burst. No capture loop.
+  - A hold takes one fresh frame first when its frame does not cover the
+    whole window, and it never runs past `GATE_VALID_S` from its frame.
 - **`CLICKS_STYLE=hold`:** one press at (430, 810), held from the first
   press time to the window end. It holds the input gate for its length, so a
   star tap waits up to one window (~350 ms).

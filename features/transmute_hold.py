@@ -1952,7 +1952,9 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     # the next pulse step must still capture and check its frame before the
     # next Transmuter tap: keep its lead (TRANSMUTE_HOLD_CLICKS_RESERVE_MS, or
     # frame capture + PULSE_RECAPTURE_S), at least the input gap
-    reserve = max(gap, _clicks_reserve_s(host))
+    # ... and the Transmuter tap itself waits INPUT_MIN_GAP_MS after the last
+    # click lifts, so never less than that (CodeRabbit, PR #129)
+    reserve = max(gap, float(getattr(s, "INPUT_MIN_GAP_MS", 40)) / 1000.0, _clicks_reserve_s(host))
     start = landing + delay
     end = min(landing + window, next_tap - reserve)
     gate = _clicks_gate()
@@ -2012,25 +2014,38 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     sent = 0
     reason = "count"
     refreshes = 0
+    refreshed = False
     while sent < n:
         now = mono()
         down = max(now, free_at())          # the press goes out after the input gap
         if down + press_s > end:
             reason = "window"
             break
-        if down + (press_s if style == "taps" else end - down) > arrived + GATE_VALID_S:
-            # the pulse frame no longer vouches for this press: a fresh frame
-            # (gRPC, ~7 ms) that shows the mine does (owner 2026-12-20: fill
-            # the window up to the next Transmuter tap)
-            fresh = _click_refresh(io)
-            if fresh is None:
-                reason = "frame expired"
-                host.clicks_skipped += 1
-                break
-            ts, arrived = fresh
-            refreshes += 1
-            host.click_refreshes += 1
-            continue
+        short = down + press_s > arrived + GATE_VALID_S          # the frame cannot cover this press
+        if short or (style == "hold" and not refreshed and end > arrived + GATE_VALID_S):
+            # the frame no longer vouches for this press: a fresh frame (gRPC,
+            # ~7 ms) that shows the mine does (owner 2026-12-20: fill the
+            # window up to the next Transmuter tap). One refresh per press:
+            # a fresh frame that still does not cover it ends the burst
+            # (CodeRabbit, PR #129: no capture loop).
+            # (a hold whose frame covers only part of the window takes one
+            # fresh frame first, to use the whole window)
+            # A refresh that fails (no frame, or not the mine: a menu may be
+            # open) ends the burst, for a hold too.
+            if refreshed and not short:
+                pass                           # a hold after its one refresh: capped below
+            else:
+                fresh = None if refreshed else _click_refresh(io)
+                if fresh is None:
+                    reason = "frame expired"
+                    host.clicks_skipped += 1
+                    break
+                ts, arrived = fresh
+                refreshes += 1
+                refreshed = True
+                host.click_refreshes += 1
+                continue                       # re-plan this press on the fresh frame
+        refreshed = False
         if _stop_evt.is_set():
             reason = "stop"
             host.clicks_skipped += 1
@@ -2045,7 +2060,10 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
             host.clicks_skipped += 1
             break
         t_down = mono()
-        ms = press_ms if style == "taps" else max(press_ms, int((end - down) * 1000))
+        # a hold runs to the window end, but no longer than its frame vouches
+        # for (GATE_VALID_S from the frame's arrival)
+        hold_end = min(end, arrived + GATE_VALID_S)
+        ms = press_ms if style == "taps" else max(press_ms, int((hold_end - down) * 1000))
         result = press(ms)
         presses.append([t_down, result] if style == "taps" else [t_down, result, ms])
         if result == "tapped":

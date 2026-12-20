@@ -480,3 +480,63 @@ class FastClicksTest(unittest.TestCase):
         self.assertTrue(calls)
         self.assertTrue(all(c == (22, 25) for c in calls), calls[:3])
         self.assertIn("p22q25", th.status())
+
+
+class FastClicksReviewTest(unittest.TestCase):
+    def test_reserve_never_below_the_global_input_gap(self):
+        # CodeRabbit PR #129: the Transmuter tap waits INPUT_MIN_GAP_MS after the last click
+        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+                   TRANSMUTE_HOLD_CLICKS_RESERVE_MS=10, TRANSMUTE_HOLD_CLICKS_GAP_MS=10,
+                   INPUT_MIN_GAP_MS=80, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
+        for pt, downs in _split_bursts(sim):
+            if downs:
+                next_tap = _landing(pt) + PERIOD - 0.060 - LATENCY
+                self.assertTrue(all(d["t"] + d["ms"] / 1000.0 <= next_tap - 0.080 + 1e-6 for d in downs))
+
+    def test_a_long_hold_is_capped_by_its_frame_and_never_loops(self):
+        # CodeRabbit PR #129: a window past GATE_VALID_S of a fresh frame
+        calls = []
+
+        def refresh(io):
+            calls.append(1)
+            return io["screen"]()[1], th._mono(io)()
+        with mock.patch.object(th, "GATE_VALID_S", 0.2), \
+                mock.patch.object(th, "_click_refresh", side_effect=refresh):
+            sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+                       TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000, TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60,
+                       TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
+        self.assertTrue(sim.click_down)
+        self.assertTrue(all(d["ms"] <= 200 for d in sim.click_down), [d["ms"] for d in sim.click_down])
+        self.assertLessEqual(len(calls), 2 * len(sim.pulse_taps))
+
+
+    def test_a_hold_refreshes_once_to_use_the_whole_window(self):
+        calls = []
+
+        def refresh(io):
+            calls.append(1)
+            return io["screen"]()[1], th._mono(io)()
+        with mock.patch.object(th, "GATE_VALID_S", 0.35), \
+                mock.patch.object(th, "_click_refresh", side_effect=refresh):
+            sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+                       TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000, TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60,
+                       TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
+        bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
+        self.assertTrue(bursts)
+        for pt, downs in bursts:
+            next_tap = _landing(pt) + PERIOD - 0.060 - LATENCY
+            d = downs[0]
+            # ends at the clamp (the helper ignores the pulse's lateness
+            # correction, up to a few tens of ms earlier), well past the
+            # stale frame's GATE_VALID_S
+            self.assertLessEqual(d["t"] + d["ms"] / 1000.0, next_tap - 0.060 + 0.002)
+            self.assertGreater(d["t"] + d["ms"] / 1000.0, next_tap - 0.060 - 0.04)
+            self.assertGreater(d["ms"], 250)
+
+    def test_an_off_mine_refresh_stops_a_hold(self):
+        with mock.patch.object(th, "GATE_VALID_S", 0.35), \
+                mock.patch.object(th, "_click_refresh", return_value=None):
+            sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+                       TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000, TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60,
+                       TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
+        self.assertEqual(sim.click_down, [])
