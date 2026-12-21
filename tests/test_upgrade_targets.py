@@ -178,7 +178,10 @@ class UpgradesPageCheckTest(_Base):
         self.assertFalse(self.library.get(upgrade_rows.PICKAXE_ROW))
         after = scan.copy()
         met = {"bar_have": 60e9, "bar_need": 53.7e9, "gold_need": 0.0}
-        with mock.patch.object(upgrade_rows, "pickaxe_cost_at", return_value=met):
+        # 2026-12-21: Unlock Jurassic Zone Veins (Omeletite) now leads the real
+        # queue and would hold this buy; the queue is not what is tested here.
+        with mock.patch.object(upgrade_rows, "pickaxe_cost_at", return_value=met), \
+                mock.patch.object(targets, "purchase_held", return_value=""):
             result, info, bought_now = self.check(
                 [scan, scan, scan, after], {id(scan): (92, 171), id(after): (93, 171)},
                 {}, None, row=upgrade_rows.PICKAXE_ROW, level=102)

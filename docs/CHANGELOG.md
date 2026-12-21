@@ -12,6 +12,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-21
 
+### Targets: Super Star 10x Chance 10, then Unlock Jurassic Zone Veins, at the front (owner, runtime)
+
+- Owner: "Add this star [...] buff as target. Front of queue. Then the jurassic
+  zone unlock." The screenshot showed Stargazing -> Upgrades with "Super Star
+  10x Chance" Lvl 9/20 (the export key `super_star_10x_chance` is a separate
+  stat; the owner wrote "supernova", which no visible row is called; the row on
+  the owner's screenshot is the one taken).
+- Frames captured in a 50 s data-collection pause (12:17, automator): main menu
+  with the Stargazing tile (666,547), Stargazing opened on its Upgrades tab (the
+  game keeps the tab used last), Construct Research with only the Jurassic row.
+- New target page `stargazing_upgrades` (`features/targets.py` TILES/TABS/
+  LAYOUTS, `config/validation.py`, the dashboard editor's page list): main menu
+  -> Stargazing tile -> Upgrades tab (366,1400) -> row by its title template.
+  The red cost box is the Buy button; the cost is on two lines, so
+  `read_needs` gives None and the page check stands alone; `gone_ok` False (the
+  row stays after a purchase, a level-box change counts). Closed by the shared X
+  (`ui_nav` "menu_page").
+- Steps at the top of `target_upgrade` (both paid in Volcano veins, the red totem
+  that is the World 3 Monument's Volcano line; farmed on floor 70):
+  `Super Star 10x Chance 10` (veins 740e3/1.00e6; done by the export
+  `stars_regular_upgrades_array[6]` >= 10: index 0 = Telescope 13, index 6 = 9
+  on 2026-12-21) and `Unlock Jurassic Zone Veins` (veins 5.50e6, Omeletite and
+  Resinite 750e9 each; `vein_researched_array` 11 -> 12). The Jurassic step now
+  claims Omeletite/Resinite ahead of Upgrade Pickaxe and Workshop W3 Bomb
+  Damage (purchase_held).
+- Checks: `tests/test_targets.py` StargazingAndJurassicTargetsTest (rows on the
+  captured frames, needs [5.5e6, 750e9, 750e9], queue order, an end-to-end
+  check_page through a fake device: tile, tab, row, close; the export index);
+  test_targets, test_upgrade_targets (the pickaxe buy test now isolates the
+  queue), test_ui_nav, test_workflow_engine, test_workflow_safety,
+  test_game_data, test_config_safety, test_econ and others, node
+  test_dashboard_editors.
+- Unverified: the lit look of the star cost box (assumed the Buy red, mean red
+  >= 125, as every other Buy), and the purchase on both pages.
+
 ### Upgrade Pickaxe: farm the bar its cost icon shows (owner, runtime)
 
 - Owner: "Fix the pickaxe farm targeting. That always changes, through every

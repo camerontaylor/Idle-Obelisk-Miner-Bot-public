@@ -1731,3 +1731,84 @@ class TargetQuietLogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StargazingAndJurassicTargetsTest(unittest.TestCase):
+    """Owner 2026-12-21: "Add this star [Super Star 10x Chance] as target. Front of
+    queue. Then the jurassic zone unlock." Frames captured 12:17 on saturn."""
+    STAR_TPL = "workflows/targets/stars_super_star_10x_tpl.png"
+    JUR_TPL = "workflows/targets/research_jurassic_veins_tpl.png"
+
+    def test_super_star_row_on_the_stargazing_upgrades_tab(self):
+        img = _img("stargazing_upgrades_super_star_10x_unmet.png")
+        row = targets.read_row(img, self.STAR_TPL, "stargazing_upgrades")
+        self.assertIsNotNone(row)
+        self.assertLess(abs(row["cy"] - 736), 4)
+        self.assertEqual(row["met"], [False])        # 740e3/1.00e6 Volcano veins
+        self.assertFalse(row["lit"])                 # the dark red cost box is the button
+        self.assertLess(abs(row["buy"][1] - 864), 6)
+        x1, y1, x2, y2 = targets.LAYOUTS["stargazing_upgrades"]["level"]
+        level = img[row["cy"] + y1:row["cy"] + y2, x1:x2]
+        self.assertGreater(float(level.mean()), 30)  # the "Lvl 9/20" box, not the background
+        for other in ("research_jurassic_veins_unmet.png", "main_menu_stargazing.png", "mine_w3_floor.png"):
+            self.assertIsNone(targets.read_row(_img(other), self.STAR_TPL, "stargazing_upgrades"), other)
+
+    def test_jurassic_research_row(self):
+        img = _img("research_jurassic_veins_unmet.png")
+        row = targets.read_row(img, self.JUR_TPL, "construct_research")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [False, False, False])
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 550), 6)
+        self.assertEqual(targets.read_needs(img, row, "construct_research"), [5.5e6, 750e9, 750e9])
+        for other in ("research_jungle_spawn_rate_unmet.png", "research_volcano_spawn_rate_unmet.png",
+                      "stargazing_upgrades_super_star_10x_unmet.png"):
+            self.assertIsNone(targets.read_row(_img(other), self.JUR_TPL, "construct_research"), other)
+
+    def test_both_steps_lead_the_queue_and_farm_volcano_veins(self):
+        from config import config_workflows as cw
+        steps = [st for st in cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
+                 if st.get("type") == "target_upgrade"]
+        self.assertEqual([st["name"] for st in steps[:2]],
+                         ["Super Star 10x Chance 10", "Unlock Jurassic Zone Veins"])
+        star, jur = steps[0], steps[1]
+        self.assertEqual(targets.vein_farm_floor(star["veins"]), 70)
+        self.assertEqual(targets.parse_costs(star["costs"]), [None])
+        self.assertEqual(targets.parse_costs(jur["costs"]), [None, "Omeletite", "Resinite"])
+        self.assertEqual((star["export_key"], star["export_done_at"]), ("stars_regular_upgrades_array[6]", 10))
+        self.assertEqual((jur["export_key"], jur["export_done_at"]), ("vein_researched_array", 12))
+
+    def test_check_page_opens_stargazing_reads_the_row_and_closes(self):
+        frames = {k: _img(f) for k, f in (("mine", "mine_w3_floor.png"), ("menu", "main_menu_stargazing.png"),
+                                          ("stars", "stargazing_upgrades_super_star_10x_unmet.png"))}
+        from features import ui_nav
+        self.assertEqual(ui_nav.where(frames["stars"]), "menu_page")
+        cur, taps = ["mine"], []
+
+        def tap(x, y, *a, **k):
+            taps.append((int(x), int(y)))
+            if cur[0] == "mine" and 350 <= x <= 550 and y >= 1470:
+                cur[0] = "menu"
+            elif cur[0] == "menu" and abs(x - 666) < 40 and abs(y - 547) < 40:
+                cur[0] = "stars"
+            elif cur[0] in ("menu", "stars") and abs(x - 550) < 40 and abs(y - 1512) < 40:
+                cur[0] = "mine"
+
+        cfg = {"name": "Super Star 10x Chance 10", "page": "stargazing_upgrades",
+               "row_template": self.STAR_TPL, "purchases": 1, "costs": [None]}
+        with mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_note_needs"):
+            result, row, bought = targets.check_page(lambda: frames[cur[0]].copy(), tap, lambda s: None,
+                                                     lambda m: None, cfg)
+        self.assertEqual(result, "not affordable yet")
+        self.assertFalse(bought)
+        self.assertIn(targets.TABS["stargazing_upgrades"], taps)
+        self.assertEqual(cur[0], "mine")             # closed with the shared X
+
+    def test_export_index_marks_the_star_step_done(self):
+        from features import game_data
+        cfg = {"name": "Super Star 10x Chance 10", "export_key": "stars_regular_upgrades_array[6]",
+               "export_done_at": 10}
+        for level, done in ((9.0, False), (10.0, True)):
+            stats = {"stars_regular_upgrades_array": [13.0, 15.0, 20.0, 20.0, 20.0, 20.0, level, 0.0]}
+            with mock.patch.object(game_data, "export", return_value={"stats": stats}):
+                self.assertIs(targets.export_done(cfg), done, level)

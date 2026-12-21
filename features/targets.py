@@ -81,9 +81,13 @@ TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
          "construct_statues": "workflows/menu/permanent/construct_tpl.png",
          "construct_platinize": "workflows/menu/permanent/construct_tpl.png",
          "construct_monuments": "workflows/menu/permanent/construct_tpl.png",
-         "upgrades": "workflows/menu/this_prestige/upgrades_tpl.png"}
+         "upgrades": "workflows/menu/this_prestige/upgrades_tpl.png",
+         "stargazing_upgrades": "workflows/menu/permanent/stargazing_tpl.png"}
 TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405),
-        "construct_platinize": (450, 1405), "construct_monuments": (666, 1405)}
+        "construct_platinize": (450, 1405), "construct_monuments": (666, 1405),
+        # Stargazing opens on the tab used last (2026-12-21: Upgrades); the tab
+        # bar is Stars / Upgrades / Super Stars / ?????.
+        "stargazing_upgrades": (366, 1400)}
 TILE_ROI = (10, 100, 890, 770)
 TILE_ROIS = {"upgrades": (10, 769, 890, 1400)}
 # The Upgrades page is ready when its Buy All button is shown (the same check
@@ -128,6 +132,15 @@ LAYOUTS = {
                             "costs": [(560, 33, 760, 65), (560, 75, 760, 107), (560, 117, 760, 149),
                                       (560, 158, 760, 190)],
                             "crop": (460, -30, 850, 310)},
+    # Stargazing -> Upgrades (owner 2026-12-21, tests/data/targets/
+    # stargazing_upgrades_super_star_10x_unmet.png): anchored on the yellow
+    # title ("Super Star 10x Chance" at y 736); "Lvl 9/20" box above the right
+    # end, and the red cost box (683,864) is the button itself, with the cost
+    # on two lines ("740e3/" over "1.00e6", so read_needs gives None). The row
+    # stays after a purchase, so only a level change counts (gone_ok False).
+    "stargazing_upgrades": {"buy": (683, 128), "level": (612, -72, 756, -42), "gone_ok": False,
+                            "costs": [(625, 121, 745, 186)],
+                            "crop": (110, -100, 790, 200)},
 }
 MONUMENT_BUY_MAX_Y = 1330   # the tab bar starts at ~1365
 MONUMENT_SCROLL_AREA = (100, 300, 800, 1300)

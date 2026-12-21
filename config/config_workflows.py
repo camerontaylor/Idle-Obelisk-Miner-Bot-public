@@ -927,6 +927,25 @@ WORKFLOWS = {
             # Owner 2026-12-03 20:55: bank a large stockpile before a farming task
             # starts (about 1700 Plenty+Transmuter; cap 1061 per bomb) - the Gild
             # armed at 1456 ran out of charges and farms slowly.
+            # Owner 2026-12-21: "Add this star [Super Star 10x Chance] as target. Front of
+            # queue. Then the jurassic zone unlock." Both are paid in Volcano veins (the red
+            # totem, the same icon as the World 3 Monument's Volcano line), farmed on floor
+            # 70; at the top of the list so they go before every unfinished step.
+            # - Stargazing -> Upgrades row 2 "Super Star 10x Chance" 9/20, Volcano veins
+            #   740e3/1.00e6 (tests/data/targets/stargazing_upgrades_super_star_10x_unmet.png).
+            #   The export lists the Stargazing upgrade levels in stars_regular_upgrades_array
+            #   (index 0 = Telescope 13, index 6 = this row, 9 on 2026-12-21): 10 = bought.
+            # - Construct Research "Unlock Jurassic Zone Veins": Volcano veins 740e3/5.50e6,
+            #   Omeletite and Resinite 750e9 each (tests/data/targets/
+            #   research_jurassic_veins_unmet.png); vein_researched_array 11 -> 12.
+            {'type': 'target_upgrade', 'name': 'Super Star 10x Chance 10', 'page': 'stargazing_upgrades',
+             'row_template': 'workflows/targets/stars_super_star_10x_tpl', 'veins': 'Volcano',
+             'costs': '-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 10},
+            {'type': 'target_upgrade', 'name': 'Unlock Jurassic Zone Veins', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_jurassic_veins_tpl', 'veins': 'Volcano',
+             'costs': '-,Omeletite,Resinite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             'export_key': 'vein_researched_array', 'export_done_at': 12},
             # Owner 2026-12-09: "Stay mining demonite until the challenge completes" (Extreme
             # Challenge 2, Mine 666e6 Demonite Ore). A challenge target: holds prestige, farms
             # Demonite's best floor (18, 50%) with Plenty, done at the yellow menu dot.

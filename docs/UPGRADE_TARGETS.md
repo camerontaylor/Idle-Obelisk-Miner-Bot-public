@@ -106,6 +106,10 @@ Upgrade Bar Cost 5/5 before the Triple Contract farm starts, unless the
   page every `check_every_s`, taps a lit Buy, counts purchases in
   `temp/targets.json`. The activity is `target_farm` in the strategy. Since
   2026-12-16 it also accepts `page: "upgrades"` (section 3).
+  Since 2026-12-21 also `page: "stargazing_upgrades"` (main menu ->
+  Stargazing -> Upgrades tab; a row by its title template, the red cost box
+  is the button, the level box shows a purchase; first step "Super Star 10x
+  Chance 10", owner).
 - `features/upgrade_rows.py`: reads the Upgrades page (This Prestige).
   Finds rows by their red frame, names each by its icon + bar icon against a
   library, reads the "n/cap" level box and both cost lines ("have/need" for
