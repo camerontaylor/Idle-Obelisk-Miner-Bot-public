@@ -93,6 +93,9 @@ LABELS = {
     + _panel(830, ["Crit Damage +2%,", "Super Crit Damage +2%", "+0%/+0% > +2%/+2%"], "0/20")
     + _panel(1020, ["Quake Attacks +1,", "Quake Cooldown -2s", "+0/0s > +1/-2s"], "0/10")
     + [((205, 1232, 695, 1330), "large", ["Highest Stage 22 To Unlock"])],
+    # Level box "19/25" (live frames 2026-12-21 20:33): its "9" read as "0" on the second frame.
+    "upgrades_box19_a": _panel(827, ["Flat Damage +2,", "Super Crit Chance +0.35%", "+38/+6.65% > +40/+7%"], "19/25"),
+    "upgrades_box19_b": _panel(253, ["Flat Damage +2,", "Super Crit Chance +0.35%", "+38/+6.65% > +40/+7%"], "19/25"),
 }
 
 

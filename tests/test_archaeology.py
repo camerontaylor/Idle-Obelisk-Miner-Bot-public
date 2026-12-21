@@ -111,6 +111,12 @@ class ReaderTests(unittest.TestCase):
         # the popup hides the panels it covers; only the rows below it are whole
         self.assertTrue(all(r["top"] > 745 for r in arch.read_rows(frame("popup"))))
 
+    def test_box_nine(self):
+        # "19/25" read as "10/25" on the second frame before the extra "9" templates (2026-12-21)
+        for name in ("upgrades_box19_a", "upgrades_box19_b"):
+            boxes = [r["box"] for r in arch.read_rows(frame(name)) if "Flat Damage" in str(r.get("text"))]
+            self.assertEqual(boxes, ["19/25"], name)
+
     def test_cards(self):
         cards, failed = arch.read_cards(frame("cards_bottom"))
         self.assertEqual(failed, [])
