@@ -52,9 +52,10 @@ Local, unversioned changes (`config/user_workflows.json`,
       (`workflows.note_pause_change` from `bot_app`), so time paused during a
       long running workflow stops the expiry clock before the next scheduler
       tick; `_track_pause` still runs at every tick.
-    - A click for a workflow that is reserved to run next (drained but not
-      yet executing) is "already queued", not a second run; only the
-      actually executing target queues one further run (`_queue_executing`).
+    - A click or trigger for a workflow that is reserved to run next (drained
+      but not yet executing) is "already queued", not a second run; only the
+      actually executing target queues one further run (`_queue_executing`,
+      used by both `manual_trigger` and `queue_run`).
     - Each drained entry re-checks its expiry immediately before it starts,
       so a long earlier run in the same drain can drop it with the expiry log.
 - Verified: named tests `test_triggers` (new `ManualRunQueueTests`: click

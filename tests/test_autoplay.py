@@ -1401,6 +1401,7 @@ class QueueRunTest(unittest.TestCase):
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "floor_claim_activity", "delve", create=True), \
                 patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_queue_executing", ["contracts_delve"]), \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(floors, "delve_on", return_value=True):
             workflows.queue_run("contracts_delve", claim_token="a")
@@ -1414,6 +1415,7 @@ class QueueRunTest(unittest.TestCase):
         # the busy run executed must not drop its claim token.
         with patch.object(state, "workflows_master_enabled", True, create=True), \
                 patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_queue_executing", ["contracts_delve"]), \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
                 patch.object(workflows, "_note_trigger", lambda *a, **k: None):
