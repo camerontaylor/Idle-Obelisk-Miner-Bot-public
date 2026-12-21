@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-21
 
+### Stars: Pisces template, so the maxed Pisces floor is skipped (owner, runtime)
+
+- Owner: "Bot is hunting a star that is already maxed. We are supposed to skip
+  those." The floor panel listed `55 ?`: `images/floors/signs/` had no
+  `pisces.png`, so the sign stayed unnamed and `pick_sign` could not skip it,
+  though the export shows Pisces 2/2 (`stars_star_level_array[11]`, base cap 2).
+  Floor 55 was the deepest star floor, so the star park went there
+  (20:45 `star follow floor 55`). All 24 crops in `temp/zodiac_unknown/` (since
+  2026-12-20) were this glyph.
+- Added `images/floors/signs/pisces.png` (a saved unknown crop); every saved crop
+  classifies as Pisces at 1.0, the runner-up (Gemini) 0.55; the other eleven
+  templates still read themselves. Test `test_zodiac`
+  `test_pisces_reads_and_differs_from_every_other_sign` (all twelve signs labelled).
+- Checks: test_zodiac, test_star_parity, test_policy_activities,
+  test_sign_rotation, test_autoplay.
+
 ### Targets: Super Star 10x Chance 10, then Unlock Jurassic Zone Veins, at the front (owner, runtime)
 
 - Owner: "Add this star [...] buff as target. Front of queue. Then the jurassic

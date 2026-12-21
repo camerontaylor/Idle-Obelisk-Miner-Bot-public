@@ -47,6 +47,20 @@ class SignReadTest(unittest.TestCase):
         self.assertEqual(unknown, [3, 9])
 
 
+    def test_pisces_reads_and_differs_from_every_other_sign(self):
+        # 2026-12-21 (owner: "hunting a star that is already maxed"): Pisces had no
+        # template, so floor 55 read "?" and was never skipped at level 2/2.
+        crop = frame("floors/sign_pisces_crop.png")
+        name, score = zodiac.classify(crop)
+        self.assertEqual(name, "pisces")
+        probe = zodiac._norm(crop)
+        for other, tpl in zodiac.templates().items():
+            if other != "pisces":
+                self.assertLess(float(cv2.matchTemplate(probe, tpl, cv2.TM_CCOEFF_NORMED)[0][0]),
+                                zodiac.MATCH_MIN, other)
+        self.assertEqual(set(zodiac.templates()), set(zodiac.SIGNS))   # every sign labelled
+
+
 class PickSignTest(unittest.TestCase):
     def setUp(self):
         self._names = floors._sign_names
