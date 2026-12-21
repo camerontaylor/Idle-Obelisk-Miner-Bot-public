@@ -958,6 +958,25 @@ labelled lines of the recorded frames; frames the cut did not use read back
 exactly in the tests. A character never seen (e.g. a letter only a future row
 uses) reads "?" and fails that value.
 
+## Level 45: Legendary Now the Cheap Currency (2026-12-21)
+
+The `arch_read` run at 20:14 read level 45, highest stage 20, and split 2/7/24/0/12. Its stock was rare 738, epic 33.76 and legendary 5.96. Upgrades changed since level 44: gem rows 3/4/5 at 5/2/5, row 20 at 19, row 21 at 15, rows 22/23 at 2/3, and row 28 (Exp Gain / Max Stamina) at 1. The epic card misread as "not recognised" (PR #131 fixes this). The engine matched every popup value. Each split below was run 3000 times (scripts `~/scratch/arch/sim/run45.py`, `run45b.py`).
+
+| Split | Rare/min | Epic/min | Legendary/min | XP/min | Note |
+|---|---|---|---|---|---|
+| 2/0/25/0/18 | 0.396 | 0.194 | 0.0010 | 24.3 | most epic |
+| 2/0/26/0/17 | 0.406 | 0.190 | 0.0009 | 23.9 | most rare + 1.25 x epic |
+| 2/7/24/0/12 | 0.328 | 0.175 | 0.0120 | 24.4 | current |
+| 2/9/14/0/20 | 0.274 | 0.161 | 0.0270 | 31.5 | middle |
+| 12/12/8/0/13 | 0.229 | 0.153 | 0.0356 | 37.9 | recommended |
+| 12/15/4/0/14 | 0.198 | 0.136 | 0.0381 | 41.5 | most legendary |
+
+What changed is the cost of the next level:
+- Epic rows: row 20 costs about 3.5 x 1.2^19 = 111 epic and row 21 about 77 epic.
+- Row 28: 7 x 1.2^1 = 8.4 legendary for +5% Exp and +1% stamina.
+
+Per 0.001 epic/min given up, the legendary splits return about 1 legendary/min and much more XP (deeper stages). Rare is in surplus. It is saved for the stage-22 Perception buff, and stage 22 is out of reach: the best push split (12/33/0/0/0) gets past 20 in 54% of runs, past 21 in 3.7%, and to 22 in 0.03-0.07%. The earlier advice "do not farm legendary" (level 44) no longer holds. Per 24 is still a wasted step (2/4/14/0/25 dominates 2/7/24/0/12 except for epic).
+
 ## How to Re-run the Optimization
 
 Since 2026-12-20 step 2 and 3 can be replaced by the `arch_read` workflow

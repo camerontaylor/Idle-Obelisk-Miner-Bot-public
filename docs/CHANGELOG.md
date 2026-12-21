@@ -10,6 +10,15 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-21
+
+### Archaeology level 45 splits (docs only)
+
+- Problem: the owner asked for fresh stats and splits.
+- Change: `arch_read` was triggered at 20:14 and the splits were rerun. The results are in docs/ARCHAEOLOGY.md, "Level 45". The advice now is to farm legendary (12/12/8/0/13), because row 28 costs about 8 legendary per level while the remaining epic rows cost 77-111 epic.
+- Verified: `check` reports the engine matches every popup value; each split ran 3000 times.
+- Unverified: none of this is checked in game. The epic card misread is fixed by PR #131.
+
 ## 2026-12-20
 
 ### Fast pulse clicks and a hold comparison (owner)
