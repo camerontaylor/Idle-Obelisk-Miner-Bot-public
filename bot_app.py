@@ -150,6 +150,7 @@ def run():
             state.automation_paused = want
             from features import auto_resume
             auto_resume.note_pause(want)
+            workflows_feature.note_pause_change()
             bot_log("[PAUSE] " + ("automation paused after the current action"
                                   if state.automation_paused else "automation resumed"))
             if not state.automation_paused:

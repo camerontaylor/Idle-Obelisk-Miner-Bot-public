@@ -3356,7 +3356,12 @@ grouped into tracks: tap on the first detection, retap a track still seen
   They keep `manual=True, triggered=False` on `_run_workflow` (lock at the
   start), expire after `MANUAL_EXPIRES_S` (600 s), retry on `busy`/`no_game`/
   `paused` and are listed in `workflows_waiting` while queued. `workflows.py`
-  header and PROJECT_CONTEXT "Trigger queue" have the details.
+  header and PROJECT_CONTEXT "Trigger queue" have the details. Review fixes:
+  a click merged onto a queued trigger is marked manual with its own 600 s
+  clock (`_mark_manual`); pause toggles call `workflows.note_pause_change`
+  from `bot_app` so the expiry clock stops before the next tick; a reserved
+  entry is `_queue_executing` only while inside `_run_workflow`; drained
+  entries re-check expiry before starting.
 
 - Targeted upgrade (built 2026-12-03 19:15, `target_upgrade`, first target
   Transmuter Bomb Multi): watch for `[TARGET] ... armed`, `farming floor 40`,

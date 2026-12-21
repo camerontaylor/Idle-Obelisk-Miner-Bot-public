@@ -468,9 +468,15 @@ conditions read these values.
   action lock is busy (and after a paused first input) and after 30 s while
   the game is not running; it expires after `expires_s` (default 600 s) of
   unpaused time ("Pause after current" stops the clock) and the expiry is
-  logged. At most one pending run per target: a trigger or click for a queued
-  target is dropped as a duplicate, one for a running target queues one
-  further run. The scheduler runs urgent triggers, then dashboard clicks,
+  logged; the pause clock is recorded at the dashboard pause/resume command
+  (`note_pause_change`) as well as at each tick, and each drained entry
+  re-checks its expiry before it starts. At most one pending run per target:
+  a trigger or click for a queued target (including an entry reserved to run
+  next) is dropped as a duplicate, one for the actually running target queues
+  one further run. A click that coalesces onto a queued trigger preserves its
+  priority and claim and gives it manual semantics and a manual lifetime from
+  the first click (repeated clicks do not restart that clock). The scheduler
+  runs urgent triggers, then dashboard clicks,
   then normal triggers, at the start of a tick and again between due
   workflows. `urgent` triggers are listed in `state.workflows_waiting` /
   `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft

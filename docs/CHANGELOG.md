@@ -41,10 +41,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   - Dashboard `trigger_snapshot` adds `manual`; `web/static/js/dashboard-status.js`
     shows a pending or last manual run as "manual run" and keeps a
     `manual_only` row "on demand" after the run.
+  - Review fixes (CodeRabbit PR #133):
+    - A click that coalesces onto a queued trigger keeps that entry's
+      priority and claim ownership, marks it manual (`source="dashboard"`)
+      and starts a manual lifetime from the first click; repeated clicks do
+      not restart the clock (`_mark_manual`). A manual follow-up merged on a
+      busy retry adopts the manual clock instead of the trigger's older
+      expiry.
+    - "Pause after current" toggles are recorded at the command
+      (`workflows.note_pause_change` from `bot_app`), so time paused during a
+      long running workflow stops the expiry clock before the next scheduler
+      tick; `_track_pause` still runs at every tick.
+    - A click for a workflow that is reserved to run next (drained but not
+      yet executing) is "already queued", not a second run; only the
+      actually executing target queues one further run (`_queue_executing`).
+    - Each drained entry re-checks its expiry immediately before it starts,
+      so a long earlier run in the same drain can drop it with the expiry log.
 - Verified: named tests `test_triggers` (new `ManualRunQueueTests`: click
   during a running workflow, busy-lock retry, duplicate click, running target,
-  expiry, master off, pause/clock, no game, manual semantics, queue order),
-  `test_workflow_safety`, `test_prestige_safety`, `test_autoplay`; and
+  expiry, master off, pause/clock, no game, manual semantics, queue order, plus
+  review regressions for trigger coalescing, busy-merge lifetime, reserved
+  waiting click, pre-run expiry and pause change before the next tick),
+  `test_workflow_safety`, `test_prestige_safety`, `test_autoplay`,
+  `test_settings_patch_api`, `test_auto_resume`; and
   `node --test tests/test_dashboard_status.cjs` (new manual pending/last row
   test). Dashboard preview (`tools/dashboard_preview.py`, replayed state) at
   390 px shows the queued row as "queued / manual run · waiting 0m05s (1x

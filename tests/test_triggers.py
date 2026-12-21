@@ -275,6 +275,105 @@ class ManualRunQueueTests(unittest.TestCase):
         self.w._scheduler_tick()
         self.w.tap.assert_called_once()
 
+    def test_a_click_on_a_queued_trigger_keeps_manual_semantics_and_lifetime(self):
+        self.helper("t")
+        self.assertTrue(self.w.queue_run("t", expires_s=30))
+        entry = self.w._triggers["t"]
+        entry["since"] -= 25                         # 25 s of its 30 s trigger lifetime used
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.assertTrue(entry["manual"])
+        self.assertEqual(entry["source"], "dashboard")
+        self.assertEqual(entry["priority"], "normal")
+        self.assertGreaterEqual(entry["expires_s"], self.w.MANUAL_EXPIRES_S)
+        before = entry["since"]
+        self.assertTrue(self.w.manual_trigger("t"))  # repeated click: no new clock
+        self.assertEqual(entry["since"], before)
+        seen = {}
+        real = self.w._run_workflow
+
+        def spy(slug, wf, manual=False, triggered=False):
+            seen.update(manual=manual, triggered=triggered)
+            return real(slug, wf, manual=manual, triggered=triggered)
+
+        self.w._run_workflow = spy
+        self.w._scheduler_tick()
+        self.assertEqual(seen, {"manual": True, "triggered": False})
+        self.w.tap.assert_called_once()
+
+    def test_a_manual_click_while_a_trigger_runs_keeps_its_own_lifetime_on_busy(self):
+        self.helper("t")
+        self.assertTrue(self.w.queue_run("t", priority="urgent", expires_s=30))
+        entry = self.w._triggers["t"]
+        entry["state"] = "running"
+        entry["claim_token"] = "claim"
+        entry["since"] -= 100                        # trigger clock past its 30 s limit
+        self.w._queue_executing[0] = "t"
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.assertTrue(entry["again"]["manual"])
+        self.assertFalse(entry["manual"])
+        self.w._trigger_result("t", "busy")
+        self.assertTrue(entry["manual"])
+        self.assertEqual(entry["priority"], "urgent")
+        self.assertEqual(entry["claim_token"], "claim")
+        self.assertGreaterEqual(entry["expires_s"], self.w.MANUAL_EXPIRES_S)
+        self.assertLess(self.w._trigger_age(entry, time.time()), 5.0)
+        self.assertEqual(entry["state"], "queued")
+
+    def test_a_click_for_a_reserved_waiting_workflow_does_not_queue_an_extra_run(self):
+        self.helper("aa", "bbb")
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == len("aa"):
+                self.assertEqual(self.w._triggers["bbb"]["state"], "running")  # reserved
+                self.assertTrue(self.w.manual_trigger("bbb"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.manual_trigger("aa"))
+        self.assertTrue(self.w.manual_trigger("bbb"))
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [2, 3])               # each ran once, no third run
+        self.assertEqual(self.w._triggers, {})
+        self.assertTrue(any("already queued" in m for m in self.logs), self.logs)
+
+    def test_a_trigger_for_a_reserved_waiting_workflow_does_not_queue_an_extra_run(self):
+        self.helper("aa", "bbb")
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == len("aa"):
+                self.assertTrue(self.w.queue_run("bbb"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.queue_run("aa"))
+        self.assertTrue(self.w.queue_run("bbb"))
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [2, 3])               # each ran once, no third run
+        self.assertEqual(self.w._triggers, {})
+
+    def test_a_click_that_expires_while_an_earlier_run_holds_the_queue_does_not_start(self):
+        self.helper("aa", "bbb")
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == len("aa"):
+                self.w._triggers["bbb"]["since"] -= self.w.MANUAL_EXPIRES_S + 1
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.manual_trigger("aa"))
+        self.assertTrue(self.w.manual_trigger("bbb"))
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [2])                  # bbb expired before its turn
+        self.assertEqual(self.w._triggers, {})
+        self.assertTrue(any("manual 'bbb' expired after" in m for m in self.logs), self.logs)
+        self.assertNotIn("bbb", self.w.state.workflows_waiting)
+
     def test_a_click_for_the_running_target_queues_one_more_run(self):
         self.helper("t")
         calls = []
@@ -339,6 +438,33 @@ class ManualRunQueueTests(unittest.TestCase):
         self.w.state.automation_paused = False
         self.w._scheduler_tick()
         self.w.tap.assert_called_once()
+        self.assertEqual(self.w._triggers, {})
+
+    def test_pause_during_a_long_running_workflow_keeps_a_queued_click_from_expiring(self):
+        self.helper("aa", "bbb")
+        taps = []
+        self.assertTrue(self.w.manual_trigger("aa"))
+        self.assertTrue(self.w.manual_trigger("bbb"))
+        entry = self.w._triggers["bbb"]
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == len("aa"):
+                # aa ran for 700 s: bbb would be past its 600 s limit, but the
+                # pause command at t=10 and resume at t=650 (640 s paused,
+                # recorded before any tick) leave it only 60 s unpaused.
+                entry["since"] -= 700
+                start = entry["since"]
+                self.w.state.automation_paused = True
+                self.w.note_pause_change(start + 10.0)
+                self.w.state.automation_paused = False
+                self.w.note_pause_change(start + 650.0)
+                self.assertLess(self.w._trigger_age(entry, start + 650.0), 20.0)
+            return True
+
+        self.w.tap.side_effect = tap
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [2, 3])
         self.assertEqual(self.w._triggers, {})
 
     def test_a_click_without_the_game_is_retried_not_lost(self):
