@@ -117,6 +117,10 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(cards, {"dirt1": 3, "com1": 2, "rare1": 3, "epic1": 2})
         cards, failed = arch.read_cards(frame("cards_mid"))
         self.assertIsNone(cards)
+        # a gold card with a few stray blue pixels in its frame strip (2026-12-21)
+        cards, failed = arch.read_cards(frame("cards_gold_stray"))
+        self.assertEqual(failed, [])
+        self.assertEqual(cards, {"dirt1": 3, "com1": 2, "rare1": 3, "epic1": 2})
 
     def test_identify(self):
         self.assertEqual(arch.identify("gem", "Max Stamina +2, Stamina Mod Chance +0.05%"), (3, False))
