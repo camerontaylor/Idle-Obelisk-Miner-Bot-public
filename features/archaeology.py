@@ -396,7 +396,12 @@ def card_level(img, x, top):
     hue_std, sat, val = float(hsv[:, 0].std()), float(hsv[:, 1].mean()), float(hsv[:, 2].mean())
     if sat < 60 and val > 170:
         return 1
-    if hue_std < 12 and sat > 90 and 8 <= float(np.median(hsv[:, 0])) <= 30:
+    # Gold: nearly every saturated pixel in the gold hue band. A share, not
+    # the hue spread: a few stray pixels (hue ~109 on 2026-12-21) pushed a
+    # gold card's spread to 12.9; the share stays >= 0.98 (rainbow ~0.1).
+    vivid = hsv[hsv[:, 1] > 60]
+    gold_share = float(((vivid[:, 0] >= 5) & (vivid[:, 0] <= 30)).mean()) if len(vivid) else 0.0
+    if gold_share >= 0.9 and sat > 90:
         return 2
     if hue_std > 30 and sat > 80:
         return 3
