@@ -356,18 +356,21 @@ function pauseTap(){
 }
 
 /* Trigger queue (stage 1): "on trigger: <source>" in place of the interval,
-   with the last wait for the lock and the last outcome. Null when the
-   workflow was never triggered since the bot started. */
+   with the last wait for the lock and the last outcome. A manual Run click
+   lives on the same queue and reads "manual run". Null when the workflow
+   was never triggered or run from the dashboard since the bot started. */
 function triggerInfo(wf){
   const p=wf.trigger_pending;
   if(!wf.trigger_source && !p) return null;
+  const manual=p ? !!p.manual : wf.trigger_source==='dashboard';
   const source=(p&&p.source)||wf.trigger_source;
-  const parts=['on trigger: '+source];
+  const parts=[manual ? 'manual run' : 'on trigger: '+source];
   if(p) parts.push(`waiting ${fmtSec(Math.round(Number(p.age_s)||0))}`+(p.attempts?` (${p.attempts}x ${p.last||'tried'})`:''));
   else if(wf.trigger_last_wait_s!=null) parts.push('waited '+fmtSec(Math.round(Number(wf.trigger_last_wait_s)||0)));
   const ts=Number(wf.trigger_last_ts)||0;
-  const last=wf.trigger_last_outcome ? `Last: ${wf.trigger_last_outcome}`+(ts?' '+fmtSec(Math.round(Date.now()/1000-ts))+' ago':'') : 'No triggered run finished yet';
-  return {sub:parts.join(' \u00B7 '), title:last+(p?`\nPending: ${p.priority}, queued by ${p.source}`:'')};
+  const last=wf.trigger_last_outcome ? `Last: ${wf.trigger_last_outcome}`+(ts?' '+fmtSec(Math.round(Date.now()/1000-ts))+' ago':'')
+    : (manual ? 'No manual run finished yet' : 'No triggered run finished yet');
+  return {sub:parts.join(' \u00B7 '), title:last+(p?(manual?'\nPending: manual click':`\nPending: ${p.priority}, queued by ${p.source}`):''), manual};
 }
 
 /* ============ WATCHERS (stage 2) ============
@@ -426,7 +429,7 @@ function updateWorkflows(d) {
     if(wf.inactive && !wf.trigger_source && !wf.trigger_pending)continue;
     const on=wf.enabled, active=on&&masterOn&&!wf.inactive&&!wf.manual_only;
     const trig=triggerInfo(wf);
-    const eta=wf.trigger_pending?'queued':(active?(wf.next_remaining>0?fmtSec(wf.next_remaining):'now'):(trig?'on trigger':(wf.manual_only?'on demand':'--')));
+    const eta=wf.trigger_pending?'queued':(active?(wf.next_remaining>0?fmtSec(wf.next_remaining):'now'):(trig&&!trig.manual?'on trigger':((wf.manual_only||trig)?'on demand':'--')));
     let rowCls='wf-row';
     if(wf.running)rowCls+=' src-pilot';
     else if(active||wf.trigger_pending)rowCls+=' src-manual';
@@ -446,4 +449,3 @@ function updateWorkflows(d) {
   }
   container.innerHTML = html;
 }
-

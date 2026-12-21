@@ -1339,18 +1339,15 @@ class QueueRunTest(unittest.TestCase):
     def test_queues_while_busy_without_duplicates(self):
         with patch.object(state, "workflows_master_enabled", True, create=True), \
                 patch.object(state, "workflows_running", "craft_and_buy", create=True), \
-                patch.object(workflows, "_manual_queue", []) as queue, \
                 patch.object(workflows, "_triggers", {}) as triggers, \
                 patch.object(workflows, "_log", lambda *a, **k: None):
             self.assertTrue(workflows.queue_run("bomb_spend_cherry"))
             self.assertTrue(workflows.queue_run("bomb_spend_cherry"))         # coalesced
             self.assertFalse(workflows.queue_run("no_such_workflow"))
             self.assertEqual(list(triggers), ["bomb_spend_cherry"])
-            self.assertEqual(queue, [])                                        # dashboard clicks only
 
     def test_busy_feature_run_is_retried(self):
         with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(workflows, "_manual_queue", []) as queue, \
                 patch.object(workflows, "_triggers", {}) as pending, \
                 patch.object(workflows, "_log", lambda *a, **k: None):
             workflows.queue_run("bomb_spend_cherry")
@@ -1368,8 +1365,8 @@ class QueueRunTest(unittest.TestCase):
             pending["bomb_spend_cherry"]["retry_at"] = 0.5
             self.assertEqual(workflows._drain_manual_queue(), [])          # too old: expired
             self.assertEqual(pending, {})
-            workflows._trigger_result("craft_and_buy", "busy")           # dashboard click: untouched
-            self.assertEqual((queue, pending), ([], {}))
+            workflows._trigger_result("craft_and_buy", "busy")           # no queue entry: untouched
+            self.assertEqual(pending, {})
 
     def test_claim_token_binds_to_the_run_and_does_not_leak(self):
         # Review follow-up 2 (B1-cycle): a duplicate-dropped queue must hand
@@ -1379,13 +1376,11 @@ class QueueRunTest(unittest.TestCase):
                 patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "floor_claim_activity", "delve", create=True), \
-                patch.object(workflows, "_manual_queue", []) as queue, \
                 patch.object(workflows, "_triggers", {}) as pending, \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(floors, "delve_on", return_value=True):
             self.assertTrue(workflows.queue_run("contracts_delve", claim_token="a"))
             self.assertEqual(pending["contracts_delve"]["claim_token"], "a")
-            self.assertEqual(queue, [])
             self.assertTrue(workflows.claim_token_pending("contracts_delve", "a"))
             # A second claim while the first is queued is dropped as duplicate
             # but takes ownership of the same carrier.
@@ -1405,8 +1400,8 @@ class QueueRunTest(unittest.TestCase):
                 patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "floor_claim_activity", "delve", create=True), \
-                patch.object(workflows, "_manual_queue", []), \
                 patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_queue_executing", ["contracts_delve"]), \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(floors, "delve_on", return_value=True):
             workflows.queue_run("contracts_delve", claim_token="a")
@@ -1419,8 +1414,8 @@ class QueueRunTest(unittest.TestCase):
         # Review follow-up 2 (B1-cycle): coalescing a run that arrived while
         # the busy run executed must not drop its claim token.
         with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(workflows, "_manual_queue", []), \
                 patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_queue_executing", ["contracts_delve"]), \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
                 patch.object(workflows, "_note_trigger", lambda *a, **k: None):
@@ -1444,7 +1439,6 @@ class QueueRunTest(unittest.TestCase):
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "delve_claim_token", None, create=True), \
                 patch.object(state, "delve_claim_landed", 0.0, create=True), \
-                patch.object(workflows, "_manual_queue", []), \
                 patch.object(workflows, "_triggers", {}) as pending, \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \

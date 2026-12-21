@@ -147,8 +147,10 @@ active workflow definitions.
 new definitions at an execution boundary. A running parent workflow and all its
 subworkflow calls keep the same definition generation. Results and counters are
 recorded before the swap. Other queued manual requests are retained if their
-workflows still exist. A new request arriving during loading remains pending as
-another request. Reload never shortens running waits.
+workflows still exist: manual clicks and triggered runs share the trigger
+queue and entries for removed slugs are dropped. A new request arriving during
+loading remains pending as another request. Reload never shortens running
+waits.
 
 Definitions and their runtime metadata are published together under
 `state.workflows_lock`. Existing activation flags, counters and timestamps are

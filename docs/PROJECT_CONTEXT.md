@@ -461,25 +461,42 @@ conditions read these values.
   [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md).
   **Trigger queue** (2026-12-03, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)
   stage 1): `workflows.queue_run(slug, priority, expires_s, source)` (Founders
-  after a claim) and the `trigger_workflow` step queue a run in `_triggers`.
-  A triggered run is retried after `WORKFLOWS_BUSY_RETRY_S` while the action
-  lock is busy and after 30 s while the game is not running; it expires after
-  `expires_s` (default 600 s) of unpaused time ("Pause after current" stops the
-  clock) and the expiry is logged. At most one pending run per target: a
-  trigger for a queued target is dropped as a duplicate, one for a running
-  target queues one further run. The scheduler runs urgent triggers, then
-  dashboard clicks, then normal triggers, at the start of a tick and again
-  between due workflows. `urgent` triggers are listed in
-  `state.workflows_waiting` / `_since` and `state.workflows_waiting_urgent`
-  while they wait (Smart Craft yields at once) and removed on every exit; the
-  Smart Craft `retry_waiting_now()` also wakes busy triggers. No payload: the
-  target checks the screen itself. Load-time validation rejects every
+  after a claim), the `trigger_workflow` step and manual dashboard clicks
+  (`manual_trigger`, 2026-12-21) queue a run in `_triggers`; a click entry has
+  `manual=True`, `source="dashboard"` and expires after `MANUAL_EXPIRES_S`
+  (600 s). A queued run is retried after `WORKFLOWS_BUSY_RETRY_S` while the
+  action lock is busy (and after a paused first input) and after 30 s while
+  the game is not running; it expires after `expires_s` (default 600 s) of
+  unpaused time ("Pause after current" stops the clock) and the expiry is
+  logged; the pause clock is recorded at the dashboard pause/resume command
+  (`note_pause_change`) as well as at each tick, and each drained entry
+  re-checks its expiry before it starts. At most one pending run per target:
+  a trigger or click for a queued target (including an entry reserved to run
+  next) is dropped as a duplicate, one for the actually running target queues
+  one further run. A click that coalesces onto a queued trigger preserves its
+  priority and claim and gives it manual semantics and a manual lifetime from
+  the first click (repeated clicks do not restart that clock). The scheduler
+  runs urgent triggers, then dashboard clicks,
+  then normal triggers, at the start of a tick and again between due
+  workflows. `urgent` triggers are listed in `state.workflows_waiting` /
+  `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft
+  yields at once); queued manual clicks are listed in `state.workflows_waiting`
+  / `_since` only, and every listed run is removed on run, expiry, drop,
+  reload or master off. The Smart Craft `retry_waiting_now()` also wakes busy
+  triggers and clicks. A manual click keeps manual semantics (takes the action
+  lock at its start, runs regardless of the Auto switch or `manual_only`) and
+  is only rejected (toast) for master OFF or an unknown slug; master OFF also
+  drops every queued run. No payload: the target checks the screen itself.
+  Load-time validation rejects every
   `trigger_workflow` cycle (through `call_workflow` and `if` branches; disabled
   steps ignored). Log lines: `'<slug>' queued by <source> (<priority>; N in the
   last hour)`, `trigger '<slug>' (...) ran after Ns wait (N attempt(s)) ->
-  <result>`, `... expired after Ns ... -> dropped`, `... dropped (<reason>)`.
-  The dashboard shows a triggered helper with "on trigger: <source>", its
-  last wait and outcome (runtime only, reset by a bot restart).
+  <result>`, `... expired after Ns ... -> dropped`, `... dropped (<reason>)`,
+  and for manual clicks `manual '<slug>' queued` (with "waits for ..." when
+  another workflow runs), `manual '<slug>' ran after ...`, `manual '<slug>'
+  expired ...`, `manual '<slug>' dropped (...)`. The dashboard shows a
+  triggered helper with "on trigger: <source>" or a manual run as "manual
+  run", its last wait and outcome (runtime only, reset by a bot restart).
   **Watchers section** (stage 2): a workflow with `"display": "watch"` (a
   check-first workflow) is listed under Watchers as "watching every 60 s · last
   hit 12 min ago · N today" without a countdown; scheduling and locking are
@@ -695,7 +712,8 @@ rationale is not documented:
   runtime flag `state.automation_paused`, not persisted): every feature checks
   the flag right before it takes `state.ingame_action_lock` for new work and
   takes its postpone path instead (Workflows: the scheduler starts nothing and
-  keeps queued manual runs; Smart Craft returns `paused`; Lootbug and Founders
+  keeps queued manual runs on the trigger queue; Smart Craft returns `paused`;
+  Lootbug and Founders
   `busy`; Notices `retry`; Freebies waits and re-checks the flag after it got
   the lock). Work already holding the lock finishes: nested `call_workflow`,
   Smart Craft's re-lock after a yield (it stops yielding while paused) and the
@@ -1005,8 +1023,9 @@ rationale is not documented:
   the bomb rotation workflows (Bomb-Rotation, its fire and gem-chain helpers,
   Cherry spend). Not for workflows that must close a page they opened
   (`event_collect` ends its visit inside its step instead).
-- Turning the workflow master switch OFF blocks manual starts and cooperatively
-  cancels running flows. An in-flight ADB call is not interrupted immediately.
+- Turning the workflow master switch OFF rejects manual clicks (toast), clears
+  every queued run (manual clicks and triggers) and cooperatively cancels
+  running flows. An in-flight ADB call is not interrupted immediately.
   Subworkflow calls have recursion protection and a configurable depth limit
   (default 5); If blocks are limited to one level.
 - Logging routes: `FULL` = file and UI, `TXT` = file, `UI` = UI only.

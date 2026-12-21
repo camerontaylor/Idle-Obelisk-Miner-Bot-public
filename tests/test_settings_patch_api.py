@@ -454,6 +454,8 @@ class PauseCommandTest(unittest.TestCase):
         self.assertIn('c in ("automation_pause_toggle", "automation_pause", "automation_resume")', source)
         self.assertIn('want = (not state.automation_paused) if c == "automation_pause_toggle" else c == "automation_pause"',
                       source)
+        self.assertIn("auto_resume.note_pause(want)", source)
+        self.assertIn("workflows_feature.note_pause_change()", source)
 
 
 if __name__ == "__main__":

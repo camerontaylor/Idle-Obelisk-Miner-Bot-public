@@ -12,6 +12,67 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-21
 
+### Manual Run clicks queue behind a busy workflow or lock (owner)
+
+- Owner: "fix manual running to make it queue instead of refuse. Like auto
+  workflows do." A click while any workflow ran was rejected ("try again"),
+  and two `arch_read` clicks on 2026-12-21 were lost when another feature held
+  the action lock.
+- Change (branch `manual-run-queue`):
+  - `features/workflows.manual_trigger` no longer rejects while
+    `state.workflows_running` is set. A click is a `_triggers` entry with
+    `manual=True`, `source="dashboard"` and `MANUAL_EXPIRES_S` (600 s of
+    unpaused time, the same as triggers; the expiry is logged), so it waits its
+    turn, retries after `WORKFLOWS_BUSY_RETRY_S` when the lock is busy (or
+    `TRIGGER_NO_GAME_RETRY_S` without the game), coalesces a second click for
+    a queued slug, and queues one further run for a running target.
+  - Manual semantics are kept: the queue run is still `manual=True,
+    triggered=False` (takes the action lock at the start, runs even when Auto
+    is off or the workflow is `manual_only`). Master OFF still rejects the
+    click (toast) and clears every queued run; "Pause after current" keeps a
+    queued click queued and stops its expiry clock.
+  - Queued clicks are listed in `state.workflows_waiting` / `_since` while
+    waiting (not in `workflows_waiting_urgent`) and removed on run, expiry,
+    drop, reload or master off.
+  - Logs and toasts say queued (or "already queued" / "one more run queued"),
+    never "try again". Queue order stays urgent triggers, then dashboard
+    clicks, then normal triggers. `_manual_queue` is gone; a reload drops
+    queued clicks for removed slugs with the other triggers.
+  - Dashboard `trigger_snapshot` adds `manual`; `web/static/js/dashboard-status.js`
+    shows a pending or last manual run as "manual run" and keeps a
+    `manual_only` row "on demand" after the run.
+  - Review fixes (CodeRabbit PR #133):
+    - A click that coalesces onto a queued trigger keeps that entry's
+      priority and claim ownership, marks it manual (`source="dashboard"`)
+      and starts a manual lifetime from the first click; repeated clicks do
+      not restart the clock (`_mark_manual`). A manual follow-up merged on a
+      busy retry adopts the manual clock instead of the trigger's older
+      expiry.
+    - "Pause after current" toggles are recorded at the command
+      (`workflows.note_pause_change` from `bot_app`), so time paused during a
+      long running workflow stops the expiry clock before the next scheduler
+      tick; `_track_pause` still runs at every tick.
+    - A click or trigger for a workflow that is reserved to run next (drained
+      but not yet executing) is "already queued", not a second run; only the
+      actually executing target queues one further run (`_queue_executing`,
+      used by both `manual_trigger` and `queue_run`).
+    - Each drained entry re-checks its expiry immediately before it starts,
+      so a long earlier run in the same drain can drop it with the expiry log.
+- Verified: named tests `test_triggers` (new `ManualRunQueueTests`: click
+  during a running workflow, busy-lock retry, duplicate click, running target,
+  expiry, master off, pause/clock, no game, manual semantics, queue order, plus
+  review regressions for trigger coalescing, busy-merge lifetime, reserved
+  waiting click, pre-run expiry and pause change before the next tick),
+  `test_workflow_safety`, `test_prestige_safety`, `test_autoplay`,
+  `test_settings_patch_api`, `test_auto_resume`; and
+  `node --test tests/test_dashboard_status.cjs` (new manual pending/last row
+  test). Dashboard preview (`tools/dashboard_preview.py`, replayed state) at
+  390 px shows the queued row as "queued / manual run · waiting 0m05s (1x
+  busy)" and a `manual_only` row as "on demand / manual run · waited 0m02s".
+  Not run in the bot or in game.
+- Unverified: live behaviour of a click queued behind a long running workflow
+  and behind a feature-held lock (the next live `arch_read` click).
+
 ### Archaeology level 45 splits (docs only)
 
 - Problem: the owner asked for fresh stats and splits.
