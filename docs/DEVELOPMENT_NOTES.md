@@ -3351,6 +3351,12 @@ grouped into tracks: tap on the first detection, retap a track still seen
   Pitfall: `tests/test_lootbug.py` and `tests/test_founders.py` fail with a
   numpy re-import error when run alone with `-p`; run them through the full
   `discover` (passes).
+- Manual dashboard clicks (2026-12-21) are entries in `_triggers` with
+  `manual=True` and `source="dashboard"`; `_manual_queue` no longer exists.
+  They keep `manual=True, triggered=False` on `_run_workflow` (lock at the
+  start), expire after `MANUAL_EXPIRES_S` (600 s), retry on `busy`/`no_game`/
+  `paused` and are listed in `workflows_waiting` while queued. `workflows.py`
+  header and PROJECT_CONTEXT "Trigger queue" have the details.
 
 - Targeted upgrade (built 2026-12-03 19:15, `target_upgrade`, first target
   Transmuter Bomb Multi): watch for `[TARGET] ... armed`, `farming floor 40`,

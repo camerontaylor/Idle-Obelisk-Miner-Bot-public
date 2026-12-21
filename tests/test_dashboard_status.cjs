@@ -187,6 +187,24 @@ test('a triggered helper shows its source, wait and outcome in place of an inter
   assert.ok(!html.includes('wf_auto:bomb_spend_cherry'));   // no Auto toggle for a helper
 });
 
+test('a manual Run click on the queue reads "manual run" and keeps the row queued',()=>{
+  const {elements,context}=workflowHarness();
+  const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
+  context.updateWorkflows({workflows_master_enabled:true,workflows:[
+    {...base,slug:'arch_read',name:'Archaeology: read stats',manual_only:true,
+     trigger_source:'dashboard',
+     trigger_pending:{source:'dashboard',priority:'normal',manual:true,age_s:5,attempts:1,last:'busy'}},
+    {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'dashboard',
+     trigger_last_wait_s:2.4,trigger_last_outcome:'ran (ok)',trigger_last_ts:Date.now()/1000-5},
+  ]});
+  const html=elements.get('wf-rows').innerHTML;
+  assert.match(html,/manual run · waiting 5s \(1x busy\)/);
+  assert.match(html,/Pending: manual click/);
+  assert.match(html,/>queued</);
+  assert.match(html,/manual run · waited 2s/);
+  assert.ok(!html.includes('on trigger: dashboard'));
+});
+
 test('watch workflows show a schedule in the Watchers section, not a countdown',()=>{
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;

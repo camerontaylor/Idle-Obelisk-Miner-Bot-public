@@ -91,7 +91,7 @@ class WorkflowSafetyTests(unittest.TestCase):
                 self.w.tap.side_effect = failure if isinstance(failure, Exception) else None
                 self.w.tap.return_value = failure
                 self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}]}}
-                self.w._manual_queue.append("wf")
+                self.assertTrue(self.w.manual_trigger("wf"))
                 self.w._scheduler_tick()
                 rt = self.w.state.workflows["wf"]
                 self.assertEqual(rt["last_status"], "error")
@@ -134,16 +134,17 @@ class WorkflowSafetyTests(unittest.TestCase):
                                           "enabled_default": True, "interval_s": 300}}
         self.w._ensure_runtime_entry("wf", self.w.cfg_wf.WORKFLOWS["wf"])
         self.w.state.workflows["wf"]["next_due_ts"] = time.time() - 1
-        self.w._manual_queue.append("wf")
+        self.assertTrue(self.w.manual_trigger("wf"))
         self.w.state.automation_paused = True
         self.w._scheduler_tick()
         self.w.tap.assert_not_called()
-        self.assertEqual(self.w._manual_queue, ["wf"])
-        self.assertNotIn("wf", self.w.state.workflows_waiting)
+        self.assertEqual(self.w._triggers["wf"]["state"], "queued")
+        self.assertIn("wf", self.w.state.workflows_waiting)     # listed while it waits
         self.w.state.automation_paused = False
         self.w._scheduler_tick()
         self.assertEqual(self.w.tap.call_count, 2)                 # the manual and the due auto run
-        self.assertEqual(self.w._manual_queue, [])
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("wf", self.w.state.workflows_waiting)
 
     def test_pause_requested_during_a_run_lets_it_finish_but_starts_no_next(self):
         self.w.cfg_wf.WORKFLOWS = {"a": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}]},
@@ -152,11 +153,13 @@ class WorkflowSafetyTests(unittest.TestCase):
             self.w.state.automation_paused = True
             return True
         self.w.tap.side_effect = pause_on_tap
-        self.w._manual_queue.extend(["a", "b"])
+        self.assertTrue(self.w.manual_trigger("a"))
+        self.assertTrue(self.w.manual_trigger("b"))
         self.w._scheduler_tick()
         self.assertEqual(self.w.state.workflows["a"]["last_status"], "ok")
         self.assertEqual(self.w.tap.call_count, 1)
-        self.assertEqual(self.w._manual_queue, ["b"])
+        self.assertEqual(self.w._triggers["b"]["state"], "queued")
+        self.assertIn("b", self.w.state.workflows_waiting)
 
     def test_defer_step_in_a_called_helper_postpones_the_top_level_workflow(self):
         self.w.cfg_wf.WORKFLOWS = {
@@ -258,13 +261,13 @@ class WorkflowSafetyTests(unittest.TestCase):
             return True
         self.w.tap.side_effect = turn_off
         self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}]}}
-        self.w._manual_queue.append("wf")
+        self.assertTrue(self.w.manual_trigger("wf"))
         self.w._scheduler_tick()
         self.assertEqual(self.w.state.workflows["wf"]["last_status"], "cancelled")
         self.assertEqual(self.w.state.workflows["wf"].get("run_count", 0), 0)
         self.assertFalse(self.w.state.ingame_action_lock.locked())
-        self.w.manual_trigger("wf")
-        self.assertFalse(self.w._manual_queue)
+        self.assertFalse(self.w.manual_trigger("wf"))
+        self.assertEqual(self.w._triggers, {})
 
     def test_reload_during_parent_keeps_old_child_until_next_idle_boundary(self):
         entered, release = threading.Event(), threading.Event()
@@ -282,7 +285,8 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.w.cfg_wf.WORKFLOWS = old
         self.w.cfg_wf.load_workflow_definitions.return_value = new
         self.w.state.workflows["removed"] = {"enabled": False}
-        self.w._manual_queue.append("parent")
+        self.assertTrue(self.w.manual_trigger("parent"))
+        self.w._wake_evt.clear()          # the click woke the worker; only reload is tested here
         with ThreadPoolExecutor(max_workers=1) as pool:
             running = pool.submit(self.w._scheduler_tick)
             try:
@@ -297,7 +301,7 @@ class WorkflowSafetyTests(unittest.TestCase):
             running.result(timeout=5)
         self.assertEqual(self.w.tap.call_args.args, (1, 2))
         self.assertEqual(self.w.state.workflows["parent"]["run_count"], 1)
-        self.w._manual_queue.extend(["child", "removed"])
+        self.assertTrue(self.w.manual_trigger("child"))
         self.w._scheduler_tick()
         self.assertEqual(self.w.tap.call_args.args, (99, 2))
         self.assertEqual(self.w.state.workflows_reload_status, "applied")
@@ -317,16 +321,17 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertEqual(self.w.state.workflows_reload_status, "error")
         self.assertIn("invalid JSON", self.w.state.workflows_reload_error)
 
-    def test_empty_reload_removes_all_workflows_and_stale_manual_queue(self):
+    def test_empty_reload_removes_all_workflows_and_queued_manual_runs(self):
         self.w.cfg_wf.WORKFLOWS = {"old": {"steps": []}}
         self.w.state.workflows = {"old": {"enabled": True}}
-        self.w._manual_queue.append("old")
+        self.assertTrue(self.w.manual_trigger("old"))
         self.w.cfg_wf.load_workflow_definitions.return_value = {}
         self.w.reload_workflows()
         self.w._scheduler_tick()
         self.assertEqual(self.w.cfg_wf.WORKFLOWS, {})
         self.assertEqual(self.w.state.workflows, {})
-        self.assertEqual(self.w._manual_queue, [])
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("old", self.w.state.workflows_waiting)
 
     def test_reload_between_manual_runs_preserves_the_rest_of_the_queue(self):
         old = {"first": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}]},
@@ -335,14 +340,15 @@ class WorkflowSafetyTests(unittest.TestCase):
         candidate["second"]["steps"][0]["x"] = 99
         self.w.cfg_wf.WORKFLOWS = old
         self.w.cfg_wf.load_workflow_definitions.return_value = candidate
-        self.w._manual_queue.extend(["first", "second"])
+        self.assertTrue(self.w.manual_trigger("first"))
+        self.assertTrue(self.w.manual_trigger("second"))
         def request_reload(*args, **kwargs):
             self.w.reload_workflows()
             return True
         self.w.tap.side_effect = request_reload
         self.w._scheduler_tick()
         self.w.tap.assert_called_once()
-        self.assertEqual(self.w._manual_queue, ["second"])
+        self.assertEqual(self.w._triggers["second"]["state"], "queued")
         self.w.tap.side_effect = None
         self.w._scheduler_tick()
         self.assertEqual(self.w.tap.call_args.args, (99, 4))

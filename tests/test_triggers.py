@@ -189,6 +189,200 @@ class TriggerQueueTests(unittest.TestCase):
         self.assertEqual(self.w._triggers, {})
 
 
+class ManualRunQueueTests(unittest.TestCase):
+    """A dashboard Run click lives on the trigger queue: queued while another
+    workflow runs or a feature holds the action lock, retried, coalesced,
+    expiring after MANUAL_EXPIRES_S, and still manual (lock at start, Auto off
+    does not matter)."""
+    setUp = TriggerQueueTests.setUp
+
+    def helper(self, *slugs):
+        for slug in slugs:
+            self.w.cfg_wf.WORKFLOWS[slug] = {"name": slug.title(),
+                                             "steps": [dict(TAP, x=len(slug))]}
+
+    def make_ready(self, slug):
+        self.w._triggers[slug]["retry_at"] = 0.0
+
+    def toasts(self):
+        return [c.args[0] for c in self.w._push_toast.call_args_list]
+
+    def test_a_click_while_another_workflow_runs_queues_and_runs_after_it(self):
+        self.helper("first", "second")
+        self.w.cfg_wf.WORKFLOWS["first"]["enabled_default"] = True
+        self.w._ensure_runtime_entry("first", self.w.cfg_wf.WORKFLOWS["first"])
+        rt = self.w.state.workflows["first"]
+        rt["enabled"] = True
+        rt["next_due_ts"] = time.time() - 1
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == len("first"):
+                self.assertEqual(self.w.state.workflows_running, "first")
+                self.assertTrue(self.w.manual_trigger("second"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [5])                      # first ran; the click is queued
+        self.assertIn("second", self.w._triggers)
+        self.assertTrue(self.w._triggers["second"]["manual"])
+        self.assertIn("second", self.w.state.workflows_waiting)
+        self.assertNotIn("second", self.w.state.workflows_waiting_urgent)
+        self.assertTrue(any("queued" in m and "waits for 'first'" in m for m in self.logs), self.logs)
+        self.assertTrue(any("queued" in t for t in self.toasts()), self.toasts())
+        self.assertFalse(any("try again" in t for t in self.toasts()))
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [5, 6])
+        self.assertNotIn("second", self.w._triggers)
+        self.assertNotIn("second", self.w.state.workflows_waiting)
+        self.assertEqual(self.w.state.workflows["second"]["run_count"], 1)
+        self.assertTrue(any("manual 'second' ran after" in m for m in self.logs), self.logs)
+
+    def test_a_click_while_a_feature_holds_the_lock_is_retried_not_lost(self):
+        self.helper("arch_read")
+        self.assertTrue(self.w.manual_trigger("arch_read"))
+        self.assertIn("arch_read", self.w.state.workflows_waiting)
+        with self.w.state.ingame_action_lock:
+            self.w._scheduler_tick()
+            self.assertEqual(self.w.state.workflows["arch_read"]["last_status"], "busy")
+            self.assertEqual(self.w._triggers["arch_read"]["last"], "busy")
+            self.assertIn("arch_read", self.w._triggers)
+            self.assertIn("arch_read", self.w.state.workflows_waiting)
+            self.w.tap.assert_not_called()
+        self.make_ready("arch_read")
+        self.w._scheduler_tick()
+        self.w.tap.assert_called_once()
+        self.assertEqual(self.w.state.workflows["arch_read"]["last_status"], "ok")
+        self.assertNotIn("arch_read", self.w._triggers)
+        self.assertNotIn("arch_read", self.w.state.workflows_waiting)
+        self.assertTrue(any("manual 'arch_read' ran after" in m and "attempt(s)" in m
+                            for m in self.logs), self.logs)
+
+    def test_a_second_click_while_queued_does_not_duplicate(self):
+        self.helper("t")
+        self.w.state.workflows_running = "other"
+        self.assertTrue(self.w.manual_trigger("t"))
+        before = self.w._triggers["t"]["since"]
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.assertEqual(list(self.w._triggers), ["t"])
+        self.assertEqual(self.w._triggers["t"]["since"], before)
+        self.assertIsNone(self.w._triggers["t"]["again"])
+        self.assertTrue(any("already queued" in m for m in self.logs), self.logs)
+        self.assertTrue(any("already queued" in t for t in self.toasts()), self.toasts())
+        self.w.state.workflows_running = None
+        self.w._scheduler_tick()
+        self.w.tap.assert_called_once()
+
+    def test_a_click_for_the_running_target_queues_one_more_run(self):
+        self.helper("t")
+        calls = []
+
+        def tap_and_click(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == 1:
+                self.assertTrue(self.w.manual_trigger("t"))
+                self.assertTrue(self.w.manual_trigger("t"))
+            return True
+
+        self.w.tap.side_effect = tap_and_click
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.w._scheduler_tick()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("t", self.w._triggers)
+        self.assertTrue(self.w._triggers["t"]["manual"])
+        self.assertIsNone(self.w._triggers["t"]["again"])
+        self.w._scheduler_tick()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.w._triggers, {})
+
+    def test_a_queued_click_expires_after_its_limit_and_logs(self):
+        self.helper("t")
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.w._triggers["t"]["since"] -= self.w.MANUAL_EXPIRES_S + 1
+        self.w._scheduler_tick()
+        self.assertEqual(self.w._triggers, {})
+        self.w.tap.assert_not_called()
+        self.assertTrue(any("manual 't' expired after" in m and "-> dropped" in m
+                            for m in self.logs), self.logs)
+        self.assertNotIn("t", self.w.state.workflows_waiting)
+
+    def test_master_off_rejects_and_clears_queued_manual_runs(self):
+        self.helper("t")
+        self.w._log_busy = lambda msg, wf=None: self.logs.append(msg)
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.w.toggle_master()                       # -> OFF clears every queued run
+        self.assertFalse(self.w.state.workflows_master_enabled)
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("t", self.w.state.workflows_waiting)
+        self.w._push_toast.reset_mock()
+        self.logs.clear()
+        self.assertFalse(self.w.manual_trigger("t"))
+        self.assertTrue(any("rejected" in m and "master OFF" in m for m in self.logs), self.logs)
+        self.assertTrue(any("OFF" in t for t in self.toasts()), self.toasts())
+        self.assertEqual(self.w._triggers, {})
+
+    def test_pause_postpones_a_queued_click_and_stops_its_expiry_clock(self):
+        self.helper("t")
+        self.w.state.automation_paused = True
+        self.assertTrue(self.w.manual_trigger("t"))
+        entry = self.w._triggers["t"]
+        self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(entry["state"], "queued")
+        self.assertIn("t", self.w.state.workflows_waiting)
+        self.w._pause_clock["since"] -= 3600          # an hour paused
+        entry["since"] -= 3600
+        self.w._scheduler_tick()
+        self.assertEqual(self.w._triggers["t"]["state"], "queued")
+        self.w.state.automation_paused = False
+        self.w._scheduler_tick()
+        self.w.tap.assert_called_once()
+        self.assertEqual(self.w._triggers, {})
+
+    def test_a_click_without_the_game_is_retried_not_lost(self):
+        self.helper("t")
+        self.w.is_game_running.return_value = False
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.w._scheduler_tick()
+        self.assertEqual(self.w._triggers["t"]["last"], "no_game")
+        self.assertGreater(self.w._triggers["t"]["retry_at"], time.time() + 20)
+        self.w.is_game_running.return_value = True
+        self.make_ready("t")
+        self.w._scheduler_tick()
+        self.assertEqual(self.w.state.workflows["t"]["run_count"], 1)
+
+    def test_a_manual_click_keeps_manual_semantics(self):
+        self.w.cfg_wf.WORKFLOWS["manual_wf"] = {
+            "name": "Manual", "manual_only": True, "enabled_default": False,
+            "steps": [dict(TAP, x=7)]}
+        seen = {}
+        real = self.w._run_workflow
+
+        def spy(slug, wf, manual=False, triggered=False):
+            seen.update(slug=slug, manual=manual, triggered=triggered)
+            return real(slug, wf, manual=manual, triggered=triggered)
+
+        self.w._run_workflow = spy
+        self.assertTrue(self.w.manual_trigger("manual_wf"))
+        self.w._scheduler_tick()
+        self.assertEqual(seen, {"slug": "manual_wf", "manual": True, "triggered": False})
+        self.assertEqual(self.w.tap.call_args.args, (7, 2))
+        self.assertEqual(self.w.state.workflows["manual_wf"]["run_count"], 1)
+
+    def test_queue_order_is_urgent_then_manual_click_then_normal_trigger(self):
+        self.helper("mt", "nt", "ut")
+        self.w.state.workflows_running = "other"
+        self.assertTrue(self.w.manual_trigger("mt"))
+        self.assertTrue(self.w.queue_run("nt"))
+        self.assertTrue(self.w.queue_run("ut", priority="urgent"))
+        now = time.time()
+        for entry in self.w._triggers.values():
+            entry["since"] = now
+        self.assertEqual(self.w._drain_manual_queue(), ["ut", "mt", "nt"])
+
+
 class TriggerValidationTests(unittest.TestCase):
     @staticmethod
     def wf(*steps, inactive=False):
