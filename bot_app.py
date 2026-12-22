@@ -53,7 +53,7 @@ def run():
     print("Bot main loop started.", flush=True)
 
     # Apply startup defaults to runtime state
-    _settings_mod = __import__("config.settings")
+    import config.settings as _settings_mod
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     from features import auto_resume
     start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
