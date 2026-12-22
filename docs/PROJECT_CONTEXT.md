@@ -72,7 +72,7 @@ conditions read these values.
 - **Freebies:** visits are triggered passively (owner rule 2026-12-05:
   prefer a main-page indicator over periodic navigation). The bottom-right
   shop button fills green with the banked packs; the `freebie_gauge`
-  watcher (`features/watchers.py`, hosted by the Stars worker on frames it
+  watcher (`features/watchers.py`, hosted by the frame loop on frames it
   already takes, mine screen only, every `FREEBIES_GAUGE_EVERY_S`) reads it
   with `freebies.shop_fill()` and requests a visit at
   `FREEBIES_GAUGE_TRIGGER` (default 0.75), again at most every
@@ -578,10 +578,11 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   applied yet" note with its Restart button. Opening the view reloads an
   untouched form.
 - **Live settings**: every `floors`, `bombs` and `arbiter` key is read with
-  `getattr(s, KEY)` at use, so setting the module attribute is enough.
-  `STAR_STREAM_MODE` is not live (`star_catcher.start` picks the worker once).
-  Hand-written sections are not live: several are copied into `app_state` or
-  read once when a worker starts.
+  `getattr(s, KEY)` at use, so setting the module attribute is enough. The
+  Stars knobs `STAR_CATCHER_ENABLED`, `STAR_CATCHER_INTERVAL_S` and
+  `STAR_CATCH_LEAD_MS` are read at use too (the loop and the Stars frame
+  handler). Other hand-written sections are not live: several are copied into
+  `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
 `tests/test_dashboard_status.cjs` (run state, pause, switches),
@@ -780,42 +781,38 @@ rationale is not documented:
   `cooldown_key`) and `item_cooldown` (`key`, `seconds`): use items inside a
   workflow (its lock); skipped while `ITEMS_ENABLED` is off or the key is
   blocked; never fail the workflow (no use -> `last_step_failed`).
-- Star stream (experiment, `features/star_stream.py`, `STAR_STREAM_MODE` off/shadow/on,
-  default off): rolling three-frame star/rainbow check every ~0.43 s; shadow logs
-  would-taps with screenshots to `temp/shadow/` for `tools/shadow_compare.py`;
-  on replaces the Stars worker's bursts (see DEVELOPMENT_NOTES "Star stream").
-  Off the mine (menus, the Event screen, popups) it keeps capturing at the
-  same period and hands every frame to the floor banner reader
-  (`detect_floor.offer_frame`) and the watchers; only the star code (tracks,
-  taps, tap checks) is skipped (owner 2026-12-15; until then it slowed to
-  `STAR_CATCHER_INTERVAL_S`, 2 s, off the mine). Still stopped while the bot
-  is paused, the Stars switch is off or the game is not running. A step
-  towards one watcher loop that shares its frames.
+- Frame loop and stars (`features/watch_loop.py`, `core/frames.py`,
+  `features/stars.py`): one daemon thread captures the mine every
+  `watch_loop.PERIOD_S` = 0.43 s into slot `star_stream_scr`, wraps the image
+  and its gray copy, off-mine flag, capture start and arrival time in an
+  immutable `core.frames.Frame`, publishes it to the latest-frame store and
+  calls `stars.on_frame(frame)`. The store keeps the latest frame and the
+  newest off-mine timestamp so `transmute_hold` can share the same frames
+  (`frames.wait_after`, `frames.off_mine_since`). Off the mine (menus, the
+  Event screen, popups) the loop still captures at the same period and hands
+  every frame to the floor banner reader (`detect_floor.offer_frame`) and the
+  watchers; only the star code (tracks, taps, tap checks) is skipped. It runs
+  always, also with Stars switched off, while paused and while the game is not
+  running; only an emulator restart suppresses captures, retrying after
+  `STAR_CATCHER_INTERVAL_S` (2 s). `stars.py` keeps the
+  rolling three-frame star/rainbow tracker, taps steadily moving gold blobs
+  through `core.tapper.passive_tap` (never the action lock) and runs the
+  watchers: super-star logger, rainbow-burst logger, drone pause mode, star
+  buff end, then the feature watchers. A star tap is dropped when other input
+  went out from `stars.TAP_SETTLE_S` (0.1 s) before the triggering frame's
+  capture onwards; the triggering frame must show the mine. The Stars switch,
+  startup default `STAR_CATCHER_ENABLED` on, disables the star code but not
+  the frame loop. The tile shows the last catch instead of a countdown; the
+  watcher tooltip lists each watcher's last hit, hits per hour and last
+  error. Rainbow hold (`features/action_hold.py`) spans from the first
+  rainbow frame to leaving the mine or the `STAR_CATCH_LEAD_MS` lead; on
+  three rainbow frames it reserves the action lock for `grainbow_fire`.
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
-  a watcher on the star stream frames reads the top-right collected-resources
+  a watcher on the frame loop's frames reads the top-right collected-resources
   panel (gain, stock, icon per row) and appends it to
   `temp/resource_panel.csv`; read only. Analysis `tools/resource_rates.py`;
   panel semantics in AUTOPLAY.md "Resource panel".
-- Stars worker (`features/star_catcher.py`, Controls "Stars", startup default
-  `STAR_CATCHER_ENABLED` on, every `STAR_CATCHER_INTERVAL_S` = 2 s): takes one
-  frame; only on the mine (floor arrows visible, also with the bomb panel
-  open) two more 0.25 s apart, then taps steadily moving gold blobs through
-  `core.tapper.passive_tap`. Never takes the action lock, so it runs beside
-  workflows; a tap is dropped when other input was sent since
-  `STAR_CATCHER_SETTLE_S` before the first frame. With `STAR_STREAM_MODE` on
-  (live), the star stream taps instead, and workflows do not suppress its taps
-  (owner 2026-12-15). A tap is dropped only when other input went out from
-  `star_stream.TAP_SETTLE_S` (0.1 s) before the triggering frame's capture
-  onwards. Otherwise it interleaves with workflow touches on the input gate,
-  and the triggering frame must show the mine. Stops while paused, during an
-  emulator restart and when the game is not running. The tile shows the
-  schedule and the last catch instead of a countdown. It is also the host of
-  the watchers (`features/watchers.py`, experiment branch `exp/watchers`):
-  passive detectors that run lock-free on its frame each check, in this
-  order: super-star logger, rainbow-burst logger, drone pause mode, Grainbow
-  check. The tile tooltip lists each watcher's last hit, hits per hour and
-  last error.
 - Screen navigation (`features/ui_nav.py`, experiment branch `exp/watchers`):
   `where(img)` names the screen (mine, floor_panel, currency_panel,
   stat_pages, main_menu, menu_page or unknown); `back_to_mine` closes pages,
@@ -891,7 +888,7 @@ rationale is not documented:
     older than 3 scan intervals + 30 s blocks the decision.
     A due prestige is then offered to `features/prestige_hold.py` (owner
     2026-12-11): held while the Elixir 3x Experience buff or a star buff
-    shows (latest star stream frame under 10 s old, else one fresh
+    shows (latest frame loop frame under 10 s old, else one fresh
     screenshot; a failed capture is "unknown", never an older image) or the
     XP bar is past `PRESTIGE_HOLD_XP_FRACTION` of the level (cumulative HUD
     XP, `run_tracker.level_fraction`), at most `PRESTIGE_HOLD_MAX_MIN` per run
@@ -958,7 +955,7 @@ rationale is not documented:
     holds the Exp Bomb until Exp Gain reached the target and keeps the
     Transmuter on World 1 floors with `PRESTIGE_TRANSMUTER`. The 3x Experience
     buff (`floors.exp_buff`, state `exp_buff_seen_ts` from the `exp_buff`
-    watcher on star stream frames and from the check's own frame) puts the
+    watcher on frame loop frames and from the check's own frame) puts the
     Exp Bomb on auto-fire as the last override (`bomb_policy.exp_buff_fire`,
     also in `arbiter.decide` via the `exp_buff` belief; setting
     `EXP_BUFF_AUTOFIRE`). `buy_rows`
@@ -1007,7 +1004,7 @@ rationale is not documented:
     `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
   - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three
     colour frames 0.25 s apart, taps blobs moving steadily. The
-    `catch_stars` workflow is off by default since the Stars worker exists.
+    `catch_stars` workflow is off by default since the frame loop exists.
 - Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
   `workflows/menu/close_menu_tpl.png` when that is not found (the shipped
   `close_menu.png` scores about 0.66 on game v2.2.61).

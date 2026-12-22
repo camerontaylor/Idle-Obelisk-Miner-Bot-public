@@ -57,8 +57,7 @@ frames.off_mine_since(ts)                     # a frame captured after ts was of
 
 `before` is the time just before the capture; `core.tapper.passive_tap` needs it
 as `since`. `gray` and `on_mine` (0.6 ms together) are computed once by the loop,
-because almost every watcher needs them. `wait_after` and `off_mine_since` keep
-the exact semantics of `star_stream.wait_frame` and `off_mine_since`, which
+because almost every watcher needs them. `wait_after` and `off_mine_since` are the ones
 `features/transmute_hold.py` uses.
 
 `features/watch_loop.py` is one thread: capture, publish, run the due watchers,
@@ -300,7 +299,7 @@ replaces**; there is no clean-up stage at the end.
 | PR | Content | Needs |
 |---|---|---|
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - |
-| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates | 0 |
+| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`, draft PR; simulated tests only).** | 0 |
 | 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 |
@@ -331,6 +330,13 @@ cannot be confused.
   `STAR_STREAM_MODE`, `STAR_CATCHER_SETTLE_S` and the old `grainbow` watcher.
   `STAR_CATCHER_INTERVAL_S` stays as the watcher tick until PR 3.
 - `SCREENSHOT_VIEWER_FILES` changes in PR 5, when the last worker slot goes.
+- Built 2026-12-22 on branch `frame-loop/1-loop`: all notes above hold. The
+  rainbow hold asks for the faster frame with `watch_loop.hurry()`; the
+  `grainbow_fire` watcher was removed. Tests: `tests/test_frames.py`,
+  `tests/test_watch_loop.py`, `tests/test_stars.py` replace
+  `tests/test_star_stream.py` and `tests/test_star_catcher.py`; the grainbow
+  watcher test in `tests/test_drone_pause.py` went with the watcher. No live
+  run yet.
 
 ### Notes for PR 2
 

@@ -1684,7 +1684,7 @@ because its only use is `getattr(s, KEY)` inside
    `LIVE_KEYS`. Add it there only when every use is `getattr(s, KEY)` inside a
    function (the dashboard then applies it at once through
    `/api/config/settings/patch`); a value read at import time or once when a
-   worker starts (as `STAR_STREAM_MODE` in `star_catcher.start`) must stay out.
+   worker starts must stay out.
    `tests/test_settings_patch_api.py` fails on a module-level read of a live
    key. For the Home card "Run settings" add `(key, label)` to `QUICK` (live
    keys only).
@@ -1923,26 +1923,26 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   worker now looks again once with fresh frames after one settle period
   (branch `exp/star-eval`).
 
-### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05, not deployed)
-- **Watcher host** (`features/watchers.py`). The Stars worker calls
-  `watchers.tick(img, gray, on_mine=...)` once per check: once after
-  `catcher.observe` on the mine, and once with `on_mine=False` otherwise.
-  Registered by `star_catcher.register_watchers()`, in this order:
-  `super_star_log`, `rainbow_burst_log`, `drone_pause` (a hit is a mode
-  change), `grainbow` (act: `_grainbow`, which keeps its own 5 s rate limit
-  and log line). These detectors read `catcher._last` (the three observed
-  frames), so they must run after `observe`, and `grainbow` must run after
-  `drone_pause` (it reads `drone_pause._last_mode`).
+### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05; watchers registered from `features/stars.py` since PR 1, 2026-12-22)
+- **Watcher host** (`features/watchers.py`). The frame loop calls
+  `stars.on_frame(frame)`, which calls `watchers.tick(frame.img, frame.gray,
+  on_mine=frame.on_mine)` once per frame (fast-only on frames that skip the
+  regular watcher cadence) and drops the grainbow watcher. Registered by
+  `stars.register_watchers()`, in this order: `super_star_log`,
+  `rainbow_burst_log`, `drone_pause`, `star_buff_end`; then the feature
+  watchers (`buff_zone`, `challenges`, `detect_level`, `resource_panel`, and
+  any PR 2 watcher). `grainbow` is gone: rainbow hold confirms `grainbow_fire`
+  directly.
 - To add a watcher: `watchers.register(Watcher("name", detect,
   observe_only=True, ...))` and let it run in observe-only mode until its
   `[WATCH] name: hit (observe only)` lines match what the log shows. Then
   give it `act` (lock-free only, for example `core.tapper.passive_tap`) or
   `trigger` (a workflow that re-checks under the lock). `every_s` counts in
   host ticks (2 s by default), so a smaller value means every tick.
-- **Pitfall in tests**: `tests/test_star_catcher.py` stubs the `features`
-  package with a SimpleNamespace. A new `from features import x` in
-  `star_catcher.py` needs `x` in those stubs. The test loads the real
-  `features/watchers.py` under the stubs.
+- **Pitfall in tests**: `tests/test_stars.py` drives `stars._on_frame` with
+  `core.frames.Frame` objects; `tests/test_watch_loop.py` covers the loop and
+  `tests/test_frames.py` the store. There is no `star_catcher` host left, so
+  new tests should build a `Frame` and patch the feature modules directly.
 - **Screen identification** (`features/ui_nav.py`), template scores on every
   full-size fixture in `tests/data` (2026-12-05):
   - `close_menu_tpl` in (405,1471,658,1546): 1.00 on every menu page
@@ -1959,13 +1959,13 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
     `PANEL_CLOSE` closes it.
   - The bank popup overlay matches nothing and is "unknown", so it is never
     tapped.
-- Replay method for refactors of the Stars worker: load the old
-  `star_catcher.py` (`git show`) and the new one. Feed both the saved
-  `*_0/1/2.png` sets through `check_once`, with `get_screen` patched to
-  return the frames and `time.time`/`time.strftime` on a fake clock.
-  Stub `features.workflows.queue_run`, `passive_tap` and `bot_log` so they
-  record their calls, then diff the two outputs (see CHANGELOG
-  2026-12-05).
+- Replay method for refactors of the frame loop and stars: feed saved frames
+  through `features.stars._on_frame` as `core.frames.Frame` objects, with
+  `passive_tap`, `workflows.queue_run` and `bot_log` stubbed to record calls;
+  or replay the loop's capture and consumer with
+  `tools/replay.py features.watch_loop.tick` (the old `star_catcher.check_once`
+  method is gone). Diff the resulting taps and logs as in CHANGELOG
+  2026-12-05.
 ## Flight recorder & replay
 
 Experiment on branch `exp/flight-recorder` (2026-12-04, not deployed). Ideas
@@ -2022,7 +2022,7 @@ ok-script (frame-source testing); written from scratch.
   start in a process that runs the bot (`state.cfg` set or the web bot thread
   started), because the seams are process-wide. Functions taking
   `(screen, tap, sleep, log)` get the replay's callables; worker checks that capture through `core` directly
-  (`star_catcher.check_once`) run with `--no-io` and `--state name=json`.
+  `(features.watch_loop.tick)` run with `--no-io` and `--state name=json`.
   When the frames run out the run stops with `exhausted: true` and the taps so
   far. Example (G=tests/data/grainbow, C=tests/data/floors/autofire_on_mega.png):
   `python tools/replay.py features.floors.grainbow_mark $G/paused_0.png $G/paused_1.png $G/paused_2.png $G/paused_0.png $G/paused_0.png $G/paused_0.png $C $C $C $C --hold`
@@ -3014,16 +3014,32 @@ writes to `temp/incidents/`.
   branch); the log pane assumes lines carry `ts` (bundles written with the
   recorder off have none and are not highlighted).
 
-## Star stream (branch `exp/star-stream`, 2026-12-05, shadow trial)
+## Stars and the frame loop (PR 1, 2026-12-22; trial branch `exp/star-stream`,
+2026-12-05)
 
-Rolling star/rainbow tracker, `features/star_stream.py`, setting
-`STAR_STREAM_MODE` (registry section "Star stream": off / shadow / on, default
-off, restart required). One frame every `PERIOD_S` = 0.43 s (slot
+Rolling star/rainbow tracker, now `features/stars.py` on the single frame loop
+`features/watch_loop.py` and frame store `core/frames.py`. PR 1 removed the old
+`STAR_STREAM_MODE` (off/shadow/on), the shadow journal, `tools/shadow_compare.py`
+and `features/star_catcher.py`; `STAR_CATCHER_SETTLE_S` is gone and the settle
+constant is `stars.TAP_SETTLE_S`. One frame every `PERIOD_S` = 0.43 s (slot
 `star_stream_scr`). Each frame's STAR colour mask and `rainbow_burst` run once;
 every new frame checks the last three with the unchanged
 `catcher.moving_targets` (static mask from the three frames). Detections are
 grouped into tracks: tap on the first detection, retap a track still seen
 `RETAP_S` = 0.9 s after its last tap, at most `MAX_TAPS` = 3.
+
+- Frame loop (PR 1): a daemon thread captures every 0.43 s, computes gray and
+  `floors.on_mine`, publishes an immutable `core.frames.Frame` (`img`, `gray`,
+  `on_mine`, capture start `before`, arrival `ts`) and calls
+  `stars.on_frame(frame)`. The store keeps the latest frame and the newest
+  off-mine timestamp for `features/transmute_hold.py` (`wait_after`,
+  `off_mine_since`). Off the mine the loop still captures and feeds
+  `detect_floor.offer_frame` and the watchers; only star code is skipped. The
+  loop runs always, also while paused, with Stars off and while the game is
+  not running; only an emulator restart suppresses captures, retrying after
+  `STAR_CATCHER_INTERVAL_S` (2 s). `stars.toggle()` gates the Stars switch
+  without stopping the frame loop. Rainbow hold asks the loop to capture
+  faster through `watch_loop.hurry()`.
 
 - Design evidence (saturn, `tests/data/stars`, 43 stars): frames 0.43 s apart
   are the tuned spacing. Two frames paired with a three-frame static mask
@@ -3032,25 +3048,21 @@ grouped into tracks: tap on the first detection, retap a track still seen
   so the third frame stays as redundancy. Pairs 0.86 s apart: 35/43 with 4
   false hits. Capture takes 0.163-0.188 s; `Stream.push` takes 41 ms median
   (53 ms max) on real frames.
-- shadow: runs beside the Stars worker and never taps. Journal
-  `temp/shadow/stars.jsonl`: `stream` `tap` (would-tap, with screenshot),
-  `track_end`, `rainbow_start` (screenshot) / `rainbow_end`; the Stars worker's
-  own `burst` `detect` (screenshot; positions from re-running the detector with
-  `detail`) and `grainbow` (screenshot at most every 10 s). Screenshot set =
-  `<name>_0..2.png` plus `<name>_mark.jpg` (red circle = aim, yellow = frame
-  position); newest 200 sets per kind kept. Compare with
-  `python tools/shadow_compare.py [--since "YYYY-MM-DD HH:MM"]`: matched (with
-  the stream's lead in seconds), stream only, burst only, rainbow periods vs
-  burst Grainbow hits.
-- on: replaces the burst worker (taps through `star_catcher._tap`; since
-  2026-12-15 the settle rule is `TAP_SETTLE_S` 0.1 s against the triggering
-  frame's capture start, so workflow input before that frame does not suppress
-  a tap; watchers every
-  `STAR_CATCHER_INTERVAL_S`, `grainbow_check` on every all-rainbow set). Not
-  run live yet.
-- Tests: `tests/test_star_stream.py` (the stream reproduces the burst
-  detector on all 64 labelled sets; tracking, retaps, static decor, leaving
-  the mine, rainbow transitions; shadow never taps; journal comparison).
+- shadow trial (removed by PR 1, kept for reading the historical journal):
+  ran beside the Stars worker and never tapped, writing `temp/shadow/stars.jsonl`
+  and screenshot sets for `tools/shadow_compare.py`. The comparisons below
+  came from that trial and cannot be reproduced from the current code.
+- behaviour (live): taps through `stars._tap`; the settle rule is
+  `TAP_SETTLE_S` 0.1 s against the triggering frame's capture start, so workflow
+  input before that frame does not suppress a tap; taps interleave with workflow
+  touches on the input gate and the triggering frame must show the mine;
+  watchers keep the `STAR_CATCHER_INTERVAL_S` cadence on full/off-mine frames,
+  with fast-only ticks on the other frames; `grainbow_fire` is confirmed by
+  rainbow hold, not a watcher.
+- Tests: `tests/test_stars.py` (the stream reproduces the burst detector on
+  all 64 labelled sets; tracking, retaps, static decor, leaving the mine,
+  rainbow transitions; tap audit, hold and rainbow hold steps),
+  `tests/test_frames.py` and `tests/test_watch_loop.py`.
 - First comparison (shadow, 2026-12-05 12:06-12:37, labelled from the
   screenshots): stars 10 stream tracks vs 9 burst detections, 8 matched, the
   stream a median 0.99 s earlier (0-1.44 s). Stream only 2, both valid stars the
@@ -3086,25 +3098,26 @@ grouped into tracks: tap on the first detection, retap a track still seen
 - Rainbow hold (owner 2026-12-05, `features/action_hold.py`): the rainbow
   test runs only while a drone pause mode is set (`drone_pause._last_mode`).
   On the first rainbow frame of a run, with the green pause visible on that
-  same frame (`drone_pause.classify`), the stream takes the action lock
+  same frame (`drone_pause.classify`), the frame loop takes the action lock
   without waiting (only if it is free and "Pause after current" is off).
-  Frames then follow back to back (~0.2 s; they skip the star buffer, which
-  keeps its 0.43 s spacing). Three rainbow frames in a row queue Grainbow
-  (urgent, past the 5 s limit) and reserve the lock for `grainbow_fire`: the
-  workflow runner takes it over instead of acquiring it, so nothing starts in
-  between. Release at once on the first frame without rainbow, on leaving the
-  mine, on pause, on errors and after `HOLD_CONFIRM_MAX_S` 1.5 s; a reserved
-  lock expires after `HOLD_RESERVE_S` 3 s. Shadow journals `hold_start`,
-  `hold_confirm` and `hold_release` (with `after_s`) and never takes the
-  lock. In "on" mode the Stars worker's burst Grainbow watcher stands down.
-  Why: Grainbow runs that waited 1-3 s for the lock found the rainbow gone in
-  52%, 4-9 s waits in 77% (0% when they started at once; ~830 runs on
-  2026-12-05).
-- Side effect while running: ~2.3 more captures per second. The flight
-  recorder keeps at most `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so
-  its window shrinks to roughly half; each capture also logs one `[SCREENSHOT]` line.
-- Unverified: live behaviour, the 0.43 s cadence under load next to the
-  Stars worker's own captures, track matching on real stars.
+  Frames then follow back to back (~0.2 s; `watch_loop.hurry()`; they skip the
+  star buffer, which keeps its 0.43 s spacing). Three rainbow frames in a row
+  queue Grainbow (urgent, past the 5 s limit) and reserve the lock for
+  `grainbow_fire`: the workflow runner takes it over instead of acquiring it,
+  so nothing starts in between. Release at once on the first frame without
+  rainbow, on leaving the mine, on pause, on errors and after
+  `HOLD_CONFIRM_MAX_S` 1.5 s; a reserved lock expires after `HOLD_RESERVE_S`
+  3 s. Rainbow hold no longer logs shadow journal events and the old burst
+  Grainbow watcher is removed. Why: Grainbow runs that waited 1-3 s for the
+  lock found the rainbow gone in 52 %, 4-9 s waits in 77 % (0 % when they
+  started at once; ~830 runs on 2026-12-05).
+- Side effect while running: ~2.3 captures per second (always on, also off the
+  mine, while paused or with the Stars switch off). The flight recorder keeps at most
+  `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so its window shrinks to
+  roughly half; each capture also logs one `[SCREENSHOT]` line.
+- Unverified after PR 1: live behaviour; simulated tests only. The 0.43 s
+  cadence under load, tap latency and the frame loop next to workflows have
+  not been run live on this branch.
 
 ## Open Items
 
@@ -3211,11 +3224,6 @@ grouped into tracks: tap on the first detection, retap a track still seen
   49 = its XP per ore, so still insta-clear). Owner: no visible slowdown
   until 55 (Valley, "Ultra crit+ only"), which needs a couple of ticks per
   clear. Hold floor 54 for prestige runs.
-
-- Star stream shadow trial (2026-12-05, `exp/star-stream`): run
-  `STAR_STREAM_MODE` shadow, then `tools/shadow_compare.py`; inspect every
-  stream-only and burst-only screenshot and label it (valid star or false
-  hit). Decide on "on" from that.
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold
   and drag facts are measured (see "Event ores" above). Path mode is built
@@ -3341,9 +3349,9 @@ grouped into tracks: tap on the first detection, retap a track still seen
   with the worker running (one-pass rotation, 20:35). Still open: skip rate
   during busy workflows (needs a star-rich stretch), screencap load. Watch `[CATCH] stars: N tap(s), M skipped (other input)` lines and the
   Stars tile tooltip. If most catches are skipped during the bomb rotation,
-  lower `STAR_CATCHER_SETTLE_S`; if a tap ever changes a menu, raise it or
-  extend `catcher.STAR_EXCLUDE`. Check screencap load (three frames every
-  2 s on the mine) against workflow timings in `bot.log`.
+  lower `stars.TAP_SETTLE_S`; if a tap ever changes a menu, raise it or
+  extend `catcher.STAR_EXCLUDE`. Check screencap load (the frame loop every
+  0.43 s on the mine) against workflow timings in `bot.log`.
 - Watchers and triggered workflows ([WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)):
   stages 1 (trigger queue, `trigger_workflow`) and 2 (Watchers dashboard
   section) built 2026-12-03 on branch `watchers-impl`, tested offline only.
