@@ -12,6 +12,56 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### PR 6 dashboard review fixes (code `95e1cd3f71a2`; branch `frame-loop/6-dashboard`, draft PR)
+
+- Problem: the independent review on PR #141 found eight issues (F1-F8):
+  state updates reordered rows under a finger; new or morphed workflow editor
+  fields omitted shown defaults; bool/select editor defaults disagreed with
+  engine missing-key defaults; switch debounce lived on replaced nodes;
+  destructive runs had no confirmation; Home showed a due timer as "now"
+  while paused; Stars/Smart Craft "today" counters reset on restart; and the
+  `helper` state field had no reader.
+- Change:
+  - **F1:** the Workflows list snapshots its order at page load, when the
+    Workflows view opens, or when row membership changes (on rows then off
+    rows, saved order within each group). Running/queued only changes the
+    badge and border. While a pointer is down on the list and for 400 ms after
+    release, state updates are held and the newest state renders afterwards.
+  - **F2/F3:** the editor distinguishes untouched loaded fields from new,
+    copied, kind-changed or added objects; the latter write their visible
+    defaults, including `bomb` on `bomb_count_gt`, Plenty/Transmuter and
+    event-snowflakes true. A parity test compares every editor bool/select
+    default with the engine's missing-key default.
+  - **F4:** switch debounce is keyed per command (1.5 s) and survives row
+    re-renders, with id/legacy `onclick` fallbacks.
+  - **F5:** `wf_run:prestige`, `wf_run:auto_prestige` and enabling
+    `auto_prestige` ask for confirmation before sending the command.
+  - **F6:** while paused, Home says the bot is paused (or finishing the named
+    current action) and that runs continue after resume, without a `Next`
+    timer shown as "now".
+  - **F7:** Stars taps and Smart Craft cycles record into one shared
+    `state.watch_hits` map, persisted with workflow hits in
+    `temp/watch_hits.json` (same day/count rules, star saves throttled to
+    5 s, writes serialized and always taking the latest snapshot). The old
+    in-memory daily counters are removed from `app_state`, Stars and Smart
+    Craft; the dashboard rows read the shared hit fields.
+  - **F8:** removed `_helper_slugs` and the unused `helper` field from
+    `state_builder` and the preview fixture.
+- Verified: targeted Python tests
+  (`tools/run_tests.sh tests.test_dashboard_state tests.test_watch_display
+  tests.test_stars tests.test_smart_craft`, 176 passed); touched and adjacent
+  JavaScript tests (`test_dashboard_connection`, `test_dashboard_editors`,
+  `test_dashboard_status`, `test_dashboard_workflow_conditions`,
+  `test_dashboard_shell`, `test_dashboard_gem_stats`, `test_dashboard_notices`,
+  `test_dashboard_escaping`; all passed); a CDP touch probe against
+  `tools/dashboard_preview.py` held a finger on Lootbug's switch while an
+  `auto_prestige` update arrived and confirmed the rendered list and row
+  order stayed unchanged, then released; preview screenshots at 390x844 and
+  1440x900 reported `scrollWidth == innerWidth` (`shots141-review/`).
+- Unverified / open: CI on the pushed head; no live bot or emulator check;
+  no live dashboard Save. Screenshots cover Home and Workflows at phone and
+  wide sizes only.
+
 ### PR 6 dashboard review fixes (code `49a31d9f`; branch `frame-loop/6-dashboard`, draft PR)
 
 - Problem: review feedback on PR #141 covered the unified Workflows list
