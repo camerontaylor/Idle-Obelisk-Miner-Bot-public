@@ -238,8 +238,9 @@ def check(frame):
 
     No hit on a rainbow floor while a drone pause mode is set. Does not take
     the action lock and does not log on misses. An open Buy dialog is hidden
-    for 60 s after a run ended exhausted; a visible Lootbug or banked counter
-    still hits during that time."""
+    for 60 s after a run ended exhausted; a visible Lootbug still hits during
+    that time, a banked counter only when the dialog is not matched
+    (_detect looks for the dialog first)."""
     if frame is None or frame.img is None or frame.gray is None:
         return None
     if _grainbow_floor():

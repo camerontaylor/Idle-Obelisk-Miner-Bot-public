@@ -100,8 +100,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   nothing so the next start retries. A Notices `more` continuation keeps
   `watcher` or `manual` origin (a watcher follow-up stops when Auto is off;
   a manual continuation stays manual). After an exhausted Lootbug Buy search
-  the watcher ignores an open Buy dialog for 60 s while a visible Lootbug or
-  banked counter still hits. Founders checks `cancelled()` after its guard and
+  the watcher ignores an open Buy dialog for 60 s while a visible Lootbug
+  still hits (a banked counter only when the dialog is not matched). Founders checks `cancelled()` after its guard and
   before the tap. Removed unused imports and write-only Lootbug, Founders and
   Freebies counters; made the Founders crate fixture assert it loads; ran the
   Freebies child test's cleanups so its `gem_statistics` stub does not stay

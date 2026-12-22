@@ -27,6 +27,11 @@ class BotAppStartupTests(unittest.TestCase):
         from core import game_state
         self.assertFalse(hasattr(game_state, "start"))
 
+        # Import the features before their core modules are stubbed, so that this
+        # file also passes when it runs alone.
+        for name in LIVE_FEATURES + REMOVED_FEATURES + ("watch_list",):
+            importlib.import_module(f"features.{name}")
+
         logger = types.ModuleType("core.file_logger")
         logger.file_log = Mock()
         logger.log_exception = Mock()

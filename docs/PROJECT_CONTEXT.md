@@ -85,7 +85,8 @@ conditions read these values.
 - **Lootbug:** the `lootbug_visible` watcher (2 s, also hits on an open Buy
   dialog or banked counter) and the shipped `lootbug` workflow own the flow.
   After an exhausted Buy search the watcher ignores an open Buy dialog for
-  60 s, while a visible Lootbug or banked counter still hits. The watcher scans
+  60 s, while a visible Lootbug still hits (a banked counter only when the
+  dialog is not matched). The watcher scans
   without the action lock; the workflow's `buy_lootbug` step takes a fresh
   workflow frame and uses the Lootbug action helpers for the bounded Buy
   search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`, and

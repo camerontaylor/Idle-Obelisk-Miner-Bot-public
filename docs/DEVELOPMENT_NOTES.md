@@ -1419,7 +1419,8 @@ are also a different colour now."
 ## Local Workflow Setup (not versioned)
 
 `config/user_workflows.json` is git-ignored (all `*.json` are) and fully
-replaces the default workflows. The reference setup uses:
+replaces the default workflows, except that a missing `founders`, `lootbug`,
+`freebies` or `notices` definition is added back at load. The reference setup uses:
 
 | Slug | Auto | Purpose |
 | --- | --- | --- |

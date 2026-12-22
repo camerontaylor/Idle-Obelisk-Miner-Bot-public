@@ -28,7 +28,11 @@ class WorkflowScreenshotTests(unittest.TestCase):
             "core.scroll": {"scroll": Mock()},
             "core.adb_helper": {"adb": Mock()},
             "core.game_state": {"is_game_running": Mock()},
-            "config.config_workflows": {"WORKFLOWS": {}},
+            # the real seeds: features read them from this module at import time
+            "config.config_workflows": {
+                "WORKFLOWS": {},
+                "WORKER_AUTO_SEEDS": load("workflow_seed_source",
+                                          "config/config_workflows.py").WORKER_AUTO_SEEDS},
         }.items():
             module = types.ModuleType(name)
             module.__dict__.update(attrs)
