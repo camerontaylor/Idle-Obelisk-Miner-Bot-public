@@ -10,6 +10,14 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-22
+
+### Docs: design for one frame loop, one watch list and workflows with triggers (owner)
+
+- Owner 2026-12-22: consolidate the watchers into the one loop grown from the star worker, without per-worker screenshot caches; then consider unifying workers and workflows in the UI.
+- Change: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) rewritten. The loop, the watch list and the rule "a fresh watcher hit is authoritative, no extra confirming screenshot; mining, pulse and star clicks have their own safety" are accepted. The workflow model and the dashboard are proposed. No code changed.
+- Checks: detector costs and workflow run times measured offline and from `bot.log*`. No tests run (docs only).
+
 ## 2026-12-21
 
 ### Manual Run clicks queue behind a busy workflow or lock (owner)
