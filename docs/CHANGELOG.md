@@ -12,6 +12,72 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Frame-loop facts and consumers (PR 4; code `3ba79989`, `1fc28334`, `f8949a4b`, `e79fb612`, `789e939a`, branch `frame-loop/4-facts`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 4. Level and floor
+  tracking and game-running detection still had worker threads, screenshot
+  slot lists and cache-age settings, and `get_latest_cached_screen` ranked
+  slots; Floor Auto could read a pre-wake frame, the stuck guard went silent
+  without frames, and the notices test captured its own fallback slot. The
+  PR 3 review also found that `stars.check` swallowed an error before the
+  watch-list error counter and that a partly rainbow set ended the time
+  without a hit/log.
+- Change: the watch list adds `game_running` (`core.game_state.check`, every
+  1.5 s, `needs_mine=False`), `floor_look` (every 1 s, keeps the 10 s picture
+  interval) and `level` (every 5 s). `game_running` is the only row checked
+  while the game is recorded as not running; other rows get their `on_gap`
+  hook. Its miss grace is 45 s, and `is_game_running()` reads the recorded
+  fact (False when the newest Frame is over 15 s old or during an emulator
+  restart); `force=True` still captures `game_scr`. `level_detect(frame)` is
+  the only HUD digit reader, feeds `run_tracker.note_level` once, keeps the
+  60 s XP sample and the 120 s stale limit; `prestige_level` runs after it on
+  the same Frame without parsing digits. `detect_level` and `detect_floor`
+  have no worker threads; `start()` only loads templates/profiles.
+- Consumers: Floor Auto reads `frames.latest(max_age=interval)` every
+  `FLOOR_AUTO_CHECK_INTERVAL_S` (default now 5 s), returns
+  `unknown (no frame)` instead of capturing a fallback, and after `wake()`
+  uses `frames.wait_after(wake_ts, timeout=WAKE_RETRY_S, max_age=interval)` so
+  a frame from before the park cannot confirm the old floor; its confirm/tap
+  still captures `floor_auto_scr`. The stuck guard reads
+  `frames.latest(max_age=CHECK_S * 2)` and logs one `[STUCK] no new frame for
+  60 s` warning while `frames.age() >= 60` (not during an emulator restart,
+  re-armed by a fresh frame); its `act` recovery still captures fresh
+  `stuck_scr` frames. Items' Level Capped check reads
+  `frames.latest(max_age=120.0)` and treats no frame as capped. The notices
+  Test detection endpoint reads `frames.latest(max_age=NOTICES_SCREEN_REUSE_AGE_S)`
+  and returns 503 while waiting for a frame instead of capturing
+  `notices_test_scr`.
+- Stars addendum: `stars.check` logs, resets and re-raises an error so the
+  watch-list error counter sees it. The `rainbow` watcher judges the newest
+  three frames: whenever at least one of the three is rainbow it returns a hit
+  and logs/saves a burst (`rainbow start` on the first all-rainbow frame,
+  `rainbow burst` otherwise), even when the mixed set ends the rainbow time.
+- Retired settings (`settings_migration.RETIRED`):
+  `RUNNING_CHECK_CACHE_AGE_S`, `RUNNING_ACCEPT_SLOTS`,
+  `DETECT_LEVEL_INTERVAL_S`, `DETECT_LEVEL_CACHE_MAX_AGE_S`,
+  `DETECT_LEVEL_OWN_SCREEN_SLOT`, `DETECT_LEVEL_ACCEPT_SLOTS`,
+  `DETECT_FLOOR_CACHE_MAX_AGE_S` and `DETECT_FLOOR_ACCEPT_SLOTS`;
+  `get_latest_cached_screen` and slot ranking go (the viewer's
+  `latest_cached_png` orders published files itself).
+  `NOTICES_SCREEN_REUSE_AGE_S` remains as the frame age limit.
+- Tests: `tests/test_floor_auto.py` dropped the old fresh-capture fallback
+  test (that fallback is intentionally gone) and covers `frames.latest` and
+  the wake wait; `tests/test_screen_cache.py` dropped the
+  `get_latest_cached_screen`/pending-ranking tests (helper and ranking
+  removed), checks the viewer's newest published slot, checks future-mtime
+  tolerance through `get_cached_screen`, and uses the written `founders_scr`
+  slot for device rebinding; `tests/test_screenshot_consumers.py` dropped
+  level-cache/reuse tests; `tests/test_watch_list.py` checks each row's
+  detector, interval and mine requirement. Updated `test_items`,
+  `test_notices`, `test_stuck_guard`, `test_settings_migration`,
+  `test_autoplay`, `test_stars` and `test_replay`; added
+  `tests/test_bot_app_startup.py`. Named module runs passed 747 Python test
+  executions (some overlap) and 86 dashboard JavaScript tests; simulated
+  only, no live device or bot run.
+- Unverified live: the frame-loop cadences, `game_running` grace, no-frame
+  warning and each consumer's behaviour on a real emulator/game session; PR 4
+  is still a draft and has not been deployed.
+
 ### Watch list on the frame loop (PR 3; code `c3f4f3a7`, review fixes `41922baf`, branch `frame-loop/3-watch-list`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 3. Watchers lived
