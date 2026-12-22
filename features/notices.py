@@ -1,173 +1,149 @@
-"""Independent notice capture/dismiss worker; no OCR or import-time ADB calls."""
-import random
-import threading
+# features/notices.py - Detect, archive and dismiss game notices
+"""Save each visible notice before its single dismiss tap.
+
+The Notices workflow owns timing, its Auto switch and the action lock. The
+`notice_visible` watcher calls `check(frame)` on the shared frame; when it
+reports a notice, the workflow's `dismiss_notices` step calls
+`dismiss(cancelled, log)`. That action captures fresh workflow frames, saves
+the notice image before tapping, and rechecks on a fresh frame after the
+animation delay. It never waits for or takes the lock itself: the step's
+`workflows.take_lock()` call acquires it before the archive marks an attempt,
+and the engine's first-tap hook keeps the lock through the tap.
+"""
+from pathlib import Path
 import time
 
 import config.app_state as state
 import config.settings as s
 from core.notice_archive import NoticeArchive
 from core.notice_detection import detect_notice
-from core.screen_cache import get_cached_screen, get_screen
+from core.screen_cache import get_screen
 from core.tapper import tap
-from core.game_state import is_game_running
 from core.file_logger import bot_log
 
 archive = NoticeArchive(s.TEMP_DIR / "notices")
-_wake = threading.Event()
-_thread = None
-_generation = 0
 
 
-def _active(generation):
-    return state.notices_enabled and generation == _generation
+def _log(msg: str, log=None):
+    if log is not None:
+        log(msg)
+    else:
+        bot_log(msg, getattr(s, "NOTICES_LOG_LEVEL", "FULL"))
 
 
-def _image(fresh=False):
-    if not fresh:
-        image, _, _ = get_cached_screen("game_scr", max_age=s.NOTICES_SCREEN_REUSE_AGE_S, color=True)
-        if image is not None:
-            return image
-    image, _, _ = get_screen("notices_scr", max_age=0, force=True, color=True)
+def _image():
+    """Fresh workflow screenshot; no stale fallback."""
+    slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
+    image, _, _ = get_screen(slot, max_age=0, force=True, color=True)
     if image is None:
         raise OSError("Notice screenshot unavailable; stale fallback disabled")
     return image
 
 
 def inspect(image):
-    return detect_notice(image, s.NOTICES_DETECT_ROI, s.BASE_DIR / "images",
-                         s.NOTICES_TEMPLATE_GLOB, s.NOTICES_MATCH_THRESHOLD)
+    base = Path(getattr(s, "BASE_DIR", "."))
+    return detect_notice(image, getattr(s, "NOTICES_DETECT_ROI", (0, 740, 390, 925)),
+                         base / "images",
+                         getattr(s, "NOTICES_TEMPLATE_GLOB", "Notices/*_frame.png"),
+                         getattr(s, "NOTICES_MATCH_THRESHOLD", 0.96))
 
 
-def _cycle():
-    generation = _generation
-    if getattr(state, "automation_paused", False):
-        state.notices_status = "Paused"
-        return "retry"
-    # Owner 2026-12-13: the action lock is only for acting. Look first on a
-    # lock-free screenshot (read-only); most cycles find nothing and then
-    # never take the lock, which would stop the transmute+pulse presses.
-    if not _active(generation):
-        return "off"
-    if not is_game_running():
-        state.notices_status = "Waiting for game"
-        return "retry"
-    seen = _image()
-    first = inspect(seen)
-    if not _active(generation):            # switched off during the scan: no status written
-        return "off"
-    state.notices_last_score = first["score"]
-    state.notices_last_scan_ts = time.time()
-    if not first["found"]:
-        archive.clear_pending()
-        state.notices_status = "No notices found"
-        return "ok"
-    if not state.ingame_action_lock.acquire(blocking=False):
-        state.notices_status = "Waiting for another feature"
-        return "retry"
+def check(frame):
+    """Watcher check: a notice on the shared Frame, or None."""
+    image = frame.img if frame is not None else None
+    if image is None:
+        return None
     try:
-        if not _active(generation):
-            return "off"
-        if not is_game_running():
-            state.notices_status = "Waiting for game"
-            return "retry"
-        # The frame the notice was seen on: the same cached frame (at most
-        # NOTICES_SCREEN_REUSE_AGE_S old) the lock-first version tapped on;
-        # every later notice is checked on a fresh frame.
-        image = seen
-        count = 0
-        while _active(generation):
-            match = inspect(image)
-            if not _active(generation):
-                return "off"
-            state.notices_last_score = match["score"]
-            state.notices_last_scan_ts = time.time()
-            if not match["found"]:
-                archive.clear_pending()
-                state.notices_status = "No notices found"
-                return "ok"
-            if count >= s.NOTICES_MAX_PER_CYCLE:
-                state.notices_status = "More notices pending"
-                return "retry"
-            x1, y1, x2, y2 = match["roi"]
-            ix1, iy1, ix2, iy2 = match["identity_roi"]
-            identifier, attempted = archive.prepare(image[y1:y2, x1:x2], match["variant"],
-                                                     s.NOTICES_MAX_ARCHIVE_MB,
-                                                     identity=image[iy1:iy2, ix1:ix2])
-            if attempted:
-                state.notices_status = "Unchanged notice; waiting without another tap"
-                return "retry"
-            if not _active(generation):
-                return "off"
-            h, w = image.shape[:2]
-            j = s.NOTICES_TAP_JITTER_PX
-            if not (j <= s.NOTICES_TAP_X < w - j and j <= s.NOTICES_TAP_Y < h - j):
-                raise ValueError("Notice tap position and jitter must fit inside the screenshot")
-            archive.mark_attempted(identifier)
-            if not tap(s.NOTICES_TAP_X, s.NOTICES_TAP_Y, jitter=j):
-                raise OSError("Notice tap failed; unchanged image will not be clicked again")
-            state.notices_clicked_count += 1
-            count += 1
-            bot_log(f"[NOTICES] saved {match['variant']} ({identifier}); tap sent", s.NOTICES_LOG_LEVEL)
-            state.notices_status = "Checking next notice"
-            # A wake event from activation must not skip the animation delay.
-            deadline = time.monotonic() + s.NOTICES_POST_CLICK_DELAY_S
-            while _active(generation) and time.monotonic() < deadline:
-                time.sleep(min(0.05, max(0, deadline - time.monotonic())))
-            if not _active(generation):
-                return "off"
-            image = _image(fresh=True)
-        return "off"
-    finally:
-        state.ingame_action_lock.release()
+        match = inspect(image)
+    except Exception:
+        return None
+    state.notices_last_score = match["score"]
+    state.notices_last_scan_ts = time.time()
+    if not match["found"]:
+        state.notices_status = "No notices found"
+        return None
+    state.notices_status = "Notice visible"
+    x1, y1 = match["roi"][:2]
+    return f"{match['variant']} notice at ({x1},{y1})"
 
 
-def _worker():
+def _take_lock():
+    from features import workflows
+    workflows.take_lock()
+
+
+def _sleep(seconds: float, cancelled=lambda: False) -> bool:
+    end = time.monotonic() + max(0.0, float(seconds))
     while True:
-        _wake.clear()
-        generation = _generation
-        if not state.notices_enabled:
-            state.notices_next_check_ts = 0.0
-            _wake.wait()
-            _wake.clear()
-            continue
-        try:
-            state.notices_error = ""
-            result = _cycle()
-        except Exception as exc:
-            state.notices_error = f"{type(exc).__name__}: {exc}"
-            state.notices_status = "Retry required"
-            bot_log(f"[NOTICES] {state.notices_error}", s.NOTICES_LOG_LEVEL)
-            result = "retry"
-        if generation != _generation:
-            continue
-        if not state.notices_enabled:
-            continue
-        delay = _next_delay(result)
-        state.notices_next_check_ts = time.time() + delay
-        _wake.wait(delay)
-        _wake.clear()
+        if cancelled():
+            return False
+        left = end - time.monotonic()
+        if left <= 0:
+            return True
+        time.sleep(min(0.05, left))
 
 
-def _next_delay(result):
-    if result != "ok":
-        return s.NOTICES_RETRY_S
-    variance = s.NOTICES_INTERVAL_VARIANCE_PCT / 100
-    return max(0.1, s.NOTICES_CHECK_INTERVAL_S * random.uniform(1 - variance, 1 + variance))
-
-
-def start():
-    global _thread
-    if _thread is None:
-        _thread = threading.Thread(target=_worker, name="notices-worker", daemon=True)
-        _thread.start()
-
-
-def toggle():
-    global _generation
-    _generation += 1
-    state.notices_enabled = not state.notices_enabled
-    state.notices_next_check_ts = 0.0
+def _dismiss(cancelled=lambda: False, log=None) -> str:
+    count = 0
+    limit = int(getattr(s, "NOTICES_MAX_PER_CYCLE", 10))
+    if cancelled():
+        return "cancelled"
+    image = _image()
     state.notices_error = ""
-    state.notices_status = "Ready" if state.notices_enabled else "Off"
-    _wake.set()
-    return state.notices_enabled
+    while True:
+        if cancelled():
+            return "cancelled"
+        match = inspect(image)
+        if cancelled():
+            return "cancelled"
+        state.notices_last_score = match["score"]
+        state.notices_last_scan_ts = time.time()
+        if not match["found"]:
+            archive.clear_pending()
+            state.notices_status = "No notices found"
+            return "dismissed" if count else "none"
+        if count >= limit:
+            state.notices_status = "More notices pending"
+            return "more"
+        x1, y1, x2, y2 = match["roi"]
+        ix1, iy1, ix2, iy2 = match["identity_roi"]
+        h, w = image.shape[:2]
+        j = getattr(s, "NOTICES_TAP_JITTER_PX", 4)
+        if not (j <= s.NOTICES_TAP_X < w - j and j <= s.NOTICES_TAP_Y < h - j):
+            raise ValueError("Notice tap position and jitter must fit inside the screenshot")
+        if cancelled():
+            return "cancelled"
+        # Saving an attempt before the first tap must be under the action lock.
+        if count == 0:
+            _take_lock()
+        identifier, attempted = archive.prepare(image[y1:y2, x1:x2], match["variant"],
+                                                getattr(s, "NOTICES_MAX_ARCHIVE_MB", 100),
+                                                identity=image[iy1:iy2, ix1:ix2])
+        if attempted:
+            state.notices_status = "Unchanged notice; waiting without another tap"
+            return "unchanged"
+        if cancelled():
+            return "cancelled"
+        archive.mark_attempted(identifier)
+        if not tap(s.NOTICES_TAP_X, s.NOTICES_TAP_Y, jitter=j):
+            raise OSError("Notice tap failed; unchanged image will not be clicked again")
+        state.notices_clicked_count = getattr(state, "notices_clicked_count", 0) + 1
+        count += 1
+        _log(f"[NOTICES] saved {match['variant']} ({identifier}); tap sent", log)
+        state.notices_status = "Checking next notice"
+        if not _sleep(getattr(s, "NOTICES_POST_CLICK_DELAY_S", 0.35), cancelled):
+            return "cancelled"
+        image = _image()
+
+
+def dismiss(cancelled=lambda: False, log=None) -> str:
+    """One bounded dismiss run on fresh frames.
+
+    Returns: "dismissed" | "none" | "more" | "unchanged" | "cancelled"."""
+    try:
+        return _dismiss(cancelled, log)
+    except Exception as exc:
+        state.notices_error = f"{type(exc).__name__}: {exc}"
+        state.notices_status = "Retry required"
+        _log(f"[NOTICES] {state.notices_error}", log)
+        raise

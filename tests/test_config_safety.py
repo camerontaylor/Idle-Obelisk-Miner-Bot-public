@@ -39,14 +39,14 @@ class SettingsValidationTests(unittest.TestCase):
         invalid = [None, [], {"adb": []}, {"unknown": {}},
             {"adb": {"ADB_AUTO_CONNECT": "false"}}, {"adb": {"ADB_MAX_RETRIES": 0}},
             {"adb": {"ADB_SCAN_PORTS": [65536]}}, {"adb": {"ADB_SCAN_PORTS": [True]}},
-            {"startup_defaults": {"freebies_enabled": 1}},
+            {"startup_defaults": {"workflows_enabled": "false"}},
             {"freebies": {"FREEBIES_MATCH_THRESHOLD": 1.1}},
             {"freebies": {"FREEBIES_TAP_JITTER_PX": -1}},
             {"freebies": {"FREEBIES_SCROLL_ATTEMPTS": 1.5}},
             {"founders": {"FOUNDERS_DETECT_ROI": [1, 2, 1, 8]}},
-            {"founders": {"FOUNDERS_TEMPLATE": "../outside.png"}},
-            {"lootbug": {"LOOTBUG_CHECK_INTERVAL_S": 0}},
-            {"lootbug": {"LOOTBUG_INTERVAL_VARIANCE_PCT": 101}},
+            {"notices": {"NOTICES_MAX_PER_CYCLE": 0}},
+            {"lootbug": {"LOOTBUG_MATCH_THRESHOLD": 1.1}},
+            {"notices": {"NOTICES_TAP_X": -1}},
             {"workflows": {"WORKFLOWS_SCREEN_REUSE_AGE_S": float("nan")}},
             {"workflows": {"WORKFLOWS_BUSY_RETRY_S": float("inf")}},
             {"workflows": {"WORKFLOWS_BUSY_RETRY_S": 10 ** 1000}},
@@ -63,7 +63,7 @@ class SettingsValidationTests(unittest.TestCase):
             root = Path(directory)
             (root / "config").mkdir()
             path = root / "config/user_settings.json"
-            path.write_text('{"freebies":{"FREEBIES_CHECK_INTERVAL_S":-1}}')
+            path.write_text('{"freebies":{"FREEBIES_MATCH_THRESHOLD":1.1}}')
             original = path.read_bytes()
             with self.assertWarns(RuntimeWarning):
                 self.assertEqual(load_user_settings(root), {})
@@ -99,13 +99,13 @@ class SalvageTests(unittest.TestCase):
             (root / "config").mkdir()
             (root / "config/user_settings.json").write_text(
                 '{"floors":{"FLOOR_PRIORITY":"stars","NO_SUCH_FIELD":1,"STAR_MAX_FLOOR":66},'
-                '"freebies":{"FREEBIES_CHECK_INTERVAL_S":-1},"no_such_section":{"X":1}}')
+                '"freebies":{"FREEBIES_MATCH_THRESHOLD":1.1},"no_such_section":{"X":1}}')
             with self.assertWarns(RuntimeWarning):
                 expected = load_user_settings(root)
             self.assertEqual(expected["account"]["veins_unlocked_to"], 66)
             self.assertNotIn("floors", expected)
             self.assertIn("floors.NO_SUCH_FIELD", user_overrides.DROPPED)
-            self.assertIn("freebies.FREEBIES_CHECK_INTERVAL_S", user_overrides.DROPPED)
+            self.assertIn("freebies.FREEBIES_MATCH_THRESHOLD", user_overrides.DROPPED)
             self.assertIn("no_such_section.X", user_overrides.DROPPED)
 
     def test_retired_star_settings_load_silently_and_keep_other_overrides(self):

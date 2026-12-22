@@ -104,6 +104,11 @@ def _floor_banner(frame):
     return None
 
 
+def _notice_visible(frame):
+    from features import notices
+    return notices.check(frame)
+
+
 def _sign_rotation(frame):
     from features import floors
     return floors.sign_rotation_check(frame)
@@ -161,6 +166,8 @@ def _build():
           says="a Lootbug, open Buy dialog or banked counter is visible"),
         W("founders_crate", founders.check, every_s=10, needs_mine=False,
           says="a Founders crate is on the screen"),
+        W("notice_visible", _notice_visible, every_s=300, needs_mine=False,
+          says="a game notice is visible"),
     ]
 
 

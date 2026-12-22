@@ -55,7 +55,6 @@ test('persistent inbox preserves nodes across polls, previews and tests without 
   const h=harness();await flush();
   const list=h.elements.get('notices-list'), entry=list.children[0];
   assert.equal(h.elements.get('notices-count').textContent,1);
-  assert.equal(h.elements.get('s-notices-val').textContent,1);
   assert.equal(h.elements.get('notices-more').hidden,true);
   h.handlers.poll();await flush();assert.equal(list.children[0],entry);
   const card=entry.children[0].children[0];
@@ -76,7 +75,6 @@ test('failed delete preserves entry; successful acknowledgement animates and upd
   h.setFail(false);await button.listeners.click();
   assert(entry.classList.contains('notice-removing'));
   assert.equal(h.elements.get('notices-count').textContent,0);
-  assert.equal(h.elements.get('s-notices-val').textContent,0);
   assert.equal(h.elements.get('notices-empty').hidden,false);
   assert.equal(h.focused,h.elements.get('notices-test'));
   h.timers.forEach(callback=>callback());assert.equal(list.children.length,0);
@@ -86,49 +84,41 @@ test('failed delete preserves entry; successful acknowledgement animates and upd
   h.handlers.poll();await flush();assert.equal(list.children.length,0);
 });
 
-test('compact notice status keeps last-scan details in countdown tooltip data',async()=>{
+test('notice inbox status keeps the workflow status and last-scan details',async()=>{
   const h=harness();await flush();
-  h.handlers.bot_state({notices:{enabled:true,last_scan_ts:100,last_scan_age:42,next_check_remaining:2700}});
-  assert.equal(h.elements.get('s-notices-val').textContent,1);
-  assert.equal(h.countdowns.at(-1)[0],'s-notices-next');
-  assert.equal(h.countdowns.at(-1)[1].next_check_remaining,2700);
-  assert.match(h.countdowns.at(-1)[2].detail,/Last scan: 42s ago/);
-  h.handlers.bot_state({notices:{enabled:false,last_scan_age:50}});
-  assert.equal(h.elements.get('s-notices-val').textContent,'OFF');
-  assert.equal(h.elements.get('s-notices-val').className,'stat-value red');
-  h.handlers.poll();await flush();
-  assert.equal(h.elements.get('s-notices-val').textContent,'OFF');
-  assert.equal(h.elements.get('notices-count').textContent,1);
-  assert.equal(h.countdowns.at(-1)[1].enabled,false);
-  assert.match(h.countdowns.at(-1)[2].detail,/50s ago/);
-  h.handlers.bot_state({notices:{enabled:true,last_scan_age:null,error:'Capture failed'}});
-  assert.equal(h.elements.get('s-notices-val').textContent,1);
-  assert.equal(h.elements.get('s-notices-val').className,'stat-value green');
-  assert.match(h.countdowns.at(-1)[2].detail,/Never scanned.*Capture failed/);
+  h.handlers.bot_state({notices:{last_scan_ts:100,last_scan_age:42,status:'No notices found'}});
+  assert.equal(h.elements.get('notices-status').textContent,
+    'No notices found · Last scan: 42s ago');
+  assert.equal(h.countdowns.length,0);
+  h.handlers.bot_state({notices:{last_scan_age:50,status:'Notice visible'}});
+  assert.equal(h.elements.get('notices-status').textContent,
+    'Notice visible · Last scan: 50s ago');
+  h.handlers.bot_state({notices:{last_scan_age:null,error:'Capture failed'}});
+  assert.match(h.elements.get('notices-status').textContent,/Ready.*Never scanned.*Capture failed/);
+  assert.match(h.elements.get('notices-error').textContent,/Capture failed/);
 });
 
-test('Notices settings render and save numbers, ROI, paths and startup independently',()=>{
+test('Notices settings render and save numbers, ROI and paths independently',()=>{
   const container={innerHTML:''};
   const inputs=[
-    {dataset:{section:'notices',key:'NOTICES_CHECK_INTERVAL_S'},value:'2700'},
-    {dataset:{section:'notices',key:'NOTICES_INTERVAL_VARIANCE_PCT'},value:'15,5'},
+    {dataset:{section:'notices',key:'NOTICES_SCREEN_REUSE_AGE_S'},value:'5'},
+    {dataset:{section:'notices',key:'NOTICES_POST_CLICK_DELAY_S'},value:'0.5'},
     {dataset:{section:'notices',key:'NOTICES_DETECT_ROI',ftype:'array'},value:'0, 740, 390, 925'},
     {dataset:{section:'notices',key:'NOTICES_TEMPLATE_GLOB'},value:'Notices/*_frame.png'},
-    {dataset:{section:'startup_defaults',key:'NOTICES_ENABLED'},value:'true'},
   ];
   let saved;
   const context=vm.createContext({esc:String,document:{getElementById:()=>container,querySelectorAll:()=>inputs},
     fetch:(url,options)=>{saved=JSON.parse(options.body);return Promise.resolve({json:()=>({ok:true})});},showToast(){}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8').replace(/\nloadSettings\(\);\s*$/,''),context);
-  vm.runInContext(`settingsData={notices:{NOTICES_CHECK_INTERVAL_S:2700,NOTICES_INTERVAL_VARIANCE_PCT:15,
-    NOTICES_DETECT_ROI:[0,740,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*_frame.png'},startup_defaults:{NOTICES_ENABLED:false}};
+  vm.runInContext(`settingsData={notices:{NOTICES_SCREEN_REUSE_AGE_S:5,NOTICES_POST_CLICK_DELAY_S:0.35,
+    NOTICES_DETECT_ROI:[0,740,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*_frame.png'}};
     renderSettings(settingsData);saveSettings();`,context);
-  assert.match(container.innerHTML,/cfg-notices-NOTICES_CHECK_INTERVAL_S/);
+  assert.match(container.innerHTML,/cfg-notices-NOTICES_SCREEN_REUSE_AGE_S/);
   assert.match(container.innerHTML,/multiple masked frame variants/);
-  // Only changed fields are posted (patch): the interval, ROI and glob keep their loaded values.
-  assert.deepEqual(saved,{notices:{NOTICES_INTERVAL_VARIANCE_PCT:15.5},startup_defaults:{NOTICES_ENABLED:true}});
-  inputs[0].value='3000';inputs[2].value='0, 700, 390, 925';inputs[3].value='Notices/*.png';
+  // Only changed fields are posted (patch): the age, ROI and glob keep their loaded values.
+  assert.deepEqual(saved,{notices:{NOTICES_POST_CLICK_DELAY_S:0.5}});
+  inputs[0].value='6';inputs[2].value='0, 700, 390, 925';inputs[3].value='Notices/*.png';
   vm.runInContext('saveSettings()',context);
-  assert.deepEqual(saved,{notices:{NOTICES_CHECK_INTERVAL_S:3000,NOTICES_INTERVAL_VARIANCE_PCT:15.5,
-    NOTICES_DETECT_ROI:[0,700,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*.png'},startup_defaults:{NOTICES_ENABLED:true}});
+  assert.deepEqual(saved,{notices:{NOTICES_SCREEN_REUSE_AGE_S:6,NOTICES_POST_CLICK_DELAY_S:0.5,
+    NOTICES_DETECT_ROI:[0,700,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*.png'}});
 });

@@ -869,6 +869,21 @@ def _step_claim_freebies(step: dict, wf: dict) -> bool:
     return outcome in ("claimed", "claimed_not_closed", "visited", "full_not_claimed")
 
 
+def _step_dismiss_notices(step: dict, wf: dict) -> bool:
+    """Save and dismiss visible notices on fresh workflow frames."""
+    from features import notices
+    before = getattr(state, "notices_clicked_count", 0)
+    outcome = notices.dismiss(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
+    clicked = getattr(state, "notices_clicked_count", 0) - before
+    if outcome == "more":
+        queue_run("notices", priority="normal", expires_s=60.0,
+                  source="notices pending")
+    msg = f"notices {outcome} ({clicked} dismissed)"
+    _note_hit(msg)
+    _log_step(f"[WF] dismiss_notices: {msg}", wf)
+    return outcome in ("dismissed", "none", "more", "unchanged")
+
+
 def _step_item_cooldown(step: dict, wf: dict) -> bool:
     """Block `use_items` steps with this cooldown_key for `seconds`, when such a
     step used an item in the last few minutes (the attempt really happened)."""
@@ -3049,6 +3064,7 @@ _STEP_EXECUTORS = {
     "claim_founders": _step_claim_founders,
     "buy_lootbug": _step_buy_lootbug,
     "claim_freebies": _step_claim_freebies,
+    "dismiss_notices": _step_dismiss_notices,
     "buy_rows": _step_buy_rows,
     "sell_surplus": _step_sell_surplus,
     "exp_gain": _step_exp_gain,
@@ -3963,6 +3979,7 @@ WORKER_AUTO_SEEDS = {
     "founders": ("FOUNDERS_ENABLED", False),
     "lootbug": ("lootbug_enabled", False),
     "freebies": ("freebies_enabled", False),
+    "notices": ("NOTICES_ENABLED", False),
 }
 
 

@@ -54,7 +54,6 @@ def run():
 
     # Apply startup defaults to runtime state
     _settings_mod = __import__("config.settings")
-    state.notices_enabled = bool(getattr(_settings_mod, "NOTICES_ENABLED", False))
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     from features import auto_resume
     start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
@@ -65,7 +64,6 @@ def run():
     state.screenshot_visible = _settings_mod.SCREENSHOT_VISIBLE_DEFAULT
 
     # Start features
-    from features import notices as notices_feature
     from features import workflows as workflows_feature
     from features import detect_level as detect_level_feature
     from features import detect_floor as detect_floor_feature
@@ -78,7 +76,6 @@ def run():
     from features import mine_holds as mine_holds_feature
     from features import transmute_hold as transmute_hold_feature
     from features import overlay_guard as overlay_guard_feature
-    notices_feature.start()
     workflows_feature.start()
     detect_level_feature.start()
     detect_floor_feature.start()
@@ -106,9 +103,7 @@ def run():
 
     def _dispatch(c: str):
         bot_log(f"[CMD] {c}")
-        elif c == "notices_toggle":
-            notices_feature.toggle()
-        elif c == "star_catcher_toggle":
+        if c == "star_catcher_toggle":
             stars_feature.toggle()
         elif c == "smart_craft_toggle":
             smart_craft_feature.toggle()

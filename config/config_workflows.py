@@ -348,6 +348,20 @@ WORKFLOWS = {
             {'type': 'claim_freebies', 'note': 'claim the Freebie Pack in the Store'},
         ],
     },
+    'notices': {
+        'description': 'Save visible game notices and dismiss them with one tap each on fresh frames; bounded per run',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'notice_visible'}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Notices',
+        'order': 4,
+        'steps': [
+            {'type': 'dismiss_notices', 'note': 'save and dismiss visible game notices'},
+        ],
+    },
     # Steps shared by these workflows: close a menu left open by an earlier
     # abort, open the main menu, and close the page again at the end.
     'craft_and_buy': {

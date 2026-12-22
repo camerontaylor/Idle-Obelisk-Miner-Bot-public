@@ -268,9 +268,7 @@ emulator_uptime_s = 0.0
 emulator_private_gb = 0.0
 emulator_next_check_ts = 0.0
 
-notices_enabled = False
 notices_clicked_count = 0
-notices_next_check_ts = 0.0
 notices_last_scan_ts = 0.0
 notices_status = "Idle"
 notices_error = ""

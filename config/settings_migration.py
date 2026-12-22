@@ -122,6 +122,10 @@ RETIRED = {
     ("freebies", "FREEBIES_CHECK_INTERVAL_S_FIRST"),
     ("freebies", "FREEBIES_CHECK_INTERVAL_S_SLOW"),
     ("freebies", "FREEBIES_SAFETY_INTERVAL_S"),
+    ("startup_defaults", "NOTICES_ENABLED"),
+    ("notices", "NOTICES_CHECK_INTERVAL_S"),
+    ("notices", "NOTICES_INTERVAL_VARIANCE_PCT"),
+    ("notices", "NOTICES_RETRY_S"),
 }
 
 def has_legacy(document) -> bool:

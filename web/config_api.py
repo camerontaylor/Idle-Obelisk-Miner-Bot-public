@@ -49,7 +49,6 @@ def settings_defaults():
         "startup_defaults": {
             "gem_statistics_enabled": s.GEM_STATISTICS_ENABLED_DEFAULT,
             "screenshot_visible": s.SCREENSHOT_VISIBLE_DEFAULT,
-            "NOTICES_ENABLED": s.NOTICES_ENABLED,
             "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
             "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
             "detect_floor_enabled": getattr(s, "DETECT_FLOOR_ENABLED", True),

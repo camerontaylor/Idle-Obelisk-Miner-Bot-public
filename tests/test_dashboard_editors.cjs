@@ -6,12 +6,11 @@ const {test} = require('node:test');
 const vm = require('node:vm');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-test('Founders priority, chain limit and bounded Buy retries render and save', () => {
+test('Lootbug bounded Buy, close popup and Founders claims render and save', () => {
   const container = {innerHTML:''};
   const inputs = [
     ['lootbug','LOOTBUG_BUY_MAX_ATTEMPTS','4'],
-    ['lootbug','LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE','true'],
-    ['lootbug','LOOTBUG_FOUNDERS_LOOKAHEAD_S','0'],
+    ['lootbug','LOOTBUG_CLOSE_POPUP','true'],
     ['founders','FOUNDERS_MAX_CLAIMS_PER_CYCLE','2'],
   ].map(([section,key,value])=>({dataset:{section,key},value}));
   let saved;
@@ -22,26 +21,23 @@ test('Founders priority, chain limit and bounded Buy retries render and save', (
   });
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
-  vm.runInContext(`settingsData={lootbug:{LOOTBUG_BUY_MAX_ATTEMPTS:5,LOOTBUG_FOUNDERS_LOOKAHEAD_S:5,LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE:false},
+  vm.runInContext(`settingsData={lootbug:{LOOTBUG_BUY_MAX_ATTEMPTS:5,LOOTBUG_CLOSE_POPUP:false},
     founders:{FOUNDERS_MAX_CLAIMS_PER_CYCLE:3}};renderSettings(settingsData);saveSettings();`,context);
   for (const field of inputs) {
     assert.ok(container.innerHTML.includes(`cfg-${field.dataset.section}-${field.dataset.key}`));
   }
-  assert.match(container.innerHTML,/fresh recheck after every tap/);
-  assert.match(container.innerHTML,/release the action lock/);
-  assert.match(container.innerHTML,/0 still yields for due checks/);
-  assert.match(container.innerHTML, /title="After LOOTBUG_BUY_MAX_ATTEMPTS unsuccessful Buy attempts[^\"]*"\>LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE/);
-  assert.match(container.innerHTML, /id="cfg-lootbug-LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE" title="After LOOTBUG_BUY_MAX_ATTEMPTS/);
-  assert.match(container.innerHTML, /If Founders automation is ON, advance its timer for an immediate check/);
-  assert.match(container.innerHTML, /If OFF, run one bounded manual Founders chain; automation stays OFF/);
-  assert.deepEqual(saved,{lootbug:{LOOTBUG_BUY_MAX_ATTEMPTS:4,LOOTBUG_FOUNDERS_LOOKAHEAD_S:0,LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE:true},
+  assert.match(container.innerHTML,/bounded Buy search up to <b>BUY_MAX_ATTEMPTS<\/b> attempts/);
+  assert.match(container.innerHTML,/close the popup only with <b>CLOSE_POPUP<\/b>/);
+  assert.match(container.innerHTML,/queues the urgent bomb rotation after each claim/);
+  assert.match(container.innerHTML,/fresh workflow frames/);
+  assert.deepEqual(saved,{lootbug:{LOOTBUG_BUY_MAX_ATTEMPTS:4,LOOTBUG_CLOSE_POPUP:true},
     founders:{FOUNDERS_MAX_CLAIMS_PER_CYCLE:2}});
 });
 
-test('Freebie-Gems FIRST and SLOW controls explain phases and save numeric seconds', () => {
+test('Freebies controls explain the watcher and safety timer and save numbers', () => {
   const container = {innerHTML:''};
   const inputs = [
-    ['FREEBIES_CHECK_INTERVAL_S_FIRST','90'], ['FREEBIES_CHECK_INTERVAL_S_SLOW','2700'],
+    ['FREEBIES_GAUGE_TRIGGER','0.8'], ['FREEBIES_DIAMONDS_PER_CLAIM','12'],
   ].map(([key,value])=>({dataset:{section:'freebies',key},value}));
   let saved;
   const context = vm.createContext({esc,
@@ -51,22 +47,22 @@ test('Freebie-Gems FIRST and SLOW controls explain phases and save numeric secon
   });
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
-  vm.runInContext(`settingsData={freebies:{FREEBIES_CHECK_INTERVAL_S_FIRST:300,
-    FREEBIES_CHECK_INTERVAL_S_SLOW:2700}};renderSettings(settingsData);saveSettings();`,context);
-  assert.match(container.innerHTML,/cfg-freebies-FREEBIES_CHECK_INTERVAL_S_FIRST/);
-  assert.match(container.innerHTML,/cfg-freebies-FREEBIES_CHECK_INTERVAL_S_SLOW/);
-  assert.match(container.innerHTML,/Store visits requested by the shop-button gauge/);
+  vm.runInContext(`settingsData={freebies:{FREEBIES_GAUGE_TRIGGER:0.75,
+    FREEBIES_DIAMONDS_PER_CLAIM:10}};renderSettings(settingsData);saveSettings();`,context);
+  assert.match(container.innerHTML,/cfg-freebies-FREEBIES_GAUGE_TRIGGER/);
+  assert.match(container.innerHTML,/cfg-freebies-FREEBIES_DIAMONDS_PER_CLAIM/);
+  assert.match(container.innerHTML,/freebie_gauge<\/code> watcher reads the green gauge/);
+  assert.match(container.innerHTML,/5 minute cooldown while it stays high/);
+  assert.match(container.innerHTML,/3 hour safety timer/);
   assert.match(container.innerHTML,/claims every banked pack/);
-  assert.match(container.innerHTML,/No periodic visits/);
-  // Only changed fields are posted (patch): SLOW still holds its loaded value.
-  assert.deepEqual(saved.freebies,{FREEBIES_CHECK_INTERVAL_S_FIRST:90});
+  assert.deepEqual(saved.freebies,{FREEBIES_GAUGE_TRIGGER:0.8,FREEBIES_DIAMONDS_PER_CLAIM:12});
 });
 
-test('Founders FIRST and SLOW intervals render with descriptions and save as numbers', () => {
+test('Notices watcher and action controls render with descriptions and save as numbers', () => {
   const container = {innerHTML:''};
   const inputs = [
-    ['FOUNDERS_CHECK_INTERVAL_S_FIRST','45'], ['FOUNDERS_CHECK_INTERVAL_S_SLOW','7200'],
-  ].map(([key,value])=>({dataset:{section:'founders',key},value}));
+    ['MAX_PER_CYCLE','7'], ['POST_CLICK_DELAY_S','0.5'],
+  ].map(([key,value])=>({dataset:{section:'notices',key:'NOTICES_'+key},value}));
   let saved;
   const context = vm.createContext({esc,
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
@@ -75,15 +71,14 @@ test('Founders FIRST and SLOW intervals render with descriptions and save as num
   });
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
-  vm.runInContext(`settingsData={founders:{FOUNDERS_CHECK_INTERVAL_S_FIRST:180,
-    FOUNDERS_CHECK_INTERVAL_S_SLOW:3600}};renderSettings(settingsData);saveSettings();`,context);
-  assert.match(container.innerHTML,/cfg-founders-FOUNDERS_CHECK_INTERVAL_S_FIRST/);
-  assert.match(container.innerHTML,/cfg-founders-FOUNDERS_CHECK_INTERVAL_S_SLOW/);
-  assert.match(container.innerHTML,/fast scans after startup, activation or a regular scan without a bundle/);
-  assert.match(container.innerHTML,/returns to FIRST \(fast checks\)/);
-  assert.match(container.innerHTML,/Immediate fresh rechecks after taps do not reset SLOW/);
-  assert.deepEqual(saved.founders,{FOUNDERS_CHECK_INTERVAL_S_FIRST:45,
-    FOUNDERS_CHECK_INTERVAL_S_SLOW:7200});
+  vm.runInContext(`settingsData={notices:{NOTICES_MAX_PER_CYCLE:10,
+    NOTICES_POST_CLICK_DELAY_S:0.35}};renderSettings(settingsData);saveSettings();`,context);
+  assert.match(container.innerHTML,/cfg-notices-NOTICES_MAX_PER_CYCLE/);
+  assert.match(container.innerHTML,/cfg-notices-NOTICES_POST_CLICK_DELAY_S/);
+  assert.match(container.innerHTML,/notice_visible<\/code> watcher checks a shared frame every 5 minutes/);
+  assert.match(container.innerHTML,/saves each notice image before its single dismiss tap/);
+  assert.match(container.innerHTML,/takes the action lock before saving an attempt/);
+  assert.deepEqual(saved.notices,{NOTICES_MAX_PER_CYCLE:7,NOTICES_POST_CLICK_DELAY_S:0.5});
 });
 
 test('humanized tap controls render and save typed settings', () => {
@@ -163,7 +158,7 @@ test('settings form posts only changed fields to the patch route and reports liv
   const container = {innerHTML:''};
   const inputs = [
     ['floors','PRESTIGE_TARGET_LEVEL','165'], ['floors','FLOOR_PRIORITY','stars'],
-    ['floors','CRAFT_BUY_UPGRADES','true'], ['lootbug','LOOTBUG_CHECK_INTERVAL_S','20'],
+    ['floors','CRAFT_BUY_UPGRADES','true'], ['notices','NOTICES_SCREEN_REUSE_AGE_S','12'],
     ['adb','ADB_SCAN_PORTS','5555, 5557','array'], ['adb','DEVICE','emulator-5554'],
   ].map(([section,key,value,ftype])=>({dataset:{section,key,ftype},value}));
   const posts=[], toasts=[];
@@ -171,7 +166,7 @@ test('settings form posts only changed fields to the patch route and reports liv
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
     fetch(url,options){
       if(options&&options.method==='POST'){posts.push({url,body:JSON.parse(options.body)});
-        return Promise.resolve({json:()=>({ok:true,apply:'mixed',live:[{key:'PRESTIGE_TARGET_LEVEL',old:162,new:165}],restart:['LOOTBUG_CHECK_INTERVAL_S']})});}
+        return Promise.resolve({json:()=>({ok:true,apply:'mixed',live:[{key:'PRESTIGE_TARGET_LEVEL',old:162,new:165}],restart:['NOTICES_SCREEN_REUSE_AGE_S']})});}
       return Promise.resolve({json:()=>({restart:[]})});
     },
     showToast(msg,isErr){toasts.push([msg,!!isErr]);},
@@ -179,13 +174,13 @@ test('settings form posts only changed fields to the patch route and reports liv
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
   vm.runInContext(`settingsData={floors:{PRESTIGE_TARGET_LEVEL:162,FLOOR_PRIORITY:'stars',CRAFT_BUY_UPGRADES:true},
-    lootbug:{LOOTBUG_CHECK_INTERVAL_S:15},adb:{ADB_SCAN_PORTS:[5555,5557],DEVICE:'emulator-5554'}};saveSettings();`,context);
+    notices:{NOTICES_SCREEN_REUSE_AGE_S:5},adb:{ADB_SCAN_PORTS:[5555,5557],DEVICE:'emulator-5554'}};saveSettings();`,context);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(posts.length,1);
   assert.equal(posts[0].url,'/api/config/settings/patch');
-  assert.deepEqual(posts[0].body,{floors:{PRESTIGE_TARGET_LEVEL:165},lootbug:{LOOTBUG_CHECK_INTERVAL_S:20}});
+  assert.deepEqual(posts[0].body,{floors:{PRESTIGE_TARGET_LEVEL:165},notices:{NOTICES_SCREEN_REUSE_AGE_S:12}});
   assert.match(toasts[0][0],/Applied now: PRESTIGE_TARGET_LEVEL/);
-  assert.match(toasts[0][0],/restart to apply: LOOTBUG_CHECK_INTERVAL_S/);
+  assert.match(toasts[0][0],/restart to apply: NOTICES_SCREEN_REUSE_AGE_S/);
   // The saved values are the new baseline: saving again posts nothing.
   vm.runInContext('saveSettings()',context);
   assert.equal(posts.length,1);

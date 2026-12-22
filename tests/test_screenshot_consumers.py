@@ -156,9 +156,6 @@ class WorkflowScreenshotTests(unittest.TestCase):
 class ConsumerSlotTests(unittest.TestCase):
     def setUp(self):
         self.settings = types.ModuleType("config.settings")
-        self.settings.FREEBIES_CHECK_INTERVAL_S_FIRST = 300
-        self.settings.FREEBIES_CHECK_INTERVAL_S_SLOW = 900
-        self.settings.FREEBIES_SAFETY_INTERVAL_S = 10800
         self.settings.FREEBIES_GAUGE_TRIGGER = 0.75
         state = types.ModuleType("config.app_state")
         self.cache = types.ModuleType("core.screen_cache")

@@ -131,8 +131,6 @@ FREEBIES_POST_CLAIM_DELAY_S = 1.0   # wait after claim before searching close bu
 # ========= Lootbug feature =========
 # A "Lootbug" can spawn in-game; clicking it grants a temporary buff or gems.
 # Detect, click and buy using the selection remembered by the game.
-LOOTBUG_ENABLED_DEFAULT = False
-
 LOOTBUG_TEMPLATE_GLOB = "Lootbug/lootbug_tpl_*.png"   # ANY match within ROI counts
 LOOTBUG_DETECT_ROI = (323, 730, 665, 877)
 LOOTBUG_MATCH_THRESHOLD = 0.8
@@ -390,7 +388,6 @@ STUCK_GUARD_NO_PROGRESS_MIN = 5.0        # automation on and no mine HUD (or wor
 # ========= Notices feature =========
 from config.notice_defaults import NOTICE_DEFAULTS
 globals().update(NOTICE_DEFAULTS)
-NOTICES_ENABLED = False
 
 # --- Apply WebUI overrides (if present) ---
 try:
