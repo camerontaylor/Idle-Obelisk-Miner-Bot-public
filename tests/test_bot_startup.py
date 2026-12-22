@@ -33,6 +33,8 @@ class BotStartupTest(unittest.TestCase):
                         "detect_floor_enabled", "star_catcher_enabled",
                         "gem_statistics_enabled", "screenshot_visible")
         }
+        had_cfg = hasattr(state, "cfg")
+        saved_cfg = getattr(state, "cfg", None)
         fake_web_app = types.ModuleType("web.app")
         fake_web_app.command_queue = queue.Queue()
         old_bot_app = sys.modules.pop("bot_app", None)
@@ -85,6 +87,10 @@ class BotStartupTest(unittest.TestCase):
         finally:
             for key, value in saved_state.items():
                 setattr(state, key, value)
+            if had_cfg:
+                state.cfg = saved_cfg
+            elif hasattr(state, "cfg"):
+                del state.cfg
             sys.modules.pop("bot_app", None)
             if old_bot_app is not None:
                 sys.modules["bot_app"] = old_bot_app
