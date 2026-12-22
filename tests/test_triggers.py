@@ -204,6 +204,13 @@ class YieldRetryQueueTests(unittest.TestCase):
         ], yield_urgent=True)
         self.add("floor_manager", floor_steps or [{"type": "tap_xy", "x": 99, "y": 2}])
 
+    def fake_clock(self, start):
+        clock = [float(start)]
+        fake = types.SimpleNamespace(
+            time=lambda: clock[0], monotonic=lambda: clock[0],
+            strftime=time.strftime, localtime=time.localtime)
+        return clock, patch.object(self.w, "time", fake)
+
     def test_founders_claim_and_floor_manager_run_then_the_rotation_completes(self):
         self.add("founders", [{"type": "claim_founders"}])
         self.add_rotation_and_floor()
@@ -257,6 +264,97 @@ class YieldRetryQueueTests(unittest.TestCase):
         for _ in range(5):
             self.w._scheduler_tick()
         self.assertEqual(taps, [99, 88, 77, 11, 12, 13])
+        self.assertEqual(self.w._triggers, {})
+
+    def test_staggered_busy_arrival_waits_for_the_urgent_entry_backoff(self):
+        self.add_rotation_and_floor()
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(1000.0)
+        with clock_patch:
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="a feature"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()              # busy: rotation next try t=1010
+            self.assertEqual(self.w._triggers["bomb_basic_rotation_all"]["retry_at"], 1010.0)
+            clock[0] += 3.0
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()              # busy: floor_manager next try t=1013
+            self.assertEqual(self.w._triggers["floor_manager"]["retry_at"], 1013.0)
+            clock[0] = 1010.0
+            self.w._scheduler_tick()                  # rotation yields; waits for t=1013
+            self.assertEqual(taps, [])
+            entry = self.w._triggers["bomb_basic_rotation_all"]
+            self.assertEqual((entry["yield_retries"], entry["retry_at"]), (1, 1013.0))
+            for t in (1011.0, 1012.0):
+                clock[0] = t
+                self.w._scheduler_tick()
+                self.assertEqual(taps, [])
+            clock[0] = 1013.0
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [99, 11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(self.w._triggers, {})
+
+    def test_staggered_no_game_delay_waits_for_the_urgent_entry_backoff(self):
+        self.add_rotation_and_floor()
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(2000.0)
+        with clock_patch:
+            self.w.is_game_running.return_value = False
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="a feature"))
+            self.w._scheduler_tick()                  # no game: rotation next try t=2030
+            self.assertEqual(self.w._triggers["bomb_basic_rotation_all"]["retry_at"], 2030.0)
+            clock[0] += 3.0
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            self.w._scheduler_tick()                  # no game: floor_manager next try t=2033
+            self.assertEqual(self.w._triggers["floor_manager"]["retry_at"], 2033.0)
+            self.w.is_game_running.return_value = True
+            clock[0] = 2030.0
+            self.w._scheduler_tick()                  # rotation yields; waits for t=2033
+            self.assertEqual(taps, [])
+            entry = self.w._triggers["bomb_basic_rotation_all"]
+            self.assertEqual((entry["yield_retries"], entry["retry_at"]), (1, 2033.0))
+            clock[0] = 2031.0
+            self.w._scheduler_tick()
+            self.assertEqual(taps, [])
+            clock[0] = 2033.0
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [99, 11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(self.w._triggers, {})
+
+    def test_a_cancelled_urgent_entry_no_longer_holds_the_retry_back(self):
+        self.add_rotation_and_floor()
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(3000.0)
+        with clock_patch:
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="a feature"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()
+            clock[0] += 3.0
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()
+            clock[0] = 3010.0
+            self.w._scheduler_tick()                  # rotation yields; waits for t=3013
+            self.assertEqual(self.w._triggers["bomb_basic_rotation_all"]["retry_at"], 3013.0)
+            self.w._drop_triggers("cancelled", keep={"bomb_basic_rotation_all"})
+            clock[0] = 3011.0
+            self.w._scheduler_tick()                  # urgent entry gone: rotation runs now
+        self.assertEqual(taps, [11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
         self.assertEqual(self.w._triggers, {})
 
     def test_the_rotation_runs_at_most_twice_more_after_yielding(self):

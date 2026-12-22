@@ -4536,6 +4536,23 @@ def _queue_rank(entry: dict) -> int:
     return 2 if entry.get("manual") else 3
 
 
+def _yield_retry_at(entry: dict, now: float) -> float:
+    """When a yielded retry may run: the latest retry_at of the urgent
+    entries it gave way to that are still in the queue. Entries that have
+    gone (ran, expired, cancelled, dropped by a reload) no longer hold it
+    back, and it never waits past its own expiry. The caller holds
+    _manual_lock."""
+    waiting = [other.get("retry_at", 0.0)
+               for slug in (entry.get("yield_wait") or ())
+               for other in (_triggers.get(slug),)
+               if other is not None and other is not entry
+               and other.get("state") in ("queued", "running")]
+    if not waiting:
+        return 0.0
+    expires_at = now + max(0.0, float(entry["expires_s"]) - _trigger_age(entry, now))
+    return min(max(waiting), expires_at)
+
+
 def _drain_manual_queue():
     """Take everything that may run now off the queue: urgent triggers first,
     then dashboard clicks, then normal triggers. Expired entries are dropped
@@ -4550,6 +4567,8 @@ def _drain_manual_queue():
             if _trigger_age(entry, now) >= entry["expires_s"]:
                 expired.append((slug, _triggers.pop(slug), _trigger_age(entry, now)))
                 continue
+            if entry.get("yield_wait"):
+                entry["retry_at"] = _yield_retry_at(entry, now)
             if entry["retry_at"] <= now:
                 entry["state"] = "running"
                 ready.append((_queue_rank(entry), entry["since"], slug))
@@ -4598,7 +4617,7 @@ def _trigger_result(slug, result, started_ts=None, yielded_for=(), yielded_hits=
                 entry["yield_retries"] = retries + 1
                 entry["yield_wait"] = tuple(yielded_for or ())
                 entry["state"] = "queued"
-                entry["retry_at"] = 0.0
+                entry["retry_at"] = _yield_retry_at(entry, now)
                 hits = list(entry.get("yield_hits") or [])
                 for reason in yielded_hits or ():
                     if reason not in hits:
