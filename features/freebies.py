@@ -59,7 +59,7 @@ _gauge_fail_log_ts = 0.0
 _GAUGE_FAIL_LOG_EVERY_S = 600.0
 _GAUGE_FULL = 0.98              # gauge at the cap: packs may be lost (trigger set too high)
 _gauge_full_episode = False     # an overflow warning was logged; reset when the gauge drops
-_ctx = {"cancelled": lambda: False, "log": None, "visit_fill": None}
+_ctx = {"cancelled": lambda: False, "log": None, "visit_fill": None, "tapped": False}
 
 # Navigation (900 x 1600, English; templates relative to images/)
 _MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
@@ -118,6 +118,8 @@ def _click_with_log(cx: int, cy: int, what: str):
     ok = tap(cx, cy, jitter=j)
     if not ok:
         _log(f"[FREEBIES] tap failed: {what} at ({cx},{cy})")
+    else:
+        _ctx["tapped"] = True
     return ok
 
 
@@ -465,16 +467,19 @@ def claim(cancelled=lambda: False, log=None) -> str:
     _ctx["cancelled"] = cancelled
     _ctx["log"] = log
     _ctx["visit_fill"] = None
+    _ctx["tapped"] = False
     try:
-        outcome = _run_claim_cycle()
-    finally:
         try:
-            _leave_store()
-        except Exception as exc:
-            _log(f"[FREEBIES] leaving the Store failed: {type(exc).__name__}: {exc}")
+            return _run_claim_cycle()
+        finally:
+            if _ctx.get("tapped"):
+                try:
+                    _leave_store()
+                except Exception as exc:
+                    _log(f"[FREEBIES] leaving the Store failed: {type(exc).__name__}: {exc}")
+    finally:
         _ctx.clear()
         _ctx.update(previous)
-    return outcome
 
 
 def _leave_store():

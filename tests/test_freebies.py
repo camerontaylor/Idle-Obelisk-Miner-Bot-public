@@ -188,10 +188,81 @@ class FreebiesActionTests(unittest.TestCase):
             self.assertTrue(0 <= x1 <= x2 <= 30)
             self.assertGreater(y1, 158)
 
-    def test_leave_store_always_runs_after_an_error(self):
+    def test_error_before_any_tap_does_not_leave_the_store(self):
         self.feature._run_claim_cycle = Mock(side_effect=RuntimeError("boom"))
         with self.assertRaises(RuntimeError):
             self.feature.claim()
+        self.feature._leave_store.assert_not_called()
+
+    def test_lock_at_first_tap_does_not_leave_store_and_restores_context(self):
+        from features.workflows import _LockAtInput
+        self.feature._open_store = self.real_open_store
+        baseline = dict(self.feature._ctx)
+        outer_cancelled = lambda: False
+        outer_log = Mock()
+        for why in ("busy", "paused", "rerun"):
+            with self.subTest(why=why):
+                self.feature._ctx.update({
+                    "cancelled": outer_cancelled, "log": outer_log,
+                    "visit_fill": 0.25, "tapped": True})
+                expected = dict(self.feature._ctx)
+                self.feature.tap.reset_mock()
+                self.feature.tap.side_effect = _LockAtInput(why)
+                self.feature._leave_store.reset_mock()
+                self.feature.find_template.side_effect = [
+                    self.miss,   # Store not open: another menu is visible
+                    self.miss,   # main menu not ready yet
+                    self.hit,    # main menu button
+                ]
+                with self.assertRaises(_LockAtInput) as raised:
+                    self.feature.claim(cancelled=lambda: False, log=Mock())
+                self.assertEqual(raised.exception.why, why)
+                self.feature.tap.assert_called_once()
+                self.feature._leave_store.assert_not_called()
+                self.assertEqual(self.feature._ctx, expected)
+        self.feature.tap.side_effect = None
+        self.feature._ctx.clear()
+        self.feature._ctx.update(baseline)
+
+    def test_lock_exception_from_leave_store_still_restores_context(self):
+        from features.workflows import _LockAtInput
+        baseline = dict(self.feature._ctx)
+        outer = {"cancelled": Mock(), "log": Mock(), "visit_fill": 0.25, "tapped": True}
+        self.feature._ctx.update(outer)
+        expected = dict(self.feature._ctx)
+
+        def cycle():
+            self.assertTrue(self.feature._click_with_log(1, 2, "claim"))
+            return "claimed"
+
+        self.feature._run_claim_cycle = Mock(side_effect=cycle)
+        self.feature._leave_store = Mock(side_effect=_LockAtInput("busy"))
+        with self.assertRaises(_LockAtInput):
+            self.feature.claim()
+        self.feature._leave_store.assert_called_once()
+        self.assertEqual(self.feature._ctx, expected)
+        self.feature._ctx.clear()
+        self.feature._ctx.update(baseline)
+
+    def test_cancel_after_opening_store_still_runs_store_exit(self):
+        self.feature._open_store = self.real_open_store
+        self.feature.read_pack.return_value = None
+        state = {"cancelled": False}
+
+        def find_pack(img, generation):
+            state["cancelled"] = True
+            return None, None
+
+        self.feature._find_pack = Mock(side_effect=find_pack)
+        self.feature.find_template.side_effect = [
+            self.miss,   # Store not yet open
+            self.hit,    # main menu ready
+            self.hit,    # Store tile
+            self.hit,    # Store opened
+        ]
+        self.assertEqual(self.feature.claim(cancelled=lambda _g=None: state["cancelled"]),
+                         "cancelled")
+        self.feature.tap.assert_called_once()
         self.feature._leave_store.assert_called_once()
 
 
