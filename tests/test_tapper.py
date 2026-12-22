@@ -119,7 +119,9 @@ class GrpcInputTests(unittest.TestCase):
         self.client = FakeTouchClient()
         self.emu = types.SimpleNamespace(get_client=Mock(side_effect=lambda device: self.client),
                                          disable=Mock(), generation=Mock(return_value=0),
-                                         disabled_reason=Mock(return_value=None))
+                                         disabled_reason=Mock(return_value=None),
+                                         awaiting_confirm=Mock(return_value=False),
+                                         try_recover=Mock(return_value=False), confirm=Mock())
         self.tapper.emu_grpc = self.emu
         patcher = patch.dict(sys.modules, {"core.adb_helper": adb_stub})
         patcher.start()
@@ -461,6 +463,35 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.tapper.input_method(), "grpc")
         self.assertEqual(self.adb.call_count, adb_calls)            # this tap went over gRPC
         self.assertEqual(self.client.events[0][2], False)           # the start-up lift again first
+        self.assertIn((100, 200, True), self.client.events)
+
+    def test_an_unconfirmed_recovery_keeps_input_on_adb(self):
+        # CodeRabbit, PR #135: also when this process's input never saw the fallback.
+        self.emu.awaiting_confirm.return_value = True
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.emu.awaiting_confirm.return_value = False
+        self.assertEqual(self.tapper.input_method(), "grpc")
+
+    def test_input_recovers_itself_when_capture_is_not_grpc(self):
+        # CodeRabbit, PR #135: no capture audit runs, so a health check confirms.
+        self.tapper.s.SCREENSHOT_CAPTURE_METHOD = "exec_out"
+        self.emu.get_client.side_effect = RuntimeError("no discovery file")
+        self.assertTrue(self.tapper.tap(100, 200))
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.emu.get_client.side_effect = lambda device: self.client
+        self.emu.disabled_reason.return_value = "gRPC input failed"
+
+        def recover(device):
+            self.emu.disabled_reason.return_value = None
+            return True
+
+        def confirm():
+            self.emu.generation.return_value = 1
+        self.emu.try_recover.side_effect = recover
+        self.emu.confirm.side_effect = confirm
+        self.assertTrue(self.tapper.tap(100, 200))
+        self.emu.try_recover.assert_called_once_with("emulator-5554")
+        self.assertEqual(self.tapper.input_method(), "grpc")
         self.assertIn((100, 200, True), self.client.events)
 
     def test_passive_tap_and_path_use_grpc(self):

@@ -220,6 +220,20 @@ class UpgradesPageCheckTest(_Base):
             self.assertIsNone(targets.read_bar(NAME))
             self.assertEqual(targets.step_costs(step), ["Tricerastone"])
 
+    def test_an_unread_pickaxe_icon_uses_only_a_read_at_the_same_level(self):
+        # crq, PR #135: a failed icon read must not farm a bar the row no longer shows
+        scan = _frame("upgrades_all_pickaxe_92_171.png")
+        cost = {"bar_have": 1e9, "bar_need": 5e10, "gold_need": 0}
+        targets._note_read_bar(NAME, "Omeletite", 92)
+        with mock.patch.object(upgrade_rows, "pickaxe_cost_bar", return_value=None):
+            result, info, _ = self.check([scan, scan], {id(scan): (92, 171)}, dict(cost), None,
+                                         row=upgrade_rows.PICKAXE_ROW, level=102)
+            self.assertEqual((result, info["bar"]), ("bar short", "Omeletite"))     # same level
+            targets._note_read_bar(NAME, "Omeletite", 90)
+            result, info, _ = self.check([scan, scan], {id(scan): (92, 171)}, dict(cost), None,
+                                         row=upgrade_rows.PICKAXE_ROW, level=102)
+        self.assertEqual((result, info["bar"], info["unmet"]), ("bar cost unread", "", []))
+
     def test_a_buy_forgets_the_spent_bar_tab_and_hud_gold(self):
         # CodeRabbit PR #122: no reader may share the pre-buy balances
         from features import game_data

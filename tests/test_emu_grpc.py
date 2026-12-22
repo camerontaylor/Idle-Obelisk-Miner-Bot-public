@@ -363,6 +363,13 @@ class NoDeviceTests(unittest.TestCase):
             now[0] += eg.RETRY_RESET_S
             eg.disable("after a long good spell")
             self.assertEqual(eg.retry_in(), eg.RETRY_BASE_S)           # starts over
+            # ... once (CodeRabbit, PR #135): an unconfirmed recovery that fails again doubles
+            now[0] += eg.RETRY_BASE_S
+            self.assertTrue(eg.try_recover("emulator-5554"))
+            self.assertTrue(eg.awaiting_confirm())
+            eg.disable("its audit failed")
+            self.assertFalse(eg.awaiting_confirm())
+            self.assertEqual(eg.retry_in(), 2 * eg.RETRY_BASE_S)
 
     def test_the_fork_switch_is_set_before_grpc_is_imported(self):
         seen = []

@@ -81,6 +81,7 @@ GRPC_SWIPE_STEP_S = 0.008       # move events about every 8 ms during a swipe
 _GRPC_NEUTRAL_LIFT = (450, 800)  # lift position when no gRPC touch was sent yet
 _grpc_input_disabled = False     # set after a gRPC failure: adb until gRPC is confirmed back
 _grpc_input_gen = 0              # emu_grpc.generation() when input left gRPC
+_grpc_seen_gen = 0               # the generation whose client got the start-up lift
 _grpc_lifted_devices = set()     # devices that got the start-up lift
 _grpc_last_xy = None             # last gRPC touch position (where a start-up lift goes)
 _grpc_down = None                # (client, x, y, device) while a gRPC finger may be down
@@ -97,7 +98,10 @@ def _log(message):
 
 def input_method() -> str:
     """"grpc" while INPUT_METHOD is grpc and gRPC has not failed, else "adb"."""
-    if str(getattr(s, "INPUT_METHOD", "adb")) == "grpc" and not _grpc_input_disabled:
+    if (str(getattr(s, "INPUT_METHOD", "adb")) == "grpc" and not _grpc_input_disabled
+            and not emu_grpc.awaiting_confirm()):
+        # (A recovered client waits for its adb audit, also when this
+        # process's input never saw the fallback: CodeRabbit, PR #135.)
         return "grpc"
     return "adb"
 
@@ -170,10 +174,25 @@ def _maybe_resume_grpc():
     """Back to gRPC input once a recovery was confirmed after input left it
     (emu_grpc.generation), at the start of a new gesture and only with no
     gRPC finger recorded down; the device gets its start-up lift again."""
-    global _grpc_input_disabled
-    if (not _grpc_input_disabled or str(getattr(s, "INPUT_METHOD", "adb")) != "grpc"
-            or _grpc_down is not None or emu_grpc.disabled_reason() is not None
-            or emu_grpc.generation() <= _grpc_input_gen):
+    global _grpc_input_disabled, _grpc_seen_gen
+    if str(getattr(s, "INPUT_METHOD", "adb")) != "grpc" or _grpc_down is not None:
+        return
+    if (emu_grpc.disabled_reason() is not None
+            and str(getattr(s, "SCREENSHOT_CAPTURE_METHOD", "")) != "grpc"):
+        # Capture is not on gRPC, so no capture audit will confirm a recovery
+        # (CodeRabbit, PR #135): the health check of a fresh client is the test.
+        try:
+            from core.adb_helper import get_active_device
+            if emu_grpc.try_recover(get_active_device()):
+                emu_grpc.confirm()
+        except Exception:
+            pass
+    gen = emu_grpc.generation()
+    if gen != _grpc_seen_gen and emu_grpc.disabled_reason() is None:
+        _grpc_seen_gen = gen
+        _grpc_lifted_devices.clear()    # a new client: the start-up lift again
+    if (not _grpc_input_disabled or emu_grpc.disabled_reason() is not None
+            or gen <= _grpc_input_gen):
         return
     _grpc_input_disabled = False
     _grpc_lifted_devices.clear()

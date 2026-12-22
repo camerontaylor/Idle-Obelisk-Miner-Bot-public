@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### PR #135 review fixes: gRPC recovery, veins_by_level, Upgrade Pickaxe icon (runtime)
+
+- CI: `test_challenges.test_workflow_step_is_first_and_valid` expected the Demonite challenge first. The owner moved Super Star 10x Chance and Unlock Jurassic Zone Veins to the front (2026-12-21), so the test now checks those two first and the challenge third.
+- gRPC recovery (CodeRabbit and crq):
+  - `emu_grpc._confirmed_at` is used once, so after a long good spell only the first failure starts at 2 min and later unconfirmed failures double again.
+  - `emu_grpc.awaiting_confirm()` keeps input on adb between a recovery and its audit, also when this process's input never saw the fallback.
+  - The recovery marker carries its time: only an audit that started after the recovery confirms it or counts as the last audit. The capture attempt's start is now stamped after the recovery call.
+  - A pending recovery moves to a new device after the new device's audit and its own client's health check pass.
+  - With INPUT_METHOD grpc and a non-gRPC capture method, input recovers on its own (a fresh client's health check, then confirm), since no capture audit would.
+- `veins_by_level`: `_claims` reserves the zone the next level costs, and `tick` applies that zone before the buy-only and gems-wait dispatches.
+- Upgrade Pickaxe (crq, major): when the cost icon can't be read, a stored read counts only if it was made at the same level. Otherwise the bar is unknown and the check returns "bar cost unread" (no arming) unless the cost already reads met. It no longer farms an old bar.
+- tests/test_targets.py: `unittest.main()` moved to the end of the file.
+- Checks: new tests in test_emu_grpc, test_screen_cache (an older audit; the device move), test_tapper (the unconfirmed recovery; recovery without gRPC capture) and test_upgrade_targets (unread icon). test_tapper, test_emu_grpc, test_emu_grpc_fork, test_screen_cache, test_screenshot_consumers, test_lock_at_input, test_upgrade_targets, test_targets, test_challenges, test_workflow_engine and test_config_safety pass.
+
 ### gRPC capture and input are retried after a fallback; the fallback is warned (owner, runtime)
 
 - Owner 2026-12-22 (relayed by the "Consolidating watchers design" session): at 16:57:43 the 30 s adb audit failed. exec_out gave "decode failed: missing PNG signature", and the retry said "adb: device 'emulator-5554' not found". That one failure turned exec_out and gRPC capture off for the rest of the process, and input followed at 17:05:12. The bot captured over pull (median 230 ms against 6 ms on gRPC) until a restart at 18:27:17, which brought gRPC capture and input back.
