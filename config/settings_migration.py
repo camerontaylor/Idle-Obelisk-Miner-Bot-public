@@ -87,6 +87,10 @@ RETIRED = {
     # Owner 2026-12-16: replaced by GAME_SPEED (period = 1250 ms / speed).
     ("floors", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
     ("transmute_hold", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
+    # PR 1 (2026-12-22): the frame loop removed the star stream mode and the
+    # burst worker's settle setting.
+    ("star_stream", "STAR_STREAM_MODE"),
+    ("star_catcher", "STAR_CATCHER_SETTLE_S"),
 }
 
 def has_legacy(document) -> bool:

@@ -402,7 +402,7 @@ Clear pace: on floor 2 the hand Plenty is the only clear (section 2), so
 rock sets cleared per minute should follow the interval. Measure it per run
 to confirm, and count rock sets cleared before a Transmuter mark (lost
 bars). The panel's bursts/min is the proxy available now; if it is too
-coarse, a small watcher counting full-field changes on the star stream
+coarse, a small watcher counting full-field changes on the frame loop
 frames comes first (read only, no lock).
 
 Compare bars and ores rise/min and bursts/min (clears) per run, and the
@@ -968,30 +968,30 @@ only on a frame captured and gated for it. Phase timing is the one exception.
   trial 3 (1.04 presses/s), and the 100 ms wait window still ~15 %. On the
   clock the press time no longer depends on any capture.
 
-**Frame source.** The sync reuses the star stream's frames when it runs
-(`STAR_STREAM_MODE` on, Stars enabled, not paused - the live setup): the
-stream captures one frame per `star_stream.PERIOD_S` = 0.43 s and now
-publishes it (`star_stream.wait_frame`, with its pre-capture and arrival
-times); while it delivers, the worker waits for its next frame until it
-is due (the last arrival + 0.43 s + `STREAM_SLACK_S` 0.1 s) and takes no
-capture of its own. A stream frame older than `GATE_VALID_S` is never
-used (`wait_frame(max_age=...)`; after the bot's pause, a restart or a long
-workflow the stream's last frame can be minutes old). One frame per 0.43 s
+**Frame source.** The sync reuses the frame loop's frames
+(`features/watch_loop.py`, which always runs, also paused and with Stars
+off): the loop captures one frame per `watch_loop.PERIOD_S` = 0.43 s and
+publishes it to `core.frames` (`frames.wait_after`, with its pre-capture and
+arrival times); while it delivers, the worker waits for its next frame until
+it is due (the last arrival + 0.43 s + `STREAM_SLACK_S` 0.1 s) and takes no
+capture of its own. A frame older than `GATE_VALID_S` is never used
+(`wait_after(max_age=...)`; after a restart or a long workflow the loop's
+last frame can be minutes old). One frame per 0.43 s
 is ~0.72 of an auto cycle: the PhaseClock counts those gaps by rounding
 against its period, and one frame predicts the next landing to 18 ms (p95;
 clips at up to 0.6 s spacing). The gate validity of 0.6 s covers one
-stream period plus a late frame. When the stream misses its slot (off,
-Stars disabled, the bot's pause, a stream error), the worker captures
-itself back to back (~0.29 s per frame live) and probes the stream on every
-step without waiting, so it switches back as soon as a fresh stream frame
-is there; the switch from stream to own captures costs one gate lapse of
-~0.2 s. Right before each press the scheduler also refuses when a stream
-frame captured after the arming frame was off the mine
-(`star_stream.off_mine_since`, lock-free). The trace records the source per
+loop period plus a late frame. When the loop misses a frame (an emulator
+restart, a loop error, the first few seconds after start), the worker
+captures itself back to back (~0.29 s per frame live) and probes the loop
+on every step without waiting, so it switches back as soon as a fresh frame
+is there; the switch from loop to own captures costs one gate lapse of
+~0.2 s. Right before each press the scheduler also refuses when a frame
+captured after the arming frame was off the mine
+(`core.frames.off_mine_since`, lock-free). The trace records the source per
 sync.
 
-**What timing is used (summary).** Frames: the star stream's, one per
-0.43 s (own captures back to back, ~0.29 s, when it is not running). Gate
+**What timing is used (summary).** Frames: the frame loop's, one per
+0.43 s (own captures back to back, ~0.29 s, when it does not deliver). Gate
 validity: 0.6 s from the arming frame's arrival. Press: at predicted auto
 landing + 60 ms - 235 ms latency (fixed: the setting, frame-arrival clock,
 measured 226 / 239 / 257 ms in the trials; 250 when a harness adds checks

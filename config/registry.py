@@ -84,11 +84,9 @@ _BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation and the destructive / Gr
               'Saved changes apply at once.')
 
 
-_STAR_STREAM_NOTE = ('<b>Star stream</b> (experiment, features/star_stream.py): a rolling star and rainbow '
-                     'tracker on one frame every ~0.43 s, compared over the last three frames. "shadow" runs it '
-                     'beside the Stars worker without tapping and journals both to <code>temp/shadow/</code> '
-                     '(compare with tools/shadow_compare.py); "on" replaces the Stars worker\'s 2 s bursts. '
-                     'Rollback: "off". Settings require a bot restart.')
+_STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
+                     'shared frame loop (one frame every ~0.43 s, compared over the last three). The catch lead '
+                     'aims a moving star ahead for the capture and tap latency. Saved changes apply at once.')
 
 _STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow, how deep to chase and '
                'when the Veinmorpher may take a star floor. Since phase 4b the activities and the floor '
@@ -561,19 +559,12 @@ SETTINGS = (
     Setting("TRANSMUTE_HOLD_MINE_MS", "transmute_hold", 700, "int",
             hint='alternate: length of the mine-field hold after each Fire tap',
             unit="ms", min=100, max=5000),
-    # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run
-    # compared against the Stars worker's bursts (docs/DEVELOPMENT_NOTES.md).
-    Setting("STAR_STREAM_MODE", "star_stream", "off", "choice",
-            hint='off (default): the Stars worker checks in bursts of three frames every 2 s; '
-                 'shadow: the stream also runs and logs what it would tap (no taps, screenshots in temp/shadow); '
-                 'on: the stream replaces the bursts and taps. Rollback: off',
-            choices=("off", "shadow", "on")),
     # Automator 2026-12-13: the aim-ahead was a constant fitted to adb taps
     # (~0.2 s from the tap call to the touch); gRPC input lands ~0.2 s sooner.
     Setting("STAR_CATCH_LEAD_MS", "star_stream", 200, "int",
             hint='how far ahead of a moving star (and an event flake) a catch tap aims, for the capture and '
                  'tap latency; the time since the last frame is added on top. 200 (default) fits adb input; '
-                 'gRPC input lands about 200 ms sooner. The stream logs a catch summary every 5 minutes '
+                 'gRPC input lands about 200 ms sooner. features/stars.py logs a catch summary every 5 minutes '
                  '([STREAM] catches) to tune it',
             unit="ms", min=0, max=1000),
     # Owner 2026-12-10: react to the left buff column (star buff start/end, Bomb Recharge buff).
@@ -606,8 +597,7 @@ SETTINGS = (
 # Applied by the dashboard without a restart (owner 2026-12-10). A key belongs here only
 # when every use reads it from the settings module at call time (`getattr(s, KEY)` inside a
 # function), never at import time or once when a worker starts. Checked for each key below on
-# 2026-12-10. Not live: STAR_STREAM_MODE (features/star_catcher.start picks the worker once).
-# A setting that is not listed stays restart_required, which is always safe.
+# 2026-12-10. A setting that is not listed stays restart_required, which is always safe.
 LIVE_KEYS = frozenset({
     "veins_unlocked_to",
     "stocks.excess", "stocks.start", "stocks.band", "stocks.excess_overrides",

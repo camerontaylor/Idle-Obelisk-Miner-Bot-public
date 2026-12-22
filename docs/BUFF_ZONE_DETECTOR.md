@@ -58,12 +58,15 @@ buff" is the star generation buff (`floors._star_buff_park`,
 
 ## 2. Hook point, cost and publication
 
-Hook: `features/star_stream.py`, inside `step()` right after `stream.push(...)`.
-`push()` already computes the full-frame gray (`out["gray"]`) and
-`floors.on_mine(gray)`; the detector reuses both and takes no new screenshot.
-`watchers.tick()` is not suitable: the stream host calls it only every
-`STAR_CATCHER_INTERVAL_S` (2 s). The burst path in `star_catcher.check_once`
-can call the same function so burst mode also feeds it.
+Hook: the frame loop's frames (`features/watch_loop.py`), through
+`stars.on_frame(frame)` and `watchers.tick`. `core.frames.Frame` already
+carries the full-frame gray and `floors.on_mine`; the detector reuses both and
+takes no new screenshot. (The original design hooked `star_stream.step`; PR 1
+removed that module and the burst worker.)
+`watchers.tick()` runs the full watcher set every `STAR_CATCHER_INTERVAL_S`
+(2 s) on mine full frames and off-mine frames; fast watchers (`fast_only`)
+run on every mine frame. The old burst path in `star_catcher.check_once` is
+gone.
 
 Algorithm (per frame, only when `on_mine`):
 
@@ -193,11 +196,11 @@ fields required by project rules):
 `LIVE_KEYS`: allowed only if every use reads `s.KEY` at call time inside a
 function; `tests/test_settings_patch_api.py` checks this. Otherwise restart.
 
-Tests (named files only): new `tests/test_buff_zone.py` (gate, edges, once per
+Tests (named files only): `tests/test_buff_zone.py` (gate, edges, once per
 rising edge, no action when paused, lock-busy wait and give-up, state fields),
-plus `tests/test_star_catcher.py` and the star-buff watcher tests in
-`tests/test_autoplay.py` (about lines 1598-1682) for regression, and
-`tests/test_items.py` for the reaction path. Fixtures to capture (read-only
+plus `tests/test_stars.py` and the star-buff watcher tests in
+`tests/test_autoplay.py` for regression, and `tests/test_items.py` for the
+reaction path. Fixtures to capture (read-only
 screenshots): a frame with the 10x bomb recharge buff (and one with the totem
 buff running), a frame with box A plus the gen buff, a frame with the gen buff
 but no box A, and a frame with none. Crop the 27 px bomb recharge icon into
@@ -231,9 +234,9 @@ Open questions for the owner:
    reaction is trusted?
 
 Wiki sources (shminer.miraheze.org, read 2026-12-10): Items, Stats, Lootbugs,
-Drones, Bombs pages. Code references: `features/star_stream.py`,
-`features/floors.py`, `features/items.py`, `features/watchers.py`,
-`features/lootbug.py`, `features/action_hold.py`.
+Drones, Bombs pages. Code references: `features/watch_loop.py`,
+`features/stars.py`, `core/frames.py`, `features/floors.py`, `features/items.py`,
+`features/watchers.py`, `features/lootbug.py`, `features/action_hold.py`.
 
 ## Review and revised design (2026-12-10, Opus review; supersedes the sections above where they differ)
 
@@ -242,29 +245,28 @@ timings (578 frames, neptune, one thread; within 2% of the figures above). The
 detection is sound and cheap; the wiring is replaced as follows.
 
 Facts checked after the review (live checkout, 2026-12-10 22:30):
-`STAR_STREAM_MODE` is `on` on saturn; `ITEMS_ENABLED` is not set locally, so
+`STAR_STREAM_MODE` was `on` on saturn (since removed by PR 1; the frame loop
+now always runs); `ITEMS_ENABLED` is not set locally, so
 the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
 `chaos_totem` (`features/items.py:72`, 150 s).
 
 ### Revised design
 
 1. **Watchers, not a new hook.** Register `buff_bomb_recharge` and
-   `star_buff_start` in `star_catcher.register_watchers()`
-   (`features/star_catcher.py:145`), next to `star_buff_end`. The stream calls
-   `watchers.tick` only when live (`star_stream.py:466`), the burst path every
-   check, so one host serves both modes, shadow mode does not detect twice, and
-   status, `cooldown_s`, `observe_only` and error isolation come from
-   `features/watchers.py`. Latency rises from ~0.43 s to at most 2 s
-   (`STAR_CATCHER_INTERVAL_S`), small against the several seconds of taps the
-   reaction needs. If every-frame checks are wanted later: a `fast` flag on
-   `Watcher` and `watchers.tick(..., fast_only=True)` per live stream frame.
+   `star_buff_start` in `stars.register_watchers()`
+   (`features/stars.py`), next to `star_buff_end`. `watchers.tick` runs from
+   `stars.on_frame(frame)` on the frame loop's frames; status, `cooldown_s`,
+   `observe_only` and error isolation come from `features/watchers.py`.
+   Latency stays at the frame or the `STAR_CATCHER_INTERVAL_S` watcher tick,
+   small against the several seconds of taps the reaction needs; PR 1 keeps
+   that cadence (fast watchers run every frame).
 2. **React by queueing a workflow.** New inactive helper workflow
    `buff_totem` with one step `{'type': 'use_items', 'items': 'chaos_totem'}`,
    fired with `workflows.queue_run(trigger="buff_totem", priority="urgent",
    expires_s=<buff window>)` (`features/workflows.py:3317-3355`). That already
    waits through a busy lock, honours pause, coalesces duplicates and lists the
    slug in `workflows_waiting(_urgent)` so Smart Craft yields (Grainbow uses the
-   same pattern, `star_catcher.py:87`). The stream thread only queues; nothing
+   same pattern). The frame loop only queues; nothing
    blocks it (the lootbug `_acquire_when_seen` wait would freeze the stream).
    Code changes this needs: the step must run with `ITEMS_ENABLED` off
    (`workflows.py:664-665`) and must bypass the per-item throttle, because
@@ -313,7 +315,7 @@ the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
 
 Implemented as the owner decisions of 2026-12-10 specify (see the changelog
 entry for the file list): `features/buff_zone.py`, the `fast` watcher flag and
-`tick(fast_only=True)` on every live star stream frame, a faster debounced
+`tick(fast_only=True)` on every frame loop frame, a faster debounced
 `star_buff_end` (4 misses over 1.5 s), the `star_buff_start` watcher
 (urgent `floor_manager`, cooldown 30 s, not when already parked, baseline so a
 buff active at start causes nothing), zodiac box confirmation (`[BUFFZONE]`
@@ -367,8 +369,8 @@ super stars via auto catch".
 (ROI 0-80 x 500-1000, threshold 0.8; the timer digits score up to 0.72, so the
 ROI stops at x 80). The fast watcher `starburst_buff` (`buff_zone.starburst_detect`,
 mine frames only, the usual Edge debounce) keeps `state.starburst_buff_on`;
-`buff_zone.skip_stars()` (mode act and the buff on) makes `star_stream.step`
-push frames with `stars=False` (no star buffer, targets, tracks or taps) and the
-burst worker return early. Frame capture, the floor/level readers, the rainbow
+`buff_zone.skip_stars()` (mode act and the buff on) makes `stars.on_frame`
+push frames with `stars=False` (no star buffer, targets, tracks or taps); the
+old burst worker is gone. Frame capture, the floor/level readers, the rainbow
 check and the watchers keep running. Observe mode logs the buff but keeps the
 star logic.

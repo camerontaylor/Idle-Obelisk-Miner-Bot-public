@@ -80,7 +80,8 @@ def run():
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
     from features import emulator_restart as emulator_restart_feature
-    from features import star_catcher as star_catcher_feature
+    from features import watch_loop as watch_loop_feature
+    from features import stars as stars_feature
     from features import mine_holds as mine_holds_feature
     from features import transmute_hold as transmute_hold_feature
     from features import overlay_guard as overlay_guard_feature
@@ -95,7 +96,7 @@ def run():
     floor_auto_feature.start()
     items_feature.start()
     emulator_restart_feature.start()
-    star_catcher_feature.start()
+    watch_loop_feature.start()
     mine_holds_feature.start()
     transmute_hold_feature.start()
     overlay_guard_feature.start()
@@ -127,7 +128,7 @@ def run():
         elif c == "notices_toggle":
             notices_feature.toggle()
         elif c == "star_catcher_toggle":
-            star_catcher_feature.toggle()
+            stars_feature.toggle()
         elif c == "smart_craft_toggle":
             smart_craft_feature.toggle()
         elif c == "detect_level_toggle":

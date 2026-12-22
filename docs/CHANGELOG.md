@@ -12,12 +12,53 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Frame loop: one thread captures and stars move onto it (branch `frame-loop/1-loop`, PR 1; commits `1c01c462`, `1fb385b5`)
+
+- Problem / goal: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 1. The Stars
+  worker and the star stream both captured frames, and the stream stopped off
+  the mine or with Stars off; the proposal makes one frame loop the source of
+  frames for stars, floor offers, watchers and `transmute_hold`.
+- Change: new `core/frames.py` (immutable `Frame` and the latest-frame store:
+  `publish`, `latest`, `wait_after`, `age`, `off_mine_since`) and
+  `features/watch_loop.py` (one daemon thread, 0.43 s slot `star_stream_scr`,
+  `hurry()` for rainbow confirmation, 2 s retry after a failed capture or an
+  emulator restart; it runs also while paused, with Stars off and while the
+  game is not running). `features/star_stream.py` becomes `features/stars.py`
+  (`on_frame`, `toggle`, watcher registration and the existing star/rainbow
+  tracking); `features/star_catcher.py` is removed, along with shadow mode,
+  `STAR_STREAM_MODE`, `STAR_CATCHER_SETTLE_S`, the old `grainbow` watcher and
+  `tools/shadow_compare.py`. `features/transmute_hold.py` now waits on
+  `core.frames` and `watch_loop.PERIOD_S`. `bot_app.py`, settings/validation,
+  dashboard settings, `tools/replay.py` and tests are updated.
+- Review fixes (`1fb385b5`): a failed capture, a `get_screen` exception or an
+  emulator restart now calls `stars.on_frame(None)`, which ends any rainbow
+  hold and resets the buffer, tracks and `frame_ts` at once with the old
+  status text. The retired `STAR_STREAM_MODE` and `STAR_CATCHER_SETTLE_S` keys
+  are in `settings_migration.RETIRED`, so saved values load without a warning
+  or `DROPPED` entry.
+- Not changed: watcher tick cadence (`STAR_CATCHER_INTERVAL_S`, fast watchers on
+  every frame), the `star_stream_scr` slot, `state.star_catcher_*` fields and
+  the `star_catcher_toggle` command. `STAR_CATCH_LEAD_MS` stays live.
+- Tests: new `tests/test_frames.py` and `tests/test_watch_loop.py`;
+  `tests/test_star_stream.py` renamed and rewritten as `tests/test_stars.py`;
+  `tests/test_star_catcher.py` removed (its observe coverage moved into
+  `test_stars.py`; burst-only tests had no code left) and the old grainbow-mode
+  test removed from `tests/test_drone_pause.py` with the watcher. Settings and
+  dashboard fixtures updated for the removed keys.
+- Checks: `tools/run_tests.sh tests.test_frames tests.test_watch_loop
+  tests.test_stars tests.test_transmute_hold tests.test_autoplay
+  tests.test_drone_pause tests.test_settings_patch_api tests.test_buff_zone
+  tests.test_detect_floor tests.test_replay tests.test_watchers
+  tests.test_workflow_safety` and `node --test
+  tests/test_dashboard_editors.cjs tests/test_dashboard_status.cjs
+  tests/test_dashboard_connection.cjs` pass (simulated only). Not run live:
+  capture cadence, tap latency and the loop beside workflows.
+
 ### Docs: design for one frame loop, one watch list and workflows with triggers (owner)
 
 - Owner 2026-12-22: consolidate the watchers into the one loop grown from the star worker, without per-worker screenshot caches; then consider unifying workers and workflows in the UI.
 - Change: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) rewritten. The loop, the watch list and the rule "a fresh watcher hit is authoritative, no extra confirming screenshot; mining, pulse and star clicks have their own safety" are accepted, and so are workers as workflows with `triggers`, the single dashboard list and the removal of the Workflows master switch (owner, same day). The document now holds a build plan of seven pull requests. No code changed.
 - Checks: detector costs and workflow run times measured offline and from `bot.log*`. No tests run (docs only).
-||||||| 38f2fa3c
 
 ### PR #135 review fixes: gRPC recovery, veins_by_level, Upgrade Pickaxe icon (runtime)
 

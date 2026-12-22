@@ -2207,9 +2207,9 @@ class StarBuffParkTest(unittest.TestCase):
         self.assertFalse(state.star_floor_active)
         self.assertFalse(floors.buff_parked())
         self.assertIsNone(floors.star_buff_end_detect(img))       # left: the watcher is idle again
-        from features import star_catcher, watchers
-        star_catcher._watchers_registered = False
-        star_catcher.register_watchers()
+        from features import stars, watchers
+        stars._watchers_registered = False
+        stars.register_watchers()
         w = watchers.get("star_buff_end")
         self.assertEqual((w.trigger, w.priority, w.every_s, w.fast), ("floor_manager", "urgent", 0.0, True))
 

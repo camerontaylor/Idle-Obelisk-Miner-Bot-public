@@ -214,12 +214,11 @@ SMART_CRAFT_FLOOR_TRIP_S = 600.0       # time spent on the lower floor per trip
 FLOOR_AUTO_GUARD = True                # switch the floor Auto toggle back on when found off (not during floor trips)
 FLOOR_AUTO_CHECK_INTERVAL_S = 30.0     # how often the latest screenshot is checked (no lock unless Auto is off)
 
-# --- Star catcher (features/star_catcher.py) ----------------------------------------
+# --- Stars (features/stars.py) -------------------------------------------------------
 # Taps moving zodiac stars on the mine without the action lock (a visible star is
 # never behind a button), also while workflows run; see core.tapper.passive_tap.
 STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" toggle)
-STAR_CATCHER_INTERVAL_S = 2.0          # between checks; a check takes three frames ~0.25 s apart
-STAR_CATCHER_SETTLE_S = 0.6            # burst worker only: skip the tap when another feature sent input this soon before the frames (the star stream uses star_stream.TAP_SETTLE_S)
+STAR_CATCHER_INTERVAL_S = 2.0          # watcher tick on the frame loop (kept until the watch list takes over)
 
 # --- Bomb stock and bombs (owner 2026-12-04) -------------------------------------------
 # The registry declares each default, limit and hint; the attrs keep their old
@@ -238,8 +237,8 @@ for _section in ("stars", "prestige", "contracts"):
 for _section in ("mine_holds", "transmute_hold", "tuning", "operation"):
     _registry.install_defaults(globals(), _section)
 
-# --- Star stream (features/star_stream.py; experiment) ------------------------------
-# STAR_STREAM_MODE ("off" | "shadow" | "on") is declared in config/registry.py.
+# --- Star stream (features/stars.py) -------------------------------------------------
+# STAR_CATCH_LEAD_MS is declared in config/registry.py.
 _registry.install_defaults(globals(), "star_stream")
 # --- Buff zone (features/buff_zone.py) -----------------------------------------------
 # BUFF_ZONE_MODE ("off" | "observe" | "act") is declared in config/registry.py.
@@ -351,7 +350,7 @@ SCROLL_LOG_LEVEL = "TXT"
 
 # ========= Screenshot Viewer =========
 # Filenames to look for in TEMP_DIR; the newest file found wins.
-# star_stream_scr: the Stars worker's rolling frame (~0.3 s), so the viewer is
+# star_stream_scr: the frame loop's shared frame (~0.43 s), so the viewer is
 # near-live between workflows; game_scr alone was 15-45 s old (2026-12-06).
 SCREENSHOT_VIEWER_FILES = ["game_scr.png", "freebie_scr.png", "lootbug_scr.png", "wf_scr.png", "star_stream_scr.png"]
 

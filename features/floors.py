@@ -553,7 +553,7 @@ def sign_rotation_seen():
 
 
 def offer_hud_frame(img_bgr, ts):
-    """Star stream frames (every ~0.43 s, features/star_stream.py): while
+    """Frame loop's frames (every ~0.43 s, features/watch_loop.py): while
     parked on an exactly read star floor, watch its HUD sign box; on the
     first frame that marks a rotation queue an urgent floor check, whose
     sign read is then due (workflows._star_signs_due). Never raises."""

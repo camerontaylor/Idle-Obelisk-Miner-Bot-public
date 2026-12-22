@@ -130,7 +130,6 @@ def settings_defaults():
         "bombs": {},   # generated from config/registry.py below (keeps the section position)
         "star_catcher": {
             "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,
-            "STAR_CATCHER_SETTLE_S": s.STAR_CATCHER_SETTLE_S,
         },
         "flight_recorder": {
             "FLIGHT_RECORDER_ENABLED": s.FLIGHT_RECORDER_ENABLED,
