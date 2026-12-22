@@ -284,5 +284,107 @@ class WatchListGatingTest(unittest.TestCase):
         self.assertEqual(self.seen, ["stars", "other"])
 
 
+class RealWatchListFrameTest(unittest.TestCase):
+    """The real watch list on real 1600x900 BGR frames covers every row at
+    once (review PR #140: the game_running row gave the BGR frame.img to a
+    gray template match and raised on every real frame)."""
+
+    def test_real_watch_list_runs_every_row_at_its_cadence_on_real_bgr_frames(self):
+        import collections
+        import tempfile
+        from pathlib import Path
+
+        import cv2
+        import numpy as np
+
+        import config.settings as s
+        from core import frames, game_state, vision
+        from features import buff_zone, detect_floor, detect_level, stars
+
+        saved_state = {k: v for k, v in vars(state).items() if not k.startswith("__")}
+
+        def restore_state():
+            for key in list(vars(state)):
+                if not key.startswith("__") and key not in saved_state:
+                    delattr(state, key)
+            for key, value in saved_state.items():
+                setattr(state, key, value)
+
+        self.addCleanup(restore_state)
+
+        tpl = cv2.imread(str(Path(vision.IMG_DIR) / "game_running.png"), cv2.IMREAD_GRAYSCALE)
+        self.assertIsNotNone(tpl)
+        img = np.zeros((1600, 900, 3), dtype=np.uint8)
+        h, w = tpl.shape[:2]
+        x, y = 8, 3
+        img[y:y + h, x:x + w] = cv2.cvtColor(tpl, cv2.COLOR_GRAY2BGR)
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        self.assertTrue(game_state._match(gray)[0]["found"])
+
+        with contextlib.ExitStack() as stack:
+            tmp = stack.enter_context(tempfile.TemporaryDirectory())
+            for target, name, value in (
+                    (s, "TEMP_DIR", Path(tmp)),
+                    (state, "game_running", False),
+                    (state, "emulator_restarting", False),
+                    (state, "automation_paused", False),
+                    (state, "star_catcher_enabled", True),
+                    (state, "detect_level_enabled", True),
+                    (state, "detect_floor_enabled", True),
+                    (state, "current_level", None),
+                    (state, "current_level_ts", 0.0),
+                    (state, "current_floor", None),
+                    (state, "current_floor_stale", False),
+                    (state, "current_floor_source", ""),
+                    (state, "current_floor_ts", 0.0),
+                    (state, "detect_floor_next_check_ts", 0.0),
+                    (state, "watcher_status", []),
+                    (watch_list, "_LIST", None),
+                    (frames, "_latest", None),
+                    (frames, "_off_mine_ts", 0.0),
+                    (frames, "_recent", collections.deque(maxlen=3)),
+                    (stars, "_host", stars._Host()),
+                    (stars, "bot_log", lambda *a, **k: None),
+                    (detect_level, "_started", False),
+                    (detect_level, "_digit_templates", detect_level._digit_templates),
+                    (detect_level, "_last_error_log_ts", 0.0),
+                    (detect_level, "_last_error_reason", ""),
+                    (detect_floor, "_pending", None),
+                    (detect_floor, "_candidate", None),
+                    (detect_floor, "_misses", 0),
+                    (detect_floor, "_profiles", detect_floor._profiles),
+                    (detect_floor, "_shipped", detect_floor._shipped),
+                    (detect_floor, "_learned", detect_floor._learned),
+                    (detect_floor, "bot_log", lambda *a, **k: None),
+                    (detect_level, "bot_log", lambda *a, **k: None),
+                    (buff_zone, "bot_log", lambda *a, **k: None)):
+                stack.enter_context(patch.object(target, name, value))
+            buff_zone.reset()
+            try:
+                detect_level.start()
+                detect_floor.load_profiles()
+                ws = watch_list.watchers()
+                times = [100.0 + i for i in range(32)]
+                for t in times:
+                    frame = make_frame(img, ts=t, on_mine=True, gray=gray)
+                    frames.publish(frame)
+                    watch_list.run(frame, now=t)
+            finally:
+                buff_zone.reset()
+
+            self.assertTrue(state.game_running)
+            for w in ws:
+                with self.subTest(name=w.name):
+                    self.assertEqual(w.errors, 0, w.last_error)
+                    last = 0.0
+                    expected = 0
+                    seq = times if w.name == "game_running" else times[1:]
+                    for t in seq:
+                        if w.every_s <= 0 or t - last >= w.every_s:
+                            expected += 1
+                            last = t
+                    self.assertEqual(w.runs, expected)
+
+
 if __name__ == "__main__":
     unittest.main()

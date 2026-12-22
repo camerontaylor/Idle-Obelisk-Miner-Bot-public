@@ -21,6 +21,7 @@ import threading
 import cv2
 import numpy as np
 from core.image_io import read_image
+from core.vision import to_gray
 
 from config.settings import BASE_DIR
 
@@ -186,6 +187,7 @@ def find_template_rotating(img_gray, rel_path: str, roi=None,
     if img_gray is None:
         result["reason"] = "no_screenshot"
         return result
+    img_gray = to_gray(img_gray)
 
     if downscale < 1:
         downscale = 1

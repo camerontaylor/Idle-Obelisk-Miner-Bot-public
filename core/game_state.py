@@ -75,7 +75,7 @@ def check(frame):
         return None
     if frame is None or getattr(frame, "img", None) is None:
         return None
-    m, threshold = _match(frame.img)
+    m, threshold = _match(frame.gray)
     with _check_lock:
         _apply(m, frame.ts, "frame", threshold)
     return None
