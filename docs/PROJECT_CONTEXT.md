@@ -1334,10 +1334,13 @@ into pure tables. Their answers actuate today; the old code path stays in
   feature to even exist." It is a constant, not a strategy field, setting or
   dashboard control, and the next active tick re-enforces it) and the
   suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
-  clear -> the Plenty pair, urgent; `plenty_in_use` -> Chain Bomber +
-  Midas; `stars_gold` (owner 2026-12-16: Midas only with Plenty) answers
-  `always` -> Elixir + Starburst for every other known slot (Veinmorpher,
-  Exp, Transmuter, destructive, off); `veinmorph_in_use` and
+  clear -> the Plenty suits, urgent; `vein_farm` -> Veinseeker + Void +
+  Elixir; `plenty_in_use` -> Chain Bomber + Midas + Elixir (`stars_gold`) or
+  Chain Bomber + Void + Elixir (`stars_bars`); `star_parked` -> Elixir +
+  Starburst + Void; `always` -> Elixir + Void + Veinseeker for every other
+  known slot (Veinmorpher, Exp, Transmuter, destructive, off). Rows name two
+  or three suits in priority order (third drone, 2026-12-22); with two slots
+  the first two are worn. `veinmorph_in_use` and
   `transmuter_in_use` remain conditions for other protocols; no row holding
   (an unknown slot) leaves the suits as they are. The protocol is the strategy row `drones.protocol`
   (`stars_gold` default, `off` = no rows at all). Guards: the owner's pause,
@@ -1367,8 +1370,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   failed visit waits 120 s, repeated failures double to a 30 min cap, a
   pair in place is checked again after 30 min, and the golden clear passes
   `urgent=True` (it skips the failure wait; the clear follows within a
-  second). One slot changes at a time (never two
-  empty), a failed equip puts the freed suit back once, and an owned-but-
+  second). Two or three slots: the count comes from the grid ("Capped!" on
+  the other owned tiles = all full, `slots_full`), not from the header. One
+  slot changes at a time, a failed equip puts the freed suit back once, and an owned-but-
   locked target is skipped with a notice. The reader is the whole grid
   anchored on the panel's top border (`read_grid`: equipped ring, padlock,
   "Capped!"), so a row-2 suit is never mistaken for a free slot.

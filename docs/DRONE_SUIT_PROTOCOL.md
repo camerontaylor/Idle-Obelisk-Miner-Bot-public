@@ -1,5 +1,23 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-22 (owner):** "It is now possible to have 3 drone skills at
+> once ... update support to handling 3 in all cases." Rows name up to three
+> suits (`strategies.MAX_SUITS`) in priority order. The first two are the
+> owner's pairs below; the third was chosen by the agent, not by the owner:
+>
+> | Row | `stars_bars` | `stars_gold` |
+> |---|---|---|
+> | `vein_farm` | Veinseeker + Void + **Elixir** | same |
+> | `plenty_in_use`, golden clear | Chain + Void + **Elixir** | Chain + Midas + **Elixir** |
+> | `star_parked` | Elixir + Starburst + **Void** | same |
+> | `always` | Elixir + Void + **Veinseeker** | same |
+>
+> Elixir is now worn in every row, so its random buffs never stop, and any
+> `stars_bars` row change swaps at most one suit. The slot count is read from
+> "Capped!" (`drone_suits.slots_full`); a two-slot account wears the first two.
+> F1 and the two-slot plan in 3.2 below are the earlier state. No frame of a
+> three-slot Suits tab is saved yet.
+
 > **Update 2026-12-20 (owner):** "Starburst should never be used when not on a
 > star parked." New condition `star_parked` (the `star_park` or `star_follow`
 > activity, the miner on its star floor): Elixir + Starburst, after the Plenty

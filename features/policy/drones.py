@@ -15,7 +15,9 @@ Owner 2026-12-12: `grainbow_fire` fires only from this mode button, never
 from the rightmost "all drones paused" toggle; the fixed toggles below do
 not read it as a trigger.
 
-Suits (phase 4d, docs/DRONE_SUIT_PROTOCOL.md; the strategy's `drones.protocol`
+Suits (up to three since the third drone, owner 2026-12-22; the pairs below
+are the first two of each row, the third is in config/strategies.SUIT_PROTOCOLS;
+phase 4d, docs/DRONE_SUIT_PROTOCOL.md; the strategy's `drones.protocol`
 names the rows, top row wins):
 
    0 golden clear    - a golden rainbow floor is being cleared and
@@ -168,7 +170,7 @@ def _condition_holds(condition, f):
 
 
 def suit(f):
-    """(want, urgent, why): the pair to wear (one or two suit names), whether
+    """(want, urgent, why): the suits to wear (two or three names, by priority), whether
     it is urgent (a golden clear is about to fire, so no hold), and the row
     that decided. `want` None means the suits are left as they are.
 

@@ -116,13 +116,14 @@ class GridTest(unittest.TestCase):
 class _Grid:
     """A Suits grid that follows taps (tile_at with the panel at 387)."""
 
-    def __init__(self, eq, locked=("angler", "prism", "minotaur"), fail=()):
+    def __init__(self, eq, locked=("angler", "prism", "minotaur"), fail=(), slots=2):
+        self.slots = slots
         self.eq, self.locked, self.fail, self.taps, self.log = set(eq), set(locked), set(fail), [], []
         self.max_free = 0
 
     def grid(self):
         names = [n for row in ds.GRID for n in row]
-        full = len(self.eq) >= 2
+        full = len(self.eq) >= self.slots
         g = {n: {"equipped": n in self.eq, "locked": n in self.locked,
                  "capped": full and n not in self.eq and n not in self.locked} for n in names}
         g["_pt"] = 387
@@ -135,9 +136,9 @@ class _Grid:
             return
         if name in self.eq:
             self.eq.discard(name)
-        elif len(self.eq) < 2:
+        elif len(self.eq) < self.slots:
             self.eq.add(name)
-        self.max_free = max(self.max_free, 2 - len(self.eq))
+        self.max_free = max(self.max_free, self.slots - len(self.eq))
 
 
 class ProtocolSwitchTest(unittest.TestCase):
@@ -219,7 +220,7 @@ class InterimPairTest(unittest.TestCase):
         rows = dict(strategies.SUIT_PROTOCOLS["stars_gold"]["rows"])
         self.assertEqual(tuple(rows["plenty_in_use"]), ds.PAIRS["plenty"])
         self.assertEqual(tuple(rows["always"]), ds.PAIRS["veinmorph"])
-        self.assertEqual(ds.PAIRS["veinmorph"], ("elixir", "void"))   # owner 2026-12-20
+        self.assertEqual(ds.PAIRS["veinmorph"], ("elixir", "void", "veinseeker"))   # owner 2026-12-20
 
     def test_swaps_at_once_one_slot_at_a_time(self):
         """Owner 2026-12-16: no hold before a swap, no wait after one."""
@@ -425,8 +426,71 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(rec["status"], "blocked (paused)")
         self.assertEqual(game.taps, [])
 
+    def test_three_slots_wear_all_three_one_swap_at_a_time(self):
+        """Owner 2026-12-22: the third drone. Coming from two worn suits the
+        free slot is filled; between rows only the suits that differ move."""
+        game = _Grid({"elixir", "starburst"}, slots=3)
+        self.assertEqual(self.settle(game, ("elixir", "starburst", "void"), 1000)["status"], "switched")
+        self.assertEqual((game.eq, game.taps), ({"elixir", "starburst", "void"}, ["void"]))
+        game.max_free = 0
+        self.assertEqual(self.settle(game, ("chain", "void", "elixir"), 1001)["status"], "switched")
+        self.assertEqual(game.eq, {"chain", "void", "elixir"})
+        self.assertEqual(game.taps[1:], ["starburst", "chain"])
+        self.assertEqual(self.settle(game, ("bombbear", "midas", "frogger"), 1002)["status"], "switched")
+        self.assertEqual(game.eq, {"bombbear", "midas", "frogger"})
+        self.assertEqual(game.max_free, 1)                                    # never two empty slots
+        self.assertEqual(self.settle(game, ("bombbear", "midas", "frogger"), 1003)["status"], "in place")
+
+    def test_three_slots_from_few_or_unowned_suits(self):
+        for worn in (set(), {"elixir"}, {"bombbear"}):
+            ds.reset_protocol()
+            game = _Grid(worn, slots=3)
+            self.assertEqual(self.settle(game, ("chain", "void", "elixir"), 1000)["status"], "switched", worn)
+            self.assertLessEqual({"chain", "void", "elixir"} - game.eq, set(), worn)
+        ds.reset_protocol()
+        game = _Grid({"elixir", "starburst", "midas"}, locked=("void", "angler", "prism", "minotaur"), slots=3)
+        self.assertEqual(self.settle(game, ("chain", "void", "elixir"), 1000)["status"], "switched")
+        self.assertEqual(len(game.eq), 3)
+        self.assertLessEqual({"chain", "elixir"}, game.eq)
+
+    def test_two_slots_wear_the_first_two(self):
+        """Without the third drone a row's first two suits (the owner's pair)
+        are worn, whatever was worn before; the third is not a failure."""
+        for worn in (set(), {"elixir"}, {"elixir", "starburst"}, {"chain", "elixir"}, {"chain", "void"}):
+            ds.reset_protocol()
+            game = _Grid(worn, slots=2)
+            self.assertEqual(self.settle(game, ("chain", "void", "elixir"), 1000)["status"], "switched", worn)
+            self.assertEqual(game.eq, {"chain", "void"}, worn)
+
+    def test_three_slots_failed_equip_puts_back(self):
+        game = _Grid({"elixir", "starburst", "void"}, fail=("chain",), slots=3)
+        self.assertEqual(self.settle(game, ("chain", "void", "elixir"), 1000)["status"], "failed")
+        self.assertEqual(game.eq, {"elixir", "starburst", "void"})
+
+    def test_three_worn_grid_reads_consistently(self):
+        grid = _Grid({"elixir", "starburst", "void"}, slots=3).grid()
+        self.assertEqual(ds.grid_problem(grid), "")
+        self.assertTrue(ds.slots_full(grid))
+        grid["chain"]["capped"] = False
+        self.assertIn("not capped", ds.grid_problem(grid))
+        two = _Grid({"elixir", "starburst"}, slots=3).grid()                  # one slot free
+        self.assertEqual((ds.grid_problem(two), ds.slots_full(two)), ("", False))
+        four = _Grid({"elixir", "starburst", "void", "chain"}, slots=4).grid()
+        self.assertIn("4 suits", ds.grid_problem(four))
+
+    def test_three_worn_on_a_frame_is_the_suits_page(self):
+        """A real frame with a third ring drawn (no 3-slot frame saved yet)."""
+        img = frame("suits_row2_starburst_elixir").copy()
+        x, y = ds.tile_at("void", ds.panel_top(img))
+        top = y - ds.TILE_MID
+        cv2.rectangle(img, (x - ds.TILE_HALF_W, top), (x + ds.TILE_HALF_W - 1, top + ds.TILE_H - 1),
+                      (255, 255, 255), 2)
+        self.assertEqual(ds.equipped(img), {"starburst", "elixir", "void"})
+        self.assertTrue(ds.on_suits(img))
+        self.assertEqual(ds.grid_problem(ds.read_grid(img)), "")
+
     def test_invalid_pair_is_refused(self):
-        for want in (("chain", "chain"), ("chain", "midas", "void"), ("nope",)):
+        for want in (("chain", "chain"), ("chain", "midas", "void", "elixir"), ("nope",)):
             rec = self.settle(_Grid(set()), want, 1000, urgent=True)
             self.assertEqual(rec["status"], "invalid", want)
         self.assertEqual(ds.status()["want"], None)

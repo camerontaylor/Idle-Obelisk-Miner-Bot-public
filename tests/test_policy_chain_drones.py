@@ -227,18 +227,18 @@ class RightToggleTest(unittest.TestCase):
 class SuitTableTest(unittest.TestCase):
     def test_golden_clear_wears_the_plenty_pair_urgently(self):
         want, urgent, why = drones.suit(live(golden_clear=True))
-        self.assertEqual(want, ("chain", "midas"))
+        self.assertEqual(want, ("chain", "midas", "elixir"))
         self.assertTrue(urgent)
         self.assertIn("golden clear", why)
 
     def test_golden_clear_row_off_falls_through_to_plenty(self):
         rows = strategy(drones={"chain_clear": "off"})
         want, urgent, _why = drones.suit(live(golden_clear=True, plenty_firing=True, strategy=rows))
-        self.assertEqual((want, urgent), (("chain", "midas"), False))
+        self.assertEqual((want, urgent), (("chain", "midas", "elixir"), False))
 
     def test_plenty_in_use_wears_the_chain_bomber_and_midas(self):
         want, urgent, why = drones.suit(live(applied="plenty"))
-        self.assertEqual((want, urgent), (("chain", "midas"), False))
+        self.assertEqual((want, urgent), (("chain", "midas", "elixir"), False))
         self.assertIn("plenty_in_use", why)
 
     def test_veinmorph_in_use_wears_elixir_and_void(self):
@@ -246,12 +246,12 @@ class SuitTableTest(unittest.TestCase):
         Starburst only on a star park, so the Veinmorpher off a park wears
         Elixir + Void like every bomb that is not Plenty."""
         want, urgent, why = drones.suit(live(applied="veinmorph"))
-        self.assertEqual((want, urgent), (("elixir", "void"), False))
+        self.assertEqual((want, urgent), (("elixir", "void", "veinseeker"), False))
         self.assertIn("always", why)
 
     def test_other_bombs_wear_elixir_and_void(self):
         for applied in ("exp", "transmuter", "mega", "infinity", "off"):
-            self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "void"), False),
+            self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "void", "veinseeker"), False),
                              applied)
         self.assertEqual(drones.suit(live(applied=None))[:2], (None, False))   # unknown slot: leave
         unsure = dataclasses.replace(live(applied="exp"), applied_exact=False)
@@ -267,11 +267,11 @@ class SuitTableTest(unittest.TestCase):
                 f = dataclasses.replace(live(applied="veinmorph", strategy=rows),
                                         activity=activity, parked=True)
                 want, _urgent, why = drones.suit(f)
-                self.assertEqual(want, ("elixir", "starburst"), (protocol, activity))
+                self.assertEqual(want, ("elixir", "starburst", "void"), (protocol, activity))
                 self.assertIn("star_parked", why)
                 # not yet on the star floor: no Starburst
                 off_floor = dataclasses.replace(f, parked=False)
-                self.assertEqual(drones.suit(off_floor)[0], ("elixir", "void"), (protocol, activity))
+                self.assertEqual(drones.suit(off_floor)[0], ("elixir", "void", "veinseeker"), (protocol, activity))
             for activity in ("climb", "target_farm", "vein_spend", "delve"):
                 f = dataclasses.replace(live(applied="exp", strategy=rows), activity=activity, parked=True)
                 self.assertNotIn("starburst", drones.suit(f)[0], (protocol, activity))
@@ -284,10 +284,10 @@ class SuitTableTest(unittest.TestCase):
             for applied in ("veinmorph", "plenty", "transmuter", None):
                 f = dataclasses.replace(live(applied=applied, strategy=rows), target_veins=True)
                 want, urgent, why = drones.suit(f)
-                self.assertEqual((want, urgent), (("veinseeker", "void"), False), (protocol, applied))
+                self.assertEqual((want, urgent), (("veinseeker", "void", "elixir"), False), (protocol, applied))
                 self.assertIn("vein_farm", why)
             # not farming veins: the bomb rows decide as before
-            self.assertNotEqual(drones.suit(live(applied="veinmorph", strategy=rows))[0], ("veinseeker", "void"))
+            self.assertNotEqual(drones.suit(live(applied="veinmorph", strategy=rows))[0], ("veinseeker", "void", "elixir"))
         # a guessed floor or the owner's pause still leave the suits alone
         guessed = dataclasses.replace(live(exact=False, applied="veinmorph"), target_veins=True)
         self.assertIsNone(drones.suit(guessed)[0])
@@ -343,13 +343,13 @@ class SuitTableTest(unittest.TestCase):
         self.assertIn("guessed floor", drones.suit(live(floor=30, exact=False))[2])
         # An unknown floor is not a guess (the workflow step knows the bomb).
         self.assertEqual(drones.suit(live(floor=None, exact=False, applied="plenty"))[0],
-                         ("chain", "midas"))
+                         ("chain", "midas", "elixir"))
 
     def test_the_rainbow_activity_owns_the_suits_between_clears(self):
         self.assertEqual(drones.suit(live(applied="plenty", hunting=True))[:2], (None, False))
         self.assertIn("Grainbow run", drones.suit(live(applied="plenty", hunting=True))[2])
         self.assertEqual(drones.suit(live(applied="plenty", hunting=True, golden_clear=True))[0],
-                         ("chain", "midas"))
+                         ("chain", "midas", "elixir"))
 
     def test_guard_6_paused(self):
         self.assertEqual(drones.suit(live(paused=True))[:2], (None, False))

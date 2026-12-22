@@ -332,9 +332,9 @@ SETTINGS = (
     # LIVE: with SUIT_PROTOCOL_ACTUATE (Tuning) off this is the only suit
     # actuator; with it on the protocol's settle() acts and this path is skipped.
     Setting("SUIT_SWITCH", "tuning", "off", "choice",
-            hint='on: swap the drone suits to the pair of the bomb in auto-fire (Plenty: Chain Bomber + '
-                 '+ Midas, Veinmorpher: Void + Elixir; other bombs leave them) and queue the floor '
-                 'manager when the hold ends. The live actuator until the Tuning SUIT_PROTOCOL_ACTUATE '
+            hint='on: swap the drone suits to those of the bomb in auto-fire (Plenty: Chain Bomber + '
+                 'Midas + Elixir; other bombs: Elixir + Void + Veinseeker; with two slots the first '
+                 'two) and queue the floor manager when a failed visit may be retried. The live actuator until the Tuning SUIT_PROTOCOL_ACTUATE '
                  'switch takes over; the two never act together',
             choices=("off", "on")),
     # Owner 2026-12-12: "we want to collect super stars and gold ... confirm

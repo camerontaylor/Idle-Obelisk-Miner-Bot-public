@@ -41,16 +41,16 @@ class PulseSlotTest(unittest.TestCase):
 
     def test_the_pulsed_veinmorpher_wears_elixir_and_void(self):
         self.assertEqual(suit(applied="transmuter", pulse_bomb="veinmorph", strategy=GOLD),
-                         ("elixir", "void"))
+                         ("elixir", "void", "veinseeker"))
 
     def test_the_pulsed_plenty_wears_its_pair(self):
         self.assertEqual(suit(applied="transmuter", pulse_bomb="plenty", strategy=GOLD),
-                         ("chain", "midas"))
+                         ("chain", "midas", "elixir"))
 
     def test_no_plenty_wears_elixir_and_void(self):
         for applied in ("transmuter", "veinmorph", "exp", "mega", "off"):
-            self.assertEqual(suit(applied=applied, strategy=GOLD), ("elixir", "void"), applied)
-        self.assertEqual(suit(applied="plenty", strategy=GOLD), ("chain", "midas"))
+            self.assertEqual(suit(applied=applied, strategy=GOLD), ("elixir", "void", "veinseeker"), applied)
+        self.assertEqual(suit(applied="plenty", strategy=GOLD), ("chain", "midas", "elixir"))
         self.assertIsNone(suit(applied=None, strategy=GOLD))     # an unsure slot may be Plenty
 
     def test_the_why_names_the_row(self):
@@ -61,27 +61,27 @@ class PulseSlotTest(unittest.TestCase):
 class StarsBarsTest(unittest.TestCase):
     def test_rows_validate(self):
         self.assertEqual(strategies.suit_rows("stars_bars"),
-                         (("vein_farm", ("veinseeker", "void")),     # owner 2026-12-19: a target farming veins
-                          ("plenty_in_use", ("chain", "void")),
-                          ("star_parked", ("elixir", "starburst")),   # owner 2026-12-20
-                          ("always", ("elixir", "void"))))
+                         (("vein_farm", ("veinseeker", "void", "elixir")),     # owner 2026-12-19: a target farming veins
+                          ("plenty_in_use", ("chain", "void", "elixir")),
+                          ("star_parked", ("elixir", "starburst", "void")),   # owner 2026-12-20
+                          ("always", ("elixir", "void", "veinseeker"))))
         self.assertIn("stars_bars", strategies.SUIT_PROTOCOL_CHOICES)
 
     def test_plenty_on_auto_or_pulsed(self):
-        self.assertEqual(suit(applied="plenty", strategy=BARS), ("chain", "void"))
-        self.assertEqual(suit(applied="transmuter", pulse_bomb="plenty", strategy=BARS), ("chain", "void"))
+        self.assertEqual(suit(applied="plenty", strategy=BARS), ("chain", "void", "elixir"))
+        self.assertEqual(suit(applied="transmuter", pulse_bomb="plenty", strategy=BARS), ("chain", "void", "elixir"))
 
     def test_no_plenty(self):
         for applied, pulse in (("veinmorph", None), ("transmuter", "veinmorph"), ("transmuter", None),
                                ("exp", None), ("mega", None)):
             self.assertEqual(suit(applied=applied, pulse_bomb=pulse, strategy=BARS),
-                             ("elixir", "void"), (applied, pulse))
+                             ("elixir", "void", "veinseeker"), (applied, pulse))
 
     def test_an_unknown_slot_leaves_the_suits(self):
         """Review P2: an unsure slot icon may be Plenty firing."""
         self.assertIsNone(suit(applied=None, strategy=BARS))
-        self.assertEqual(suit(applied=None, pulse_bomb="plenty", strategy=BARS), ("chain", "void"))
-        self.assertEqual(suit(applied="off", strategy=BARS), ("elixir", "void"))
+        self.assertEqual(suit(applied=None, pulse_bomb="plenty", strategy=BARS), ("chain", "void", "elixir"))
+        self.assertEqual(suit(applied="off", strategy=BARS), ("elixir", "void", "veinseeker"))
 
     def test_guards_still_apply(self):
         self.assertIsNone(suit(applied="plenty", paused=True, strategy=BARS))
@@ -91,7 +91,7 @@ class StarsBarsTest(unittest.TestCase):
 
     def test_a_golden_clear_wears_the_plenty_pair(self):
         want, urgent, _why = drones.suit(live(applied="exp", golden_clear=True, strategy=BARS))
-        self.assertEqual((want, urgent), (("chain", "void"), True))
+        self.assertEqual((want, urgent), (("chain", "void", "elixir"), True))
 
 
 class FloorsPulseTest(unittest.TestCase):
@@ -151,9 +151,9 @@ class StarParkedLivePathTest(unittest.TestCase):
 
     def test_a_star_park_wears_starburst(self):
         want, settle = self.settle("star_park", True)
-        self.assertEqual(want, ("elixir", "starburst"))
-        self.assertEqual(settle.call_args.args[4], ("elixir", "starburst"))
+        self.assertEqual(want, ("elixir", "starburst", "void"))
+        self.assertEqual(settle.call_args.args[4], ("elixir", "starburst", "void"))
 
     def test_off_a_park_no_starburst(self):
-        self.assertEqual(self.settle("climb", False)[0], ("elixir", "void"))
-        self.assertEqual(self.settle("star_park", False)[0], ("elixir", "void"))
+        self.assertEqual(self.settle("climb", False)[0], ("elixir", "void", "veinseeker"))
+        self.assertEqual(self.settle("star_park", False)[0], ("elixir", "void", "veinseeker"))
