@@ -455,7 +455,7 @@ class YieldRetryQueueTests(unittest.TestCase):
             self.assertNotIn("rotation", getattr(self.w.state, key))
         self.assertNotIn("rotation", self.w.state.workflows_waiting_urgent)
 
-    def test_pause_holds_the_retry_and_expiry_still_drops_it(self):
+    def test_pause_holds_the_retry_and_expiry_finishes_it_as_ok(self):
         self.add("rotation", [
             {"type": "tap_xy", "x": 1, "y": 2},
             {"type": "tap_xy", "x": 2, "y": 2},
@@ -488,6 +488,28 @@ class YieldRetryQueueTests(unittest.TestCase):
         self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
         self.assertTrue(any("trigger 'rotation'" in m and "expired after" in m
                             and "finished as ok" in m for m in self.logs), self.logs)
+
+    def test_a_busy_attempt_after_the_first_pass_does_not_hide_that_it_ran(self):
+        self.add("rotation", [
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 90, "y": 2}])
+
+        def tap(x, y, **kwargs):
+            if x == 1:
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=300,
+                                         source="a feature"))
+        self.w._scheduler_tick()                        # taps once, then gives way
+        self.w._triggers["rotation"]["last"] = "busy"   # a later attempt found the lock taken
+        self.w._triggers["rotation"]["since"] -= 301
+        self.w._scheduler_tick()
+        rt = self.w.state.workflows["rotation"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
 
     def test_an_expired_retry_finishes_ok_once_and_keeps_the_newer_request(self):
         self.add("rotation", [

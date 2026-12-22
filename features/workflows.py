@@ -4449,8 +4449,9 @@ def _trigger_desc(slug: str, entry: dict) -> str:
 
 
 def _is_yielded_retry(entry: dict) -> bool:
-    """A requeued yielded run that has not run its next pass yet."""
-    return entry.get("last") == "yielded" and int(entry.get("yield_retries", 0) or 0) > 0
+    """A requeued yielded run that has not run its next pass yet. Not judged by
+    `last`: a busy attempt after the first pass overwrites it."""
+    return int(entry.get("yield_retries", 0) or 0) > 0
 
 
 def _finish_yielded_retry(slug: str, entry: dict, now: float):
