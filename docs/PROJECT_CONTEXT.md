@@ -579,9 +579,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   untouched form.
 - **Live settings**: every `floors`, `bombs` and `arbiter` key is read with
   `getattr(s, KEY)` at use, so setting the module attribute is enough. The
-  Stars knobs `STAR_CATCHER_ENABLED`, `STAR_CATCHER_INTERVAL_S` and
-  `STAR_CATCH_LEAD_MS` are read at use too (the loop and the Stars frame
-  handler). Other hand-written sections are not live: several are copied into
+  Stars setting `STAR_CATCH_LEAD_MS` is live too; `STAR_CATCHER_INTERVAL_S`
+  needs a restart. Other hand-written sections are not live: several are copied into
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
@@ -793,20 +792,22 @@ rationale is not documented:
   every frame to the floor banner reader (`detect_floor.offer_frame`) and the
   watchers; only the star code (tracks, taps, tap checks) is skipped. It runs
   always, also with Stars switched off, while paused and while the game is not
-  running; only an emulator restart suppresses captures, retrying after
-  `STAR_CATCHER_INTERVAL_S` (2 s). `stars.py` keeps the
+  running; only an emulator restart suppresses captures; it and a
+  failed capture are retried every 2 s (`watch_loop.RETRY_S`). `stars.py` keeps the
   rolling three-frame star/rainbow tracker, taps steadily moving gold blobs
   through `core.tapper.passive_tap` (never the action lock) and runs the
   watchers: super-star logger, rainbow-burst logger, drone pause mode, star
   buff end, then the feature watchers. A star tap is dropped when other input
   went out from `stars.TAP_SETTLE_S` (0.1 s) before the triggering frame's
   capture onwards; the triggering frame must show the mine. The Stars switch,
-  startup default `STAR_CATCHER_ENABLED` on, disables the star code but not
-  the frame loop. The tile shows the last catch instead of a countdown; the
+  startup default `STAR_CATCHER_ENABLED` on, stops the star code, the
+  watchers and the floor frames until the watch list arrives (PR 3 of
+  WATCHERS_PROPOSAL.md); the loop keeps capturing. The tile shows the last catch instead of a countdown; the
   watcher tooltip lists each watcher's last hit, hits per hour and last
   error. Rainbow hold (`features/action_hold.py`) spans from the first
-  rainbow frame to leaving the mine or the `STAR_CATCH_LEAD_MS` lead; on
-  three rainbow frames it reserves the action lock for `grainbow_fire`.
+  rainbow frame to a frame without rainbow, at most 1.5 s
+  (`HOLD_CONFIRM_MAX_S`); on three rainbow frames it reserves the action lock
+  for `grainbow_fire` for up to 3 s (`HOLD_RESERVE_S`).
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
   a watcher on the frame loop's frames reads the top-right collected-resources

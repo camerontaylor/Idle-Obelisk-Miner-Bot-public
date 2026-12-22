@@ -253,8 +253,8 @@ class StepTest(unittest.TestCase):
     def test_off_the_mine_skips_star_code_but_keeps_the_audit(self):
         host = stars._Host()
         host.audits = [{"t_done": 0.0}]                   # a pending tap check
-        taps = []
         with patch("features.detect_floor.offer_frame") as offer, \
+             patch.object(stars, "passive_tap") as tap, \
              patch.object(stars, "_audit_check") as audit, \
              patch.object(stars.catcher, "_colour_mask") as mask:
             for _ in range(3):
@@ -264,7 +264,7 @@ class StepTest(unittest.TestCase):
         self.assertFalse(offer.call_args.kwargs["on_mine"])
         audit.assert_not_called()
         mask.assert_not_called()
-        self.assertEqual(taps, [])
+        tap.assert_not_called()
         self.assertEqual(len(host.audits), 1)              # kept for the next mine frame
 
     def test_a_floor_tracker_error_does_not_stop_the_stream(self):

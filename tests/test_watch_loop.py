@@ -29,9 +29,6 @@ class WatchLoopTest(unittest.TestCase):
         self.on_mine = patch.object(watch_loop.floors, "on_mine", return_value=True)
         self.on_mine_mock = self.on_mine.start()
         self.addCleanup(self.on_mine.stop)
-        p = patch.object(watch_loop.s, "STAR_CATCHER_INTERVAL_S", 2.0)
-        p.start()
-        self.addCleanup(p.stop)
         watch_loop._hurry_evt.clear()
         self.addCleanup(watch_loop._hurry_evt.clear)
 
@@ -119,9 +116,6 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
         self.host = patch.object(watch_loop.stars, "_host", watch_loop.stars._Host())
         self.host.start()
         self.addCleanup(self.host.stop)
-        p = patch.object(watch_loop.s, "STAR_CATCHER_INTERVAL_S", 2.0)
-        p.start()
-        self.addCleanup(p.stop)
         from features import action_hold
         self.action_hold = action_hold
         self.lock = state.ingame_action_lock

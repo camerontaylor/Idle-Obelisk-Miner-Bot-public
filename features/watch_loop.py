@@ -18,7 +18,6 @@ import time
 import cv2
 
 import config.app_state as state
-import config.settings as s
 from core import frames
 from core.file_logger import bot_log
 from core.frames import Frame
@@ -27,6 +26,7 @@ from features import action_hold, floors, stars
 
 PERIOD_S = 0.43        # capture start to capture start: the labelled sets' spacing
 SLOT = "star_stream_scr"
+RETRY_S = 2.0          # after a failed capture, an error or during an emulator restart
 START_DELAY_S = 5.0    # let the emulator settle after the bot starts (as before)
 
 _thread = None
@@ -37,11 +37,6 @@ _hurry_evt = threading.Event()
 def hurry():
     """Ask for the next frame at once (the rainbow hold is confirming)."""
     _hurry_evt.set()
-
-
-def _retry_s():
-    # Failed capture / emulator restart: 2 s, as the Stars worker waited.
-    return float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0))
 
 
 def _capture():
@@ -68,13 +63,13 @@ def tick() -> float:
     frame = None if getattr(state, "emulator_restarting", False) else _capture()
     if frame is None:
         stars.on_frame(None)       # end a hold at once and reset the star state
-        return _retry_s()
+        return RETRY_S
     frames.publish(frame)
     try:
         stars.on_frame(frame)
     except Exception as exc:       # stars handles its own errors; this is a safety net
         bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
-        wait = _retry_s()
+        wait = RETRY_S
     else:
         wait = PERIOD_S - (time.time() - frame.before)
     if _hurry_evt.is_set():
@@ -91,7 +86,7 @@ def _worker():
             wait = tick()
         except Exception as exc:
             bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
-            wait = _retry_s()
+            wait = RETRY_S
         _stop_evt.wait(wait)
 
 
