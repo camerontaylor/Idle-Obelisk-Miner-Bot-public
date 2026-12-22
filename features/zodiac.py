@@ -89,7 +89,9 @@ def save_unknown(crop, floor):
     try:
         UNKNOWN_DIR.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(UNKNOWN_DIR / f"f{int(floor):03d}_{time.strftime('%Y%m%d_%H%M%S')}.png"), crop)
-        old = sorted(UNKNOWN_DIR.glob("*.png"))[:-UNKNOWN_KEEP]
+        # newest by time, not by name: names start with the floor, so 24 old
+        # floor-60 crops kept every lower floor's new crop out (2026-12-22)
+        old = sorted(UNKNOWN_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime)[:-UNKNOWN_KEEP]
         for path in old:
             path.unlink()
     except Exception:

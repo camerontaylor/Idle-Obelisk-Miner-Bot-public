@@ -2105,6 +2105,16 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
 _suit_pending = None   # the check's suit inputs, settled after its bomb decision
 
 
+def claim_auto_floor():
+    """Owner 2026-12-20: the floor claim this check published delves, or puts
+    floor Auto on (the climb): the drones run on any floor then."""
+    if not getattr(state, "floor_claim_published", False):
+        return False
+    activity = str(getattr(state, "floor_claim_activity", "") or "")
+    return activity == "delve" or (bool(getattr(state, "floor_claim", None))
+                                   and not getattr(state, "floor_claim_hold", True))
+
+
 def _settle_suits(screen, tap, sleep, log, p):
     """Phase 4d suits: the protocol row for the bomb in the slot once the
     check is done (`_applied`; a check that made no decision, such as a farm
@@ -2241,7 +2251,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                                      target_floor=getattr(state, "target_floor", None),
                                      target_veins=bool(getattr(state, "target_veins", "")),
                                      away=False,       # a floor check is not a leave
-                                     hold_mode=hold_fact(exact, force))
+                                     hold_mode=hold_fact(exact, force),
+                                     auto_floor=claim_auto_floor())
             chain_want, chain_why = chain_policy.decide(table_facts)
             pause_want, pause_why = drone_policy.pause_mode(table_facts)
             fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
@@ -2590,6 +2601,13 @@ def _open_panel(screen, tap, sleep):
     # 2026-12-14: poll the panel title (1.2 s in all before); timeout unchanged.
     img, opened = _wait_template(screen, sleep, PANEL_TITLE, PANEL_TITLE_ROI, 1.2)
     if img is None or not opened:
+        # 2026-12-20: a slow frame let the panel open after the timeout and it
+        # stayed open (mine hidden, drones left paused, ~80 s until another
+        # workflow closed the menu). One more look; a late panel is closed.
+        late_img, late = _wait_template(screen, sleep, PANEL_TITLE, PANEL_TITLE_ROI, 1.5)
+        if late_img is not None and late:
+            tap(*PANEL_CLOSE)
+            sleep(0.5)
         return None
     return img
 
@@ -2675,9 +2693,25 @@ def sign_maxed(floor):
     stats export; zodiac.maxed_signs). Never raises."""
     try:
         from features import zodiac
-        return floor is not None and _sign_names.get(int(floor)) in zodiac.maxed_signs()
+        return floor is not None and _floor_maxed(int(floor), zodiac.maxed_signs())
     except Exception:
         return False
+
+
+def _floor_maxed(floor, maxed):
+    """True when the star on `floor` is at its cap. An unread glyph (None,
+    "?") counts as maxed when every sign the panel did not name is maxed: the
+    star floors carry the twelve signs once each (2026-12-22: floors 5, 9 and
+    46 read "?" while the named nine lacked exactly the maxed Gemini,
+    Capricorn and Sagittarius, and the bot parked on 46)."""
+    if floor not in _sign_names:
+        return False
+    name = _sign_names[floor]
+    if name is not None:
+        return name in maxed
+    from features import zodiac
+    unnamed = set(zodiac.SIGNS) - {n for n in _sign_names.values() if n}
+    return bool(unnamed) and unnamed <= set(maxed)
 
 
 def pick_sign(usable, prefer=None):
@@ -2698,7 +2732,7 @@ def pick_sign(usable, prefer=None):
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
-        usable = [f for f in usable if _sign_names.get(int(f)) not in maxed]
+        usable = [f for f in usable if not _floor_maxed(int(f), maxed)]
         if not usable:
             return None
     sign = zodiac.wanted()
@@ -3029,6 +3063,12 @@ def release_buff_park(log, why="star buff ended"):
         return False
     _buff_parked = False
     state.star_floor_active = False
+    # Owner 2026-12-20 ("drone unpause is happening too slowly"): the watcher
+    # has seen the icon missing over several frames, so the buff is over now.
+    # Without this the BUFF_SEEN_S grace kept `star_buff` true for the floor
+    # check the end queued, which kept the park, and the climb (floor Auto on,
+    # drones running) waited for the next 30 s check.
+    state.star_buff_seen_ts = 0.0
     log(f"[FLOORS] {why} -> leaving the star floor (floor Auto guard woken)")
     try:
         from features import floor_auto

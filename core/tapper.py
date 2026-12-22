@@ -79,7 +79,9 @@ def set_input_sink(sink):
 
 GRPC_SWIPE_STEP_S = 0.008       # move events about every 8 ms during a swipe
 _GRPC_NEUTRAL_LIFT = (450, 800)  # lift position when no gRPC touch was sent yet
-_grpc_input_disabled = False     # set after a gRPC failure: adb for the rest of this process
+_grpc_input_disabled = False     # set after a gRPC failure: adb until gRPC is confirmed back
+_grpc_input_gen = 0              # emu_grpc.generation() when input left gRPC
+_grpc_seen_gen = 0               # the generation whose client got the start-up lift
 _grpc_lifted_devices = set()     # devices that got the start-up lift
 _grpc_last_xy = None             # last gRPC touch position (where a start-up lift goes)
 _grpc_down = None                # (client, x, y, device) while a gRPC finger may be down
@@ -96,7 +98,10 @@ def _log(message):
 
 def input_method() -> str:
     """"grpc" while INPUT_METHOD is grpc and gRPC has not failed, else "adb"."""
-    if str(getattr(s, "INPUT_METHOD", "adb")) == "grpc" and not _grpc_input_disabled:
+    if (str(getattr(s, "INPUT_METHOD", "adb")) == "grpc" and not _grpc_input_disabled
+            and not emu_grpc.awaiting_confirm()):
+        # (A recovered client waits for its adb audit, also when this
+        # process's input never saw the fallback: CodeRabbit, PR #135.)
         return "grpc"
     return "adb"
 
@@ -129,11 +134,15 @@ def _grpc_switch_to_adb(reason, at=None):
     failed: it gets the adb UP there even when the gesture's own gRPC lift
     succeeded. A setup failure (no gesture, `at` None) with no finger
     recorded down sends nothing."""
-    global _grpc_input_disabled, _grpc_down
+    global _grpc_input_disabled, _grpc_down, _grpc_input_gen
     if _grpc_input_disabled:
         return
     _grpc_input_disabled = True
-    _log(f"gRPC input failed -> using adb for the rest of this process: {reason}")
+    _grpc_input_gen = emu_grpc.generation()
+    # Owner 2026-12-22: capture and input come back together, after a fresh
+    # client passed its health check and an adb audit (core/screen_cache).
+    emu_grpc.disable(f"gRPC input failed: {reason}")
+    _log(f"gRPC input failed -> using adb until gRPC is confirmed back: {reason}")
     if _grpc_down is not None:
         client, x, y, device = _grpc_down
         # Only a gRPC lift frees the emulator's touch slot (an adb UP ends the
@@ -161,11 +170,41 @@ def _grpc_switch_to_adb(reason, at=None):
         pass
 
 
+def _maybe_resume_grpc():
+    """Back to gRPC input once a recovery was confirmed after input left it
+    (emu_grpc.generation), at the start of a new gesture and only with no
+    gRPC finger recorded down; the device gets its start-up lift again."""
+    global _grpc_input_disabled, _grpc_seen_gen
+    if str(getattr(s, "INPUT_METHOD", "adb")) != "grpc" or _grpc_down is not None:
+        return
+    if (emu_grpc.disabled_reason() is not None
+            and str(getattr(s, "SCREENSHOT_CAPTURE_METHOD", "")) != "grpc"):
+        # Capture is not on gRPC, so no capture audit will confirm a recovery
+        # (CodeRabbit, PR #135): the health check of a fresh client is the test.
+        try:
+            from core.adb_helper import get_active_device
+            if emu_grpc.try_recover(get_active_device()):
+                emu_grpc.confirm()
+        except Exception:
+            pass
+    gen = emu_grpc.generation()
+    if gen != _grpc_seen_gen and emu_grpc.disabled_reason() is None:
+        _grpc_seen_gen = gen
+        _grpc_lifted_devices.clear()    # a new client: the start-up lift again
+    if (not _grpc_input_disabled or emu_grpc.disabled_reason() is not None
+            or gen <= _grpc_input_gen):
+        return
+    _grpc_input_disabled = False
+    _grpc_lifted_devices.clear()
+    _log("gRPC input back (gRPC capture was confirmed by an adb audit)")
+
+
 def _grpc_client():
     """The gRPC client while input goes over gRPC, else None. gRPC that
     cannot be set up switches to adb before anything was sent. The first use
     per device in a process lifts identifier 0: a finger an earlier process left down
     stays down until its lift (or the next touch after 120 s)."""
+    _maybe_resume_grpc()
     if input_method() != "grpc":
         return None
     try:

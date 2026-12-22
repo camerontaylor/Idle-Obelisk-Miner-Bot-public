@@ -167,6 +167,31 @@ class World3AndPickaxeRowTest(unittest.TestCase):
         self.assertEqual(ur.KNOWN_CAPS[ur.PICKAXE_ROW], 171)
 
 
+class PickaxeCostBarTest(unittest.TestCase):
+    """Owner 2026-12-21: the Upgrade Pickaxe row's resource rotates; its cost
+    icon is matched against the wiki bar sprites."""
+
+    def test_the_omeletite_egg_at_92(self):
+        img = cv2.imread(str(DATA / "upgrades_all_pickaxe_92_171.png"))
+        self.assertEqual(ur.pickaxe_cost_bar(img, ur.pickaxe_row_top(img)), "Omeletite")
+
+    def test_the_tricerastone_horn_at_98(self):
+        # temp/targets crop of 2026-12-21 07:12 (UPGRADES_CROP: x 40, top - 60)
+        crop = cv2.imread(str(DATA / "upgrades_all_pickaxe_98_crop.png"))
+        frame = np.zeros((1600, 900, 3), np.uint8)
+        frame[292:292 + crop.shape[0], 40:40 + crop.shape[1]] = crop
+        self.assertEqual(ur.pickaxe_cost_bar(frame, 352), "Tricerastone")
+
+    def test_no_clear_icon_is_none(self):
+        self.assertIsNone(ur.pickaxe_cost_bar(np.zeros((1600, 900, 3), np.uint8), 352))
+        self.assertIsNone(ur.pickaxe_cost_bar(None, 352))
+
+    def test_every_ore_has_a_sprite(self):
+        from features import ore_map
+        names = {p.stem for p in ur.BAR_SPRITE_DIR.glob("*.png")}
+        self.assertEqual(set(ore_map.ORES) - names, set())
+
+
 class HeadingTest(unittest.TestCase):
     def test_the_world2_heading_is_found_only_where_it_is(self):
         self.assertEqual(ur.find_heading(cv2.imread(str(FRAME_TOP))), 632)

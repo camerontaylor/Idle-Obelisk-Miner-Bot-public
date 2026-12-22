@@ -129,6 +129,30 @@ class RightToggleTest(unittest.TestCase):
         self.assertEqual(look, "paused")
         self.assertIn("below 55", why)
 
+    def test_floor_auto_or_delve_runs_below_the_floor(self):
+        """Owner 2026-12-20: "When the game switches to auto/delve mode the
+        drones should be immediately turned back on"."""
+        f = dataclasses.replace(live(floor=54, strategy=self.rows()), auto_floor=True)
+        look, why = drones.right_toggle(f)
+        self.assertEqual(look, "running")
+        self.assertIn("floor Auto on / delve", why)
+
+    def test_the_live_claim_sets_auto_floor(self):
+        from config import app_state as state
+        from features import floors
+        cases = ((("climb", {"activity": "climb"}, False), True),
+                 (("delve", {"activity": "delve"}, True), True),
+                 (("star_park", {"activity": "star_park"}, True), False),
+                 (("target_farm", {"activity": "target_farm"}, True), False))
+        for (activity, claim, hold), want in cases:
+            with mock.patch.object(state, "floor_claim_published", True, create=True), \
+                    mock.patch.object(state, "floor_claim_activity", activity, create=True), \
+                    mock.patch.object(state, "floor_claim", claim, create=True), \
+                    mock.patch.object(state, "floor_claim_hold", hold, create=True):
+                self.assertEqual(floors.claim_auto_floor(), want, activity)
+        with mock.patch.object(state, "floor_claim_published", False, create=True):
+            self.assertFalse(floors.claim_auto_floor())
+
     def test_from_the_floor_it_runs(self):
         self.assertEqual(drones.right_toggle(live(floor=55, strategy=self.rows()))[0], "running")
         self.assertEqual(drones.right_toggle(live(floor=65, strategy=self.rows()))[0], "running")

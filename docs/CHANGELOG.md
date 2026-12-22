@@ -17,8 +17,159 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner 2026-12-22: consolidate the watchers into the one loop grown from the star worker, without per-worker screenshot caches; then consider unifying workers and workflows in the UI.
 - Change: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) rewritten. The loop, the watch list and the rule "a fresh watcher hit is authoritative, no extra confirming screenshot; mining, pulse and star clicks have their own safety" are accepted, and so are workers as workflows with `triggers`, the single dashboard list and the removal of the Workflows master switch (owner, same day). The document now holds a build plan of seven pull requests. No code changed.
 - Checks: detector costs and workflow run times measured offline and from `bot.log*`. No tests run (docs only).
+||||||| 38f2fa3c
+
+### PR #135 review fixes: gRPC recovery, veins_by_level, Upgrade Pickaxe icon (runtime)
+
+- CI: `test_challenges.test_workflow_step_is_first_and_valid` expected the Demonite challenge first. The owner moved Super Star 10x Chance and Unlock Jurassic Zone Veins to the front (2026-12-21), so the test now checks those two first and the challenge third.
+- gRPC recovery (CodeRabbit and crq):
+  - `emu_grpc._confirmed_at` is used once, so after a long good spell only the first failure starts at 2 min and later unconfirmed failures double again.
+  - `emu_grpc.awaiting_confirm()` keeps input on adb between a recovery and its audit, also when this process's input never saw the fallback.
+  - The recovery marker carries its time: only an audit that started after the recovery confirms it or counts as the last audit. The capture attempt's start is now stamped after the recovery call.
+  - A pending recovery moves to a new device after the new device's audit and its own client's health check pass.
+  - With INPUT_METHOD grpc and a non-gRPC capture method, input recovers on its own (a fresh client's health check, then confirm), since no capture audit would.
+- `veins_by_level`: `_claims` reserves the zone the next level costs, and `tick` applies that zone before the buy-only and gems-wait dispatches.
+- Upgrade Pickaxe (crq, major): when the cost icon can't be read, a stored read counts only if it was made at the same level. Otherwise the bar is unknown and the check returns "bar cost unread" (no arming) unless the cost already reads met. It no longer farms an old bar.
+- tests/test_targets.py: `unittest.main()` moved to the end of the file.
+- Checks: new tests in test_emu_grpc, test_screen_cache (an older audit; the device move), test_tapper (the unconfirmed recovery; recovery without gRPC capture) and test_upgrade_targets (unread icon). test_tapper, test_emu_grpc, test_emu_grpc_fork, test_screen_cache, test_screenshot_consumers, test_lock_at_input, test_upgrade_targets, test_targets, test_challenges, test_workflow_engine and test_config_safety pass.
+
+### gRPC capture and input are retried after a fallback; the fallback is warned (owner, runtime)
+
+- Owner 2026-12-22 (relayed by the "Consolidating watchers design" session): at 16:57:43 the 30 s adb audit failed. exec_out gave "decode failed: missing PNG signature", and the retry said "adb: device 'emulator-5554' not found". That one failure turned exec_out and gRPC capture off for the rest of the process, and input followed at 17:05:12. The bot captured over pull (median 230 ms against 6 ms on gRPC) until a restart at 18:27:17, which brought gRPC capture and input back.
+- Change (core/emu_grpc.py, core/screen_cache.py, core/tapper.py): a failure still falls back at once, but gRPC is retried after a back-off (2 min, doubling to 30 min, starting over after 30 min held). Recovery needs a fresh client that passes `health_check()`; the cached one is dropped. Then the next capture is an adb audit, and only its success confirms gRPC. Input follows the confirmation at its next gesture, only with no gRPC finger down, and repeats the start-up lift. An input failure now also disables gRPC, so capture and input fall back and come back together. exec_out to pull is retried the same way. Protections kept: a frame in flight during a switch is not published, a finger is lifted before input changes backend, and holds keep the backend they started on.
+- Warning: when the configured capture or input method differs from the one in use for 2 min, `[BACKEND] WARNING ...` is logged once, with the reason and the next gRPC try. A "Fallback: capture pull, input adb (5m)" chip shows in the dashboard top bar (state `backend`). `[BACKEND] recovered` is logged when it clears.
+- Not built: an audit that failed because adb lost the device still counts against gRPC. The 16:57 failure was a decode error first, which looks the same as a frozen guest, so it can't be told apart safely. The back-off retry now covers that case anyway.
+- Checks: new tests in test_emu_grpc (back-off, recovery, confirm, reset after a long good spell), test_screen_cache (recovery through an adb audit; a failed recovery audit; exec_out retry; the warning once and its clearing), test_tapper (input back only after confirmation, not with a finger down, start-up lift again) and test_dashboard_status.cjs (the chip). test_emu_grpc, test_emu_grpc_fork, test_screen_cache, test_tapper, test_screenshot_consumers, test_lock_at_input, test_auto_resume, test_dashboard_security, test_settings_patch_api and node test_dashboard_status pass. A real recovery on the emulator has not been seen live, and the chip was not checked in tools/dashboard_preview.py.
+
+### Targets: Super Star 10x Chance farms the vein zone its next level costs (owner, runtime)
+
+- Owner 2026-12-22: "This is one of the targets that changes per level". Their screenshot showed Lvl 12/20 with a cost of 1.09e6/2.21e6 Jungle veins, but the bot was farming Volcano veins on floor 70.
+- Source: the wiki Stargazing table (read 2026-12-22). From level 10, the cost alternates: odd levels 11-19 cost Jungle Vein and even levels 12-20 cost Volcano Vein. Level 13 is 2,213,318, matching the game's 2.21e6.
+- Change: a new step key `veins_by_level` ("next level:zone" pairs) is in the validation and the editor. `targets.level_veins` takes the zone of the level after `current_level`, which is the export value of `export_key` or higher after the bot's own buys (`_level_seen`, raised on each counted purchase). `tick` uses that zone for the run and logs the change once. The Super Star step has the ten pairs and `export_max_age_s` 900, so the export is refreshed on demand when it is older than 15 minutes. Jungle veins are farmed on floor 66, the zone's last floor.
+- Checks: new `test_super_star_vein_zone_follows_the_next_level`. test_targets, test_upgrade_targets, test_workflow_engine, test_workflow_safety, test_config_safety, test_game_data and node test_dashboard_editors pass.
+
+### Targets: Upgrade Pickaxe to 171, skipping while its floor is not open (owner, runtime)
+
+- Owner 2026-12-22: Upgrade Pickaxe "should be done for any open floor". Asked to choose, they picked "Both": farm it to the cap, and while the floor for its current resource is not open, let the next target farm instead of waiting.
+- Change: the step is now "Upgrade Pickaxe 171" (was 99, reached 2026-12-21), in the same place in the queue (before W3 Pickaxe Damage 7 and the Workshop W3 batches). The new step key `skip_unreached` is in the validation and the workflow editor ("Skip While Farm Floor Unreached"). When the farm floor for the row's cost is not reached, or the bar has no known floor, the target releases its arm and backs off for `check_every_s`. While it waits, `waiting_nonbar` stops later targets from queueing behind it. Without the key, the target still holds while the bot climbs.
+- Checks: new `test_skip_unreached_frees_the_queue_while_the_farm_floor_is_not_open`. test_upgrade_targets, test_targets, test_workflow_engine, test_workflow_safety, test_config_safety and node test_dashboard_editors pass. Deepest floor is 89, so the skip path is not seen live yet.
+
+### Stars: a "?" floor counts as maxed when every unnamed sign is maxed; unknown crops kept (owner, runtime)
+
+- Owner 2026-12-22: "the star chasing is chasing a star that is already maxed". At 12:26:02 the panel read floors 5, 9 and 46 as "?". The bot parked on 46. The nine named signs lacked exactly Gemini, Capricorn and Sagittarius, which are all maxed (export: 20/20, 20/20, 15/15). Four minutes later the same three read correctly.
+- Change: `floors._floor_maxed`, used by `pick_sign` and `sign_maxed`. The star floors carry the twelve signs once each, so an unread glyph counts as maxed when every sign the panel did not name is maxed. If any unnamed sign is below its cap, the "?" floor stays usable.
+- Second bug: `zodiac.save_unknown` kept the newest 24 crops sorted by file name. Names start with the floor, so 24 old floor-60 crops pushed out every new crop from a lower floor, which is why no 12:26 crop was kept. It now sorts by modification time.
+- Checks: two new tests in test_zodiac (the 12:26 panel; the pruning order). test_zodiac, test_star_parity, test_policy_activities, test_sign_rotation and test_autoplay pass. Why the three glyphs failed at 12:26 is still unknown; their crops are kept from now on.
+
+### Targets: Super Star 10x Chance to 20 (owner, runtime)
+
+- Owner 2026-12-22: "continue the super star x10 till done". The step is now "Super Star 10x Chance 20": 10 purchases, done at export level 20 (the row's cap). It is still at the front of the queue.
+
+### Targets: Workshop rows found after their centred titles move (watcher report, runtime)
+
+- Problem: after Unlock Jurassic Zone Veins was bought (10:24:03), "Workshop W3 Bomb Damage 5" armed and logged "row not found (maxed, hidden or the template is wrong)" at 10:25:06, so the queue moved on to Morph Chance 5. The row was on screen (3/29, "Bomb Damage - 1.45x > 1.60x"). The Workshop centres each title together with its stat text, so the label moves sideways as the level changes, and the game's scaled pixel font snaps its glyphs differently at each position. The level-0 template scored 0.999 on its own frame and 0.796 on this one (limit 0.85). Even "Bomb" on its own scored 0.79.
+- Change: `features/targets.read_row` falls back to matching on a 5x5 Gaussian blur of the frame and the template, still at 0.85, on pages whose layout sets `blur_match` (only `workshop`). Blurred, the Bomb Damage row scores 0.902 and Morph Chance and Pickaxe Damage 0.975 and 0.961. Templates for different labels stay at 0.78 or below. Other pages keep the strict match, because some of their labels differ only by a digit (Gild Statue N).
+- Checks: new `test_w3_rows_found_after_the_centred_titles_move` on the live frame (tests/data/targets/workshop_w3_bomb_damage_3_29.png). test_upgrade_targets, test_targets and test_workflow_engine pass. The live buy at the new position is not verified yet.
+- Note: the game now shows Bomb Damage capped at 29 (the batches were built for 28).
 
 ## 2026-12-21
+
+### Stars: Pisces template, so the maxed Pisces floor is skipped (owner, runtime)
+
+- Owner: "Bot is hunting a star that is already maxed. We are supposed to skip
+  those." The floor panel listed `55 ?`: `images/floors/signs/` had no
+  `pisces.png`, so the sign stayed unnamed and `pick_sign` could not skip it,
+  though the export shows Pisces 2/2 (`stars_star_level_array[11]`, base cap 2).
+  Floor 55 was the deepest star floor, so the star park went there
+  (20:45 `star follow floor 55`). All 24 crops in `temp/zodiac_unknown/` (since
+  2026-12-20) were this glyph.
+- Added `images/floors/signs/pisces.png` (a saved unknown crop); every saved crop
+  classifies as Pisces at 1.0, the runner-up (Gemini) 0.55; the other eleven
+  templates still read themselves. Test `test_zodiac`
+  `test_pisces_reads_and_differs_from_every_other_sign` (all twelve signs labelled).
+- Checks: test_zodiac, test_star_parity, test_policy_activities,
+  test_sign_rotation, test_autoplay.
+
+### Targets: Super Star 10x Chance 10, then Unlock Jurassic Zone Veins, at the front (owner, runtime)
+
+- Owner: "Add this star [...] buff as target. Front of queue. Then the jurassic
+  zone unlock." The screenshot showed Stargazing -> Upgrades with "Super Star
+  10x Chance" Lvl 9/20 (the export key `super_star_10x_chance` is a separate
+  stat; the owner wrote "supernova", which no visible row is called; the row on
+  the owner's screenshot is the one taken).
+- Frames captured in a 50 s data-collection pause (12:17, automator): main menu
+  with the Stargazing tile (666,547), Stargazing opened on its Upgrades tab (the
+  game keeps the tab used last), Construct Research with only the Jurassic row.
+- New target page `stargazing_upgrades` (`features/targets.py` TILES/TABS/
+  LAYOUTS, `config/validation.py`, the dashboard editor's page list): main menu
+  -> Stargazing tile -> Upgrades tab (366,1400) -> row by its title template.
+  The red cost box is the Buy button; the cost is on two lines, so
+  `read_needs` gives None and the page check stands alone; `gone_ok` False (the
+  row stays after a purchase, a level-box change counts). Closed by the shared X
+  (`ui_nav` "menu_page").
+- Steps at the top of `target_upgrade` (both paid in Volcano veins, the red totem
+  that is the World 3 Monument's Volcano line; farmed on floor 70):
+  `Super Star 10x Chance 10` (veins 740e3/1.00e6; done by the export
+  `stars_regular_upgrades_array[6]` >= 10: index 0 = Telescope 13, index 6 = 9
+  on 2026-12-21) and `Unlock Jurassic Zone Veins` (veins 5.50e6, Omeletite and
+  Resinite 750e9 each; `vein_researched_array` 11 -> 12). The Jurassic step now
+  claims Omeletite/Resinite ahead of Upgrade Pickaxe and Workshop W3 Bomb
+  Damage (purchase_held).
+- Checks: `tests/test_targets.py` StargazingAndJurassicTargetsTest (rows on the
+  captured frames, needs [5.5e6, 750e9, 750e9], queue order, an end-to-end
+  check_page through a fake device: tile, tab, row, close; the export index);
+  test_targets, test_upgrade_targets (the pickaxe buy test now isolates the
+  queue), test_ui_nav, test_workflow_engine, test_workflow_safety,
+  test_game_data, test_config_safety, test_econ and others, node
+  test_dashboard_editors.
+- Unverified: the lit look of the star cost box (assumed the Buy red, mean red
+  >= 125, as every other Buy), and the purchase on both pages.
+
+### Upgrade Pickaxe: farm the bar its cost icon shows (owner, runtime)
+
+- Owner: "Fix the pickaxe farm targeting. That always changes, through every
+  resource." Seen so far: Omeletite 92-94, Resinite 95-97, Tricerastone (horn)
+  98, so not the ore_map order (Impactium was skipped) and no fixed `costs`
+  can hold; the wiki Upgrades page lists the cost type as "varies".
+- `features/upgrade_rows.py` `pickaxe_cost_bar(img, top)`: matches the row's
+  cost line (x 250-660, dy 36-100) against the 66 wiki bar sprites
+  (`images/workflows/menu/this_prestige/upgrades/bars/<Name>.png`, wiki
+  "File:<Name> Bar.png", 32 px) drawn at 54 px (the game's 27/16 scale) over
+  the box's median colour, lowest mean squared difference; a name only below
+  800 and with the runner-up at least 1.5x worse. ~5 ms per read.
+- `features/targets.py`: `check_upgrades_page` reads it on the Upgrade Pickaxe
+  row, logs "the row costs X now (was Y)" on a change, farms that bar in the
+  same run and saves it (`_bar_read` in the target progress file; stale after
+  a prestige). `step_costs(step)` puts the saved bar in place of the step's
+  `costs` for that row: the workflow cfg (`workflows._target_cfg`), claims,
+  the sell guard (`bars_still_needed`) and the World 3 check. The `costs` of
+  the step only stands until the first read. `Upgrade Pickaxe 99` lost its
+  `farm_floor` 77 (the read bar's best floor decides).
+- Checked on frames: Omeletite 366 vs 895 next (fixture 92/171), Tricerastone
+  228 vs 974 (the 98 crop), four World 2 rows 289-480 vs 3236+. Tests:
+  `PickaxeCostBarTest` (test_upgrade_rows), `test_the_upgrade_pickaxe_farms_the_bar_its_cost_icon_shows`
+  (test_upgrade_targets). Unverified live: the target is done at 99, so the
+  read runs only once a higher level is set; sprites for bars past the World 3
+  ores and icons other than bars are not covered.
+
+### Upgrade Pickaxe 99 farms floor 77 (the row's resource changed at 98) (runtime)
+
+- Watcher 05:00: 98/99 with "Resinite 2.34e10/4.25e10" unchanged for 2 h of
+  farming floor 76. The saved row crop (temp/targets) shows a white horn icon
+  from level 98, not the orange Resinite bar: the All Worlds row moved on to the
+  next resource (Impactium or Tricerastone; the horn suggests Tricerastone).
+  World 3 bars are not on the Currencies panel, so the data check could not
+  notice. The step now names Tricerastone and farms floor 77 (Impactium /
+  Tricerastone). Open: the bot still does not read the row's bar icon.
+
+### Target queue log: queued/done lines only when they change (runtime)
+
+- Watcher 2026-12-21 03:00: 814 "queued behind Upgrade Pickaxe 99 (armed)"
+  lines an hour (20 Workshop W3 batches every minute) plus the "done (...)"
+  lines of every finished step. `workflows._step_target_upgrade` now logs a
+  step's queued/done line only when it differs from the last one logged for
+  that step (`_target_quiet`); any other result logs as before.
+- Verified: test_targets (new case), test_upgrade_targets, test_workflow_engine.
 
 ### Manual Run clicks queue behind a busy workflow or lock (owner)
 
@@ -89,6 +240,54 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Unverified: none of this is checked in game. The epic card misread is fixed by PR #131.
 
 ## 2026-12-20
+
+### Workshop World 3 targets in batches of 5 (owner, runtime)
+
+- Owner: "Add all 3 of the workshop upgrades as targets. In batches of 5 (so
+  that it does max 5 of each then there are new targets for each with the
+  next 5, etc)." `config_workflows._workshop_w3_batches()` generates the
+  `target_upgrade` steps for the three Workshop World 3 rows: Bomb Damage
+  (cap 28), Morph Chance (33) and Pickaxe Damage (33), named after the level
+  each batch ends at ("Workshop W3 Bomb Damage 5", "... 10", ..., "... 28").
+  Each round goes cheapest first: Bomb Damage, Morph Chance, Pickaxe Damage.
+  That is 20 steps; the last batch of each row buys 3. They replace
+  "Workshop W3 Pickaxe Damage 7", which had made no purchases. Platinize 9
+  stays last (owner choice, after being told the late batches may block it
+  for a long time).
+- New label templates `workshop_w3_bomb_damage_tpl` and
+  `workshop_w3_morph_chance_tpl`, cut from
+  `tests/data/targets/workshop_w3_pickaxe_damage_0_33.png`. On that frame
+  each template scores 1.0 on its own row and below 0.6 on the others.
+- Verified: test_upgrade_targets (new batch test: order, caps, `read_row` for
+  all three rows) and test_targets. Running the 26 config/target modules
+  together shows 4 auto-fire failures in test_arbiter/test_autoplay. Unchanged
+  `runtime` fails the same 4, and both modules pass alone, so this is an
+  existing test-order leak.
+- Unverified: no batch has bought live yet. Workshop targets count their
+  purchases by step name, so a level bought by hand is not counted.
+
+### Drones back on at once after a star buff ends; a late Floor Select is closed (owner, runtime)
+
+- Owner: "Drone unpause is happening too slowly. When the game switches to
+  auto/delve mode the drones should be immediately turned back on." Log
+  14:35:13: the buff-end watcher released the park and queued the floor
+  check, which ran at 14:35:14 but still saw the star buff through the
+  BUFF_SEEN_S (10 s) grace and kept the park; the climb claim (floor Auto on,
+  right drone toggle running, same tick) came only at the next 30 s check,
+  14:36:05. `floors.release_buff_park` now clears `state.star_buff_seen_ts`.
+- 15:00:06: Floor Select opened after `_open_panel`'s 1.2 s wait, stayed open,
+  and hid the mine (no floor move, no toggle) until event_collect closed the
+  menu at 15:01:29. `_open_panel` takes one more 1.5 s look after a timeout and
+  closes a late panel.
+- Verified: test_autoplay (two new cases), star parity, detect_floor,
+  floor_auto, buff_zone, policy_activities.
+- Live 15:13:26 after that deploy: buff gone -> climb, floor Auto on, drones
+  running in the same second. But the right toggle row first paused them
+  (climb on floor 55, below DRONE_PAUSE_BELOW_FLOOR 62) and only the leave hook
+  of the floor Auto tap put them back. New fact `auto_floor` (the live floor
+  check's claim delves or has floor Auto on, `floors.claim_auto_floor`): the
+  right toggle runs, over the pause-below-floor row (for held floors).
+  Tests: test_policy_chain_drones.
 
 ### Fast pulse clicks and a hold comparison (owner)
 

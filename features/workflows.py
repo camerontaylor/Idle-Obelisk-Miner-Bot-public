@@ -1782,7 +1782,7 @@ def _target_cfg(step: dict) -> dict:
         "level": _num("level", 1),
         "arm_floor": _num("arm_floor", 0) if step.get("arm_floor") not in (None, "") else None,
         "farm_floor": _num("farm_floor", 0) if step.get("farm_floor") not in (None, "") else None,
-        "costs": targets.parse_costs(step.get("costs")),
+        "costs": targets.step_costs(step),
         "purchases": _num("purchases", 1),
         "min_charges": _num("min_charges", 1700),
         "check_every_s": _num("check_every_s", 300.0, float),
@@ -1790,12 +1790,17 @@ def _target_cfg(step: dict) -> dict:
         # The vein zone of the first cost (star preference, vein farming);
         # missing here until 2026-12-07, so neither ever ran from a workflow.
         "veins": str(step.get("veins") or ""),
+        # Owner 2026-12-22: the vein zone per next level ("11:Jungle,12:Volcano").
+        "veins_by_level": str(step.get("veins_by_level") or ""),
         # Buy only (features/targets.py): no holds or farming, `on_done`
         # settings once bought (owner 2026-12-13, platinized statues).
         "farm": step.get("farm", True) is not False,
         # Owner 2026-12-19 (Platinize 9, Tin): farm the bars while only the gem
         # cost (the last cost box) is short, instead of waiting for the gems.
         "gems_short_ok": step.get("gems_short_ok") is True,
+        # Owner 2026-12-22 (Upgrade Pickaxe): when the farm floor for the cost
+        # is not reached, let the next target farm instead of holding.
+        "skip_unreached": step.get("skip_unreached") is True,
         "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
         # Owner 2026-12-19: done from the stats export (features/game_data.py)
         # once stats[export_key] >= export_done_at, without opening the page.
@@ -1882,6 +1887,20 @@ def _targets_idle(steps) -> str:
     return ", ".join(f"{n} {k}" for k, n in counts.items())
 
 
+# 2026-12-21 (watcher): every target step logged its "queued behind ..." or
+# "done (...)" line on each one-minute pass (~50 lines a minute with the 20
+# Workshop W3 batches). Such a line is logged again only when it changes.
+_target_quiet_last: dict = {}
+
+
+def _target_quiet(name, msg) -> bool:
+    """True when this step's queued/done line repeats the last one logged."""
+    if _target_quiet_last.get(name) == msg:
+        return True
+    _target_quiet_last[name] = msg
+    return False
+
+
 def _step_target_upgrade(step: dict, wf: dict) -> bool:
     """Targeted upgrade (features/targets.py): bank bomb charges, then hold
     prestige and farm the bars of one Workshop / Construct Research row on
@@ -1890,14 +1909,19 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
     cfg = _target_cfg(step)
     skip = _target_skip(step, wf, cfg)
     if skip:
-        _log_step(f"[WF] target_upgrade: {skip}", wf)
+        if not _target_quiet(cfg["name"], skip):
+            _log_step(f"[WF] target_upgrade: {skip}", wf)
         return True
     screen, tap_, sleep = _game_io()
     is_upgrades = cfg["page"] == targets.UPGRADES_PAGE
     bought_before, armed_before = targets.bought(cfg["name"]), bool(getattr(targets, "_armed", False))
     result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg,
                           cancelled=_cancelled)
-    _log_step(f"[WF] target_upgrade: {result}", wf)
+    quiet = str(result).startswith("done (") and _target_quiet(cfg["name"], str(result))
+    if not quiet:
+        if not str(result).startswith("done ("):
+            _target_quiet_last.pop(cfg["name"], None)   # acting again: its next queued/done line logs
+        _log_step(f"[WF] target_upgrade: {result}", wf)
     bought_hit = str(result).startswith("bought") if is_upgrades else targets.bought(cfg["name"]) > bought_before
     if bought_hit:
         _note_hit(f"bought {cfg['name']}")
