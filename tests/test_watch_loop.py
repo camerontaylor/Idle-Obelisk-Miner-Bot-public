@@ -167,6 +167,15 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
         self.assertIn("capture failed", log.call_args.args[0])
         self._assert_released("no screenshot")
 
+    def test_error_while_preparing_the_frame_ends_a_live_hold(self):
+        self.get_screen_mock.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
+        self._live_hold()
+        with patch.object(watch_loop.floors, "on_mine", side_effect=RuntimeError("bad frame")), \
+                patch.object(watch_loop, "bot_log"):
+            self.assertEqual(watch_loop.tick(), 2.0)
+        self.assertIsNone(frames.latest())
+        self._assert_released("no screenshot")
+
     def test_emulator_restart_ends_a_live_hold(self):
         self._live_hold()
         with patch.object(state, "emulator_restarting", True):

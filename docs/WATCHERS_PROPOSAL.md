@@ -232,9 +232,11 @@ toggle command and tile go.
 - **`floor_manager` switched off** also stops its watchers. This replaces the rule of
   2026-12-12 that a watcher starts it whatever its switch says. (It is on.)
 - **Old definitions** are translated when loaded, for `config/user_workflows.json`:
-  `inactive` or `manual_only` gives `triggers: []` whatever `interval_s` says,
-  otherwise `interval_s` and `interval_variance_pct` become an `every_s` entry;
-  `display` is dropped. The shipped definitions are converted by hand, and the
+  `inactive` or `manual_only` gives no timer whatever `interval_s` says, otherwise
+  `interval_s` and `interval_variance_pct` become an `every_s` entry; `display` is
+  dropped. Then the watcher triggers of the shipped definition with the same slug
+  are added. If there are any, `inactive` and `enabled_default` are taken from the
+  shipped definition too: its watcher starts it today whatever those two say. The shipped definitions are converted by hand, and the
   editor saves the new form.
 - **Hit record:** `_note_hit` counts for every workflow, and the four steps call it.
   Gem statistics follow the `freebies` switch, as they follow the toggle today.
@@ -321,7 +323,7 @@ cannot be confused.
   capture (push, floor offers, tap checks, hold, `watchers.tick`, taps). PR 3
   replaces that call with the watch list.
 - The loop calls `action_hold.expire()` on every pass, also after a failed capture.
-  On a failed capture, an exception from `get_screen` or an emulator restart it
+  On a failed capture (any error up to the finished frame) or an emulator restart it
   calls `stars.on_frame(None)`: `stars` ends a hold and resets its buffer, tracks
   and `frame_ts` at once, with status "no screenshot" / "emulator restarting".
   `stars` also resets when the previous frame is more than 1 s older than this
@@ -361,9 +363,8 @@ cannot be confused.
   closed. Both prestige gates stay as they are, the one in `queue_run` for
   `auto_prestige` and the one in `_run_workflow` for `prestige`. Removing the master
   test must not touch them.
-- A translated old definition also takes the shipped definition's watcher triggers
-  for the same slug: the old form had no place for them, and a user file replaces
-  the shipped definitions whole.
+- Why a translated old definition takes the shipped watcher triggers: the old form had
+  no place for them, and a user file replaces the shipped definitions whole.
 - `config/validation.py` checks only the shape of `triggers`. The engine checks the
   watcher names when it loads or reloads, against a plain tuple of names in
   `features/watchers.py` (from PR 3: the watch list). The editor gets its list from

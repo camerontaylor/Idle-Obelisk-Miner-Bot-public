@@ -44,27 +44,31 @@ def _retry_s():
     return float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0))
 
 
+def _capture():
+    """The next Frame, or None when the capture or its preparation failed."""
+    before = time.time()
+    try:
+        img, _w, _h = get_screen(SLOT, max_age=0.0, force=True, color=True)
+        ts = time.time()
+        if img is None:
+            return None
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        on_mine = bool(floors.on_mine(gray))
+        img.setflags(write=False)      # shared with every consumer, read only
+        return Frame(img, gray, on_mine, before, ts)
+    except Exception as exc:
+        bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
+        return None
+
+
 def tick() -> float:
     """One pass: capture, publish, run the consumer. Returns seconds to wait
     before the next capture start."""
     action_hold.expire()
-    if getattr(state, "emulator_restarting", False):
+    frame = None if getattr(state, "emulator_restarting", False) else _capture()
+    if frame is None:
         stars.on_frame(None)       # end a hold at once and reset the star state
         return _retry_s()
-    before = time.time()
-    try:
-        img, _w, _h = get_screen(SLOT, max_age=0.0, force=True, color=True)
-    except Exception as exc:       # a failed capture, as when img is None
-        bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
-        img = None
-    ts = time.time()
-    if img is None:
-        stars.on_frame(None)
-        return _retry_s()
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    on_mine = bool(floors.on_mine(gray))
-    img.setflags(write=False)      # shared with every consumer, read only
-    frame = Frame(img, gray, on_mine, before, ts)
     frames.publish(frame)
     try:
         stars.on_frame(frame)
@@ -72,7 +76,7 @@ def tick() -> float:
         bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
         wait = _retry_s()
     else:
-        wait = PERIOD_S - (time.time() - before)
+        wait = PERIOD_S - (time.time() - frame.before)
     if _hurry_evt.is_set():
         _hurry_evt.clear()
         wait = 0.0
