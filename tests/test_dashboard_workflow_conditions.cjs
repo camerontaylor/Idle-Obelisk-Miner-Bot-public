@@ -275,3 +275,34 @@ test('a rejected second timer keeps the watcher edits and restores its selector'
     {watcher: 'exp_buff', priority: 'urgent', expires_s: 60, cooldown_s: 30},
   ]);
 });
+
+test('an empty every_s still identifies a timer row', () => {
+  const ed = editor([], true);
+  ed.run('wfeWatchers=["exp_buff"]');
+  ed.run('wfeData={wf:{steps:[],triggers:[{every_s:null}]}}');
+  const html = ed.run("renderTriggers(wfeData.wf.triggers,'wf')");
+  assert.match(html, /<option value="timer" selected>Timer<\/option>/);
+  assert.match(html, /data-wf-trigger="every_s"/);
+  assert.match(html, /data-wf-trigger="variance_pct"/);
+  assert.match(html, /disabled title="One timer per workflow"[^>]*>\+ Timer trigger/);
+  ed.run("addTrigger('wf','timer')");
+  assert.match(ed.toasts.at(-1)[0], /Only one timer/);
+  assert.equal(ed.run('wfeData.wf.triggers.length'), 1);
+  ed.run('wfeData={wf:{steps:[],triggers:[{every_s:null},{watcher:"exp_buff"}]}}');
+  const sel = {value:'timer'};
+  ed.context.sel = sel;
+  let collected = 0;
+  const original = ed.context.collectWorkflows;
+  ed.context.collectWorkflows = function(){ collected++; return original.apply(this, arguments); };
+  ed.run('onTriggerKindChange("wf", 1, "timer", sel)');
+  assert.equal(collected, 0);
+  assert.equal(sel.value, 'watcher');
+  assert.deepEqual(JSON.parse(ed.run('JSON.stringify(wfeData.wf.triggers)')), [
+    {every_s: null},
+    {watcher: 'exp_buff'},
+  ]);
+  ed.run('wfeData={wf:{steps:[],triggers:[{every_s:null},{every_s:60}]}}');
+  sel.value = 'watcher';
+  ed.run('onTriggerKindChange("wf", 0, "timer", sel)');
+  assert.equal(sel.value, 'timer');
+});

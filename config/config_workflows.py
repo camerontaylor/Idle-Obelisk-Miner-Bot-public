@@ -2414,7 +2414,8 @@ def _translate_old_workflow(slug, workflow):
     """Translate one pre-triggers definition in place (docs/WATCHERS_PROPOSAL.md).
 
     `inactive` or an old `manual_only` field gives no timer; otherwise the old
-    interval fields become the timer trigger. The shipped definition's watcher
+    interval fields become the timer trigger, except when the shipped workflow
+    has watcher triggers and no timer. The shipped definition's watcher
     triggers are then added: the old form had no place for them, and when there
     are any its `inactive` and `enabled_default` are the ones the watchers
     already ignored today."""
@@ -2423,15 +2424,16 @@ def _translate_old_workflow(slug, workflow):
     interval = workflow.pop("interval_s", 60.0)
     variance = workflow.pop("interval_variance_pct", None)
     workflow.pop("display", None)
+    shipped = _DEFAULT_WORKFLOWS.get(slug, {})
+    shipped_triggers = [t for t in (shipped.get("triggers") or []) if isinstance(t, dict)]
+    watcher_triggers = [copy.deepcopy(t) for t in shipped_triggers if "watcher" in t]
+    watcher_only = bool(watcher_triggers) and not any("every_s" in t for t in shipped_triggers)
     triggers = []
-    if not inactive and not manual_only:
+    if not inactive and not manual_only and not watcher_only:
         timer = {"every_s": interval}
         if variance not in (None, ""):
             timer["variance_pct"] = variance
         triggers.append(timer)
-    shipped = _DEFAULT_WORKFLOWS.get(slug, {})
-    watcher_triggers = [copy.deepcopy(t) for t in (shipped.get("triggers") or [])
-                        if isinstance(t, dict) and "watcher" in t]
     if watcher_triggers:
         triggers.extend(watcher_triggers)
         workflow["inactive"] = bool(shipped.get("inactive", False))

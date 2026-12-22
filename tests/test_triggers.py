@@ -673,13 +673,17 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertEqual(rt["last_status"], "off")
 
     def test_switch_off_drops_a_busy_watcher_run_when_the_lock_frees(self):
-        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "priority": "urgent", "cooldown_s": 0.0}])
         with self.w.state.ingame_action_lock:
             self.w.on_watcher_hit("x", "hit")
             self.w._scheduler_tick()
             self.assertEqual(rt["last_status"], "busy")
+            self.assertIn("floor_manager", self.w.state.workflows_waiting_urgent)
             with patch.object(self.w, "_save_auto"):
                 self.w.toggle_wf("floor_manager")
+            self.w._scheduler_tick()
+            self.assertIn("floor_manager", self.w._triggers)
+            self.assert_not_waiting("floor_manager")
         self.make_ready("floor_manager")
         self.w._scheduler_tick()
         self.w.tap.assert_not_called()
@@ -723,10 +727,26 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertEqual(self.w.tap.call_count, 1)
         self.assertEqual(rt["last_status"], "ok")
 
+    def test_an_explicit_again_survives_an_off_result(self):
+        self.helper("t")
+        now = time.time()
+        for origin, manual in (("feature", False), ("manual", True)):
+            with self.subTest(origin=origin):
+                entry = self.w._new_trigger("watcher x", "normal", 60, now, origin="watcher")
+                entry["state"] = "running"
+                entry["again"] = self.w._new_trigger(
+                    "dashboard" if manual else "a feature", "normal", 60, now,
+                    manual=manual, origin=origin)
+                self.w._triggers["t"] = entry
+                self.w._trigger_result("t", "off")
+                self.assertIn("t", self.w._triggers)
+                self.assertEqual(self.w._triggers["t"]["state"], "queued")
+                self.assertEqual(self.w._triggers["t"]["origin"], origin)
+
     def test_auto_off_between_the_due_check_and_the_start_drops_the_timer_run(self):
         wf, rt = self.add("w", [{"every_s": 60}], enabled=True)
         rt["next_due_ts"] = time.time() - 1
-        with patch.object(self.w, "_wf_auto_enabled", side_effect=[True, True, False]):
+        with patch.object(self.w, "_wf_auto_enabled", side_effect=[True, True, True, False]):
             self.w._scheduler_tick()
         self.w.tap.assert_not_called()
         self.assertEqual(rt["last_status"], "off")

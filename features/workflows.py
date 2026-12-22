@@ -3779,15 +3779,16 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
             lazy = {"slug": slug, "lock": lock, "held": False, "inputs": _active_inputs()}
             _lazy.run = lazy
 
+    top_level = not _call_stack
     with state.workflows_lock:
         prev_running = getattr(state, "workflows_running", None)
         state.workflows_running = slug
-    top_level = not _call_stack
+        if top_level:
+            _run_top[0] = slug
     if top_level:
         _step_runs.clear()
         _run_abort[0] = False
         _run_yield[0] = None
-        _run_top[0] = slug
         stuck_guard.run_started(slug)
     result = "error"
 
@@ -3831,7 +3832,8 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
         return result
     finally:
         if top_level:
-            _run_top[0] = None
+            with state.workflows_lock:
+                _run_top[0] = None
             stuck_guard.run_ended(slug, result)
         with state.workflows_lock:
             state.workflows_running = prev_running
@@ -4189,17 +4191,26 @@ def _sync_waiting():
     Smart Craft ignores entries older than 30 s), and remove the entries of
     every listed run that is no longer waiting: ran, expired, dropped, reload.
     A normal trigger is not listed before an attempt came back busy. Busy
-    auto runs are listed by the scheduler tick itself."""
+    auto runs are listed by the scheduler tick itself. A watcher entry whose
+    workflow Auto is off is not listed, nor in workflows_waiting_urgent."""
     global _urgent_listed, _manual_listed, _busy_listed
     now = time.time()
+    with state.workflows_lock:
+        auto_on = {slug: _wf_auto_enabled(slug, rt)
+                   for slug, rt in (getattr(state, "workflows", {}) or {}).items()
+                   if isinstance(rt, dict)}
     with _manual_lock:
+        def listed(slug, entry):
+            return entry.get("origin") != "watcher" or auto_on.get(slug, False)
         urgent = {slug: e["since"] for slug, e in _triggers.items()
-                  if e["state"] == "queued" and e["priority"] == "urgent"}
+                  if e["state"] == "queued" and e["priority"] == "urgent"
+                  and listed(slug, e)}
         clicks = {slug: e["since"] for slug, e in _triggers.items()
-                  if e["state"] == "queued" and e.get("manual") and slug not in urgent}
+                  if e["state"] == "queued" and e.get("manual") and slug not in urgent
+                  and listed(slug, e)}
         busy = {slug: e["since"] for slug, e in _triggers.items()
                 if e["state"] == "queued" and e.get("last") == "busy"
-                and slug not in urgent and slug not in clicks}
+                and slug not in urgent and slug not in clicks and listed(slug, e)}
     current = set(urgent) | set(clicks) | set(busy)
     with state.workflows_lock:
         waiting = getattr(state, "workflows_waiting", None)
@@ -4573,8 +4584,9 @@ def wake():
 
 def _cancel_if_running(slug: str):
     """A switch turned off: cancel only the running top-level workflow."""
-    if _run_top[0] == slug:
-        _cancel_evt.set()
+    with state.workflows_lock:
+        if _run_top[0] == slug:
+            _cancel_evt.set()
 
 
 def on_watcher_hit(name: str, hit=None):

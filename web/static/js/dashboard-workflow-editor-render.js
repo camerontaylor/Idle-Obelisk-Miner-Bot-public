@@ -94,7 +94,7 @@ function renderWorkflowEditor(preserveOpen){
 
 function renderTriggers(triggers, slug){
   const list = Array.isArray(triggers) ? triggers : [];
-  const hasTimer = list.some(t=>t && t.every_s != null);
+  const hasTimer = list.some(t=>t && 'every_s' in t);
   let h = `<div class="wfe-triggers" style="margin:6px 0;padding:6px 8px;border:1px dashed var(--border);border-radius:4px">`;
   h += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">`
     + `<span style="font-size:.62rem;font-weight:600">Triggers</span>`
@@ -103,7 +103,7 @@ function renderTriggers(triggers, slug){
     h += `<div style="font-size:.58rem;color:var(--text-dim);padding:2px 0">On demand only (Run button or a triggered feature).</div>`;
   }
   list.forEach((t,idx)=>{
-    const timer = !!t && t.every_s != null;
+    const timer = !!t && 'every_s' in t;
     h += `<div class="wfe-trigger" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px 0">`;
     h += `<select data-wf-trigger="kind" onchange="onTriggerKindChange(${jsArg(slug)},${idx},this.value,this)">`
       + `<option value="watcher" ${timer?'':'selected'}>Watcher</option>`

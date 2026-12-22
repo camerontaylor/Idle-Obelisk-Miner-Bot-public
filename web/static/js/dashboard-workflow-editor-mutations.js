@@ -66,7 +66,7 @@ function addTrigger(slug, kind){
   if(!wf) return;
   if(!Array.isArray(wf.triggers)) wf.triggers = [];
   if(kind === 'timer'){
-    if(wf.triggers.some(t=>t && t.every_s != null)){
+    if(wf.triggers.some(t=>t && 'every_s' in t)){
       showToast('Only one timer trigger per workflow', true);
       return;
     }
@@ -90,9 +90,9 @@ function onTriggerKindChange(slug, idx, wanted, sel){
   const openState = _wfeGetOpenState();
   const data = wfeData[slug];
   if(wanted === 'timer' && Array.isArray(data?.triggers)
-     && data.triggers.some((t,i)=>i !== idx && t && t.every_s != null)){
+     && data.triggers.some((t,i)=>i !== idx && t && 'every_s' in t)){
     const previous = data.triggers[idx];
-    if(sel) sel.value = previous && previous.every_s != null ? 'timer' : 'watcher';
+    if(sel) sel.value = previous && 'every_s' in previous ? 'timer' : 'watcher';
     showToast('Only one timer trigger per workflow', true);
     return;
   }

@@ -502,12 +502,14 @@ conditions read these values.
   optional `priority`, `expires_s`, `cooldown_s` default 15) and at most one
   timer (`every_s`, optional `variance_pct`); the old `interval_s`,
   `interval_variance_pct`, `display` and worker-trigger fields are rejected.
-  Load, reload and dashboard save check watcher names against `features.watchers.NAMES` and
+  Load and reload check watcher names against `features.watchers.NAMES` and
   translate an old saved definition: an active timed workflow's interval
   becomes a timer, inactive and previously manual-only definitions drop the timer, and
   the shipped watcher triggers for that slug are restored (adding watchers
   also takes the shipped `inactive` and `enabled_default`); a saved
-  `temp/workflow_auto.json` choice still wins. Each workflow's Auto switch
+  `temp/workflow_auto.json` choice still wins. Dashboard save also checks
+  watcher names, but requires the current shape and does not translate legacy
+  fields. Each workflow's Auto switch
   controls its watcher and timer triggers only; turning Auto off cancels the
   running top-level workflow and a queued watcher or timer run is dropped when
   its turn comes (re-checked after `_run_top` is set). A Run click, a feature

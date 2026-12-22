@@ -197,7 +197,7 @@ class WorkflowValidationTests(unittest.TestCase):
     def test_old_user_definitions_translate_to_triggers_and_shipped_watchers(self):
         module = helpers.load_module("workflow_loader_translation", "config/config_workflows.py")
         old = {
-            "buff_totem": {"inactive": True, "enabled_default": False, "interval_s": 600,
+            "buff_totem": {"inactive": False, "enabled_default": False, "interval_s": 600,
                            "interval_variance_pct": 0, "display": "watch", "steps": []},
             "stats_panel_open": {"inactive": True, "interval_s": 600, "display": "watch", "steps": []},
             "active": {"inactive": False, "manual_only": False, "interval_s": 90,

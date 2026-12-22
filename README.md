@@ -153,7 +153,7 @@ Select **Workflows** inside Configuration to manage definitions, including inact
 
 <img src="images/assets/readme-workflow-editor.jpg" width="680" alt="Expanded workflow with metadata, template-click steps and an If branch">
 
-Blank timer variance uses the global setting. A workflow with no triggers runs only on demand (Run click, watcher or feature trigger). **Inactive** excludes a definition from the dashboard's scheduled list; **Hide Inactive** only filters the editor list. Older saved definitions are translated when loaded: their interval becomes a timer, inactive or previously manual-only definitions drop it, and shipped watcher triggers are restored. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
+Blank timer variance uses the global setting. A workflow with no triggers runs only on demand (Run click or an explicit feature or workflow request). **Inactive** excludes a definition from the dashboard's scheduled list; **Hide Inactive** only filters the editor list. Older saved definitions are translated when loaded: their interval becomes a timer, inactive or previously manual-only definitions drop it, and shipped watcher triggers are restored. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
 
 ### Available step types
 
