@@ -195,7 +195,7 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertIsNone(self.w._run_top[0])
         self.w.tap.reset_mock()
         self.w.state.workflows_waiting_urgent = frozenset({"parent", "grainbow_fire"})
-        self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.assertEqual(self.w._run_workflow("parent", parent), "yielded")
         self.assertEqual(self.w.tap.call_count, 0)      # a different urgent trigger: yields before its steps
 
     def test_defer_step_is_validated(self):

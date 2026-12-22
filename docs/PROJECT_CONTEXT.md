@@ -372,10 +372,16 @@ conditions read these values.
   next) is dropped as a duplicate, one for the actually running target queues
   one further run. A click that coalesces onto a queued trigger preserves its
   priority and claim and gives it manual semantics and a manual lifetime from
-  the first click (repeated clicks do not restart that clock). The scheduler
-  runs urgent triggers, then dashboard clicks,
-  then normal triggers, at the start of a tick and again between due
-  workflows. `urgent` triggers are listed in `state.workflows_waiting` /
+  the first click (repeated clicks do not restart that clock). A queued
+  feature or manual run whose `yield_urgent` workflow gave way to an urgent
+  trigger stays queued and runs again after the urgent one, at most twice
+  more and never past its expiry (its origin, priority and claim stay; a
+  watcher run or timer run still reports `ok` and its next run does the rest).
+  A yielded run is subject to pause, cancel, Auto off and expiry like any
+  waiting run, and is listed while it waits. The scheduler runs urgent
+  triggers, yielded urgent retries, dashboard clicks, then normal triggers,
+  at the start of a tick and again between due workflows. `urgent` triggers
+  are listed in `state.workflows_waiting` /
   `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft
   yields at once); queued manual clicks are listed in `state.workflows_waiting`
   / `_since` only, and every listed run is removed on run, expiry, drop or
@@ -427,7 +433,7 @@ conditions read these values.
   unchanged-state return); `/api/state` reports no countdown during the hold
   (saved definitions and the key stay readable; there is no dashboard master
   switch). Normal triggered runs are listed in `workflows_waiting` only after
-  an attempt returned busy, like timer runs. Queue runs and notices
+  an attempt returned busy or yielded to retry, like timer runs. Queue runs and notices
   continuations take their origin from `_current_run_origin` (the running
   trigger entry's `manual`, `watcher` or `feature` origin); timer runs use its
   `"timer"` fallback. The `starting` line and the notices `queue_run` call use
@@ -1029,7 +1035,10 @@ rationale is not documented:
 - `yield_urgent` (workflow flag, 2026-12-05): before each step, including
   inside called helpers, the run ends early while an urgent trigger is queued
   (`state.workflows_waiting_urgent`, e.g. `grainbow_fire`) and releases the
-  lock; the top-level run reports `ok` and the next run does the rest. Set on
+  lock. A queued feature or manual run stays in the queue and runs again
+  after the urgent one, at most twice more and until its expiry; only then
+  (or for a timer or watcher run, whose next run does the rest) does the
+  top-level run report `ok`. Set on
   the bomb rotation workflows (Bomb-Rotation, its fire and gem-chain helpers,
   Cherry spend). Not for workflows that must close a page they opened
   (`event_collect` ends its visit inside its step instead).

@@ -3589,7 +3589,14 @@ def _urgent_waiting(wf: dict):
     # Founders-queued (urgent) rotation yielded to itself inside
     # bomb_rotation_fire and fired nothing (CodeRabbit, PR #52).
     own = {getattr(state, "workflows_running", None), _run_top[0], *_call_stack}
-    return tuple(sorted(u for u in urgent if u not in own))
+    current = {slug for slug in own if slug}
+    # A feature or manual run queued again after giving way to us must not
+    # make us give way back to it: that pair would only burn its retries.
+    with _manual_lock:
+        return tuple(sorted(
+            u for u in urgent
+            if u not in own
+            and not (set((_triggers.get(u) or {}).get("yield_wait") or ()) & current)))
 
 
 def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: list) -> str:
@@ -3799,9 +3806,10 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so another workflow or feature action cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
-    Returns: "ok" | "busy" | "no_game" | "cancelled" | "error" | "paused" | "off"
-    ("yielded" only from a nested call: a yield_urgent run gave way;
-    "paused": the dashboard pause came before a lock-free run's first input)
+    Returns: "ok" | "busy" | "no_game" | "cancelled" | "error" | "paused" | "off" |
+    "yielded" (a yield_urgent run gave way; the queue retries feature and
+    manual runs, while timer and watcher callers treat it as ok)
+    ("paused": the dashboard pause came before a lock-free run's first input)
     `triggered`: a queued trigger run (manual=True on the queue); it runs
     lock-free like a scheduled one. Only a dashboard click takes the lock at
     the start. `needs_auto`: a timer or watcher run: the Auto switch is
@@ -3922,7 +3930,6 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
             result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
         if result == "yielded" and top_level:
             _log(f"[WF:{slug}] ended early for {list(_run_yield[0] or ())}", wf)
-            result = "ok"
         elif result == "ok":
             _log(f"[WF:{slug}] completed", wf)
         return result
@@ -4415,7 +4422,8 @@ def _new_trigger(source: str, priority: str, expires_s, now: float, manual: bool
             "source": source, "priority": priority, "expires_s": max(1.0, expires),
             "attempts": 0, "last": "", "again": None, "manual": bool(manual),
             "origin": origin or ("manual" if manual else "feature"),
-            "watcher_hit": watcher_hit or ""}
+            "watcher_hit": watcher_hit or "", "yield_retries": 0, "yield_wait": (),
+            "yield_hits": []}
 
 
 def _mark_manual(entry: dict, now: float):
@@ -4458,10 +4466,11 @@ def _note_trigger(slug: str, **fields):
 
 def _sync_waiting():
     """List urgent triggers, queued manual clicks and normal triggers that
-    wait in workflows_waiting after a busy attempt (refreshed every tick,
-    Smart Craft ignores entries older than 30 s), and remove the entries of
-    every listed run that is no longer waiting: ran, expired, dropped, reload.
-    A normal trigger is not listed before an attempt came back busy. Busy
+    wait in workflows_waiting after a busy attempt or a yielded pass waiting
+    to retry (refreshed every tick, Smart Craft ignores entries older than
+    30 s), and remove the entries of every listed run that is no longer
+    waiting: ran, expired, dropped, reload. A normal trigger is not listed
+    before an attempt came back busy or yielded. Busy
     auto runs are listed by the scheduler tick itself. A watcher entry whose
     workflow Auto is off is not listed, nor in workflows_waiting_urgent."""
     global _urgent_listed, _manual_listed, _busy_listed
@@ -4480,7 +4489,7 @@ def _sync_waiting():
                   if e["state"] == "queued" and e.get("manual") and slug not in urgent
                   and listed(slug, e)}
         busy = {slug: e["since"] for slug, e in _triggers.items()
-                if e["state"] == "queued" and e.get("last") == "busy"
+                if e["state"] == "queued" and e.get("last") in ("busy", "yielded")
                 and slug not in urgent and slug not in clicks and listed(slug, e)}
     current = set(urgent) | set(clicks) | set(busy)
     with state.workflows_lock:
@@ -4519,11 +4528,12 @@ def _queue_ready() -> bool:
 
 
 def _queue_rank(entry: dict) -> int:
-    """Run order on the queue: urgent triggers (0), dashboard clicks (1), then
-    normal triggers (2)."""
+    """Run order on the queue: urgent triggers (0), urgent runs queued again
+    after giving way (1, so the urgent workflow they yielded to goes first),
+    dashboard clicks (2), then normal triggers (3)."""
     if entry["priority"] == "urgent":
-        return 0
-    return 1 if entry.get("manual") else 2
+        return 1 if int(entry.get("yield_retries", 0) or 0) else 0
+    return 2 if entry.get("manual") else 3
 
 
 def _drain_manual_queue():
@@ -4563,19 +4573,47 @@ def _requeue(slugs):
     _sync_waiting()
 
 
-def _trigger_result(slug, result, started_ts=None):
+def _trigger_result(slug, result, started_ts=None, yielded_for=(), yielded_hits=()):
     """After a queue run: retry a run (trigger or manual click) that could not
     start (lock busy, game not running, paused); otherwise it is done. A run
-    that arrived while it ran becomes the next pending entry."""
+    that arrived while it ran becomes the next pending entry. A feature or
+    manual run that yielded to an urgent workflow stays queued to run after
+    it, at most twice more and never past its expiry; a watcher run (or a
+    run at its retry limit) finishes as ok. Returns the effective result
+    ("yielded" while it is queued again)."""
     now = time.time()
     started_ts = now if started_ts is None else started_ts
     with _manual_lock:
         entry = _triggers.get(slug)
         if entry is None or entry["state"] != "running":
-            return                       # not a queue run (entry already dropped)
+            return result                # not a queue run (entry already dropped)
         entry["attempts"] += 1
-        entry["last"] = result
-        if result == "off":
+        requeued = False
+        if result == "yielded":
+            origin = entry.get("origin") or ("manual" if entry.get("manual") else "feature")
+            retries = int(entry.get("yield_retries", 0) or 0)
+            if (origin in ("feature", "manual") and retries < 2
+                    and _trigger_age(entry, now) < entry["expires_s"]):
+                entry["last"] = "yielded"
+                entry["yield_retries"] = retries + 1
+                entry["yield_wait"] = tuple(yielded_for or ())
+                entry["state"] = "queued"
+                entry["retry_at"] = 0.0
+                hits = list(entry.get("yield_hits") or [])
+                for reason in yielded_hits or ():
+                    if reason not in hits:
+                        hits.append(reason)
+                entry["yield_hits"] = hits
+                requeued = True
+            else:
+                result = "ok"            # only now is a yielded run done
+                entry["last"] = result
+                entry["yield_wait"] = ()
+        if requeued:
+            ran = False
+        elif result == "off":
+            entry["last"] = result
+            entry["yield_hits"] = []
             again = entry.get("again")
             if again is not None and (again.get("manual") or again.get("origin") != "watcher"):
                 again["state"] = "queued"
@@ -4585,6 +4623,8 @@ def _trigger_result(slug, result, started_ts=None):
                 _triggers.pop(slug, None)
             ran = False
         elif result in ("busy", "no_game", "paused"):
+            entry["last"] = result
+            entry["yield_wait"] = ()
             again = entry.get("again")
             if again is not None:        # coalesce: still one pending run
                 if again["priority"] == "urgent":
@@ -4610,6 +4650,9 @@ def _trigger_result(slug, result, started_ts=None):
             entry["retry_at"] = now + delay
             ran = False
         else:
+            entry["last"] = result
+            entry["yield_wait"] = ()
+            entry["yield_hits"] = []
             waited = _trigger_age(entry, started_ts)
             again = entry.get("again")
             if again is not None:
@@ -4617,13 +4660,18 @@ def _trigger_result(slug, result, started_ts=None):
             else:
                 _triggers.pop(slug, None)
             ran = True
-    if ran:
+    if requeued:
+        _log(f"[WORKFLOWS] {_trigger_desc(slug, entry)} yielded to "
+             f"{list(entry['yield_wait']) or 'an urgent workflow'}; queued again "
+             f"(retry {entry['yield_retries']}/2, {entry['attempts']} attempt(s))")
+    elif ran:
         _log(f"[WORKFLOWS] {_trigger_desc(slug, entry)} "
              f"ran after {waited:.0f}s wait ({entry['attempts']} attempt(s)) -> {result}"
              + ("; one more run queued" if again is not None else ""))
         _note_trigger(slug, trigger_last_outcome=f"ran ({result})", trigger_last_wait_s=round(waited, 1),
                       trigger_last_ts=now)
     _sync_waiting()
+    return "yielded" if requeued else result
 
 
 def _drop_triggers(reason: str, keep=None):
@@ -4688,6 +4736,10 @@ def _run_queue() -> bool:
                              and not entry.get("manual"))
             needs_auto = triggered_run and entry.get("origin") == "watcher"
             watcher_hit = entry.get("watcher_hit") if entry and entry.get("origin") == "watcher" else ""
+            if entry is not None and entry.get("yield_hits"):
+                _run_hits[:] = list(entry["yield_hits"])
+            if entry is not None:
+                entry["yield_wait"] = ()
             _queue_executing[0] = slug
         state.delve_claim_run = claim_token
         if claim_token:
@@ -4709,11 +4761,13 @@ def _run_queue() -> bool:
                     inputs_sent = bool(getattr(_run_input, "sent", False))
             finally:
                 state.delve_claim_run = None
+            yielded_for = tuple(_run_yield[0] or ()) if result == "yielded" else ()
+            yielded_hits = tuple(_run_hits) if result == "yielded" else ()
+            result = _trigger_result(slug, result, started, yielded_for, yielded_hits)
             if claim_token and result == "ok":
                 state.delve_claim_landed = time.time()
                 if getattr(state, "delve_claim_token", None) == claim_token:
                     state.delve_claim_token = None
-            _trigger_result(slug, result, started)
         finally:
             with _manual_lock:
                 if _queue_executing[0] == slug:
@@ -4733,11 +4787,20 @@ def _run_queue() -> bool:
                     _run_hits[:] = [watcher_hit]
             if result == "off":
                 rt["next_due_ts"] = 0.0
-            elif _timer_trigger(wf) is not None and result not in ("busy", "no_game", "paused"):
+            elif (_timer_trigger(wf) is not None
+                  and result not in ("busy", "no_game", "paused", "yielded")):
                 rt["next_due_ts"] = _next_due(wf)
-            _apply_defer(rt)
-            hits = None if result == "off" else _record_hits(slug, wf, rt)
+            if result == "yielded":
+                hits = None         # retried from the start; count only the final pass
+            else:
+                _apply_defer(rt)
+                hits = None if result == "off" else _record_hits(slug, wf, rt)
         _save_hits(hits)
+        if result != "yielded":
+            with _manual_lock:
+                entry = _triggers.get(slug)
+                if entry is not None and entry.get("yield_hits"):
+                    entry["yield_hits"] = []
         if _cancel_evt.is_set():
             _requeue(items[index + 1:])
             return True
@@ -4795,6 +4858,8 @@ def _scheduler_tick():
         _reset_defer()
         started = time.time()
         result = _run_workflow(slug, wf, manual=False, needs_auto=True, origin="timer")
+        if result == "yielded":
+            result = "ok"               # timer runs keep their next-run-does-the-rest
         if result == "off":
             with state.workflows_lock:
                 rt["last_status"] = result

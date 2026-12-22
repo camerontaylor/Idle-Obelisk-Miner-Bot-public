@@ -231,9 +231,12 @@ toggle command and tile go.
   pause is lost on purpose: a totem used later would be wasted.) Runs that were
   queued before the pause survive it, as today.
 - **Priority stays `normal` for the four converted workers.** `urgent` makes bomb
-  rotations with `yield_urgent` stop half-way until their next interval; that is
-  meant for Grainbow. A normal triggered run is listed in `workflows_waiting` once
-  an attempt came back busy, as timer runs are, so Smart Craft yields to it. Do not
+  rotations with `yield_urgent` stop half-way; a queued feature or manual run
+  then stays queued and runs again after the urgent one, at most twice more
+  and until its expiry, while a timer or watcher run's next interval does the
+  rest. That is meant for Grainbow. A normal triggered run is listed in
+  `workflows_waiting` once an attempt came back busy or yielded to retry, as
+  timer runs are, so Smart Craft yields to it. Do not
   list every queued run there: mine holds, the overlay guard and the transmute
   hold read it too.
 - **One lock rule.** The four steps use the engine's lock at the first tap, like

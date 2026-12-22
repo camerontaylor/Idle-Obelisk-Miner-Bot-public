@@ -787,7 +787,7 @@ class YieldUrgentTests(_Engine):
                                                   {"type": "call_workflow", "target": "helper"},
                                                   {"type": "tap_xy", "x": 9, "y": 9}]}
         with patch.dict(self.w.cfg_wf.WORKFLOWS, {"helper": helper}):
-            self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+            self.assertEqual(self.w._run_workflow("parent", parent), "yielded")
         self.assertEqual([c[0] for c in calls], [1, 2])
         self.assertFalse(self.w.state.ingame_action_lock.locked())
         # The next run starts fresh (and runs to the end once nothing waits).
