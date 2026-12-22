@@ -79,6 +79,23 @@ class WatcherHostTests(unittest.TestCase):
         self.assertAlmostEqual(st["last_cost_ms"], 200.0, places=6)
         self.assertAlmostEqual(st["max_cost_ms"], 200.0, places=6)
 
+    def test_a_repeating_error_is_logged_once_a_minute_and_counted_every_time(self):
+        check = Mock(side_effect=[ValueError("same")] * 4)
+        w = self.w.Watcher("flaky", check, needs_mine=False)
+        for now in (1.0, 2.0, 30.0, 61.0):
+            self.w.run([w], make_frame(object()), now=now)
+        logs = [c.args[0] for c in self.log.call_args_list if "error:" in c.args[0]]
+        self.assertEqual(len(logs), 2)             # at 1 s and at 61 s
+        self.assertEqual(w.errors, 4)
+        check.side_effect = [ValueError("changed")] * 3
+        for now in (62.0, 70.0, 125.0):
+            self.w.run([w], make_frame(object()), now=now)
+        logs = [c.args[0] for c in self.log.call_args_list if "error:" in c.args[0]]
+        self.assertEqual(len(logs), 4)             # new text at 62 s, same text at 125 s
+        self.assertIn("ValueError: changed", logs[2])
+        self.assertIn("ValueError: changed", logs[3])
+        self.assertEqual(w.errors, 7)
+
     def test_no_frame_or_game_not_running_calls_on_gap_only(self):
         gap = Mock()
         check = Mock(return_value="hit")

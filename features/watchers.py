@@ -50,6 +50,8 @@ class Watcher:
     max_cost_ms: float = 0.0
     hit_times: collections.deque = field(default_factory=collections.deque)
     _slow_log_ts: float = 0.0
+    _error_log_ts: float = 0.0
+    _error_log_text: str = ""
 
     def due(self, now: float) -> bool:
         return self.every_s <= 0 or now - self.last_run_ts >= self.every_s
@@ -69,7 +71,13 @@ def _error(w: Watcher, exc: Exception, now: float) -> None:
     w.errors += 1
     w.last_error = f"{type(exc).__name__}: {exc}"
     w.last_error_ts = now
-    bot_log(f"[WATCH] {w.name} error: {w.last_error}", "FULL")
+    # A failing check can run every frame (~8000 lines/hour). Log at most
+    # once a minute per watcher, or once when the error text changes.
+    if (not w._error_log_ts or w.last_error != w._error_log_text
+            or now - w._error_log_ts >= SLOW_LOG_EVERY_S):
+        w._error_log_ts = now
+        w._error_log_text = w.last_error
+        bot_log(f"[WATCH] {w.name} error: {w.last_error}", "FULL")
 
 
 def _gap(watchers, now: float) -> dict:
