@@ -15,7 +15,8 @@ import config.app_state as state
 import config.settings as s
 from config import config_workflows as cw
 from config import registry
-from features import buff_zone, floors, items, watchers, workflows
+from core.frames import Frame
+from features import buff_zone, floors, items, watch_list, watchers, workflows
 
 ROOT = Path(__file__).resolve().parents[1]
 HUD = ROOT / "tests/data/hud"
@@ -301,50 +302,35 @@ class SuperStarBuffTests(unittest.TestCase):
 
 
 class WatcherWiringTests(unittest.TestCase):
-    def setUp(self):
-        self.saved = list(watchers.registered())
-        for w in self.saved:
-            watchers.unregister(w.name)
-        self.addCleanup(lambda: [watchers.unregister(w.name) for w in watchers.registered()]
-                        or [watchers.register(w) for w in self.saved])
-
-    def test_registration_and_flags(self):
-        buff_zone.register_watchers()
-        start = watchers.get("star_buff_start")
-        self.assertEqual((start.needs_mine, start.fast), (True, True))
+    def test_watch_list_values_and_triggers(self):
+        start = watch_list.get("star_buff_start")
+        self.assertEqual((start.needs_mine, start.every_s), (True, 0.0))
         start_trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
                              if t.get("watcher") == "star_buff_start")
         self.assertEqual((start_trigger["priority"], start_trigger["expires_s"], start_trigger["cooldown_s"]),
                          ("urgent", 60.0, 30.0))
-        rech = watchers.get("buff_bomb_recharge")
-        self.assertEqual((rech.needs_mine, rech.fast), (True, True))
+        rech = watch_list.get("buff_bomb_recharge")
+        self.assertEqual((rech.needs_mine, rech.every_s), (True, 0.0))
         self.assertEqual(cw.WORKFLOWS["buff_totem"]["triggers"],
                          [{"watcher": "buff_bomb_recharge", "priority": "urgent",
                            "expires_s": 45.0, "cooldown_s": 30.0}])
-        self.assertTrue(watchers.get("buff_zone_capture").fast)
-
-    def test_fast_only_runs_only_fast_watchers(self):
-        seen = []
-        watchers.register(watchers.Watcher("slow", lambda f, g, n: seen.append("slow"), needs_mine=False))
-        watchers.register(watchers.Watcher("quick", lambda f, g, n: seen.append("quick"),
-                                           needs_mine=False, fast=True))
-        watchers.tick(None, None, now=1.0, on_mine=True, fast_only=True)
-        self.assertEqual(seen, ["quick"])
-        watchers.tick(None, None, now=2.0, on_mine=True)
-        self.assertEqual(seen, ["quick", "slow", "quick"])
+        self.assertEqual(watch_list.get("buff_zone_capture").every_s, 1.0)
 
     def test_rising_edge_reports_the_watcher_hit(self):
         buff_zone.reset()
-        buff_zone.register_watchers()
+        w = watch_list.get("star_buff_start")
         on, off = frame("star_gen_buff_active.png"), frame("no_star_gen_buff.png")
         hits = []
-        with mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True), \
+        with mock.patch.object(watchers.state, "game_running", True), \
+                mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True), \
                 mock.patch.object(floors, "buff_parked", return_value=False), \
                 mock.patch.object(buff_zone, "bot_log"), mock.patch("features.watchers.bot_log"), \
                 mock.patch.object(workflows, "on_watcher_hit",
                                   side_effect=lambda name, hit: hits.append(name)):
             for k, img in enumerate([off, on, on, on, on]):
-                watchers.tick(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), now=500.0 + k, on_mine=True, fast_only=True)
+                ts = 500.0 + k
+                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                watchers.run([w], Frame(img, gray, True, ts - 0.1, ts), now=ts)
         self.assertEqual(hits.count("star_buff_start"), 1)   # the detector reports a rising edge once
 
 
@@ -542,18 +528,9 @@ class ExpBuffDetectorTests(unittest.TestCase):
             self.assertIsNone(buff_zone.exp_buff_detect(frame("exp_3x_buff_floor58.png"), None, 10.0))
         self.assertEqual(state.exp_buff_seen_ts, 0.0)
 
-    def test_registered_fast_on_the_floor_manager(self):
-        saved = list(watchers.registered())
-        def restore():
-            # Separate loops: `[...] or [...]` never ran the restore (CodeRabbit, PR #120).
-            for w in watchers.registered():
-                watchers.unregister(w.name)
-            for w in saved:
-                watchers.register(w)
-        self.addCleanup(restore)
-        buff_zone.register_watchers()
-        w = watchers.get("exp_buff")
-        self.assertEqual((w.needs_mine, w.fast), (True, True))
+    def test_in_the_watch_list_for_the_floor_manager(self):
+        w = watch_list.get("exp_buff")
+        self.assertEqual((w.needs_mine, w.every_s), (True, 0.0))
         trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
                        if t.get("watcher") == "exp_buff")
         self.assertEqual((trigger["priority"], trigger["expires_s"], trigger["cooldown_s"]),
@@ -623,17 +600,8 @@ class StarburstTests(unittest.TestCase):
             self.assertFalse(buff_zone.skip_stars())
 
     def test_the_watcher_runs_on_every_mine_frame(self):
-        saved = list(watchers.registered())
-        def restore():
-            # Separate loops: `[...] or [...]` never ran the restore (CodeRabbit, PR #120).
-            for w in watchers.registered():
-                watchers.unregister(w.name)
-            for w in saved:
-                watchers.register(w)
-        self.addCleanup(restore)
-        buff_zone.register_watchers()
-        w = watchers.get("starburst_buff")
-        self.assertEqual((w.fast, w.needs_mine), (True, True))
+        w = watch_list.get("starburst_buff")
+        self.assertEqual((w.every_s, w.needs_mine), (0.0, True))
         self.assertFalse(any(t.get("watcher") == "starburst_buff"
                              for wf in cw.WORKFLOWS.values() for t in wf.get("triggers", [])))
 

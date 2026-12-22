@@ -25,11 +25,11 @@ its first frame; a full gauge after a visit that claimed nothing is logged as
 a failure (frame dumped).
 
 When a visit runs:
-  * the "freebie_gauge" watcher (features/watchers.py, hosted by the Stars
-    worker on frames it already takes, mine screen only) reads the gauge
-    every FREEBIES_GAUGE_EVERY_S and requests a visit once it reaches
-    FREEBIES_GAUGE_TRIGGER; while the gauge stays high (failed visit) it
-    asks again at most every FREEBIES_CHECK_INTERVAL_S_FIRST;
+  * the "freebie_gauge" watcher (features/watch_list.py, every 10 s on
+    mine frames) reads the gauge and requests a visit once it reaches
+    FREEBIES_GAUGE_TRIGGER; until PR 5 the watch list requests the visit
+    directly, and while the gauge stays high (failed visit) it asks again
+    at most every FREEBIES_CHECK_INTERVAL_S_FIRST;
   * a safety-net visit FREEBIES_SAFETY_INTERVAL_S after the last visit (or
     the worker start), in case the gauge cannot be read or Stars is off;
   * the dashboard toggle switching Freebies on.
@@ -260,19 +260,6 @@ def gauge_detect(img, _gray_img=None, now=None):
     else:
         _gauge_full_episode = False
     return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
-
-
-def register_watcher():
-    """Register the passive gauge watcher (idempotent; replaces by name)."""
-    global _visit_request_ts
-    _visit_request_ts = 0.0     # a fresh watcher registration starts with the cooldown clear
-    from features import watchers
-    watchers.register(watchers.Watcher(
-        "freebie_gauge", gauge_detect,
-        every_s=float(getattr(s, "FREEBIES_GAUGE_EVERY_S", 30.0)),
-        needs_mine=True,
-        act=request_visit,
-        error_log="[FREEBIES] gauge watcher error"))
 
 
 def _label(gray):
@@ -635,10 +622,6 @@ def start():
     _visit_requested = False
     _next_safety_ts = time.time() + _check_interval()
     _stop_evt.clear()
-    try:
-        register_watcher()
-    except Exception as exc:
-        _log(f"[FREEBIES] gauge watcher registration failed: {type(exc).__name__}: {exc}")
     _thread = threading.Thread(target=_worker, daemon=True, name="freebies-worker")
     _thread.start()
 

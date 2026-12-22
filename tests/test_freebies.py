@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from flask import Flask
 
+import config.app_state as state
 from config.user_overrides import normalize_user_settings, apply_overrides_to_settings
 import test_action_results as action_results
 import test_screenshot_consumers as consumers
@@ -156,13 +157,12 @@ class FreebieScheduleTests(unittest.TestCase):
 
     def test_start_resets_phase_once_and_keeps_statistics_hook(self):
         self.feature._last_visit_ok = True
-        with patch.object(self.feature.threading, "Thread") as thread, \
-             patch.object(self.feature, "register_watcher") as register:
+        with patch.object(self.feature.threading, "Thread") as thread:
             self.feature.start()
             self.feature.start()
         thread.assert_called_once()
         thread.return_value.start.assert_called_once()
-        register.assert_called_once()
+        self.assertFalse(hasattr(self.feature, "register_watcher"))
         self.assertFalse(self.feature._last_visit_ok)
         self.assertFalse(self.feature._visit_requested)     # no visit at startup: the gauge decides
         self.assertEqual(self.feature._next_safety_ts, 100 + 10800)
@@ -324,25 +324,27 @@ class FreebieGaugeWatcherTests(unittest.TestCase):
     """Passive trigger: the shop-button gauge on the Stars worker's mine frames."""
     def setUp(self):
         import cv2
-        import types as _types
-        from unittest.mock import Mock
         action_results.FreebieResultTests.setUp(self)
         self.state.freebies_enabled = True
         self.feature._visit_requested = False
+        self.feature._visit_request_ts = 0.0
         self.feature._wake_evt.clear()
         self.feature._stop_evt.clear()
         self.feature._gauge_failures = 0
         self.feature._gauge_fail_log_ts = 0.0
         self.frame = lambda name: cv2.imread(str(ROOT / f"tests/data/freebies/{name}.png"))
-        self.w = load_module("watchers_freebie_under_test", "features/watchers.py")
-        self.w.state, self.w.bot_log = _types.SimpleNamespace(), Mock()
-        import features
-        patcher = patch.dict(sys.modules, {"features.watchers": self.w})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        attr = patch.object(features, "watchers", self.w, create=True)
-        attr.start()
-        self.addCleanup(attr.stop)
+        from core.frames import Frame
+        from features import watch_list, watchers, workflows
+        import features as features_pkg
+        self.Frame = Frame
+        self.watchers = watchers
+        self.watcher = watch_list.get("freebie_gauge")
+        self.watcher.last_run_ts = 0.0
+        for p in (patch.object(state, "game_running", True),
+                  patch.object(features_pkg, "freebies", self.feature, create=True),
+                  patch.object(workflows, "on_watcher_hit", return_value=None)):
+            p.start()
+            self.addCleanup(p.stop)
 
     def packs(self, banked, lit=None):
         action_results.FreebieResultTests.packs(self, banked, lit)
@@ -395,26 +397,25 @@ class FreebieGaugeWatcherTests(unittest.TestCase):
         self.assertIn("on 3 mine frame(s)", logs[1])
 
     def test_watcher_requests_a_visit_once_per_cooldown_and_only_on_the_mine(self):
-        self.feature.register_watcher()
-        watcher = self.w.get("freebie_gauge")
-        self.assertEqual((watcher.every_s, watcher.needs_mine), (30, True))
+        watcher = self.watcher
+        self.assertEqual((watcher.every_s, watcher.needs_mine), (10, True))
         full = self.frame("mine_gauge_full")
         with patch.object(self.feature.time, "time", side_effect=[1000.0, 1030.0, 1300.0]):
-            self.w.tick(full, None, now=1000.0, on_mine=False)
+            self.watchers.run([watcher], self.Frame(full, None, False, 999.9, 1000.0), now=1000.0)
             self.assertFalse(self.feature._visit_requested)
-            self.w.tick(full, None, now=1000.0, on_mine=True)
+            self.watchers.run([watcher], self.Frame(full, None, True, 999.9, 1000.0), now=1000.0)
             self.assertTrue(self.feature._visit_requested)
             self.assertTrue(self.feature._wake_evt.is_set())
             self.feature._visit_requested = False
-            self.w.tick(full, None, now=1030.0, on_mine=True)     # hit again, inside the cooldown
+            self.watchers.run([watcher], self.Frame(full, None, True, 1029.9, 1030.0), now=1030.0)
             self.assertFalse(self.feature._visit_requested)
-            self.w.tick(full, None, now=1300.0, on_mine=True)     # gauge still full after 300 s: ask again
+            self.watchers.run([watcher], self.Frame(full, None, True, 1299.9, 1300.0), now=1300.0)
             self.assertTrue(self.feature._visit_requested)
 
     def test_partial_gauge_never_requests(self):
-        self.feature.register_watcher()
         for now in (1000.0, 1030.0, 1400.0):
-            self.w.tick(self.frame("mine_gauge_partial"), None, now=now, on_mine=True)
+            img = self.frame("mine_gauge_partial")
+            self.watchers.run([self.watcher], self.Frame(img, None, True, now - 0.1, now), now=now)
         self.assertFalse(self.feature._visit_requested)
 
 

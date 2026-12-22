@@ -1,85 +1,122 @@
-"""Watcher host (features/watchers.py): due times, one on_mine check per tick,
-observe_only, act, trigger with cooldown, error isolation and status."""
+"""Watcher host (features/watchers.py): list order, due times, Frame checks,
+needs_mine, hits to workflows, error isolation, slow log and status."""
 import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
 
+from core.frames import Frame
 from test_founders import load_module
+
+
+def frame(on_mine=True, ts=100.0):
+    return Frame(object(), object(), on_mine, ts - 0.1, ts)
 
 
 class WatcherHostTests(unittest.TestCase):
     def setUp(self):
-        self.state = types.SimpleNamespace()
+        self.state = types.SimpleNamespace(game_running=True)
         self.log = Mock()
         self.w = load_module("watchers_host_under_test", "features/watchers.py")
         self.w.state, self.w.bot_log = self.state, self.log
+        self.w.time = types.SimpleNamespace(time=lambda: 100.0, perf_counter=lambda: 0.0)
 
-    def test_every_s_and_registration_order(self):
+    def test_list_order_and_every_s_due_times(self):
         seen = []
-        self.w.register(self.w.Watcher("a", lambda f, g, n: seen.append("a"), needs_mine=False))
-        self.w.register(self.w.Watcher("b", lambda f, g, n: seen.append("b"), every_s=10, needs_mine=False))
-        self.w.tick(None, None, now=100.0)
-        self.w.tick(None, None, now=105.0)
-        self.w.tick(None, None, now=110.0)
+        W = self.w.Watcher
+        ws = [W("a", lambda f: seen.append("a"), needs_mine=False),
+              W("b", lambda f: seen.append("b"), every_s=10, needs_mine=False)]
+        self.w.run(ws, frame(), now=100.0)
+        self.w.run(ws, frame(ts=105.0), now=105.0)
+        self.w.run(ws, frame(ts=110.0), now=110.0)
         self.assertEqual(seen, ["a", "b", "a", "a", "b"])
 
-    def test_on_mine_is_computed_once_and_only_when_needed(self):
-        on_mine = Mock(return_value=False)
-        mine_only = Mock(return_value="hit")
+    def test_every_s_zero_runs_each_pass_and_skips_mine_only_off_the_mine(self):
+        mine_only = Mock(return_value=None)
         anywhere = Mock(return_value=None)
-        self.w.register(self.w.Watcher("m1", mine_only))
-        self.w.register(self.w.Watcher("m2", mine_only))
-        self.w.register(self.w.Watcher("any", anywhere, needs_mine=False))
-        self.assertEqual(self.w.tick("f", "g", now=1.0, on_mine=on_mine), {})
-        on_mine.assert_called_once_with()
+        W = self.w.Watcher
+        ws = [W("mine", mine_only), W("any", anywhere, needs_mine=False)]
+        self.w.run(ws, frame(on_mine=False), now=1.0)
         mine_only.assert_not_called()
-        anywhere.assert_called_once_with("f", "g", 1.0)
-        self.assertEqual(self.w.tick("f", "g", now=2.0, on_mine=True), {"m1": "hit", "m2": "hit"})
+        anywhere.assert_called_once()
+        self.w.run(ws, frame(on_mine=True), now=2.0)
+        mine_only.assert_called_once()
+        self.assertEqual(anywhere.call_count, 2)
 
-    def test_observe_only_logs_and_counts_without_acting(self):
-        act = Mock()
-        self.w.register(self.w.Watcher("new", lambda f, g, n: "seen it", needs_mine=False,
-                                       act=act, observe_only=True))
-        self.w.tick(None, None, now=1.0)
-        act.assert_not_called()
-        self.log.assert_called_once_with("[WATCH] new: hit (observe only): seen it", "TXT")
-        st = self.state.watcher_status[0]
-        self.assertEqual((st["hits"], st["fired"], st["last_hit"]), (1, 0, "seen it"))
-
-    def test_a_hit_reaches_the_workflow_trigger_host(self):
-        workflows = types.SimpleNamespace(on_watcher_hit=Mock())
-        self.w.register(self.w.Watcher("banner", lambda f, g, n: True, needs_mine=False))
-        with patch.dict(sys.modules, {"features.workflows": workflows}), \
-                patch("features.workflows", workflows, create=True):
-            for _ in range(3):
-                self.w.tick(None, None)
-        self.assertEqual([c.args for c in workflows.on_watcher_hit.call_args_list],
+    def test_a_hit_reaches_the_workflow_trigger_host_and_counts(self):
+        on_hit = Mock()
+        w = self.w.Watcher("banner", lambda f: True, needs_mine=False)
+        with patch("features.workflows.on_watcher_hit", on_hit):
+            for now in (1.0, 2.0, 3.0):
+                self.w.run([w], frame(), now=now)
+        self.assertEqual([c.args for c in on_hit.call_args_list],
                          [("banner", True)] * 3)
         st = self.state.watcher_status[0]
-        self.assertEqual((st["hits"], st["fired"], st["hits_per_hour"]), (3, 3, 3))
+        self.assertEqual((st["hits"], st["hits_per_hour"], st["last_hit"]), (3, 3, "True"))
 
-    def test_a_failing_detector_is_recorded_and_the_rest_still_run(self):
+    def test_a_failing_check_is_logged_counted_and_the_rest_still_run(self):
         after = Mock(return_value=None)
-        self.w.register(self.w.Watcher("bad", Mock(side_effect=ValueError("x")), needs_mine=False,
-                                       error_log="[OLD] text"))
-        self.w.register(self.w.Watcher("good", after, needs_mine=False))
-        self.w.tick(None, None, now=1.0)
+        W = self.w.Watcher
+        ws = [W("bad", Mock(side_effect=ValueError("x")), needs_mine=False),
+              W("good", after, needs_mine=False)]
+        self.w.run(ws, frame(), now=1.0)
         after.assert_called_once()
-        self.log.assert_called_once_with("[OLD] text: ValueError: x", "FULL")
-        self.assertEqual(self.state.watcher_status[0]["last_error"], "ValueError: x")
+        self.log.assert_called_once_with("[WATCH] bad error: ValueError: x", "FULL")
+        st = {s["name"]: s for s in self.state.watcher_status}
+        self.assertEqual(st["bad"]["last_error"], "ValueError: x")
+        self.assertEqual(st["bad"]["errors"], 1)
+        self.assertEqual(st["good"]["runs"], 1)
 
-    def test_hits_and_errors_are_stamped_with_the_tick_time(self):
-        self.w.register(self.w.Watcher("hit", lambda f, g, n: "x", needs_mine=False))
-        self.w.register(self.w.Watcher("err", Mock(side_effect=ValueError("y")), needs_mine=False))
-        self.w.tick(None, None, now=123.0)
+    def test_slow_check_is_logged_with_the_name_at_most_once_a_minute(self):
+        slow = Mock(return_value=None)
+        w = self.w.Watcher("lagger", slow, needs_mine=False)
+        for now, pair in ((1.0, (0.0, 0.2)), (11.0, (10.0, 10.2)),
+                          (21.0, (20.0, 20.2)), (70.0, (70.0, 70.2))):
+            with patch.object(self.w.time, "perf_counter", side_effect=[pair[0], pair[1]]):
+                self.w.run([w], frame(), now=now)
+        logs = [c.args[0] for c in self.log.call_args_list if "slow check" in c.args[0]]
+        self.assertEqual(len(logs), 2)
+        self.assertIn("lagger", logs[0])
+        self.assertIn("200", logs[0])
+        self.assertEqual(w.slow_count, 4)
+        st = self.state.watcher_status[0]
+        self.assertAlmostEqual(st["last_cost_ms"], 200.0, places=6)
+        self.assertAlmostEqual(st["max_cost_ms"], 200.0, places=6)
+
+    def test_no_frame_or_game_not_running_calls_on_gap_only(self):
+        gap = Mock()
+        check = Mock(return_value="hit")
+        W = self.w.Watcher
+        ws = [W("x", check, needs_mine=False, on_gap=gap)]
+        self.assertEqual(self.w.run(ws, None, now=1.0), {})
+        gap.assert_called_once()
+        check.assert_not_called()
+        self.state.game_running = False
+        self.assertEqual(self.w.run(ws, frame(), now=2.0), {})
+        self.assertEqual(gap.call_count, 2)
+        check.assert_not_called()
+
+    def test_hits_and_errors_are_stamped_with_the_run_time(self):
+        W = self.w.Watcher
+        ws = [W("hit", lambda f: "x", needs_mine=False),
+              W("err", Mock(side_effect=ValueError("y")), needs_mine=False)]
+        self.w.run(ws, frame(), now=123.0)
         st = {s["name"]: s for s in self.state.watcher_status}
         self.assertEqual((st["hit"]["last_hit_ts"], st["err"]["last_error_ts"]), (123.0, 123.0))
 
     def test_hits_per_hour_forgets_old_hits(self):
-        w = self.w.register(self.w.Watcher("h", lambda f, g, n: 1, needs_mine=False))
+        w = self.w.Watcher("h", lambda f: 1, needs_mine=False)
         w.hit_times.extend([0.0, 10.0, 4000.0])
         self.assertEqual(w.hits_per_hour(4005.0), 1)
+
+    def test_status_has_the_new_fields_and_no_removed_ones(self):
+        self.w.run([self.w.Watcher("s", lambda f: None, says="seen it")], frame(), now=1.0)
+        st = self.state.watcher_status[0]
+        self.assertEqual(st["says"], "seen it")
+        self.assertIn("last_cost_ms", st)
+        self.assertIn("max_cost_ms", st)
+        for gone in ("observe_only", "fired"):
+            self.assertNotIn(gone, st)
 
 
 if __name__ == "__main__":

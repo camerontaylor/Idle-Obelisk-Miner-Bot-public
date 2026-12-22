@@ -160,7 +160,6 @@ class ConsumerSlotTests(unittest.TestCase):
         self.settings.FREEBIES_CHECK_INTERVAL_S_SLOW = 900
         self.settings.FREEBIES_SAFETY_INTERVAL_S = 10800
         self.settings.FREEBIES_GAUGE_TRIGGER = 0.75
-        self.settings.FREEBIES_GAUGE_EVERY_S = 30
         state = types.ModuleType("config.app_state")
         self.cache = types.ModuleType("core.screen_cache")
         self.cache.get_screen = Mock(return_value=(None, 0, 0))

@@ -3,9 +3,9 @@
 Owner 2026-12-22 (docs/WATCHERS_PROPOSAL.md): the one frame loop. Every 0.43 s
 (from one capture start to the next) it takes a screenshot into the
 `star_stream_scr` slot, computes gray and on_mine once, publishes a
-core.frames.Frame and calls features.stars.on_frame(frame). It always runs,
-also with stars switched off, while paused and while the game is not running;
-only an emulator restart stops the captures.
+core.frames.Frame and runs the watch list (features/watch_list.py). It always
+runs, also with stars switched off, while paused and while the game is not
+running; only an emulator restart stops the captures.
 
 The rainbow hold asks for the next frame at once with hurry(). A failed
 capture publishes nothing and the next one starts 2 s later, as the old star
@@ -22,7 +22,7 @@ from core import frames
 from core.file_logger import bot_log
 from core.frames import Frame
 from core.screen_cache import get_screen
-from features import action_hold, floors, stars
+from features import action_hold, floors, watch_list
 
 PERIOD_S = 0.43        # capture start to capture start: the labelled sets' spacing
 SLOT = "star_stream_scr"
@@ -62,12 +62,12 @@ def tick() -> float:
     action_hold.expire()
     frame = None if getattr(state, "emulator_restarting", False) else _capture()
     if frame is None:
-        stars.on_frame(None)       # end a hold at once and reset the star state
+        watch_list.run(None)       # on_gap ends a hold at once and resets star state
         return RETRY_S
     frames.publish(frame)
     try:
-        stars.on_frame(frame)
-    except Exception as exc:       # stars handles its own errors; this is a safety net
+        watch_list.run(frame)
+    except Exception as exc:       # the list handles its own errors; safety net
         bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
         wait = RETRY_S
     else:

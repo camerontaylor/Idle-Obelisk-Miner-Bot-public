@@ -48,12 +48,12 @@ mine HUD tells us two things the bot used to learn late or never.
 6. The Starburst drone fuel buff (owner 2026-12-18). It catches stars by
    itself, so our star logic is redundant while it runs: `starburst_detect`
    keeps the debounced state (state.starburst_buff_on) and `skip_stars()`
-   (mode act and the buff on) makes `stars.on_frame` skip star detection and
+   (mode act and the buff on) makes `stars.check` skip star detection and
    taps. The frames are still taken and still feed the floor and level
    readers, the rainbow (Grainbow) check and the watchers.
 
-Detectors run on every frame loop frame (Watcher.fast) and on the regular
-ticks; they hold no lock and send nothing. An edge is debounced: the first
+The detectors run in the watch list (features/watch_list.py) on every frame
+loop frame; they hold no lock and send nothing. An edge is debounced: the first
 frame after start (or after a gap over GAP_S) is only a baseline, so a buff
 that was already active at start causes no reaction; a rise needs RISE_FRAMES
 hits in a row, a fall FALL_MISSES misses spanning FALL_MIN_S (a notice banner
@@ -466,21 +466,3 @@ def panel_closed_detect(img, _gray=None, _now=None):
         return None
     score, at = panel_closed_score(img)
     return f"stats panel collapsed (arrow {score:.2f} at {at})" if score >= PANEL_THRESHOLD else None
-
-
-def register_watchers() -> None:
-    """Register the watchers (idempotent; replaces by name)."""
-    from features import watchers
-    W = watchers.Watcher
-    watchers.register(W("star_buff_start", star_buff_start_detect, fast=True,
-                        error_log="[BUFFZONE] star buff watcher error"))
-    watchers.register(W("exp_buff", exp_buff_detect, fast=True,
-                        error_log="[BUFFZONE] 3x Experience buff watcher error"))
-    watchers.register(W("starburst_buff", starburst_detect, fast=True,
-                        error_log="[BUFFZONE] Starburst buff watcher error"))
-    watchers.register(W("buff_bomb_recharge", recharge_detect, fast=True,
-                        error_log="[BUFFZONE] recharge watcher error"))
-    watchers.register(W("buff_zone_capture", capture_detect, every_s=1.0, fast=True,
-                        error_log="[BUFFZONE] capture error"))
-    watchers.register(W("stats_panel_closed", panel_closed_detect, every_s=30.0,
-                        error_log="[BUFFZONE] stats panel watcher error"))

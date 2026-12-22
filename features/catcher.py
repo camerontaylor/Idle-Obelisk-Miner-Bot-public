@@ -449,6 +449,15 @@ def _remember(frames, stamps):
     _last = (frames, stamps)
 
 
+def clear_last():
+    """Forget the last star set and its rainbow time (PR 3): a stale set or
+    rainbow would make mine holds and Lootbug think one is still on the mine."""
+    global _last, _rainbow_since, _rainbow_reported
+    _last = None
+    _rainbow_since = None
+    _rainbow_reported = False
+
+
 def catch(screen, tap, sleep, spec, exclude=()):
     """Take three frames DT apart and tap steadily moving targets; returns
     the number of taps."""

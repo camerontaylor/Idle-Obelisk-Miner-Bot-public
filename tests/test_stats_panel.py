@@ -40,9 +40,8 @@ class StatsPanelTest(unittest.TestCase):
 
     def test_the_watcher_triggers_a_one_tap_workflow(self):
         from config.config_workflows import WORKFLOWS as W
-        from features import watchers
-        bz.register_watchers()
-        w = next(w for w in watchers.registered() if w.name == "stats_panel_closed")
+        from features import watch_list
+        w = watch_list.get("stats_panel_closed")
         self.assertEqual((w.needs_mine, w.every_s), (True, 30.0))
         wf = W["stats_panel_open"]
         self.assertTrue(wf["enabled_default"])

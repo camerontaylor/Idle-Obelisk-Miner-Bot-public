@@ -402,7 +402,7 @@ class MenuBannerTests(Base):
 
 
 class StreamFrameTests(Base):
-    """Frame loop frames (features/watch_loop.py + stars.on_frame) handed to the
+    """Frame loop frames (features/watch_loop.py + the watch list) handed to the
     tracker: the 2026-12-05 17:37:05 climb, banners 34, 35, 36 on three
     frames 0.43 s apart, and a fading banner (2026-12-11 10:35:55)."""
     def setUp(self):

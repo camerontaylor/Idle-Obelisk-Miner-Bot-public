@@ -7,7 +7,7 @@ import numpy as np
 
 import config.app_state as state
 from core import frames
-from features import watch_loop
+from features import stars, watch_loop
 
 
 class WatchLoopTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class WatchLoopTest(unittest.TestCase):
         self.get_screen = patch.object(watch_loop, "get_screen", return_value=(self.img, 900, 1600))
         self.get_screen_mock = self.get_screen.start()
         self.addCleanup(self.get_screen.stop)
-        self.on_frame = patch.object(watch_loop.stars, "on_frame")
+        self.on_frame = patch.object(watch_loop.watch_list, "run")
         self.on_frame_mock = self.on_frame.start()
         self.addCleanup(self.on_frame.stop)
         self.expire = patch.object(watch_loop.action_hold, "expire")
@@ -113,7 +113,7 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
         self.get_screen = patch.object(watch_loop, "get_screen")
         self.get_screen_mock = self.get_screen.start()
         self.addCleanup(self.get_screen.stop)
-        self.host = patch.object(watch_loop.stars, "_host", watch_loop.stars._Host())
+        self.host = patch.object(stars, "_host", stars._Host())
         self.host.start()
         self.addCleanup(self.host.stop)
         from features import action_hold
@@ -128,19 +128,19 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
             self.lock.release()
 
     def _live_hold(self):
-        host = watch_loop.stars._host
-        self.assertTrue(self.action_hold.try_hold(watch_loop.stars.HOLD_OWNER, 5.0))
+        host = stars._host
+        self.assertTrue(self.action_hold.try_hold(stars.HOLD_OWNER, 5.0))
         host.hold = {"since": 100.0, "phase": "confirming", "locked": True, "mode": "rainbow"}
         host.frame_ts = 99.0
         host.stream.frames.append(object())
         host.stream.tracks.append(
-            watch_loop.stars.Track(1, 0.0, {"px": 100, "py": 200, "vx": 0, "vy": 0}))
+            stars.Track(1, 0.0, {"px": 100, "py": 200, "vx": 0, "vy": 0}))
         self.assertTrue(self.lock.locked())
 
     def _assert_released(self, status):
         self.assertFalse(self.lock.locked())
         self.assertIsNone(self.action_hold.holder())
-        host = watch_loop.stars._host
+        host = stars._host
         self.assertIsNone(host.hold)
         self.assertEqual(list(host.stream.frames), [])
         self.assertEqual(host.stream.tracks, [])

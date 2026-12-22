@@ -39,6 +39,7 @@ def build_state_dict():
         import config.app_state as state
         import config.settings as s
         import config.config_workflows as workflow_config
+        from features.watch_loop import PERIOD_S
         from core.adb_helper import get_active_device, _connected
 
         now = time.time()
@@ -177,7 +178,7 @@ def build_state_dict():
                 "skipped": getattr(state, "star_catcher_skipped", 0),
                 "last_tap_ts": getattr(state, "star_catcher_last_tap_ts", 0.0),
                 "status": getattr(state, "star_catcher_status", ""),
-                "interval_s": float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0)),
+                "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
             },
             "founders": {

@@ -85,7 +85,7 @@ function watcherLines(list){
   const now=Date.now()/1000;
   return '\nWatchers:'+list.map(w=>{
     const last=Number(w.last_hit_ts)||0;
-    let line=`\n${w.name}${w.observe_only?' (observe only)':''}: `
+    let line=`\n${w.name}: `
       +(last?'last hit '+fmtSec(Math.round(now-last))+' ago':'no hit yet')
       +` · ${Number(w.hits_per_hour)||0}/h`;
     const errTs=Number(w.last_error_ts)||0;

@@ -227,11 +227,10 @@ class WatcherInterlockTests(_Engine):
         (the check), never the prestige workflow; no watcher triggers
         `prestige` at all, so the old path is unchanged and can only be
         shortened, not extended."""
-        from features import watchers
+        from features import watch_list, watchers
+        from core.frames import Frame
         from config import config_workflows as cw
-        detect_level.register_watcher()
-        self.addCleanup(watchers.unregister, "prestige_level")
-        w = watchers.get("prestige_level")
+        w = watch_list.get("prestige_level")
         self.assertFalse(hasattr(w, "trigger"))
         self.assertEqual(cw.WORKFLOWS["prestige"]["triggers"], [])
         auto = next(t for t in cw.WORKFLOWS["auto_prestige"]["triggers"]
@@ -250,12 +249,15 @@ class WatcherInterlockTests(_Engine):
             hint = detect_level.prestige_level_detect(img)
         self.assertIsNotNone(hint)
         queued.assert_not_called()
-        with mock.patch.object(workflows, "queue_run", return_value=True) as queued, \
+        frame = Frame(img, img, True, 9_999.9, 10_000.0)
+        with mock.patch.object(state, "game_running", True), \
+                mock.patch.object(detect_level, "prestige_level_detect", return_value=hint), \
+                mock.patch.object(workflows, "queue_run", return_value=True) as queued, \
                 mock.patch.object(workflows, "_wf_auto_enabled", return_value=True), \
                 mock.patch.object(workflows, "_automation_paused", return_value=False), \
                 mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \
                 mock.patch.object(watchers, "bot_log", lambda *a, **k: None):
-            watchers._fire(w, hint, 10_000.0)
+            watchers.run([w], frame, now=10_000.0)
         queued.assert_called_once()
         self.assertEqual(queued.call_args.args[0], "auto_prestige")
         self.assertEqual(queued.call_args.kwargs["source"], "watcher prestige_level")

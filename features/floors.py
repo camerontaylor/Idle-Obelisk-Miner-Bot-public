@@ -552,27 +552,26 @@ def sign_rotation_seen():
     return bool(_hud_sign["rotated"])
 
 
-def offer_hud_frame(img_bgr, ts):
-    """Frame loop's frames (every ~0.43 s, features/watch_loop.py): while
-    parked on an exactly read star floor, watch its HUD sign box; on the
-    first frame that marks a rotation queue an urgent floor check, whose
-    sign read is then due (workflows._star_signs_due). Never raises."""
+def sign_rotation_check(frame):
+    """Watcher check on a frame from features/watch_loop.py: while parked on
+    an exactly read star floor, watch its HUD sign box; on the first frame
+    that marks a rotation return a hit (the floor_manager trigger is urgent,
+    and workflows._star_signs_due then makes the sign read due). Never raises."""
     try:
         if not getattr(state, "star_floor_active", False) or _parked_floor is None:
-            return
+            return None
         from features import detect_floor
         here = detect_floor.known_floor()
         if here is None or int(here) != int(_parked_floor):
-            return
+            return None
         was = _hud_sign["rotated"]
-        if note_hud_sign(img_bgr, int(_parked_floor), float(ts)) and not was:
+        if note_hud_sign(frame.img, int(_parked_floor), float(frame.ts)) and not was:
             bot_log(f"[FLOORS] the sign on floor {_parked_floor} changed (rotation seen on the HUD) "
-                    "-> floor check queued to read the signs", "TXT")
-            from features import workflows
-            workflows.queue_run("floor_manager", priority="urgent", expires_s=60,
-                                source="a star sign rotation")
+                    "-> floor_manager hit", "TXT")
+            return f"sign rotation on floor {_parked_floor}"
     except Exception:
         pass
+    return None
 
 
 def _found(gray, tpl, roi, thr):

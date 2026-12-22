@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from features import floors
+from core.frames import Frame
 
 DATA = Path(__file__).parent / "data"
 
@@ -99,8 +100,9 @@ class HudSignTest(unittest.TestCase):
 
 
 class StreamFeedTest(unittest.TestCase):
-    """floors.offer_hud_frame (star stream frames) queues one floor check on a
-    rotation; workflows._sign_rotation_on_park makes the read due."""
+    """floors.sign_rotation_check returns one hit on a rotation (the watch
+    list's sign_rotation watcher queues floor_manager); workflows makes the
+    read due."""
 
     def setUp(self):
         from features import workflows, detect_floor
@@ -108,31 +110,32 @@ class StreamFeedTest(unittest.TestCase):
         floors._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
         self.addCleanup(floors._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
                         rotated=False)
-        self.queued = []
         for target, name, value in ((floors, "_parked_floor", 12), (state, "star_floor_active", True)):
             p = mock.patch.object(target, name, value, create=True)
             p.start(); self.addCleanup(p.stop)
         p = mock.patch.object(detect_floor, "known_floor", return_value=12)
         p.start(); self.addCleanup(p.stop)
-        p = mock.patch.object(workflows, "queue_run", side_effect=lambda slug, **kw: self.queued.append(slug))
-        p.start(); self.addCleanup(p.stop)
         self.workflows = workflows
 
     def test_one_queue_per_rotation_and_the_read_is_due(self):
         img, changed = frame(), other_glyph(frame())
+        hits = []
         for i, f in enumerate((img, img, img, changed, changed, changed, changed)):
-            floors.offer_hud_frame(f, 1.0 + i)
-        self.assertEqual(self.queued, ["floor_manager"])
+            ts = 1.0 + i
+            hits.append(floors.sign_rotation_check(Frame(f, None, True, ts - 0.1, ts)))
+        self.assertEqual([h for h in hits if h], ["sign rotation on floor 12"])
         self.assertTrue(self.workflows._sign_rotation_on_park(floors))
 
     def test_off_the_parked_floor_nothing_happens(self):
         from features import detect_floor
         img, changed = frame(), other_glyph(frame())
         with mock.patch.object(detect_floor, "known_floor", return_value=13):
+            hits = []
             for i, f in enumerate((img, img, changed, changed, changed)):
-                floors.offer_hud_frame(f, 1.0 + i)
+                ts = 1.0 + i
+                hits.append(floors.sign_rotation_check(Frame(f, None, True, ts - 0.1, ts)))
+            self.assertEqual(hits, [None] * len(hits))
             self.assertFalse(self.workflows._sign_rotation_on_park(floors))
-        self.assertEqual(self.queued, [])
 
 
 class SignsDueTest(unittest.TestCase):

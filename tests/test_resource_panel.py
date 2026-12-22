@@ -237,12 +237,11 @@ class WatcherTests(unittest.TestCase):
                     mock.patch.object(features, "transmute_hold", module, create=True):
                 self.assertEqual(_real_strategy_tag(), want)
 
-    def test_registered_as_a_fast_watcher(self):
-        rp.register_watcher()
-        w = watchers.get("resource_panel")
-        self.addCleanup(watchers.unregister, "resource_panel")
-        self.assertTrue(w.fast and w.needs_mine)
-        self.assertEqual((w.every_s, w.act), (0.0, None))
+    def test_in_the_watch_list_as_an_every_frame_watcher(self):
+        from features import watch_list
+        w = watch_list.get("resource_panel")
+        self.assertEqual((w.every_s, w.needs_mine), (0.0, True))
+        self.assertFalse(hasattr(w, "fast"))
 
 
 _real_strategy_tag = rp.strategy_tag

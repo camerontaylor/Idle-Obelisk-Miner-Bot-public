@@ -88,10 +88,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(closer["else_steps"][0]["template"], "hud/panel_close_tpl")
 
     def test_watcher_triggers_the_workflow(self):
-        from features import watchers
-        challenges.register_watcher()
-        w = watchers.get("challenge_ready")
-        self.assertTrue(w.needs_mine)
+        from features import watch_list
+        w = watch_list.get("challenge_ready")
+        self.assertEqual((w.every_s, w.needs_mine), (30.0, True))
         wf = cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]
         trigger = next(t for t in wf["triggers"] if t.get("watcher") == w.name)
         self.assertGreaterEqual(trigger["cooldown_s"], 300)

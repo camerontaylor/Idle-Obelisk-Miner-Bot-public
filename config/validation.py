@@ -263,7 +263,7 @@ SETTINGS = {
     "running_detection": {"RUNNING_ROI": roi, "RUNNING_MATCH_THRESHOLD": UNIT,
                           "RUNNING_CHECK_CACHE_AGE_S": N, "RUNNING_LOG_LEVEL": LOG},
     "freebies": _schema(POS="FREEBIES_CHECK_INTERVAL_S_FIRST FREEBIES_CHECK_INTERVAL_S_SLOW "
-                            "FREEBIES_GAUGE_EVERY_S FREEBIES_SAFETY_INTERVAL_S",
+                            "FREEBIES_SAFETY_INTERVAL_S",
         N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
         I="FREEBIES_SCROLL_ATTEMPTS FREEBIES_SCROLL_TO_TOP_COUNT FREEBIES_TAP_JITTER_PX FREEBIES_DIAMONDS_PER_CLAIM",
         roi="FREEBIES_DETECT_ROI FREEBIES_CLAIM_ROI FREEBIES_CLOSE_ROI",
@@ -299,7 +299,6 @@ SETTINGS = {
     "resource_panel": registry_rules("resource_panel"),
     "selling": registry_rules("selling"),
     "tuning": registry_rules("tuning"),
-    "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600)},
     "flight_recorder": {"FLIGHT_RECORDER_ENABLED": boolean,
                         "FLIGHT_RECORDER_SECONDS": number(5, 900),
                         "FLIGHT_RECORDER_MAX_FRAMES": number(1, 1000, integer=True),

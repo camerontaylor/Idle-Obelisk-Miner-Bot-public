@@ -262,15 +262,6 @@ def prestige_level_detect(img, gray=None, now=None):
         return f"level {snap['best_level']} >= prestige level {target}"
     return None
 
-
-def register_watcher():
-    """Registered with the star catcher's watchers (idempotent)."""
-    from features import watchers
-    watchers.register(watchers.Watcher(
-        "prestige_level", prestige_level_detect, every_s=PRESTIGE_LEVEL_EVERY_S, fast=True,
-        error_log="[LEVEL] prestige level watcher error"))
-
-
 def _run_cycle():
     level, reason = _scan_level()
     if level is None:

@@ -91,6 +91,11 @@ RETIRED = {
     # burst worker's settle setting.
     ("star_stream", "STAR_STREAM_MODE"),
     ("star_catcher", "STAR_CATCHER_SETTLE_S"),
+    # PR 3 (2026-12-22): the watch list replaced the watcher tick interval;
+    # the frame loop has one fixed period.
+    ("star_catcher", "STAR_CATCHER_INTERVAL_S"),
+    # PR 3: the freebie_gauge watcher has its cadence in the watch list (10 s).
+    ("freebies", "FREEBIES_GAUGE_EVERY_S"),
 }
 
 def has_legacy(document) -> bool:

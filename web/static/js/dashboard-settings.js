@@ -26,7 +26,6 @@ const FIELD_HINTS={
   'FLIGHT_RECORDER_MAX_MB':'PNG data limit of the ring buffer in MiB (1-500); a 900x1600 frame is about 0.1-0.15 MiB',
   'FLIGHT_RECORDER_AUTO_DUMP':'write an incident bundle when a workflow step reports failure and aborts the workflow (at most one per 30 s)',
   'FLIGHT_RECORDER_INCIDENTS_KEEP':'number of bundles kept in temp/incidents/ (1-500); older ones are deleted',
-  'STAR_CATCHER_INTERVAL_S':'seconds between watcher ticks on the star frames (0.5-600)',
   'NOTICES_CHECK_INTERVAL_S':'regular interval in seconds; 2700 = 45 minutes; activation checks immediately',
   'NOTICES_INTERVAL_VARIANCE_PCT':'random +/- interval variation, 0-100%; 0 uses a fixed interval',
   'NOTICES_SCREEN_REUSE_AGE_S':'maximum game_scr cache age in seconds; follow-ups always capture fresh',
@@ -93,7 +92,6 @@ const FIELD_HINTS={
   'FREEBIES_CHECK_INTERVAL_S_FIRST':'minimum seconds between two Store visits requested by the shop-button gauge (retries while the gauge stays high)',
   'FREEBIES_CHECK_INTERVAL_S_SLOW':'legacy, unused: visits follow the shop-button gauge',
   'FREEBIES_GAUGE_TRIGGER':'0.0-1.0 green share of the bottom-right shop button that requests a Store visit (0.75 of a 13-pack bank is about 10 packs)',
-  'FREEBIES_GAUGE_EVERY_S':'seconds between gauge reads on the Stars worker frames (mine screen only)',
   'FREEBIES_SAFETY_INTERVAL_S':'safety-net Store visit this long after the last visit, in case the gauge cannot be read or Stars is off',
   'FREEBIES_DETECT_ROI':'legacy, unused: the Store is opened through the main menu',
   'FREEBIES_CLAIM_ROI':'x1,y1,x2,y2 swipe area for scrolling the Store list',
@@ -221,7 +219,6 @@ const FIELD_HINTS={
 
 /* Unit suffixes for settings fields */
 const FIELD_UNITS={
-  'STAR_CATCHER_INTERVAL_S':'s',
   'FLIGHT_RECORDER_SECONDS':'s','FLIGHT_RECORDER_MAX_MB':'MiB',
   'STUCK_GUARD_REPEAT_WINDOW_S':'s','STUCK_GUARD_LOOP_WINDOW_S':'s','STUCK_GUARD_STEP_WINDOW_S':'s',
   'STUCK_GUARD_NO_PROGRESS_MIN':'min',
@@ -242,7 +239,7 @@ const FIELD_UNITS={
   /* running detection */
   'RUNNING_CHECK_CACHE_AGE_S':'s',
   /* freebies */
-  'FREEBIES_CHECK_INTERVAL_S_FIRST':'s','FREEBIES_CHECK_INTERVAL_S_SLOW':'s','FREEBIES_GAUGE_EVERY_S':'s','FREEBIES_SAFETY_INTERVAL_S':'s','FREEBIES_POST_OPEN_DELAY_S':'s','FREEBIES_POST_CLAIM_DELAY_S':'s',
+  'FREEBIES_CHECK_INTERVAL_S_FIRST':'s','FREEBIES_CHECK_INTERVAL_S_SLOW':'s','FREEBIES_SAFETY_INTERVAL_S':'s','FREEBIES_POST_OPEN_DELAY_S':'s','FREEBIES_POST_CLAIM_DELAY_S':'s',
   'FREEBIES_TAP_JITTER_PX':'px',
   /* lootbug */
   'LOOTBUG_BONUS_TAP_JITTER_PX':'px','LOOTBUG_BUY_RETRY_S':'s','LOOTBUG_FOUNDERS_LOOKAHEAD_S':'s',

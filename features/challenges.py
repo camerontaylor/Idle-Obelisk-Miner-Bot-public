@@ -38,13 +38,3 @@ def detect(img, _gray=None, _now=None):
     """Watcher detector: a hint string when the menu button shows the dot."""
     n = dot_pixels(img)
     return f"menu button yellow dot ({n} px): challenge ready" if n >= DOT_MIN_PX else None
-
-
-def register_watcher():
-    """Register the passive watcher (idempotent; replaces by name)."""
-    from features import watchers
-    watchers.register(watchers.Watcher(
-        "challenge_ready", detect,
-        every_s=30.0,
-        needs_mine=True,
-        error_log="[CHALLENGE] watcher error"))
