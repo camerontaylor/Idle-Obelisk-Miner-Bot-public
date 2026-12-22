@@ -158,6 +158,14 @@ function initCardHeaders() {
    later, so a switch ignores further taps for that long (a double tap would undo itself). */
 const SWITCH_DEBOUNCE_MS=1500;
 const switchCooldown=new Map();
+function _switchIsBusy(toggle){
+  return !!(toggle&&toggle.getAttribute&&toggle.getAttribute('aria-disabled')==='true');
+}
+function _setSwitchBusy(toggle,busy){
+  if(toggle&&typeof toggle.setAttribute==='function'){
+    toggle.setAttribute('aria-disabled',busy?'true':'false');
+  }
+}
 function _switchKey(toggle){
   if(!toggle) return '';
   return (toggle.dataset&&toggle.dataset.command) || toggle.id
@@ -167,9 +175,9 @@ function _debounceSwitch(toggle){
   const key=_switchKey(toggle), now=Date.now();
   if(!key) return;
   switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
-  if(!toggle.disabled){
-    toggle.disabled=true;
-    setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+  if(!_switchIsBusy(toggle)){
+    _setSwitchBusy(toggle,true);
+    setTimeout(()=>{_setSwitchBusy(toggle,false);},SWITCH_DEBOUNCE_MS);
   }
 }
 function initTips(){
@@ -182,9 +190,9 @@ function initTips(){
     if(until>now){
       event.preventDefault();
       event.stopImmediatePropagation();
-      if(!toggle.disabled){
-        toggle.disabled=true;
-        setTimeout(()=>{toggle.disabled=false;},until-now);
+      if(!_switchIsBusy(toggle)){
+        _setSwitchBusy(toggle,true);
+        setTimeout(()=>{_setSwitchBusy(toggle,false);},until-now);
       }
       return;
     }
@@ -196,8 +204,8 @@ function initTips(){
   document.addEventListener('click',event=>{
     const toggle=event.target.closest&&event.target.closest('.switch');
     if(toggle&&!(toggle.dataset&&toggle.dataset.command)){
-      toggle.disabled=true;
-      setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+      _setSwitchBusy(toggle,true);
+      setTimeout(()=>{_setSwitchBusy(toggle,false);},SWITCH_DEBOUNCE_MS);
     }
   });
   document.addEventListener('click',event=>{

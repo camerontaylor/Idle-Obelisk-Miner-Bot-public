@@ -262,7 +262,7 @@ test('the Statistics title is the toggle and its buttons sit beside it', () => {
 
 function commandHarness(){
   let now=1000000, nextTimer=1, answer=true;
-  const timers=new Map(), listeners=new Map(), commands=[], confirms=[];
+  const timers=new Map(), listeners=new Map(), commands=[], confirms=[], disabledWrites=[];
   const context=vm.createContext({
     io(){return {on(){},connect(){},emit(name,payload){if(name==='command')commands.push(payload.cmd);}};},
     document:{
@@ -284,10 +284,14 @@ function commandHarness(){
     while(ran){ran=false;for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn();ran=true;}}
   };
   const toggle=(command,id)=>{
-    const t={id:id||'',dataset:command?{command}:{},disabled:false,
-      getAttribute(name){return name==='onclick'?'cmd("legacy")':'';},
+    const attrs={};
+    let disabled=false;
+    const t={id:id||'',dataset:command?{command}:{},
+      getAttribute(name){ return Object.prototype.hasOwnProperty.call(attrs,name)?attrs[name]:(name==='onclick'?'cmd("legacy")':null); },
+      setAttribute(name,value){attrs[name]=String(value);},
       closest(sel){return sel==='.switch'?this:null;},
       onclick(){ if(command) context.cmd(command,this); }};
+    Object.defineProperty(t,'disabled',{get(){return disabled;},set(value){disabled=!!value;disabledWrites.push(id||command||'');}});
     return t;
   };
   const click=target=>{
@@ -297,7 +301,7 @@ function commandHarness(){
     if(!event.prevented&&!event.stopped&&typeof target.onclick==='function') target.onclick();
     return event;
   };
-  return {context,commands,confirms,advance,click,toggle,
+  return {context,commands,confirms,disabledWrites,advance,click,toggle,
     answer(value){answer=value;},
     setWorkflows(rows){vm.runInContext('botState='+JSON.stringify({workflows:rows}),context);}};
 }
@@ -306,18 +310,20 @@ test('switch debounce is per command and suppresses only the same switch within 
   const h=commandHarness();
   const loot=h.toggle('wf_auto:lootbugs'), stars=h.toggle('star_catcher_toggle');
   assert.equal(h.click(loot).stopped,false);
-  assert.equal(loot.disabled,true);
+  assert.equal(loot.getAttribute('aria-disabled'),'true');
+  assert.equal(loot.disabled,false,'aria-disabled keeps keyboard focus on the switch');
   h.advance(700);
   const again=h.click(loot);
   assert.equal(again.prevented,true);
   assert.equal(again.stopped,true);
   const other=h.click(stars);
   assert.equal(other.stopped,false, 'another switch is not blocked');
-  assert.equal(stars.disabled,true);
+  assert.equal(stars.getAttribute('aria-disabled'),'true');
   h.advance(850);                              // t=1550: lootbugs cooldown ended, stars still held to 2200
-  assert.equal(loot.disabled,false);
+  assert.equal(loot.getAttribute('aria-disabled'),'false');
   assert.equal(h.click(loot).stopped,false);
   assert.equal(h.click(stars).stopped,true);
+  assert.deepEqual(h.disabledWrites,[],'the native disabled property is never set');
 });
 
 test('switch debounce falls back to an element id or legacy onclick key',()=>{
@@ -326,8 +332,10 @@ test('switch debounce falls back to an element id or legacy onclick key',()=>{
   assert.equal(h.click(byId).stopped,false);
   h.advance(200);
   assert.equal(h.click(byId).stopped,true);
-  const legacy={dataset:{},id:'',disabled:false,
-    getAttribute(name){return name==='onclick'?'cmd("legacy_action")':'';},
+  const legacyAttrs={};
+  const legacy={dataset:{},id:'',
+    getAttribute(name){return Object.prototype.hasOwnProperty.call(legacyAttrs,name)?legacyAttrs[name]:(name==='onclick'?'cmd("legacy_action")':null);},
+    setAttribute(name,value){legacyAttrs[name]=String(value);},
     closest(sel){return sel==='.switch'?this:null;}};
   const fresh=h.toggle('', 'other-switch');
   assert.equal(h.click(legacy).stopped,false);
@@ -342,19 +350,21 @@ test('a cancelled auto_prestige confirmation leaves the switch enabled and does 
   const sw=h.toggle('wf_auto:auto_prestige');
   h.answer(false);
   assert.equal(h.click(sw).stopped,false);
+  assert.equal(sw.getAttribute('aria-disabled'),null);
   assert.equal(sw.disabled,false);
   assert.equal(h.commands.length,0);
   assert.equal(h.confirms.length,1);
   h.advance(2000);
   h.answer(true);
   assert.equal(h.click(sw).stopped,false);
-  assert.equal(sw.disabled,true);
+  assert.equal(sw.getAttribute('aria-disabled'),'true');
   assert.deepEqual(h.commands,['wf_auto:auto_prestige']);
   const blocked=h.click(sw);
   assert.equal(blocked.stopped,true,'the accepted command starts the 1.5 s debounce');
   assert.equal(h.commands.length,1);
   h.advance(1500);
-  assert.equal(sw.disabled,false);
+  assert.equal(sw.getAttribute('aria-disabled'),'false');
+  assert.deepEqual(h.disabledWrites,[]);
 });
 
 test('prestige runs and turning Auto Prestige on ask before sending; other commands do not',()=>{
