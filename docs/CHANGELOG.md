@@ -12,6 +12,52 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### PR 6 round 2 review fixes and PR 139 merge (code `33cd979f`; merge `a8285b7b`; branch `frame-loop/6-dashboard`)
+
+- Problem: round 2 review found that a workflow slug named `star_catcher` or
+  `smart_craft` collided with the reserved feature hit keys, any touch end on
+  the page cleared the workflow-list hold, and a cancelled Auto Prestige
+  confirmation still disabled its switch for 1.5 s. PR 5 (#139) was also
+  merged and available.
+- Change:
+  - Feature hits now use reserved `@stars` and `@smart_craft` keys
+    (`_FEATURE_HIT_KEYS` / `_FEATURE_HITS` in `features/workflows.py`), and
+    `web/state_builder.py` reads those keys. Workflow validation requires
+    slugs to match `[a-z0-9_]+`, so `@` keys cannot collide with workflow
+    slugs; tests cover both the reserved keys and slug rejection.
+  - The Workflows list hold now uses pointer events only and tracks pointer
+    ids that started on `#wf-rows`. Unrelated pointers are ignored; the hold
+    ends 400 ms after the last list pointer is lifted or cancelled. Hidden
+    pages, window blur, tab changes and a 10 s event-free watchdog clear stuck
+    pointers.
+  - `cmd()` confirms before changing switch state: a cancelled confirmation
+    sends nothing and does not debounce, while a sent command with a toggle
+    starts the per-command 1.5 s debounce. Switch markup routes through
+    `cmd(command, this)`, and cancelled confirmations leave the switch
+    enabled.
+  - Merged `fork/main` (`e0b8cc93`, PR #139 including `08b68256` and
+    `3ca3f28e`) into the branch as `a8285b7b` without rebasing; the PR #6
+    diff against `fork/main` contains only PR 6 changes.
+  - Updated `docs/WATCHERS_PROPOSAL.md` and `docs/PROJECT_CONTEXT.md` for the
+    on-then-off order, hold reset rules and send-only debounce.
+- Verified: changed and neighboring Python modules run alone in independent
+  groups all passed, including `test_config_safety` (22),
+  `test_watch_display` (10), `test_dashboard_state` (7), `test_triggers`
+  (51), `test_stars` (74), `test_smart_craft` (88), `test_autoplay` (179),
+  `test_workflow_hit_accounting` (6), `test_arbiter` (20),
+  `test_arbiter_cutover` (31), `test_buff_zone` (50), `test_econ` (56),
+  `test_lootbug` (29), `test_prestige_safety` (35),
+  `test_settings_migration` (17) and `test_star_parity` (23). After the
+  commit, `test_dashboard_state`, `test_watch_display` and `test_config_safety`
+  ran again (39 tests). JavaScript: `node --test tests/*.cjs` (104 passed);
+  the four changed dashboard files together passed 57 tests. Preview probes:
+  a cancelled confirmation left the switch enabled with no command or
+  debounce; a proper multi-touch sequence kept the hold while finger 1 stayed
+  down after finger 2 lifted; a long hold and pointercancel recovered as
+  expected.
+- Unverified / open: simulated tests and preview probes only; no live bot,
+  emulator or device check.
+
 ### Merge PR 5 workers into PR 6 dashboard (merge `d8cc68d7`; cleanup `883dad59`; branch `frame-loop/6-dashboard`)
 
 - Problem: PR 6 was stacked on PR 5 and had to absorb its worker-to-workflow
