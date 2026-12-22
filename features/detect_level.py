@@ -1,29 +1,28 @@
-# features/detect_level.py - Periodic on-screen level detection
+# features/detect_level.py - the level fact and the prestige-level watcher
 """
-Scans a configured ROI for digit templates and publishes the resulting
-integer (1..999) to state.current_level.
+The `level` watcher reads the HUD level from each Frame the frame loop
+publishes (features/watch_list.py), once every 5 s. It is the only reader
+of the level digits: every good reading goes to `state.current_level` and
+`run_tracker.note_level` once. `_record_xp` keeps its once-per-60-s HUD
+sample for the XP stall rule.
 
-Design:
-    - Loads all images/level/digit_*_tpl.png at startup (digits 0..9).
-      Missing digits are simply not detected; the template filename encodes
-      the digit value (digit_<N>_tpl.png).
-    - Runs in a daemon thread on DETECT_LEVEL_INTERVAL_S.
-    - Reuses any recent cached screenshot (DETECT_LEVEL_CACHE_MAX_AGE_S),
-      falling back to a fresh pull into its own slot. Newest among the
-      accept-list wins — same policy as the game-running watchdog.
-    - For each digit template, runs cv2.matchTemplate, extracts every peak
-      above DETECT_LEVEL_THRESHOLD, then applies NMS by horizontal distance
-      (digits can't overlap horizontally in the UI). Remaining peaks are
-      sorted by X; their digit values concatenate into the level integer.
+The digits are images/level/digit_*_tpl.png, loaded at startup; a match
+per template above DETECT_LEVEL_THRESHOLD survives NMS by horizontal
+distance and the left-to-right digits form the level (1..999).
+
+A failed read keeps the last good level; after 120 s without a good one it
+becomes None. A prestige (`run_tracker.mark_prestige`) or a confirmed level
+drop clears it at once. The `prestige_level` watcher runs after `level` on
+the same 5 s cadence, never parses digits, and compares the run tracker
+snapshot with the strategy's floor-mode prestige level. It returns nothing
+unless the prestige interlock allows a prestige.
 
 Workflow if-conditions (level_eq / level_gte / level_lte) consume
-state.current_level — when None (scan failed or feature disabled) these
-conditions evaluate to False.
+state.current_level — None when unavailable or disabled.
 """
 import glob
 import os
 import re
-import threading
 import time
 
 import cv2
@@ -32,18 +31,13 @@ from core.image_io import read_image
 import config.app_state as state
 import config.settings as s
 
+from features import run_tracker
 from core.file_logger import bot_log
-from core.screen_cache import get_screen, get_latest_cached_screen
-from core.game_state import is_game_running
 
 
-_SCR_SLOT_DEFAULT = "level_scr"
 _DIGIT_RE = re.compile(r"digit_(\d)_tpl\.png$", re.IGNORECASE)
 
-_thread = None
-_thread_started = False
-_stop_evt = threading.Event()
-_wake_evt = threading.Event()
+_started = False
 
 # Loaded at startup: list of (digit:int, template_gray:np.ndarray, w:int, h:int)
 _digit_templates = []
@@ -75,28 +69,12 @@ def _load_digit_templates():
     return len(_digit_templates)
 
 
-def _best_cached_screen(max_age: float):
-    """Return (img_gray, slot_name) from the freshest accepted cache slot
-    younger than max_age, or (None, None) if nothing qualifies."""
-    slots = list(getattr(s, "DETECT_LEVEL_ACCEPT_SLOTS", [_SCR_SLOT_DEFAULT]))
-    img, _, _, slot, _ = get_latest_cached_screen(slots, max_age)
-    return img, slot
-
-
-def _get_screen_for_scan():
-    """Reuse a fresh cached screenshot if available; otherwise pull into own slot."""
-    max_age = float(getattr(s, "DETECT_LEVEL_CACHE_MAX_AGE_S", 15.0))
-    img, slot = _best_cached_screen(max_age)
-    if img is not None:
-        return img, slot
-    own_slot = getattr(s, "DETECT_LEVEL_OWN_SCREEN_SLOT", _SCR_SLOT_DEFAULT)
-    img, _w, _h = get_screen(own_slot, max_age=0.0, force=True)
-    return img, own_slot
-
-
-_last_frame = None
 _xp_logged = 0.0
 XP_LOG_INTERVAL_S = 300.0
+XP_RECORD_INTERVAL_S = 60.0
+_last_xp_record_ts = None
+_last_error_log_ts = 0.0
+_last_error_reason = ""
 
 
 def _record_xp(level, img):
@@ -144,19 +122,6 @@ def _record_xp(level, img):
         shown = f"{xp[0]:.3g}/{xp[1]:.3g}" if xp else "unread"
         _log(f"[XP] level {level}, xp {shown}, auto-fire {bomb}, star floor {star}, "
              f"deepest floor {floors._max_floor}")
-
-
-def _scan_level():
-    """Run one detection pass. Returns (level:int | None, reason:str)."""
-    if not _digit_templates:
-        return None, "no digit templates loaded"
-
-    global _last_frame
-    img, _slot = _get_screen_for_scan()
-    if img is None:
-        return None, "no screenshot"
-    _last_frame = img
-    return parse_level(img)
 
 
 def parse_level(img):
@@ -229,112 +194,118 @@ def parse_level(img):
     return value, ""
 
 
-PRESTIGE_LEVEL_EVERY_S = 5.0   # passive level read on watch list frames (owner 2026-12-11)
 PRESTIGE_LEVEL_MIN_RUN_S = 600.0   # the prestige_check step's min_run_s
 
 
-def prestige_level_detect(frame):
-    """Watcher detect (owner 2026-12-11: "Prestige check can be faster (since
-    it is passive)"). In a floor mode with its own prestige level (happybot,
-    pets) read the HUD level from the shared frame and feed the run tracker;
-    a hit once the run's best level reaches that level, so auto_prestige runs
-    within seconds instead of up to two 60 s cycles later.
+def _log_failure(reason, now):
+    """Log a failed read at most once a minute unless the reason changes."""
+    global _last_error_log_ts, _last_error_reason
+    if reason != _last_error_reason or now - _last_error_log_ts >= 60.0:
+        _last_error_reason = reason
+        _last_error_log_ts = now
+        _log(f"[LEVEL] Level scan failed: {reason}")
 
-    A hit is only possible while the prestige interlock allows one (phase 1:
-    the strategy's prestige rule is not never): a trigger must never start a
-    prestige itself."""
-    from features import prestige_gate, run_tracker
+
+def _record_xp_sometimes(level, img, now):
+    """Call _record_xp at most once per 60 s (the XP rule needs minutes)."""
+    global _last_xp_record_ts
+    if _last_xp_record_ts is not None and now - _last_xp_record_ts < XP_RECORD_INTERVAL_S:
+        return
+    _last_xp_record_ts = now
+    try:
+        _record_xp(level, img)
+    except Exception as e:
+        _log(f"[LEVEL] xp metrics failed: {type(e).__name__}: {e}")
+
+
+def level_detect(frame):
+    """Watcher check: read the HUD level from one Frame and record it.
+
+    Every 5 s this only parses digits, updates state.current_level (and its
+    timestamp) and feeds run_tracker.note_level once. A failed read keeps the
+    last good level until 120 s have passed without a good one. _record_xp
+    still runs once per 60 s. Returns None: this watcher records a fact."""
+    if not getattr(state, "detect_level_enabled", True):
+        state.current_level = None
+        state.detect_level_next_check_ts = 0.0
+        return None
+    if frame is None or getattr(frame, "img", None) is None:
+        return None
+    now = float(frame.ts)
+    img = frame.gray if getattr(frame, "gray", None) is not None else frame.img
+    level, reason = parse_level(img)
+    if level is None:
+        state.detect_level_last_error = reason
+        current = getattr(state, "current_level", None)
+        last_ts = float(getattr(state, "current_level_ts", 0.0) or 0.0)
+        if current is not None and (not last_ts or now - last_ts > run_tracker.LEVEL_STALE_AFTER_S):
+            state.current_level = None
+            _log(f"[LEVEL] no good reading for {now - last_ts:.0f} s -> level unknown")
+        _log_failure(reason, now)
+        return None
+    state.current_level = int(level)
+    state.current_level_ts = now
+    state.detect_level_last_error = ""
+    try:
+        run_tracker.note_level(level, now)
+    except Exception as e:
+        _log(f"[LEVEL] run tracker update failed: {type(e).__name__}: {e}")
+    # note_level clears the level when it confirms a drop / new run.
+    if state.current_level is not None:
+        _record_xp_sometimes(level, img, now)
+    return None
+
+
+def prestige_level_detect(frame):
+    """Watcher check: compare the run tracker snapshot with the strategy's
+    floor-mode prestige level. Never reads digits; the `level` watcher runs
+    before this one on the same Frame and feeds run_tracker.note_level once.
+    Returns a hit only while the prestige interlock allows a prestige and
+    the current level reading is fresh (within 120 s)."""
+    from features import prestige_gate
     from features.policy import strategy
     if not prestige_gate.prestige_allowed()[0]:
         return None
     target = strategy.current().prestige.mode_level
-    img, gray, now = frame.img, frame.gray, frame.ts
-    if not target or img is None:
+    if not target:
         return None
-    level, _reason = parse_level(gray if gray is not None else img)
-    if level is None:
+    current = getattr(state, "current_level", None)
+    now = float(getattr(frame, "ts", time.time()) or time.time())
+    last_ts = float(getattr(state, "current_level_ts", 0.0) or 0.0)
+    if current is None or not last_ts or now - last_ts > run_tracker.LEVEL_STALE_AFTER_S:
         return None
-    state.current_level = int(level)
-    state.current_level_ts = now
-    run_tracker.note_level(level, now)
     snap = run_tracker.snapshot()
     if (snap.get("best_level") or 0) >= target and (snap.get("run_s") or 0) >= PRESTIGE_LEVEL_MIN_RUN_S:
         return f"level {snap['best_level']} >= prestige level {target}"
     return None
 
-def _run_cycle():
-    level, reason = _scan_level()
-    if level is None:
-        state.current_level = None
-        state.detect_level_last_error = reason
-        _log(f"[LEVEL] Level scan failed: {reason}")
-        return False
-    state.current_level = int(level)
-    state.current_level_ts = time.time()
-    state.detect_level_last_error = ""
-    _log(f"[LEVEL] Level scanned - current {level}")
+
+def _reset_watchers():
     try:
-        _record_xp(level, _last_frame)
-    except Exception as e:
-        _log(f"[LEVEL] xp metrics failed: {type(e).__name__}: {e}")
-    try:
-        from features import run_tracker
-        run_tracker.note_level(level, state.current_level_ts)
-    except Exception as e:
-        _log(f"[LEVEL] run tracker update failed: {type(e).__name__}: {e}")
-    return True
-
-
-def _sleep_interruptible(seconds: float):
-    if _wake_evt.wait(timeout=seconds):
-        _wake_evt.clear()
-
-
-def _worker():
-    _log("[LEVEL] worker thread started")
-    _sleep_interruptible(3.0)
-    while not _stop_evt.is_set():
-        try:
-            interval = float(getattr(s, "DETECT_LEVEL_INTERVAL_S", 60.0))
-            if not getattr(state, "detect_level_enabled", True):
-                state.current_level = None
-                state.detect_level_next_check_ts = 0.0
-                _sleep_interruptible(min(5.0, interval))
-                continue
-
-            if not is_game_running():
-                state.detect_level_next_check_ts = time.time() + min(30.0, interval)
-                _sleep_interruptible(min(30.0, interval))
-                continue
-
-            # Detection is read-only — no ingame_action_lock needed.
-            _run_cycle()
-            state.detect_level_next_check_ts = time.time() + interval
-            _sleep_interruptible(interval)
-        except Exception as e:
-            _log(f"[LEVEL] worker error: {type(e).__name__}: {e}")
-            time.sleep(5.0)
+        from features import watch_list
+        for name in ("level", "prestige_level"):
+            w = watch_list.get(name)
+            if w is not None:
+                w.last_run_ts = 0.0
+    except Exception:
+        pass
 
 
 def start():
-    """Start the background worker (idempotent). Loads digit templates."""
-    global _thread, _thread_started
-    if _thread_started:
+    """Load digit templates once at startup (idempotent). No worker thread:
+    the `level` watcher on the frame loop does the scans."""
+    global _started
+    if _started:
         return
+    _started = True
     n = _load_digit_templates()
     state.detect_level_digits_loaded = n
     if n == 0:
         bot_log("[LEVEL] Level detection disabled: no digit templates found in images/level/",
                 getattr(s, "DETECT_LEVEL_LOG_LEVEL", "FULL"))
-        # Don't start the worker; leave state.current_level = None.
-        _thread_started = True
         return
     bot_log(f"[LEVEL] Level detection armed ({n} digit templates loaded)",
             getattr(s, "DETECT_LEVEL_LOG_LEVEL", "FULL"))
-    _thread_started = True
-    _stop_evt.clear()
-    _thread = threading.Thread(target=_worker, daemon=True, name="detect-level-worker")
-    _thread.start()
 
 
 def toggle() -> bool:
@@ -343,13 +314,14 @@ def toggle() -> bool:
     state.detect_level_enabled = new
     if new:
         state.detect_level_next_check_ts = 0.0
-        _wake_evt.set()
+        _reset_watchers()
     else:
         state.current_level = None
+        state.current_level_ts = 0.0
     _log(f"[LEVEL] toggled -> {'ON' if new else 'OFF'}")
     return new
 
 
 def trigger_now():
-    """Wake the worker for an immediate scan."""
-    _wake_evt.set()
+    """Make the next frame scan immediately (dashboard Scan now)."""
+    _reset_watchers()

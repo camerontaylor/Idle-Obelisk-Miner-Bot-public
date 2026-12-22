@@ -280,21 +280,22 @@ class RunTrackerTest(unittest.TestCase):
                 self.assertFalse(floors.veinmorph_wanted(25, applied="transmuter", count=500))   # star preference only
 
     def test_prestige_level_watcher_hits_at_the_mode_level(self):
-        """Owner 2026-12-11: the passive level read on stream frames queues
-        auto_prestige once the mode's prestige level is reached (after min run).
-        Since phase 0 a hit also needs the prestige interlock (auto_prestige
-        on): the watcher must never start a prestige by itself."""
+        """Owner 2026-12-11: the passive check on frame-loop frames queues
+        auto_prestige once the mode's prestige level is reached (after min
+        run). The separate `level` watcher reads the digits and feeds the run
+        tracker; this check only compares the snapshot with the target. A hit
+        also needs the prestige interlock (auto_prestige on): the watcher must
+        never start a prestige by itself."""
         from features import detect_level, floors
         snap = {"best_level": 137, "run_s": 700.0}
-        with patch.object(detect_level, "parse_level", return_value=(137, "")), \
-                patch.object(run_tracker, "note_level") as noted, \
+        with patch.object(state, "current_level", 137), \
+                patch.object(state, "current_level_ts", 100.0), \
                 patch.object(run_tracker, "snapshot", side_effect=lambda: dict(snap)), \
                 patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": True}}, create=True):
             with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
                 self.assertIn("137", detect_level.prestige_level_detect(
                     make_frame(np.zeros((1600, 900), np.uint8))))
-                noted.assert_called()
                 snap["run_s"] = 300.0
                 self.assertIsNone(detect_level.prestige_level_detect(
                     make_frame(np.zeros((1600, 900), np.uint8))))
@@ -310,8 +311,8 @@ class RunTrackerTest(unittest.TestCase):
         """Phase 0 (inv. 5.7): off means no hit, even in happybot above the
         mode's prestige level after the minimum run."""
         from features import detect_level, floors
-        with patch.object(detect_level, "parse_level", return_value=(200, "")), \
-                patch.object(run_tracker, "note_level"), \
+        with patch.object(state, "current_level", 200), \
+                patch.object(state, "current_level_ts", 100.0), \
                 patch.object(run_tracker, "snapshot", return_value={"best_level": 200, "run_s": 900.0}), \
                 patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True), \
@@ -339,6 +340,7 @@ class RunTrackerTest(unittest.TestCase):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
         run_tracker._run.update(best_level=130, last_levelup_ts=start + 1500)
+        state.current_level = 130
         state.current_level_ts = start + 1600
         due, why = run_tracker.prestige_due(now=start + 1600)       # stall 100 s < 120 s minimum
         self.assertFalse(due, why)
@@ -350,6 +352,7 @@ class RunTrackerTest(unittest.TestCase):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
         run_tracker._run.update(best_level=40, last_levelup_ts=start)
+        state.current_level = 40
         state.current_level_ts = start + 3000
         self.assertFalse(run_tracker.prestige_due(now=start + 3000)[0])
         run_tracker._run.update(best_level=130)
@@ -360,8 +363,11 @@ class RunTrackerTest(unittest.TestCase):
 
     def test_mark_prestige_resets_best_level(self):
         self.feed([140, 141, 142])
+        state.current_level, state.current_level_ts = 142, 2000.0
         run_tracker.mark_prestige()
         self.assertEqual(run_tracker._run["best_level"], 0)
+        self.assertIsNone(state.current_level)
+        self.assertEqual(state.current_level_ts, 0.0)
 
 
 class EventSlotsTest(unittest.TestCase):

@@ -209,13 +209,111 @@ class TriggerStepInterlockTests(_Engine):
         self.assertIn("prestige", workflows._triggers)
 
 
+class LevelWatcherFactsTests(unittest.TestCase):
+    """PR 4: the level watcher is the one digit reader; prestige_level only
+    compares the run tracker snapshot and the strategy target."""
+
+    def setUp(self):
+        run_tracker.reset_for_tests()
+        self.addCleanup(run_tracker.reset_for_tests)
+        p = mock.patch.object(run_tracker, "_save")
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(run_tracker, "reset_features")
+        p.start()
+        self.addCleanup(p.stop)
+        for name, value in (("current_level", None), ("current_level_ts", 0.0),
+                            ("detect_level_enabled", True)):
+            p = mock.patch.object(state, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _strategy(self, target=137):
+        current = mock.Mock()
+        current.prestige.mode_level = target
+        return mock.patch.object(strategy, "current", return_value=current)
+
+    @staticmethod
+    def _frame(ts=100.0):
+        return make_frame(np.zeros((1600, 900), dtype=np.uint8), ts=ts)
+
+    def test_level_and_prestige_watchers_note_a_frame_once(self):
+        with mock.patch.object(detect_level, "parse_level", return_value=(137, "")) as parsed, \
+                mock.patch.object(run_tracker, "note_level") as noted, \
+                mock.patch.object(detect_level, "_record_xp") as xp, \
+                mock.patch.object(detect_level, "_last_xp_record_ts", None), \
+                mock.patch.object(prestige_gate, "prestige_allowed", return_value=(True, "")), \
+                self._strategy(), \
+                mock.patch.object(run_tracker, "snapshot",
+                                  return_value={"best_level": 137, "run_s": 700.0}):
+            frame = self._frame()
+            self.assertIsNone(detect_level.level_detect(frame))
+            self.assertIsNotNone(detect_level.prestige_level_detect(frame))
+        parsed.assert_called_once()
+        noted.assert_called_once_with(137, 100.0)
+        xp.assert_called_once()
+        self.assertEqual(state.current_level, 137)
+
+    def test_one_misread_does_not_start_prestige(self):
+        with mock.patch.object(detect_level, "_record_xp"), \
+                mock.patch.object(detect_level, "_last_xp_record_ts", None), \
+                mock.patch.object(detect_level, "parse_level",
+                                  side_effect=[(120, ""), (121, ""), (122, ""), (999, "")]), \
+                mock.patch.object(prestige_gate, "prestige_allowed", return_value=(True, "")), \
+                self._strategy():
+            for ts in (100.0, 200.0, 1000.0, 1003.0):
+                detect_level.level_detect(self._frame(ts))
+            self.assertEqual(state.current_level, 999)
+            self.assertIsNone(detect_level.prestige_level_detect(self._frame(1003.0)))
+            self.assertLess(run_tracker.snapshot()["best_level"], 137)
+
+    def test_stale_level_does_not_start_prestige(self):
+        with mock.patch.object(state, "current_level", 137), \
+                mock.patch.object(state, "current_level_ts", 100.0), \
+                mock.patch.object(prestige_gate, "prestige_allowed", return_value=(True, "")), \
+                self._strategy(), \
+                mock.patch.object(run_tracker, "snapshot",
+                                  return_value={"best_level": 137, "run_s": 900.0}):
+            self.assertIsNotNone(detect_level.prestige_level_detect(self._frame(220.0)))
+            self.assertIsNone(detect_level.prestige_level_detect(self._frame(221.0)))
+
+    def test_failed_read_keeps_the_level_then_clears_after_120_s(self):
+        with mock.patch.object(state, "current_level", 137), \
+                mock.patch.object(state, "current_level_ts", 100.0), \
+                mock.patch.object(detect_level, "parse_level", return_value=(None, "unreadable")), \
+                mock.patch.object(detect_level, "_log"):
+            detect_level.level_detect(self._frame(150.0))
+            self.assertEqual(state.current_level, 137)
+            detect_level.level_detect(self._frame(221.0))
+            self.assertIsNone(state.current_level)
+
+    def test_mark_prestige_clears_the_level_at_once(self):
+        with mock.patch.object(state, "current_level", 137), \
+                mock.patch.object(state, "current_level_ts", 50.0):
+            run_tracker.mark_prestige()
+        self.assertIsNone(state.current_level)
+        self.assertEqual(state.current_level_ts, 0.0)
+
+    def test_a_confirmed_level_drop_clears_the_level_at_once(self):
+        with mock.patch.object(state, "current_level", 137), \
+                mock.patch.object(state, "current_level_ts", 300.0):
+            run_tracker.note_level(120, 100.0)
+            run_tracker.note_level(121, 200.0)
+            run_tracker.note_level(122, 300.0)
+            run_tracker.note_level(30, 400.0)
+            run_tracker.note_level(45, 500.0)
+            run_tracker.note_level(60, 600.0)
+        self.assertIsNone(state.current_level)
+        self.assertEqual(state.current_level_ts, 0.0)
+
+
 class WatcherInterlockTests(_Engine):
     def test_6_level_watcher_is_silent_while_auto_prestige_is_off(self):
         img = np.zeros((1600, 900), dtype=np.uint8)
         with mock.patch.object(s, "FLOOR_PRIORITY", "happybot", create=True), \
                 mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
-                mock.patch.object(detect_level, "parse_level", return_value=(200, "")), \
-                mock.patch.object(run_tracker, "note_level"), \
+                mock.patch.object(state, "current_level", 200), \
+                mock.patch.object(state, "current_level_ts", 100.0), \
                 mock.patch.object(run_tracker, "snapshot",
                                   return_value={"best_level": 200, "run_s": 900.0}):
             self.assertIsNone(detect_level.prestige_level_detect(make_frame(img)))
@@ -241,8 +339,8 @@ class WatcherInterlockTests(_Engine):
         img = np.zeros((1600, 900), dtype=np.uint8)
         with mock.patch.object(s, "FLOOR_PRIORITY", "happybot", create=True), \
                 mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
-                mock.patch.object(detect_level, "parse_level", return_value=(200, "")), \
-                mock.patch.object(run_tracker, "note_level"), \
+                mock.patch.object(state, "current_level", 200), \
+                mock.patch.object(state, "current_level_ts", 100.0), \
                 mock.patch.object(run_tracker, "snapshot",
                                   return_value={"best_level": 200, "run_s": 900.0}), \
                 mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \

@@ -39,6 +39,7 @@ from core.file_logger import bot_log
 
 _LOCK = threading.Lock()
 _DROP_LEVELS = 5            # filtered level this far below the run's best = new run
+LEVEL_STALE_AFTER_S = 120.0  # no good level reading this long -> state.current_level None
 _PP_GROWTH = 1.084          # PP growth per level (wiki)
 
 _run = {
@@ -183,6 +184,8 @@ def note_level(level, ts=None):
             _start_run(ts, "first reading, start unknown", filtered)
         elif best and filtered < best - _DROP_LEVELS:
             _start_run(ts, f"level dropped {best} -> {filtered}", filtered, prestige=True)
+            state.current_level = None       # the old run's level is no longer current
+            state.current_level_ts = 0.0
             dropped = True
         elif filtered > best:
             # 2026-12-08: the median needs a second reading of the new level,
@@ -219,6 +222,8 @@ def reset_features(why):
 
 def mark_prestige():
     """The bot just pressed Confirm on the Prestige page."""
+    state.current_level = None
+    state.current_level_ts = 0.0
     with _LOCK:
         _load()
         _readings.clear()
@@ -390,8 +395,7 @@ def prestige_due(min_level=50, ratio=0.08, min_run_s=600.0, min_stall_s=120.0,
         if not start or not last:
             return False, "run not tracked yet"
         reading_age = now - float(getattr(state, "current_level_ts", 0.0) or 0.0)
-        max_age = 3 * float(getattr(s, "DETECT_LEVEL_INTERVAL_S", 60.0)) + 30
-        if getattr(state, "current_level", None) is None or reading_age > max_age:
+        if getattr(state, "current_level", None) is None or reading_age > LEVEL_STALE_AFTER_S:
             return False, f"no recent level reading ({reading_age:.0f}s old)"
         run_s, stall = now - start, now - last
         need = max(float(min_stall_s), float(ratio) * run_s)

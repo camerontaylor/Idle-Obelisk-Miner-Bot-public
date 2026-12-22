@@ -7,10 +7,9 @@ entries in this order. Every checker takes a Frame. A watcher that records a
 fact returns None; one that finds something workflows should act on returns a
 short hit string.
 
-The level, floor look and game-running watchers, and the four converted
-workers, arrive in PRs 4 and 5. Until PR 4 `prestige_level` keeps its own
-digit read (it also feeds the run tracker) and `freebie_gauge` asks the
-freebies worker directly because the `freebies` workflow does not exist yet.
+The floor look and game-running watchers, and the four converted workers,
+arrive in PRs 4 and 5. `freebie_gauge` asks the freebies worker directly
+because the `freebies` workflow does not exist yet (PR 5).
 """
 import threading
 
@@ -42,6 +41,8 @@ def _build():
           says="reads the floor banner"),
         W("sign_rotation", floors.sign_rotation_check, every_s=0,
           says="a star sign rotated on the HUD"),
+        W("level", detect_level.level_detect, every_s=5,
+          says="records the HUD level and feeds the run tracker"),
         W("prestige_level", detect_level.prestige_level_detect, every_s=5,
           says="the level reached the prestige target"),
         W("star_buff_start", buff_zone.star_buff_start_detect, every_s=0,
