@@ -305,6 +305,20 @@ def _contract_plan_steps(plan):
 
 WORKFLOWS = {
     # ---- Core loop (game v2.2.61, World 2, 900 x 1600 English; 2026-12-02) ----
+    'founders': {
+        'description': 'Claim Founders Bundle crates when the founders_crate watcher sees one on a fresh frame; bounded per run; each claim queues the urgent bomb rotation',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'founders_crate'}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Founders Bundle',
+        'order': 2,
+        'steps': [
+            {'type': 'claim_founders', 'note': 'claim visible Founders crates on fresh frames'},
+        ],
+    },
     # Steps shared by these workflows: close a menu left open by an earlier
     # abort, open the main menu, and close the page again at the end.
     'craft_and_buy': {

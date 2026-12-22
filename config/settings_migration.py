@@ -96,6 +96,17 @@ RETIRED = {
     ("star_catcher", "STAR_CATCHER_INTERVAL_S"),
     # PR 3: the freebie_gauge watcher has its cadence in the watch list (10 s).
     ("freebies", "FREEBIES_GAUGE_EVERY_S"),
+    # PR 5: worker timing, retries, switches and the template fallback became
+    # workflow triggers and one colour guard.
+    ("startup_defaults", "FOUNDERS_ENABLED"),
+    ("founders", "FOUNDERS_CHECK_INTERVAL_S"),
+    ("founders", "FOUNDERS_CHECK_INTERVAL_S_FIRST"),
+    ("founders", "FOUNDERS_CHECK_INTERVAL_S_SLOW"),
+    ("founders", "FOUNDERS_BUSY_RETRY_S"),
+    ("founders", "FOUNDERS_TEMPLATE"),
+    ("founders", "FOUNDERS_MATCH_THRESHOLD"),
+    ("founders", "FOUNDERS_SCREEN_REUSE_AGE_S"),
+    ("founders", "FOUNDERS_LOG_LEVEL_BUSY"),
 }
 
 def has_legacy(document) -> bool:

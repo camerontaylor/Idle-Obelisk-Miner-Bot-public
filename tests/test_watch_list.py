@@ -16,6 +16,7 @@ ORDER = (
     "starburst_buff", "resource_panel", "buff_zone_capture", "drone_pause",
     "super_star_log", "rainbow_burst_log", "stats_panel_closed",
     "challenge_ready", "freebie_gauge",
+    "founders_crate",
 )
 EVERY_S = {
     "stars": 0.0, "floor_banner": 0.0, "sign_rotation": 0.0,
@@ -24,8 +25,9 @@ EVERY_S = {
     "resource_panel": 0.0, "buff_zone_capture": 1.0, "drone_pause": 2.0,
     "super_star_log": 2.0, "rainbow_burst_log": 2.0, "stats_panel_closed": 30.0,
     "challenge_ready": 30.0, "freebie_gauge": 10.0,
+    "founders_crate": 10.0,
 }
-NEEDS_MINE = {name: name not in ("stars", "floor_banner") for name in ORDER}
+NEEDS_MINE = {name: name not in ("stars", "floor_banner", "founders_crate") for name in ORDER}
 
 
 def frame(on_mine=True, ts=100.0):

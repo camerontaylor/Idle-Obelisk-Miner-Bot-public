@@ -1273,6 +1273,13 @@ def ensure_store(base_dir=None):
         sync_policy_switches(_record(section), persist=not in_fallback)
     except Exception as exc:
         _warn(f"[STRATEGY] could not mirror the policy switches: {type(exc).__name__}: {exc}")
+    # PR 5: seed missing converted-worker Auto choices from the startup
+    # settings before the settings migration hides their old names.
+    try:
+        from features import workflows
+        workflows.seed_saved_auto(raw)
+    except Exception as exc:
+        _warn(f"[STRATEGY] worker Auto seed failed: {type(exc).__name__}: {exc}")
     # Phase 6: the strategy store above has now read every old Chain / suit /
     # floor-priority key, so the settings file can lose them. One backup, one
     # rewrite; a document without old keys is left untouched (idempotent).

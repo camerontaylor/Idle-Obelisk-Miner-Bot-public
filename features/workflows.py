@@ -840,6 +840,16 @@ def _step_use_items(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_claim_founders(step: dict, wf: dict) -> bool:
+    """Claim the Founders Bundle crates visible on fresh frames (features/founders.py)."""
+    from features import founders
+    claimed = founders.claim(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
+    msg = f"claimed {claimed} Founders bundle(s)" if claimed else "no Founders bundle"
+    _note_hit(msg)
+    _log_step(f"[WF] claim_founders: {msg}", wf)
+    return True
+
+
 def _step_item_cooldown(step: dict, wf: dict) -> bool:
     """Block `use_items` steps with this cooldown_key for `seconds`, when such a
     step used an item in the last few minutes (the attempt really happened)."""
@@ -3017,6 +3027,7 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
 
 
 _STEP_EXECUTORS = {
+    "claim_founders": _step_claim_founders,
     "buy_rows": _step_buy_rows,
     "sell_surplus": _step_sell_surplus,
     "exp_gain": _step_exp_gain,
@@ -3924,22 +3935,76 @@ def _saved_auto() -> dict:
 _auto_file_lock = threading.Lock()   # temp/workflow_auto.json read-modify-write (bot thread and Flask)
 
 
+# Each converted worker took its startup choice from a startup_defaults key.
+# Once its old settings are retired, a missing Auto entry in workflow_auto.json
+# takes that saved choice once; later starts read the Auto entry.
+WORKER_AUTO_SEEDS = {
+    "founders": ("FOUNDERS_ENABLED", False),
+}
+
+
+def _write_auto_data(data: dict):
+    path = _auto_file()
+    if path is None:
+        return
+    import json
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({k: bool(v) for k, v in data.items()}, indent=1, sort_keys=True))
+    os.replace(tmp, path)
+
+
 def _save_auto(slug: str, enabled: bool):
     path = _auto_file()
     if path is None:
         return
     try:
-        import json
-        import os
         with _auto_file_lock:
             data = _saved_auto()
             data[slug] = bool(enabled)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-            os.replace(tmp, path)
+            _write_auto_data(data)
     except OSError as exc:
         _log(f"[WORKFLOWS] could not save the Auto toggle of {slug}: {exc}")
+
+
+def seed_saved_auto(raw=None):
+    """Seed missing converted-worker Auto entries from saved startup choices.
+
+    `raw` is the pre-migration user_settings.json document when the caller has
+    it (strategy.ensure_store, before settings_migration.migrate_file). With
+    no entry already in temp/workflow_auto.json the startup setting is read
+    once; a dashboard switch then survives a restart."""
+    path = _auto_file()
+    if path is None:
+        return {}
+    if raw is None:
+        try:
+            import json
+            base = getattr(s, "BASE_DIR", None)
+            raw = json.loads((Path(base) / "config" / "user_settings.json").read_text()) \
+                if base is not None else {}
+        except (OSError, ValueError):
+            raw = {}
+    startup = raw.get("startup_defaults") if isinstance(raw, dict) else None
+    if not isinstance(startup, dict):
+        startup = {}
+    try:
+        with _auto_file_lock:
+            data = saved_auto_raw()
+            changed = False
+            for slug, (key, default) in WORKER_AUTO_SEEDS.items():
+                if slug in data:
+                    continue
+                value = startup.get(key, default)
+                data[slug] = value if isinstance(value, bool) else bool(default)
+                changed = True
+            if changed:
+                _write_auto_data(data)
+            return {k: bool(v) for k, v in data.items()}
+    except OSError as exc:
+        _log(f"[WORKFLOWS] could not seed the worker Auto choices: {exc}")
+        return {}
 
 
 def _new_runtime_entry(wf, slug=None):
@@ -4568,6 +4633,7 @@ def start():
     if _thread_started:
         return
     _thread_started = True
+    seed_saved_auto()
     _stop_evt.clear()
     _cancel_evt.clear()
     for slug, wf in cfg_wf.WORKFLOWS.items():

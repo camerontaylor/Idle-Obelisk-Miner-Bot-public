@@ -256,7 +256,7 @@ SETTINGS = {
             "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports,
             "EMULATOR_GRPC_DISCOVERY_FILE": discovery_file},
     "startup_defaults": {key: boolean for key in (
-        "FOUNDERS_ENABLED", "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
+        "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
         "freebies_enabled", "lootbug_enabled", "workflows_enabled",
         "detect_level_enabled", "detect_floor_enabled", "gem_statistics_enabled", "screenshot_visible",
         "STAR_CATCHER_ENABLED")},
@@ -280,10 +280,8 @@ SETTINGS = {
         | {"LOOTBUG_BUY_MAX_ATTEMPTS": number(1, 100, integer=True),
            "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE": boolean,
            "LOOTBUG_CLOSE_POPUP": boolean},
-    "founders": _schema(POS="FOUNDERS_CHECK_INTERVAL_S_FIRST FOUNDERS_CHECK_INTERVAL_S_SLOW FOUNDERS_BUSY_RETRY_S",
-        N="FOUNDERS_SCREEN_REUSE_AGE_S", I="FOUNDERS_TAP_JITTER_PX",
-        roi="FOUNDERS_DETECT_ROI", relative_path="FOUNDERS_TEMPLATE", UNIT="FOUNDERS_MATCH_THRESHOLD",
-        LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
+    "founders": _schema(I="FOUNDERS_TAP_JITTER_PX", roi="FOUNDERS_DETECT_ROI",
+        LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "account": registry_rules("account"),
@@ -486,6 +484,7 @@ def _on_done(value, path):
 
 
 STEPS = {
+    "claim_founders": {},
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT, **SETTLE},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT, **SETTLE},
     "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},

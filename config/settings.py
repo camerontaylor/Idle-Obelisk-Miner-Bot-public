@@ -177,20 +177,12 @@ LOOTBUG_LOG_LEVEL_CLICK = "FULL"       # actual taps performed
 LOOTBUG_LOG_LEVEL_BUSY = "FULL"        # postponed because action lock held
 LOOTBUG_LOG_LEVEL_BONUS = "FULL"       # bonus-purchase events
 
-# ========= Founders feature (independent of Lootbug) =========
-FOUNDERS_ENABLED = False             # startup default; runtime toggle is separate
-FOUNDERS_CHECK_INTERVAL_S_FIRST = 180.0  # fast scans at startup/activation and after a regular miss
-FOUNDERS_CHECK_INTERVAL_S_SLOW = 3000.0  # after detection until a regular scan misses
-FOUNDERS_BUSY_RETRY_S = 15.0
+# ========= Founders workflow =========
 FOUNDERS_MAX_CLAIMS_PER_CYCLE = 3     # fresh recheck after every successful tap
 FOUNDERS_DETECT_ROI = (110, 201, 753, 1021)
-FOUNDERS_TEMPLATE = "Founders/founders_bundle_tpl.png"
-FOUNDERS_MATCH_THRESHOLD = 0.8
-FOUNDERS_SCREEN_REUSE_AGE_S = 5.0
 FOUNDERS_TAP_JITTER_PX = 4
 FOUNDERS_LOG_LEVEL = "FULL"
 FOUNDERS_LOG_LEVEL_CLICK = "FULL"
-FOUNDERS_LOG_LEVEL_BUSY = "FULL"
 
 # ========= Smart Craft feature =========
 # Reads bar costs of buyable upgrades, crafts the missing bars, then buys

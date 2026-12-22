@@ -51,7 +51,6 @@ def settings_defaults():
             "screenshot_visible": s.SCREENSHOT_VISIBLE_DEFAULT,
             "freebies_enabled": getattr(s, "FREEBIES_ENABLED_DEFAULT", True),
             "lootbug_enabled": getattr(s, "LOOTBUG_ENABLED_DEFAULT", False),
-            "FOUNDERS_ENABLED": s.FOUNDERS_ENABLED,
             "NOTICES_ENABLED": s.NOTICES_ENABLED,
             "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
             "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
@@ -112,18 +111,11 @@ def settings_defaults():
         },
         "notices": {key: getattr(s, key) for key in s.NOTICE_DEFAULTS},
         "founders": {
-            "FOUNDERS_CHECK_INTERVAL_S_FIRST": s.FOUNDERS_CHECK_INTERVAL_S_FIRST,
-            "FOUNDERS_CHECK_INTERVAL_S_SLOW": s.FOUNDERS_CHECK_INTERVAL_S_SLOW,
-            "FOUNDERS_BUSY_RETRY_S": s.FOUNDERS_BUSY_RETRY_S,
             "FOUNDERS_MAX_CLAIMS_PER_CYCLE": s.FOUNDERS_MAX_CLAIMS_PER_CYCLE,
             "FOUNDERS_DETECT_ROI": list(s.FOUNDERS_DETECT_ROI),
-            "FOUNDERS_TEMPLATE": s.FOUNDERS_TEMPLATE,
-            "FOUNDERS_MATCH_THRESHOLD": s.FOUNDERS_MATCH_THRESHOLD,
-            "FOUNDERS_SCREEN_REUSE_AGE_S": s.FOUNDERS_SCREEN_REUSE_AGE_S,
             "FOUNDERS_TAP_JITTER_PX": s.FOUNDERS_TAP_JITTER_PX,
             "FOUNDERS_LOG_LEVEL": s.FOUNDERS_LOG_LEVEL,
             "FOUNDERS_LOG_LEVEL_CLICK": s.FOUNDERS_LOG_LEVEL_CLICK,
-            "FOUNDERS_LOG_LEVEL_BUSY": s.FOUNDERS_LOG_LEVEL_BUSY,
         },
         "bombs": {},   # generated from config/registry.py below (keeps the section position)
         "flight_recorder": {
