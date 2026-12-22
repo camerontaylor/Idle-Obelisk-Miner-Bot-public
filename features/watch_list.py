@@ -7,10 +7,10 @@ entries in this order. Every checker takes a Frame. A watcher that records a
 fact returns None; one that finds something workflows should act on returns a
 short hit string.
 
-The level, floor look and game-running watchers, and the four converted
-workers, arrive in PRs 4 and 5. Until PR 4 `prestige_level` keeps its own
-digit read (it also feeds the run tracker) and `freebie_gauge` asks the
-freebies worker directly because the `freebies` workflow does not exist yet.
+The level, floor look and game-running watchers arrive in PR 4. Until then
+`prestige_level` keeps its own digit read (it also feeds the run tracker).
+PR 5 added the `lootbug_visible`, `founders_crate` and `notice_visible`
+watchers and switched `freebie_gauge` to the converted workflow path.
 """
 import threading
 

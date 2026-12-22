@@ -322,7 +322,7 @@ replaces**; there is no clean-up stage at the end.
 | 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | merged 2026-12-22 (#137) |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (branch `frame-loop/3-watch-list`, draft PR; simulated tests only).** | 1, 2 | in progress |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
-| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) | open |
+| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (branch `frame-loop/5-workers`, draft PR; simulated tests only).** | 3 (merges after 4) | in progress |
 | 6 | **Dashboard list** and the Home line | 5 | open |
 
 PRs 1 and 2 can be built at the same time, and so can 4 and 5. Until PR 6 the

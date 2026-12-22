@@ -79,7 +79,7 @@ function setStatusMarkup(element, html){
   statusMarkup.set(element,html);
 }
 
-/* Watchers hosted by the Stars worker (features/watchers.py): one tooltip line each (plain text) */
+/* Watchers run by the frame loop's watch list (features/watchers.py): one tooltip line each (plain text) */
 function watcherLines(list){
   if(!Array.isArray(list)||!list.length)return '';
   const now=Date.now()/1000;

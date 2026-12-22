@@ -6,7 +6,7 @@ Packs). Visits are triggered passively (owner rule 2026-12-05: prefer a
 main-page indicator over periodic navigation): see "When a visit runs" below.
 Each visit:
 
-    1. Verify the game is running and take the action lock (worker).
+    1. Verify the game is running; the workflow step takes the action lock.
     2. Open the main menu and the Store tile. The bottom-right shop icon is
        not used: it sometimes turns into a promotional sale shortcut.
     3. Find the "Freebie Pack" label (scrolling to the top first, then slowly

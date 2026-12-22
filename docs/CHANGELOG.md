@@ -12,6 +12,54 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Workers to workflows (PR 5; code `27d4f1e9` Founders, `bb85cbd2` Lootbug, `0236d0ca` Freebies, `279f8fef` Notices; branch `frame-loop/5-workers`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 5. Founders,
+  Lootbug, Freebies and Notices still ran as independent daemon workers with
+  their own timers, switches, start/wake logic and dashboard tiles, beside the
+  frame loop and the workflow trigger engine.
+- Change: Founders, Lootbug, Freebies and Notices are now shipped workflows
+  (all off by default): `founders` on `founders_crate`, `lootbug` on
+  `lootbug_visible`, `freebies` on `freebie_gauge` (300 s cooldown) plus a
+  fixed 3 h timer, and `notices` on `notice_visible` (every 300 s). Each runs
+  one bounded step (`claim_founders`, `buy_lootbug`, `claim_freebies`,
+  `dismiss_notices`) on fresh `wf_scr` frames under the workflow lock. Founders
+  queues the urgent bomb rotation after each claim; Lootbug no longer has a
+  separate Founders priority; Notices uses `workflows.take_lock()` before its
+  first archive attempt and queues one follow-up run when notices remain.
+  `WORKER_AUTO_SEEDS` carries the old `startup_defaults` choices into missing
+  workflow Auto entries before retirement. Removed worker threads, startup
+  wake logic, dashboard tiles/switches/countdowns and state fields. The
+  persistent Notices inbox and More badge stay; Freebie-Gems statistics follow
+  the `freebies` workflow Auto switch. Updated settings descriptions, README,
+  [NOTICES.md](NOTICES.md), [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) and the
+  watcher build plan.
+- Retired settings (migration keeps saved files readable until the next save):
+  `FOUNDERS_ENABLED`, `FOUNDERS_CHECK_INTERVAL_S`,
+  `FOUNDERS_CHECK_INTERVAL_S_FIRST`, `FOUNDERS_CHECK_INTERVAL_S_SLOW`,
+  `FOUNDERS_BUSY_RETRY_S`, `FOUNDERS_TEMPLATE`, `FOUNDERS_MATCH_THRESHOLD`,
+  `FOUNDERS_SCREEN_REUSE_AGE_S`, `FOUNDERS_LOG_LEVEL_BUSY`;
+  `LOOTBUG_CHECK_INTERVAL_S`, `LOOTBUG_INTERVAL_VARIANCE_PCT`,
+  `LOOTBUG_BUSY_RETRY_S`, `LOOTBUG_LOCK_WAIT_S`,
+  `LOOTBUG_SCREEN_REUSE_AGE_S`, `LOOTBUG_SHARED_SCREEN_SLOT`,
+  `LOOTBUG_OWN_SCREEN_SLOT`, `LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE`,
+  `LOOTBUG_FOUNDERS_LOOKAHEAD_S`; `FREEBIES_CHECK_INTERVAL_S`,
+  `FREEBIES_CHECK_INTERVAL_S_FIRST`, `FREEBIES_CHECK_INTERVAL_S_SLOW`,
+  `FREEBIES_SAFETY_INTERVAL_S`; `NOTICES_ENABLED`,
+  `NOTICES_CHECK_INTERVAL_S`, `NOTICES_INTERVAL_VARIANCE_PCT`,
+  `NOTICES_RETRY_S`.
+- Decisions: the action lock is still taken at the first workflow input, so
+  watcher scans stay lock-free and Smart Craft yields via
+  `workflows_waiting`; failed taps never count; the Notices archive must be
+  saved before its tap; no local configuration files were changed.
+- Verified (simulated, targeted): Notices/migration/watch list/config safety
+  74 tests OK; Founders/Lootbug/Freebies/Notices/action results/screenshot
+  consumers 89 tests OK; affected workflow engine, triggers, watchers, safety,
+  auto-resume, settings API/migration Python suites and dashboard JavaScript
+  suites (editors, connection, workflow conditions, notices, status) rerun.
+  This branch is based on PR 3 and has not been reconciled with PR 4 or tested
+  in the real game; no live bot or device action was run.
+
 ### Watch list on the frame loop (PR 3; code `c3f4f3a7`, branch `frame-loop/3-watch-list`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 3. Watchers lived

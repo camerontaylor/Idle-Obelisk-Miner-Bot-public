@@ -39,12 +39,12 @@ The bot uses Android screenshots, fixed screen regions and OpenCV template match
 
 | Feature | What it does |
 | --- | --- |
-| **Freebies** | Opens the Store through the main menu, finds the Freebie Pack, claims every banked pack (up to two, each confirmed by the banked count) and closes the menu. Visits every 15 minutes, sooner again after a failed visit. |
-| **Lootbug** | Detects a Lootbug and taps the Buy box using the bonus selection remembered by the game. Retries obscured or still-visible Buy boxes within a configured limit. |
-| **Founders Bundle** | Independently detects and taps Founders lootboxes (by the crate's colours, with the template as fallback), checking a fresh screenshot after each tap to handle consecutive bundles. Enable only if you own the bundle. |
+| **Freebies** | The `freebies` workflow opens the Store through the main menu, finds the Freebie Pack, claims every banked pack (confirmed by the banked count), closes the menu and updates Freebie-Gems statistics. The `freebie_gauge` watcher triggers it when the shop-button gauge is nearly full (5 minute cooldown) and a 3 hour timer covers a missing gauge. |
+| **Lootbug** | The `lootbug` workflow buys a Lootbug on fresh frames using the bonus selection remembered by the game. The `lootbug_visible` watcher also sees an open Buy dialog or banked counter; the Buy search is bounded and verifies on fresh screenshots. |
+| **Founders Bundle** | The `founders` workflow claims Founders lootboxes detected by the `founders_crate` watcher (by the crate's orange ring and blue straps, with no open menu), verifies on fresh frames and queues the urgent bomb rotation after each claim. Enable only if you own the bundle. |
 | **Smart Craft** | Reads which bars the buyable upgrades cost, crafts the missing bars and buys those upgrades, verifying every step on a fresh screenshot. Never sells bars or spends coins. |
 | **Core loop (default workflows)** | *Craft All + Buy All* every 5 minutes; *Contracts* unlocks and buys Exp Gain, Prestige Point Gain, vein and game-speed contract upgrades every 5 minutes; *Bomb-Rotation* fires all Gem, Cherry, Battery and D20 bombs (three passes), then Basic, Infinity and Chain every 10 minutes; *Auto-Prestige* prestiges when levelling slows (time since the last level-up above 8% of the run time, which maximises Prestige Points per hour) and then buys the affordable PP upgrades; *Event: Collect Ores* taps the seasonal event's ores (and falling snowflakes) every 2.5 minutes; *Floors* moves to a zodiac floor while Auto-catch runs and keeps the Exp Bomb on auto-fire only on the deepest floor; *Catch moving stars* taps falling stars every 5 seconds; numbers (gems, bomb charges, pickaxe and contract levels) are logged as `[METRIC]` lines. See [docs/AUTOPLAY.md](docs/AUTOPLAY.md). |
-| **Notices** | Saves an image of a supported game notice before dismissal, with a persistent inbox for review and acknowledgement. |
+| **Notices** | The `notices` workflow saves an image of a supported game notice before its single dismiss tap; the `notice_visible` watcher checks a shared frame every 5 minutes. A persistent inbox provides review and acknowledgement. |
 | **Level detection** | Recognizes levels 1–999 from digit templates and supplies level-based workflow conditions. |
 | **Workflows** | Runs custom sequences on watcher hits, a timer (with optional variance) or on demand, with image checks, branches and reusable subworkflows. |
 | **Workflow editor** | Creates, duplicates, sorts and edits workflows in the browser, with comments, disabled steps, drag-and-drop and searchable template selection. |
@@ -72,15 +72,15 @@ The status tiles show game detection, the current action-lock state, the detecte
 
 | Control | Effect |
 | --- | --- |
-| **Freebies** | Enables or pauses collection and its statistics tracking. |
-| **Lootbug** | Enables or pauses detection and the bounded Buy-box flow. Scans (every `LOOTBUG_CHECK_INTERVAL_S`, default 15 s) only read a screenshot; the game is taken only when a lootbug is visible, waiting up to `LOOTBUG_LOCK_WAIT_S` (45 s) for another feature to finish (Smart Craft pauses for it). |
-| **FOUNDERS BUNDLE** | Enables or pauses the independent Founders worker. |
+| **Freebies workflow** | Its **Auto** switch on the Workflows view enables or pauses the gauge watcher, the 3 hour safety timer and statistics tracking. |
+| **Lootbug workflow** | Its **Auto** switch enables or pauses the watcher and the bounded Buy-box flow. The watcher checks a shared frame every 2 seconds without the action lock; the engine takes the lock at the workflow's first input and Smart Craft yields while it waits. |
+| **Founders workflow** | Its **Auto** switch enables or pauses the crate watcher and claim flow. |
 | **Smart Craft** | Enables (and immediately runs) or pauses Smart Craft; switching OFF cancels a running cycle at the next step. |
-| **Notices** | Enables or pauses automatic saving and dismissal. The saved inbox remains available while OFF. |
+| **Notices workflow** | Its **Auto** switch enables or pauses automatic saving and dismissal. The saved inbox remains available while OFF. |
 | *(setting)* Emulator restart | With `EMULATOR_RESTART_ENABLED` (Settings -> Emulator Restart, off by default; restart): restarts the BlueStacks instance the bot is connected to when it has run `EMULATOR_RESTART_INTERVAL_H` hours (6) or uses `EMULATOR_RESTART_MEMORY_GB` private memory (40), waiting for the current action first, then relaunches the game. One retry; after a second failure it switches itself off. The dashboard "Emulator" tile shows uptime, memory and the last result. |
 | *(setting)* Items | With `ITEMS_ENABLED` (Settings -> Items, off by default; restart): keeps Bread, Drone Juice, Banana Coffee and Eye of Newt running while more than `ITEMS_RESERVE` (2) are held, Strawberries while not Level Capped, Blue Cow at once; opens item chests and relic chests every 30 min (never Reroll) and records counts and chest yields in `item_record.json`; combines 10 Skill Bits into a Skill Point (`ITEMS_COMBINE_SKILL_BITS`). With `ITEMS_SKILL_TREE` it also spends Skill Points in the Skill Tree, top-down and left to right over the nodes that can be bought; `ITEMS_SKILL_TREE_DRY_RUN` (on by default) only logs what it would buy. Workflows can use items with the `use_items` step (obelisk fight, bombs). |
 | *(automatic)* Floor Auto guard | When the floor **Auto** toggle (auto-descend) is found off, it is switched back on (`FLOOR_AUTO_GUARD`, on by default; not during Smart Craft floor trips). |
-| **Pause** (docked button) | Lets whatever currently drives the game (a workflow, a Smart Craft cycle, a Lootbug or Freebies run) finish, then starts nothing new: no workflow (queued manual runs wait), Smart Craft cycle, Lootbug, Freebies, Founders or Notices run until **Resume**. The button shows *Pausing…* while the last action finishes and *Paused – Resume* afterwards. Level detection keeps reading. Not kept across restarts. |
+| **Pause** (docked button) | Lets whatever currently drives the game (a workflow or a Smart Craft cycle) finish, then starts nothing new: no workflow (including Freebies, Lootbug, Founders or Notices; queued manual runs wait) or Smart Craft cycle until **Resume**. The button shows *Pausing…* while the last action finishes and *Paused – Resume* afterwards. Level detection keeps reading. Not kept across restarts. |
 | **Reload** | Requests application of saved workflow definitions after the current execution finishes. |
 | **Restart bot** (More) | Restarts the process to apply saved settings that are not live, and startup defaults. |
 
@@ -109,11 +109,11 @@ Open the **Settings** view. Sections are grouped into four tiers: **Account** (w
 | **adb** | Preferred device, automatic connection, fallback ports, timeouts and retries. |
 | **detect_level** | Detection enablement, digit ROI, interval, threshold and cache age. |
 | **detect_floor** | Floor tracking: play-area ROI, look interval, match distance and margin, cache age, sample learning and logging. |
-| **FOUNDERS BUNDLE** | Initial/long-term intervals, template and ROI, jitter, claim-chain limit and logging. |
+| **FOUNDERS BUNDLE** | Crate ROI, tap jitter, claim limit and logging. The schedule is the `founders_crate` watcher trigger. |
 | **Smart Craft** | Interval, purchase switch and limits, pausing for waiting workflows, floor trips and trip time, craft batch size, list scrolling, recognition thresholds and logging. |
-| **freebies** | Visit intervals (after a failed / completed visit), Store scroll and close ROIs, close-button template, scrolling, waits, gems per claim and logging. |
-| **lootbug** | Interval and variance, detection and Buy ROIs/templates, retry limits and Founders priority window. |
-| **Notices** | Scheduling, masked frame templates, detection ROI, dismiss coordinates, retries and archive size limit. |
+| **freebies** | Gauge trigger, Store scroll and close ROIs, close-button template, scrolling, waits, gems per claim and logging. |
+| **lootbug** | Detection and Buy ROIs/templates, Buy retry delay and limit, optional popup close, jitter and logging. |
+| **Notices** | Masked frame templates, detection ROI, dismiss coordinates, follow-up delay, run limit and archive size limit. |
 | **running_detection** | Search ROI, threshold and screenshot reuse for game detection. |
 | **screenshot_capture** | Capture attempts, retry delays and diagnostics. |
 | **screenshot_viewer** | Candidate PNG filenames in `temp/`; the newest valid matching image is displayed. |
@@ -128,11 +128,11 @@ ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match sc
 
 ### Feature-specific setup
 
-- **Freebies:** the Freebie Pack adds one claim every 10 minutes and banks two. After a completed Store visit the next one follows in 900 seconds (`FREEBIES_CHECK_INTERVAL_S_SLOW`; keep it at or below 1200 so no pack is lost), after a failed visit in 300 seconds (`..._FIRST`). Only claims confirmed by a lower banked count are counted; `FREEBIES_DIAMONDS_PER_CLAIM` (default 5) is the gem amount per claim used by the statistics. If the shop stays open after a claim (log: `close button NOT found`), set `FREEBIES_CLOSE_TEMPLATE` to `workflows/menu/close_menu_tpl.png` and restart.
-- **Lootbug:** while automation is OFF, choose your bonuses in the game and confirm with **Buy**. The game remembers that selection. Enable **Remove lootbug gem confirmation** before enabling automation. The bot does not select bonuses. It checks a fresh image for Buy-box disappearance after a tap and retries within a limit. By default it never closes the dialog; the optional setting *LOOTBUG_CLOSE_POPUP* taps the dialog's X when it is still open afterwards. If your Lootbug dialog shows a **Free** offer instead of **Buy Checked**, set the Buy template to `Lootbug/lootbug_free.png`. Due or pending enabled Founders checks take priority.
-- **Founders:** initial scans default to 180 seconds; a detection switches to 3000 seconds. A later regular scan without a bundle returns to fast 180-second checks until the next detection. Fresh rechecks handle up to three taps per cycle by default; remaining bundles use a short retry. Its switch and schedule are independent of Lootbug.
+- **Freebies:** the Freebie Pack adds one claim every 10 minutes and banks two. The `freebie_gauge` watcher checks every 10 seconds; the workflow triggers on a high gauge with a 5 minute cooldown and on its 3 hour safety timer. Only claims confirmed by a lower banked count are counted; `FREEBIES_DIAMONDS_PER_CLAIM` is the estimated gem amount per claim used by the statistics. If the shop stays open after a claim (log: `close button NOT found`), set `FREEBIES_CLOSE_TEMPLATE` to `workflows/menu/close_menu_tpl.png` and restart.
+- **Lootbug:** while the workflow is OFF, choose your bonuses in the game and confirm with **Buy**. The game remembers that selection. Enable **Remove lootbug gem confirmation** before enabling automation. The bot does not select bonuses. It verifies Buy-box disappearance on a fresh image after each tap and retries within a limit. By default it never closes the dialog; the optional setting *LOOTBUG_CLOSE_POPUP* taps the dialog's X after a verified Buy or exhausted attempts. If your Lootbug dialog shows a **Free** offer instead of **Buy Checked**, set the Buy template to `Lootbug/lootbug_free.png`.
+- **Founders:** the `founders_crate` watcher checks every 10 seconds; the workflow claims up to three visible crates per run by default, rechecks a fresh frame after every tap and queues the urgent bomb rotation after each claim. Its Auto switch and schedule are independent of Lootbug.
 - **Smart Craft:** every 600 seconds by default it opens **Upgrades**, reads each buyable upgrade that costs bars (for example *Upgrade Pickaxe 6/35*), crafts the missing bars on the **Craft** page (switching it to 5x) and then taps **Buy** on the upgrades that became affordable, repeating for further levels while purchases still happen (up to three rounds per cycle). Ore left over for less than one 5x press is crafted in 1x. Permanent **Workshop** upgrades are included (on by default): their bar costs are crafted too, and affordable Workshop rows are bought after the regular upgrades. Optional **surplus ore selling** (off by default): ores that no buyable bar-cost upgrade needs are sold with **Sell All** while the needed ores are temporarily locked. Optional **floor trips** (off by default): if bars are short only because their ore does not drop on the current floor, it moves to the lower floor that drops it, switches the floor **Auto** toggle off, and after the trip time returns to the original floor and restores Auto. By default (*SMART_CRAFT_CRAFT_TARGET* = `next`) it crafts per bar type only what the cheapest buyable upgrade needs, buys it, and crafts for the following one in the next round, so a cycle stays short; **Upgrade Pickaxe** is the exception: its bar is crafted first and up to its full need, it is bought before cheaper rows, and floor trips mine its ore first; rows that show **Free!** instead of a cost (for example pickaxe levels made free by a prestige upgrade) are bought as well; `all` crafts for every visible upgrade at once (usually all ore). Numbers it cannot read with certainty are skipped, never guessed; a crafting batch without visible progress stops crafting. Upgrades that cost **gold** are bought only with *SMART_CRAFT_BUY_GOLD_UPGRADES* (off by default, so gold stays for drone points); then every affordable gold upgrade is bought after the bar upgrades. The in-game **Buy All** button is not used. A cycle can take several minutes; with *SMART_CRAFT_YIELD* (on by default) it pauses between pages and bars when auto workflows such as the obelisk fight or bombs are waiting, lets them run and then continues; workflows listed in *SMART_CRAFT_YIELD_PRIORITY* (obelisk fight, auto prestige, Lootbug) get a pause at once, others such as bombs once they have waited *SMART_CRAFT_YIELD_MIN_WAIT_S* (45 s). Supports twelve World 1 bar types (Tin through Demonite, VR-Tin and VR-Amethyst) at 900 × 1600 in English; disable the *upgrades & contracts* / *Craft & upgrades* workflows while it is ON so they do not compete for the menu.
-- **Notices:** supported frames are matched without reading their text. The default regular interval is 45 minutes with ±15% variance. Saving must succeed before dismissal. A full archive stops further saves and taps rather than deleting unread images.
+- **Notices:** supported frames are matched without reading their text. The `notice_visible` watcher checks a shared frame every 5 minutes; the workflow saves each notice image under the action lock before its single dismiss tap and rechecks on a fresh frame. Saving must succeed before dismissal. A full archive stops further saves and taps rather than deleting unread images.
 - **Humanized Taps:** defaults are 40 ms with ±30% duration variation (28-52 ms) and a 40 ms gap between gRPC touches; a press never goes out shorter than the input backend's minimum (adb 100 ms, gRPC 20 ms). Explicit workflow hold durations remain exact. Feature/step jitter can override global position jitter. Variation does not guarantee undetectable automation.
 
 Under Startup Defaults, `gem_statistics_enabled` controls statistics tracking and its card; `screenshot_visible` controls the screenshot card. Both apply after restart. The level startup switch appears only here. Legacy `detect_level.DETECT_LEVEL_ENABLED` migrates to this switch, preserving its previous effective precedence; saving removes the duplicate field.
@@ -210,15 +210,15 @@ Statistics estimate Freebie-Gems from successful claim inputs and the configured
 | **Session** | Gems and active time since process start or statistics reset. |
 | **last 24h / last 7 days** | Rolling wall-clock windows with hourly buckets; available after 24 hours / seven days from the period's first activation. |
 | **Date / All-Time** | Cumulative totals since the period began, preserved across restarts and pruning of old hourly buckets. |
-| **Uptime** | Time while Freebies is enabled, including searching and waiting. Disabled and offline periods are excluded. |
+| **Uptime** | Time while the Freebies workflow Auto switch is on, including searching and waiting. Disabled and offline periods are excluded. |
 | **Total** | Estimated gems for the row. |
 | **⌀/h** | Click to switch between wall-clock and active-uptime averages. Session always uses active session time. |
 
 Averages require at least one hour of their reference time. Hover an hourglass for availability details. Legacy files may preserve gems while showing unavailable historical All-Time uptime.
 
-**Gem** and **Actions** control panel sections; the information icon opens the guide. **+ add freebie-gem** records one configured claim amount without game input or a cooldown change, and requires active Freebies. **Reset all Statistics** clears history and counters.
+**Gem** and **Actions** control panel sections; the information icon opens the guide. **+ add freebie-gem** records one configured claim amount without game input or a cooldown change, and requires the Freebies workflow Auto switch to be on. **Reset all Statistics** clears history and counters.
 
-Freebies OFF pauses uptime and claim recording and shows **Freebies inactive**. Wall-clock windows keep aging. Restart clears session values while preserving saved history.
+Freebies Auto OFF pauses uptime and claim recording and shows **Freebies inactive**. Wall-clock windows keep aging. Restart clears session values while preserving saved history.
 
 ## Last Screenshot and Notices
 
@@ -232,7 +232,7 @@ Configure candidate filenames under **Settings → screenshot_viewer**. An older
 
 <img src="images/assets/readme-notices.jpg" width="680" alt="Notices inbox with scan status, Test detection and an empty unread list">
 
-The inbox shows saved notices, unread count and scan information. This example is empty. When populated, it lists images oldest first: **Enlarge** opens a preview and **Tap to delete** acknowledges and deletes the selected saved image. **Show more** loads further batches.
+The inbox shows saved notices, unread count and workflow scan information. This example is empty. When populated, it lists images oldest first: **Enlarge** opens a preview and **Tap to delete** acknowledges and deletes the selected saved image. **Show more** loads further batches.
 
 **Test detection** uses active templates and a fresh-enough cache, or captures a new screenshot if needed. It does not dismiss, archive or enable automation. Acknowledging an image also sends no game input.
 
@@ -338,7 +338,7 @@ There is intentionally no global single-instance restriction. Action locks and f
 
 ## How it works
 
-The browser sends HTTP/Socket.IO commands to Flask. `bot_app.py` processes the queue; feature workers and the workflow scheduler use `core/` helpers for screenshots, matching and input.
+The browser sends HTTP/Socket.IO commands to Flask. `bot_app.py` processes the queue; the frame loop's watch list, the workflow scheduler and Smart Craft use `core/` helpers for screenshots, matching and input.
 
 Game actions normally share a lock to avoid overlapping menu operations. Captures use isolated slots, device-bound ADB commands, PNG validation and atomic publication. Features enforce image-age limits; a failed forced capture does not return an old image as fallback. The browser viewer independently displays an available valid capture.
 
@@ -350,13 +350,13 @@ Template matching searches fixed ROIs, level detection assembles digit templates
 | --- | --- |
 | Dashboard cannot connect | Process, host, port, Socket.IO CDN availability and, for LAN clients, the host firewall. |
 | Game not detected | Selected device, foreground screen, English language, resolution, detection ROI/template and capture errors. A capture failure can report the game as absent. |
-| Feature ON but waiting | Countdown and logs: action-lock waits, game-detection retries or the long-term interval may explain it. |
+| Workflow Auto on but waiting | Watcher status and logs: action-lock waits, game-detection retries or the trigger schedule may explain it. |
 | Lootbug dialog stays open | Remembered selection, confirmation setting, Buy ROI/template and bounded retry logs. By default the bot does not close it; enable *LOOTBUG_CLOSE_POPUP* to tap its X. |
 | Manual workflow rejected | Check the rejection toast: an unknown workflow name is refused; a valid click is queued while another workflow or feature holds the action lock. |
 | Saved settings unchanged | Save settings; fields not marked **live** also need **Restart bot** (the Settings view lists what is saved but not applied yet). Reload applies workflows only. |
 | Workflow edits have no effect | Save Workflows, Reload and check completion/errors. Enabled on Startup is separate from current Auto state; only Auto lets a workflow's triggers fire. |
 | Level conditions unavailable | Enable/configure level detection, save and restart; check digit ROI/templates. |
-| Statistics grey or unavailable | Enable Freebies for tracking; averages/windows need sufficient time. Legacy uptime cannot be reconstructed. |
+| Statistics grey or unavailable | Turn on the Freebies workflow Auto switch for tracking; averages/windows need sufficient time. Legacy uptime cannot be reconstructed. |
 | Old or unavailable screenshot | Enable the viewer; check configured filenames and capture logs. The viewer does not capture a new frame. |
 | Smart Craft crafts nothing | Tile tooltip and `[SMART_CRAFT]` logs: unreadable numbers, a Craft/Upgrades count mismatch or missing ore skip a bar on purpose. Check resolution, English UI and that the bar type has an icon in `images/smart_craft/bars/`. |
 | Notice saving stops | Archive errors, size limit, captures and supported frame templates. Preserve unread images before cleanup. |
