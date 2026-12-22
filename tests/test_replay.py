@@ -198,7 +198,7 @@ class FlightRecorderTests(unittest.TestCase):
 
     def test_bundle_round_trips_into_replay(self):
         flight_recorder.note_frame("wf_scr", self.png(), 900, 1600)
-        flight_recorder.note_frame("star_scr", self.png(), 900, 1600)
+        flight_recorder.note_frame("star_stream_scr", self.png(), 900, 1600)
         tapper_args = ("swipe", 5, 6, 5, 6, 100)
         flight_recorder.note_input("input", tapper_args)
         from core.file_logger import bot_log
@@ -207,7 +207,7 @@ class FlightRecorderTests(unittest.TestCase):
         path = flight_recorder.dump_incident("wf abort/step 3", "detail", wait=True)
         self.assertTrue(os.path.basename(path).endswith("_wf_abort_step_3"))
         manifest = json.loads(Path(path, "manifest.json").read_text())
-        self.assertEqual([f["slot"] for f in manifest["frames"]], ["wf_scr", "star_scr"])
+        self.assertEqual([f["slot"] for f in manifest["frames"]], ["wf_scr", "star_stream_scr"])
         inputs = [json.loads(ln) for ln in Path(path, "inputs.jsonl").read_text().splitlines()]
         self.assertEqual(inputs[0]["args"], [str(a) for a in tapper_args])
         self.assertIn("caller", inputs[0])
@@ -217,7 +217,7 @@ class FlightRecorderTests(unittest.TestCase):
         self.assertIn("game_running", json.loads(Path(path, "state.json").read_text()))
         with self.assertRaises(ValueError):                         # two slots: one must be chosen
             replay.FrameSource.from_path(path)
-        src = replay.FrameSource.from_path(path, slot="star_scr")
+        src = replay.FrameSource.from_path(path, slot="star_stream_scr")
         self.assertEqual(len(src), 1)
         self.assertEqual(src.next().shape[:2], (1600, 900))
 

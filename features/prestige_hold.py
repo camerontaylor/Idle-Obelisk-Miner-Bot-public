@@ -35,7 +35,7 @@ import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
 
-XP_FRESH_S = 150.0        # HUD XP readings come about once a minute (DETECT_LEVEL_INTERVAL_S)
+XP_FRESH_S = 150.0        # HUD XP readings come about once a minute (_record_xp_sometimes)
 LEVEL_FRESH_S = 60.0      # a fresher HUD level than the XP reading's means a level-up landed
 GAP_S = 300.0             # checks further apart than this do not add their gap to the clock
 
@@ -154,8 +154,11 @@ def reasons_now(now, screen=None, capture=True):
     """(reasons, source): every hold reason that applies now, in the order the
     log names them. Read-only; `check` and `would_hold` share it."""
     reasons, source = buff_reasons(now, screen, capture=capture)
-    xp = xp_reason(now, level=getattr(state, "current_level", None),
-                   level_ts=getattr(state, "current_level_ts", 0.0))
+    from features import detect_level
+    level = detect_level.current_level(now)
+    xp = xp_reason(now, level=level,
+                   level_ts=(getattr(state, "current_level_ts", 0.0)
+                             if level is not None else 0.0))
     if xp:
         reasons.append(xp)
     return reasons, source

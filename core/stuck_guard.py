@@ -11,8 +11,10 @@ Inputs (all cheap, no ADB):
 - note_frame: core/screen_cache.capture_screen hands every decoded capture;
   only an 18x32 grey signature is kept.
 - note_step / note_step_end: features/workflows reports each regular step.
-- check_progress: the monitor thread (start()) classifies the newest cached
-  frame with features/ui_nav.where every CHECK_S seconds.
+- check_progress: the monitor thread (start()) classifies the newest frame
+  from core.frames with features/ui_nav.where every CHECK_S seconds. It also
+  logs once per stall when no new frame arrived for 60 s (not during an
+  emulator restart), so a hung frame loop is not silent.
 
 Detectors (reason prefix):
 - same_target: one name tapped >= STUCK_GUARD_REPEAT_TAPS times within
@@ -449,8 +451,8 @@ def recover(screen, tap, sleep, log=None):
     return page
 
 
-_FRAME_SLOTS = ("star_scr", "wf_scr", "game_scr", "floor_scr", "level_scr", "lootbug_scr",
-                "founders_scr", "freebie_scr", "smart_craft_scr", "stuck_scr")
+NO_FRAME_WARN_S = 60.0
+_no_frame_warned = False
 
 
 def _automation_active(state) -> bool:
@@ -460,15 +462,27 @@ def _automation_active(state) -> bool:
 
 
 def _monitor_once():
+    global _no_frame_warned
     import config.app_state as state
     from core import screen_cache
+    from core import frames
     from features import ui_nav
+    if getattr(state, "emulator_restarting", False):
+        _no_frame_warned = False          # no captures during a restart: expected
+    else:
+        age = frames.age()
+        if age >= NO_FRAME_WARN_S:
+            if not _no_frame_warned:
+                _log(f"[STUCK] no new frame for {NO_FRAME_WARN_S:.0f} s "
+                     f"(newest frame {age:.0f} s old; frame loop hung?)")
+                _no_frame_warned = True
+        else:
+            _no_frame_warned = False
     active = _automation_active(state)
     page = None
     if active:
-        img = screen_cache.get_latest_cached_screen(_FRAME_SLOTS, max_age=CHECK_S * 2)[0]
-        if img is None:
-            img = screen_cache.get_screen("stuck_scr", max_age=CHECK_S * 2)[0]
+        frame = frames.latest(max_age=CHECK_S * 2)
+        img = frame.img if frame is not None else None
         page = ui_nav.where(img)
     lock = state.ingame_action_lock
     fired = _guard.check_progress(page, active, lock.locked())

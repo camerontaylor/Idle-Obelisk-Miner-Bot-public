@@ -53,9 +53,7 @@ const FIELD_HINTS={
   'detect_level_enabled':'auto-start Detect Level feature on bot launch (required by workflow level_* if-conditions)',
   /* detect_level */
   'DETECT_LEVEL_ROI':'x1,y1,x2,y2 search area for digit_*_tpl.png on the base screen',
-  'DETECT_LEVEL_INTERVAL_S':'seconds between level scans',
   'DETECT_LEVEL_THRESHOLD':'0.0-1.0 match score required per digit',
-  'DETECT_LEVEL_CACHE_MAX_AGE_S':'reuse any recent cached screenshot younger than this (sec) before pulling fresh',
   'DETECT_LEVEL_NMS_MIN_DX_PX':'min horizontal gap between accepted digit centers (prevents stacked matches)',
   'DETECT_LEVEL_LOG_LEVEL':'FULL | TXT | UI',
   'detect_floor_enabled':'auto-start floor tracking on bot launch (required by workflow floor_* if-conditions)',
@@ -64,7 +62,6 @@ const FIELD_HINTS={
   'DETECT_FLOOR_INTERVAL_S':'seconds between looks at the mine',
   'DETECT_FLOOR_MAX_DIST':'0.0-1.0 histogram distance a floor profile may have and still match',
   'DETECT_FLOOR_MARGIN':'0.0-1.0 how much further the next floor must be for a confident match',
-  'DETECT_FLOOR_CACHE_MAX_AGE_S':'reuse any cached screenshot younger than this (sec) before capturing',
   'DETECT_FLOOR_LEARN':'save a mine sample after every Floor Select read or floor tap (learns profiles in temp/)',
   'DETECT_FLOOR_LOG_LEVEL':'FULL | TXT | UI',
   /* workflows */
@@ -86,7 +83,6 @@ const FIELD_HINTS={
   /* running detection */
   'RUNNING_ROI':'x1, y1, x2, y2 search area for game_running.png',
   'RUNNING_MATCH_THRESHOLD':'0.0-1.0 template match score',
-  'RUNNING_CHECK_CACHE_AGE_S':'reuse last screenshot if younger than this',
   'RUNNING_LOG_LEVEL':'FULL | TXT | UI',
   /* freebies */
   'FREEBIES_CHECK_INTERVAL_S_FIRST':'minimum seconds between two Store visits requested by the shop-button gauge (retries while the gauge stays high)',
@@ -236,8 +232,6 @@ const FIELD_UNITS={
   'SCROLL_DURATION_SLOW_MS':'ms','SCROLL_DURATION_MID_MS':'ms','SCROLL_DURATION_FAST_MS':'ms',
   'SCROLL_DISTANCE_SLOW_PX':'px','SCROLL_DISTANCE_MID_PX':'px','SCROLL_DISTANCE_FAST_PX':'px',
   'SCROLL_EDGE_PADDING_PX':'px',
-  /* running detection */
-  'RUNNING_CHECK_CACHE_AGE_S':'s',
   /* freebies */
   'FREEBIES_CHECK_INTERVAL_S_FIRST':'s','FREEBIES_CHECK_INTERVAL_S_SLOW':'s','FREEBIES_SAFETY_INTERVAL_S':'s','FREEBIES_POST_OPEN_DELAY_S':'s','FREEBIES_POST_CLAIM_DELAY_S':'s',
   'FREEBIES_TAP_JITTER_PX':'px',
@@ -245,9 +239,8 @@ const FIELD_UNITS={
   'LOOTBUG_BONUS_TAP_JITTER_PX':'px','LOOTBUG_BUY_RETRY_S':'s','LOOTBUG_FOUNDERS_LOOKAHEAD_S':'s',
   'LOOTBUG_CHECK_INTERVAL_S':'s','LOOTBUG_BUSY_RETRY_S':'s','LOOTBUG_LOCK_WAIT_S':'s',
   'LOOTBUG_INTERVAL_VARIANCE_PCT':'%',
-  'DETECT_LEVEL_INTERVAL_S':'s','DETECT_LEVEL_CACHE_MAX_AGE_S':'s',
   'DETECT_LEVEL_NMS_MIN_DX_PX':'px',
-  'DETECT_FLOOR_INTERVAL_S':'s','DETECT_FLOOR_CACHE_MAX_AGE_S':'s',
+  'DETECT_FLOOR_INTERVAL_S':'s',
   'LOOTBUG_SCREEN_REUSE_AGE_S':'s','LOOTBUG_POST_CLICK_DELAY_S':'s',
   'LOOTBUG_TAP_JITTER_PX':'px',
   /* smart craft */
@@ -265,20 +258,20 @@ const SECTION_NOTES={
   'star_catcher':'<b>Stars</b>: taps moving zodiac stars on the mine from the shared frame loop (one frame every ~0.43 s). It never takes the action lock (a visible star is never behind a button), so it also runs while workflows run, for example with the bomb panel open. A tap is dropped when another feature sent input since shortly before the triggering frame, and never overlaps another touch. The HUD buttons that reach into the mine are never tapped. Toggle it with the Stars button; auto-start is under Startup Defaults. Settings require a bot restart.',
   'stuck_guard':'<b>Stuck Guard</b> (experiment, after AzurLaneAutoScript): watches named taps, frame signatures, workflow steps and the mine HUD for click loops and stuck screens. Repeated taps of star catching, Grainbow, event collection, farm pulses and hold-and-wiggle are never counted. <b>observe</b> logs <code>[STUCK]</code> and writes an incident bundle once per reason per 10 min; <b>act</b> also aborts the running workflow at its next step and closes pages until the mine shows. Settings require a bot restart.',
   'flight_recorder':'<b>Flight Recorder</b> (experiment): keeps the last captured frames (as captured, no re-encoding), every input sent and the log lines with the calling feature/workflow in memory. <b>Save incident</b> in the header (or a workflow step that aborts its workflow, with AUTO_DUMP) writes them with a state snapshot to <code>temp/incidents/&lt;time&gt;_&lt;reason&gt;/</code>; <code>tools/replay.py</code> replays such frames through a feature function with taps recorded, not sent. Settings require a bot restart.',
-  'notices':'Saves notices before a single dismiss tap. Uses a fresh-enough game cache first; follow-up checks always capture a new image. Supports multiple masked frame variants; text and icons are ignored. Search ROI defaults to 0,740,390,925 to cover both known frame sizes. Templates use a matching _mask.png. Images persist in temp/notices until acknowledged. An unchanged image is never blindly tapped twice. Test detection uses active settings and the cache, capturing a new screenshot if the cache is missing or stale, without clicking. Save and restart to apply settings.',
+  'notices':'Saves notices before a single dismiss tap. Uses a fresh-enough game cache first; follow-up checks always capture a new image. Supports multiple masked frame variants; text and icons are ignored. Search ROI defaults to 0,740,390,925 to cover both known frame sizes. Templates use a matching _mask.png. Images persist in temp/notices until acknowledged. An unchanged image is never blindly tapped twice. Test detection uses active settings and the newest frame-loop frame, without clicking. Save and restart to apply settings.',
   'tapping':'<b>Humanized Taps</b>: varies the default press duration, keeping most values near the base. Default: 40 ms with +/-30% (28-52 ms); over adb every press is raised to 100 ms, over gRPC to at least 20 ms. Explicit workflow hold durations stay exact when at or above that minimum (shorter ones are raised to it); existing feature-specific position jitter takes precedence over the global default. The switch controls duration variation only. Save and restart the bot to apply. This does not guarantee undetectable automation.',
   'screenshot_capture':'All features capture full-device PNGs using separate Android files per slot and attempt. Only validated complete images replace the local cache. Failed fresh captures return no image, never an old fallback. Logs include request/capture IDs, slot, device, attempt, phase and elapsed time. Settings require a process restart.',
   'screenshot_viewer':'Shows the newest valid PNG from <code>./temp/</code> without taking a new screenshot. Plain slot filenames only, e.g. <code>game_scr.png, freebie_scr.png</code>. The viewer can display an older last successful image during capture failures.',
   'adb':'<span style="color:var(--yellow)">\u26A0 DEVICE</span> is the <b>main device</b>. If unreachable, the bot tries <b>ADB_SCAN_PORTS</b> as fallbacks.',
   'startup_defaults':'Controls which features are <b>ON</b> or <b>OFF</b> when the bot starts, and which UI panels are visible. Requires <b>restart</b> to take effect.',
   'scroll':'The game requires a <b>drag</b> gesture (finger stays down). Higher <b>duration</b> = more drag-like. Too short = flick, ignored by the game. <b>SCROLL_DEFAULT_AREA</b> is used when a feature calls <code>scroll()</code> without an explicit area.',
-  'running_detection':'Detects if the game is foregrounded by matching <code>game_running.png</code> in ROI. Cached screenshots younger than <b>CACHE_AGE</b>s are reused — no extra ADB pull.',
+  'running_detection':'Detects if the game is foregrounded by matching <code>game_running.png</code> in ROI on each frame-loop frame (no extra ADB pull).',
   'freebies':'<b>Freebie-Gems</b>: watches the green gauge on the bottom-right shop button (passively, on the Stars worker frames; it fills with the banked packs) and, once it reaches <b>GAUGE_TRIGGER</b>, opens the main menu and the <b>Store</b>, finds the <b>Freebie Pack</b> row (scrolling through <b>CLAIM_ROI</b> if needed), reads <b>Banked N/M</b> and claims every banked pack (one tap normally takes all), each claim confirmed by a lower banked count. No periodic visits: only a safety-net visit after <b>SAFETY_INTERVAL_S</b> (default 3 h); while the gauge stays high a failed visit is retried after FIRST (300 s). SLOW and DETECT_ROI are no longer used. Waits for the shared action lock. Settings require a bot restart.',
   'founders':'<b>FOUNDERS BUNDLE</b>: detects Founders lootboxes and taps each once. Immediately rechecks a fresh screenshot after every successful tap, up to MAX_CLAIMS_PER_CYCLE taps (default 3). Remaining bundles or failed fresh captures use a short retry. Startup and each activation use FIRST (fast checks) until a bundle is detected, then SLOW. A regular scan without a bundle returns to FIRST until the next detection. Immediate fresh rechecks after taps do not reset SLOW. Defaults: FIRST 180 s, SLOW 3000 s (50 minutes). Independent switch; shares the action lock with other features. Auto-start is configured under Startup Defaults. Only enable if you own the Founders Bundle. Settings require a bot restart.',
   'lootbug':'<b>Auto-Lootbug</b>: every <b>CHECK_INTERVAL</b>s with random +/- <b>INTERVAL_VARIANCE_PCT</b>% (default 15 s, 15%), scan <b>DETECT_ROI</b> for the Lootbug on a screenshot, without taking the game. Only when one is visible is the action lock taken; if another feature holds it, wait up to <b>LOCK_WAIT</b>s (Smart Craft pauses for it) and re-check on a fresh screenshot. The status countdown shows the actual scheduled next check. If found, tap it (jitter), wait, then search for <code>images/Lootbug/lootbug_buy_bonus.png</code> in <b>BONUS_BUY_ROI</b> and tap the detected buy box. After BUY_RETRY seconds, verify with a fresh screenshot; retry if the box remains visible. Count once only after a fresh post-tap frame no longer matches Buy (the reward itself is not measured). Existing Buy dialogs are resumed on later scans. If the buy box is hidden by notifications, wait <b>BUY_RETRY</b>s and retry with a fresh screenshot up to BUY_MAX_ATTEMPTS (default 5). Then give up this cycle and release the action lock. An enabled Founders check due within FOUNDERS_LOOKAHEAD seconds (default 5) has priority; Lootbug waits without the lock and aborts an ongoing Buy search early if necessary. With <b>CLOSE_POPUP</b> the popup X is tapped after a verified Buy or exhausted attempts. The action lock stays held only during the bounded Buy search.<br><b>Gem-Bonus selection</b>: disable Auto-Lootbug, wait for a Lootbug popup, select the bonuses you want in-game, then click <b>Buy</b>. The game remembers your selection. Enable Auto-Lootbug again afterwards.<br><b>Required in-game setting</b>: enable <b>Remove lootbug gem confirmation</b> so buying requires only one click.',
   'smart_craft':'<b>Smart Craft</b>: opens Upgrades, scrolls through the list and reads each buyable upgrade that costs bars (bar icon + have/need). Per bar type the target is the sum of all needs. On the Craft page it presses that bar\'s Craft button in batches, verifying the bar count with a fresh screenshot after each batch; it stops at the target, when ore runs out, or when a batch shows no progress. Then (optional) it taps Buy on each affordable bar-cost upgrade, verifying every purchase on a fresh screenshot, and closes the menu. The in-game Buy All button (first tap arms it, second tap buys every affordable upgrade) is never tapped. Numbers that cannot be read with certainty are skipped, never guessed. Templates live in <code>images/smart_craft/</code>; layout targets 900x1600 portrait, English UI. Bars are never sold. Auto-start is configured under Startup Defaults. Settings require a bot restart.',
   'workflows':'<b>Workflows</b>: user-defined step sequences (taps, swipes, template clicks). Edit them in the <b>Workflows</b> tab above. Each workflow runs from its watcher and timer triggers or the Run button; Pause stops all automation. Timers get a global variance (set here) plus an optional per-trigger override.',
-  'detect_level':'<b>Detect Level</b>: periodically scans <b>ROI</b> for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
+  'detect_level':'<b>Detect Level</b>: the level watcher reads <b>ROI</b> from the frame loop every 5 s for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
   'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
 };
 

@@ -60,9 +60,7 @@ def settings_defaults():
         },
         "detect_level": {
             "DETECT_LEVEL_ROI": list(getattr(s, "DETECT_LEVEL_ROI", (0, 61, 60, 89))),
-            "DETECT_LEVEL_INTERVAL_S": getattr(s, "DETECT_LEVEL_INTERVAL_S", 60.0),
             "DETECT_LEVEL_THRESHOLD": getattr(s, "DETECT_LEVEL_THRESHOLD", 0.85),
-            "DETECT_LEVEL_CACHE_MAX_AGE_S": getattr(s, "DETECT_LEVEL_CACHE_MAX_AGE_S", 15.0),
             "DETECT_LEVEL_NMS_MIN_DX_PX": getattr(s, "DETECT_LEVEL_NMS_MIN_DX_PX", 8),
             "DETECT_LEVEL_LOG_LEVEL": getattr(s, "DETECT_LEVEL_LOG_LEVEL", "FULL"),
         },
@@ -71,7 +69,6 @@ def settings_defaults():
             "DETECT_FLOOR_INTERVAL_S": getattr(s, "DETECT_FLOOR_INTERVAL_S", 10.0),
             "DETECT_FLOOR_MAX_DIST": getattr(s, "DETECT_FLOOR_MAX_DIST", 0.35),
             "DETECT_FLOOR_MARGIN": getattr(s, "DETECT_FLOOR_MARGIN", 0.05),
-            "DETECT_FLOOR_CACHE_MAX_AGE_S": getattr(s, "DETECT_FLOOR_CACHE_MAX_AGE_S", 10.0),
             "DETECT_FLOOR_LEARN": getattr(s, "DETECT_FLOOR_LEARN", True),
             "DETECT_FLOOR_LOG_LEVEL": getattr(s, "DETECT_FLOOR_LOG_LEVEL", "TXT"),
         },
@@ -88,7 +85,6 @@ def settings_defaults():
         "running_detection": {
             "RUNNING_ROI": list(s.RUNNING_ROI),
             "RUNNING_MATCH_THRESHOLD": s.RUNNING_MATCH_THRESHOLD,
-            "RUNNING_CHECK_CACHE_AGE_S": s.RUNNING_CHECK_CACHE_AGE_S,
             "RUNNING_LOG_LEVEL": s.RUNNING_LOG_LEVEL,
         },
         "freebies": {

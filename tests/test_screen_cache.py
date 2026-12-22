@@ -228,8 +228,6 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(pending.tolist(), gray.tolist())
         color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
         self.assertEqual(color.tolist(), self.grpc_frame().tolist())
-        _, _, _, slot, _ = self.cache.get_latest_cached_screen(["other_scr", "game_scr"], 5.0)
-        self.assertEqual(slot, "game_scr")
         gray[:] = 0                                              # the caller owns its copy
         self.assertNotEqual(self.cache.get_cached_screen("game_scr")[0].tolist(), gray.tolist())
         wall = self.cache.slot_time("game_scr")
@@ -287,55 +285,6 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR).tolist(),
                          newer.tolist())
         self.assertEqual(self.cache.flight_recorder.note_frame.call_count, 2)
-
-    def test_a_dropped_pending_frame_does_not_hide_a_newer_published_slot(self):
-        # CodeRabbit queue: slot A was ranked by a pending frame that was
-        # dropped before the read; A's file is older than B's, so B wins.
-        self.write_cache("a_scr", age=3)
-        self.write_cache("b_scr", data=png(150), age=1)
-        a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        self.cache._pending_wall = lambda path: time.time() if self.cache._key(path) == a_path else None
-        img, _, _, slot, age = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
-        self.assertEqual(slot, "b_scr")
-        self.assertLess(age, 2)
-
-    def test_a_slightly_older_file_does_not_end_the_search_for_a_newer_slot(self):
-        # A ranked pending frame was dropped; its file is 30 ms older than the
-        # rank (inside the 50 ms clock tolerance), and slot B holds a newer frame.
-        a = self.write_cache("a_scr")
-        b = self.write_cache("b_scr", data=png(150))
-        base = time.time()                                       # one clock reading for every time
-        os.utime(a, (base - 0.04, base - 0.04))
-        os.utime(b, (base - 0.02, base - 0.02))
-        a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        ranked = base - 0.01                                     # A's dropped pending frame: newest,
-                                                                 # 30 ms after A's file, after B's
-        self.cache._pending_wall = lambda path: ranked if self.cache._key(path) == a_path else None
-        self.assertEqual([slot for _, slot in self.cache._ranked_slots(["a_scr", "b_scr"])],
-                         ["a_scr", "b_scr"])                     # A is read first, finds its older file
-        _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
-        self.assertEqual(slot, "b_scr")
-
-    def test_a_slow_decode_does_not_make_an_older_frame_look_newer(self):
-        # CodeRabbit queue: capture times come with the read, not now - age
-        # after decoding (a 50 ms decode once made A look newer than B).
-        a = self.write_cache("a_scr")
-        b = self.write_cache("b_scr", data=png(150))
-        base = time.time()                                       # one clock reading for every time
-        os.utime(a, (base - 0.04, base - 0.04))
-        os.utime(b, (base - 0.02, base - 0.02))
-        a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        ranked = base                                            # A ranked by a dropped pending frame
-        self.cache._pending_wall = lambda path: ranked if self.cache._key(path) == a_path else None
-        decode = self.cache._decode
-
-        def slow(data, color=False):
-            time.sleep(0.05)
-            return decode(data, color)
-        self.cache._decode = slow
-        _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
-        self.assertEqual(slot, "b_scr")
-        self.assertLess(a.stat().st_mtime, ranked)
 
     def test_the_capture_time_is_taken_when_the_frame_arrives(self):
         # CodeRabbit queue: not after the gray conversion or the checks.
@@ -917,16 +866,6 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(path.is_file())
         self.assertEqual(len([c for c in self.adb.call_args_list if c.args[1:2] == ("screencap",)]), 2)
 
-    def test_corrupt_newest_slot_is_skipped_for_next_valid_fresh_slot(self):
-        self.write_cache("valid", age=2)
-        self.write_cache("stale", age=90)
-        self.write_cache("broken", b"broken", age=1)
-        result = self.cache.get_latest_cached_screen(["broken", "valid", "stale", "missing"], 15)
-        self.assertEqual(result[3], "valid")
-        self.assertEqual(result[1:3], (12, 8))
-        self.adb.assert_not_called()
-        self.assertIn("slot=broken phase=cache_read failed", self.messages())
-
     def test_small_future_mtime_remains_readable_by_cache_and_viewer(self):
         path = self.write_cache("game_scr")
         now = 1700000000.0
@@ -934,9 +873,9 @@ class CaptureTests(unittest.TestCase):
             with self.subTest(lead=lead):
                 os.utime(path, (now + lead, now + lead))
                 with patch.object(self.cache, "time", types.SimpleNamespace(time=lambda: now)):
-                    result = self.cache.get_latest_cached_screen(["game_scr"], max_age=5)
-                    self.assertIsNotNone(result[0])
-                    self.assertEqual(result[3:], ("game_scr", 0.0))
+                    img, w, h = self.cache.get_cached_screen("game_scr", max_age=5)
+                    self.assertIsNotNone(img)
+                    self.assertEqual((w, h), (12, 8))
                     self.assertEqual(self.cache.latest_cached_png(["game_scr.png"]),
                                      (self.payload, "game_scr.png"))
         self.adb.assert_not_called()
@@ -998,7 +937,7 @@ class CaptureTests(unittest.TestCase):
             self.device = "emulator-B"
 
         self.pull_hook = change_once
-        self.assertIsNotNone(self.cache.get_screen("level_scr", force=True)[0])
+        self.assertIsNotNone(self.cache.get_screen("founders_scr", force=True)[0])
         devices = [call.kwargs["device"] for call in self.adb.call_args_list]
         self.assertEqual(devices, ["emulator-A"] * 3 + ["emulator-B"] * 3)
         self.assertIn("phase=device_check failed", self.messages())
@@ -1058,6 +997,13 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual((data, name), (self.payload, "good.png"))
         self.write_cache("good", png(100))
         self.assertEqual(data, self.payload)  # independent immutable response
+        self.adb.assert_not_called()
+
+    def test_viewer_picks_the_newest_published_slot(self):
+        self.write_cache("a_scr", age=5)
+        self.write_cache("b_scr", data=png(150), age=1)
+        self.assertEqual(self.cache.latest_cached_png(["a_scr.png", "b_scr.png"]),
+                         (png(150), "b_scr.png"))
         self.adb.assert_not_called()
 
     def test_invalid_slots_fail_before_any_adb_or_directory_creation(self):

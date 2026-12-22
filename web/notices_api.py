@@ -44,15 +44,14 @@ def delete_notice(identifier):
 
 @notices_bp.post("/api/notices/test")
 def test_detection():
-    # Cache first, then an isolated fresh capture; never dismiss or archive.
-    from core.screen_cache import get_cached_screen, get_screen
+    # Read the frame loop's newest frame; never capture, dismiss or archive.
+    from core import frames
     from core.notice_detection import detect_notice
     try:
-        image, _, _ = get_cached_screen("game_scr", max_age=s.NOTICES_SCREEN_REUSE_AGE_S, color=True)
-        if image is None:
-            image, _, _ = get_screen("notices_test_scr", max_age=0, force=True, color=True)
-        if image is None:
-            return jsonify({"error": "Notice test screenshot capture failed; see screenshot log"}), 503
+        frame = frames.latest(max_age=s.NOTICES_SCREEN_REUSE_AGE_S)
+        if frame is None or frame.img is None:
+            return jsonify({"error": "Notice test screenshot unavailable; waiting for a frame"}), 503
+        image = frame.img
         return jsonify(detect_notice(image, s.NOTICES_DETECT_ROI, s.BASE_DIR / "images",
                                      s.NOTICES_TEMPLATE_GLOB, s.NOTICES_MATCH_THRESHOLD))
     except (OSError, ValueError) as exc:

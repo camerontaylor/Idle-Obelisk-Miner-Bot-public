@@ -12,21 +12,46 @@ from features import watch_list, watchers
 from tests.frame_helpers import make_frame
 
 ORDER = (
-    "stars", "floor_banner", "sign_rotation", "prestige_level",
+    "game_running", "stars", "floor_banner", "sign_rotation", "floor_look",
+    "level", "prestige_level",
     "star_buff_start", "star_buff_end", "exp_buff", "buff_bomb_recharge",
     "starburst_buff", "resource_panel", "buff_zone_capture", "drone_pause",
     "super_star_log", "rainbow", "stats_panel_closed",
     "challenge_ready", "freebie_gauge",
 )
 EVERY_S = {
+    "game_running": 1.5,
     "stars": 0.0, "floor_banner": 0.0, "sign_rotation": 0.0,
-    "prestige_level": 5.0, "star_buff_start": 0.0, "star_buff_end": 0.0,
+    "floor_look": 1.0, "level": 5.0, "prestige_level": 5.0,
+    "star_buff_start": 0.0, "star_buff_end": 0.0,
     "exp_buff": 0.0, "buff_bomb_recharge": 0.0, "starburst_buff": 0.0,
     "resource_panel": 0.0, "buff_zone_capture": 1.0, "drone_pause": 2.0,
     "super_star_log": 2.0, "rainbow": 2.0, "stats_panel_closed": 30.0,
     "challenge_ready": 30.0, "freebie_gauge": 10.0,
 }
-NEEDS_MINE = {name: name not in ("stars", "floor_banner") for name in ORDER}
+CHECKS = {
+    "game_running": ("core.game_state", "check", 1.5, False),
+    "stars": ("features.stars", "check", 0.0, False),
+    "floor_banner": ("features.detect_floor", "offer_frame", 0.0, False),
+    "sign_rotation": ("features.floors", "sign_rotation_check", 0.0, True),
+    "floor_look": ("features.detect_floor", "floor_look", 1.0, True),
+    "level": ("features.detect_level", "level_detect", 5.0, True),
+    "prestige_level": ("features.detect_level", "prestige_level_detect", 5.0, True),
+    "star_buff_start": ("features.buff_zone", "star_buff_start_detect", 0.0, True),
+    "star_buff_end": ("features.floors", "star_buff_end_detect", 0.0, True),
+    "exp_buff": ("features.buff_zone", "exp_buff_detect", 0.0, True),
+    "buff_bomb_recharge": ("features.buff_zone", "recharge_detect", 0.0, True),
+    "starburst_buff": ("features.buff_zone", "starburst_detect", 0.0, True),
+    "resource_panel": ("features.resource_panel", "log_detect", 0.0, True),
+    "buff_zone_capture": ("features.buff_zone", "capture_detect", 1.0, True),
+    "drone_pause": ("features.drone_pause", "detect", 2.0, True),
+    "super_star_log": ("features.catcher", "super_star_detect", 2.0, True),
+    "rainbow": ("features.catcher", "rainbow_detect", 2.0, True),
+    "stats_panel_closed": ("features.buff_zone", "panel_closed_detect", 30.0, True),
+    "challenge_ready": ("features.challenges", "detect", 30.0, True),
+    # Temporary wrapper until the freebies workflow carries the row in PR 5.
+    "freebie_gauge": ("features.watch_list", "_freebie_gauge", 10.0, True),
+}
 
 
 class WatchListTableTest(unittest.TestCase):
@@ -39,20 +64,34 @@ class WatchListTableTest(unittest.TestCase):
             w.on_gap()
         gap.assert_called_once_with()
 
-    def test_one_table_in_run_order_with_stars_first(self):
+    def test_game_running_row_has_the_gap_hook_wired_to_game_state_on_gap(self):
+        from core import game_state
+        with patch.object(game_state, "on_gap") as gap, \
+                patch.object(watch_list, "_LIST", None):
+            w = watch_list.get("game_running")
+            self.assertTrue(callable(w.check))
+            w.on_gap()
+        gap.assert_called_once_with()
+
+    def test_one_table_in_run_order_with_game_running_then_stars(self):
         ws = watch_list.watchers()
         self.assertEqual(tuple(w.name for w in ws), ORDER)
-        self.assertEqual(ws[0].name, "stars")
+        self.assertEqual([w.name for w in ws[:2]], ["game_running", "stars"])
         self.assertEqual(watch_list.names(), ORDER)
         self.assertEqual(len(set(ORDER)), len(ORDER))
         self.assertFalse(hasattr(watchers, "NAMES"))
         self.assertFalse(hasattr(watch_list, "WATCHERS"))
 
-    def test_every_table_value_every_s_and_needs_mine(self):
+    def test_every_row_names_its_detector_every_s_and_needs_mine(self):
+        import importlib
         for w in watch_list.watchers():
             with self.subTest(name=w.name):
+                module_name, attr, every_s, needs_mine = CHECKS[w.name]
+                module = importlib.import_module(module_name)
+                self.assertIs(w.check, getattr(module, attr))
                 self.assertEqual(w.every_s, EVERY_S[w.name])
-                self.assertIs(w.needs_mine, NEEDS_MINE[w.name])
+                self.assertEqual(w.every_s, every_s)
+                self.assertIs(w.needs_mine, needs_mine)
                 self.assertTrue(w.says)
 
     def test_every_check_takes_a_frame_and_the_old_api_is_gone(self):
@@ -83,9 +122,12 @@ class WatchListWiringTest(unittest.TestCase):
     needs_mine=False rows and the floor banner's on_mine flag."""
 
     SPEC = {
+        "game_running": ("core.game_state", "check"),
         "stars": ("features.stars", "check"),
         "floor_banner": ("features.detect_floor", "offer_frame"),
         "sign_rotation": ("features.floors", "sign_rotation_check"),
+        "floor_look": ("features.detect_floor", "floor_look"),
+        "level": ("features.detect_level", "level_detect"),
         "prestige_level": ("features.detect_level", "prestige_level_detect"),
         "star_buff_start": ("features.buff_zone", "star_buff_start_detect"),
         "star_buff_end": ("features.floors", "star_buff_end_detect"),
@@ -179,6 +221,7 @@ class WatchListGatingTest(unittest.TestCase):
             watchers.Watcher("other", lambda f: self.seen.append("other"),
                              on_gap=lambda: self.gaps.append("other")),
         ]
+        self.fake = fake
         for target, name, value in ((state, "game_running", True),
                                     (state, "star_catcher_enabled", True),
                                     (state, "automation_paused", False)):
@@ -209,6 +252,147 @@ class WatchListGatingTest(unittest.TestCase):
         watch_list.run(None, now=1.0)
         self.assertEqual(self.seen, [])
         self.assertEqual(self.gaps, ["stars", "other"])
+
+    def test_first_start_runs_only_game_running_then_the_next_frame_resumes(self):
+        calls = []
+
+        def game_check(frame):
+            calls.append("game_running")
+            state.game_running = True
+
+        fake = [watchers.Watcher("game_running", game_check, every_s=1.5, needs_mine=False)] + self.fake
+        with patch.object(state, "game_running", False), \
+                patch.object(watch_list, "_LIST", fake):
+            frame = make_frame(object(), on_mine=False)
+            watch_list.run(frame, now=100.0)
+            self.assertEqual(calls, ["game_running"])
+            self.assertEqual(self.seen, [])
+            self.assertEqual(self.gaps, ["stars", "other"])
+            watch_list.run(make_frame(object(), ts=102.0), now=102.0)
+        self.assertEqual(calls, ["game_running", "game_running"])
+        self.assertEqual(self.seen, ["stars", "other"])
+
+    def test_emulator_restart_turns_game_running_back_on_after_a_frame_returns(self):
+        calls = []
+
+        def game_check(frame):
+            calls.append("game_running")
+            state.game_running = True
+
+        fake = [watchers.Watcher("game_running", game_check, every_s=1.5, needs_mine=False)] + self.fake
+        with patch.object(state, "game_running", False), \
+                patch.object(watch_list, "_LIST", fake):
+            watch_list.run(None, now=99.0)          # no capture during restart
+            self.assertEqual(calls, [])
+            self.assertEqual(self.gaps, ["stars", "other"])
+            self.gaps.clear()
+            watch_list.run(make_frame(object(), on_mine=False), now=100.0)
+            self.assertEqual(calls, ["game_running"])
+            watch_list.run(make_frame(object(), ts=102.0), now=102.0)
+        self.assertEqual(calls, ["game_running", "game_running"])
+        self.assertEqual(self.seen, ["stars", "other"])
+
+
+class RealWatchListFrameTest(unittest.TestCase):
+    """The real watch list on real 1600x900 BGR frames covers every row at
+    once (review PR #140: the game_running row gave the BGR frame.img to a
+    gray template match and raised on every real frame)."""
+
+    def test_real_watch_list_runs_every_row_at_its_cadence_on_real_bgr_frames(self):
+        import collections
+        import tempfile
+        from pathlib import Path
+
+        import cv2
+        import numpy as np
+
+        import config.settings as s
+        from core import frames, game_state, vision
+        from features import buff_zone, detect_floor, detect_level, stars
+
+        saved_state = {k: v for k, v in vars(state).items() if not k.startswith("__")}
+
+        def restore_state():
+            for key in list(vars(state)):
+                if not key.startswith("__") and key not in saved_state:
+                    delattr(state, key)
+            for key, value in saved_state.items():
+                setattr(state, key, value)
+
+        self.addCleanup(restore_state)
+
+        tpl = cv2.imread(str(Path(vision.IMG_DIR) / "game_running.png"), cv2.IMREAD_GRAYSCALE)
+        self.assertIsNotNone(tpl)
+        img = np.zeros((1600, 900, 3), dtype=np.uint8)
+        h, w = tpl.shape[:2]
+        x, y = 8, 3
+        img[y:y + h, x:x + w] = cv2.cvtColor(tpl, cv2.COLOR_GRAY2BGR)
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        self.assertTrue(game_state._match(gray)[0]["found"])
+
+        with contextlib.ExitStack() as stack:
+            tmp = stack.enter_context(tempfile.TemporaryDirectory())
+            for target, name, value in (
+                    (s, "TEMP_DIR", Path(tmp)),
+                    (state, "game_running", False),
+                    (state, "emulator_restarting", False),
+                    (state, "automation_paused", False),
+                    (state, "star_catcher_enabled", True),
+                    (state, "detect_level_enabled", True),
+                    (state, "detect_floor_enabled", True),
+                    (state, "current_level", None),
+                    (state, "current_level_ts", 0.0),
+                    (state, "current_floor", None),
+                    (state, "current_floor_stale", False),
+                    (state, "current_floor_source", ""),
+                    (state, "current_floor_ts", 0.0),
+                    (state, "detect_floor_next_check_ts", 0.0),
+                    (state, "watcher_status", []),
+                    (watch_list, "_LIST", None),
+                    (frames, "_latest", None),
+                    (frames, "_off_mine_ts", 0.0),
+                    (frames, "_recent", collections.deque(maxlen=3)),
+                    (stars, "_host", stars._Host()),
+                    (stars, "bot_log", lambda *a, **k: None),
+                    (detect_level, "_started", False),
+                    (detect_level, "_digit_templates", detect_level._digit_templates),
+                    (detect_level, "_last_error_log_ts", 0.0),
+                    (detect_level, "_last_error_reason", ""),
+                    (detect_floor, "_pending", None),
+                    (detect_floor, "_candidate", None),
+                    (detect_floor, "_misses", 0),
+                    (detect_floor, "_profiles", detect_floor._profiles),
+                    (detect_floor, "_shipped", detect_floor._shipped),
+                    (detect_floor, "_learned", detect_floor._learned),
+                    (detect_floor, "bot_log", lambda *a, **k: None),
+                    (detect_level, "bot_log", lambda *a, **k: None),
+                    (buff_zone, "bot_log", lambda *a, **k: None)):
+                stack.enter_context(patch.object(target, name, value))
+            buff_zone.reset()
+            try:
+                detect_level.start()
+                detect_floor.load_profiles()
+                ws = watch_list.watchers()
+                times = [100.0 + i for i in range(32)]
+                for t in times:
+                    frame = make_frame(img, ts=t, on_mine=True, gray=gray)
+                    frames.publish(frame)
+                    watch_list.run(frame, now=t)
+            finally:
+                buff_zone.reset()
+
+            self.assertTrue(state.game_running)
+            for w in ws:
+                with self.subTest(name=w.name):
+                    self.assertEqual(w.errors, 0, w.last_error)
+                    last = 0.0
+                    expected = 0
+                    seq = times if w.name == "game_running" else times[1:]
+                    for t in seq:
+                        if w.every_s <= 0 or t - last >= w.every_s:
+                            expected += 1
+                            last = t
+                    self.assertEqual(w.runs, expected)
 
 
 if __name__ == "__main__":

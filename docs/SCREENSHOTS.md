@@ -12,13 +12,12 @@ See [Notices](NOTICES.md) before cleaning the temporary directory.
 
 | Usage | Local Slot |
 | --- | --- |
-| Run Detection | `game_scr` |
+| Run Detection (`is_game_running(force=True)` only) | `game_scr` |
+| Frame loop (stars, floor, level, game running, consumers) | `star_stream_scr` |
 | Freebies, claim search and menu closing | `freebie_scr` |
 | Lootbug detection and Buy-box retries | `lootbug_scr` |
 | Founders | `founders_scr` |
 | Notices (fresh captures and mandatory post-tap checks) | `notices_scr` |
-| Notices manual detection test (cache-miss fallback) | `notices_test_scr` |
-| Level detection | `level_scr` |
 | Workflow templates, rotation, Rainbow and If conditions | `wf_scr` |
 | Compatibility helper `screenshot_gray()` | `manual_scr`; destination defaults to `temp/__scr.png` through `LOCAL_SCREEN`, or an explicit argument |
 
@@ -59,8 +58,13 @@ implementation until it restarts.
   zero to accommodate Windows clock precision and timestamp rounding. Larger
   future timestamps remain invalid. Expiry still uses `age >= max_age`, so a
   zero maximum age never reuses a cached frame. The viewer uses the same check.
-- `get_latest_cached_screen()` reads the allowed slots in order of freshness,
-  skipping missing, stale or damaged images. It never captures.
+- The frame loop publishes the newest `core.frames.Frame` (`img`, `gray`,
+  `on_mine`, capture start and arrival time) and keeps the newest three frames.
+  Converted watchers and snapshot readers (Floor Auto, the stuck guard, the
+  items Level Capped check and the notices test) read `frames.latest(max_age)`
+  instead of ranking slots; no frame means unavailable, never a fallback
+  capture in those readers. Fresh confirm and action captures still use their
+  own slots.
 - Lootbug and Founders initially read only `game_scr` from the cache. If it is
   unsuitable, they capture in their own slots.
 - `color=True` returns the color image from the same validated access. In
@@ -77,9 +81,11 @@ implementation until it restarts.
   misses and is decoded and validated again. Bounded to
   `DECODED_CACHE_MAX` (12) entries. Measured on saturn at 900 x 1600: ~19 ms
   per cached read before, 0.07 ms (gray) / 0.18 ms (color) on a hit.
-- Run Detection checks under its own lock. If all capture attempts fail, it
-  sets `game_running=False` as before. The message distinguishes a capture
-  failure from a confirmed image miss. No new `UNKNOWN` UI state was introduced.
+- The `game_running` watcher records Run Detection from each frame-loop frame
+  every 1.5 s. `is_game_running(force=True)` still checks under its own lock
+  with a fresh `game_scr` capture. If all capture attempts fail, it sets
+  `game_running=False` as before. The message distinguishes a capture failure
+  from a confirmed image miss. No new `UNKNOWN` UI state was introduced.
 
 ADB can reconnect after connection errors. When a device ID is explicitly bound,
 a command is never retried on another emulator. If reconnection selects another
