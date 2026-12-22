@@ -722,8 +722,8 @@ def templates_list():
 def watchers_list():
     """Watcher names the engine accepts in workflow triggers."""
     try:
-        from features.watchers import NAMES
-        return jsonify(list(NAMES))
+        from features import watch_list
+        return jsonify(list(watch_list.names()))
     except Exception:
         return jsonify([])
 

@@ -121,9 +121,10 @@ SUPER_EVERY_S = 120.0        # at most one saved super-star candidate set per 2 
 _debug_saved = 0.0
 _super_saved = 0.0
 _burst_saved = 0.0
-_rainbow_since = None        # time every observed frame turned rainbow (None = not now)
+_rainbow_since = None        # capture time of the first of the three rainbow frames
 _rainbow_reported = False
 RAINBOW_FLOOR_S = 8.0        # rainbow in every frame this long = a rainbow floor?
+RAINBOW_RECENT_S = 3.0       # the three frames must span at most this
 BURST_ROI = (115, 269, 813, 1041)   # the Rainbow-Floor Bombs workflow's ROI
 _last = None                 # (frames, capture times) of the latest observe()
 
@@ -450,12 +451,10 @@ def _remember(frames, stamps):
 
 
 def clear_last():
-    """Forget the last star set and its rainbow time (PR 3): a stale set or
-    rainbow would make mine holds and Lootbug think one is still on the mine."""
-    global _last, _rainbow_since, _rainbow_reported
+    """Forget the last star set (used by the super-star logger), not the
+    rainbow time: the rainbow watcher owns that from the published frames."""
+    global _last
     _last = None
-    _rainbow_since = None
-    _rainbow_reported = False
 
 
 def catch(screen, tap, sleep, spec, exclude=()):
@@ -541,39 +540,49 @@ def rainbow_burst(img, roi=BURST_ROI):
     return bool(found), total, active, round(entropy, 2)
 
 
-def log_rainbow_burst():
-    """Log (and save, rate-limited) a rainbow shower on the last observed
-    frames; what it is (a star caught, a super star) is not known yet."""
+def rainbow_detect(frame):
+    """Watcher check (features/watch_list.py): judge the three newest
+    published frames. Fewer than three frames, a frame off the mine or more
+    than RAINBOW_RECENT_S between the first and last leave the state as it is.
+    All three rainbow start or keep the rainbow time; otherwise it ends.
+    Logs/saves a shower and returns a short hit text when rainbow shows."""
     global _burst_saved, _rainbow_since, _rainbow_reported
-    if _last is None:
-        return False
-    frames, _stamps = _last
-    results = [rainbow_burst(img) for img in frames]
+    from core import frames as frame_store
+    recent = frame_store.recent(3)
+    if len(recent) < 3:
+        return None
+    if any(not f.on_mine for f in recent):
+        return None
+    if recent[-1].ts - recent[0].ts > RAINBOW_RECENT_S:
+        return None
+    imgs = [f.img for f in recent]
+    results = [rainbow_burst(img) for img in imgs]
     hits = [r for r in results if r[0]]
     # A rainbow floor (Grainbow research) should stay rainbow; the shower
     # lasts a frame or two. Track how long every frame has been rainbow.
-    if len(hits) == len(frames):
-        if _rainbow_since is None:
-            _rainbow_since = time.time()
+    started = _rainbow_since is None and len(hits) == len(imgs)
+    if len(hits) == len(imgs):
+        if started:
+            _rainbow_since = float(recent[0].ts)
         lasting = time.time() - _rainbow_since
         if lasting >= RAINBOW_FLOOR_S and not _rainbow_reported:
             _rainbow_reported = True
-            name = _save_set("rainbowfloor_", frames)
+            name = _save_set("rainbowfloor_", imgs)
             bot_log(f"[CATCH] rainbow for {lasting:.0f}s: a rainbow floor? -> saved "
                     f"temp/catch_debug/{name}_*.png", "TXT")
     else:
         _rainbow_since, _rainbow_reported = None, False
     if not hits:
-        return False
+        return None
     _found, total, active, entropy = hits[0]
     if time.time() - _burst_saved >= SUPER_EVERY_S:
         _burst_saved = time.time()
-        name = _save_set("rainbow_", frames)
+        name = _save_set("rainbow_", imgs)
         bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, "
                 f"entropy {entropy}) -> saved temp/catch_debug/{name}_*.png", "TXT")
     else:
         bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, entropy {entropy})", "FULL")
-    return True
+    return "rainbow start" if started else "rainbow burst"
 
 
 def field_motion(frames, roi=BURST_ROI):
@@ -588,12 +597,8 @@ def field_motion(frames, roi=BURST_ROI):
     return max(int((np.abs(a - b).max(axis=2) > 30).sum()) for a, b in zip(crops, crops[1:]))
 
 
-def paused_rainbow(frames=None, frozen_px=150):
+def paused_rainbow(frames, frozen_px=150):
     """(True when every frame is rainbow and the field is frozen, motion px)."""
-    if frames is None:
-        if _last is None:
-            return False, None
-        frames = _last[0]
     if not frames or not all(rainbow_burst(img)[0] for img in frames):
         return False, None
     motion = field_motion(frames)
@@ -601,7 +606,7 @@ def paused_rainbow(frames=None, frozen_px=150):
 
 
 def rainbow_lasting():
-    """Seconds every observed frame has been rainbow (0 when not now)."""
+    """Seconds the newest three frames have been rainbow (0 when not now)."""
     return 0.0 if _rainbow_since is None else time.time() - _rainbow_since
 
 
@@ -661,3 +666,13 @@ def log_super_candidates(exclude=()):
     name = _save_set("super_", frames)
     bot_log(f"[CATCH] super-star candidate(s) at {found}, hue {hues} -> saved temp/catch_debug/{name}_*.png", "TXT")
     return found
+
+
+def super_star_detect(frame):
+    """Watcher check: the super-star logger on the last star set; a short hit
+    when a candidate is on the mine (no trigger names it)."""
+    found = log_super_candidates(exclude=STAR_EXCLUDE)
+    if not found:
+        return None
+    x, y = found[0]
+    return f"super star at ({x:.0f}, {y:.0f})"

@@ -27,6 +27,7 @@ from config import strategies
 from core import adb_helper
 from features import detect_level, prestige_gate, run_tracker, workflows
 from features.policy import prestige, strategy
+from tests.frame_helpers import make_frame
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
 
@@ -217,9 +218,9 @@ class WatcherInterlockTests(_Engine):
                 mock.patch.object(run_tracker, "note_level"), \
                 mock.patch.object(run_tracker, "snapshot",
                                   return_value={"best_level": 200, "run_s": 900.0}):
-            self.assertIsNone(detect_level.prestige_level_detect(img))
+            self.assertIsNone(detect_level.prestige_level_detect(make_frame(img)))
             with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}):
-                self.assertIsNotNone(detect_level.prestige_level_detect(img))
+                self.assertIsNotNone(detect_level.prestige_level_detect(make_frame(img)))
 
     def test_17_the_level_watcher_only_queues_the_check(self):
         """Phase 5: the earlier check is the only thing that watcher may add.
@@ -246,12 +247,12 @@ class WatcherInterlockTests(_Engine):
                                   return_value={"best_level": 200, "run_s": 900.0}), \
                 mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \
                 mock.patch.object(workflows, "queue_run") as queued:
-            hint = detect_level.prestige_level_detect(img)
+            hint = detect_level.prestige_level_detect(make_frame(img))
         self.assertIsNotNone(hint)
         queued.assert_not_called()
         frame = Frame(img, img, True, 9_999.9, 10_000.0)
         with mock.patch.object(state, "game_running", True), \
-                mock.patch.object(detect_level, "prestige_level_detect", return_value=hint), \
+                mock.patch.object(w, "check", return_value=hint), \
                 mock.patch.object(workflows, "queue_run", return_value=True) as queued, \
                 mock.patch.object(workflows, "_wf_auto_enabled", return_value=True), \
                 mock.patch.object(workflows, "_automation_paused", return_value=False), \

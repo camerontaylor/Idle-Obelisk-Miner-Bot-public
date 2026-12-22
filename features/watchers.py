@@ -147,11 +147,3 @@ def status(watchers=None, now: Optional[float] = None) -> list:
 def publish(watchers=None, now: Optional[float] = None) -> None:
     """Copy the status into app state for web/state_builder.py."""
     state.watcher_status = status(watchers, now)
-
-
-def __getattr__(name):
-    # One source of truth: the names come from the watch list table.
-    if name == "NAMES":
-        from features import watch_list
-        return watch_list.names()
-    raise AttributeError(name)

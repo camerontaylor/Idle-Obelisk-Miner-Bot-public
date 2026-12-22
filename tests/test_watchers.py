@@ -5,12 +5,8 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
-from core.frames import Frame
 from test_founders import load_module
-
-
-def frame(on_mine=True, ts=100.0):
-    return Frame(object(), object(), on_mine, ts - 0.1, ts)
+from tests.frame_helpers import make_frame
 
 
 class WatcherHostTests(unittest.TestCase):
@@ -26,9 +22,9 @@ class WatcherHostTests(unittest.TestCase):
         W = self.w.Watcher
         ws = [W("a", lambda f: seen.append("a"), needs_mine=False),
               W("b", lambda f: seen.append("b"), every_s=10, needs_mine=False)]
-        self.w.run(ws, frame(), now=100.0)
-        self.w.run(ws, frame(ts=105.0), now=105.0)
-        self.w.run(ws, frame(ts=110.0), now=110.0)
+        self.w.run(ws, make_frame(object()), now=100.0)
+        self.w.run(ws, make_frame(object(), ts=105.0), now=105.0)
+        self.w.run(ws, make_frame(object(), ts=110.0), now=110.0)
         self.assertEqual(seen, ["a", "b", "a", "a", "b"])
 
     def test_every_s_zero_runs_each_pass_and_skips_mine_only_off_the_mine(self):
@@ -36,10 +32,10 @@ class WatcherHostTests(unittest.TestCase):
         anywhere = Mock(return_value=None)
         W = self.w.Watcher
         ws = [W("mine", mine_only), W("any", anywhere, needs_mine=False)]
-        self.w.run(ws, frame(on_mine=False), now=1.0)
+        self.w.run(ws, make_frame(object(), on_mine=False), now=1.0)
         mine_only.assert_not_called()
         anywhere.assert_called_once()
-        self.w.run(ws, frame(on_mine=True), now=2.0)
+        self.w.run(ws, make_frame(object(), on_mine=True), now=2.0)
         mine_only.assert_called_once()
         self.assertEqual(anywhere.call_count, 2)
 
@@ -48,7 +44,7 @@ class WatcherHostTests(unittest.TestCase):
         w = self.w.Watcher("banner", lambda f: True, needs_mine=False)
         with patch("features.workflows.on_watcher_hit", on_hit):
             for now in (1.0, 2.0, 3.0):
-                self.w.run([w], frame(), now=now)
+                self.w.run([w], make_frame(object()), now=now)
         self.assertEqual([c.args for c in on_hit.call_args_list],
                          [("banner", True)] * 3)
         st = self.state.watcher_status[0]
@@ -59,7 +55,7 @@ class WatcherHostTests(unittest.TestCase):
         W = self.w.Watcher
         ws = [W("bad", Mock(side_effect=ValueError("x")), needs_mine=False),
               W("good", after, needs_mine=False)]
-        self.w.run(ws, frame(), now=1.0)
+        self.w.run(ws, make_frame(object()), now=1.0)
         after.assert_called_once()
         self.log.assert_called_once_with("[WATCH] bad error: ValueError: x", "FULL")
         st = {s["name"]: s for s in self.state.watcher_status}
@@ -73,7 +69,7 @@ class WatcherHostTests(unittest.TestCase):
         for now, pair in ((1.0, (0.0, 0.2)), (11.0, (10.0, 10.2)),
                           (21.0, (20.0, 20.2)), (70.0, (70.0, 70.2))):
             with patch.object(self.w.time, "perf_counter", side_effect=[pair[0], pair[1]]):
-                self.w.run([w], frame(), now=now)
+                self.w.run([w], make_frame(object()), now=now)
         logs = [c.args[0] for c in self.log.call_args_list if "slow check" in c.args[0]]
         self.assertEqual(len(logs), 2)
         self.assertIn("lagger", logs[0])
@@ -92,7 +88,7 @@ class WatcherHostTests(unittest.TestCase):
         gap.assert_called_once()
         check.assert_not_called()
         self.state.game_running = False
-        self.assertEqual(self.w.run(ws, frame(), now=2.0), {})
+        self.assertEqual(self.w.run(ws, make_frame(object()), now=2.0), {})
         self.assertEqual(gap.call_count, 2)
         check.assert_not_called()
 
@@ -100,7 +96,7 @@ class WatcherHostTests(unittest.TestCase):
         W = self.w.Watcher
         ws = [W("hit", lambda f: "x", needs_mine=False),
               W("err", Mock(side_effect=ValueError("y")), needs_mine=False)]
-        self.w.run(ws, frame(), now=123.0)
+        self.w.run(ws, make_frame(object()), now=123.0)
         st = {s["name"]: s for s in self.state.watcher_status}
         self.assertEqual((st["hit"]["last_hit_ts"], st["err"]["last_error_ts"]), (123.0, 123.0))
 
@@ -110,7 +106,8 @@ class WatcherHostTests(unittest.TestCase):
         self.assertEqual(w.hits_per_hour(4005.0), 1)
 
     def test_status_has_the_new_fields_and_no_removed_ones(self):
-        self.w.run([self.w.Watcher("s", lambda f: None, says="seen it")], frame(), now=1.0)
+        self.w.run([self.w.Watcher("s", lambda f: None, says="seen it")],
+                   make_frame(object()), now=1.0)
         st = self.state.watcher_status[0]
         self.assertEqual(st["says"], "seen it")
         self.assertIn("last_cost_ms", st)

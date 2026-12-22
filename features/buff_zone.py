@@ -202,16 +202,16 @@ def recharge_visible(gray) -> bool:
 
 # ---------- star buff ----------
 
-def star_buff_start_detect(img, gray=None, now=None):
+def star_buff_start_detect(frame):
     """Watcher detect: a hit on the rising edge of the star buff when the
     floor manager should move to a star floor (mode act, not parked for the
     buff already). Also keeps the zodiac box / mismatch bookkeeping."""
-    now = time.time() if now is None else now
+    img, now = frame.img, frame.ts
     m = mode()
     if m == "off":
         return None
     from features import floors
-    gray = _gray(img, gray)
+    gray = _gray(img, frame.gray)
     if gray is None:
         return None
     edge = _star.update(floors.star_buff(gray), now)
@@ -261,17 +261,17 @@ def star_buff_start_detect(img, gray=None, now=None):
 
 # ---------- 3x Experience ----------
 
-def exp_buff_detect(img, gray=None, now=None):
+def exp_buff_detect(frame):
     """Watcher detect: keep the buff column state fresh (floors.note_buffs) and
     hit on the rising edge of the 3x Experience buff when the floor manager
     should put the Exp Bomb on auto-fire (mode act, EXP_BUFF_AUTOFIRE on, not
     on auto-fire already). Logs the start and the end with its length."""
-    now = time.time() if now is None else now
+    img, now = frame.img, frame.ts
     m = mode()
     if m == "off":
         return None
     from features import floors
-    gray = _gray(img, gray)
+    gray = _gray(img, frame.gray)
     if gray is None:
         return None
     exp, _star_seen = floors.note_buffs(gray, now)
@@ -305,10 +305,10 @@ def skip_stars() -> bool:
     return mode() == "act" and bool(getattr(state, "starburst_buff_on", False))
 
 
-def starburst_detect(img, gray=None, now=None):
+def starburst_detect(frame):
     """Watcher detect (never a hit): keep the debounced Starburst buff state
     (state.starburst_buff_on) and log its start and end."""
-    now = time.time() if now is None else now
+    img, now = frame.img, frame.ts
     m = mode()
     if m == "off":
         if getattr(state, "starburst_buff_on", False):
@@ -316,7 +316,7 @@ def starburst_detect(img, gray=None, now=None):
             _starburst.reset()
         return None
     from features import floors
-    gray = _gray(img, gray)
+    gray = _gray(img, frame.gray)
     if gray is None:
         return None
     was = bool(getattr(state, "starburst_buff_on", False))
@@ -336,14 +336,14 @@ def starburst_detect(img, gray=None, now=None):
 
 # ---------- Bomb Recharge ----------
 
-def recharge_detect(img, gray=None, now=None):
+def recharge_detect(frame):
     """Watcher detect: a hit on the rising edge of a Bomb Recharge buff
     (inert while the template is missing, in observe mode only logs)."""
-    now = time.time() if now is None else now
+    img, now = frame.img, frame.ts
     m = mode()
     if m == "off" or not recharge_template_exists(now):
         return None
-    gray = _gray(img, gray)
+    gray = _gray(img, frame.gray)
     if gray is None:
         return None
     edge = _recharge.update(recharge_visible(gray), now)
@@ -384,12 +384,12 @@ def _dir_state(path):
     return len(files), sum(os.path.getsize(f) for f in files if os.path.isfile(f))
 
 
-def capture_detect(img, gray=None, now=None):
+def capture_detect(frame):
     """Watcher detect (never a hit): while observing, or while the recharge or
     the 3x Super Star template is missing (a new row, such as the super star
     icon, changes the row signature), save the left column crop and the full frame to
     temp/buffzone/ when the set of buff rows changes (rate limited, capped)."""
-    now = time.time() if now is None else now
+    img, now = frame.img, frame.ts
     m = mode()
     if m == "off" or img is None:
         return None
@@ -458,11 +458,11 @@ def panel_closed_score(img):
     return float(best), (x1 + loc[0], y1 + loc[1])
 
 
-def panel_closed_detect(img, _gray=None, _now=None):
+def panel_closed_detect(frame):
     """Watcher detector: a hint string when the stats panel is collapsed
     (BUFF_ZONE_MODE act only: off and observe never trigger the tap;
     CodeRabbit)."""
     if mode() != "act":
         return None
-    score, at = panel_closed_score(img)
+    score, at = panel_closed_score(frame.img)
     return f"stats panel collapsed (arrow {score:.2f} at {at})" if score >= PANEL_THRESHOLD else None

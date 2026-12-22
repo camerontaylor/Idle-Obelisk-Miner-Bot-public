@@ -204,6 +204,30 @@ class StepTest(unittest.TestCase):
         self.assertEqual(len(times_arg), 3)
         self.assertTrue(all(img.ndim == 3 for img in frames_arg))
 
+    def test_clear_last_forgets_the_set_but_not_the_rainbow_time(self):
+        with patch.object(catcher, "_last", object()), \
+                patch.object(catcher, "_rainbow_since", 123.0), \
+                patch.object(catcher, "_rainbow_reported", True):
+            catcher.clear_last()
+            self.assertIsNone(catcher._last)
+            self.assertEqual(catcher._rainbow_since, 123.0)
+            self.assertTrue(catcher._rainbow_reported)
+
+    def test_no_full_set_and_reset_clear_the_set_but_not_the_rainbow_time(self):
+        host = stars._Host()
+        with patch.object(catcher, "_last", object()), \
+                patch.object(catcher, "_rainbow_since", 123.0):
+            self.run_steps(host, 1, tap=lambda *a: "tapped")
+            self.assertIsNone(catcher._last)
+            self.assertEqual(catcher._rainbow_since, 123.0)
+        with patch.object(catcher, "_last", object()), \
+                patch.object(catcher, "_rainbow_since", 123.0), \
+                patch.object(stars, "_hold_end"), \
+                patch.object(stars, "_end_tracks"):
+            stars._reset(host, "test")
+            self.assertIsNone(catcher._last)
+            self.assertEqual(catcher._rainbow_since, 123.0)
+
     def test_starburst_buff_skips_star_logic(self):
         """Owner 2026-12-18: while the Starburst drone buff runs, no star
         detection or taps; the frame loop still feeds the other watchers."""

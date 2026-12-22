@@ -196,6 +196,17 @@ def watch(img, panel_open, on_active=None):
     return None
 
 
+def detect(frame):
+    """Watcher check: observe the mode on one Frame and return a hit on a
+    mode change (no trigger names this watcher)."""
+    from features import floors
+    before = _last_mode
+    mode = watch(
+        frame.img,
+        lambda: floors._found(frame.gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
+    return f"mode {mode}" if mode is not None and mode != before else None
+
+
 def set_mode(screen, tap, sleep, want, log=bot_log):
     """Tap the button until it shows `want` (at most 4 taps). Returns True
     when the mode is confirmed."""
