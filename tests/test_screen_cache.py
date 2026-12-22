@@ -765,6 +765,29 @@ class CaptureTests(unittest.TestCase):
         self.cache.emu_grpc.confirm.assert_not_called()
         self.cache.emu_grpc.disable.assert_called()
 
+    def test_an_audit_older_than_the_recovery_does_not_confirm_it(self):
+        # CodeRabbit, PR #135: only an audit that started after the recovery counts.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._grpc_confirm_pending[self.device] = time.monotonic() + 3600
+        self.cache.get_screen("game_scr", force=True)                  # the audit (adb)
+        self.cache.emu_grpc.confirm.assert_not_called()
+        self.assertNotIn(self.device, self.cache._grpc_last_audit)      # audits again next time
+        client.screenshot.assert_not_called()
+
+    def test_a_recovery_moves_to_a_new_device_after_its_audit_and_health_check(self):
+        # crq, PR #135: a device change must not leave the confirmation behind.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.cache._grpc_confirm_pending["emulator-OLD"] = time.monotonic() - 1
+        self.cache._grpc_last_audit = {}
+        img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNotNone(img)
+        self.cache.emu_grpc.get_client.assert_called_with(self.device)  # its own health check
+        self.cache.emu_grpc.confirm.assert_called_once()
+        self.assertEqual(self.cache._grpc_confirm_pending, {})
+
     def test_exec_out_is_retried_after_a_doubling_back_off(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "exec_out"
         self.assertEqual(self.cache._exec_out_failed(), self.cache.EXEC_OUT_RETRY_BASE_S)

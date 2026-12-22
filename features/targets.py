@@ -1106,7 +1106,12 @@ def _claims(step):
     level. An amount is None when it was never read (or is stale)."""
     name = _step_name(step)
     costs = step_costs(step)
-    norm = {"costs": costs, "veins": step.get("veins") or "", "gems_short_ok": step.get("gems_short_ok") is True}
+    veins = step.get("veins") or ""
+    if step.get("veins_by_level"):
+        # The zone the next level costs (CodeRabbit, PR #135), as tick farms it.
+        veins = level_veins({"name": name, "veins": veins, "veins_by_level": step.get("veins_by_level"),
+                             "export_key": step.get("export_key")})
+    norm = {"costs": costs, "veins": veins, "gems_short_ok": step.get("gems_short_ok") is True}
     if step.get("page") == UPGRADES_PAGE:
         data = _load()
         entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
@@ -1198,12 +1203,15 @@ def parse_costs(text):
     return [(c.strip() if c.strip() not in ("", "-") else None) for c in str(text or "").split(",")]
 
 
-def read_bar(name):
+def read_bar(name, level=None):
     """The bar the Upgrade Pickaxe target's row showed at its last page
-    check after the last prestige, or None."""
+    check after the last prestige, or None. With `level`: only a read at that
+    level (the row's resource changes with the level; crq, PR #135)."""
     data = _load()
     entry = (data.get(BAR_READ_KEY) or {}).get(name) if isinstance(data.get(BAR_READ_KEY), dict) else None
     if not isinstance(entry, dict) or not entry.get("bar"):
+        return None
+    if level is not None and entry.get("level") != level:
         return None
     from features import game_data
     return str(entry["bar"]) if game_data.after_prestige(entry.get("ts")) else None
@@ -1721,6 +1729,13 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
                 bar = seen
                 cfg["costs"] = [seen]        # this run farms the bar on the row
                 _note_read_bar(name, seen, level)
+            else:
+                # An unread icon (crq, PR #135): only a read at this level still
+                # names the cost; otherwise the bar is unknown and nothing is
+                # farmed on an old guess ("bar cost unread" unless already met).
+                bar = (read_bar(name, level) if level is not None else None) or ""
+                if not bar and bar_met is not True:
+                    bar_met = None
         info = {"top": top, "level": level, "cap": cap, "bar": bar,
                 "bar_have": bar_have, "bar_need": bar_need,
                 "gold_have": gold_have, "gold_need": gold_need,
@@ -2281,6 +2296,15 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             release(log, f"{name} done")   # only this target's own hold
         apply_on_done(cfg, log)
         return f"done ({name})"
+    # The next level's vein zone before every dispatch (CodeRabbit, PR #135: the
+    # buy-only and gems-wait looks read the zone too).
+    if cfg.get("veins_by_level"):
+        zone = level_veins(cfg)
+        if zone and zone != cfg.get("veins"):
+            if _veins_logged.get(name) != zone:
+                _veins_logged[name] = zone
+                log(f"[TARGET] {name}: level {current_level(cfg)} -> the next level costs {zone} veins")
+            cfg = dict(cfg, veins=zone)
     if not cfg.get("farm", True):
         return buy_only_tick(screen, tap, sleep, log, cfg)
     if name in _gems_wait and _armed_saved() != name and getattr(state, "target_hold", "") != name:
@@ -2312,13 +2336,6 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
                 release(log, f"{name} done (stats export)")
             apply_on_done(cfg, log)
             return f"done ({name})"
-    if cfg.get("veins_by_level"):
-        zone = level_veins(cfg)
-        if zone and zone != cfg.get("veins"):
-            if _veins_logged.get(name) != zone:
-                _veins_logged[name] = zone
-                log(f"[TARGET] {name}: level {current_level(cfg)} -> the next level costs {zone} veins")
-            cfg = dict(cfg, veins=zone)
     _charges.pop("plenty", None)
     _charges.pop("transmuter", None)
     _read_charges(img)
