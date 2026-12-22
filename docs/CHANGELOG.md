@@ -12,6 +12,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)
+
+- Problem: PR #140 review found the `game_running` row passed a BGR frame to
+  a gray template match and raised on real frames; level freshness had
+  per-reader rules; two clearing tests asserted after their state patch
+  ended; the `game_running` watch row had no gap hook; the Level tile still
+  showed a scan countdown although its watcher runs every 5 s; and the
+  parallel force-check test passed without `_check_lock`.
+- Change: `core.vision.to_gray` converts colour frames for the shared gray
+  matchers and `game_state.check` reads `frame.gray`; added
+  `tests/test_vision.py` and a real 1600x900 BGR watch-list run over 32 s
+  in `tests/test_watch_list.py`. `detect_level.current_level(now)` is the one
+  120 s freshness rule used by the aging check, `prestige_level_detect`,
+  `run_tracker.prestige_due`, `prestige_hold.reasons_now`, workflow level
+  conditions and the dashboard state. Both clearing tests assert inside the
+  patch context. `game_state.on_gap` marks the game stopped and clears the
+  miss streak after 15 s without a frame; short gaps and a single failed
+  capture change nothing, and the no-frame hold tests model a recent frame
+  age. Removed `detect_level_next_check_ts` and the Level tile countdown;
+  the tile shows a plain last-detection age line while floor and feature rows
+  keep countdowns. The parallel force-check test waits until the second
+  thread reaches the wrapped real `_check_lock`.
+- Tests: named module runs covered `test_vision`, `test_watch_list`,
+  `test_game_state`, `test_watch_loop`, `test_prestige_safety`,
+  `test_prestige_hold`, `test_autoplay.RunTrackerTest`, `test_workflow_engine`,
+  `test_auto_resume`, `test_detect_floor`, `test_bot_app_startup` and
+  `test_lootbug`; the BGR matcher test failed on the old code (`cv2` type
+  error) and the clearing tests failed with the clearing lines removed;
+  the parallel test failed with `_check_lock` removed. Dashboard JavaScript
+  tests passed 87 of 87; simulated only, no live device or bot run.
+- Unverified live: the frame-loop review fixes on a real emulator/game
+  session; PR #140 remains a draft. Item 6 (F5) was answered in the thread:
+  PR 5 follows directly.
+
 ### Frame-loop facts and consumers (PR 4; code `3ba79989`, `1fc28334`, `f8949a4b`, `e79fb612`, `789e939a`, branch `frame-loop/4-facts`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 4. Level and floor
