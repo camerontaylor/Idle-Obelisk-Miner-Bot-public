@@ -85,6 +85,35 @@ Local, unversioned changes (`config/user_workflows.json`,
   Freebies/Lootbug/Founders/Notices crops and open sign-rotation and star-buff
   park gates. Re-ran 212 + 476 + 197 Python tests in three named groups and
   all 87 dashboard JavaScript tests OK (simulated; no live device).
+- Review round 2 (`0d011ebf`): Problem: a saved `user_workflows.json` made
+  before PR 5 lacked the converted worker definitions; `seed_saved_auto`
+  needed to tolerate a null or list settings document and leave unreadable
+  files for the next start; a Notices continuation forgot its run origin; an
+  open Lootbug Buy dialog kept the watcher retrying a bounded search that
+  could not finish; Founders could tap after cancellation during its guard;
+  and dead imports/counters, an unchecked Founders test fixture, a Freebies
+  inner-test cleanup and the notice cadence docs remained.
+- Change: `load_workflow_definitions` restores missing `founders`, `lootbug`,
+  `freebies` and `notices` definitions with one warning while keeping a saved
+  definition for those slugs; `seed_saved_auto` treats null/list documents as
+  defaults without writing, logs unreadable/unparsable files and writes
+  nothing so the next start retries. A Notices `more` continuation keeps
+  `watcher` or `manual` origin (a watcher follow-up stops when Auto is off;
+  a manual continuation stays manual). After an exhausted Lootbug Buy search
+  the watcher ignores an open Buy dialog for 60 s while a visible Lootbug or
+  banked counter still hits. Founders checks `cancelled()` after its guard and
+  before the tap. Removed unused imports and write-only Lootbug, Founders and
+  Freebies counters; made the Founders crate fixture assert it loads; ran the
+  Freebies child test's cleanups so its `gem_statistics` stub does not stay
+  in `sys.modules`; corrected README, NOTICES and PROJECT_CONTEXT cadence and
+  restore wording to the 30 s `notice_visible` watcher.
+- Tests: named group of 247 Python tests
+  (`test_config_safety`, `test_triggers`, `test_workflow_auto_seed`,
+  `test_strategy_store`, `test_lootbug`, `test_founders`, `test_freebies`,
+  `test_notices`, `test_action_results`) OK and all 87 dashboard JavaScript
+  tests OK. The reviewer's 30-minute `buybox` simulation improved from 106
+  runs / 530 taps / 87% lock held to 40 runs / 200 taps / 31% lock held.
+  Simulated only; no live device, game or bot run.
 
 ### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)
 
