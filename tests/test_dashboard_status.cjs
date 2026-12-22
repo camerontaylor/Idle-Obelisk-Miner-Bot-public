@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
+const {spawnSync}=require('node:child_process');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtSec = s => {
   s=Math.max(0,Math.round(s));
@@ -126,11 +127,11 @@ test('run state and pause button: running, pausing while an action runs, paused,
   assert.equal(h.btn().dataset.state,'running');assert.equal(h.label(),'Pause');
   assert.equal(h.label('btn-pause-top'),'Pause');                     // the top-bar button mirrors the dock
   assert.equal(h.elements.get('hero-title').textContent,'Running');
-  assert.equal(h.elements.get('hero-sub').textContent,'Now: Craft All');
+  assert.match(h.elements.get('home-runtime').textContent,/^Now: Craft All · /);
   assert.match(h.context.document.title,/WebUI \u{1F7E2}/u);
   h.state({...base,automation_paused:true,action_lock:{locked:true}});
   assert.equal(h.btn().dataset.state,'pausing');assert.match(h.label(),/Pausing/);
-  assert.equal(h.elements.get('hero-sub').textContent,'Finishing Craft All');
+  assert.match(h.elements.get('home-runtime').textContent,/^Now: pausing \(Craft All\) · /);
   h.state({...base,workflows:[],automation_paused:true,action_lock:{locked:false}});
   assert.equal(h.btn().dataset.state,'paused');assert.equal(h.label(),'Resume');
   assert.equal(h.context.document.body.dataset.run,'paused');
@@ -142,6 +143,8 @@ test('run state and pause button: running, pausing while an action runs, paused,
   h.context.connected=false;
   h.state({...base,automation_paused:false});
   assert.equal(h.btn().dataset.state,'offline');assert.equal(h.label(),'Offline');
+  assert.equal(h.elements.get('home-runtime').textContent,'No connection to the bot');
+  assert.equal(h.elements.get('home-runtime').classList.contains('has-warning'),false);
   h.context.pauseTap();
   assert.deepEqual(h.sent,[]);assert.match(h.toasts[0][0],/Offline/);
 });
@@ -188,14 +191,14 @@ function workflowHarness(){
 
 test('Home runtime line shows what runs now, the next scheduled run and warnings',()=>{
   const h=harness(),now=Date.now()/1000;
-  h.status({game_running:true,action_lock:{locked:false},frame_age_s:0.4,
+  h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:0.4,
     workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
     smart_craft:{enabled:true,next_check_remaining:300}});
   let el=h.elements.get('home-runtime');
   assert.equal(el.textContent,'Now: idle · Next: Craft All in 2m00s');
   assert.equal(el.classList.contains('has-warning'),false);
-  h.status({game_running:true,action_lock:{locked:false},frame_age_s:12,
+  h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:12,
     workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
     backend:{capture_configured:'grpc',capture_actual:'pull',input_configured:'grpc',
@@ -204,11 +207,23 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
   assert.match(el.textContent,/Now: idle · Next: Craft All in 2m00s · Warning: fallback capture pull, input adb; no new frame for 12 s/);
   assert.equal(el.classList.contains('has-warning'),true);
   assert.match(el.title,/Reason: gRPC capture gave up/);
-  h.status({game_running:true,automation_paused:true,action_lock:{locked:true},frame_age_s:null,
+  h.status({started:true,game_running:true,automation_paused:true,action_lock:{locked:true},frame_age_s:null,
     workflows:[{slug:'craft',name:'Craft All',running:true,enabled:true,triggers:[{every_s:60}]}]});
   el=h.elements.get('home-runtime');
   assert.match(el.textContent,/^Now: pausing \(Craft All\)/);
   assert.match(el.textContent,/no new frame yet/);
+  assert.ok(!el.textContent.includes('\n'));
+  h.context.connected=false;
+  h.status({started:true,game_running:true});
+  el=h.elements.get('home-runtime');
+  assert.equal(el.textContent,'No connection to the bot');
+  assert.equal(el.classList.contains('has-warning'),false);
+  assert.equal(el.title,'');
+  h.context.connected=true;
+  h.status({started:false,error:'emulator restarting'});
+  assert.equal(el.textContent,'emulator restarting');
+  h.status({started:false});
+  assert.equal(el.textContent,'Waiting for the bot');
 });
 
 test('workflow rows show server trigger_text, next timer, hit result and running/queued state',()=>{
@@ -240,22 +255,34 @@ test('workflow rows show server trigger_text, next timer, hit result and running
   assert.ok(html.indexOf('Freebies')<html.indexOf('Disabled One'));
 });
 
-test('the unified list puts active rows first and folds no-trigger, helper and inactive rows under On demand',()=>{
+test('the unified list joins Stars and Smart Craft, sorts active rows first and folds no-trigger or inactive rows under On demand',()=>{
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;
   const list=[
+    {slug:'off_row',name:'Off Row',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
     {slug:'free',name:'Freebie Worker',trigger_text:'when the gauge is full',triggers:[{watcher:'freebie_gauge'}],enabled:true},
     {slug:'helper_used',name:'Called Helper',trigger_text:'when stars appear',triggers:[{watcher:'exp_buff'}],helper:true,enabled:true},
+    {slug:'queued_row',name:'Queued Row',trigger_text:'when a notice is visible',triggers:[{watcher:'notice_visible'}],enabled:true,
+      trigger_pending:{source:'watcher notice_visible',priority:'normal',age_s:2}},
+    {slug:'running_row',name:'Running Row',trigger_text:'when a star buff starts',triggers:[{watcher:'star_buff_start'}],enabled:true,running:true},
     {slug:'no_triggers',name:'On Demand Row',trigger_text:'on demand',triggers:[],enabled:false},
     {slug:'off_inactive',name:'Inactive Row',trigger_text:'every 1 min',triggers:[{every_s:60}],inactive:true,enabled:true},
   ];
   context.updateWorkflows({workflows:list,star_catcher:{enabled:true,taps_today:212,last_tap_ts:now-40,taps:500,skipped:1,status:'watching'},
     smart_craft:{enabled:false,interval_s:600,last_run_ts:now-120,status:'ok: crafted 3',runs_today:4,crafted:10,bought:2}});
   const active=elements.get('wf-rows').innerHTML;
+  assert.match(active,/Running Row/);
+  assert.match(active,/Queued Row/);
   assert.match(active,/Freebie Worker/);
-  assert.ok(!active.includes('Called Helper'));                        // helper folded
+  assert.match(active,/Called Helper/);                                // a helper with triggers stays in the main list
   assert.ok(!active.includes('On Demand Row'));
   assert.ok(!active.includes('Inactive Row'));
+  assert.ok(active.indexOf('Running Row')<active.indexOf('Queued Row'));
+  assert.ok(active.indexOf('Queued Row')<active.indexOf('Freebie Worker'));
+  assert.ok(active.indexOf('Freebie Worker')<active.indexOf('Called Helper'));
+  assert.ok(active.indexOf('Called Helper')<active.indexOf('Stars'));
+  assert.ok(active.indexOf('Stars')<active.indexOf('Off Row'));
+  assert.ok(active.indexOf('Off Row')<active.indexOf('Smart Craft'));
   assert.match(active,/Stars[\s\S]*on every frame[\s\S]*last tap 40 s ago · 212 today/);
   assert.match(active,/Smart Craft[\s\S]*every 10 min[\s\S]*last: ok: crafted 3, 2 min ago · 4 today/);
   assert.match(active,/star_catcher_toggle/);
@@ -264,14 +291,76 @@ test('the unified list puts active rows first and folds no-trigger, helper and i
   assert.match(active,/aria-checked="false"/);                         // Smart Craft off
   const demand=elements.get('wf-demand');
   assert.equal(demand.hidden,false);
-  assert.equal(elements.get('wf-demand-count').textContent,'On demand (3)');
+  assert.equal(elements.get('wf-demand-count').textContent,'On demand (2)');
   const folded=elements.get('wf-demand-rows').innerHTML;
-  assert.match(folded,/Called Helper/);
   assert.match(folded,/On Demand Row[\s\S]*on demand/);
   assert.match(folded,/Inactive Row[\s\S]*inactive · every 1 min/);
   assert.ok(!folded.includes('wf_auto:no_triggers'));                  // no switch without triggers
+  assert.ok(!folded.includes('wf_auto:off_inactive'));                 // no switch on an inactive row
   context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false},smart_craft:{enabled:false}});
   assert.equal(elements.get('wf-demand').hidden,true);
+});
+
+function pythonRunner(){
+  const root=join(__dirname,'..');
+  const candidates=process.env.PYTHON?[[process.env.PYTHON]]
+    :(process.platform==='win32'
+      ?[[join(root,'.venv','Scripts','python.exe')],['python'],['py','-3']]
+      :[[join(root,'.venv','bin','python')],['python3'],['python']]);
+  const env={...process.env,OBELISK_NO_DEVICE:'1'};
+  let last='';
+  for(const cmd of candidates){
+    const r=spawnSync(cmd[0],[...cmd.slice(1),'-c',
+      'import config.config_workflows as c; print(len(c._DEFAULT_WORKFLOWS))'],
+      {cwd:root,encoding:'utf8',env});
+    if(r.status===0) return {cmd,env};
+    last=`${cmd.join(' ')}: ${r.error?r.error.message:r.stderr}`;
+  }
+  throw new Error('No Python with the project dependencies for the dashboard status test:\n'+last);
+}
+function runPython(py,source){
+  const r=spawnSync(py.cmd[0],[...py.cmd.slice(1),'-c',source],
+    {cwd:join(__dirname,'..'),encoding:'utf8',env:py.env,maxBuffer:32*1024*1024});
+  assert.equal(r.status,0,r.stderr||r.error);
+  return r.stdout;
+}
+
+test('every shipped active triggered workflow, including craft_and_buy, renders in the main list',()=>{
+  const py=pythonRunner();
+  const rows=JSON.parse(runPython(py,`import json
+from config.config_workflows import _DEFAULT_WORKFLOWS as W
+from web import state_builder as sb
+says = sb._watcher_says()
+helpers = sb._helper_slugs(W)
+rows = []
+for slug, wf in W.items():
+    triggers = wf.get("triggers") or []
+    rows.append({"slug": slug, "name": wf.get("name", slug), "triggers": triggers,
+                 "trigger_text": sb._trigger_text(triggers, says),
+                 "inactive": bool(wf.get("inactive")),
+                 "helper": slug in helpers,
+                 "enabled": bool(wf.get("enabled_default", False))})
+print(json.dumps(rows))`));
+  assert.ok(rows.length>=30);
+  const craft=rows.find(row=>row.slug==='craft_and_buy');
+  assert.ok(craft && craft.helper && craft.triggers.length>0 && !craft.inactive);
+  const {elements,context}=workflowHarness();
+  context.updateWorkflows({workflows:rows,star_catcher:{enabled:false},smart_craft:{enabled:false}});
+  const active=elements.get('wf-rows').innerHTML;
+  const demand=elements.get('wf-demand-rows').innerHTML;
+  const main=rows.filter(row=>!row.inactive && row.triggers.length>0);
+  const folded=rows.filter(row=>row.inactive || row.triggers.length===0);
+  for(const row of main){
+    const command='wf_run:'+row.slug+'&quot;';
+    assert.ok(active.includes(command),row.slug);
+    assert.ok(!demand.includes(command),row.slug);
+  }
+  assert.ok(active.includes('wf_run:craft_and_buy&quot;'));
+  for(const row of folded){
+    const command='wf_run:'+row.slug+'&quot;';
+    assert.ok(!active.includes(command),row.slug);
+    assert.ok(demand.includes(command),row.slug);
+  }
 });
 
 test('workflow, feature and watcher text is escaped before reaching HTML',()=>{

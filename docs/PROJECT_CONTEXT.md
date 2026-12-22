@@ -47,7 +47,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/w2_upgrade_report.py` | World 2 upgrade levels per prestige run time from `temp/upgrade_rows.jsonl` (runs split at level drops in `temp/metrics.csv`), hidden maxed rows rebuilt at their cap, the live run counted up to now. Read-only. |
-| `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
+| `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; built-in state replays the shipped workflow and watcher lists; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
 
 **Data flow:** Browser -> HTTP/Socket.IO command -> `command_queue` ->
 `bot_app.py` -> feature control. Feature -> screenshot/image detection ->
@@ -413,28 +413,41 @@ conditions read these values.
   unchanged-state return); `/api/state` reports no countdown during the hold
   (saved definitions and the key stay readable; there is no dashboard master
   switch). Normal triggered runs are listed in `workflows_waiting` only after
-  an attempt returned busy, like timer runs.
+  an attempt returned busy, like timer runs. Queue runs log their real
+  `origin` (`watcher`, `timer`, `feature` or `manual`) in the `starting` line;
+  timer runs pass `origin="timer"` directly, and the value changes no run
+  semantics.
   **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
-  from `watch_list.watchers().says` plus `_fmt_trigger_interval`), `helper`
+  from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
+  phrases with commas and one final "or"), `helper`
   (`_referenced_workflows` follows `call_workflow`, `trigger_workflow` and
   `if` branches/else, skipping disabled steps) and `frame_age_s` from
-  `core.frames.age()`. The Workflows view renders triggered workflows, then
-  Stars and Smart Craft rows, sorted running, queued, enabled and disabled;
-  no-trigger, helper and inactive workflows fold under **On demand**. Rows
+  `core.frames.age()`. The Workflows view joins workflows with triggers,
+  Stars and Smart Craft rows and sorts all of them running, queued, enabled
+  and off (saved order keeps ties); rows without triggers and inactive
+  workflows fold under **On demand**, while a helper with triggers stays in
+  the main list. The fold uses the shared card toggle, starts closed and
+  remembers its state as `cardStates['wf-demand']`. Rows
   show the server `trigger_text`, next timer, and the existing hit record's
   last hit and today's count; Stars taps and Smart Craft runs also carry
   daily counters (in memory; reset on process restart). Home gains one line
   with what runs now, the next scheduled work and capture/input fallback or
-  stale-frame warnings. Watcher diagnostics move to one folded card under
-  More (name, description, last hit age, rate, cost, errors). Scheduling and
-  locking are unchanged. A hit is a run in
+  stale-frame warnings; the old hero subtitle is removed and
+  `updateRunState` keeps that line current, including offline
+  (`No connection to the bot`) and waiting/error states. Watcher diagnostics
+  move to one folded card under More (name, description, last hit age, rate,
+  cost, errors). Scheduling and locking are unchanged. A hit is a run in
   which a check step found something to do (`prestige_check` due, `star_floor`
   moved, `exp_autofire` switched, `target_upgrade` armed / moved / bought) or a
   top-level `if` matched a branch (not inside a called helper). Logged as
   `[WATCH] <slug>: hit (...)` and kept in `temp/watch_hits.json` across
   restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
-  step comments, disabled steps and hierarchical template selection.
+  step comments, disabled steps and hierarchical template selection. Save
+  preserves every shipped definition unchanged through validation: untouched
+  default-valued fields are omitted, all validation condition kinds and
+  `star_floor.mode` choices render, and `bomb_count_gt.value` accepts a number
+  or `"excess"` in a text input.
   `dashboard-workflow-editor.js` is an intentionally retained placeholder;
   `web/templates/index.html` lists the scripts actually loaded.
 - **Gem statistics:** Freebie yields, hourly buckets, session/all-time counters,
@@ -518,6 +531,7 @@ Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
 escaping, watcher diagnostics), `tests/test_dashboard_state.py` (trigger text,
 helper detection, frame age, state fields),
 `tests/test_dashboard_editors.cjs` (patch save, live badges),
+`tests/test_dashboard_connection.cjs` (On demand fold state),
 `tests/test_settings_patch_api.py` (patch, live, pending routes; live keys are
 never read at import time).
 

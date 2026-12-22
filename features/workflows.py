@@ -3758,7 +3758,7 @@ _install_lock_hook()
 
 
 def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
-                  needs_auto: bool = False) -> str:
+                  needs_auto: bool = False, origin: str = None) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so freebies/lootbug cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
@@ -3769,7 +3769,9 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     lock-free like a scheduled one. Only a dashboard click takes the lock at
     the start. `needs_auto`: a timer or watcher run: the Auto switch is
     checked again once `_run_top` is set, so an off just before the start
-    drops the run ("off").
+    drops the run ("off"). `origin`: the real queue/scheduler origin for the
+    start log ("watcher", "timer", "feature" or "manual"); it never changes
+    the run's semantics.
     """
     # Phase 0 interlock (plan 2.2 item 2): no path runs the prestige workflow
     # while prestige_gate refuses, "Run now" included.
@@ -3852,7 +3854,9 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
                 _log(f"[WF:{slug}] Auto is off -> dropped", wf)
                 result = "off"
                 return result
-        _log(f"[WF:{slug}] starting ({len(top_steps)} step(s){', manual' if manual else ''})", wf)
+        origin_label = origin or ("manual" if manual else None)
+        _log(f"[WF:{slug}] starting ({len(top_steps)} step(s)"
+             f"{', ' + origin_label if origin_label else ''})", wf)
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
         try:
             result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
@@ -4537,6 +4541,7 @@ def _run_queue() -> bool:
             triggered_run = (entry is not None and entry.get("state") == "running"
                              and not entry.get("manual"))
             needs_auto = triggered_run and entry.get("origin") == "watcher"
+            entry_origin = entry.get("origin") if entry is not None else None
             _queue_executing[0] = slug
         state.delve_claim_run = claim_token
         if claim_token:
@@ -4545,7 +4550,7 @@ def _run_queue() -> bool:
             state.delve_claim_token = claim_token
         try:
             try:
-                run_kwargs = dict(manual=True, triggered=triggered_run)
+                run_kwargs = dict(manual=True, triggered=triggered_run, origin=entry_origin)
                 if needs_auto:
                     run_kwargs["needs_auto"] = True
                 result = _run_workflow(slug, wf, **run_kwargs)
@@ -4628,7 +4633,7 @@ def _scheduler_tick():
                 continue
         _reset_defer()
         started = time.time()
-        result = _run_workflow(slug, wf, manual=False, needs_auto=True)
+        result = _run_workflow(slug, wf, manual=False, needs_auto=True, origin="timer")
         if result == "off":
             with state.workflows_lock:
                 rt["last_status"] = result

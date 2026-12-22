@@ -17,11 +17,36 @@ class TriggerTextTests(unittest.TestCase):
             state_builder._trigger_text(
                 [{"watcher": "freebie_gauge"}, {"every_s": 10800}, {"watcher": "lootbug_visible"}],
                 says),
-            "when the freebie gauge is nearly full or when a Lootbug is visible, or every 3 h")
+            "when the freebie gauge is nearly full, when a Lootbug is visible, or every 3 h")
+        self.assertEqual(
+            state_builder._trigger_text(
+                [{"watcher": "freebie_gauge"}, {"every_s": 10800}], says),
+            "when the freebie gauge is nearly full, or every 3 h")
+        self.assertEqual(
+            state_builder._trigger_text(
+                [{"watcher": "freebie_gauge"}, {"watcher": "lootbug_visible"}], says),
+            "when the freebie gauge is nearly full or when a Lootbug is visible")
         self.assertEqual(state_builder._trigger_text([{"watcher": "unknown"}], says),
                          "when unknown")
         self.assertEqual(state_builder._trigger_text([{"every_s": 60}], says), "every 1 min")
         self.assertEqual(state_builder._trigger_text([], says), "on demand")
+
+    def test_shipped_trigger_text_uses_one_final_or_and_short_watcher_phrases(self):
+        says = state_builder._watcher_says()
+        defs = workflow_config._DEFAULT_WORKFLOWS
+        text = {slug: state_builder._trigger_text(wf.get("triggers") or [], says)
+                for slug, wf in defs.items()}
+        self.assertEqual(text["floor_manager"],
+                         "when star buff started, when star buff ended, when Exp buff started, "
+                         "when star sign rotated, or every 30 s")
+        self.assertEqual(text["freebies"],
+                         "when the freebie gauge is nearly full, or every 3 h")
+        self.assertEqual(text["auto_prestige"],
+                         "when level reached the prestige target, or every 1 min")
+        self.assertEqual(text["buff_totem"], "when bomb recharge buff started")
+        self.assertEqual(text["lootbug"],
+                         "when Lootbug, open Buy dialog or banked counter visible")
+        self.assertEqual(text["craft_and_buy"], "every 5 min")
 
     def test_interval_words(self):
         for seconds, text in ((30, "30 s"), (60, "1 min"), (900, "15 min"),

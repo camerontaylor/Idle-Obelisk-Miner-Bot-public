@@ -231,20 +231,22 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
   if(f.type==='tpl'){
     h += _renderTplPicker(val, `id="${id}" ${dataAttr} ${dis}`);
   } else if(f.type==='bool'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    const dflt = f.default===true?'true':'false';
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="${dflt}" ${dis}>`;
     const on = val==null ? f.default===true : val===true;   /* absent: the field's runtime default (off unless declared) */
     h += `<option value="true" ${on?'selected':''}>Yes</option>`;
     h += `<option value="false" ${on?'':'selected'}>No</option>`;
     h += `</select>`;
   } else if(f.type==='select'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    const dflt = (f.options||[]).length ? String(f.options[0]) : '';
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="${esc(dflt)}" ${dis}>`;
     (f.options||[]).forEach(o=>{
       const sel = (val===o || (o==='' && val==null))?'selected':'';
       h += `<option value="${esc(o)}" ${sel}>${esc(o===''?(f.blankLabel||'(default)'):o)}</option>`;
     });
     h += `</select>`;
   } else if(f.type==='loglevel'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="" ${dis}>`;
     LOG_LEVELS.forEach(o=>{
       const lbl = o===''?'(use global)':o;
       const sel = ((val||'')===o)?'selected':'';
@@ -252,7 +254,7 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
     });
     h += `</select>`;
   } else if(f.type==='wf'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="" ${dis}>`;
     h += `<option value="">\u2014 select workflow \u2014</option>`;
     const targets = Object.keys(wfeData).sort((a,b)=>{
       const oa = parseInt(wfeData[a]?.order ?? 999);

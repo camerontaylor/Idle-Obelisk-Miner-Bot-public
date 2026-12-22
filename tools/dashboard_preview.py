@@ -18,6 +18,7 @@ Usage:
 built-in state is used. Screenshots at phone size: tools/dashboard_shots.mjs.
 """
 import argparse
+import copy
 import json
 import shutil
 import sys
@@ -32,6 +33,104 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 SCAN = {"enabled": True, "next_check_ts": 0, "next_check_remaining": 45}
+
+
+def _preview_workflows(now):
+    """The shipped workflow list with replayed runtime for a few rows."""
+    from config import config_workflows
+    from web import state_builder
+    defs = config_workflows._DEFAULT_WORKFLOWS
+    says = state_builder._watcher_says()
+    helpers = state_builder._helper_slugs(defs)
+    replay = {
+        "craft_and_buy": {
+            "enabled": True, "running": True, "next_remaining": 220,
+            "last_hit_ts": now - 180, "last_hit": "bought 3 upgrades",
+            "hits_today": 41, "run_count": 50, "last_status": "ok",
+        },
+        "freebies": {
+            "enabled": True, "next_remaining": 7200,
+            "trigger_pending": {"source": "watcher freebie_gauge", "priority": "normal",
+                                "age_s": 3, "attempts": 1, "last": "busy"},
+            "last_hit_ts": now - 1320, "last_hit": "claimed 3",
+            "hits_today": 6, "run_count": 20, "last_status": "ok",
+        },
+        "lootbug": {
+            "enabled": True, "trigger_pending": None,
+            "last_hit_ts": now - 240, "last_hit": "bought", "hits_today": 12,
+            "run_count": 18, "last_status": "ok",
+        },
+        "floor_manager": {"enabled": False},
+    }
+    items = sorted(((slug, wf) for slug, wf in defs.items() if isinstance(wf, dict)),
+                   key=lambda kv: (int(kv[1].get("order", 999)), kv[0]))
+    rows = []
+    for slug, wf in items:
+        triggers = copy.deepcopy(wf.get("triggers") or [])
+        timer = next((t for t in triggers if isinstance(t, dict) and "every_s" in t), None)
+        rt = replay.get(slug, {})
+        enabled = bool(rt.get("enabled", wf.get("enabled_default", False)))
+        remaining = int(rt.get("next_remaining",
+                               timer.get("every_s", 0) if timer and enabled else 0) or 0)
+        rows.append({
+            "slug": slug,
+            "name": wf.get("name", slug),
+            "description": wf.get("description", ""),
+            "order": int(wf.get("order", 999)),
+            "inactive": bool(wf.get("inactive", False)),
+            "triggers": triggers,
+            "trigger_text": state_builder._trigger_text(triggers, says),
+            "helper": slug in helpers,
+            "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
+            "enabled": enabled,
+            "next_due_ts": now + remaining if remaining else 0,
+            "next_remaining": remaining,
+            "last_run_ts": float(rt.get("last_run_ts", 0.0)),
+            "last_status": rt.get("last_status", ""),
+            "run_count": int(rt.get("run_count", 0)),
+            "running": bool(rt.get("running", False)),
+            "step_count": len([st for st in (wf.get("steps") or [])
+                               if isinstance(st, dict) and not st.get("_disabled")]),
+            "trigger_source": "", "trigger_last_wait_s": None,
+            "trigger_last_outcome": "", "trigger_last_ts": 0.0,
+            "trigger_pending": rt.get("trigger_pending"),
+            "last_hit_ts": float(rt.get("last_hit_ts", 0.0)),
+            "last_hit": rt.get("last_hit", ""),
+            "hits_today": int(rt.get("hits_today", 0)),
+            "last_late_s": None, "late_max_today_s": None,
+        })
+    return rows
+
+
+def _preview_watchers(now):
+    """All shipped watchers, with replayed diagnostics for the first few."""
+    from features import watch_list
+    replay = {
+        "stars": {"runs": 900, "hits": 212, "hits_per_hour": 140, "errors": 0, "slow": 1,
+                  "last_hit_ts": now - 40, "last_hit": "tapped 1",
+                  "last_cost_ms": 0.4, "max_cost_ms": 2.1},
+        "floor_banner": {"runs": 900, "hits": 2, "hits_per_hour": 1, "errors": 0, "slow": 0,
+                         "last_hit_ts": now - 300, "last_hit": "floor 42",
+                         "last_cost_ms": 0.9, "max_cost_ms": 3.4},
+    }
+    rows = []
+    for index, watcher in enumerate(watch_list.watchers()):
+        stats = replay.get(watcher.name)
+        if stats is None:
+            stats = {"runs": 120 + index, "hits": index % 4, "hits_per_hour": index % 5,
+                     "errors": 1 if watcher.name == "stats_panel_closed" else 0, "slow": 0,
+                     "last_hit_ts": now - 95 * (index + 1) if index % 3 else 0,
+                     "last_hit": "seen" if index % 3 else "",
+                     "last_cost_ms": 0.2 + (index % 5) * 0.3,
+                     "max_cost_ms": 1.0 + (index % 7) * 0.4}
+            if stats["errors"]:
+                stats["last_error_ts"] = now - 180
+                stats["last_error"] = "template missing"
+        rows.append({"name": watcher.name, "every_s": watcher.every_s,
+                     "says": watcher.says, **stats})
+    return rows
+
+
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
@@ -47,44 +146,12 @@ MINIMAL = {
                 "degraded_s": None, "warn": False, "reason": ""},
     "star_catcher": {"enabled": True, "taps": 500, "taps_today": 212, "skipped": 1,
                      "last_tap_ts": time.time() - 40, "status": "watching", "interval_s": 0.43,
-                     "watchers": [
-                         {"name": "stars", "every_s": 0, "says": "taps moving stars and holds rainbows",
-                          "runs": 900, "hits": 212, "hits_per_hour": 140, "errors": 0, "slow": 1,
-                          "last_hit_ts": time.time() - 40, "last_hit": "tapped 1",
-                          "last_cost_ms": 0.4, "max_cost_ms": 2.1},
-                         {"name": "floor_banner", "every_s": 0, "says": "reads the floor banner",
-                          "runs": 900, "hits": 2, "hits_per_hour": 1, "errors": 0,
-                          "last_hit_ts": time.time() - 300, "last_hit": "floor 42",
-                          "last_cost_ms": 0.9, "max_cost_ms": 3.4},
-                     ]},
+                     "watchers": _preview_watchers(time.time())},
     "smart_craft": {**SCAN, "enabled": True, "crafted": 12, "bought": 3,
                     "status": "ok: crafted 3", "last_run_ts": time.time() - 120,
                     "interval_s": 600, "next_check_remaining": 480, "runs_today": 4, "trip": None},
     "items": {}, "emulator": {"enabled": False}, "notices": {**SCAN, "status": "Ready", "error": ""},
-    "workflows": [
-        {"slug": "craft_and_buy", "name": "Craft All + Buy All", "description": "Example workflow",
-         "triggers": [{"every_s": 300}], "trigger_text": "every 5 min",
-         "enabled": True, "interval_s": 300, "next_remaining": 120, "step_count": 6, "running": True,
-         "last_hit_ts": time.time() - 240, "last_hit": "bought", "hits_today": 41, "run_count": 50,
-         "last_status": "ok"},
-        {"slug": "freebies", "name": "Freebies", "description": "Claim near a full gauge",
-         "triggers": [{"watcher": "freebie_gauge"}, {"every_s": 10800}],
-         "trigger_text": "when the freebie gauge is nearly full, or every 3 h",
-         "enabled": True, "interval_s": 10800, "next_remaining": 132, "step_count": 3,
-         "last_hit_ts": time.time() - 1320, "last_hit": "claimed 3", "hits_today": 6,
-         "run_count": 20, "last_status": "ok"},
-        {"slug": "floor_manager", "name": "Floors",
-         "description": "Example watcher",
-         "triggers": [{"watcher": "exp_buff"}],
-         "trigger_text": "when an experience buff started",
-         "enabled": False, "interval_s": 0, "step_count": 2, "run_count": 40},
-        {"slug": "bomb_rotation", "name": "Bomb Rotation", "helper": True,
-         "description": "Example helper", "triggers": [], "trigger_text": "on demand",
-         "enabled": True, "interval_s": 0, "step_count": 4},
-        {"slug": "prestige", "name": "Prestige", "description": "Example on-demand workflow",
-         "triggers": [], "trigger_text": "on demand", "enabled": True, "interval_s": 0,
-         "step_count": 2},
-    ],
+    "workflows": _preview_workflows(time.time()),
 }
 FEATURES = {"star_catcher_toggle": "star_catcher",
             "smart_craft_toggle": "smart_craft"}

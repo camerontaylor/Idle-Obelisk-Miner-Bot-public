@@ -53,7 +53,7 @@ def _trigger_text(triggers, watcher_says):
     line cannot disagree with what the bot runs. An empty trigger list means
     only on demand.
     """
-    watcher_parts = []
+    parts = []
     timer = None
     for trigger in triggers or []:
         if not isinstance(trigger, dict):
@@ -64,20 +64,16 @@ def _trigger_text(triggers, watcher_says):
         elif trigger.get("watcher"):
             name = str(trigger["watcher"])
             says = str((watcher_says or {}).get(name) or name)
-            watcher_parts.append(f"when {says}")
-    if watcher_parts:
-        if len(watcher_parts) == 1:
-            text = watcher_parts[0]
-        elif len(watcher_parts) == 2:
-            text = " or ".join(watcher_parts)
-        else:
-            text = ", ".join(watcher_parts[:-1]) + ", or " + watcher_parts[-1]
-        if timer is not None:
-            text += ", or every " + _fmt_trigger_interval(timer)
-        return text
+            parts.append(f"when {says}")
     if timer is not None:
-        return "every " + _fmt_trigger_interval(timer)
-    return "on demand"
+        parts.append("every " + _fmt_trigger_interval(timer))
+    if not parts:
+        return "on demand"
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return parts[0] + (", or " if timer is not None else " or ") + parts[1]
+    return ", ".join(parts[:-1]) + ", or " + parts[-1]
 
 
 def _watcher_says():

@@ -88,7 +88,7 @@ function renderIfStep(step, path, slug){
   /* Block-level options */
   h += `<div class="wfe-if-options">`;
   h += `<label>On missing template:</label>`;
-  h += `<select data-ifopt="on_missing_template" data-step-path="${esc(path)}">`;
+  h += `<select data-ifopt="on_missing_template" data-step-path="${esc(path)}" data-wfe-default="false">`;
   h += `<option value="false" ${onMissing==='false'?'selected':''}>condition = false (continue)</option>`;
   h += `<option value="fail_wf" ${onMissing==='fail_wf'?'selected':''}>fail workflow (abort)</option>`;
   h += `</select>`;
@@ -157,7 +157,7 @@ function renderConditionEditor(cond, condPath){
   let h = `<div class="wfe-cond" data-cond-path="${esc(condPath)}">`;
   h += `<div class="wfe-cond-row">`;
   h += `<label>Condition</label>`;
-  h += `<select data-cond-field="kind" data-prev-kind="${esc(kind)}" onchange="onConditionKindChange(this)">`;
+    h += `<select data-cond-field="kind" data-wfe-default="template_visible" data-prev-kind="${esc(kind)}" onchange="onConditionKindChange(this)">`;
   CONDITION_KINDS.forEach(k=>{
     const disabled = k.needsLevel && !lvlEnabled ? 'disabled' : '';
     const tip = (k.needsLevel && !lvlEnabled) ? ' title="Detect Level feature is disabled — enable it in Settings"' : '';
@@ -182,18 +182,18 @@ function renderConditionEditor(cond, condPath){
     h += `</div>`;
     const roiStr = Array.isArray(cond.roi) ? cond.roi.join(', ') : (cond.roi || '');
     h += `<div class="wfe-cond-row"><label>ROI</label><input data-cond-field="roi" data-ftype="roi" value="${esc(roiStr)}" placeholder="x1, y1, x2, y2"></div>`;
-    h += `<div class="wfe-cond-row"><label>Threshold</label><input type="number" data-cond-field="threshold" data-ftype="num" step="0.01" value="${cond.threshold!=null?cond.threshold:0.8}"></div>`;
+    h += `<div class="wfe-cond-row"><label>Threshold</label><input type="number" data-cond-field="threshold" data-ftype="num" data-wfe-default="0.8" step="0.01" value="${cond.threshold!=null?cond.threshold:0.8}"></div>`;
     const prev = !!cond.use_prev_screenshot;
-    h += `<div class="wfe-cond-row" title="Reuse the last workflow screenshot (a few seconds old at most) instead of capturing a new one"><label>Use Prev Screenshot</label><select data-cond-field="use_prev_screenshot"><option value="false"${prev?'':' selected'}>false</option><option value="true"${prev?' selected':''}>true</option></select></div>`;
+    h += `<div class="wfe-cond-row" title="Reuse the last workflow screenshot (a few seconds old at most) instead of capturing a new one"><label>Use Prev Screenshot</label><select data-cond-field="use_prev_screenshot" data-wfe-default="false"><option value="false"${prev?'':' selected'}>false</option><option value="true"${prev?' selected':''}>true</option></select></div>`;
   } else if(kind === 'bomb_count_gt'){
     const bombs = ['gem','cherry','battery','d20','basic','chain','exp','mega','infinity'];
-    h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb">${bombs.map(b=>`<option value="${b}"${cond.bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
-    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:''}" placeholder="excess (Bomb Stock setting)"></div>`;
+    h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb" data-wfe-default="gem">${bombs.map(b=>`<option value="${b}"${cond.bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
+    h += `<div class="wfe-cond-row"><label>Value</label><input type="text" inputmode="decimal" data-cond-field="value" data-ftype="bombvalue" value="${esc(cond.value!=null?cond.value:'')}" placeholder="excess (Bomb Stock setting)"></div>`;
   } else if(kind === 'floor_eq' || kind === 'floor_gte' || kind === 'floor_lte'){
-    h += `<div class="wfe-cond-row"><label>Floor</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
+    h += `<div class="wfe-cond-row"><label>Floor</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="1" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
     h += `<div class="wfe-cond-warn">False while the floor is unknown or stale (Floor tile shows "?").</div>`;
   } else if(kind === 'level_eq' || kind === 'level_gte' || kind === 'level_lte'){
-    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
+    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="1" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
     if(!lvlEnabled){
       h += `<div class="wfe-cond-warn">\u26A0 Detect Level is disabled — this condition will always be false at runtime.</div>`;
     }

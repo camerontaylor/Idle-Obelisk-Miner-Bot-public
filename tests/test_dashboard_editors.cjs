@@ -260,3 +260,198 @@ test('a bool field shows its declared default when the key is absent (arch_read 
   assert.doesNotMatch(vm.runInContext("renderField(cards, false, 'arch_read', 'steps.1.cards', false, false)", context), yes);
   assert.doesNotMatch(vm.runInContext("renderField(optional, undefined, 'arch_read', 'steps.1.optional', false, false)", context), yes);
 });
+
+const {spawnSync} = require('node:child_process');
+
+function pythonRunner(){
+  const root = join(__dirname, '..');
+  const candidates = process.env.PYTHON ? [[process.env.PYTHON]]
+    : (process.platform === 'win32'
+      ? [[join(root, '.venv', 'Scripts', 'python.exe')], ['python'], ['py', '-3']]
+      : [[join(root, '.venv', 'bin', 'python')], ['python3'], ['python']]);
+  const env = {...process.env, OBELISK_NO_DEVICE: '1'};
+  let last = '';
+  for (const cmd of candidates) {
+    const r = spawnSync(cmd[0], [...cmd.slice(1), '-c',
+      'import config.config_workflows as c; print(len(c._DEFAULT_WORKFLOWS))'],
+      {cwd: root, encoding: 'utf8', env});
+    if (r.status === 0) return {cmd, env};
+    last = `${cmd.join(' ')}: ${r.error ? r.error.message : r.stderr}`;
+  }
+  throw new Error('No Python with the project dependencies for the editor test:\n' + last);
+}
+
+function runPython(py, source, input){
+  const r = spawnSync(py.cmd[0], [...py.cmd.slice(1), '-c', source],
+    {cwd: join(__dirname, '..'), input, encoding: 'utf8', env: py.env, maxBuffer: 32 * 1024 * 1024});
+  assert.equal(r.status, 0, r.stderr || r.error);
+  return r.stdout;
+}
+
+/* Minimal HTML tree for the editor's generated markup: enough for the selectors
+   collectWorkflows() uses (attributes, select/option values, textareas). */
+function parseMarkup(html, root){
+  const unescape = s => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|#39);/gi, (m, e) => {
+    const k = e.toLowerCase();
+    if (k === 'amp') return '&';
+    if (k === 'lt') return '<';
+    if (k === 'gt') return '>';
+    if (k === 'quot') return '"';
+    if (k === '#39') return "'";
+    if (k.startsWith('#x')) return String.fromCodePoint(parseInt(k.slice(2), 16));
+    return String.fromCodePoint(parseInt(k.slice(1), 10));
+  });
+  const voidTags = new Set(['input','img','br','hr','meta','link']);
+  const make = (tag, attrs, parent) => {
+    const el = {
+      tagName: tag.toUpperCase(), attrs, parent, children: [], _text: '',
+      get id(){ return attrs.id || ''; },
+      get value(){
+        if (this.tagName === 'SELECT') {
+          const options = descendants(this).filter(n => n.tagName === 'OPTION');
+          const chosen = options.find(o => 'selected' in o.attrs) || options[0];
+          return chosen ? (chosen.attrs.value != null ? chosen.attrs.value : chosen._text) : '';
+        }
+        if (this.tagName === 'TEXTAREA') return this._text;
+        return attrs.value != null ? attrs.value : '';
+      },
+      querySelectorAll(sel){ return queryAll(this, sel); },
+      querySelector(sel){ return queryAll(this, sel)[0] || null; },
+      get innerHTML(){ return ''; },
+      set innerHTML(v){
+        for (const child of this.children) child.parent = null;
+        this.children = [];
+        parseMarkup(String(v), this);
+      },
+    };
+    el.dataset = {};
+    for (const [name, value] of Object.entries(attrs)) {
+      if (name.startsWith('data-')) {
+        const key = name.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+        el.dataset[key] = value;
+      }
+    }
+    return el;
+  };
+  const stack = [root];
+  const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  let last = 0, match;
+  while ((match = tagRe.exec(html))) {
+    const text = html.slice(last, match.index);
+    const top = stack[stack.length - 1];
+    if (top && top.tagName === 'TEXTAREA') top._text += unescape(text);
+    last = tagRe.lastIndex;
+    if (match[1]) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    const tag = match[2].toLowerCase();
+    const attrs = {};
+    const attrText = match[3];
+    const attrRe = /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    let am;
+    while ((am = attrRe.exec(attrText))) {
+      const name = am[1].toLowerCase();
+      attrs[name] = unescape(am[2] != null ? am[2] : (am[3] != null ? am[3] : (am[4] != null ? am[4] : '')));
+    }
+    const parent = stack[stack.length - 1];
+    const el = make(tag, attrs, parent);
+    parent.children.push(el);
+    if (!voidTags.has(tag) && !/\/\s*$/.test(attrText)) stack.push(el);
+  }
+}
+function descendants(node){
+  const out = [];
+  for (const child of node.children || []) { out.push(child); out.push(...descendants(child)); }
+  return out;
+}
+function matchesSimple(el, sel){
+  let rest = sel.trim();
+  const tag = rest.match(/^[a-zA-Z][a-zA-Z0-9-]*/);
+  if (tag) {
+    if (el.tagName !== tag[0].toUpperCase()) return false;
+    rest = rest.slice(tag[0].length);
+  }
+  const classRe = /\.([a-zA-Z0-9_-]+)/g;
+  let cm;
+  while ((cm = classRe.exec(rest))) {
+    const classes = (el.attrs.class || '').split(/\s+/);
+    if (!classes.includes(cm[1])) return false;
+  }
+  const attrRe = /\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g;
+  let am;
+  while ((am = attrRe.exec(rest))) {
+    if (!(am[1] in el.attrs)) return false;
+    if (am[2] !== undefined && el.attrs[am[1]] !== am[2]) return false;
+  }
+  return true;
+}
+function queryAll(root, selector){
+  const out = [];
+  for (let part of selector.split(',')) {
+    part = part.trim();
+    let direct = false;
+    if (part.startsWith(':scope >')) { direct = true; part = part.slice(':scope >'.length).trim(); }
+    const tokens = part.split(/\s+/).filter(Boolean);
+    if (!tokens.length) continue;
+    let nodes = direct
+      ? root.children.filter(n => matchesSimple(n, tokens[0]))
+      : descendants(root).filter(n => matchesSimple(n, tokens[0]));
+    for (const token of tokens.slice(1)) {
+      nodes = nodes.flatMap(n => descendants(n)).filter(n => matchesSimple(n, token));
+    }
+    for (const n of nodes) if (!out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+test('all shipped workflows render in the editor and save back unchanged, triggers included, and validate', () => {
+  const py = pythonRunner();
+  const defs = JSON.parse(runPython(py,
+    'import json; from config.config_workflows import _DEFAULT_WORKFLOWS as W; print(json.dumps(W))'));
+  assert.ok(Object.keys(defs).length >= 30);
+  const root = {
+    tagName: '#DOCUMENT', attrs: {}, parent: null, children: [],
+    querySelectorAll(sel){ return queryAll(this, sel); },
+    querySelector(sel){ return queryAll(this, sel)[0] || null; },
+  };
+  const container = {
+    tagName: 'DIV', attrs: {id: 'wfe-container'}, parent: root, children: [], _text: '',
+    querySelectorAll(sel){ return queryAll(this, sel); },
+    querySelector(sel){ return queryAll(this, sel)[0] || null; },
+    get innerHTML(){ return ''; },
+    set innerHTML(v){
+      for (const child of this.children) child.parent = null;
+      this.children = [];
+      parseMarkup(String(v), this);
+    },
+  };
+  root.children.push(container);
+  const document = {
+    head: {appendChild(){}},
+    body: root,
+    getElementById(id){
+      return descendants(root).find(n => n.attrs.id === id) || null;
+    },
+    querySelectorAll(sel){ return queryAll(root, sel); },
+    querySelector(sel){ return queryAll(root, sel)[0] || null; },
+    createElement(){ return {id: '', textContent: '', appendChild(){}}; },
+  };
+  const store = {};
+  const context = vm.createContext({esc, jsArg:v=>JSON.stringify(v), document,
+    localStorage:{getItem:k=>store[k]??null, setItem(k,v){store[k]=String(v);}},
+    showToast(){}, fetch(){ throw new Error('unexpected fetch'); },
+    setTimeout(){ return 1; }, clearTimeout(){},
+  });
+  for (const file of ['dashboard-workflow-editor-core.js','dashboard-workflow-editor-render.js',
+                      'dashboard-workflow-editor-if.js','dashboard-workflow-editor-tpl.js']) {
+    vm.runInContext(readFileSync(join(__dirname, '../web/static/js', file), 'utf8'), context);
+  }
+  const saved = JSON.parse(vm.runInContext(
+    `wfeData = ${JSON.stringify(defs)}; wfeTpls = []; wfeWatchers = []; renderWorkflowEditor();
+     JSON.stringify(collectWorkflows())`, context));
+  assert.deepEqual(saved, defs);
+  for (const [slug, wf] of Object.entries(defs)) assert.deepEqual(saved[slug].triggers, wf.triggers, slug);
+  runPython(py, 'import json, sys; from config.validation import validate_workflows; validate_workflows(json.load(sys.stdin))',
+    JSON.stringify(saved));
+});

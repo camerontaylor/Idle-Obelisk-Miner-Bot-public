@@ -250,9 +250,18 @@ function hasEnabledWatcher(d){
     && Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.watcher));
 }
 
-function updateHomeRuntime(d){
+function updateHomeRuntime(d, isConnected){
   const el=document.getElementById('home-runtime');
   if(!el) return;
+  const online=typeof isConnected==='undefined'
+    ? (typeof connected==='undefined'?true:connected) : isConnected;
+  if(!online || !d || !d.started){
+    const text=!online ? 'No connection to the bot' : ((d&&d.error)||'Waiting for the bot');
+    if(el.textContent!==text) el.textContent=text;
+    if(el.title) el.title='';
+    if(el.classList) el.classList.toggle('has-warning',false);
+    return;
+  }
   const busy=!!(d.action_lock||{}).locked;
   const wf=runningWorkflowName(d);
   let nowText;
@@ -272,7 +281,8 @@ function updateHomeRuntime(d){
   if(warns.length) parts.push('Warning: '+warns.join('; '));
   const text=parts.join(' \u00B7 ');
   if(el.textContent!==text) el.textContent=text;
-  if(el.title!==(warns.length?text+'\n'+be.title:'')) el.title=warns.length?text+'\n'+be.title:'';
+  const title=warns.length?text+'\n'+be.title:'';
+  if(el.title!==title) el.title=title;
   if(el.classList) el.classList.toggle('has-warning',warns.length>0);
 }
 
@@ -308,9 +318,9 @@ function updateRunState(d){
   const badge=document.getElementById('run-state'), text=document.getElementById('run-state-text');
   if(badge&&badge.dataset) badge.dataset.state=run.state;
   if(text&&text.textContent!==run.title) text.textContent=run.title;
-  const title=document.getElementById('hero-title'), sub=document.getElementById('hero-sub');
+  const title=document.getElementById('hero-title');
   if(title&&title.textContent!==run.title) title.textContent=run.title;
-  if(sub&&sub.textContent!==run.sub) sub.textContent=run.sub;
+  updateHomeRuntime(d,typeof connected==='undefined'?true:connected);
   if(document.body&&document.body.dataset) document.body.dataset.run=run.state;
   let view=pauseView(run);
   if(pausePending) view={state:view.state,label:pausePending.want?'Pausing\u2026':'Resuming\u2026',sub:'Sent to the bot'};
@@ -339,8 +349,9 @@ function pauseTap(){
 }
 
 /* ============ WORKFLOWS: one unified list ============
-   Triggered workflows, then Stars and Smart Craft, then the folded
-   On demand group (rows without triggers, helpers and inactive workflows). */
+   Rows with triggers, joined by Stars and Smart Craft, sorted running, queued,
+   on, off (saved order within a group); rows without triggers or inactive
+   workflows fold under On demand. */
 function _wfHasTimer(wf){
   return Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.every_s!=null);
 }
@@ -355,6 +366,15 @@ function _wfStatus(wf){
   if(wf.running) return 'running';
   if(wf.trigger_pending) return 'queued';
   return '';
+}
+function _wfRank(wf){
+  if(wf.running) return 0;
+  if(wf.trigger_pending) return 1;
+  return (wf.enabled && !wf.inactive)?2:3;
+}
+function _sortRows(rows, rank){
+  return rows.map((row,index)=>({row,index,rank:rank(row)}))
+    .sort((a,b)=>a.rank-b.rank||a.index-b.index).map(entry=>entry.row);
 }
 function _wfLastText(wf, now){
   const hits=Number(wf.hits_today)||0;
@@ -454,17 +474,24 @@ function updateWorkflows(d){
   const activeRows=[], demandRows=[];
   for(const wf of list){
     if(!wf) continue;
-    if(!_wfHasTriggers(wf) || wf.helper || wf.inactive) demandRows.push(wf);
+    if(!_wfHasTriggers(wf) || wf.inactive) demandRows.push(wf);
     else activeRows.push(wf);
   }
+  const starsOn=!!(d.star_catcher||{}).enabled, smartOn=!!(d.smart_craft||{}).enabled;
+  const entries=[
+    ...activeRows.map(wf=>({kind:'workflow',wf})),
+    {kind:'stars',on:starsOn},
+    {kind:'smart',on:smartOn},
+  ];
+  const entriesSorted=_sortRows(entries,entry=>entry.kind==='workflow'
+    ? _wfRank(entry.wf) : (entry.on?2:3));
   let activeHtml='';
   if(list.length===0) activeHtml+='<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>';
-  const rank=wf=>wf.running?0:(wf.trigger_pending?1:(wf.enabled?2:3));
-  activeRows.sort((a,b)=>rank(a)-rank(b));
-  for(const wf of activeRows){
-    activeHtml+=_workflowRowHtml(wf,{now,toggle:true,run:true,demand:false});
+  for(const entry of entriesSorted){
+    if(entry.kind==='stars') activeHtml+=_starsRowHtml(d,now);
+    else if(entry.kind==='smart') activeHtml+=_smartCraftRowHtml(d,now);
+    else activeHtml+=_workflowRowHtml(entry.wf,{now,toggle:true,run:true,demand:false});
   }
-  activeHtml+=_starsRowHtml(d,now)+_smartCraftRowHtml(d,now);
   setStatusMarkup(container,activeHtml);
 
   const demand=document.getElementById('wf-demand');
@@ -475,7 +502,7 @@ function updateWorkflows(d){
   if(demandCount) demandCount.textContent='On demand ('+demandRows.length+')';
   if(demandContainer){
     let demandHtml='';
-    for(const wf of demandRows){
+    for(const wf of _sortRows(demandRows,_wfRank)){
       demandHtml+=_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,
         run:true,demand:true});
     }

@@ -302,15 +302,22 @@ Stars          on every frame                                     [on]
 ```
 
 - The trigger line comes from `triggers` and the watchers' `says`, built once on
-  the server (`trigger_text`), so it cannot disagree with what the bot does.
+  the server (`trigger_text`), so it cannot disagree with what the bot does. It
+  joins multiple watcher/timer phrases with commas and one final "or".
 - "last" and "today" use the existing hit record (`_note_hit`), for every row.
 - Stars and Smart Craft are rows of the same list, fed by their own state.
-- Rows without triggers, and helpers, are folded under "On demand".
+- Rows with triggers, Stars and Smart Craft sort together: running, queued,
+  enabled, then off (saved order for ties). Rows without triggers and inactive
+  workflows fold under "On demand"; a helper with triggers stays in the list.
+  The fold uses the shared card toggle, starts closed and remembers its state.
 - Home keeps status, Strategy, Run settings, Pause and the game screen, and gains
   one line: what runs now, what is next, and warnings (capture or input on its
-  fallback, no new frame).
+  fallback, no new frame). It also reports offline and waiting-for-bot states;
+  the old hero subtitle is gone.
 - Watchers are diagnostics: one folded list under More (last hit, age, cost).
 - The workflow editor gets a Triggers field: a watcher from the list, or a time.
+  Save keeps all shipped definitions unchanged through validation, including
+  every condition kind, star floor mode and the bomb count `"excess"` value.
 - The Workflows master switch is gone. Pause stops everything.
 
 ## Build plan

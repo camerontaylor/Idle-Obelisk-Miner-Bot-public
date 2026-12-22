@@ -64,6 +64,15 @@ function loadCardStates() {
       const parsed = JSON.parse(saved);
       Object.assign(cardStates, parsed);
       for (const [id, collapsed] of Object.entries(cardStates)) {
+        if (id === 'wf-demand') {
+          const details = document.getElementById('wf-demand');
+          const tog = document.getElementById('tog-wf-demand');
+          if (details && tog) {
+            details.open = !collapsed;
+            tog.textContent = collapsed ? '+' : '−';
+          }
+          continue;
+        }
         const body = document.getElementById('body-'+id);
         const tog = document.getElementById('tog-'+id);
         if (body && tog) {
@@ -112,6 +121,16 @@ function initTips(){
 /* Restore card states on page load */
 document.addEventListener('DOMContentLoaded', function(){
   loadCardStates();
+  const demand = document.getElementById('wf-demand');
+  if (demand && demand.addEventListener) {
+    demand.addEventListener('toggle', function(){
+      const collapsed = !demand.open;
+      cardStates['wf-demand'] = collapsed;
+      saveCardStates();
+      const tog = document.getElementById('tog-wf-demand');
+      if (tog) tog.textContent = collapsed ? '+' : '−';
+    });
+  }
   /* Apply initial visibility for gs-info-btn and vis toggles */
   if(cardStates['gem-stats']){
     var ib=document.getElementById('gs-info-btn');if(ib)ib.style.display='none';

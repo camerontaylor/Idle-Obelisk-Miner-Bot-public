@@ -315,7 +315,7 @@ const STEP_FIELDS = {
   'star_floor': [
     {k:'prefer_floors',       label:'Preferred Star Floors',          type:'text', hint:'e.g. 19-24 (the Virtual zone): a star floor in this range is chosen first, else the deepest.'},
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
-    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1','buff_only'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. buff_only: the whole run, park on the deepest World 1 sign floor at least Min Star Floor only while Auto-catch runs; otherwise floor Auto and contract jumps move freely. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
+    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1','buff_only','always','off','setting'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. buff_only: the whole run, park on the deepest World 1 sign floor at least Min Star Floor only while Auto-catch runs; otherwise floor Auto and contract jumps move freely. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there. setting: use FLOOR_PRIORITY. always/off: follow or ignore star floors.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'catch_moving': [
@@ -405,6 +405,16 @@ const CONDITION_KINDS = [
   {value:'buy_action_pickaxe',   label:'Buy table: pickaxe only (World 2 target floor)'},
   {value:'buy_action_exp_gain',  label:'Buy table: pickaxe + Exp Gain'},
   {value:'buy_action_buy_all',   label:'Buy table: Buy All'},
+  {value:'exp_gain_pending',     label:'Exp Gain still pending'},
+  {value:'exp_gain_rush',        label:'Exp Gain rush (pending and deepest floor reached)'},
+  {value:'buy_all_spent',        label:'Buy All passes spent'},
+  {value:'sell_surplus_on',      label:'Sell surplus on (settings)'},
+  {value:'sell_targets_on',      label:'Sell targeted ores unlocked'},
+  {value:'contract_follow_on',   label:'Contract floor follow on (settings)'},
+  {value:'prestige_transmuter_on', label:'Prestige transmuter on'},
+  {value:'pets_mode',            label:'Pets mode on'},
+  {value:'contract_plan_deep',   label:'Contract plan: deep'},
+  {value:'contract_plan_fight',  label:'Contract plan: fight'},
   {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
   {value:'delve_active',         label:'The delve activity claimed the floor (Deep Delve jump, contract hold elapsed)'},
   {value:'delve_on',             label:'Deep Delve on, Plenty/Transmuter past the excess count'},
@@ -531,6 +541,12 @@ function _resolveFromSteps(wf, path){
 }
 
 /* ============ COLLECT ============ */
+function _wfeIsDefault(el, raw, ft){
+  const def = el.dataset ? el.dataset.wfeDefault : undefined;
+  if(def !== undefined) return String(raw) === String(def);
+  if(el.tagName === 'SELECT' && (raw === 'true' || raw === 'false')) return raw === 'false';
+  return ft === 'roi' ? String(raw).trim() === '' : raw === '';
+}
 function collectWorkflows(){
   wfeCondJsonError = '';
   document.querySelectorAll('.wfe-wf-body').forEach(body=>{
@@ -540,8 +556,9 @@ function collectWorkflows(){
     /* meta fields (only direct WF-level inputs) */
     body.querySelectorAll(':scope > .wfe-fields [data-wfmeta]').forEach(el=>{
       const k = el.dataset.wfmeta;
-      let v = el.value;
-      const ft = el.dataset.ftype;
+      const raw = el.value, ft = el.dataset.ftype;
+      if(!Object.prototype.hasOwnProperty.call(wf, k) && _wfeIsDefault(el, raw, ft)) return;
+      let v = raw;
       if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
       else if(ft==='num'){ v = (v===''?null:parseFloat(v)); }
       else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy') ? null : '';
@@ -585,8 +602,9 @@ function collectWorkflows(){
       const stepPath = parts.slice(0, -1).join('.');
       const step = _walkStep(wf, stepPath);
       if(!step) return;
-      const ft = el.dataset.ftype;
-      let v = el.value;
+      const ft = el.dataset.ftype, raw = el.value;
+      if(!Object.prototype.hasOwnProperty.call(step, fieldKey) && _wfeIsDefault(el, raw, ft)) return;
+      let v = raw;
       if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
       else if(ft==='num' && v!=='') v = parseFloat(v);
       else if(ft==='roi') v = v.trim()==='' ? [] : v.split(',').map(s=>Number(s.trim()));
@@ -608,7 +626,10 @@ function collectWorkflows(){
       const stepPath = el.dataset.stepPath;
       const k = el.dataset.ifopt;
       const step = _walkStep(wf, stepPath);
-      if(step) step[k] = el.value;
+      if(step){
+        if(!Object.prototype.hasOwnProperty.call(step, k) && _wfeIsDefault(el, el.value)) return;
+        step[k] = el.value;
+      }
     });
     /* Condition fields: data-cond-path on wrapper, data-cond-field on input */
     body.querySelectorAll('.wfe-cond').forEach(condBox=>{
@@ -617,11 +638,17 @@ function collectWorkflows(){
       if(!condObj || typeof condObj !== 'object') return;
       condBox.querySelectorAll('[data-cond-field]').forEach(el=>{
         const k = el.dataset.condField;
-        let v = el.value;
-        const ft = el.dataset.ftype;
+        const ft = el.dataset.ftype, raw = el.value;
+        if(k !== 'kind' && !Object.prototype.hasOwnProperty.call(condObj, k)
+           && _wfeIsDefault(el, raw, ft)) return;
+        let v = raw;
         if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
         else if(ft==='num' && v!=='') v = parseFloat(v);
         else if(ft==='num' && v==='') v = null;
+        else if(ft==='bombvalue'){
+          const t = String(v).trim();
+          v = t === '' ? null : (Number.isFinite(Number(t)) ? Number(t) : t);
+        }
         else if(ft==='roi') v = v.trim()==='' ? [] : v.split(',').map(s=>Number(s.trim()));
         condObj[k] = v;
       });
@@ -686,6 +713,7 @@ function _wfeStripNullSteps(data){
       /* Optional common fields: drop blanks so untouched steps keep their shape. */
       if(st.max_times === null || st.max_times === '') delete st.max_times;
       if(st.on_error === '' || st.on_error === null) delete st.on_error;
+      if(st.sleep_after == null || st.sleep_after === '') delete st.sleep_after;
       /* Verified taps: unset fields stay out of the saved step. */
       if(st.expect == null || st.expect === '') delete st.expect;
       if(st.expect_roi == null || (Array.isArray(st.expect_roi) && !st.expect_roi.length)) delete st.expect_roi;
