@@ -45,11 +45,13 @@ class Base(unittest.TestCase):
             "current_floor", "current_floor_ts", "current_floor_source", "current_floor_stale",
             "detect_floor_profiles", "detect_floor_last_match", "detect_floor_checks",
             "current_floor_stale_since", "floor_recheck_now",
-            "floor_recheck_failures", "floor_recheck_warning")}
+            "floor_recheck_failures", "floor_recheck_warning",
+            "detect_floor_next_check_ts")}
         state.detect_floor_checks = {}
         state.floor_recheck_now = False
         state.floor_recheck_failures = 0
         state.floor_recheck_warning = ""
+        state.detect_floor_next_check_ts = 0.0
         df._last_mine_frame = None
         state.current_floor = None
         state.current_floor_stale = False
@@ -270,17 +272,12 @@ class BannerTests(Base):
             self.assertFalse(df.banner_visible(img), path.name)
             self.assertIsNone(df.read_banner(img))
 
-    def test_check_banner_reads_each_new_frame_once(self):
+    def test_banner_is_read_from_an_offered_frame(self):
         img = _img(DATA / "floors" / "banner_floor_17.png")
-        df._last_banner_frame = 0.0
         df._shipped = {17: [np.zeros(240, np.float32)]}   # a floor of the sweep
-        with patch.object(df, "_newest_mtime", return_value=100.0), \
-             patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "star_scr", 0.2)) as get, \
-             patch("features.metrics.record"):
-            self.assertEqual(df._check_banner(), 17)
+        with patch("features.metrics.record"):
+            self.assertEqual(df.offer_frame(make_frame(img, ts=100.0)), 17)
             self.assertEqual((state.current_floor, state.current_floor_source), (17, "banner"))
-            self.assertIsNone(df._check_banner())    # same file, not decoded again
-            self.assertEqual(get.call_count, 1)
         self.assertIsNone(df._pending)              # no samples from banners
 
 
@@ -292,7 +289,6 @@ class BannerGuardTests(Base):
             p.start()
         df._banner_tpl = None
         df._banner_doubt = None
-        df._last_banner_frame = 0.0
 
     def tearDown(self):
         for p in self.p:
@@ -310,9 +306,7 @@ class BannerGuardTests(Base):
         self.assertIsNone(df.read_banner(img))
 
     def check(self, img, mtime):
-        with patch.object(df, "_newest_mtime", return_value=mtime), \
-             patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "star_scr", 0.1)):
-            return df._check_banner()
+        return df.offer_frame(make_frame(img, ts=mtime))
 
     def test_a_deep_jump_needs_a_second_frame(self):
         df.note(17, "banner")
@@ -358,7 +352,6 @@ class MenuBannerTests(Base):
             p.start()
         df._banner_tpl = None
         df._banner_doubt = None
-        df._last_banner_frame = 0.0
 
     def tearDown(self):
         for p in self.p:
@@ -395,9 +388,7 @@ class MenuBannerTests(Base):
 
     def test_a_menu_frame_notes_the_floor(self):
         img = _img(DATA / "floors" / "menu_banner_floor_3.png")
-        with patch.object(df, "_newest_mtime", return_value=100.0), \
-             patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "wf_scr", 0.1)):
-            self.assertEqual(df._check_banner(), 3)
+        self.assertEqual(df.offer_frame(make_frame(img, ts=100.0)), 3)
         self.assertEqual((state.current_floor, state.current_floor_source), (3, "banner"))
         self.assertFalse(state.current_floor_stale)
 
@@ -413,7 +404,6 @@ class StreamFrameTests(Base):
             p.start()
         df._banner_tpl = None
         df._banner_doubt = None
-        df._stream_frame = None
         self.saved_enabled = getattr(state, "detect_floor_enabled", True)
         state.detect_floor_enabled = True
         self.frames = [_img(DATA / "floors" / f"stream_banner_floor_{f}.png") for f in (34, 35, 36)]
@@ -422,7 +412,6 @@ class StreamFrameTests(Base):
         for p in self.p:
             p.stop()
         df._banner_tpl = None
-        df._stream_frame = None
         state.detect_floor_enabled = self.saved_enabled
         super().tearDown()
 
@@ -449,26 +438,38 @@ class StreamFrameTests(Base):
     def test_nothing_is_read_while_tracking_is_off_or_on_a_bad_frame(self):
         state.detect_floor_enabled = False
         self.assertIsNone(df.offer_frame(make_frame(self.frames[0], ts=100.0)))
-        self.assertIsNone(df._stream_frame)
         state.detect_floor_enabled = True
         self.assertIsNone(df.offer_frame(make_frame(None, ts=100.0)))
         self.assertIsNone(df.offer_frame(make_frame(np.zeros((10, 10), np.uint8), ts=100.0)))
         with patch.object(df, "read_banner", side_effect=RuntimeError("boom")):
             self.assertIsNone(df.offer_frame(make_frame(self.frames[0], ts=100.0)))   # never raises
 
-    def test_looks_use_a_recent_stream_frame_without_a_capture(self):
+    def test_looks_use_the_offered_frame_and_the_look_interval(self):
         img = self.frames[0]
-        with patch.object(df, "read_banner", return_value=None):
-            df.offer_frame(make_frame(img, ts=time.time(), on_mine=False))
-        with patch.object(df, "get_latest_cached_screen") as cached, patch.object(df, "get_screen") as cap:
-            self.assertIs(df._get_frame(), img)
-            self.assertIs(df._get_frame(fresh=True), img)
-            cached.assert_not_called()
-            cap.assert_not_called()
-        df._stream_frame = (time.time() - 5.0, img)          # too old for a fresh frame
-        with patch.object(df, "get_latest_cached_screen", return_value=(None, 0, 0, None, None)), \
-             patch.object(df, "get_screen", return_value=("captured", 900, 1600)):
-            self.assertEqual(df._get_frame(fresh=True), "captured")
+        state.current_floor = 18
+        df._profiles = {18: [object()]}
+        with patch.object(df, "banner_visible", return_value=False), \
+                patch.object(df, "_on_mine", return_value=True), \
+                patch.object(df, "_look", return_value="confirm") as look:
+            self.assertIsNone(df.floor_look(make_frame(img, ts=100.0)))
+            self.assertIsNone(df.floor_look(make_frame(img, ts=101.0)))  # not due yet
+            look.assert_called_once_with(img)
+            self.assertIsNone(df.floor_look(make_frame(img, ts=110.0)))
+            self.assertEqual(look.call_count, 2)
+
+    def test_pending_sample_is_tried_between_looks_and_preserved(self):
+        df._pending = (49, time.time() + 30.0, time.time() + 60.0)
+        keep = df._pending
+        state.current_floor = 49
+        state.detect_floor_next_check_ts = time.time() + 100.0
+        self.assertIsNone(df.floor_look(make_frame(self.frames[0], ts=time.time())))
+        self.assertEqual(df._pending, keep)          # due later: kept
+        df._pending = (49, 0.0, time.time() + 60.0)
+        df._shipped = {49: [np.zeros(240, np.float32)]}
+        df._profiles = {}
+        self.assertIsNone(df.floor_look(make_frame(_img(FLOOR18), ts=time.time())))
+        self.assertIsNone(df._pending)
+        self.assertIn(49, df._learned)               # sampled before the next look
 
 
 class UnusualBannerTests(Base):
@@ -634,8 +635,7 @@ class NewFloorTests(Base):
     def test_pending_sample_saves_frame_and_learns(self):
         df.note(49, "banner")
         df._pending = (49, 0.0, time.time() + 30)
-        with patch.object(df, "_get_frame", return_value=_img(FLOOR18)):
-            self.assertTrue(df._take_pending())
+        self.assertTrue(df._take_pending(make_frame(_img(FLOOR18), ts=time.time())))
         self.assertIn(49, df._learned)
         self.assertEqual(len(list((Path(self.tmp.name) / "floor_new").glob("f049_*.png"))), 1)
 
@@ -643,7 +643,7 @@ class NewFloorTests(Base):
         df.note(49, "banner")
         df._pending = (49, 0.0, time.time() + 30)
         state.current_floor = 50
-        self.assertFalse(df._take_pending())
+        self.assertFalse(df._take_pending(make_frame(_img(FLOOR18), ts=time.time())))
         self.assertNotIn(49, df._learned)
 
     def test_first_banner_is_kept_once_and_frames_are_capped(self):

@@ -12,7 +12,8 @@ from features import watch_list, watchers
 from tests.frame_helpers import make_frame
 
 ORDER = (
-    "stars", "floor_banner", "sign_rotation", "level", "prestige_level",
+    "stars", "floor_banner", "sign_rotation", "floor_look", "level",
+    "prestige_level",
     "star_buff_start", "star_buff_end", "exp_buff", "buff_bomb_recharge",
     "starburst_buff", "resource_panel", "buff_zone_capture", "drone_pause",
     "super_star_log", "rainbow", "stats_panel_closed",
@@ -20,7 +21,7 @@ ORDER = (
 )
 EVERY_S = {
     "stars": 0.0, "floor_banner": 0.0, "sign_rotation": 0.0,
-    "level": 5.0, "prestige_level": 5.0,
+    "floor_look": 1.0, "level": 5.0, "prestige_level": 5.0,
     "star_buff_start": 0.0, "star_buff_end": 0.0,
     "exp_buff": 0.0, "buff_bomb_recharge": 0.0, "starburst_buff": 0.0,
     "resource_panel": 0.0, "buff_zone_capture": 1.0, "drone_pause": 2.0,
@@ -87,6 +88,7 @@ class WatchListWiringTest(unittest.TestCase):
         "stars": ("features.stars", "check"),
         "floor_banner": ("features.detect_floor", "offer_frame"),
         "sign_rotation": ("features.floors", "sign_rotation_check"),
+        "floor_look": ("features.detect_floor", "floor_look"),
         "level": ("features.detect_level", "level_detect"),
         "prestige_level": ("features.detect_level", "prestige_level_detect"),
         "star_buff_start": ("features.buff_zone", "star_buff_start_detect"),
