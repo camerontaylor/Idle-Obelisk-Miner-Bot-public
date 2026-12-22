@@ -26,7 +26,7 @@ library gets a colour signature "u<rgb><size>"; its kind is inferred from the
 row order when the rows around it are known ("ore?"). Nothing here raises
 into the caller; unreadable parts are None.
 
-The watcher (`register_watcher`, on the star stream frames) appends every
+The `resource_panel` watcher in features/watch_list.py appends every
 readable row to temp/resource_panel.csv at most once per
 RESOURCE_PANEL_INTERVAL_S while RESOURCE_PANEL_LOG is "on" (both live
 registry settings). It never takes the action lock and never taps. Unknown
@@ -598,10 +598,10 @@ def latest(max_age_s: float = 10.0):
         return list(_state["rows"])
 
 
-def log_detect(img, gray=None, now=None):
+def log_detect(frame):
     """Watcher detect (never a hit): read the panel and append the readable
     rows to temp/resource_panel.csv, rate limited by RESOURCE_PANEL_INTERVAL_S."""
-    now = time.time() if now is None else now
+    img, gray, now = frame.img, frame.gray, frame.ts
     if not enabled() or now - _state["last"] < interval_s():
         return None
     _state["last"] = now
@@ -630,11 +630,3 @@ def reset() -> None:
     """Forget the rate limit, the learned icons and the last rows (tests)."""
     with _lock:
         _state.update(last=0.0, merged=None, learned=0, pending={}, rows=[], rows_ts=0.0, written=0)
-
-
-def register_watcher() -> None:
-    """Register on the star stream / Stars worker frames (idempotent). Runs on
-    every frame (fast) and rate-limits itself, so the interval stays live."""
-    from features import watchers
-    watchers.register(watchers.Watcher("resource_panel", log_detect, fast=True,
-                                       error_log="[RESOURCE] panel watcher error"))

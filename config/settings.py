@@ -104,7 +104,6 @@ FREEBIES_CHECK_INTERVAL_S_SLOW = 900.0   # legacy, unused since visits follow th
 # 0.75 of a 13-pack bank is ~10 packs: one tap claims them all, and the ~3 packs of headroom
 # (about 10 min at the 3:16 refill seen 2026-12-05, 30 min at 10 min/pack) cover action-lock waits.
 FREEBIES_GAUGE_TRIGGER = 0.75            # shop-button green share that requests a Store visit
-FREEBIES_GAUGE_EVERY_S = 30.0            # gauge read interval on the Stars worker's frames
 FREEBIES_SAFETY_INTERVAL_S = 10800.0     # safety-net visit this long after the last one (gauge unreadable / Stars off)
 
 FREEBIES_FULL_TEMPLATE = "freebie/freebie_full.png"
@@ -218,7 +217,6 @@ FLOOR_AUTO_CHECK_INTERVAL_S = 30.0     # how often the latest screenshot is chec
 # Taps moving zodiac stars on the mine without the action lock (a visible star is
 # never behind a button), also while workflows run; see core.tapper.passive_tap.
 STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" toggle)
-STAR_CATCHER_INTERVAL_S = 2.0          # watcher tick on the frame loop (kept until the watch list takes over)
 
 # --- Bomb stock and bombs (owner 2026-12-04) -------------------------------------------
 # The registry declares each default, limit and hint; the attrs keep their old

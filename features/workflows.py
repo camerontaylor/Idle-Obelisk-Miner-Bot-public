@@ -2029,9 +2029,10 @@ SIGN_ROTATION_MIN_S = 30.0   # a seen rotation re-reads at most this soon after 
 
 def _sign_rotation_on_park(floors):
     """Owner 2026-12-13: re-read the signs right after a rotation. The star
-    stream feeds the parked floor's HUD sign box to floors.offer_hud_frame
-    (every ~0.43 s) and queues this check when it changes; here: a rotation
-    was seen and the miner is still on the parked floor."""
+    stream frames feed the parked floor's HUD sign box to the watch list's
+    `sign_rotation` watcher (floors.sign_rotation_check); its hit queues
+    floor_manager. Here: a rotation was seen and the miner is still on the
+    parked floor."""
     if not hasattr(floors, "sign_rotation_seen"):
         return False
     try:

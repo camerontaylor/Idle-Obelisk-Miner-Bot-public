@@ -1,30 +1,20 @@
-# features/watchers.py - one host loop for passive screen checks (experiment)
+# features/watchers.py - run one watch list on each Frame
 """Watchers: detection separated from action (docs/WATCHERS_PROPOSAL.md).
 
-`features/stars.py` calls tick() on frames from `features/watch_loop.py`:
-every STAR_CATCHER_INTERVAL_S for all watchers, every mine frame for the
-fast ones. tick() works out
-which watchers are due, computes `on_mine` once if any due watcher needs it,
-and runs their detect() in registration order. A watcher never holds the
-action lock.
+`features/watch_list.py` is the one table, in run order. Every pass the frame
+loop hands one Frame to `run(watchers, frame)`: the due watchers are called in
+list order with `check(frame)`. A watcher either records a fact or returns a
+hit; a hit calls `workflows.on_watcher_hit(name, hit)`, which applies the
+switch, pause and cooldown rules and queues the workflows that name it.
 
-detect(frame, gray, now) returns a hit (anything truthy) or None/False. A
-hit is a hint, never a fact. What happens next:
-  observe_only  log and count the hit, nothing else (every new watcher
-                starts here: live checks on saturn are limited to logs);
-  act           a lock-free callable, act(hit) - for example a passive tap
-                through core.tapper.passive_tap, or a logger;
-  hit           workflows.on_watcher_hit(name, hit) starts the workflows whose
-                triggers name this watcher; they re-check the screen under
-                the action lock before acting.
-
-A detector that raises is logged (error_log text, level FULL), its error is
-kept for the dashboard, and the other watchers of the tick still run.
-
-Status for the dashboard: state.watcher_status (list of dicts, see status()).
+A watcher never holds the action lock. One that raises is logged and counted,
+and the other watchers still run. A check longer than SLOW_S is logged with
+its name, at most once a minute per watcher. A frame of None (no capture) or
+a pass while the game is not running calls each watcher's optional `on_gap`
+instead of its check; the star watcher uses that to reset at once and release
+a rainbow hold.
 """
 import collections
-import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -33,26 +23,18 @@ import config.app_state as state
 from core.file_logger import bot_log
 
 HOUR_S = 3600.0
-
-# Every watcher name, for workflow trigger validation (config/config_workflows.py).
-NAMES = (
-    "star_buff_start", "star_buff_end", "exp_buff", "starburst_buff",
-    "buff_bomb_recharge", "buff_zone_capture", "stats_panel_closed",
-    "challenge_ready", "prestige_level", "freebie_gauge", "super_star_log",
-    "rainbow_burst_log", "drone_pause", "resource_panel",
-)
+SLOW_S = 0.150           # a check slower than this is logged (with its name)
+SLOW_LOG_EVERY_S = 60.0
 
 
 @dataclass
 class Watcher:
     name: str
-    detect: Callable[[Any, Any, float], Any]
-    every_s: float = 0.0              # 0: every host tick
-    needs_mine: bool = True           # skip unless the mine HUD is visible
-    act: Optional[Callable[[Any], Any]] = None
-    observe_only: bool = False
-    fast: bool = False                # also runs on the star stream's in-between frames (tick fast_only)
-    error_log: str = ""               # log text before ": <error>"; default "[WATCH] <name> error"
+    check: Callable[[Any], Any]       # Frame -> a hit (truthy, ideally text) or None
+    every_s: float = 0.0              # 0: every frame
+    needs_mine: bool = True           # skip frames off the mine
+    says: str = ""                    # dashboard text: what a hit means
+    on_gap: Optional[Callable[[], Any]] = None   # no frame / game not running
     # runtime
     last_run_ts: float = 0.0
     last_hit_ts: float = 0.0
@@ -61,8 +43,12 @@ class Watcher:
     last_error_ts: float = 0.0
     runs: int = 0
     hit_count: int = 0
-    fired: int = 0
+    errors: int = 0
+    slow_count: int = 0
+    last_cost_ms: float = 0.0
+    max_cost_ms: float = 0.0
     hit_times: collections.deque = field(default_factory=collections.deque)
+    _slow_log_ts: float = 0.0
 
     def due(self, now: float) -> bool:
         return self.every_s <= 0 or now - self.last_run_ts >= self.every_s
@@ -73,109 +59,91 @@ class Watcher:
         return len(self.hit_times)
 
 
-_lock = threading.Lock()
-_registry: "collections.OrderedDict[str, Watcher]" = collections.OrderedDict()
-
-
-def register(watcher: Watcher) -> Watcher:
-    """Add a watcher (or replace the one with the same name, keeping its place)."""
-    with _lock:
-        _registry[watcher.name] = watcher
-    return watcher
-
-
-def unregister(name: str) -> None:
-    with _lock:
-        _registry.pop(name, None)
-
-
-def registered() -> list:
-    with _lock:
-        return list(_registry.values())
-
-
-def get(name: str) -> Optional[Watcher]:
-    with _lock:
-        return _registry.get(name)
-
-
 def _short(hit) -> str:
     text = hit if isinstance(hit, str) else repr(hit)
     return text if len(text) <= 120 else text[:117] + "..."
 
 
-def _fire(w: Watcher, hit, now: float) -> None:
-    if w.observe_only:
-        bot_log(f"[WATCH] {w.name}: hit (observe only): {_short(hit)}", "TXT")
-        return
-    acted = w.act(hit) if w.act is not None else True
-    if acted is False:
-        return
-    w.fired += 1
-    from features import workflows
-    workflows.on_watcher_hit(w.name, hit)
+def _error(w: Watcher, exc: Exception, now: float) -> None:
+    w.errors += 1
+    w.last_error = f"{type(exc).__name__}: {exc}"
+    w.last_error_ts = now
+    bot_log(f"[WATCH] {w.name} error: {w.last_error}", "FULL")
 
 
-def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None,
-         fast_only: bool = False) -> dict:
-    """Run every due watcher on one shared frame. `on_mine` may be a bool
-    (already known to the host), a callable (evaluated at most once, only if
-    a due watcher needs it) or None (computed from `gray` through
-    floors.on_mine). `fast_only` runs only the watchers flagged `fast` (the
-    star stream calls it on every frame between the regular ticks). Returns {name: hit} for the watchers that hit."""
-    now = time.time() if now is None else now
-    hits = {}
-    mine_known = isinstance(on_mine, bool)
-    mine = on_mine if mine_known else None
-    for w in registered():
-        if fast_only and not w.fast:
+def _gap(watchers, now: float) -> dict:
+    """No frame or the game is not running: call the optional on_gap hooks."""
+    for w in watchers:
+        if w.on_gap is None:
             continue
+        try:
+            w.on_gap()
+        except Exception as exc:
+            _error(w, exc, now)
+    publish(watchers, now)
+    return {}
+
+
+def run(watchers, frame, now: Optional[float] = None) -> dict:
+    """Run the due watchers of `watchers` on one Frame in list order.
+
+    Returns {name: hit} for the watchers that hit. Frame None or game not
+    running calls only on_gap hooks (star state still resets, handles release).
+    """
+    now = time.time() if now is None else now
+    if frame is None or not bool(getattr(state, "game_running", False)):
+        return _gap(watchers, now)
+    hits = {}
+    for w in watchers:
         if not w.due(now):
             continue
-        if w.needs_mine:
-            if not mine_known:
-                try:
-                    if callable(on_mine):
-                        mine = bool(on_mine())
-                    else:
-                        from features import floors
-                        mine = bool(gray is not None and floors.on_mine(gray))
-                except Exception as exc:
-                    bot_log(f"[WATCH] on_mine check error: {type(exc).__name__}: {exc}", "FULL")
-                    mine = False
-                mine_known = True
-            if not mine:
-                continue
+        if w.needs_mine and not frame.on_mine:
+            continue
         w.last_run_ts = now
         w.runs += 1
+        started = time.perf_counter()
         try:
-            hit = w.detect(frame, gray, now)
+            hit = w.check(frame)
             if hit:
                 hits[w.name] = hit
                 w.last_hit_ts = now
                 w.last_hit = _short(hit)
                 w.hit_count += 1
-                w.hit_times.append(w.last_hit_ts)
-                _fire(w, hit, w.last_hit_ts)
+                w.hit_times.append(now)
+                from features import workflows
+                workflows.on_watcher_hit(w.name, hit)
         except Exception as exc:
-            w.last_error = f"{type(exc).__name__}: {exc}"
-            w.last_error_ts = now
-            bot_log(f"{w.error_log or f'[WATCH] {w.name} error'}: {w.last_error}", "FULL")
-    if not fast_only:
-        publish(now)
+            _error(w, exc, now)
+        finally:
+            cost = time.perf_counter() - started
+            w.last_cost_ms = cost * 1000.0
+            if w.last_cost_ms > w.max_cost_ms:
+                w.max_cost_ms = w.last_cost_ms
+            if cost > SLOW_S:
+                w.slow_count += 1
+                if not w._slow_log_ts or now - w._slow_log_ts >= SLOW_LOG_EVERY_S:
+                    w._slow_log_ts = now
+                    bot_log(f"[WATCH] {w.name} took {w.last_cost_ms:.0f} ms (slow check)", "FULL")
+    publish(watchers, now)
     return hits
 
 
-def status(now: Optional[float] = None) -> list:
+def status(watchers=None, now: Optional[float] = None) -> list:
+    if watchers is None:
+        from features import watch_list
+        watchers = watch_list.watchers()
     now = time.time() if now is None else now
     return [{"name": w.name, "every_s": w.every_s, "needs_mine": w.needs_mine,
-             "observe_only": w.observe_only,
-             "runs": w.runs, "hits": w.hit_count, "hits_per_hour": w.hits_per_hour(now),
-             "fired": w.fired, "last_run_ts": w.last_run_ts, "last_hit_ts": w.last_hit_ts,
-             "last_hit": w.last_hit, "last_error": w.last_error, "last_error_ts": w.last_error_ts}
-            for w in registered()]
+             "says": w.says, "runs": w.runs, "hits": w.hit_count,
+             "hits_per_hour": w.hits_per_hour(now), "errors": w.errors,
+             "slow": w.slow_count,
+             "last_run_ts": w.last_run_ts, "last_hit_ts": w.last_hit_ts,
+             "last_hit": w.last_hit, "last_error": w.last_error,
+             "last_error_ts": w.last_error_ts,
+             "last_cost_ms": w.last_cost_ms, "max_cost_ms": w.max_cost_ms}
+            for w in watchers]
 
 
-def publish(now: Optional[float] = None) -> None:
+def publish(watchers=None, now: Optional[float] = None) -> None:
     """Copy the status into app state for web/state_builder.py."""
-    state.watcher_status = status(now)
+    state.watcher_status = status(watchers, now)

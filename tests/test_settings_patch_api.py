@@ -38,7 +38,7 @@ class SettingsPatchApiTest(unittest.TestCase):
                                     # A valid local choice must not decide the fixture
                                     # assertion (review follow-up 5, CR F1).
                                     (s, "STAR_PREFER_ZONE", "auto"),
-                                    (s, "STAR_CATCHER_INTERVAL_S", 2.0),
+                                    (s, "FLIGHT_RECORDER_SECONDS", 90.0),
                                     (s, "LOOTBUG_CHECK_INTERVAL_S", 15.0)):
             patcher = patch.object(target, name, value, create=True)
             patcher.start()
@@ -67,18 +67,19 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.logs, ["[CONFIG] veins_unlocked_to 48 -> 60 (live, saved)"])
 
     def test_mixed_patch_reports_restart_keys_and_leaves_them_unapplied(self):
-        r = self.post({"account": {"veins_unlocked_to": 54}, "star_catcher": {"STAR_CATCHER_INTERVAL_S": 5.0},
+        r = self.post({"account": {"veins_unlocked_to": 54},
+                       "flight_recorder": {"FLIGHT_RECORDER_SECONDS": 120.0},
                        "lootbug": {"LOOTBUG_CHECK_INTERVAL_S": 20}})
         body = r.get_json()
         self.assertEqual(body["apply"], "mixed")
         self.assertEqual([c["key"] for c in body["live"]], ["veins_unlocked_to"])
-        self.assertEqual(sorted(body["restart"]), ["LOOTBUG_CHECK_INTERVAL_S", "STAR_CATCHER_INTERVAL_S"])
+        self.assertEqual(sorted(body["restart"]), ["FLIGHT_RECORDER_SECONDS", "LOOTBUG_CHECK_INTERVAL_S"])
         self.assertEqual(s.STAR_MAX_FLOOR, 54)
-        self.assertEqual(s.STAR_CATCHER_INTERVAL_S, 2.0)        # restart-required
+        self.assertEqual(s.FLIGHT_RECORDER_SECONDS, 90.0)        # restart-required
         self.assertEqual(s.LOOTBUG_CHECK_INTERVAL_S, 15.0)
-        self.assertEqual(self.saved()["star_catcher"], {"STAR_CATCHER_INTERVAL_S": 5.0})
+        self.assertEqual(self.saved()["flight_recorder"], {"FLIGHT_RECORDER_SECONDS": 120.0})
         pending = self.client.get("/api/config/pending").get_json()["restart"]
-        self.assertEqual(sorted(pending), ["LOOTBUG_CHECK_INTERVAL_S", "STAR_CATCHER_INTERVAL_S"])
+        self.assertEqual(sorted(pending), ["FLIGHT_RECORDER_SECONDS", "LOOTBUG_CHECK_INTERVAL_S"])
         self.assertIn("restart the bot to apply", self.logs[-1])
 
     def test_an_old_key_name_applies_live_as_its_new_name(self):

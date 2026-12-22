@@ -21,10 +21,9 @@ its last tap is tapped again (the tap missed), at most MAX_TAPS times.
 
 Taps go through core.tapper.passive_tap (the settle rule TAP_SETTLE_S against
 the triggering frame's capture start) and never take the action lock. The
-module is the watch loop's one consumer (`on_frame`): today's step after the
-loop's capture (push, floor offers, tap checks, hold, watchers.tick, taps).
-The watchers still keep the Stars cadence (STAR_CATCHER_INTERVAL_S) until
-the watch list takes over.
+watch list calls `check(frame)` first (and `on_gap()` when there is no frame
+or the game is not running); the floor banner, sign rotation and all other
+checks are separate watchers after it in features/watch_list.py.
 """
 import collections
 import time
@@ -32,7 +31,6 @@ import time
 import cv2
 
 import config.app_state as state
-import config.settings as s
 from core.file_logger import bot_log
 from core.tapper import passive_tap
 from features import catcher
@@ -385,51 +383,6 @@ def _audit_check(host, img, ts):
     host.audits = keep
 
 
-# The checks that used to be piggybacked on the burst worker's check_once,
-# now watchers on the same frame and in the same order (except the old
-# `grainbow` watcher: the rainbow hold confirms rainbows itself).
-_LOGGER_ERROR = "[STARS] super-star logger error"
-_watchers_registered = False
-
-
-def register_watchers():
-    """Register the star watchers and the other features' watchers (idempotent)."""
-    global _watchers_registered
-    if _watchers_registered:
-        return
-    _watchers_registered = True
-    from features import watchers
-    W = watchers.Watcher
-    watchers.register(W("super_star_log", lambda _i, _g, _n: catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE),
-                        error_log=_LOGGER_ERROR))
-    watchers.register(W("rainbow_burst_log", lambda _i, _g, _n: catcher.log_rainbow_burst(),
-                        error_log=_LOGGER_ERROR))
-    watchers.register(W("drone_pause", _drone_pause_detect, error_log=_LOGGER_ERROR))
-    # Owner 2026-12-10: leave the star floor as soon as the star buff ends
-    # (the floor manager alone noticed it 1-2 min late).
-    from features import floors
-    watchers.register(W("star_buff_end", floors.star_buff_end_detect,
-                        fast=True, error_log="[FLOORS] star buff watcher error"))
-    # Owner 2026-12-09: yellow dot on the menu button = challenge ready -> claim it.
-    from features import challenges
-    challenges.register_watcher()
-    from features import buff_zone
-    buff_zone.register_watchers()
-    from features import detect_level
-    detect_level.register_watcher()
-    # Resource income log (owner 2026-12-11): the collected-resources panel, read only.
-    from features import resource_panel
-    resource_panel.register_watcher()
-
-
-def _drone_pause_detect(img, gray, _now):
-    """drone_pause.watch on the tick frame; a hit is a mode change."""
-    from features import drone_pause, floors
-    before = drone_pause._last_mode
-    mode = drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
-    return f"mode {mode}" if mode is not None and mode != before else None
-
-
 def _hold_event(host, kind, **info):
     """Log a hold step."""
     h = host.hold or {}
@@ -511,7 +464,6 @@ class _Host:
 
     def __init__(self):
         self.stream = Stream()
-        self.last_tick = 0.0
         self.hold = None        # {"since", "phase": "confirming" | "reserved", "locked", "mode"}
         self.audits = []        # taps awaiting the next frame (see _audit_tap)
         self.frame_ts = None    # capture time of the previous frame
@@ -534,19 +486,16 @@ def _reset(host, why):
         _end_tracks(host.stream.reset(), natural=False)
     except Exception as exc:
         bot_log(f"[STREAM] reset error: {type(exc).__name__}: {exc}", "FULL")
+    catcher.clear_last()       # no star set is current for the super-star logger
     host.frame_ts = None
 
 
 def _on_frame(host, frame):
-    from features import buff_zone, drone_pause, watchers
+    from features import buff_zone, drone_pause
     reason = _blocked()
     if reason:
         _reset(host, reason)
         _status(reason)
-        return
-    if frame is None:
-        _reset(host, "no screenshot")
-        _status("no screenshot")
         return
     prev = host.frame_ts
     if prev is not None and frame.ts - prev > FRAME_GAP_S:
@@ -557,14 +506,6 @@ def _on_frame(host, frame):
     skip_stars = buff_zone.skip_stars()
     r = host.stream.push(frame, rainbow=drone_pause._last_mode in PAUSE_MODES, stars=not skip_stars)
     on_mine = r.get("on_mine", True)
-    try:
-        from features import detect_floor
-        detect_floor.offer_frame(img, ts, on_mine=r.get("on_mine"))
-    except Exception:
-        pass
-    if on_mine:
-        from features import floors
-        floors.offer_hud_frame(img, ts)     # sign rotation on the parked floor (never raises)
     if on_mine:
         # Star code runs on mine frames only; off the mine a pending tap
         # check waits for the next mine frame (or expires after AUDIT_MAX_AFTER_S).
@@ -579,21 +520,13 @@ def _on_frame(host, frame):
         watch_loop.hurry()
     if r["full"]:
         catcher._remember(host.stream.images(), host.stream.times())
-    interval = float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0))
-    if (r["full"] or not r["on_mine"] or skip_stars) and time.time() - host.last_tick >= interval:
-        # The watchers keep the Stars cadence and read catcher._last.
-        host.last_tick = time.time()
-        register_watchers()
-        watchers.tick(img, frame.gray, on_mine=r["on_mine"])
-    elif r["on_mine"]:
-        # Buff zone edges (docs/BUFF_ZONE_DETECTOR.md) look at every frame.
-        register_watchers()
-        watchers.tick(img, frame.gray, on_mine=True, fast_only=True)
+    else:
+        # No set was built (filling, off the mine, Starburst skipped it): a
+        # stale star set would feed the super-star logger.
+        catcher.clear_last()
     if not r["on_mine"]:
-        # Off the mine (menus, the Event screen, popups) the loop keeps its
-        # frame period; the frames still feed the floor banner reader and the
-        # watchers, only the star code above is skipped (owner 2026-12-15, a
-        # step towards one watcher loop that shares its frames).
+        # Off the mine (menus, the Event screen, popups): no star code; the
+        # watch list still gets the frame (stars has needs_mine=False).
         _status("not on the mine")
         return
     for track, target, kind in r["taps"]:
@@ -621,12 +554,25 @@ def _on_frame(host, frame):
             ("watching" if r["full"] else "filling"))
 
 
-def on_frame(frame):
-    """Process one frame published by features/watch_loop.py. An error logs,
-    ends any hold and resets the buffer and tracks, so no stale lock stays."""
+def check(frame):
+    """Watcher check: process one Frame from features/watch_loop.py. An
+    error logs, ends any hold and resets the buffer and tracks, so no stale
+    lock stays."""
     host = _host
     try:
         _on_frame(host, frame)
+    except Exception as exc:
+        bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
+        _reset(host, "stream error")
+
+
+def on_gap():
+    """No frame / game not running: reset at once and release a rainbow hold."""
+    host = _host
+    try:
+        reason = _blocked() or "no screenshot"
+        _reset(host, reason)
+        _status(reason)
     except Exception as exc:
         bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
         _reset(host, "stream error")

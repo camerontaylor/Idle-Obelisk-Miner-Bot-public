@@ -9,6 +9,7 @@ after a timestamp, or check the frame's age. Nothing here imports features/.
 as `since`); `ts` is just after it. The image is shared and read-only: callers
 must not draw on it.
 """
+import collections
 import threading
 import time
 from dataclasses import dataclass
@@ -28,13 +29,16 @@ class Frame:
 _cond = threading.Condition()
 _latest = None          # the newest Frame (wall clock)
 _off_mine_ts = 0.0      # `before` of the last frame off the mine (menu, popup)
+_recent = collections.deque(maxlen=3)   # newest three published frames, oldest first
 
 
 def publish(frame: Frame) -> None:
-    """Make `frame` the newest one; an off-mine frame also marks the mine left."""
+    """Make `frame` the newest one and keep it in the recent three; an
+    off-mine frame also marks the mine left."""
     global _latest, _off_mine_ts
     with _cond:
         _latest = frame
+        _recent.append(frame)
         if not frame.on_mine:
             _off_mine_ts = max(_off_mine_ts, float(frame.before))
         _cond.notify_all()
@@ -78,6 +82,15 @@ def age() -> float:
     with _cond:
         frame = _latest
     return float("inf") if frame is None else time.time() - frame.ts
+
+
+def recent(n=3) -> list:
+    """The newest up to `n` published frames, oldest first (at most three)."""
+    n = max(0, int(n))
+    if n == 0:
+        return []
+    with _cond:
+        return list(_recent)[-n:]
 
 
 def off_mine_since(ts) -> bool:

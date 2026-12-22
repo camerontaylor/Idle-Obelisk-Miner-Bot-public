@@ -229,11 +229,11 @@ def parse_level(img):
     return value, ""
 
 
-PRESTIGE_LEVEL_EVERY_S = 5.0   # passive level read on star stream frames (owner 2026-12-11)
+PRESTIGE_LEVEL_EVERY_S = 5.0   # passive level read on watch list frames (owner 2026-12-11)
 PRESTIGE_LEVEL_MIN_RUN_S = 600.0   # the prestige_check step's min_run_s
 
 
-def prestige_level_detect(img, gray=None, now=None):
+def prestige_level_detect(frame):
     """Watcher detect (owner 2026-12-11: "Prestige check can be faster (since
     it is passive)"). In a floor mode with its own prestige level (happybot,
     pets) read the HUD level from the shared frame and feed the run tracker;
@@ -248,12 +248,12 @@ def prestige_level_detect(img, gray=None, now=None):
     if not prestige_gate.prestige_allowed()[0]:
         return None
     target = strategy.current().prestige.mode_level
+    img, gray, now = frame.img, frame.gray, frame.ts
     if not target or img is None:
         return None
     level, _reason = parse_level(gray if gray is not None else img)
     if level is None:
         return None
-    now = time.time() if now is None else now
     state.current_level = int(level)
     state.current_level_ts = now
     run_tracker.note_level(level, now)
@@ -261,15 +261,6 @@ def prestige_level_detect(img, gray=None, now=None):
     if (snap.get("best_level") or 0) >= target and (snap.get("run_s") or 0) >= PRESTIGE_LEVEL_MIN_RUN_S:
         return f"level {snap['best_level']} >= prestige level {target}"
     return None
-
-
-def register_watcher():
-    """Registered with the star catcher's watchers (idempotent)."""
-    from features import watchers
-    watchers.register(watchers.Watcher(
-        "prestige_level", prestige_level_detect, every_s=PRESTIGE_LEVEL_EVERY_S, fast=True,
-        error_log="[LEVEL] prestige level watcher error"))
-
 
 def _run_cycle():
     level, reason = _scan_level()

@@ -870,6 +870,7 @@ WORKFLOWS = {
             {'watcher': 'star_buff_start', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
             {'watcher': 'star_buff_end', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
             {'watcher': 'exp_buff', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 60.0},
+            {'watcher': 'sign_rotation', 'priority': 'urgent', 'expires_s': 60.0},
         ],
         'log_level': 'TXT',
         'log_level_busy': None,
@@ -2442,9 +2443,9 @@ def _translate_old_workflow(slug, workflow):
 
 
 def check_watcher_names(data):
-    """The engine checks watcher trigger names against features.watchers.NAMES."""
-    from features.watchers import NAMES
-    known = set(NAMES)
+    """The engine checks watcher trigger names against the watch list table."""
+    from features import watch_list
+    known = set(watch_list.names())
     for slug, workflow in data.items():
         if not isinstance(workflow, dict):
             continue

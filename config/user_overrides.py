@@ -333,7 +333,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     freebies = overrides.get("freebies", {})
     _freebies_keys = (
         "FREEBIES_CHECK_INTERVAL_S_FIRST", "FREEBIES_CHECK_INTERVAL_S_SLOW",
-        "FREEBIES_GAUGE_TRIGGER", "FREEBIES_GAUGE_EVERY_S", "FREEBIES_SAFETY_INTERVAL_S",
+        "FREEBIES_GAUGE_TRIGGER", "FREEBIES_SAFETY_INTERVAL_S",
         "FREEBIES_DETECT_ROI",
         "FREEBIES_CLAIM_ROI",
         "FREEBIES_MATCH_THRESHOLD",
@@ -416,10 +416,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
             settings_globals[key] = value
 
     registry.apply_overrides(overrides, settings_globals)  # migrated sections (bombs, arbiter, star_stream)
-
-    for key, value in overrides.get("star_catcher", {}).items():
-        if key.startswith("STAR_CATCHER_"):
-            settings_globals[key] = value
 
     for key, value in overrides.get("flight_recorder", {}).items():
         if key.startswith("FLIGHT_RECORDER_"):

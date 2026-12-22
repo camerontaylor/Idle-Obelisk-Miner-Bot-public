@@ -95,7 +95,6 @@ def settings_defaults():
             "FREEBIES_CHECK_INTERVAL_S_FIRST": s.FREEBIES_CHECK_INTERVAL_S_FIRST,
             "FREEBIES_CHECK_INTERVAL_S_SLOW": s.FREEBIES_CHECK_INTERVAL_S_SLOW,
             "FREEBIES_GAUGE_TRIGGER": s.FREEBIES_GAUGE_TRIGGER,
-            "FREEBIES_GAUGE_EVERY_S": s.FREEBIES_GAUGE_EVERY_S,
             "FREEBIES_SAFETY_INTERVAL_S": s.FREEBIES_SAFETY_INTERVAL_S,
             "FREEBIES_DETECT_ROI": list(s.FREEBIES_DETECT_ROI),
             "FREEBIES_CLAIM_ROI": list(s.FREEBIES_CLAIM_ROI),
@@ -127,9 +126,6 @@ def settings_defaults():
             "FOUNDERS_LOG_LEVEL_BUSY": s.FOUNDERS_LOG_LEVEL_BUSY,
         },
         "bombs": {},   # generated from config/registry.py below (keeps the section position)
-        "star_catcher": {
-            "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,
-        },
         "flight_recorder": {
             "FLIGHT_RECORDER_ENABLED": s.FLIGHT_RECORDER_ENABLED,
             "FLIGHT_RECORDER_SECONDS": s.FLIGHT_RECORDER_SECONDS,
@@ -726,8 +722,8 @@ def templates_list():
 def watchers_list():
     """Watcher names the engine accepts in workflow triggers."""
     try:
-        from features.watchers import NAMES
-        return jsonify(list(NAMES))
+        from features import watch_list
+        return jsonify(list(watch_list.names()))
     except Exception:
         return jsonify([])
 

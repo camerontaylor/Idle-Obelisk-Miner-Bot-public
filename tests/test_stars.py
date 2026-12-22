@@ -166,15 +166,11 @@ class StepTest(unittest.TestCase):
             p = patch.object(state, name, value)
             p.start()
             self.addCleanup(p.stop)
-        for target, name, value in ((stars, "register_watchers", lambda: None),
-                                    (stars, "_status", lambda text: setattr(state, "star_catcher_status", text)),
+        for target, name, value in ((stars, "_status", lambda text: setattr(state, "star_catcher_status", text)),
                                     (drone_pause, "_last_mode", "off")):
             p = patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = patch("features.watchers.tick", return_value={})
-        p.start()
-        self.addCleanup(p.stop)
 
     def run_steps(self, host, n, tap=None):
         clock = iter(range(n))
@@ -198,16 +194,6 @@ class StepTest(unittest.TestCase):
         self.assertEqual(len(taps), 1)
         self.assertAlmostEqual(taps[0], 2 * DT - 0.17)
 
-    def test_each_frame_is_offered_to_the_floor_tracker(self):
-        host = stars._Host()
-        with patch("features.detect_floor.offer_frame") as offer:
-            self.run_steps(host, 3, tap=lambda *a: "tapped")
-        self.assertEqual(offer.call_count, 3)
-        img, ts = offer.call_args.args
-        self.assertEqual(img.ndim, 3)
-        self.assertAlmostEqual(ts, 2 * DT)
-        self.assertTrue(offer.call_args.kwargs["on_mine"])
-
     def test_a_full_set_is_remembered_for_the_catcher(self):
         host = stars._Host()
         with patch.object(catcher, "_remember") as remember:
@@ -218,59 +204,60 @@ class StepTest(unittest.TestCase):
         self.assertEqual(len(times_arg), 3)
         self.assertTrue(all(img.ndim == 3 for img in frames_arg))
 
-    def test_hud_frame_is_offered_only_on_mine_frames(self):
-        host = stars._Host()
-        with patch("features.floors.offer_hud_frame") as hud, \
-             patch("features.detect_floor.offer_frame"):
-            stars._on_frame(host, fr(frame(), 1.0, 1.0, on_mine=True))
-            stars._on_frame(host, fr(frame(), 1.5, 1.5, on_mine=False))
-            stars._on_frame(host, fr(frame(), 2.0, 2.0, on_mine=True))
-        self.assertEqual(hud.call_count, 2)
-        self.assertEqual([c.args[1] for c in hud.call_args_list], [1.0, 2.0])
+    def test_clear_last_forgets_the_set_but_not_the_rainbow_time(self):
+        with patch.object(catcher, "_last", object()), \
+                patch.object(catcher, "_rainbow_since", 123.0), \
+                patch.object(catcher, "_rainbow_reported", True):
+            catcher.clear_last()
+            self.assertIsNone(catcher._last)
+            self.assertEqual(catcher._rainbow_since, 123.0)
+            self.assertTrue(catcher._rainbow_reported)
 
-    def test_starburst_buff_skips_star_logic_but_keeps_the_frames(self):
-        """Owner 2026-12-18: while the Starburst drone buff runs, no star
-        detection or taps; the floor reader and the watchers still get frames."""
-        from features import buff_zone
-        taps, ticks = [], []
+    def test_no_full_set_and_reset_clear_the_set_but_not_the_rainbow_time(self):
         host = stars._Host()
-        host.last_tick = -1e9
+        with patch.object(catcher, "_last", object()), \
+                patch.object(catcher, "_rainbow_since", 123.0):
+            self.run_steps(host, 1, tap=lambda *a: "tapped")
+            self.assertIsNone(catcher._last)
+            self.assertEqual(catcher._rainbow_since, 123.0)
+        with patch.object(catcher, "_last", object()), \
+                patch.object(catcher, "_rainbow_since", 123.0), \
+                patch.object(stars, "_hold_end"), \
+                patch.object(stars, "_end_tracks"):
+            stars._reset(host, "test")
+            self.assertIsNone(catcher._last)
+            self.assertEqual(catcher._rainbow_since, 123.0)
+
+    def test_starburst_buff_skips_star_logic(self):
+        """Owner 2026-12-18: while the Starburst drone buff runs, no star
+        detection or taps; the frame loop still feeds the other watchers."""
+        from features import buff_zone
+        taps = []
+        host = stars._Host()
         with patch.object(buff_zone, "skip_stars", return_value=True), \
-             patch("features.detect_floor.offer_frame") as offer, \
-             patch("features.watchers.tick", side_effect=lambda *a, **k: ticks.append(k) or {}), \
              patch.object(stars.catcher, "star_targets") as targets:
             self.run_steps(host, 6, tap=lambda *a: taps.append(a) or "tapped")
         self.assertEqual(taps, [])
         targets.assert_not_called()
         self.assertEqual(len(host.stream.frames), 0)
-        self.assertEqual(offer.call_count, 6)
-        self.assertEqual(len(ticks), 6)
-        self.assertFalse(ticks[0].get("fast_only", False), "the regular watcher tick keeps its cadence")
         # Buff gone: the star logic is back.
         self.run_steps(host, 4, tap=lambda *a: taps.append(a) or "tapped")
         self.assertEqual(len(taps), 1)
 
     def test_off_the_mine_skips_star_code_but_keeps_the_audit(self):
+        """Six moving frames off the mine would tap if star code ran on an
+        on_mine=True frame; no tap, no colour mask, and the audit stays."""
         host = stars._Host()
         host.audits = [{"t_done": 0.0}]                   # a pending tap check
-        with patch("features.detect_floor.offer_frame") as offer, \
-             patch.object(stars, "passive_tap") as tap, \
+        with patch.object(stars, "passive_tap") as tap, \
              patch.object(stars, "_audit_check") as audit, \
              patch.object(stars.catcher, "_colour_mask") as mask:
-            for _ in range(3):
-                now = time.time()
-                stars._on_frame(host, fr(frame([moving(0)]), now, now, on_mine=False))
-        self.assertEqual(offer.call_count, 3)
-        self.assertFalse(offer.call_args.kwargs["on_mine"])
+            for i in range(6):
+                stars._on_frame(host, fr(frame([moving(i)]), i * DT - 0.17, i * DT, on_mine=False))
         audit.assert_not_called()
         mask.assert_not_called()
         tap.assert_not_called()
         self.assertEqual(len(host.audits), 1)              # kept for the next mine frame
-
-    def test_a_floor_tracker_error_does_not_stop_the_stream(self):
-        host = stars._Host()
-        with patch("features.detect_floor.offer_frame", side_effect=RuntimeError("boom")):
-            self.run_steps(host, 2, tap=lambda *a: "tapped")
 
     def test_live_skipped_tap_is_tried_on_the_next_set(self):
         results = iter(["skipped", "tapped"])
@@ -287,12 +274,10 @@ class StepTest(unittest.TestCase):
                                       ("game_running", False, "game not running")):
             with self.subTest(attr=attr), \
                     patch.object(state, attr, value), \
-                    patch("features.detect_floor.offer_frame") as offer, \
                     patch.object(stars, "passive_tap") as tap:
                 host = stars._Host()
                 stars._on_frame(host, fr(frame([moving(0)]), time.time(), time.time()))
                 self.assertEqual(state.star_catcher_status, expected)
-                offer.assert_not_called()
                 tap.assert_not_called()
 
     def _passive_taps(self, last_input_ts):
@@ -564,6 +549,21 @@ class RainbowHoldStepTest(StepTest):
         self.assertIsNone(host.hold)
         self.assertEqual(host.stream.tracks, [])
 
+    def test_on_gap_releases_the_hold_and_resets_tracks(self):
+        host = stars._Host()
+        self.run_rainbow(host, [True])
+        self.assertTrue(self.lock.locked())
+        host.stream.tracks.append(stars.Track(1, 0.0, {"px": 100, "py": 200, "vx": 0, "vy": 0}))
+        old = stars._host
+        stars._host = host
+        self.addCleanup(setattr, stars, "_host", old)
+        stars.on_gap()
+        self.assertFalse(self.lock.locked())
+        self.assertIsNone(host.hold)
+        self.assertEqual(host.stream.tracks, [])
+        self.assertIsNone(host.frame_ts)
+        self.assertEqual(state.star_catcher_status, "no screenshot")
+
     def test_an_error_ends_the_hold_and_resets_tracks(self):
         host = stars._Host()
         self.run_rainbow(host, [True])
@@ -574,7 +574,7 @@ class RainbowHoldStepTest(StepTest):
         self.addCleanup(setattr, stars, "_host", old)
         with patch.object(host.stream, "push", side_effect=RuntimeError("boom")), \
                 patch.object(stars, "bot_log") as log:
-            stars.on_frame(fr(frame(), 0.5, 0.5))
+            stars.check(fr(frame(), 0.5, 0.5))
         self.assertFalse(self.lock.locked())
         self.assertIsNone(host.hold)
         self.assertEqual(host.stream.tracks, [])
@@ -669,27 +669,23 @@ class CatcherObserveTests(unittest.TestCase):
 
 
 class SettingTest(unittest.TestCase):
-    def test_registers_watchers_in_order_without_grainbow(self):
-        from features import buff_zone, challenges, detect_level, resource_panel, watchers
-        names = []
-        with patch.object(watchers, "register", side_effect=lambda w: names.append(w.name) or w), \
-                patch.object(challenges, "register_watcher"), \
-                patch.object(buff_zone, "register_watchers"), \
-                patch.object(detect_level, "register_watcher"), \
-                patch.object(resource_panel, "register_watcher"), \
-                patch.object(stars, "_watchers_registered", False):
-            stars.register_watchers()
-        self.assertEqual(names, ["super_star_log", "rainbow_burst_log", "drone_pause", "star_buff_end"])
+    def test_stars_has_no_old_watcher_entrypoints(self):
+        self.assertFalse(hasattr(stars, "on_frame"))
+        self.assertFalse(hasattr(stars, "register_watchers"))
 
     def test_removed_settings_are_gone(self):
         self.assertFalse(any(r.key == "STAR_STREAM_MODE" for r in registry.SETTINGS))
         self.assertFalse(hasattr(s, "STAR_STREAM_MODE"))
         self.assertFalse(any(r.key == "STAR_CATCHER_SETTLE_S" for r in registry.SETTINGS))
         self.assertFalse(hasattr(s, "STAR_CATCHER_SETTLE_S"))
+        self.assertFalse(any(r.key == "STAR_CATCHER_INTERVAL_S" for r in registry.SETTINGS))
+        self.assertFalse(hasattr(s, "STAR_CATCHER_INTERVAL_S"))
         with self.assertRaises(ValueError):
             validation.validate_settings({"star_stream": {"STAR_STREAM_MODE": "on"}})
         with self.assertRaises(ValueError):
             validation.validate_settings({"star_catcher": {"STAR_CATCHER_SETTLE_S": 0.5}})
+        with self.assertRaises(ValueError):
+            validation.validate_settings({"star_catcher": {"STAR_CATCHER_INTERVAL_S": 3.0}})
         self.assertEqual(registry.schema()["star_stream"]["fields"][0]["key"], "STAR_CATCH_LEAD_MS")
 
     def test_catch_lead_is_a_live_registry_int_read_at_call_time(self):
@@ -705,9 +701,7 @@ class SettingTest(unittest.TestCase):
             validation.validate_settings({"star_stream": {"STAR_CATCH_LEAD_MS": 5000}})
 
     def test_invalid_values_rejected(self):
-        for section, key, value in (("star_catcher", "STAR_CATCHER_INTERVAL_S", 0.1),
-                                    ("star_catcher", "STAR_CATCHER_INTERVAL_S", 601),
-                                    ("startup_defaults", "STAR_CATCHER_ENABLED", 1)):
+        for section, key, value in (("startup_defaults", "STAR_CATCHER_ENABLED", 1),):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 normalize_user_settings({section: {key: value}})
 
@@ -715,23 +709,22 @@ class SettingTest(unittest.TestCase):
         api = load_module("star_config_api", "web/config_api.py")
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
-        values = {"STAR_CATCHER_INTERVAL_S": 3.0}
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
             (root / "config").mkdir()
             with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
                 client = app.test_client()
                 defaults = client.get("/api/config/settings").json
-                self.assertEqual(defaults["star_catcher"], {"STAR_CATCHER_INTERVAL_S": 2.0})
+                self.assertNotIn("star_catcher", defaults)
                 self.assertTrue(defaults["startup_defaults"]["STAR_CATCHER_ENABLED"])
                 response = client.post("/api/config/settings", json={
-                    "star_catcher": values, "startup_defaults": {"STAR_CATCHER_ENABLED": False}})
+                    "startup_defaults": {"STAR_CATCHER_ENABLED": False}})
                 self.assertEqual(response.status_code, 200, response.json)
-                self.assertEqual(client.get("/api/config/settings").json["star_catcher"], values)
+                body = client.get("/api/config/settings").json
+                self.assertFalse(body["startup_defaults"]["STAR_CATCHER_ENABLED"])
         runtime = {}
-        apply_overrides_to_settings(runtime, {"star_catcher": values,
-                                              "startup_defaults": {"STAR_CATCHER_ENABLED": False}})
-        self.assertEqual(runtime, dict(values, STAR_CATCHER_ENABLED=False))
+        apply_overrides_to_settings(runtime, {"startup_defaults": {"STAR_CATCHER_ENABLED": False}})
+        self.assertEqual(runtime, {"STAR_CATCHER_ENABLED": False})
 
 
 class CatchOutcomeTest(unittest.TestCase):

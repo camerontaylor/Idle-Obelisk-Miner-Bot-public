@@ -1,5 +1,6 @@
 """Core-loop helpers added 2026-12-02: run tracking and prestige timing,
 event ore slots on a live frame, and affordable-button detection."""
+import collections
 import os
 from pathlib import Path
 import tempfile
@@ -13,6 +14,7 @@ import numpy as np
 
 import config.app_state as state
 from features import event_collect, founders, run_tracker, workflows
+from tests.frame_helpers import make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data"
@@ -290,15 +292,19 @@ class RunTrackerTest(unittest.TestCase):
                 patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": True}}, create=True):
             with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
-                self.assertIn("137", detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+                self.assertIn("137", detect_level.prestige_level_detect(
+                    make_frame(np.zeros((1600, 900), np.uint8))))
                 noted.assert_called()
                 snap["run_s"] = 300.0
-                self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+                self.assertIsNone(detect_level.prestige_level_detect(
+                    make_frame(np.zeros((1600, 900), np.uint8))))
                 snap.update(run_s=700.0, best_level=136)
-                self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+                self.assertIsNone(detect_level.prestige_level_detect(
+                    make_frame(np.zeros((1600, 900), np.uint8))))
             snap["best_level"] = 200
             with patch.object(floors.s, "FLOOR_PRIORITY", "progression", create=True):
-                self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+                self.assertIsNone(detect_level.prestige_level_detect(
+                    make_frame(np.zeros((1600, 900), np.uint8))))
 
     def test_prestige_level_watcher_silent_while_auto_prestige_is_off(self):
         """Phase 0 (inv. 5.7): off means no hit, even in happybot above the
@@ -310,7 +316,8 @@ class RunTrackerTest(unittest.TestCase):
                 patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True), \
                 patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": False}}, create=True):
-            self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+            self.assertIsNone(detect_level.prestige_level_detect(
+                make_frame(np.zeros((1600, 900), np.uint8))))
 
     def test_exp_slot_read_on_a_yellow_floor(self):
         """2026-12-11: the old Exp slot template scored 0.68 on a yellow floor (its left edge
@@ -2190,23 +2197,23 @@ class StarBuffParkTest(unittest.TestCase):
         the floor manager, which then leaves at once."""
         from features import floors
         img = np.zeros((1600, 900, 3), np.uint8)
-        self.assertIsNone(floors.star_buff_end_detect(img))      # not parked: no look
+        self.assertIsNone(floors.star_buff_end_detect(make_frame(img)))      # not parked: no look
         floors._buff_parked = True
         self.buff = True
-        self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))   # the buff is on
+        self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))   # the buff is on
         self.buff = False
         # banner-length gaps are no hit: it takes 4 misses spanning 1.5 s on stream frames
         for k in range(3):
-            self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
-        self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+            self.assertIsNone(floors.star_buff_end_detect(
+                make_frame(img, ts=101.0 + 0.4 * k)))
+        self.assertIn("star buff gone", floors.star_buff_end_detect(
+            make_frame(img, ts=102.5)))
         self.assertFalse(state.star_floor_active)
         self.assertFalse(floors.buff_parked())
-        self.assertIsNone(floors.star_buff_end_detect(img))       # left: the watcher is idle again
-        from features import stars, watchers
-        stars._watchers_registered = False
-        stars.register_watchers()
-        w = watchers.get("star_buff_end")
-        self.assertEqual((w.every_s, w.fast), (0.0, True))
+        self.assertIsNone(floors.star_buff_end_detect(make_frame(img)))       # left: the watcher is idle again
+        from features import watch_list
+        w = watch_list.get("star_buff_end")
+        self.assertEqual((w.every_s, w.needs_mine), (0.0, True))
         from config import config_workflows as cw
         trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
                        if t.get("watcher") == "star_buff_end")
@@ -2219,12 +2226,14 @@ class StarBuffParkTest(unittest.TestCase):
         with mock.patch.object(floor_auto, "wake") as wake:
             floors._buff_parked = True
             self.buff = True
-            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
+            self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))
             self.buff = False
             for k in range(3):
-                self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
+                self.assertIsNone(floors.star_buff_end_detect(
+                    make_frame(img, ts=101.0 + 0.4 * k)))
             wake.assert_not_called()
-            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+            self.assertIn("star buff gone", floors.star_buff_end_detect(
+                make_frame(img, ts=102.5)))
             wake.assert_called_once()
             # Released by release_buff_park: the park flag is clear, so the
             # queued floor manager finds nothing left to do.
@@ -2239,13 +2248,14 @@ class StarBuffParkTest(unittest.TestCase):
         with mock.patch.object(floor_auto, "wake"):
             floors._buff_parked = True
             self.buff = True
-            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
+            self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))
             self.buff = False
             state.star_buff_seen_ts = time.time()          # seen a moment ago
             self.assertTrue(floors.star_buff_active())
             for k in range(3):
-                floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k)
-            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+                floors.star_buff_end_detect(make_frame(img, ts=101.0 + 0.4 * k))
+            self.assertIn("star buff gone", floors.star_buff_end_detect(
+                make_frame(img, ts=102.5)))
             self.assertFalse(floors.star_buff_active())
 
     def test_a_late_floor_panel_is_closed(self):
@@ -2585,8 +2595,8 @@ class CatcherTest(unittest.TestCase):
                 patch.object(catcher, "DEBUG_KEEP", 3), \
                 patch.object(catcher, "_super_saved", 0.0):
             catcher._remember(frames, [0.0, 0.45, 0.9])
-            found = catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
-            self.assertEqual(len(found), 1, found)
+            hit = catcher.super_star_detect(make_frame(frames[2]))
+            self.assertIn("super star", hit)
             self.assertIn("super-star candidate", log.call_args.args[0])
             self.assertEqual(len(list(Path(tmp, "catch_debug").glob("super_*.png"))), 3)
             # gold-only matcher ignores it
@@ -2596,6 +2606,7 @@ class CatcherTest(unittest.TestCase):
         # Floor sweep 2026-12-03: a one-frame diagonal shower of rainbow stars
         # on floor 16; the same floor without it is not rainbow.
         from features import catcher
+        from core import frames as frame_store
         burst = cv2.imread(str(DATA / "catcher/rainbow_burst.png"))
         plain = cv2.imread(str(DATA / "catcher/magma_floor_16.png"))
         self.assertTrue(catcher.rainbow_burst(burst)[0])
@@ -2603,18 +2614,26 @@ class CatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(catcher.s, "TEMP_DIR", Path(tmp)), \
                 patch.object(catcher, "bot_log") as log, \
-                patch.object(catcher, "_burst_saved", 0.0):
-            catcher._remember([plain, burst, plain], [0.0, 0.45, 0.9])
-            self.assertTrue(catcher.log_rainbow_burst())
+                patch.object(catcher, "_burst_saved", 0.0), \
+                patch.object(catcher, "_rainbow_since", None), \
+                patch.object(catcher, "_rainbow_reported", False), \
+                patch.object(frame_store, "_recent", collections.deque(maxlen=3)):
+            for i, img in enumerate([plain, burst, plain]):
+                frame_store.publish(make_frame(img, ts=100.0 + 0.45 * i))
+            self.assertEqual(catcher.rainbow_detect(make_frame(plain, ts=100.9)),
+                             "rainbow burst")
             self.assertIn("rainbow burst", log.call_args.args[0])
             self.assertEqual(len(list(Path(tmp, "catch_debug").glob("rainbow_*.png"))), 3)
-            catcher._remember([plain, plain, plain], [0.0, 0.45, 0.9])
-            self.assertFalse(catcher.log_rainbow_burst())
+            for i in range(3):
+                frame_store.publish(make_frame(plain, ts=101.0 + 0.45 * i))
+            self.assertIsNone(catcher.rainbow_detect(make_frame(plain, ts=101.9)))
             # rainbow in every frame for RAINBOW_FLOOR_S: reported once as a floor
             with patch.object(catcher, "RAINBOW_FLOOR_S", 0.0):
-                catcher._remember([burst, burst, burst], [0.0, 0.45, 0.9])
-                catcher.log_rainbow_burst()
-                catcher.log_rainbow_burst()
+                for i in range(3):
+                    frame_store.publish(make_frame(burst, ts=102.0 + 0.45 * i))
+                self.assertEqual(catcher.rainbow_detect(make_frame(burst, ts=102.9)),
+                                 "rainbow start")
+                catcher.rainbow_detect(make_frame(burst, ts=102.9))
             floor_lines = [c.args[0] for c in log.call_args_list if "rainbow floor?" in c.args[0]]
             self.assertEqual(len(floor_lines), 1)
 
@@ -2626,6 +2645,82 @@ class CatcherTest(unittest.TestCase):
                                        times=[0.0, 0.45, 0.90])
         self.assertEqual(even, timed)
 
+
+class RainbowFramesTest(unittest.TestCase):
+    """The rainbow watcher judges the three newest published frames: all
+    rainbow starts/keeps the lasting time, anything else ends it. The rule
+    does not depend on the stars worker or the loop's cadence."""
+
+    def setUp(self):
+        from core import frames as frame_store
+        from features import catcher
+        self.frames, self.catcher = frame_store, catcher
+        patches = [
+            patch.object(frame_store, "_recent", collections.deque(maxlen=3)),
+            patch.object(catcher, "_rainbow_since", None),
+            patch.object(catcher, "_rainbow_reported", False),
+            patch.object(catcher, "_burst_saved", 0.0),
+            patch.object(catcher, "bot_log"),
+            patch.object(catcher, "_save_set", return_value="saved"),
+            patch.object(catcher, "rainbow_burst",
+                         side_effect=lambda img: (img == "rainbow", 50000, 7, 1.9)),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def publish(self, imgs, start, step=0.43, on_mine=True):
+        for i, img in enumerate(imgs):
+            self.frames.publish(make_frame(img, ts=start + i * step, on_mine=on_mine))
+        return make_frame(imgs[-1], ts=start + (len(imgs) - 1) * step, on_mine=on_mine)
+
+    def check(self, img, now):
+        frame = self.frames.recent(1)[-1] if self.frames.recent(1) else make_frame(img, ts=now)
+        with patch.object(self.catcher.time, "time", return_value=now):
+            hit = self.catcher.rainbow_detect(frame)
+            lasting = self.catcher.rainbow_lasting()
+        return hit, lasting
+
+    def test_rainbow_lasting_grows_across_buff_pause_stars_off_and_fast_frames(self):
+        self.publish(["rainbow"] * 3, start=100.0)
+        self.assertEqual(self.check("rainbow", 101.0), ("rainbow start", 1.0))
+        start = 101.0
+        for state_name, value in (("starburst_buff_on", True),
+                                  ("automation_paused", True),
+                                  ("star_catcher_enabled", False)):
+            with patch.object(state, state_name, value):
+                self.publish(["rainbow"] * 3, start=start)
+                hit, lasting = self.check("rainbow", start + 1.0)
+                self.assertEqual(hit, "rainbow burst")
+                self.assertAlmostEqual(lasting, start + 1.0 - 100.0)
+                start += 3.0
+        # Fast hold frames: the three are close together and keep the same time.
+        self.publish(["rainbow"] * 3, start=start, step=0.05)
+        hit, lasting = self.check("rainbow", start + 0.2)
+        self.assertEqual(hit, "rainbow burst")
+        self.assertAlmostEqual(lasting, start + 0.2 - 100.0)
+
+    def test_a_set_without_rainbow_ends_it_on_the_next_check(self):
+        self.publish(["rainbow"] * 3, start=100.0)
+        self.assertEqual(self.check("rainbow", 101.0)[0], "rainbow start")
+        self.publish(["plain"] * 3, start=102.0)
+        self.assertEqual(self.check("plain", 103.0), (None, 0.0))
+        self.assertIsNone(self.catcher._rainbow_since)
+
+    def test_few_off_mine_or_slow_frames_leave_the_rainbow_state_unchanged(self):
+        self.publish(["rainbow"] * 3, start=100.0)
+        self.assertEqual(self.check("rainbow", 101.0)[0], "rainbow start")
+        # Fewer than three frames.
+        with patch.object(self.frames, "_recent", collections.deque(
+                [make_frame("rainbow", ts=102.0)], maxlen=3)):
+            self.assertEqual(self.check("rainbow", 103.0), (None, 3.0))
+        # One off-mine frame.
+        self.publish(["rainbow", "rainbow", "rainbow"], start=104.0, on_mine=False)
+        self.assertEqual(self.check("rainbow", 105.0), (None, 5.0))
+        # More than three seconds between the first and last frame.
+        self.publish(["rainbow"] * 3, start=110.0, step=2.0)
+        self.assertEqual(self.check("rainbow", 115.0), (None, 15.0))
+        self.assertIsNotNone(self.catcher._rainbow_since)
 
 if __name__ == "__main__":
     unittest.main()
