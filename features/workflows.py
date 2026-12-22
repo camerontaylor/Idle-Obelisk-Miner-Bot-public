@@ -845,7 +845,8 @@ def _step_claim_founders(step: dict, wf: dict) -> bool:
     from features import founders
     claimed = founders.claim(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
     msg = f"claimed {claimed} Founders bundle(s)" if claimed else "no Founders bundle"
-    _note_hit(msg)
+    if claimed:
+        _note_hit(msg)
     _log_step(f"[WF] claim_founders: {msg}", wf)
     return True
 
@@ -864,7 +865,8 @@ def _step_claim_freebies(step: dict, wf: dict) -> bool:
     """Visit the Store and claim the Freebie Pack on fresh frames."""
     from features import freebies
     outcome = freebies.claim(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
-    _note_hit(f"freebies {outcome}")
+    if outcome in ("claimed", "claimed_not_closed"):
+        _note_hit(f"freebies {outcome}")
     _log_step(f"[WF] claim_freebies: {outcome}", wf)
     return outcome in ("claimed", "claimed_not_closed", "visited", "full_not_claimed")
 
@@ -879,7 +881,8 @@ def _step_dismiss_notices(step: dict, wf: dict) -> bool:
         queue_run("notices", priority="normal", expires_s=60.0,
                   source="notices pending")
     msg = f"notices {outcome} ({clicked} dismissed)"
-    _note_hit(msg)
+    if clicked:
+        _note_hit(msg)
     _log_step(f"[WF] dismiss_notices: {msg}", wf)
     return outcome in ("dismissed", "none", "more", "unchanged")
 
