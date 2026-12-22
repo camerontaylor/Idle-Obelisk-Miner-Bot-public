@@ -414,9 +414,20 @@ conditions read these values.
   (saved definitions and the key stay readable; there is no dashboard master
   switch). Normal triggered runs are listed in `workflows_waiting` only after
   an attempt returned busy, like timer runs.
-  **Watchers section** (stage 2): a workflow with a watcher trigger is listed
-  under Watchers as "watching every 60 s · last hit 12 min ago · N today"
-  without a countdown; scheduling and locking are unchanged. A hit is a run in
+  **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
+  from `watch_list.watchers().says` plus `_fmt_trigger_interval`), `helper`
+  (`_referenced_workflows` follows `call_workflow`, `trigger_workflow` and
+  `if` branches/else, skipping disabled steps) and `frame_age_s` from
+  `core.frames.age()`. The Workflows view renders triggered workflows, then
+  Stars and Smart Craft rows, sorted running, queued, enabled and disabled;
+  no-trigger, helper and inactive workflows fold under **On demand**. Rows
+  show the server `trigger_text`, next timer, and the existing hit record's
+  last hit and today's count; Stars taps and Smart Craft runs also carry
+  daily counters (in memory; reset on process restart). Home gains one line
+  with what runs now, the next scheduled work and capture/input fallback or
+  stale-frame warnings. Watcher diagnostics move to one folded card under
+  More (name, description, last hit age, rate, cost, errors). Scheduling and
+  locking are unchanged. A hit is a run in
   which a check step found something to do (`prestige_check` due, `star_floor`
   moved, `exp_autofire` switched, `target_upgrade` armed / moved / bought) or a
   top-level `if` matched a branch (not inside a called helper). Logged as
@@ -452,11 +463,12 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
-  Views: **Home** (status tiles, Run settings, Features, Game screen),
-  **Workflows** (Watchers, Workflows, Reload), **Log**, **Settings** (settings
-  form with search, workflow editor), **More** (Notices, Statistics, Morning
-  report, Why?, Incident viewer, Recognition inspector, Restart bot, Save
-  incident). Touch screens have no hover: tapping an element marked
+  Views: **Home** (status tiles and runtime line, Strategy, Run settings,
+  Game screen), **Workflows** (one unified list and Reload), **Log**,
+  **Settings** (settings form with search, workflow editor), **More**
+  (Notices, Statistics, Morning report, Why?, Watchers diagnostics, Incident
+  viewer, Recognition inspector, Restart bot, Save incident). Touch screens
+  have no hover: tapping an element marked
   `data-tip` shows its `title` texts as a toast.
 - **Pause** (`dashboard-status.js` `runState`, `pauseView`, `updateRunState`,
   `pauseTap`): one button docked at the bottom on phones (`#btn-pause`) and one
@@ -464,9 +476,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   pausing (an action still holds the lock), paused (Resume), offline. It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
-- **Features**: one row per feature with value, countdown and a switch
-  (`#btn-*`, class `switch`; `setBtn` sets on/off and `aria-checked`). A
-  switch ignores taps for 1.5 s after one, because feature commands are toggles.
+- **Workflows list** (`dashboard-status.js`): triggered workflow rows, then
+  Stars and Smart Craft rows with a switch (class `switch`; `_switchHtml`
+  sets on/off and `aria-checked`). A switch ignores taps for 1.5 s after one,
+  because feature commands are toggles.
 - **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
   `QUICK` settings with the value in use. Selects and switches apply on
   change, steppers 0.7 s after the last tap, through
@@ -501,7 +514,9 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
-`tests/test_dashboard_status.cjs` (run state, pause, switches),
+`tests/test_dashboard_status.cjs` (run state, pause, unified list, Home line,
+escaping, watcher diagnostics), `tests/test_dashboard_state.py` (trigger text,
+helper detection, frame age, state fields),
 `tests/test_dashboard_editors.cjs` (patch save, live badges),
 `tests/test_settings_patch_api.py` (patch, live, pending routes; live keys are
 never read at import time).

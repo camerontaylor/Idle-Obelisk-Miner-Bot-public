@@ -64,9 +64,9 @@ The dashboard is built for a phone first. A top bar shows the run state (**Runni
 
 ### Home
 
-The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. Level, floor and the feature rows have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a feature row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
+The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. A runtime line under the status heading shows what runs now, what is next (or that scheduled work waits for a trigger), and warnings for a capture/input fallback or a stale frame. Level and floor tiles have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a workflow row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
 
-**Strategy** is the mode the bot runs: a preset (Deep run, Grainbow farm, Leveling, Prestige runs, Pets, Happy-Bot) and that preset's fields (prestige level, floor mode, activities, buying), each marked when it differs from the preset, with a reset. The bot reads the saved strategy at once, no restart. Switching to a preset that prestiges while the current one does not asks for confirmation. **Run settings** lists the other targets and tuning that change between runs (star zone, Exp Gain target, star floor, bomb excess, mine holds, transmute hold). A change is saved and applied at once; tap a label for its description. **Features** has one row per feature with its state and a switch. **Game screen** shows the newest cached screenshot on request.
+**Strategy** is the mode the bot runs: a preset (Deep run, Grainbow farm, Leveling, Prestige runs, Pets, Happy-Bot) and that preset's fields (prestige level, floor mode, activities, buying), each marked when it differs from the preset, with a reset. The bot reads the saved strategy at once, no restart. Switching to a preset that prestiges while the current one does not asks for confirmation. **Run settings** lists the other targets and tuning that change between runs (star zone, Exp Gain target, star floor, bomb excess, mine holds, transmute hold). A change is saved and applied at once; tap a label for its description. **Game screen** shows the newest cached screenshot on request.
 
 ### Controls
 
@@ -84,13 +84,13 @@ The status tiles show game detection, the current action-lock state, the detecte
 | **Reload** | Requests application of saved workflow definitions after the current execution finishes. |
 | **Restart bot** (More) | Restarts the process to apply saved settings that are not live, and startup defaults. |
 
-The pause button sends an explicit pause or resume, so a double tap or a second browser cannot undo it; it shows *Offline* while the bot cannot be reached. Feature switches affect the running session. Set their initial states separately in **Settings → Startup Defaults**. **Reload** is on the Workflows view and beside **Save workflows**.
+The pause button sends an explicit pause or resume, so a double tap or a second browser cannot undo it; it shows *Offline* while the bot cannot be reached. The **Stars** and **Smart Craft** switches are rows of the Workflows list and affect the running session; set their initial states separately in **Settings → Startup Defaults**. **Reload** is on the Workflows view and beside **Save workflows**.
 
 ### Workflow panel
 
-Each visible workflow shows its name, description, step count and next-trigger information. **Auto** controls its watcher and timer triggers; turning a running workflow's Auto off cancels it. **▶** requests one execution at once, whatever Auto says; it is queued while another workflow runs. A workflow with a watcher trigger is also listed under Watchers.
+One list shows triggered workflows, then **Stars** and **Smart Craft**, with rows sorted running, queued, enabled and disabled. Each workflow row shows its name, trigger line (built from the watchers' own descriptions and the timer), next timer, and the last hit with today's count from the hit record; **Auto** controls its watcher and timer triggers, and turning a running workflow's Auto off cancels it. **▶** requests one execution at once, whatever Auto says; it is queued while another workflow runs. Workflows without triggers, helpers and inactive workflows are folded under **On demand**.
 
-An **inactive** workflow is excluded from the dashboard's scheduling list but remains in the editor and can be called by another workflow as a helper.
+An **inactive** workflow is excluded from scheduling but remains in the editor and can be called by another workflow as a helper. **More → Watchers** is the diagnostics list for the shared frame loop: each watcher's description, last hit age, rate, cost and error.
 
 ### Log Stream
 

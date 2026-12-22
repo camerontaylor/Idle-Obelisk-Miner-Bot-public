@@ -12,6 +12,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Dashboard list and Home line (PR 6; code `ca14fb2a`; branch `frame-loop/6-dashboard`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 6. The dashboard
+  still had a Home **Features** card, a separate Workflows-tab **Watchers**
+  card and old workflow rows, with no one place showing what runs now and what
+  is next on Home.
+- Change: the Workflows view now has one list: triggered workflows, then
+  Stars and Smart Craft rows, sorted running, queued, enabled and disabled;
+  workflows without triggers, helpers (`call_workflow` / `trigger_workflow`,
+  including nested `if` branches, skipping disabled steps) and inactive
+  workflows fold under **On demand**. Each row shows server-built
+  `trigger_text` from `watch_list.watchers().says` and the timer interval,
+  the next timer, and the last hit with today's count from the existing hit
+  record; Stars taps and Smart Craft started cycles have new in-memory daily
+  counters. Home gains one runtime line: what runs now, the next scheduled
+  work (or that it waits for a trigger), and capture/input fallback or
+  stale-frame warnings. The old Home Features card and Workflows-tab
+  Watchers card are removed; watcher diagnostics are one folded card under
+  More (last hit age, rate, cost, errors). `state_builder` adds
+  `trigger_text`, `helper`, `frame_age_s` and the daily counters.
+- Removed tests: the old feature-switch, Watchers-card and old workflow-row
+  assertions in `tests/test_dashboard_status.cjs`; replaced by tests for the
+  unified list, sorting/folding, Home warnings, daily counts, escaping and
+  More diagnostics. `tests/test_dashboard_state.py` covers trigger text,
+  helper detection, frame age and state fields; Stars/Smart Craft daily
+  counters have regression tests. `tools/dashboard_preview.py` fixture and
+  mock `wf_run:` updated.
+- Verified: `tools/run_tests.sh tests.test_dashboard_state
+  tests.test_smart_craft tests.test_stars tests.test_auto_resume` (178 tests
+  passed); `node --test tests/*.cjs` (86 tests passed); dashboard preview at
+  390x844 and 1440x900, with real mouse clicks verifying Auto/Stars switches,
+  Run, On demand fold, Home line and workflow editor field edit.
+- Unverified / open: no live bot or emulator check (preview and simulated
+  tests only). Stars/Smart Craft daily counters reset on process restart
+  (they are in memory only). Workflow editor Save in the preview still fails
+  on the shipped `arch_read` definition (`sleep_after: expected finite number
+  >= 0`), an existing editor/default validation mismatch; editing a field
+  itself was verified without saving. Warning text can wrap the Home runtime
+  line; no live layout check beyond the preview screenshots.
+
 ### Workers to workflows (PR 5; code `27d4f1e9` Founders, `bb85cbd2` Lootbug, `0236d0ca` Freebies, `279f8fef` Notices; branch `frame-loop/5-workers`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 5. Founders,

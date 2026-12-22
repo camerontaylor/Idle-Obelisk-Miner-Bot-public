@@ -1479,6 +1479,13 @@ Pitfalls:
   snapshot (pause takes 4 s of "Pausing..."), settings are saved to a temporary
   copy, live settings change only the preview process. Templates reload on
   each request.
+- Preview's built-in `MINIMAL` state (2026-12-22, PR 6) includes the unified
+  Workflows rows, Stars/Smart Craft daily counts, frame age and watcher
+  diagnostics; its mock consumes `wf_run:` by marking the row running for 3 s.
+  `wf_auto:` and feature switches toggle their snapshot fields. Workflow
+  editor fields can be edited in the preview, but Save currently fails
+  validation on the shipped `arch_read` step (`sleep_after: expected finite
+  number >= 0`), an unrelated pre-existing editor/default mismatch.
 - Phone screenshots: `node tools/dashboard_shots.mjs <dir> '<steps>'` (Chrome
   DevTools protocol, no packages). Pitfall (2026-12-10): headless Chrome's
   `--window-size` has a 500 px minimum on macOS, so `--screenshot` at 390 px
