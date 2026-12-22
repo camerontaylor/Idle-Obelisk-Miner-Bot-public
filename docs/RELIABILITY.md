@@ -95,8 +95,15 @@ the shown state calls for; both are idempotent (`[PAUSE] already paused`).
 `automation_pause_toggle` still works for scripts. A toggle sent twice (double
 tap, two browsers, a resend after a reconnect) would undo itself, so the
 dashboard never sends it; it also ignores further taps until the bot confirms
-the change in its state, and shows *Offline* instead of a usable button while
-disconnected.
+the change in its state.
+
+The button stays usable while the dashboard reconnects (a phone freezes the tab
+whenever it is left). The page carries the bot's state, a page that comes back
+into view reconnects at once, and a command given before the socket is up waits
+for it. *Offline* appears only after 8 s without a connection
+(`OFFLINE_AFTER_MS` in `dashboard-core.js`) or when the server refuses it.
+Waiting commands are then dropped with a message, so a pause never arrives
+unexpectedly later. Tests: `test_dashboard_connection.cjs`.
 
 ## Settings Without a Restart
 

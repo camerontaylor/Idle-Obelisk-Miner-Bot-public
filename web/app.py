@@ -96,7 +96,11 @@ def _asset_version():
 
 @app.route("/")
 def index():
-    return render_template("index.html", v=_asset_version())
+    try:
+        initial_state = build_state_dict()
+    except Exception:
+        initial_state = {"started": False}
+    return render_template("index.html", v=_asset_version(), initial_state=initial_state)
 
 
 @app.route("/api/state")

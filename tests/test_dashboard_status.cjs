@@ -127,7 +127,7 @@ function pauseHarness(){
   function element(){const classes=new Set(),parts={'.pause-label':{textContent:''},'.pause-sub':{textContent:''}};
     return {textContent:'',dataset:{},setAttribute(k,v){this[k]=v;},querySelector:s=>parts[s]||null,
       classList:{toggle(n,on){on?classes.add(n):classes.delete(n);},contains:n=>classes.has(n)}};}
-  const context=vm.createContext({connected:true,botState:{},cmd:c=>sent.push(c),showToast:(m,e)=>toasts.push([m,!!e]),
+  const context=vm.createContext({offline:false,socket:{connected:true},botState:{},cmd:c=>sent.push(c),showToast:(m,e)=>toasts.push([m,!!e]),
     document:{title:'IOM:Bot - WebUI',body:{dataset:{}},getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   const btn=id=>elements.get(id||'btn-pause');
@@ -155,7 +155,7 @@ test('run state and pause button: running, pausing while an action runs, paused,
   h.state({...base,workflows:[],game_running:false,automation_paused:false,action_lock:{locked:false}});
   assert.equal(h.elements.get('hero-title').textContent,'Game not running');
   assert.equal(h.btn().dataset.state,'running');                       // pausing stays possible
-  h.context.connected=false;
+  h.context.offline=true;
   h.state({...base,automation_paused:false});
   assert.equal(h.btn().dataset.state,'offline');assert.equal(h.label(),'Offline');
   assert.equal(h.elements.get('home-runtime').textContent,'No connection to the bot');
@@ -178,6 +178,28 @@ test('a pause tap sends the explicit command once, shows it as pending and clear
   assert.deepEqual(h.sent,['automation_pause','automation_resume']);
   assert.match(h.label(),/Resuming/);
   assert.equal(h.toasts.length,0);
+});
+
+test('a pause tap works while reconnecting and reports a connection that fails',()=>{
+  const running={started:true,game_running:true,automation_paused:false,action_lock:{locked:false}};
+  let h=pauseHarness();
+  h.context.socket.connected=false;
+  h.state(running);
+  assert.equal(h.label(),'Pause');                                    // normal look, no Offline
+  h.context.pauseTap();
+  assert.deepEqual(h.sent,['automation_pause']);
+  assert.match(h.btn().querySelector('.pause-sub').textContent,/Connecting/);
+  h.context.pauseCommandSent();
+  assert.match(h.btn().querySelector('.pause-sub').textContent,/Sent/);
+  h.context.offline=true;
+  h.state(running);
+  assert.match(h.toasts[0][0],/Connection lost before the bot confirmed the pause/);
+  assert.equal(h.btn().dataset.pending,undefined);assert.equal(h.label(),'Offline');
+  h=pauseHarness();
+  h.context.socket.connected=false;
+  h.state(running);h.context.pauseTap();
+  h.context.offline=true;h.state(running);
+  assert.equal(h.toasts.length,0);                                    // dashboard-core.js reports it
 });
 
 test('emulator tile shows usage, restarting and off, with limits and last result in the tooltip',()=>{
@@ -233,13 +255,13 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}]});
   el=h.elements.get('home-runtime');
   assert.equal(el.textContent,'Now: Paused · runs continue after resume');
-  h.context.connected=false;
+  h.context.offline=true;
   h.status({started:true,game_running:true});
   el=h.elements.get('home-runtime');
   assert.equal(el.textContent,'No connection to the bot');
   assert.equal(el.classList.contains('has-warning'),false);
   assert.equal(el.title,'');
-  h.context.connected=true;
+  h.context.offline=false;
   h.status({started:false,error:'emulator restarting'});
   assert.equal(el.textContent,'emulator restarting');
   h.status({started:false});

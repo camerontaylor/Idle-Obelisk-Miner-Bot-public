@@ -4,24 +4,98 @@
 
 // Connect only after all dashboard modules have registered their handlers.
 // The server can send bot_state before the client's connect event.
-const socket = io({autoConnect:false,reconnection:true,reconnectionDelay:1000});
+const socket = io({autoConnect:false,reconnection:true,reconnectionDelay:500,reconnectionDelayMax:2000,timeout:4000});
 let botState = {};
-let connected = false;
 
-function updateConnectionStatus(isConnected){
-  connected=isConnected;
+/* ============ CONNECTION ============
+   A lost connection is normal: phones freeze a tab as soon as it is left. The
+   dashboard therefore keeps its normal look and stays usable while it
+   reconnects, and shows Offline only after OFFLINE_AFTER_MS without success.
+   Commands given meanwhile wait in queuedCommands. They are sent on connect or,
+   once offline, dropped with a message; they never run at some later time. */
+const OFFLINE_AFTER_MS=8000;
+const STATE_STALE_MS=5000;       // the bot pushes its state every second
+let offline=false;
+let offlineTimer=null, lastStateAt=0, lastReopenAt=0;
+let queuedCommands=[];
+
+function showConnection(text,isConnected){
   document.getElementById('conn-dot').classList.toggle('on',isConnected);
-  document.getElementById('conn-text').textContent=isConnected?'connected':'disconnected';
-  // The pause button and the run state must not look usable while offline.
-  if(!isConnected && typeof updateRunState==='function') updateRunState(botState);
+  document.getElementById('conn-text').textContent=text;
 }
-socket.on('connect',()=>updateConnectionStatus(true));
-socket.on('disconnect',()=>updateConnectionStatus(false));
-socket.on('connect_error',()=>updateConnectionStatus(false));
+function connectionUp(){
+  clearTimeout(offlineTimer);
+  offlineTimer=null;
+  offline=false;
+  showConnection('connected',true);
+  if(!socket.connected || !queuedCommands.length) return;
+  const waiting=queuedCommands;
+  queuedCommands=[];
+  waiting.forEach(c=>socket.emit('command',{cmd:c}));
+  if(typeof pauseCommandSent==='function') pauseCommandSent();
+}
+/* Repeated failures keep the first deadline. A hidden page has none: its timers
+   are frozen and would report offline at the moment the page is opened again. */
+function connectionLost(){
+  if(offline) return;
+  showConnection('reconnecting\u2026',false);
+  if(offlineTimer!==null || document.hidden) return;
+  const due=Date.now()+OFFLINE_AFTER_MS;
+  offlineTimer=setTimeout(()=>{
+    offlineTimer=null;
+    if(Date.now()-due>2000) resumeConnection();   // the device slept: no real attempt yet
+    else connectionFailed();
+  },OFFLINE_AFTER_MS);
+}
+function connectionFailed(){
+  clearTimeout(offlineTimer);
+  offlineTimer=null;
+  offline=true;
+  showConnection('disconnected',false);
+  if(queuedCommands.length){
+    queuedCommands=[];
+    showToast('Could not reach the bot: your last action was not sent',true);
+  }
+  if(typeof updateRunState==='function') updateRunState(botState);
+}
+/* The page is in use again: retry now instead of waiting for the back-off. A
+   socket without recent state is dead even when it still reports connected.
+   connect() alone does nothing during a back-off, so disconnect() comes first. */
+function resumeConnection(){
+  if(document.hidden) return;
+  const now=Date.now();
+  if(socket.connected && now-lastStateAt<STATE_STALE_MS) return;
+  if(now-lastReopenAt<1000){                      // visible, pageshow and online arrive together
+    if(!socket.connected) connectionLost();
+    return;
+  }
+  lastReopenAt=now;
+  clearTimeout(offlineTimer);
+  offlineTimer=null;
+  const wasOffline=offline;
+  offline=false;
+  socket.disconnect();
+  connectionLost();
+  if(wasOffline && typeof updateRunState==='function') updateRunState(botState);
+  socket.connect();
+}
+socket.on('connect',connectionUp);
+socket.on('disconnect',connectionLost);
+// An inactive socket was refused by the server and does not retry.
+socket.on('connect_error',()=>{ if(socket.active===false) connectionFailed(); else connectionLost(); });
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){clearTimeout(offlineTimer);offlineTimer=null;}
+  else resumeConnection();
+});
+if(typeof window!=='undefined' && window.addEventListener){
+  window.addEventListener('pageshow',event=>{if(event.persisted) resumeConnection();});
+  window.addEventListener('online',resumeConnection);
+}
 socket.on('toast',(d)=>{if(d&&d.msg)showToast(d.msg,!!d.error);});
 
 function cmd(c,toggle){
   const command=String(c||'');
+  if(offline){showToast('Offline: the bot cannot be reached',true);return false;}
   if(command==='wf_run:prestige' || command==='wf_run:auto_prestige'){
     const name=command==='wf_run:prestige'?'Prestige':'Auto Prestige';
     if(!confirm('Run the '+name+' workflow now? It can prestige and reset the run.')) return false;
@@ -32,7 +106,8 @@ function cmd(c,toggle){
       if(!confirm('Turn Auto Prestige on? It can prestige automatically and reset the run.')) return false;
     }
   }
-  socket.emit('command',{cmd:c});
+  if(socket.connected) socket.emit('command',{cmd:c});
+  else if(!queuedCommands.includes(c)) queuedCommands.push(c);   // a repeated toggle would undo itself
   if(toggle) _debounceSwitch(toggle);
   return true;
 }
@@ -191,13 +266,23 @@ document.addEventListener('DOMContentLoaded', function(){
     var vt=document.getElementById('gs-vis-toggles');if(vt)vt.style.display='none';
   }
   if(document.body&&typeof window!=='undefined'){initViews();initTips();}
+  /* The page carries the bot's state, so it is usable before the socket is up. */
+  const initial=document.getElementById('initial-state');
+  if(initial && initial.textContent){
+    try{renderBotState(JSON.parse(initial.textContent));}catch(e){console.error('Initial state:',e);}
+  }
+  connectionLost();                // starts the same deadline as a reconnection
   socket.connect();
 });
 
 /* ============ STATE UPDATE ============ */
 socket.on('bot_state', (data) => {
   // Live state also repairs a stale badge if a connect notification was missed.
-  updateConnectionStatus(true);
+  lastStateAt = Date.now();
+  connectionUp();
+  renderBotState(data);
+});
+function renderBotState(data){
   botState = data;
   if(typeof updateRunState==='function') updateRunState(data);
   if (!data.started) return;
@@ -217,7 +302,7 @@ socket.on('bot_state', (data) => {
     badge.textContent = unread > 99 ? '99+' : String(unread);
     badge.hidden = unread === 0;
   }
-});
+}
 
 /* ============ TABS ============ */
 function switchTab(tab,btnEl){

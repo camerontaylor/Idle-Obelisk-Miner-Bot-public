@@ -28,7 +28,7 @@
   </div>
   <div class="conn-badge" title="Connection to the bot"><div class="conn-dot" id="conn-dot"></div><span id="conn-text">connecting&#x2026;</span></div>
   <button class="pause-btn pause-top" id="btn-pause-top" type="button" data-state="offline" onclick="pauseTap()">
-    <span class="pause-label">Offline</span><span class="pause-sub"></span>
+    <span class="pause-label">Connecting&#x2026;</span><span class="pause-sub"></span>
   </button>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard views">
     <button class="tab" type="button" role="tab" data-view="home" onclick="showView('home')">Home</button>
@@ -337,11 +337,14 @@
 <!-- DOCK (phones): the pause button, always in reach -->
 <div class="dock">
   <button class="pause-btn" id="btn-pause" type="button" data-state="offline" onclick="pauseTap()">
-    <span class="pause-label">Offline</span><span class="pause-sub"></span>
+    <span class="pause-label">Connecting&#x2026;</span><span class="pause-sub"></span>
   </button>
 </div>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
+
+<!-- The state at page load: the dashboard is usable before the socket connects -->
+<script type="application/json" id="initial-state">{{ initial_state|tojson }}</script>
 
 <!-- Dashboard modules -->
 <script src="/static/js/dashboard-core.js?v={{ v }}"></script>

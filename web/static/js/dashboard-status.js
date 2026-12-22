@@ -259,7 +259,7 @@ function updateHomeRuntime(d, isConnected){
   const el=document.getElementById('home-runtime');
   if(!el) return;
   const online=typeof isConnected==='undefined'
-    ? (typeof connected==='undefined'?true:connected) : isConnected;
+    ? dashboardOnline() : isConnected;
   if(!online || !d || !d.started){
     const text=!online ? 'No connection to the bot' : ((d&&d.error)||'Waiting for the bot');
     if(el.textContent!==text) el.textContent=text;
@@ -302,6 +302,8 @@ function updateHomeRuntime(d, isConnected){
    "Pause after current": running -> pausing (an action still holds the lock) -> paused.
    runState and pauseView are pure; updateRunState writes them to the top bar,
    the Home headline and both pause buttons (dock on phones, top bar on wide screens). */
+/* False only after reconnecting has failed (dashboard-core.js, CONNECTION). */
+function dashboardOnline(){return typeof offline==='undefined'||!offline;}
 function runState(d,isConnected){
   if(!isConnected) return {state:'offline',title:'Offline',sub:'No connection to the bot'};
   if(!d||!d.started) return {state:'offline',title:'Starting\u2026',sub:(d&&d.error)||'Waiting for the bot'};
@@ -320,11 +322,22 @@ function pauseView(run){
   return {state:'running',label:'Pause',sub:'after the current action'};
 }
 
-let pausePending=null;   /* {want, until}: a tap the bot has not confirmed yet */
+const PAUSE_CONFIRM_MS=6000;
+let pausePending=null;   /* {want, until}: a tap the bot has not confirmed yet; until is
+                            Infinity while the command waits for the connection */
+function pauseCommandSent(){
+  if(!pausePending) return;
+  pausePending.until=Date.now()+PAUSE_CONFIRM_MS;
+  updateRunState(botState);
+}
 function updateRunState(d){
-  const run=runState(d,typeof connected==='undefined'?true:connected);
-  if(pausePending && (!!(d&&d.automation_paused)===pausePending.want || Date.now()>pausePending.until)){
-    if(!!(d&&d.automation_paused)!==pausePending.want && run.state!=='offline') showToast('The bot did not confirm the '+(pausePending.want?'pause':'resume')+' yet',true);
+  const online=dashboardOnline(), run=runState(d,online);
+  const confirmed=!!pausePending && !!(d&&d.automation_paused)===pausePending.want;
+  if(pausePending && (confirmed || !online || Date.now()>pausePending.until)){
+    const what=pausePending.want?'pause':'resume';
+    /* A command that never left the queue is reported by dashboard-core.js. */
+    if(!confirmed && !online && pausePending.until!==Infinity) showToast('Connection lost before the bot confirmed the '+what,true);
+    else if(!confirmed && run.state!=='offline') showToast('The bot did not confirm the '+what+' yet',true);
     pausePending=null;
   }
   const badge=document.getElementById('run-state'), text=document.getElementById('run-state-text');
@@ -332,10 +345,10 @@ function updateRunState(d){
   if(text&&text.textContent!==run.title) text.textContent=run.title;
   const title=document.getElementById('hero-title');
   if(title&&title.textContent!==run.title) title.textContent=run.title;
-  updateHomeRuntime(d,typeof connected==='undefined'?true:connected);
+  updateHomeRuntime(d,online);
   if(document.body&&document.body.dataset) document.body.dataset.run=run.state;
   let view=pauseView(run);
-  if(pausePending) view={state:view.state,label:pausePending.want?'Pausing\u2026':'Resuming\u2026',sub:'Sent to the bot'};
+  if(pausePending) view={state:view.state,label:pausePending.want?'Pausing\u2026':'Resuming\u2026',sub:pausePending.until===Infinity?'Connecting to the bot':'Sent to the bot'};
   for(const id of ['btn-pause','btn-pause-top']){
     const btn=document.getElementById(id);
     if(!btn) continue;
@@ -351,10 +364,11 @@ function updateRunState(d){
 /* Sends the explicit command for the state the button shows, never a toggle: a
    double tap or a second browser cannot undo it. Ignored while a tap is pending. */
 function pauseTap(){
-  if(!connected||!botState||!botState.started){showToast('Offline: the bot cannot be reached',true);return;}
+  if(!dashboardOnline()){showToast('Offline: the bot cannot be reached',true);return;}
+  if(!botState||!botState.started){showToast('The bot has not started yet',true);return;}
   if(pausePending) return;
   const want=!botState.automation_paused;
-  pausePending={want,until:Date.now()+6000};
+  pausePending={want,until:socket.connected?Date.now()+PAUSE_CONFIRM_MS:Infinity};
   cmd(want?'automation_pause':'automation_resume');
   if(typeof navigator!=='undefined'&&navigator.vibrate) navigator.vibrate(12);
   updateRunState(botState);

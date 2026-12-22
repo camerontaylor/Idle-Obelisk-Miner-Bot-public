@@ -1,4 +1,5 @@
 """LAN browser access, HTTP, Engine.IO transports and Socket.IO commands."""
+import json
 import os
 from queue import Empty
 import unittest
@@ -127,6 +128,22 @@ class SocketIntegrationTests(unittest.TestCase):
         with self.assertRaises(Empty):
             self.web.command_queue.get_nowait()
         self.assertIsNone(self.web._bot_thread)
+
+    def test_page_carries_the_state_escaped_and_survives_a_state_error(self):
+        client = self.web.app.test_client()
+        host = {"base_url": "http://192.168.178.50:6001",
+                "environ_overrides": {"REMOTE_ADDR": "192.168.178.23"}}
+        marker = '<script type="application/json" id="initial-state">'
+
+        def embedded():
+            page = client.get("/", **host).get_data(as_text=True)
+            return page.split(marker, 1)[1].split("</script>", 1)[0]
+
+        state = {"started": True, "error": "</script><script>alert(1)</script>"}
+        with patch.object(self.web, "build_state_dict", return_value=state):
+            self.assertEqual(json.loads(embedded()), state)
+        with patch.object(self.web, "build_state_dict", side_effect=RuntimeError):
+            self.assertEqual(json.loads(embedded()), {"started": False})
 
     def test_engineio_polling_handshake_enforces_same_origin_without_wildcard(self):
         client = self.web.app.test_client()
