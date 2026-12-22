@@ -19,7 +19,6 @@ DOT_ROI = (395, 1462, 435, 1502)        # x1, y1, x2, y2 around the menu-button 
 DOT_HSV_LO = (25, 150, 200)
 DOT_HSV_HI = (35, 255, 255)
 DOT_MIN_PX = 150                        # full dot: ~310 px
-TRIGGER = "challenge_claim"
 
 
 def dot_pixels(img) -> int:

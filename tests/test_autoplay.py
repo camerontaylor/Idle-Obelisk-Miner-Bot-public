@@ -55,6 +55,28 @@ class RunTrackerTest(unittest.TestCase):
         self.assertGreater(run_tracker._run["run_start_ts"], 1000.0)
         self.assertLessEqual(run_tracker._run["run_start_ts"], last)
 
+    def test_two_misreads_do_not_start_a_new_run(self):
+        self.feed([125, 125, 125], start=1000.0, step=5.0)
+        start = run_tracker._run["run_start_ts"]
+        self.feed([25, 25], start=1015.0, step=5.0)
+        self.assertEqual(run_tracker._run["run_start_ts"], start)
+        self.assertEqual(run_tracker._run["best_level"], 125)
+
+    def test_a_good_read_between_misreads_does_not_start_a_new_run(self):
+        self.feed([125, 125, 125], start=1000.0, step=5.0)
+        start = run_tracker._run["run_start_ts"]
+        self.feed([25, 125, 25], start=1015.0, step=5.0)
+        self.assertEqual(run_tracker._run["run_start_ts"], start)
+        self.assertEqual(run_tracker._run["best_level"], 125)
+
+    def test_three_readings_below_best_start_a_new_run(self):
+        self.feed([125, 125, 125], start=1000.0, step=5.0)
+        start = run_tracker._run["run_start_ts"]
+        self.feed([30, 31, 32], start=1015.0, step=5.0)
+        self.assertGreater(run_tracker._run["run_start_ts"], start)
+        self.assertEqual(run_tracker._run["run_start_ts"], 1025.0)
+        self.assertEqual(run_tracker._run["best_level"], 31)
+
     def test_levelup_dates_from_its_first_reading(self):
         """2026-12-08 12:09: the median filter saw 125 one scan late."""
         self.feed([124, 124, 124, 125, 125], start=1000.0, step=60.0)
@@ -1815,7 +1837,7 @@ class AutofireAndXpTest(unittest.TestCase):
                 # The live interim's pair for the bomb in the slot is journaled
                 # beside the protocol's (owner 2026-12-16: Founders, like every
                 # known slot that is not Plenty, wears Elixir + Starburst).
-                self.assertEqual(floors.last_trace["suit_interim"], ("elixir", "void"))
+                self.assertEqual(floors.last_trace["suit_interim"], ("elixir", "void", "veinseeker"))
                 self.assertFalse(floors.last_trace["suit_switch"])   # SUIT_SWITCH default
                 settle.assert_called_once()                 # shadow or acting: journaled either way
                 self.assertEqual(settle.call_args.args[4], ("void", "starburst"))
@@ -2203,7 +2225,7 @@ class StarBuffParkTest(unittest.TestCase):
 
     def test_the_watcher_leaves_at_once_when_the_buff_ends(self):
         """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor
-        manager, two misses). The star_buff_end watcher (Stars worker frames)
+        manager, two misses). The star_buff_end watcher (stars watcher frames)
         counts misses while parked for the buff, releases the park and queues
         the floor manager, which then leaves at once."""
         from features import floors
@@ -2660,7 +2682,7 @@ class CatcherTest(unittest.TestCase):
 class RainbowFramesTest(unittest.TestCase):
     """The rainbow watcher judges the three newest published frames: all
     rainbow starts/keeps the lasting time, anything else ends it. The rule
-    does not depend on the stars worker or the loop's cadence."""
+    does not depend on the stars watcher or the loop's cadence."""
 
     def setUp(self):
         from core import frames as frame_store

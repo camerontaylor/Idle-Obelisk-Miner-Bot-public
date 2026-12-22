@@ -54,6 +54,10 @@ const STEP_TYPES = [
   {value:'trigger_workflow', label:'Trigger Workflow (queue, runs later)'},
   {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
   {value:'event_collect',   label:'Event: Collect Ores'},
+  {value:'claim_founders',  label:'Claim Founders (bundle crates)'},
+  {value:'buy_lootbug',     label:'Buy Lootbug (visible or Buy dialog)'},
+  {value:'claim_freebies',  label:'Claim Freebies (Store Freebie Pack)'},
+  {value:'dismiss_notices', label:'Dismiss Notices (save, then dismiss)'},
   {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
   {value:'arch_read',       label:'Archaeology Read (stats, upgrades, cards -> temp/archaeology)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
@@ -319,7 +323,7 @@ const STEP_FIELDS = {
   'star_floor': [
     {k:'prefer_floors',       label:'Preferred Star Floors',          type:'text', hint:'e.g. 19-24 (the Virtual zone): a star floor in this range is chosen first, else the deepest.'},
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
-    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1','buff_only','always','off','setting'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. buff_only: the whole run, park on the deepest World 1 sign floor at least Min Star Floor only while Auto-catch runs; otherwise floor Auto and contract jumps move freely. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there. setting: use FLOOR_PRIORITY. always/off: follow or ignore star floors.'},
+    {k:'mode',                label:'Mode (legacy)',                   type:'select', options:['immediate','after_world1','buff_only','always','off','setting'], hint:'Legacy: the floor claim determines the floor. The field is kept so saved workflows stay valid; its mode values do not control the executor.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'catch_moving': [
@@ -378,8 +382,8 @@ const WF_META_FIELDS = [
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
-  {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (Freebies/Lootbug) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
-  {k:'yield_urgent',          label:'Yield to urgent',       type:'bool', hint:'End the run before its next step while an urgent trigger (e.g. Grainbow) is queued; the next run does the rest. Only for workflows whose remaining steps may be skipped (the bomb rotation).'},
+  {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (for example Smart Craft or Floor Auto) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
+  {k:'yield_urgent',          label:'Yield to urgent',       type:'bool', hint:'End the run before its next step while an urgent trigger (e.g. Grainbow) is queued. Only for workflows whose steps may be skipped or repeated: a queued feature or manual run starts again from step 1 after the urgent one, at most twice (a timer or watcher run\'s next run does the rest; the bomb rotation). Do not set it on a workflow with a step that must not be repeated.'},
 ];
 
 const LOG_LEVELS = ['', 'FULL', 'TXT', 'UI'];
@@ -685,6 +689,7 @@ function collectWorkflows(){
         if(k !== 'kind' && !_wfeShouldWrite(condObj, loadedCond, k, el, raw, ft)) return;
         let v = raw;
         if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
+        else if(k === 'bomb' && v === '') v = null;
         else if(ft==='num' && v!=='') v = parseFloat(v);
         else if(ft==='num' && v==='') v = null;
         else if(ft==='bombvalue'){

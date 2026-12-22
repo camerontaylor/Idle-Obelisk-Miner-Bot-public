@@ -182,7 +182,11 @@ def note_level(level, ts=None):
         dropped = False
         if not _run["run_start_ts"]:
             _start_run(ts, "first reading, start unknown", filtered)
-        elif best and filtered < best - _DROP_LEVELS:
+        elif (best and len(_readings) == 3
+              and all(lv < best - _DROP_LEVELS for lv in _readings)):
+            # A drop needs three readings below best - 5: two misreads can
+            # share a median with one old reading (125,125,25,25 started a
+            # new run before); three scans still notice a real prestige.
             _start_run(ts, f"level dropped {best} -> {filtered}", filtered, prestige=True)
             state.current_level = None       # the old run's level is no longer current
             state.current_level_ts = 0.0

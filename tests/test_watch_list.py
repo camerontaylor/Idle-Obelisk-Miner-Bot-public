@@ -11,30 +11,7 @@ from config import config_workflows as cw
 from features import watch_list, watchers
 from tests.frame_helpers import make_frame
 
-ORDER = (
-    "game_running", "stars", "floor_banner", "sign_rotation", "floor_look",
-    "level", "prestige_level",
-    "star_buff_start", "star_buff_end", "exp_buff", "buff_bomb_recharge",
-    "starburst_buff", "resource_panel", "buff_zone_capture", "drone_pause",
-    "super_star_log", "rainbow", "stats_panel_closed",
-    "challenge_ready", "freebie_gauge", "lootbug_visible", "founders_crate",
-    "notice_visible",
-)
-EVERY_S = {
-    "game_running": 1.5,
-    "stars": 0.0, "floor_banner": 0.0, "sign_rotation": 0.0,
-    "floor_look": 1.0, "level": 5.0, "prestige_level": 5.0,
-    "star_buff_start": 0.0, "star_buff_end": 0.0,
-    "exp_buff": 0.0, "buff_bomb_recharge": 0.0, "starburst_buff": 0.0,
-    "resource_panel": 0.0, "buff_zone_capture": 1.0, "drone_pause": 2.0,
-    "super_star_log": 2.0, "rainbow": 2.0, "stats_panel_closed": 30.0,
-    "challenge_ready": 30.0, "freebie_gauge": 10.0,
-    "lootbug_visible": 2.0, "founders_crate": 10.0, "notice_visible": 30.0,
-}
-NEEDS_MINE = {name: name not in ("game_running", "stars", "floor_banner",
-                                 "lootbug_visible", "founders_crate",
-                                 "notice_visible") for name in ORDER}
-CHECKS = {
+TABLE = {
     "game_running": ("core.game_state", "check", 1.5, False),
     "stars": ("features.stars", "check", 0.0, False),
     "floor_banner": ("features.detect_floor", "offer_frame", 0.0, False),
@@ -59,6 +36,10 @@ CHECKS = {
     "founders_crate": ("features.founders", "check", 10.0, False),
     "notice_visible": ("features.notices", "check", 30.0, False),
 }
+ORDER = tuple(TABLE)
+CHECKS = TABLE
+EVERY_S = {name: spec[2] for name, spec in TABLE.items()}
+NEEDS_MINE = {name: spec[3] for name, spec in TABLE.items()}
 
 
 class WatchListTableTest(unittest.TestCase):
@@ -128,32 +109,6 @@ class WatchListWiringTest(unittest.TestCase):
     """The real table calls the feature detectors, including the two
     needs_mine=False rows and the floor banner's on_mine flag."""
 
-    SPEC = {
-        "game_running": ("core.game_state", "check"),
-        "stars": ("features.stars", "check"),
-        "floor_banner": ("features.detect_floor", "offer_frame"),
-        "sign_rotation": ("features.floors", "sign_rotation_check"),
-        "floor_look": ("features.detect_floor", "floor_look"),
-        "level": ("features.detect_level", "level_detect"),
-        "prestige_level": ("features.detect_level", "prestige_level_detect"),
-        "star_buff_start": ("features.buff_zone", "star_buff_start_detect"),
-        "star_buff_end": ("features.floors", "star_buff_end_detect"),
-        "exp_buff": ("features.buff_zone", "exp_buff_detect"),
-        "buff_bomb_recharge": ("features.buff_zone", "recharge_detect"),
-        "starburst_buff": ("features.buff_zone", "starburst_detect"),
-        "resource_panel": ("features.resource_panel", "log_detect"),
-        "buff_zone_capture": ("features.buff_zone", "capture_detect"),
-        "drone_pause": ("features.drone_pause", "detect"),
-        "super_star_log": ("features.catcher", "super_star_detect"),
-        "rainbow": ("features.catcher", "rainbow_detect"),
-        "stats_panel_closed": ("features.buff_zone", "panel_closed_detect"),
-        "challenge_ready": ("features.challenges", "detect"),
-        "freebie_gauge": ("features.freebies", "check"),
-        "lootbug_visible": ("features.lootbug", "check"),
-        "founders_crate": ("features.founders", "check"),
-        "notice_visible": ("features.notices", "check"),
-    }
-
     def build_mocked(self, errors=None):
         errors = errors or {}
         import importlib
@@ -162,7 +117,7 @@ class WatchListWiringTest(unittest.TestCase):
         stack.enter_context(patch.object(state, "game_running", True))
         stack.enter_context(patch.object(watch_list, "_LIST", None))
         mocks = {}
-        for key, (module_name, attr) in self.SPEC.items():
+        for key, (module_name, attr, _every_s, _needs_mine) in TABLE.items():
             mod = importlib.import_module(module_name)
             mock = Mock(return_value=None, side_effect=errors.get(key))
             stack.enter_context(patch.object(mod, attr, mock))

@@ -97,15 +97,6 @@ RUNNING_LOG_LEVEL = "TXT"
 # (about 10 min at the 3:16 refill seen 2026-12-05, 30 min at 10 min/pack) cover action-lock waits.
 FREEBIES_GAUGE_TRIGGER = 0.75            # shop-button green share that requests a Store visit
 
-FREEBIES_FULL_TEMPLATE = "freebie/freebie_full.png"
-FREEBIES_FULL2_TEMPLATE = "freebie/freebie_full2.png"
-FREEBIES_CLAIM_TEMPLATE = "freebie/freebie_claim.png"
-
-
-
-# Legacy (unused since 2026-11-27): the Store is opened through the main menu,
-# not the bottom-right shop icon, and the Freebie Pack row is found by its label.
-FREEBIES_DETECT_ROI = (713, 1470, 820, 1550)
 # Swipe area for scrolling the Store list
 FREEBIES_CLAIM_ROI = (645, 175, 835, 1472)   # top below the Store's "Loot Tables" button (690-830, 108-158; v2.2.62)
 

@@ -150,6 +150,10 @@ class CaptureTests(unittest.TestCase):
         os.utime(path, (timestamp, timestamp))
         return path
 
+    def pending_wall(self, slot):
+        path = self.cache.screen_path(slot)
+        return self.cache._pending[self.cache._key(path)].wall
+
     def messages(self):
         return "\n".join(call.args[0] for call in self.log.call_args_list)
 
@@ -223,14 +227,14 @@ class CaptureTests(unittest.TestCase):
         gray, _, _ = self.cache.get_screen("game_scr", force=True)
         self.assertTrue(started.wait(5))                         # the encode runs after the return
         self.assertEqual(old.read_bytes(), self.payload)         # the file is not replaced yet
-        self.assertGreaterEqual(self.cache.slot_time("game_scr"), before)
+        self.assertGreaterEqual(self.pending_wall("game_scr"), before)
         pending, _, _ = self.cache.get_cached_screen("game_scr")
         self.assertEqual(pending.tolist(), gray.tolist())
         color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
         self.assertEqual(color.tolist(), self.grpc_frame().tolist())
         gray[:] = 0                                              # the caller owns its copy
         self.assertNotEqual(self.cache.get_cached_screen("game_scr")[0].tolist(), gray.tolist())
-        wall = self.cache.slot_time("game_scr")
+        wall = self.pending_wall("game_scr")
         release.set()
         self.assertTrue(self.cache.flush_publications())
         published = Path(self.cache.screen_path("game_scr"))
@@ -299,7 +303,7 @@ class CaptureTests(unittest.TestCase):
         release, _ = self.gate_encode()
         self.cache.get_screen("game_scr", force=True)
         done = time.time()
-        self.assertLess(self.cache.slot_time("game_scr"), done - 0.04)
+        self.assertLess(self.pending_wall("game_scr"), done - 0.04)
         release.set()
 
     def test_a_busy_slot_does_not_hold_up_the_other_slots(self):

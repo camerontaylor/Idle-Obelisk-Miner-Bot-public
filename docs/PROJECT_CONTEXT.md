@@ -80,9 +80,9 @@ conditions read these values.
   reads "Banked N/2", claims confirmed packs (state, statistics,
   `FREEBIES_DIAMONDS_PER_CLAIM`) and closes the menu; failed or unconfirmed
   frames are saved to `temp/freebies_debug/`. Freebie-Gems statistics follow
-  the workflow Auto switch (`freebies_workflow_stats_active`), so disabling Auto
-  pauses uptime and claim recording. `freebies.py` exposes the claim action and
-  `shop_fill()`.
+  the workflow Auto switch (`workflows.sync_freebies_statistics`), so disabling
+  Auto pauses uptime and claim recording. `freebies.py` exposes the claim
+  action and `shop_fill()`.
 - **Lootbug:** the `lootbug_visible` watcher (2 s, also hits on an open Buy
   dialog or banked counter) and the shipped `lootbug` workflow own the flow.
   After an exhausted Buy search the watcher ignores an open Buy dialog for
@@ -372,10 +372,21 @@ conditions read these values.
   next) is dropped as a duplicate, one for the actually running target queues
   one further run. A click that coalesces onto a queued trigger preserves its
   priority and claim and gives it manual semantics and a manual lifetime from
-  the first click (repeated clicks do not restart that clock). The scheduler
-  runs urgent triggers, then dashboard clicks,
-  then normal triggers, at the start of a tick and again between due
-  workflows. `urgent` triggers are listed in `state.workflows_waiting` /
+  the first click (repeated clicks do not restart that clock). A queued
+  feature or manual run whose `yield_urgent` workflow gave way to an urgent
+  trigger stays queued and starts again from step 1 after the urgent one, at
+  most twice more and never past its expiry (its origin, priority and claim
+  stay). The retry waits for the urgent entries' retry time while they remain
+  queued, and stops waiting when those entries have gone. A retry that expires
+  finishes as an `ok` run once (run count 1, its first-pass hits recorded
+  once) and keeps a newer coalesced request queued. A watcher run or timer
+  run still reports `ok` and its next run does the rest. Do not set
+  `yield_urgent` on a workflow with a step that must not be repeated.
+  A yielded run is subject to pause, cancel, Auto off and expiry like any
+  waiting run, and is listed while it waits. The scheduler runs urgent
+  triggers, yielded urgent retries, dashboard clicks, then normal triggers,
+  at the start of a tick and again between due workflows. `urgent` triggers
+  are listed in `state.workflows_waiting` /
   `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft
   yields at once); queued manual clicks are listed in `state.workflows_waiting`
   / `_since` only, and every listed run is removed on run, expiry, drop or
@@ -401,10 +412,13 @@ conditions read these values.
   `interval_variance_pct`, `display` and worker-trigger fields are rejected.
   Load and reload check watcher names against `features.watch_list.names()` and
   translate an old saved definition: an active timed workflow's interval
-  becomes a timer, inactive and previously manual-only definitions drop the timer, and
-  the shipped watcher triggers for that slug are restored (adding watchers
-  also takes the shipped `inactive` and `enabled_default`); a saved
-  `temp/workflow_auto.json` choice still wins. Dashboard save also checks
+  becomes a timer (none when the shipped definition has only watchers),
+  inactive and previously manual-only definitions drop the timer, and the
+  shipped watcher triggers for that slug are restored (adding watchers also
+  takes the shipped `inactive` and `enabled_default`). A saved collection
+  missing `founders`, `lootbug`, `freebies` or `notices` restores those shipped
+  worker workflows with one warning, while a saved definition for the slug is
+  kept. A saved `temp/workflow_auto.json` choice still wins. Dashboard save also checks
   watcher names, but requires the current shape and does not translate legacy
   fields. Each workflow's Auto switch
   controls its watcher and timer triggers only; turning Auto off cancels the
@@ -424,7 +438,7 @@ conditions read these values.
   unchanged-state return); `/api/state` reports no countdown during the hold
   (saved definitions and the key stay readable; there is no dashboard master
   switch). Normal triggered runs are listed in `workflows_waiting` only after
-  an attempt returned busy, like timer runs. Queue runs and notices
+  an attempt returned busy or yielded to retry, like timer runs. Queue runs and notices
   continuations take their origin from `_current_run_origin` (the running
   trigger entry's `manual`, `watcher` or `feature` origin); timer runs use its
   `"timer"` fallback. The `starting` line and the notices `queue_run` call use
@@ -776,7 +790,9 @@ rationale is not documented:
   calls `watch_list.run(frame)`. The watch list is one ordered table; every due
   watcher gets `check(frame)` with `every_s` = 0 (every frame) or 1-30 s and
   `needs_mine`. A hit calls `workflows.on_watcher_hit`; errors are logged and
-  counted without stopping the other watchers. A failed frame or a pass while
+  counted without stopping the other watchers (the error line logs at most
+  once a minute per watcher, with the latest error and skipped count). A
+  failed frame or a pass while
   the game is not running calls watcher `on_gap` hooks instead; `stars.on_gap()`
   resets the stream and releases a rainbow hold. The store keeps the latest frame, the
   newest three published frames (`frames.recent(3)`, for the `rainbow` watcher) and the
@@ -789,12 +805,15 @@ rationale is not documented:
   running; only an emulator restart suppresses captures; it and a
   failed capture are retried every 2 s (`watch_loop.RETRY_S`). `stars.py` keeps the
   rolling three-frame star/rainbow tracker, taps steadily moving gold blobs
-  through `core.tapper.passive_tap` (never the action lock). The PR 3 watch list
-  runs `stars`, `floor_banner`, `sign_rotation`, `prestige_level`,
-  `star_buff_start`, `star_buff_end`, `exp_buff`, `buff_bomb_recharge`,
-  `starburst_buff`, `resource_panel`, `buff_zone_capture`, `drone_pause`,
-  `super_star_log`, `rainbow`, `stats_panel_closed`, `challenge_ready`
-  and `freebie_gauge`; `stars` and `floor_banner` do not require the mine. A
+  through `core.tapper.passive_tap` (never the action lock). The 23-row watch
+  list runs `game_running`, `stars`, `floor_banner`, `sign_rotation`,
+  `floor_look`, `level`, `prestige_level`, `star_buff_start`, `star_buff_end`,
+  `exp_buff`, `buff_bomb_recharge`, `starburst_buff`, `resource_panel`,
+  `buff_zone_capture`, `drone_pause`, `super_star_log`, `rainbow`,
+  `stats_panel_closed`, `challenge_ready`, `freebie_gauge`, `lootbug_visible`,
+  `founders_crate` and `notice_visible`; `game_running`, `stars`,
+  `floor_banner`, `lootbug_visible`, `founders_crate` and `notice_visible` do
+  not require the mine. A
   star tap is dropped when other input
   went out from `stars.TAP_SETTLE_S` (0.1 s) before the triggering frame's
   capture onwards; the triggering frame must show the mine. The Stars switch
@@ -1021,7 +1040,11 @@ rationale is not documented:
 - `yield_urgent` (workflow flag, 2026-12-05): before each step, including
   inside called helpers, the run ends early while an urgent trigger is queued
   (`state.workflows_waiting_urgent`, e.g. `grainbow_fire`) and releases the
-  lock; the top-level run reports `ok` and the next run does the rest. Set on
+  lock. A queued feature or manual run stays in the queue and starts again
+  from step 1 after the urgent one, at most twice more and until its expiry;
+  only then (or for a timer or watcher run, whose next run does the rest)
+  does the top-level run report `ok`. Do not set it on a workflow with a step
+  that must not be repeated. Set on
   the bomb rotation workflows (Bomb-Rotation, its fire and gem-chain helpers,
   Cherry spend). Not for workflows that must close a page they opened
   (`event_collect` ends its visit inside its step instead).
@@ -1334,10 +1357,15 @@ into pure tables. Their answers actuate today; the old code path stays in
   feature to even exist." It is a constant, not a strategy field, setting or
   dashboard control, and the next active tick re-enforces it) and the
   suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
-  clear -> the Plenty pair, urgent; `plenty_in_use` -> Chain Bomber +
-  Midas; `stars_gold` (owner 2026-12-16: Midas only with Plenty) answers
-  `always` -> Elixir + Starburst for every other known slot (Veinmorpher,
-  Exp, Transmuter, destructive, off); `veinmorph_in_use` and
+  clear -> the Plenty suits, urgent; `vein_farm` -> Veinseeker + Void +
+  Elixir; `plenty_in_use` -> Chain Bomber + Midas + Elixir (`stars_gold`) or
+  Chain Bomber + Void + Elixir (`stars_bars`); `star_parked` -> Elixir +
+  Starburst + Void; `always` -> Elixir + Void + Veinseeker for every other
+  known slot (Veinmorpher, Exp, Transmuter, destructive, off), with Frogger
+  for Veinseeker below the deepest minable vein floor
+  (`cfg["veins_last_floor"]`, owner 2026-12-22). Rows name two
+  or three suits in priority order (third drone, 2026-12-22); with two slots
+  the first two are worn. `veinmorph_in_use` and
   `transmuter_in_use` remain conditions for other protocols; no row holding
   (an unknown slot) leaves the suits as they are. The protocol is the strategy row `drones.protocol`
   (`stars_gold` default, `off` = no rows at all). Guards: the owner's pause,
@@ -1367,8 +1395,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   failed visit waits 120 s, repeated failures double to a 30 min cap, a
   pair in place is checked again after 30 min, and the golden clear passes
   `urgent=True` (it skips the failure wait; the clear follows within a
-  second). One slot changes at a time (never two
-  empty), a failed equip puts the freed suit back once, and an owned-but-
+  second). Two or three slots: the count comes from the grid ("Capped!" on
+  the other owned tiles = all full, `slots_full`), not from the header. One
+  slot changes at a time, a failed equip puts the freed suit back once, and an owned-but-
   locked target is skipped with a notice. The reader is the whole grid
   anchored on the panel's top border (`read_grid`: equipped ring, padlock,
   "Capped!"), so a row-2 suit is never mistaken for a free slot.

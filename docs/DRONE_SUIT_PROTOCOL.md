@@ -1,5 +1,33 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-22 (owner):** "It is now possible to have 3 drone skills at
+> once ... update support to handling 3 in all cases." Rows name up to three
+> suits (`strategies.MAX_SUITS`) in priority order. The first two are the
+> owner's pairs below. The third follows the owner's rule (2026-12-22): the
+> first of Elixir, Void, Veinseeker that the pair does not already have:
+>
+> | Row | `stars_bars` | `stars_gold` |
+> |---|---|---|
+> | `vein_farm` | Veinseeker + Void + **Elixir** | same |
+> | `plenty_in_use`, golden clear | Chain + Void + **Elixir** | Chain + Midas + **Elixir** |
+> | `star_parked` | Elixir + Starburst + **Void** | same |
+> | `always` | Elixir + Void + **Veinseeker** | same |
+>
+> **Frogger below the veins** (owner, same day: "if out of the depth where
+> veins can even be mined then use frogger in the place of veinseeker"): on an
+> exact floor below the deepest unlocked vein zone the `always` row is Elixir +
+> Void + Frogger. The depth is the stats export's `vein_researched_array`
+> (12 = Jurassic, floor 78), else the setting `veins_unlocked_to`. The vein
+> farm row keeps Veinseeker. The interim switcher (SUIT_SWITCH, off) has no
+> floor and does not do this.
+>
+> With three slots, Elixir is now worn in every row, so its random buffs never
+> stop, and any `stars_bars` row change then swaps at most one suit. The slot
+> count is read from
+> "Capped!" (`drone_suits.slots_full`); a two-slot account wears the first two.
+> F1 and the two-slot plan in 3.2 below are the earlier state. No frame of a
+> three-slot Suits tab is saved yet.
+
 > **Update 2026-12-20 (owner):** "Starburst should never be used when not on a
 > star parked." New condition `star_parked` (the `star_park` or `star_follow`
 > activity, the miner on its star floor): Elixir + Starburst, after the Plenty

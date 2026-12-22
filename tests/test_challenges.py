@@ -65,14 +65,14 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual((abs(x - 450) <= 3, abs(y - 606) <= 3), (True, True))
         none, _ = best(frame("main_no_dot"), "menu/permanent/challenges/complete_challenge_tpl", (250, 480, 650, 720))
         self.assertLess(none, 0.5)
-        for st in cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]["steps"]:
+        for st in cw._DEFAULT_WORKFLOWS["challenge_claim"]["steps"]:
             if st.get("template", "").endswith("complete_challenge_tpl"):
                 self.assertLessEqual(st["threshold"], 0.75)   # live 08:33 scored 0.855
 
 
 class WorkflowTest(unittest.TestCase):
     def test_claim_workflow_shape(self):
-        wf = cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]
+        wf = cw._DEFAULT_WORKFLOWS["challenge_claim"]
         self.assertNotIn("inactive", wf)
         self.assertTrue(wf["enabled_default"])
         self.assertEqual(wf["triggers"], [{"watcher": "challenge_ready", "cooldown_s": 600.0}])
@@ -93,7 +93,7 @@ class WorkflowTest(unittest.TestCase):
         from features import watch_list
         w = watch_list.get("challenge_ready")
         self.assertEqual((w.every_s, w.needs_mine), (30.0, True))
-        wf = cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]
+        wf = cw._DEFAULT_WORKFLOWS["challenge_claim"]
         trigger = next(t for t in wf["triggers"] if t.get("watcher") == w.name)
         self.assertGreaterEqual(trigger["cooldown_s"], 300)
 

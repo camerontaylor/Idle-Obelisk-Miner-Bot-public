@@ -2,14 +2,18 @@
 """Main menu -> Drones -> Suits tab: read the suit grid and wear the pair the
 strategy's protocol names (phase 4d, docs/DRONE_SUIT_PROTOCOL.md).
 
-Live frames in tests/data/drones/. Two suits can be equipped at a time
-("Drone Slots Available: N/2"); the grid holds five tiles per row at fixed x
+Live frames in tests/data/drones/. Two suits can be equipped at a time, three
+with the third drone (owner 2026-12-22; "Drone Slots Available: N/2" or N/3).
+The slot count is not read from the header: "Capped!" on the other owned tiles
+means every slot is full, so the grid itself says it (`slots_full`). "Pair" in
+the names below dates from two slots; it is the wanted suits, up to
+MAX_SUITS in priority order (two slots: the first two). The grid holds five tiles per row at fixed x
 and rows ROW_PITCH apart: row 1 Bomb Bear, Chain Bomber, Midas, Frogger,
 Veinseeker (Veinseeker bought 2026-12-09 for 1.00e6 drone points); row 2
 Starburst, Elixir, Void, Angler, Prism; row 3 Minotaur. An equipped tile has
 a white border (about 560 px on its ring, 0 on any other tile). Tapping an
 equipped suit frees its slot; tapping another owned suit fills a free slot.
-With both slots full every other owned tile shows "Capped!" and ignores taps.
+With all slots full every other owned tile shows "Capped!" and ignores taps.
 
 Before 4d the reader found only row 1 and the Chain Bomber path replaced one
 named suit for a golden clear (GRAINBOW_CHAIN_SUIT). The reader is now the
@@ -35,6 +39,7 @@ from config import strategies
 from features import floors, pins, ui_nav
 
 SUITS = strategies.SUITS   # grid order (five per row); shared with the protocol rows
+MAX_SUITS = strategies.MAX_SUITS
 # The panel's height on the page varies (2026-12-06: row top y 398 until
 # ~18:00, then 197 with the panel drawn higher), so the grid is anchored per
 # frame on the panel's top border; only x is fixed.
@@ -138,20 +143,30 @@ def grid_equipped(grid):
 
 def grid_problem(grid):
     """"" when the grid reads consistently, else why not (then no tap):
-    at most 2 equipped; with both slots full every owned, unequipped tile
-    shows "Capped!", with a free slot none does."""
+    at most MAX_SUITS equipped; with all slots full every owned, unequipped
+    tile shows "Capped!", with a free slot none does. Two equipped is full on
+    a two-slot account and one short on a three-slot one, so there all or
+    none may be capped."""
     if grid is None:
         return "Suits grid not read"
     eq = grid_equipped(grid)
-    if len(eq) > 2:
+    if len(eq) > MAX_SUITS:
         return f"{len(eq)} suits read as equipped"
     free_tiles = [n for n, v in grid.items() if n != "_pt" and not v["equipped"] and not v["locked"]]
     capped = [n for n in free_tiles if grid[n]["capped"]]
-    if len(eq) == 2 and len(capped) < len(free_tiles):
+    full = len(eq) == MAX_SUITS or (len(eq) == 2 and capped)
+    if full and len(capped) < len(free_tiles):
         return f"slots full but not capped: {sorted(set(free_tiles) - set(capped))}"
     if len(eq) < 2 and capped:
         return f"a slot is free but {sorted(capped)} show Capped!"
     return ""
+
+
+def slots_full(grid):
+    """No slot is free (on a grid without a `grid_problem`): MAX_SUITS worn,
+    or the other owned tiles show "Capped!" (a two-slot account)."""
+    return (len(grid_equipped(grid)) >= MAX_SUITS
+            or any(v["capped"] for n, v in grid.items() if n != "_pt" and not v["equipped"]))
 
 
 def _gray(img):
@@ -162,10 +177,10 @@ def _gray(img):
 def on_suits(img):
     """The Drones page shows the Suits tab: its "Drone Slots Available:"
     header (the Fuel and Upgrades tabs share the bottom tab buttons) and one
-    or two bordered tiles."""
+    to MAX_SUITS bordered tiles."""
     if not _header(img):
         return False
-    return 1 <= len(equipped(img)) <= 2
+    return 1 <= len(equipped(img)) <= MAX_SUITS
 
 
 def _header(img):
@@ -250,8 +265,9 @@ def _open_suits(screen, tap, sleep, log):
 # (PAIR_RETRY_S, doubling to PAIR_BACKOFF_MAX_S).
 # Owner 2026-12-20: Starburst only on a star park (the protocol's star_parked
 # row); this bomb-only interim cannot see a park, so it names the other pair.
-PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("elixir", "void")}
-PAIR_OTHER = ("elixir", "void")   # every other known slot (exp, transmuter, off, ...)
+# Third suits (2026-12-22): as in the protocol rows.
+PAIRS = {"plenty": ("chain", "midas", "elixir"), "veinmorph": ("elixir", "void", "veinseeker")}
+PAIR_OTHER = ("elixir", "void", "veinseeker")   # every other known slot (exp, transmuter, off, ...)
 PAIR_RETRY_S = 120.0         # after a failed visit only
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
 PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this
@@ -487,8 +503,10 @@ def _toggle(screen, tap, sleep, log, name, want_on):
 
 
 def _apply_pair(want, screen, tap, sleep, log):
-    """Open Suits, equip the pair one slot at a time (never two empty slots),
-    back to the mine. Returns (ok, note)."""
+    """Open Suits, equip the wanted suits one slot at a time (a suit is freed
+    only when no slot is free, and its slot is refilled at once), back to the
+    mine. With two slots only the first two owned suits of `want` are worn.
+    Returns (ok, note)."""
     img = _open_suits(screen, tap, sleep, log)
     ok, note = False, ""
     if img is None:
@@ -512,11 +530,25 @@ def _apply_pair(want, screen, tap, sleep, log):
             targets = [n for n in want if n not in unowned]
             eq = grid_equipped(grid)
             ok, note = True, ""
-            for name in targets:
-                if name in eq:
-                    continue
+            if len(targets) > len(eq) == 2 and slots_full(grid):
+                # Two worn and the rest capped: a two-slot account. Confirmed on
+                # a second frame, or a mid-redraw read would skip the third suit.
+                sleep(0.3)
+                grid, problem = _fresh_grid(screen, sleep)
+                if problem:
+                    ok, note = False, problem
+                else:
+                    eq = grid_equipped(grid)
+            slots = MAX_SUITS
+            for _ in range(MAX_SUITS if ok else 0):
+                if len(eq) == 2 and slots_full(grid):
+                    slots = 2
+                    targets = targets[:slots]
+                name = next((n for n in targets if n not in eq), None)
+                if name is None:
+                    break
                 dropped = None
-                if len(eq) >= 2:
+                if len(eq) >= slots:
                     dropped = next((e for e in sorted(eq) if e not in targets), None)
                     if dropped is None:
                         ok, note = False, f"no slot to free for {name} (equipped {sorted(eq)})"
@@ -526,7 +558,12 @@ def _apply_pair(want, screen, tap, sleep, log):
                         break
                     eq.discard(dropped)
                 if _toggle(screen, tap, sleep, log, name, True):
-                    eq.add(name)
+                    # read again: a two-slot account shows "Capped!" from here
+                    grid, problem = _fresh_grid(screen, sleep)
+                    if problem:
+                        ok, note = False, problem
+                        break
+                    eq = grid_equipped(grid)
                     continue
                 ok, note = False, f"{name} did not equip"
                 if dropped is not None and _toggle(screen, tap, sleep, log, dropped, True):
@@ -543,7 +580,7 @@ def _apply_pair(want, screen, tap, sleep, log):
 
 
 def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
-    """Apply the wanted pair (a tuple of one or two suit names, or None to
+    """Apply the wanted suits (a tuple of one to MAX_SUITS names, or None to
     leave the suits as they are) and return the record for the journal:
     {"status", "want", "hold_s", "fails", "why"}.
 
@@ -556,7 +593,7 @@ def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
     now = time.time() if now is None else now
     if want is not None:
         want = tuple(name for name in want if name in SUITS)
-        if not want or len(want) > 2 or len(set(want)) != len(want):
+        if not want or len(want) > MAX_SUITS or len(set(want)) != len(want):
             return {"status": "invalid", "want": None, "hold_s": 0.0, "fails": _state["fails"],
                     "why": "unknown or repeated suit"}
     changed = _state["want"] != want

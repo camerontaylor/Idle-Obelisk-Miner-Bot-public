@@ -1003,6 +1003,7 @@ screen):
 - The Drones page has top tabs Drone Upgrades / Drone Suits / Suit Upgrades and remembers the last one; the exchange panel is only on Drone Upgrades (2026-11-24: the page was on Drone Suits and every `buy_drone_points` since 05:00 failed, 30 times).
 - Drone suits (seen 2026-12-06, v2.2.61; frames in tests/data/drones): the tabs are now at the bottom (Upgrades / Suits / Fuel, about y 1395); the page reopens on the last tab. Suits tab: header "Drone Slots Available: N/2", grid first row #1 Bomb Bear, #2 Chain Bomber, #3 Midas, #4 Frogger (tile centres x 114 + 168 i, y 448). An equipped tile has a white border. Tapping an equipped suit frees its slot; with both slots full the other suits show "Capped!" and ignore taps. Owner setup: Midas + Frogger; since 2026-12-09 Midas + Veinseeker (5th tile, x 786; bought for 1.00e6 drone points: +14% vein spawn rate, fuel effect +50% Golden Vein Multi). The golden clear swaps Midas for the Chain Bomber and puts it back.
 - Suits grid, whole panel (2026-12-12 20:07, v2.2.61, frames `tests/data/drones/suits_row2_*`): 11 tiles in rows of five, x = 114 + 168 * column for every row. Row 1 Bomb Bear, Chain, Midas, Frogger, Veinseeker; **row 2 Starburst, Elixir, Void, Angler (locked), Prism (locked); row 3 Minotaur (locked). Equipped that evening: Starburst (fuel 24:39) + Elixir (59:16); Void is owned.** The panel is anchored on its top border (BGR 98, 97, 127 under a black band) at y 387 / 385 / 185, row 1 top at border + 11 and rows 107 px apart; this replaces the y-448 row-1 assumption and the first-row-only read. Equipped tile: white ring >= 300 px; padlock: orange >= 300 px; "Capped!": white text >= 200 px. The first interim pair swap (20:14:22) wrote Chain + Midas and dropped Elixir (its random buffs stop). Owner 2026-12-12: Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst; goals are super stars and gold. **Owner ~22:15 reversed the Veinmorpher half (live a4052c1): Void + Elixir, so the Elixir buffs keep running while star chasing; the Plenty pair frees Elixir.** A mixed floor that alternates the two bombs now changes two slots per switch.
+- Third drone (owner 2026-12-22): three suits can be worn at once; the wiki names the skill "Three's A Crowd" (40 points) as its source. Wiki [Drones](https://shminer.miraheze.org/wiki/Drones), [Guides/Platinize Statues](https://shminer.miraheze.org/wiki/Guides/Platinize_Statues) and [Skill-Tree](https://shminer.miraheze.org/wiki/Skill-Tree), read 2026-12-22: the only three-suit set recommended is Void + Chain + Elixir (bars with Plenty). Open: the first live three-suit swap, and a saved frame of the three-slot Suits tab for `tests/data/drones`.
 - Fuel tab: per suit a fuel timer and "1 fuel -> time" (Chain 2:49, Midas 2:15, Frogger 1:51, Bomb Bear 2:28); 235 fuel in stock. Chain Bomber fuel effect: +100% Golden Floor Multiplier (Grade 5/12). The timer only runs while the suit is equipped (7:04 -> 6:56 over ~15 s equipped, then unchanged while unequipped). Owner: that is why the Chain suit goes on only for a golden clear (setting GRAINBOW_CHAIN_SUIT).
 - Stats export (2026-12-06, v2.2.61; re-checked 2026-12-17, v2.2.64): Main menu -> Stats (opens scrolled to where it was; the button is below the last row, about (124,1064) when scrolled down; 7 swipes of 950 px reach it from the top) -> "Export Stats To JSON". The first tap only turns the button orange (armed, BGR ~61,131,229 against ~67,57,177); the second shows "Stats JSON exported to clipboard!". The JSON (~11.5 KB, keys `stats` (283 entries, same set in v2.2.62 and v2.2.64), `time`, `version`) goes to the Android clipboard only. **Since 2026-12-17 it is read over the emulator's gRPC endpoint** (`EmulatorController.getClipboard`, `core/emu_grpc.py`; the emulator runs with `-grpc 8554 -grpc-use-token` since GRPC mode): `features/stats_export.py`, workflow "Stats: export JSON" (step `stats_export`) and `tools/stats_export.py`. The 2026-12-06 Chrome paste page (`adb reverse` + a textarea) is obsolete; it was needed only while the emulator ran with `-no-grpc` (`cmd clipboard` being unimplemented in the shell is not a permission block: scrcpy reads the clipboard as the shell user). Pitfall (2026-12-17): after the game copies, Android 14 draws a clipboard preview bubble over the bottom-left corner (about x 15-445, y 1400-1590: Craft, the pins, part of the bottom bar) and the status bar for 3-4 s, and every gRPC read shows a "Shell pasted from your clipboard" toast. The close X at (550,1512) is not covered; any other tap there in that window can hit the bubble. Contents: derived multipliers and chances (`game_speed_multi`, `experience_multi`, `pickaxe_damage`, `floor_clear_requirement_multi`, ...), level arrays (`regular_upgrades_array` 93, `contracts_array` 34, `gem_upgrades_array`, `workshop_array`, `pet_array`, `relics_array`, `stars_*`, `skill_tree_nodes_array`, `drones_suit_*`, `idols_array`, ...), `current_floor`, `obelisk_level`, `xp_level_cap`, drone suit flags. Not in it: any balance (ores, bars, gold, gems, XP, bomb charges), the player level, times prestiged, run time or contracts completed (the Stats page shows "Times Prestiged" and "Gameplay Time" as text only). `time` is UTC days since 1899-12-30 (46373.0887 = 2026-12-17 02:07:39 UTC = 13:07 on saturn). `game_speed_multi` is not the speed the menu shows: 2.2248 in the export against 2.26 in the menu (owner, 2026-12-17 ~15:08) and auto-fire clears measured 553.8 ms apart (`tools/mark_detector.py track grpc 45`; `stats_export.measure_period` twice: 553.7 ms over 21 clears and 553.6 ms over 13 = 2.257x). It was about 1.6% low then. At 18:18 the hourly export read 2.2572 against a measured 553.5 ms (2.26), so the gap is not permanent: the export value can lag (cause unknown; the earlier skin-bonus guess is unsupported). `GAME_SPEED` is set from the measured period, not from the export; each hourly `[STATS] game speed:` line shows both.
 - Owner 2026-12-06 and the export: golden_floor_chance 100 (so every rainbow floor is a Golden Rainbow), golden_floor_multi 12.81, rainbow_floor_chance 2.5, rainbow_floor_multi 51, chain_fuel_grade 5. The export also has `is_drone_<suit>_equipped` / `_equipped_and_fueled` flags, `current_floor`, `xp_level_cap` (185) and `experience_multi`.
@@ -1973,10 +1974,11 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
 - A `Frame` of `None` or a pass while the game is not running calls each
   watcher's optional `on_gap` hook instead of its check. `stars.on_gap()`
   resets the stream and releases a rainbow hold (the old `stars.on_frame(None)`
-  call). A raising check is logged and counted while the other watchers run; a
-  check over 150 ms logs with the watcher name at most once a minute.
-  `stars.check` logs, resets and re-raises an error so the watch-list error
-  counter sees it.
+  call). A raising check is counted while the other watchers run; its error
+  line logs at most once a minute per watcher, whatever the text, naming the
+  latest error and how many were not logged since the last line. A check over
+  150 ms logs with the watcher name at most once a minute. `stars.check` logs,
+  resets and re-raises an error so the watch-list error counter sees it.
 - Frame-loop snapshot consumers:
   - Floor Auto reads `frames.latest(max_age=FLOOR_AUTO_CHECK_INTERVAL_S)` every
     5 s; after `wake()` it waits with `frames.wait_after(wake_ts, timeout=WAKE_RETRY_S,
@@ -2003,11 +2005,30 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   `test_settings_migration`, `test_autoplay`, `test_stars`, `test_replay`, and
   new `test_bot_app_startup` (feature start hooks arm without removed worker
   threads). All simulated; not run live.
-- To add a watcher: add a check function and a `Watcher` row to
-  `features/watch_list.py` in run order, then add its name to the workflow's
-  `triggers` in `config/config_workflows.py`. There is no observe-only mode;
-  verify with a Frame offline and the watch-list tests. `watch_list.names()`
-  follows the table. The `rainbow` watcher judges `core.frames.recent(3)`:
+- **Add a watcher and its workflow:**
+  1. Add `check(frame)` to the feature module (or a new module). It reads only
+     the `Frame` or state recorded from earlier watchers, never takes the
+     action lock or captures, and returns `None` for a recorded fact or a
+     short hit string. A truthy result calls
+     `workflows.on_watcher_hit(name, hit)`.
+  2. Add one `Watcher` row to `features/watch_list.py` in run order with
+     `every_s`, `needs_mine`, `says` and any `on_gap`. `watch_list.names()`
+     follows the table and `tests/test_watch_list.py` has one `TABLE` row
+     per watcher in run order (module, check, cadence, mine flag), so add
+     the row there too.
+  3. Name the watcher in the workflow's `triggers` in
+     `config/config_workflows.py` (optional `cooldown_s`, `priority` and
+     `expires_s`). Auto is off unless the definition sets
+     `enabled_default: true` or a saved Auto choice turns it on. A saved
+     `config/user_workflows.json` replaces the shipped definitions wholesale
+     and hides a new shipped workflow; only the four converted worker slugs
+     in `WORKER_AUTO_SEEDS` are restored when missing.
+  4. A new step type also needs `config/validation.py` (shape),
+     `features/workflows.py` (handler) and `STEP_TYPES` in
+     `web/static/js/dashboard-workflow-editor-core.js` (editor label).
+  5. Verify with `Frame` objects offline in the watch-list and workflow tests,
+     then reload and dry-run the workflow with mocked screens before live use.
+  The `rainbow` watcher judges `core.frames.recent(3)`:
   fewer than three frames, an off-mine frame or a span over 3 s leaves the
   rainbow time alone; all three rainbow starts or keeps it, otherwise it ends.
   `stars` clears only the catcher's last star set, never the rainbow time.
@@ -3203,6 +3224,18 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Sign rotation false hits after Founders crate claims (live saturn, 2026-12-23):
+  six `[FLOORS] the sign on floor F changed` hits occurred within 4 s of
+  `[FOUNDERS] tap sent` or `claimed` in the rotated live logs: 01:56:42 floor
+  59, 02:49:42 floor 42, 04:38:23 floor 58, 06:25:02 floor 41, 06:25:24 floor
+  47 and 07:19:09 floor 41. In every case the star-panel reads before and after
+  show the same sign (e.g. floor 41 virgo at 06:21:20, 06:25:04 and 06:25:56;
+  floor 47 cancer maxed at 06:21:20 and 06:25:56). The saved 04:38:20 and
+  04:38:25 screenshots both show floor 58 Virgo in the HUD glyph crop (x48-82,
+  y526-552), while the 04:38:23 hit fell during the 3x Experience buff/crate
+  reward animation. The detector is unchanged; a future fix should ignore HUD
+  sign frames during Founders claim/reward effects or require the sign to stay
+  different after the animation.
 - Sell page row templates (2026-12-18): `images/workflows/menu/this_prestige/sell/`
   has `row_<ore>_tpl.png` only for Lapis through Frostbite. Icebloom, Pinguinus
   and Macawrock..Pinnaclite need templates cut from a live Sell page frame
@@ -3518,7 +3551,7 @@ grouped into tracks: tap on the first detection, retap a track still seen
     switch, interval/variance and retry. Timer-derived worker state, tiles,
     switches, dashboard countdowns and settings API fields were removed. The
     persistent Notices inbox and its More badge remain; Freebie-Gems statistics
-    follow the `freebies` workflow Auto switch (`freebies_workflow_stats_active`).
+    follow the `freebies` workflow Auto switch (`workflows.sync_freebies_statistics`).
     Pitfall: removing the `freebies_toggle` command branch left a leading
     `elif` in `bot_app._dispatch`; `py_compile` caught it and it is now `if`.
     Converted-workflow tests were adapted from worker

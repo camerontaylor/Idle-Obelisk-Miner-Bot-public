@@ -123,26 +123,26 @@ def _click_with_log(cx: int, cy: int, what: str):
     return ok
 
 
-def _cycle_active(generation=None):
+def _cycle_active():
     return not _ctx["cancelled"]()
 
 
-def _cycle_wait(seconds, generation=None):
+def _cycle_wait(seconds):
     """Keep animation timing, but release a cancelled cycle within 100 ms."""
     remaining = max(0.0, float(seconds))
     while remaining > 0:
-        if not _cycle_active(generation):
+        if not _cycle_active():
             return False
         delay = min(0.1, remaining)
         time.sleep(delay)
         remaining -= delay
-    return _cycle_active(generation)
+    return _cycle_active()
 
 
-def _wait_for(ready, generation, timeout=_PAGE_WAIT_S, step=0.25):
+def _wait_for(ready, timeout=_PAGE_WAIT_S, step=0.25):
     """Poll fresh frames until ready(img) is true. Returns the frame or None."""
     for _ in range(max(1, int(timeout / step))):
-        if not _cycle_wait(step, generation):
+        if not _cycle_wait(step):
             return None
         img = _fresh_screen()
         if img is not None and ready(img):
@@ -150,18 +150,18 @@ def _wait_for(ready, generation, timeout=_PAGE_WAIT_S, step=0.25):
     return None
 
 
-def _scroll_to_top(generation):
+def _scroll_to_top():
     """Scroll area hard up (several full scrolls to reach the top)."""
     pre = int(getattr(s, "FREEBIES_SCROLL_TO_TOP_COUNT", 6))
     area = _scroll_area()
     _log(f"[FREEBIES] scrolling to top ({pre}x fast, area={area})")
     for _ in range(pre):
-        if not _cycle_active(generation):
+        if not _cycle_active():
             return False
         if not scroll_down(area=area, speed="fast"):  # finger DOWN -> list UP
             _log("[FREEBIES] scroll to top failed -> abort cycle")
             return False
-        if not _cycle_wait(0.15, generation):
+        if not _cycle_wait(0.15):
             return False
     return True
 
@@ -254,7 +254,7 @@ def _store_open(img):
     return _find(img, _STORE_READY_TPL, _STORE_READY_ROI, 0.9)["found"]
 
 
-def _open_store(generation):
+def _open_store():
     """Main menu -> Store. Returns the first Store frame or None."""
     img = _fresh_screen()
     if img is None:
@@ -270,9 +270,9 @@ def _open_store(generation):
         if not button["found"]:
             _log(f"[FREEBIES] main menu button not found (score={button['score']:.3f}) -> skipping cycle")
             return None
-        if not _cycle_active(generation) or not _click_with_log(button["cx"], button["cy"], "main menu"):
+        if not _cycle_active() or not _click_with_log(button["cx"], button["cy"], "main menu"):
             return None
-        img = _wait_for(lambda i: _find(i, _MENU_READY_TPL, _MENU_ROI)["found"], generation)
+        img = _wait_for(lambda i: _find(i, _MENU_READY_TPL, _MENU_ROI)["found"])
         if img is None:
             _log("[FREEBIES] main menu did not open -> abort cycle")
             return None
@@ -280,16 +280,16 @@ def _open_store(generation):
     if not tile["found"]:
         _log(f"[FREEBIES] Store tile not found (score={tile['score']:.3f}) -> abort cycle")
         return None
-    if not _cycle_active(generation) or not _click_with_log(tile["cx"], tile["cy"], "Store"):
+    if not _cycle_active() or not _click_with_log(tile["cx"], tile["cy"], "Store"):
         return None
     wait = max(_PAGE_WAIT_S, float(getattr(s, "FREEBIES_POST_OPEN_DELAY_S", 1.0)))
-    img = _wait_for(_store_open, generation, timeout=wait)
+    img = _wait_for(_store_open, timeout=wait)
     if img is None:
         _log("[FREEBIES] Store did not open -> abort cycle")
     return img
 
 
-def _find_pack(img, generation):
+def _find_pack(img):
     """Return (frame, pack) with the Freebie Pack row visible, or (None, None)."""
     pack = read_pack(img)
     if pack is not None:
@@ -300,7 +300,7 @@ def _find_pack(img, generation):
         _log("[FREEBIES] Freebie Pack row cut off at the bottom -> scrolling down")
     else:
         _log("[FREEBIES] Freebie Pack row not visible -> scrolling")
-        if not _scroll_to_top(generation) or not _cycle_wait(0.4, generation):
+        if not _scroll_to_top() or not _cycle_wait(0.4):
             return None, None
     attempts = int(getattr(s, "FREEBIES_SCROLL_ATTEMPTS", 4))
     area = _scroll_area()
@@ -309,13 +309,13 @@ def _find_pack(img, generation):
         pack = read_pack(img) if img is not None else None
         if pack is not None:
             return img, pack
-        if attempt == attempts or not _cycle_active(generation):
+        if attempt == attempts or not _cycle_active():
             break
         _log(f"[FREEBIES] slow-scroll searching attempt {attempt + 1}/{attempts}")
         if not scroll_up(area=area, speed="slow"):
             _log("[FREEBIES] search scroll failed -> abort cycle")
             return None, None
-        if not _cycle_wait(0.4, generation):
+        if not _cycle_wait(0.4):
             return None, None
     _log(f"[FREEBIES] Freebie Pack row NOT found after {attempts} scrolls -> abort cycle")
     return None, None
@@ -350,8 +350,8 @@ def _record_claim(amount, packs=1):
         _log(f"[FREEBIES] stats update failed: {type(e).__name__}: {e}")
 
 
-def _close_menu(generation):
-    if not _cycle_wait(getattr(s, "FREEBIES_POST_CLAIM_DELAY_S", 1.0), generation):
+def _close_menu():
+    if not _cycle_wait(getattr(s, "FREEBIES_POST_CLAIM_DELAY_S", 1.0)):
         return False
     img = _fresh_screen()
     if img is None:
@@ -366,7 +366,7 @@ def _close_menu(generation):
     if not cm["found"]:
         _log(f"[FREEBIES] close button NOT found (score={cm['score']:.3f}) -> menu stays open")
         return False
-    if not _cycle_active(generation):
+    if not _cycle_active():
         return False
     return bool(_click_with_log(cm["cx"], cm["cy"], "close-menu"))
 
@@ -383,17 +383,16 @@ def _dump(img, reason):
 
 def _run_claim_cycle() -> str:
     """One Store visit; returns a short outcome for the workflow step."""
-    generation = None
-    if not _cycle_active(generation):
+    if not _cycle_active():
         return "cancelled"
     _ctx["visit_fill"] = None
-    img = _open_store(generation)
+    img = _open_store()
     if img is None:
-        return "unavailable" if _cycle_active(generation) else "cancelled"
-    img, pack = _find_pack(img, generation)
+        return "unavailable" if _cycle_active() else "cancelled"
+    img, pack = _find_pack(img)
     if pack is None:
-        if _cycle_active(generation):
-            _close_menu(generation)
+        if _cycle_active():
+            _close_menu()
             return "not_found"
         return "cancelled"
     banked_at_start = pack["banked"]
@@ -406,13 +405,13 @@ def _run_claim_cycle() -> str:
                 _log(f"[FREEBIES] {pack['banked']} banked but Claim is dark -> not claiming")
                 _dump(img, "banked_but_dark")
             break
-        if not _cycle_active(generation):
+        if not _cycle_active():
             return "cancelled"
         if not _click_with_log(*pack["claim"], "claim-button"):
-            return "cancelled" if not _cycle_active(generation) else "tap_failed"
+            return "cancelled" if not _cycle_active() else "tap_failed"
         after = None
         for _attempt in range(6):
-            if not _cycle_wait(0.3, generation):
+            if not _cycle_wait(0.3):
                 return "cancelled"
             frame = _fresh_screen()
             after = read_pack(frame) if frame is not None else None
@@ -447,7 +446,7 @@ def _run_claim_cycle() -> str:
                     "-> the gauge watcher asks again after its cooldown", "FULL")
             _dump(img, "full_not_claimed")
             outcome = "full_not_claimed"
-    closed = _close_menu(generation)
+    closed = _close_menu()
     if outcome == "claimed" and not closed:
         return "claimed_not_closed"
     return outcome

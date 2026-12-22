@@ -54,7 +54,7 @@ Decisions and deviations from the brief, each with its evidence:
   Measured on saturn with real 900 x 1600 frames, gRPC call excluded:
   `capture_screen` gray 35.2 -> 5.6 ms, color 25.2 -> 1.0 ms (medians).
   Until the file lands the frame is the slot's pending frame: cache reads
-  serve it with its capture time as age, `slot_time` reports it, and the
+  serve it with its capture time as age, and the
   frame loop publishes its `Frame` before the PNG write finishes. The
   dashboard viewer keeps showing the last written file. The file gets the capture time as
   mtime. Every publication of a slot takes a sequence number; a deferred

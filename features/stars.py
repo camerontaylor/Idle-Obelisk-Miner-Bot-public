@@ -92,7 +92,6 @@ def _blocked() -> str:
 
 def _status(text):
     state.star_catcher_status = text
-    state.star_catcher_last_check_ts = time.time()
 
 
 def _grainbow(reason, force=False):
@@ -105,7 +104,7 @@ def _grainbow(reason, force=False):
         return False
     _grainbow_ts = time.time()
     from features import workflows
-    queued = workflows.queue_run("grainbow_fire", priority="urgent", expires_s=60, source=f"stars worker: {reason}")
+    queued = workflows.queue_run("grainbow_fire", priority="urgent", expires_s=60, source=f"stars watcher: {reason}")
     _log(f"[GRAINBOW] {reason} -> fire Transmuter + Plenty ({'queued' if queued else 'not queued'})")
     return bool(queued)
 

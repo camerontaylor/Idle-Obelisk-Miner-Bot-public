@@ -9,13 +9,15 @@ Pause mode (the button at drone_pause.BUTTON):
                         pause mode (BOMB_GRAINBOW_PAUSE_MODE)
    last otherwise     - off
 
-A guessed floor leaves the mode as it is (the star worker also leaves an
+A guessed floor leaves the mode as it is (the stars watcher also leaves an
 active pause alone; features/floors._manage_drone_mode keeps that guard).
 Owner 2026-12-12: `grainbow_fire` fires only from this mode button, never
 from the rightmost "all drones paused" toggle; the fixed toggles below do
 not read it as a trigger.
 
-Suits (phase 4d, docs/DRONE_SUIT_PROTOCOL.md; the strategy's `drones.protocol`
+Suits (up to three since the third drone, owner 2026-12-22; the pairs below
+are the first two of each row, the third is in config/strategies.SUIT_PROTOCOLS;
+phase 4d, docs/DRONE_SUIT_PROTOCOL.md; the strategy's `drones.protocol`
 names the rows, top row wins):
 
    0 golden clear    - a golden rainbow floor is being cleared and
@@ -36,6 +38,9 @@ names the rows, top row wins):
                        its star floor; owner 2026-12-20: the only row that
                        wears Starburst)
    4 always          - every other bomb
+
+Below the deepest floor with minable veins Frogger replaces Veinseeker
+(owner 2026-12-22, `_for_depth`).
 
 Protocol `stars_gold` (owner 2026-12-12: super stars and gold; 2026-12-16:
 Midas only with Plenty): Plenty in use (auto-fire or pulsed) -> Chain
@@ -167,8 +172,21 @@ def _condition_holds(condition, f):
     return False
 
 
+def _for_depth(condition, suits, f):
+    """Owner 2026-12-22: "if out of the depth where veins can even be mined
+    then use frogger in the place of veinseeker". Only on an exact floor below
+    the last minable vein floor (`cfg["veins_last_floor"]`, None: unknown). Not
+    on the vein farm row: a target farming veins stands on a vein floor, and
+    the export can lag behind a zone that was just unlocked."""
+    last = f.cfg.get("veins_last_floor")
+    if (condition == "vein_farm" or not last or not f.floor_exact or f.floor is None
+            or f.floor <= int(last) or "frogger" in suits):
+        return suits
+    return tuple("frogger" if name == "veinseeker" else name for name in suits)
+
+
 def suit(f):
-    """(want, urgent, why): the pair to wear (one or two suit names), whether
+    """(want, urgent, why): the suits to wear (two or three names, by priority), whether
     it is urgent (a golden clear is about to fire, so no hold), and the row
     that decided. `want` None means the suits are left as they are.
 
@@ -201,5 +219,6 @@ def suit(f):
                                        f"the clear ({protocol})")
     for condition, pair in rows:
         if _condition_holds(condition, f):
+            pair = _for_depth(condition, pair, f)
             return pair, False, f"{condition}: {'+'.join(pair)} ({protocol})"
     return None, False, f"{protocol}: no row holds, suits left as is"

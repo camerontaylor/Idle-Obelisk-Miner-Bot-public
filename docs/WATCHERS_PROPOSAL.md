@@ -1,9 +1,9 @@
 # Design: one frame loop, watchers and triggered workflows
 
 Status 2026-12-22: **accepted by the owner**, including workers as workflows, the
-single dashboard list and the removal of the Workflows master switch. PRs 1-4
-are merged and live; PR 5 is merged; PR 6 is in review. "Build plan" below has
-the pull requests and their state. This replaces the
+single dashboard list and the removal of the Workflows master switch. PRs 1-5
+are merged; PR 6 is merged (#141); the audit follow-up PR 7 is open. "Build
+plan" below has the pull requests and their state. This replaces the
 proposal of 2026-12-03 (its text is in the git history of this file). Kept from
 it: the trigger queue (`workflows.queue_run`), the `trigger_workflow` step and
 the watcher host (`features/watchers.py`).
@@ -111,7 +111,7 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 |---|---|---|---|
 | `game_running` | 1.5 s | 1.5 | records |
 | `stars` (track, rainbow hold, tap) | every frame | 0 | taps |
-| `floor_banner` | every frame | 0 | records |
+| `floor_banner` | every frame | 0 | records, returns a hit |
 | `sign_rotation` | every frame | 0 | `floor_manager` |
 | `floor_look` | 10 s | 1, looks every 10 s | records |
 | `level` | 60 s, and 5 s in the prestige watcher | 5 | records |
@@ -120,7 +120,8 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `buff_bomb_recharge` | every frame | 0 | `buff_totem` |
 | `starburst_buff`, `resource_panel` | every frame | 0 | records |
 | `buff_zone_capture` | 1 s | 1 | records |
-| `drone_pause`, `super_star_log`, `rainbow` | 2 s | 2 | records |
+| `drone_pause`, `super_star_log` | 2 s | 2 | records, returns a hit |
+| `rainbow` | 2 s | 2 | records, returns a hit |
 | `stats_panel_closed` | 30 s | 30 | `stats_panel_open` |
 | `challenge_ready` | 30 s | 30 | `challenge_claim` |
 | `freebie_gauge` | 30 s | 10 | `freebies` |
@@ -166,7 +167,8 @@ Details that matter:
   `rainbow burst` otherwise) and logs/saves a burst as before.
 - **`lootbug_visible`** also hits on an open Buy dialog and on banked lootbugs, so
   it has `needs_mine=False`. No hit on a rainbow floor while a drone pause mode is
-  set.
+  set. After an exhausted Buy search the watcher ignores an open Buy dialog for
+  60 s (`_BUY_DIALOG_SUPPRESS_S`), while a visible Lootbug still hits.
 - **`founders_crate`** has `needs_mine=False` because a crate can fall over an open
   Buy dialog and cover its button. No hit while a full-screen menu is open (the
   test Lootbug uses, `_menu_open`). **`notice_visible`** also has
@@ -229,9 +231,14 @@ toggle command and tile go.
   pause is lost on purpose: a totem used later would be wasted.) Runs that were
   queued before the pause survive it, as today.
 - **Priority stays `normal` for the four converted workers.** `urgent` makes bomb
-  rotations with `yield_urgent` stop half-way until their next interval; that is
-  meant for Grainbow. A normal triggered run is listed in `workflows_waiting` once
-  an attempt came back busy, as timer runs are, so Smart Craft yields to it. Do not
+  rotations with `yield_urgent` stop half-way; a queued feature or manual run
+  then stays queued and starts again from step 1 after the urgent one, at
+  most twice more and until its expiry, while a timer or watcher run's next
+  interval does the rest. That is meant only for repeatable workflows such as
+  the bomb rotation; do not set `yield_urgent` on a step that must not be
+  repeated. It is meant for Grainbow. A normal triggered run is listed in
+  `workflows_waiting` once an attempt came back busy or yielded to retry, as
+  timer runs are, so Smart Craft yields to it. Do not
   list every queued run there: mine holds, the overlay guard and the transmute
   hold read it too.
 - **One lock rule.** The four steps use the engine's lock at the first tap, like
@@ -255,11 +262,15 @@ toggle command and tile go.
   2026-12-12 that a watcher starts it whatever its switch says. (It is on.)
 - **Old definitions** are translated when loaded, for `config/user_workflows.json`:
   `inactive` or the old `manual_only` gives no timer whatever `interval_s` says, otherwise
-  `interval_s` and `interval_variance_pct` become an `every_s` entry; `display` is
-  dropped. Then the watcher triggers of the shipped definition with the same slug
-  are added. If there are any, `inactive` and `enabled_default` are taken from the
-  shipped definition too: its watcher starts it today whatever those two say. The shipped definitions are converted by hand, and the
-  editor saves the new form.
+  `interval_s` and `interval_variance_pct` become an `every_s` entry, except that
+  no timer is added when the shipped definition with the same slug has watcher
+  triggers and no timer; `display` is dropped. Then the watcher triggers of the
+  shipped definition are added. If there are any, `inactive` and `enabled_default`
+  are taken from the shipped definition too: its watcher starts it today whatever
+  those two say. A saved collection missing `founders`, `lootbug`, `freebies` or
+  `notices` gets those shipped worker definitions restored at load with one
+  warning, while a saved definition for the slug is kept. The shipped definitions
+  are converted by hand, and the editor saves the new form.
 - **Hit record:** `_note_hit` counts for every workflow, and the four steps call it.
   Gem statistics follow the `freebies` switch, as they follow the toggle today.
 
@@ -340,16 +351,18 @@ replaces**; there is no clean-up stage at the end.
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (simulated tests only).** | 1, 2 | merged 2026-12-22 (#138), live |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go. **Built 2026-12-22 (simulated tests only).** | 3 | merged 2026-12-22 (#140), live |
 | 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (simulated tests only).** | 3 (merged after 4) | merged 2026-12-22 (#139) |
-| 6 | **Dashboard list** and the Home line. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 5 | in review (#141) |
+| 6 | **Dashboard list** and the Home line. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 5 | merged 2026-12-22 (#141) |
+| 7 | **Audit follow-ups.** Inactive definitions skipped, watcher hit record, three-low level-drop guard, rate-limited watcher errors, editor step labels and condition fields, keyboard card headers, queued helpers, one preview run, removed dead names and old Freebies settings, and documentation corrections. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 6 | open (this PR) |
 
 PRs 1 and 2 can be built at the same time, and so can 4 and 5. Until PR 6 the
 dashboard must stay usable: PR 2 removes the master button, PR 5 removes a worker's
 tile when its row appears in the workflow list.
 
-**Deploys** (by the automator, `obelisk-bot restart`): after PRs 1, 2, 4 and 6. Each
-is a fast-forward of `runtime`; rollback is the previous commit and the copied files.
-PRs 1 and 2 are deployed apart, so a star regression and a workflow regression
-cannot be confused.
+**Deploys** (by the automator, `obelisk-bot restart`): after PRs 1, 2, 4 and 6.
+Each deploy rebases `runtime` onto `main` (runtime carries its own commits, so
+it is not a fast-forward), pushes it with `--force-with-lease` and restarts;
+rollback is the previous commit and the copied files. PRs 1 and 2 are deployed
+apart, so a star regression and a workflow regression cannot be confused.
 
 ### Notes for PR 1
 
@@ -434,8 +447,9 @@ cannot be confused.
   `fired`, `error_log` and the old trigger fields are gone. The `watchers.NAMES`
   shim is removed; callers use `watch_list.names()` and `watch_list.watchers()`.
   A hit calls `workflows.on_watcher_hit(name, hit)`;
-  errors and slow checks (>150 ms, logged at most once a minute per watcher)
-  carry the watcher name.
+  errors (at most once a minute per watcher, with the latest error and how
+  many were not logged since the last line) and slow checks (>150 ms, at most
+  once a minute per watcher) carry the watcher name.
 - `stars` is a watcher with `check(frame)` and `on_gap()`; the old
   `stars.on_frame` name and `stars.register_watchers()` are gone. Off the mine
   its check still pushes the frame to the stream, ends tracks, records status

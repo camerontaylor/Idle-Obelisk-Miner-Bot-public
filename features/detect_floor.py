@@ -104,7 +104,7 @@ _banner_refs = None        # floor -> (box, split) half-size crops from images/f
 _banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
 _banner_doubt = None        # (floor, frame time) of a deep jump read once, waiting for a second frame
 _last_mine_frame = None    # last mine frame a look or banner check saw (for audit saves)
-_banner_lock = threading.Lock()  # the worker and the star stream both read banners
+_banner_lock = threading.Lock()  # banner readers (the watch loop and floor reads) share this lock
 
 
 def _log(msg, level=None):
@@ -408,7 +408,7 @@ def _audit(panel, tracked, stale, tracked_source, age=None):
 def note(floor, source="event", img=None):
     """An exact floor: a banner read, a Floor Select read, a floor tap or a
     prestige. For "panel" and "move" a mine frame is learned as a sample of
-    the floor: `img` at once, otherwise the next mine frame the worker sees
+    the floor: `img` at once, otherwise the next mine frame the loop sees
     (after the floor-change banner for a move). Never raises: callers are
     game actions."""
     global _pending, _candidate, _misses
@@ -722,9 +722,9 @@ def _consider_banner(img, frame_ts, on_mine=None):
 
 def offer_frame(frame):
     """A frame the watch loop captured (every ~0.43 s). The floor-change
-    banner shows for about a second, so the worker's own reads (every
-    ~15 s on a climb) caught 9 of 38 banners (2026-12-11 11:16-11:20); the
-    stream sees most of them, often on two frames in a row, which also
+    banner shows for about a second, so the 1 s floor look misses some (the
+    old 15 s worker reads caught 9 of 38 banners on 2026-12-11 11:16-11:20);
+    the loop sees most of them, often on two frames in a row, which also
     satisfies the deep-jump second-frame rule. Never raises: the caller is
     the watch list."""
     try:

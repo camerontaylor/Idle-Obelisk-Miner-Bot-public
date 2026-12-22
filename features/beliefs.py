@@ -238,7 +238,7 @@ def drone_beliefs(r):
     try:
         from features import catcher
         lasting = catcher.rainbow_lasting()
-        out["rainbow_lasting_s"] = Belief(round(lasting, 1), "catcher (star worker frames)",
+        out["rainbow_lasting_s"] = Belief(round(lasting, 1), "catcher (stars watcher frames)",
                                           r.now - lasting if lasting else None)
     except Exception:
         out["rainbow_lasting_s"] = Belief(0.0, "catcher unavailable", None, False)
@@ -255,6 +255,19 @@ def workflow_beliefs(r):
         enabled = rt.get("enabled", False) is True
         out[f"wf.{name}"] = r.memory(f"wf.{name}", enabled, "state.workflows")
     return out
+
+
+def veins_last_floor(setting):
+    """The deepest floor whose veins can be mined (suits, owner 2026-12-22):
+    the export's research count, else `setting` (veins_unlocked_to, which the
+    owner may keep lower to limit star tracking). None: unknown."""
+    try:
+        from features import game_data
+        from game import zones
+        last = zones.veins_last_floor(game_data.export_value("vein_researched_array", permanent=True))
+    except Exception:
+        last = None
+    return last if last is not None else setting
 
 
 def config_belief(step=None):
@@ -311,6 +324,7 @@ def config_belief(step=None):
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
         cfg["star_zone"], cfg["vein_excess"] = None, None
+    cfg["veins_last_floor"] = veins_last_floor(cfg["star_max_floor"])
     # The Deep Delve hold: one source for the claim's expiry, the actuator's
     # `floor_hold_until` and its landed-jump tolerance (audit B8). Phase 4b
     # removed the click_template `hold_floor_s` side effect, so the workflow
