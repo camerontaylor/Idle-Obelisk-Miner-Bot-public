@@ -617,17 +617,20 @@ class PassiveTapTests(unittest.TestCase):
 
     def test_never_overlaps_a_running_input_and_drops_the_stale_aim(self):
         spans = []
+        entered = threading.Event()
 
         def slow_adb(*args):
             start = time.time()
-            time.sleep(0.2 if "999" in args else 0.0)  # a 200 ms hold from a workflow
+            if "999" in args:   # a 200 ms hold from a workflow
+                entered.set()
+                time.sleep(0.2)
             spans.append((start, time.time(), args))
 
         self.adb.side_effect = slow_adb
         since = time.time()
         hold = threading.Thread(target=self.tapper.send_input, args=("swipe", 999, 999, 999, 999, 200))
         hold.start()
-        time.sleep(0.05)   # the passive tap arrives while the hold is in progress
+        self.assertTrue(entered.wait(1.0), "the hold did not reach adb")
         result = self.tapper.passive_tap(300, 400, since_ts=since, settle_s=0.0)
         hold.join()
         self.assertEqual(result, "skipped")   # the hold may have changed the screen
