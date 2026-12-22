@@ -135,8 +135,8 @@ class StarParkedLivePathTest(unittest.TestCase):
     view to the facts; deploy 173ff3e did not, so a star park kept Elixir +
     Void."""
 
-    def settle(self, activity, parked):
-        p = {"floor": 55, "exact": True, "hunting": False, "cfg": {}, "hold_mode": "off",
+    def settle(self, activity, parked, floor=55, cfg=None):
+        p = {"floor": floor, "exact": True, "hunting": False, "cfg": cfg or {}, "hold_mode": "off",
              "decided": False, "applied": "exp", "force": False}
         decision = types.SimpleNamespace(activity=activity)
         with mock.patch.object(floors, "last_decision", (decision, {})), \
@@ -153,6 +153,15 @@ class StarParkedLivePathTest(unittest.TestCase):
         want, settle = self.settle("star_park", True)
         self.assertEqual(want, ("elixir", "starburst", "void"))
         self.assertEqual(settle.call_args.args[4], ("elixir", "starburst", "void"))
+
+    def test_frogger_below_the_minable_veins(self):
+        """Owner 2026-12-22, through the live cfg (`floors._table_cfg`)."""
+        with mock.patch("features.game_data.export_value", return_value=12.0):
+            cfg = floors._table_cfg()
+        for floor, third in ((78, "veinseeker"), (79, "frogger")):
+            want, settle = self.settle("climb", False, floor=floor, cfg=cfg)
+            self.assertEqual(want, ("elixir", "void", third))
+            self.assertEqual(settle.call_args.args[4], want)
 
     def test_off_a_park_no_starburst(self):
         self.assertEqual(self.settle("climb", False)[0], ("elixir", "void", "veinseeker"))

@@ -143,10 +143,14 @@ def export_mtime():
     return export_with_mtime()[1]
 
 
-def export_value(key):
+def export_value(key, permanent=False):
     """One value of the export's `stats`: "name" or "name[index]" for an
-    array entry. A number (float) or None when absent or not a number."""
+    array entry. A number (float) or None when absent or not a number.
+    `permanent`: a prestige does not reset the value, so an export from before
+    the last one still counts."""
     data = export()
+    if data is None and permanent and not (_EXPORT_PATH is None and os.environ.get("OBELISK_NO_DEVICE")):
+        data = _export_cache["data"]     # just read by export(), only too old for run values
     if not data:
         return None
     name, index = str(key).strip(), None

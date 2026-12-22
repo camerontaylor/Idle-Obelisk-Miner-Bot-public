@@ -13,6 +13,14 @@
 > | `star_parked` | Elixir + Starburst + **Void** | same |
 > | `always` | Elixir + Void + **Veinseeker** | same |
 >
+> **Frogger below the veins** (owner, same day: "if out of the depth where
+> veins can even be mined then use frogger in the place of veinseeker"): on an
+> exact floor below the deepest unlocked vein zone the `always` row is Elixir +
+> Void + Frogger. The depth is the stats export's `vein_researched_array`
+> (12 = Jurassic, floor 78), else the setting `veins_unlocked_to`. The vein
+> farm row keeps Veinseeker. The interim switcher (SUIT_SWITCH, off) has no
+> floor and does not do this.
+>
 > Elixir is now worn in every row, so its random buffs never stop, and any
 > `stars_bars` row change swaps at most one suit. The slot count is read from
 > "Capped!" (`drone_suits.slots_full`); a two-slot account wears the first two.

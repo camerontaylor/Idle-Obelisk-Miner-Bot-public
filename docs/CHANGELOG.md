@@ -375,6 +375,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   run and passed in the broad run and a lone rerun. Simulated only; no
   live device, game or bot run.
 
+### Drone suits: Frogger instead of Veinseeker below the minable veins (owner, runtime)
+
+- Owner 2026-12-22: "if out of the depth where veins can even be mined then use frogger in the place of veinseeker."
+- Change (features/policy/drones.py `_for_depth`, features/beliefs.py, game/zones.py `veins_last_floor`): on an exact floor below the last unlocked vein zone, "otherwise" is Elixir + Void + Frogger. The depth comes from the export's `vein_researched_array` (12 at 21:32, Jurassic, floor 78), else `veins_unlocked_to` (66 locally, lower than what is unlocked). The vein farm row keeps Veinseeker.
+- Limits: the last floors of the World 3 zones (78, 84, 90, 96, 102) are inferred from the ore chains. After a new zone is unlocked, the change follows the next stats export.
+- Checks: new tests in test_policy_chain_drones. Not yet seen in game.
+
 ### Drone suits: three worn at once (owner, runtime)
 
 - Owner 2026-12-22: "It is now possible to have 3 drone skills at once ... update support to handling 3 in all cases."

@@ -294,6 +294,36 @@ class SuitTableTest(unittest.TestCase):
         paused = dataclasses.replace(live(paused=True, applied="veinmorph"), target_veins=True)
         self.assertIsNone(drones.suit(paused)[0])
 
+    def test_frogger_replaces_veinseeker_below_the_minable_veins(self):
+        """Owner 2026-12-22. Unknown depth or floor keeps the Veinseeker."""
+        vein, frog = ("elixir", "void", "veinseeker"), ("elixir", "void", "frogger")
+        for protocol in ("stars_gold", "stars_bars"):
+            rows = strategy(drones={"protocol": protocol})
+            for floor, last, want in ((78, 78, vein), (79, 78, frog), (89, 78, frog), (89, None, vein),
+                                      (47, 78, vein), (None, 78, vein)):
+                f = live(floor=floor, exact=floor is not None, applied="exp", strategy=rows,
+                         cfg={"veins_last_floor": last})
+                self.assertEqual(drones.suit(f)[0], want, (protocol, floor, last))
+            deep = live(floor=89, applied="exp", strategy=rows, cfg={"veins_last_floor": 78})
+            self.assertIn("frogger", drones.suit(deep)[2])
+            plenty = live(floor=89, applied="plenty", strategy=rows, cfg={"veins_last_floor": 78})
+            self.assertNotIn("frogger", drones.suit(plenty)[0])
+            # a vein farm in a zone the export does not know yet keeps it
+            farm = dataclasses.replace(deep, target_veins=True)
+            self.assertEqual(drones.suit(farm)[0], ("veinseeker", "void", "elixir"))
+
+    def test_veins_last_floor_from_the_export_else_the_setting(self):
+        from features import beliefs, game_data
+        from game import zones
+        for count, last in ((7, 48), (9, 60), (10, 66), (11, 72), (12.0, 78), (13, 84), (99, 102),
+                            (0, None), (None, None)):
+            self.assertEqual(zones.veins_last_floor(count), last, count)
+        with mock.patch.object(game_data, "export_value", return_value=12.0):
+            self.assertEqual(beliefs.veins_last_floor(66), 78)
+        with mock.patch.object(game_data, "export_value", return_value=None):
+            self.assertEqual(beliefs.veins_last_floor(66), 66)
+            self.assertIsNone(beliefs.veins_last_floor(None))
+
     def test_protocol_off_has_no_rows(self):
         rows = strategy(drones={"protocol": "off"})
         self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))

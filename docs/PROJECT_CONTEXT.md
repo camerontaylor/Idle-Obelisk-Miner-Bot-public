@@ -1338,7 +1338,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   Elixir; `plenty_in_use` -> Chain Bomber + Midas + Elixir (`stars_gold`) or
   Chain Bomber + Void + Elixir (`stars_bars`); `star_parked` -> Elixir +
   Starburst + Void; `always` -> Elixir + Void + Veinseeker for every other
-  known slot (Veinmorpher, Exp, Transmuter, destructive, off). Rows name two
+  known slot (Veinmorpher, Exp, Transmuter, destructive, off), with Frogger
+  for Veinseeker below the deepest minable vein floor
+  (`cfg["veins_last_floor"]`, owner 2026-12-22). Rows name two
   or three suits in priority order (third drone, 2026-12-22); with two slots
   the first two are worn. `veinmorph_in_use` and
   `transmuter_in_use` remain conditions for other protocols; no row holding

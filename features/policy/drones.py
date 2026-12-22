@@ -39,6 +39,9 @@ names the rows, top row wins):
                        wears Starburst)
    4 always          - every other bomb
 
+Below the deepest floor with minable veins Frogger replaces Veinseeker
+(owner 2026-12-22, `_for_depth`).
+
 Protocol `stars_gold` (owner 2026-12-12: super stars and gold; 2026-12-16:
 Midas only with Plenty): Plenty in use (auto-fire or pulsed) -> Chain
 Bomber + Midas, every other known slot -> Elixir + Starburst (row 4; was
@@ -169,6 +172,19 @@ def _condition_holds(condition, f):
     return False
 
 
+def _for_depth(condition, suits, f):
+    """Owner 2026-12-22: "if out of the depth where veins can even be mined
+    then use frogger in the place of veinseeker". Only on an exact floor below
+    the last minable vein floor (`cfg["veins_last_floor"]`, None: unknown). Not
+    on the vein farm row: a target farming veins stands on a vein floor, and
+    the export can lag behind a zone that was just unlocked."""
+    last = f.cfg.get("veins_last_floor")
+    if (condition == "vein_farm" or not last or not f.floor_exact or f.floor is None
+            or f.floor <= int(last) or "frogger" in suits):
+        return suits
+    return tuple("frogger" if name == "veinseeker" else name for name in suits)
+
+
 def suit(f):
     """(want, urgent, why): the suits to wear (two or three names, by priority), whether
     it is urgent (a golden clear is about to fire, so no hold), and the row
@@ -203,5 +219,6 @@ def suit(f):
                                        f"the clear ({protocol})")
     for condition, pair in rows:
         if _condition_holds(condition, f):
+            pair = _for_depth(condition, pair, f)
             return pair, False, f"{condition}: {'+'.join(pair)} ({protocol})"
     return None, False, f"{protocol}: no row holds, suits left as is"
