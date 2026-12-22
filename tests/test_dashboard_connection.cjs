@@ -156,6 +156,55 @@ test('On demand uses the shared + / - marker and remembers its fold across reloa
   assert.equal(h.elements.get('tog-wf-demand').textContent, '+');
 });
 
+test('card headers are keyboard focusable and toggle with Enter or Space', () => {
+  const headers=[], bodies=new Map();
+  const makeHeader=onclick=>{
+    const attrs={onclick}, handlers={};
+    return {
+      dataset:{}, tabIndex:-1, clicks:0,
+      getAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name)?attrs[name]:null;},
+      hasAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name);},
+      setAttribute(name,value){attrs[name]=String(value);},
+      addEventListener(name,fn){(handlers[name]||(handlers[name]=[])).push(fn);},
+      dispatch(name,event){for(const fn of handlers[name]||[])fn(event);},
+      click(){this.clicks++;this.dispatch('click',{});},
+    };
+  };
+  const body={classList:{contains(){return false;}}};
+  bodies.set('body-more',body);
+  const document={
+    addEventListener(){}, querySelector(){return null;},
+    getElementById(id){return bodies.get(id)||null;},
+    querySelectorAll(sel){
+      if(sel==='.card-hdr[onclick*="toggleCard("]') return headers;
+      if(sel==='.card-hdr[data-card-id]') return headers.filter(h=>h.dataset.cardId);
+      return [];
+    },
+  };
+  const context=vm.createContext({io(){return {on(){},connect(){},emit(){}};},document,
+    localStorage:{getItem(){return null;},setItem(){}},setTimeout(){return 1;},clearTimeout(){}});
+  vm.runInContext(source,context);
+  const hdr=makeHeader('toggleCard("more")');
+  headers.push(hdr);
+  context.initCardHeaders();
+  assert.equal(hdr.dataset.cardId,'more');
+  assert.equal(hdr.tabIndex,0);
+  assert.equal(hdr.getAttribute('role'),'button');
+  assert.equal(hdr.getAttribute('aria-controls'),'body-more');
+  assert.equal(hdr.getAttribute('aria-expanded'),'true');
+  let prevented=0;
+  hdr.dispatch('keydown',{target:hdr,key:'Enter',preventDefault(){prevented++;}});
+  hdr.dispatch('keydown',{target:hdr,key:' ',preventDefault(){prevented++;}});
+  assert.equal(prevented,2);
+  assert.equal(hdr.clicks,2);
+  hdr.dispatch('keydown',{target:{},key:'Enter',preventDefault(){prevented++;}});
+  assert.equal(prevented,2);
+  assert.equal(hdr.clicks,2);
+  context.initCardHeaders();
+  hdr.dispatch('keydown',{target:hdr,key:'Enter',preventDefault(){prevented++;}});
+  assert.equal(hdr.clicks,3,'initialising twice does not bind the key handler twice');
+});
+
 function commandHarness(){
   let now=1000000, nextTimer=1, answer=true;
   const timers=new Map(), listeners=new Map(), commands=[], confirms=[];

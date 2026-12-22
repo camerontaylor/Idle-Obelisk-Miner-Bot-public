@@ -111,6 +111,41 @@ function toggleCard(id) {
   tog.textContent = collapsed ? '+' : '−';
   cardStates[id] = collapsed;
   saveCardStates();
+  _syncCardExpanded(id);
+}
+
+function _syncCardExpanded(id) {
+  const body = document.getElementById('body-'+id);
+  if (!body || !document.querySelectorAll) return;
+  document.querySelectorAll('.card-hdr[data-card-id]').forEach(hdr => {
+    if (hdr.dataset && hdr.dataset.cardId === id) {
+      hdr.setAttribute('aria-expanded', body.classList.contains('collapsed') ? 'false' : 'true');
+    }
+  });
+}
+
+function initCardHeaders() {
+  if (!document.querySelectorAll) return;
+  document.querySelectorAll('.card-hdr[onclick*="toggleCard("]').forEach(hdr => {
+    if (hdr.dataset && hdr.dataset.cardId) return;
+    const match = String(hdr.getAttribute('onclick') || '').match(/toggleCard\(['"]([^'"]+)['"]\)/);
+    const id = match && match[1];
+    if (!id) return;
+    hdr.dataset.cardId = id;
+    if (!hdr.hasAttribute('tabindex')) hdr.tabIndex = 0;
+    if (!hdr.hasAttribute('role')) hdr.setAttribute('role', 'button');
+    const body = document.getElementById('body-'+id);
+    if (body && !hdr.hasAttribute('aria-controls')) hdr.setAttribute('aria-controls', 'body-'+id);
+    _syncCardExpanded(id);
+    hdr.addEventListener('keydown', event => {
+      if (event.target !== hdr) return;
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault();        // Space must not scroll the page
+        hdr.click();
+      }
+    });
+    hdr.addEventListener('click', () => _syncCardExpanded(id));
+  });
 }
 
 /* Touch screens have no hover: tapping a status tile or row shows its tooltip.
@@ -190,7 +225,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var ib=document.getElementById('gs-info-btn');if(ib)ib.style.display='none';
     var vt=document.getElementById('gs-vis-toggles');if(vt)vt.style.display='none';
   }
-  if(document.body&&typeof window!=='undefined'){initViews();initTips();}
+  if(document.body&&typeof window!=='undefined'){initCardHeaders();initViews();initTips();}
   socket.connect();
 });
 
