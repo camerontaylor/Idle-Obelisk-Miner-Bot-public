@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### `catch_stars` and the workflow field `inactive` removed (owner 2026-12-23; branch `cleanup/catch-stars-inactive`)
+
+- Problem: `catch_stars` was superseded by the `stars` watcher and stayed off;
+  `inactive` said the same as an empty `triggers` list, so every reader had to
+  check both.
+- Change:
+  - Removed the `catch_stars` workflow, its `catch_moving` step (no other
+    workflow used it; `event_collect` taps snowflakes with its own code) and
+    `catcher.catch`.
+  - Removed `inactive` from the definitions, validation, scheduler, watcher
+    hits, dashboard state and list, and the editor (checkbox, **Hide
+    Inactive** button, labels). A workflow without triggers runs on demand
+    only, as before.
+  - Old saved collections still load: `inactive: true` leaves the workflow
+    without a timer (old form) or without triggers (`triggers` form), the key
+    is dropped, and a saved `catch_stars` is dropped.
+- Behaviour differences for a saved collection: an enabled step of a formerly
+  inactive workflow must now be complete (use the step's own disabled flag for
+  a draft), and a custom workflow with a `catch_moving` step, or one that calls
+  `catch_stars`, is rejected. The live bot has no saved collection.
+- Verified: named Python tests (417) and all JavaScript tests, simulated only.
+
 ### PR #142 review round 3 (code through `9ed265ef`; branch `frame-loop/7-audit`)
 
 - Problem: round 2 found a yielded retry could spend its two retries while
@@ -126,8 +148,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   | PRs 5 and 6, 06:00 | 26 of 27 | Lootbug 13 bought, 1 banked; first Store visit clean |
   | PR 7, 08:31 | 69 of 69 | 13 Lootbug hits, 13 runs |
 
-- Not seen live yet: the bomb rotation that gives way after a Founders claim and
-  comes back (PR 7); no crate fell in that hour.
+- The bomb rotation that gives way after a Founders claim and comes back (PR 7)
+  was seen live on 2026-12-23, 10:01:12 to 10:01:20: it gave way to
+  `floor_manager`, was queued again (retry 1 of 2) and fired battery, gem,
+  cherry, battery and D20 once.
 - `tests/test_bot_app_startup.py` failed when it ran in one process with
   `test_freebies` and `test_stars`: it patched the package attribute, while
   `bot_app` imports from `sys.modules`. It now takes its modules with

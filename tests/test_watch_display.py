@@ -48,7 +48,7 @@ class WatchDisplayTests(unittest.TestCase):
         self.assertEqual(rt["hits_today"], 1)
 
     def test_hits_inside_a_called_helper_if_do_not_count(self):
-        self.w.cfg_wf.WORKFLOWS["helper"] = {"inactive": True, "steps": [TAP, IF_OK]}
+        self.w.cfg_wf.WORKFLOWS["helper"] = {"steps": [TAP, IF_OK]}
         rt = self.run_due("watched", {"steps": [{"type": "call_workflow", "target": "helper"}]})
         self.assertNotIn("last_hit_ts", rt)
 

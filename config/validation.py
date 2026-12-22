@@ -565,7 +565,7 @@ STEPS = {
                        "veins": optional(_vein_zones)},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
-                   "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},
+                   "prefer_floors": optional(text)},
     "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe"), "label": text},
     "sell_surplus": {},
     "exp_gain": {},
@@ -602,7 +602,7 @@ def _validate_triggers(value, path):
 
 
 WF = {"name": text, "description": text, "order": number(-100000, integer=True),
-      "enabled_default": boolean, "inactive": boolean,
+      "enabled_default": boolean,
       "ignore_action_lock": boolean, "yield_urgent": boolean,
       "triggers": _validate_triggers,
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
@@ -695,7 +695,7 @@ def _validate_settle(value, path, enabled):
         _error(path, "use_prev_screenshot is not allowed in a settle (it needs fresh frames)")
 
 
-def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_depth=MAX_IF_DEPTH):
+def _validate_steps(steps, path, definitions, depth=0, disabled=False, max_if_depth=MAX_IF_DEPTH):
     if not isinstance(steps, list):
         _error(path, "expected list of steps")
     for i, step in enumerate(steps):
@@ -724,8 +724,8 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
         if kind == "target_upgrade" and step.get("farm_floor") not in (None, "") \
                 and step.get("page") != "upgrades":
             _error(f"{sp}.farm_floor", "only for page upgrades")
-        disabled = inactive or step.get("_disabled", False)
-        if not disabled:
+        step_disabled = disabled or step.get("_disabled", False)
+        if not step_disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),
                         "rainbow_check": ("roi",), "hold_and_wiggle": ("roi",),
                         "call_workflow": ("target",), "trigger_workflow": ("target",),
@@ -739,10 +739,10 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
         if kind in ("click_template", "click_rotating") and step.get("template"):
             relative_path(step["template"], f"{sp}.template")
         if kind in ("click_template", "tap_xy") and step.get("expect") not in (None, ""):
-            _validate_expect(step["expect"], f"{sp}.expect", not disabled)
+            _validate_expect(step["expect"], f"{sp}.expect", not step_disabled)
         if kind in ("click_template", "click_rotating", "tap_xy", "tap_roi", "swipe") \
                 and step.get("settle") not in (None, ""):
-            _validate_settle(step["settle"], f"{sp}.settle", not disabled)
+            _validate_settle(step["settle"], f"{sp}.settle", not step_disabled)
         if kind == "rainbow_check":
             buckets = step.get("hue_buckets") or 12
             minimum = step.get("min_hue_buckets") if step.get("min_hue_buckets") not in (None, "") else 5
@@ -758,12 +758,12 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
             for bi, branch in enumerate(branches):
                 bp = f"{sp}.branches[{bi}]"
                 fields(branch, {"condition": lambda v, p: None, "steps": lambda v, p: None}, bp)
-                _validate_condition(branch.get("condition", {}), f"{bp}.condition", not disabled)
-                _validate_steps(branch.get("steps", []), f"{bp}.steps", definitions, depth + 1, disabled,
+                _validate_condition(branch.get("condition", {}), f"{bp}.condition", not step_disabled)
+                _validate_steps(branch.get("steps", []), f"{bp}.steps", definitions, depth + 1, step_disabled,
                                 max_if_depth)
             otherwise = step.get("else_steps")
             _validate_steps([] if otherwise is None else otherwise,
-                            f"{sp}.else_steps", definitions, depth + 1, disabled, max_if_depth)
+                            f"{sp}.else_steps", definitions, depth + 1, step_disabled, max_if_depth)
 
 
 def _step_edges(steps, triggers, calls):
@@ -844,6 +844,6 @@ def validate_workflows(data, max_if_depth=MAX_IF_DEPTH):
                 if trigger.get(key) == "":
                     trigger[key] = None
         _validate_steps(workflow.get("steps", []), f"{path}.steps", data,
-                        inactive=workflow.get("inactive", False), max_if_depth=max_if_depth)
+                        max_if_depth=max_if_depth)
     _check_trigger_cycles(data)
     return data

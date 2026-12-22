@@ -20,7 +20,6 @@
      "3.else_steps.0"              -> wf.steps[3].else_steps[0]
 */
 
-const WFE_HIDE_INACTIVE_KEY = 'wfe.hideInactive';
 const WFE_IF_COLLAPSED_KEY = 'wfe.ifCollapsed';
 /* Mirrors config_workflows.WORKER_AUTO_SEEDS: load_workflow_definitions puts
    these shipped workflows back whenever user_workflows.json lacks them. */
@@ -30,9 +29,7 @@ const WFE_RESTORED_WORKFLOWS = new Set(['founders', 'lootbug', 'freebies', 'noti
 let wfeMaxIfDepth = 3;
 /* Set by collectWorkflows when a combinator's JSON does not parse; Save refuses. */
 let wfeCondJsonError = '';
-let wfeData = {}, wfeLoadedData = null, wfeTpls = [], wfeWatchers = [], wfeHideInactive = (()=>{
-  try { return localStorage.getItem(WFE_HIDE_INACTIVE_KEY) === '1'; } catch(e) { return false; }
-})();
+let wfeData = {}, wfeLoadedData = null, wfeTpls = [], wfeWatchers = [];
 const wfeForcedWrite = new WeakSet();
 
 const STEP_TYPES = [
@@ -77,7 +74,6 @@ const STEP_TYPES = [
   {value:'bomb_chain',      label:'Bomb Chain (Fire All on each bomb, verified selection)'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
   {value:'target_upgrade',  label:'Targeted Upgrade (farm bars, then buy one row)'},
-  {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
 ];
 
 // Post-action settle (owner 2026-12-14): after the step's taps, poll fresh
@@ -324,10 +320,6 @@ const STEP_FIELDS = {
     {k:'prefer_floors',       label:'Preferred Star Floors',          type:'text', hint:'e.g. 19-24 (the Virtual zone): a star floor in this range is chosen first, else the deepest.'},
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
     {k:'mode',                label:'Mode (legacy)',                   type:'select', options:['immediate','after_world1','buff_only','always','off','setting'], hint:'Legacy: the floor claim determines the floor. The field is kept so saved workflows stay valid; its mode values do not control the executor.'},
-    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
-  ],
-  'catch_moving': [
-    {k:'kind',                label:'Kind',                           type:'select', options:['stars','flakes'], hint:'stars: mine only (HUD visible); flakes: an event tab. Three frames 0.25 s apart; taps blobs moving steadily.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'read_metrics': [

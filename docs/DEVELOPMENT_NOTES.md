@@ -3482,7 +3482,8 @@ grouped into tracks: tap on the first detection, retap a track still seen
     replace `interval_s`, `interval_variance_pct` and worker-trigger fields.
     Saved old definitions translate at load (`inactive`/old `manual_only` drop
     the timer, active ones keep it; shipped watcher triggers are restored and
-    overwrite `inactive`/`enabled_default` when watchers are added). Watcher
+    overwrite `enabled_default` when watchers are added; `inactive` itself was
+    removed 2026-12-23, use no triggers). Watcher
     names are validated when loading, reloading and saving through
     `/api/config/workflows/full`. `_scheduler_tick` clears `_cancel_evt` at
     the tick boundary; Auto off cancels the running top-level slug, and a

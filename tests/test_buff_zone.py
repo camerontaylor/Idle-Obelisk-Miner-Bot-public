@@ -417,7 +417,6 @@ class DefinitionTests(unittest.TestCase):
     def test_buff_totem_workflow_validates_and_uses_one_totem(self):
         defs = cw.load_workflow_definitions()
         wf = defs["buff_totem"] if "buff_totem" in defs else cw.WORKFLOWS["buff_totem"]
-        self.assertNotIn("inactive", wf)
         self.assertTrue(wf["enabled_default"])
         self.assertEqual(wf["triggers"], [{"watcher": "buff_bomb_recharge", "priority": "urgent",
                                            "expires_s": 45.0, "cooldown_s": 30.0}])

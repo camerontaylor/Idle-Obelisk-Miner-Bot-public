@@ -656,7 +656,7 @@ class PassiveTapTests(unittest.TestCase):
 
 
 class CatcherObserveTests(unittest.TestCase):
-    def test_since_is_before_the_first_capture_and_catch_still_taps(self):
+    def test_since_is_before_the_first_capture(self):
         frames = iter([np.zeros((1600, 900, 3), np.uint8)] * 6)
         with patch.object(catcher, "star_targets", return_value=[(300, 400)]), \
                 patch.object(catcher, "burst_on_mine", return_value=True):   # blank frames have no HUD
@@ -664,9 +664,6 @@ class CatcherObserveTests(unittest.TestCase):
             targets, since = catcher.observe(lambda: next(frames), lambda _s: None, catcher.STAR)
             self.assertEqual(targets, [(300, 400)])
             self.assertTrue(before <= since <= time.time())
-            tap = Mock(return_value=True)
-            self.assertEqual(catcher.catch(lambda: next(frames), tap, lambda _s: None, catcher.STAR), 1)
-            tap.assert_called_once_with(300, 400)
 
     def test_failed_capture_returns_no_targets(self):
         self.assertEqual(catcher.observe(lambda: None, lambda _s: None, catcher.STAR), ([], None))

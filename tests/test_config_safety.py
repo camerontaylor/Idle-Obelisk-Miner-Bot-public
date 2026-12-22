@@ -259,6 +259,11 @@ class WorkflowValidationTests(unittest.TestCase):
             "manual": {"manual_only": True, "interval_s": 30, "steps": []},
             "inactive_only": {"inactive": True, "interval_s": 30, "steps": []},
             "prestige": {"inactive": True, "interval_s": 60, "steps": []},
+            # the triggers form of 2026-12-22, which still had `inactive`
+            "new_inactive": {"inactive": True, "triggers": [{"every_s": 60}], "steps": []},
+            "new_active": {"inactive": False, "triggers": [{"every_s": 60}], "steps": []},
+            "catch_stars": {"inactive": False, "triggers": [{"every_s": 5}],
+                            "steps": [{"type": "catch_moving", "kind": "stars"}]},
         }
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             root = Path(directory)
@@ -270,19 +275,20 @@ class WorkflowValidationTests(unittest.TestCase):
         totem = result["buff_totem"]
         self.assertEqual(totem["triggers"], [
             {"watcher": "buff_bomb_recharge", "priority": "urgent", "expires_s": 45.0, "cooldown_s": 30.0}])
-        self.assertFalse(totem["inactive"])
         self.assertTrue(totem["enabled_default"])
         panel = result["stats_panel_open"]
         self.assertEqual(panel["triggers"], [{"watcher": "stats_panel_closed", "cooldown_s": 120.0}])
-        self.assertFalse(panel["inactive"])
         self.assertTrue(panel["enabled_default"])
         self.assertEqual(result["active"]["triggers"], [{"every_s": 90, "variance_pct": 12}])
         self.assertEqual(result["manual"]["triggers"], [])
         self.assertEqual(result["inactive_only"]["triggers"], [])
         self.assertEqual(result["prestige"]["triggers"], [])
-        self.assertTrue(result["prestige"]["inactive"])
+        self.assertEqual(result["new_inactive"]["triggers"], [])
+        self.assertEqual(result["new_active"]["triggers"], [{"every_s": 60}])
+        self.assertNotIn("catch_stars", result)
+        old.pop("catch_stars")
         for slug in old:
-            for removed in ("interval_s", "interval_variance_pct", "display"):
+            for removed in ("inactive", "interval_s", "interval_variance_pct", "display"):
                 self.assertNotIn(removed, result[slug], (slug, removed))
 
     def test_saved_workflow_auto_wins_over_a_translated_default(self):

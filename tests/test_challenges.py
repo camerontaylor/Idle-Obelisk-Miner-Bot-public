@@ -73,7 +73,6 @@ class TemplateTest(unittest.TestCase):
 class WorkflowTest(unittest.TestCase):
     def test_claim_workflow_shape(self):
         wf = cw._DEFAULT_WORKFLOWS["challenge_claim"]
-        self.assertNotIn("inactive", wf)
         self.assertTrue(wf["enabled_default"])
         self.assertEqual(wf["triggers"], [{"watcher": "challenge_ready", "cooldown_s": 600.0}])
         steps = wf["steps"]
