@@ -12,6 +12,50 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### PR 6 dashboard review fixes (code `49a31d9f`; branch `frame-loop/6-dashboard`, draft PR)
+
+- Problem: review feedback on PR #141 covered the unified Workflows list
+  ordering/folding, trigger wording, Home's single runtime line and warning
+  layout, the workflow editor Save round-trip, the preview state, and queue
+  start logs always saying `manual`.
+- Change:
+  - **Unified list:** workflows with triggers, Stars and Smart Craft sort
+    together running, queued, enabled and off (saved order keeps ties). Only
+    rows without triggers or inactive workflows fold under **On demand**;
+    helpers with triggers stay in the main list, and folded rows keep no Auto
+    switch. **On demand** uses the shared card toggle, starts closed and
+    remembers its state (`cardStates['wf-demand']`). Its count reflects rows
+    still in the fold.
+  - **Trigger text:** shortened watcher `says` phrases and joined trigger
+    parts with commas and one final "or".
+  - **Home and phone layout:** removed the hero subtitle and made
+    `updateRunState` refresh the one runtime line from state and connection,
+    including offline (`No connection to the bot`), waiting/error and warning
+    states (`has-warning`). Top-bar chips wrap on phones, the warning chip
+    wraps its text, and the connection dot stays beside the run state; no
+    horizontal overflow at 360, 390 or 1440 px.
+  - **Workflow editor:** Save preserves every shipped definition unchanged
+    through validation. Untouched default-valued fields are omitted from the
+    patch, every validation condition kind and `star_floor.mode` value
+    renders, and `bomb_count_gt.value` is a text field accepting a number or
+    `"excess"`.
+  - **Preview:** the built-in state now builds the full shipped workflow list
+    and watcher diagnostics with replayed runtime instead of five example
+    rows; JS tests round-trip all shipped definitions through the editor Save.
+  - **Queue origin logs (item 8):** `_run_workflow` takes `origin`, queue runs
+    pass their entry's origin and timer runs pass `"timer"`, so the `starting`
+    line names `watcher`, `timer`, `feature` or `manual` without changing run
+    semantics. Tests cover each origin.
+- Verified: full Python suite (`OBELISK_NO_DEVICE=1 uv run python -B -m
+  unittest discover -s tests -v`, 3063 tests passed), all JavaScript tests
+  (`node --test tests/*.cjs`, 89 passed), and dashboard preview at 360x800,
+  390x844 and 1440x900 with replayed runtime; every captured view reported
+  `scrollWidth == innerWidth`. Screenshots are under
+  `~/.jcode/scratch/shots141-fix`.
+- Unverified / open: no live bot or emulator check (preview and simulated
+  tests only); editor Save is covered by the JS fixture, not a live dashboard
+  save.
+
 ### Dashboard list and Home line (PR 6; code `ca14fb2a`; branch `frame-loop/6-dashboard`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 6. The dashboard
