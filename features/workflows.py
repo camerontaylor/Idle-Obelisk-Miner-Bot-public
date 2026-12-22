@@ -34,9 +34,11 @@ Scheduling rules:
 """
 import contextlib
 import math
+import os
 import random
 import threading
 import time
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 
@@ -888,14 +890,17 @@ def _step_dismiss_notices(step: dict, wf: dict) -> bool:
     """Save and dismiss visible notices on fresh workflow frames."""
     from features import notices
     before = getattr(state, "notices_clicked_count", 0)
-    outcome = notices.dismiss(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
-    clicked = getattr(state, "notices_clicked_count", 0) - before
+    outcome = "failed"
+    try:
+        outcome = notices.dismiss(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
+    finally:
+        clicked = getattr(state, "notices_clicked_count", 0) - before
+        if clicked:
+            _note_hit(f"notices {outcome} ({clicked} dismissed)")
     if outcome == "more":
         queue_run("notices", priority="normal", expires_s=60.0,
                   source="notices pending", origin=_current_run_origin("notices"))
     msg = f"notices {outcome} ({clicked} dismissed)"
-    if clicked:
-        _note_hit(msg)
     _log_step(f"[WF] dismiss_notices: {msg}", wf)
     return outcome in ("dismissed", "none", "more", "unchanged")
 
@@ -4001,8 +4006,13 @@ def _write_auto_data(data: dict):
     path = _auto_file()
     if path is None:
         return
+    if os.environ.get("OBELISK_NO_DEVICE") == "1":
+        repo_auto = Path(__file__).resolve().parent.parent / "temp" / "workflow_auto.json"
+        if Path(path).resolve() == repo_auto:
+            raise RuntimeError(
+                "OBELISK_NO_DEVICE=1: refusing to write the repository's "
+                "temp/workflow_auto.json; point _auto_file at a test directory")
     import json
-    import os
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({k: bool(v) for k, v in data.items()}, indent=1, sort_keys=True))
@@ -4022,6 +4032,15 @@ def _save_auto(slug: str, enabled: bool):
         _log(f"[WORKFLOWS] could not save the Auto toggle of {slug}: {exc}")
 
 
+@dataclass(frozen=True)
+class AutoSeedResult:
+    """The worker Auto choices read or seeded, and whether the wanted state
+    is persisted (`False`: the next start must seed again before the old
+    startup settings can be retired)."""
+    choices: dict
+    persisted: bool
+
+
 def seed_saved_auto(raw=None):
     """Seed missing converted-worker Auto entries from saved startup choices.
 
@@ -4032,10 +4051,14 @@ def seed_saved_auto(raw=None):
     carry the switch in `founders.FOUNDERS_ENABLED` or
     `lootbug_founders.LOOTBUG_FOUNDERS_ENABLED` instead of startup_defaults.
     An unreadable or unparsable settings file writes nothing so the next start
-    retries; a valid null or list document uses off defaults without writing."""
+    retries; a valid null or list document uses off defaults without writing.
+
+    Returns an AutoSeedResult; `persisted` is False when no Auto file can be
+    used or a read or write failed, so the caller keeps the legacy settings
+    for a later start."""
     path = _auto_file()
     if path is None:
-        return {}
+        return AutoSeedResult({}, False)
     persist = True
     if raw is None:
         import json
@@ -4049,7 +4072,7 @@ def seed_saved_auto(raw=None):
             except (OSError, ValueError) as exc:
                 _log(f"[WORKFLOWS] could not read saved worker choices; "
                      f"not seeding Auto: {exc}")
-                return {k: bool(v) for k, v in saved_auto_raw().items()}
+                return AutoSeedResult({k: bool(v) for k, v in saved_auto_raw().items()}, False)
             if not isinstance(raw, dict):
                 persist = False
         else:
@@ -4086,10 +4109,10 @@ def seed_saved_auto(raw=None):
                 changed = True
             if changed and persist:
                 _write_auto_data(data)
-            return {k: bool(v) for k, v in data.items()}
+            return AutoSeedResult({k: bool(v) for k, v in data.items()}, True)
     except OSError as exc:
         _log(f"[WORKFLOWS] could not seed the worker Auto choices: {exc}")
-        return {}
+        return AutoSeedResult({}, False)
 
 
 def _new_runtime_entry(wf, slug=None):

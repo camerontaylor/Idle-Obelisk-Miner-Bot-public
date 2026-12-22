@@ -10,12 +10,14 @@ from flask import Flask
 import config.settings as s
 from features.policy import strategy as policy
 from web import config_api as api
+from tests.frame_helpers import isolate_temp
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class FloorPriorityApiTest(unittest.TestCase):
     def setUp(self):
+        isolate_temp(self, "floor-priority-api-")
         # strategy.set_field mirrors the policy switches into state.workflows
         # (features/workflows.apply_policy_switch), and features/policy/strategy
         # derives the activities from that map. Restore it, or every later test

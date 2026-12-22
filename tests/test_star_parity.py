@@ -11,6 +11,7 @@ from features import (arbiter, beliefs, catcher, detect_floor, drone_pause, floo
 from features.beliefs import Belief
 from features.policy import activities
 from tests.test_policy_activities import belief, deep, make
+from tests.frame_helpers import isolate_temp
 
 
 def _mine_frame():
@@ -344,6 +345,7 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
     star floor."""
 
     def setUp(self):
+        isolate_temp(self, "star-resume-")
         self._missing = object()
         self._saved_floors = {name: getattr(floors, name) for name in
                               ("_sign_floors", "_sign_floors_ts", "_sign_looked",

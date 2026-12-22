@@ -55,6 +55,30 @@ class WorkflowHitAccountingTests(unittest.TestCase):
                     self.assertIn(f"notices {outcome} ({clicks} dismissed)", hit.call_args.args[0])
                 self.assertEqual(queue.called, outcome == "more")
 
+    def test_notices_hit_is_recorded_when_a_later_capture_fails(self):
+        class _CaptureError(OSError):
+            pass
+        def dismiss(cancelled=None, log=None):
+            workflows.state.notices_clicked_count += 1
+            raise _CaptureError("next capture failed")
+        with patch.object(workflows.state, "notices_clicked_count", 0, create=True), \
+             patch.object(notices, "dismiss", side_effect=dismiss), \
+             patch.object(workflows, "_note_hit") as hit, \
+             patch.object(workflows, "_log_step"):
+            with self.assertRaises(_CaptureError):
+                workflows._step_dismiss_notices({}, {})
+        hit.assert_called_once()
+        self.assertIn("1 dismissed", hit.call_args.args[0])
+
+    def test_notices_failure_without_a_dismissal_records_no_hit(self):
+        with patch.object(workflows.state, "notices_clicked_count", 0, create=True), \
+             patch.object(notices, "dismiss", side_effect=OSError("capture failed")), \
+             patch.object(workflows, "_note_hit") as hit, \
+             patch.object(workflows, "_log_step"):
+            with self.assertRaises(OSError):
+                workflows._step_dismiss_notices({}, {})
+        hit.assert_not_called()
+
     def test_lootbug_hit_only_when_bought_or_banked(self):
         for outcome, expected_return, expected_hit in (
             ("bought", True, True), ("banked", True, True),

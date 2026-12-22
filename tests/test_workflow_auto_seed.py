@@ -1,5 +1,6 @@
 """Saved worker choices seed workflow Auto switches once; no bot or ADB."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -106,11 +107,13 @@ class WorkflowAutoSeedTests(unittest.TestCase):
                         first = workflows.seed_saved_auto()
                 else:
                     first = workflows.seed_saved_auto()
-                self.assertEqual(first, {})
+                self.assertEqual(first.choices, {})
+                self.assertFalse(first.persisted)
                 self.assertFalse(auto.exists())
                 path.write_text(json.dumps({"startup_defaults": {"lootbug_enabled": True}}))
                 second = workflows.seed_saved_auto()
-                self.assertTrue(second["lootbug"])
+                self.assertTrue(second.persisted)
+                self.assertTrue(second.choices["lootbug"])
                 self.assertTrue(self.auto_file()["lootbug"])
 
     def test_null_or_list_settings_use_defaults_without_writing(self):
@@ -122,10 +125,12 @@ class WorkflowAutoSeedTests(unittest.TestCase):
                 path.write_text(content)
                 workflows = self.workflow()
                 data = workflows.seed_saved_auto()
-                self.assertEqual(data, {slug: False for slug in SLUGS})
+                self.assertEqual(data.choices, {slug: False for slug in SLUGS})
+                self.assertTrue(data.persisted)
                 self.assertFalse(auto.exists())
-                self.assertEqual(workflows.seed_saved_auto([]),
-                                 {slug: False for slug in SLUGS})
+                skipped = workflows.seed_saved_auto([])
+                self.assertEqual(skipped.choices, {slug: False for slug in SLUGS})
+                self.assertTrue(skipped.persisted)
                 self.assertFalse(auto.exists())
 
     def test_legacy_founders_switch_locations_are_seeded(self):
@@ -142,7 +147,36 @@ class WorkflowAutoSeedTests(unittest.TestCase):
                 workflows = self.workflow()
                 with patch.object(workflows, "sync_freebies_statistics"):
                     data = workflows.seed_saved_auto(raw)
-                self.assertIs(data["founders"], expected)
+                self.assertIs(data.choices["founders"], expected)
+
+    def test_write_failure_keeps_the_file_and_the_next_start_seeds_again(self):
+        self.write_settings({"startup_defaults": {"lootbug_enabled": True}})
+        workflows = self.workflow()
+        with patch.object(workflows, "_write_auto_data", side_effect=OSError("disk full")):
+            first = workflows.seed_saved_auto()
+        self.assertFalse(first.persisted)
+        self.assertFalse((self.root / "temp" / "workflow_auto.json").exists())
+        second = workflows.seed_saved_auto()
+        self.assertTrue(second.persisted)
+        self.assertTrue(second.choices["lootbug"])
+        self.assertTrue(self.auto_file()["lootbug"])
+
+    def test_no_device_guard_refuses_the_repository_auto_file(self):
+        workflows = self.workflow()
+        repo_auto = ROOT / "temp" / "workflow_auto.json"
+        before = (repo_auto.stat().st_mtime_ns, repo_auto.stat().st_size) if repo_auto.exists() else None
+        with patch.dict(os.environ, {"OBELISK_NO_DEVICE": "1"}), \
+                patch.object(workflows, "_auto_file", return_value=repo_auto):
+            with self.assertRaisesRegex(RuntimeError, "OBELISK_NO_DEVICE"):
+                workflows._write_auto_data({"lootbug": True})
+        after = (repo_auto.stat().st_mtime_ns, repo_auto.stat().st_size) if repo_auto.exists() else None
+        self.assertEqual(after, before)
+
+    def test_no_device_guard_allows_a_redirected_auto_file(self):
+        workflows = self.workflow()
+        with patch.dict(os.environ, {"OBELISK_NO_DEVICE": "1"}):
+            workflows._write_auto_data({"lootbug": True})
+        self.assertTrue(self.auto_file()["lootbug"])
 
 
 if __name__ == "__main__":

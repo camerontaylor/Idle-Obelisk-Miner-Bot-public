@@ -173,6 +173,67 @@ class LootbugActionTests(unittest.TestCase):
         self.assertEqual(self.feature.buy(), "banked")
         self.assertEqual(self.feature.tap.call_count, 3)
 
+    def test_cancellation_during_detection_skips_the_bank_tap(self):
+        flag = {"cancelled": False}
+        def detect(*args, **kwargs):
+            flag["cancelled"] = True
+            return {"found": True, "score": .99, "cx": 50, "cy": 60,
+                    "bank": True, "template": "bank"}
+        self.feature._find_any_template.side_effect = detect
+        self.assertEqual(self.feature.buy(cancelled=lambda: flag["cancelled"]), "cancelled")
+        self.feature.tap.assert_not_called()
+
+    def test_cancellation_after_first_all_tap_skips_the_confirm_tap(self):
+        flag = {"cancelled": False}
+        self.feature._find_any_template.return_value = {
+            "found": True, "score": .99, "cx": 50, "cy": 60, "bank": True, "template": "bank"}
+        def click(*args, **kwargs):
+            flag["cancelled"] = True
+            return True
+        self.feature.tap.side_effect = click
+        self.feature._sleep_interruptible.return_value = True
+        self.assertEqual(self.feature.buy(cancelled=lambda: flag["cancelled"]), "cancelled")
+        self.assertEqual(self.feature.tap.call_count, 1)
+
+    def test_cancellation_before_the_lootbug_tap_skips_the_click(self):
+        flag = {"cancelled": False}
+        self.feature._find_any_template.return_value = dict(self.hit)
+        real_log = self.feature._log
+        def log(msg, *args, **kwargs):
+            if "-> clicking" in msg:
+                flag["cancelled"] = True
+            return real_log(msg, *args, **kwargs)
+        with patch.object(self.feature, "_log", side_effect=log):
+            self.assertEqual(self.feature.buy(cancelled=lambda: flag["cancelled"]), "cancelled")
+        self.feature.tap.assert_not_called()
+
+    def test_cancellation_before_the_popup_close_tap_skips_the_click(self):
+        self.settings.LOOTBUG_CLOSE_POPUP = True
+        flag = {"cancelled": False}
+        close = {"found": True, "score": .95, "cx": 450, "cy": 1036}
+        def match(*args, **kwargs):
+            flag["cancelled"] = True
+            return dict(close)
+        self.feature.find_template.side_effect = match
+        self.assertFalse(self.feature._close_popup(
+            0.8, "test", cancelled=lambda: flag["cancelled"]))
+        self.feature.tap.assert_not_called()
+
+    def test_exhausted_banked_run_also_hides_the_buy_dialog(self):
+        clock = [3000.0]
+        self.feature.time = types.SimpleNamespace(time=lambda: clock[0])
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 1
+        self.feature._find_any_template.return_value = {
+            "found": True, "score": .99, "cx": 50, "cy": 60, "bank": True, "template": "bank"}
+        self.feature.find_template.return_value = self.miss
+        self.assertEqual(self.feature.buy(), "banked")
+        self.feature._find_any_template.return_value = self.miss
+        self.feature.find_template.return_value = dict(self.hit)
+        frame = types.SimpleNamespace(img=object(), gray=object())
+        self.assertIsNone(self.feature.check(frame))
+        clock[0] += 60.1
+        self.assertIn("open Buy dialog", self.feature.check(frame))
+
     def test_close_after_verified_buy_is_opt_in_and_fresh_verified(self):
         self.settings.LOOTBUG_CLOSE_POPUP = True
         self.feature.find_template.side_effect = [

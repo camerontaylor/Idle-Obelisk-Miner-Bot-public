@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import config.app_state as state
+from tests.frame_helpers import isolate_temp
 from features import arbiter, beliefs
 from features.beliefs import Belief
 
@@ -172,6 +173,9 @@ class LegacyAgreementTest(unittest.TestCase):
     """Since 0c39cd6 legacy treats any unread floor as unknown: it agrees with
     the arbiter on the guess the port first flagged (Plenty -> Exp on a
     guessed floor 45). Runs the real manage_autofire on a saved frame."""
+
+    def setUp(self):
+        isolate_temp(self, "arbiter-")
 
     def test_guessed_floor_45_keeps_plenty(self):
         import cv2
