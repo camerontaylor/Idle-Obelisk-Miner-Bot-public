@@ -8,6 +8,8 @@ from unittest.mock import Mock, patch
 
 import cv2
 
+from tests.frame_helpers import make_frame
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -215,8 +217,13 @@ class FreebiesGaugeWatcherTests(unittest.TestCase):
         for name, expected in (("mine_gauge_full", True), ("mine_gauge_partial", False),
                                ("mine_gauge_empty", False)):
             img = cv2.imread(str(ROOT / f"tests/data/freebies/{name}.png"))
-            frame = types.SimpleNamespace(img=img, ts=0)
+            frame = make_frame(img, gray=cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), ts=0)
             self.assertEqual(bool(self.feature.check(frame)), expected)
+
+    def test_watcher_errors_are_not_swallowed(self):
+        self.feature.shop_fill = Mock(side_effect=RuntimeError("gauge reader failed"))
+        with self.assertRaisesRegex(RuntimeError, "gauge reader failed"):
+            self.feature.check(make_frame(object(), gray=object(), ts=0))
 
     def test_full_gauge_logs_error_once_per_episode(self):
         for fill in (0.97, 0.98, 1.0, 1.0):

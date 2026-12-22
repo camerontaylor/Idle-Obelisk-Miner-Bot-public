@@ -53,10 +53,7 @@ def check(frame):
     image = frame.img if frame is not None else None
     if image is None:
         return None
-    try:
-        match = inspect(image)
-    except Exception:
-        return None
+    match = inspect(image)
     state.notices_last_score = match["score"]
     state.notices_last_scan_ts = time.time()
     if not match["found"]:

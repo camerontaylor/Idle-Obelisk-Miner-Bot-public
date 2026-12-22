@@ -8,6 +8,8 @@ from unittest.mock import Mock, patch
 
 import cv2
 
+from tests.frame_helpers import make_frame
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -115,6 +117,24 @@ class FoundersActionTests(unittest.TestCase):
         roi = (0, 0, img.shape[1], img.shape[0])
         self.assertTrue(self.feature._find_crate_by_color(img, roi)["found"])
         self.assertTrue(self.feature.find_crates_by_color(img, roi))
+
+    def test_watcher_check_real_bgr_crate_hits_and_plain_mine_misses(self):
+        crate = cv2.imread(str(ROOT / "tests/data/founders/founders_crate_beach.png"))
+        mine = cv2.imread(str(ROOT / "tests/data/freebies/mine_gauge_empty.png"))
+        self.settings.FOUNDERS_DETECT_ROI = (0, 0, crate.shape[1], crate.shape[0])
+        with patch.object(self.feature, "_guard", self.real_guard):
+            hit = self.feature.check(make_frame(crate, gray=cv2.cvtColor(crate, cv2.COLOR_BGR2GRAY)))
+            self.assertIsNotNone(hit)
+            self.assertIn("founders crate", hit)
+            self.assertIsNone(self.feature.check(
+                make_frame(mine, gray=cv2.cvtColor(mine, cv2.COLOR_BGR2GRAY))))
+
+    def test_watcher_check_lets_guard_errors_propagate(self):
+        crate = cv2.imread(str(ROOT / "tests/data/founders/founders_crate_beach.png"))
+        frame = make_frame(crate, gray=cv2.cvtColor(crate, cv2.COLOR_BGR2GRAY))
+        with patch.object(self.feature, "_guard", side_effect=RuntimeError("guard failed")):
+            with self.assertRaisesRegex(RuntimeError, "guard failed"):
+                self.feature.check(frame)
 
 
 class FoundersWorkflowTests(unittest.TestCase):

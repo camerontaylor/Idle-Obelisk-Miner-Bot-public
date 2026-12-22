@@ -16,6 +16,7 @@ from config.user_overrides import apply_overrides_to_settings, normalize_user_se
 from core.notice_archive import NoticeArchive
 from core.notice_detection import detect_notice
 from core.image_io import read_image
+from tests.frame_helpers import make_frame
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -200,15 +201,24 @@ class WorkerTests(unittest.TestCase):
         self.assertIn("OSError", self.state.notices_error)
 
     def test_watcher_check_records_scan_and_reports_hit_without_acting(self):
-        frame = types.SimpleNamespace(img=fixture("level"))
+        image = fixture("level")
+        frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
         self.assertIn("level notice", self.feature.check(frame))
         self.assertGreater(self.state.notices_last_scan_ts, 0)
         self.assertEqual(self.state.notices_status, "Notice visible")
-        self.assertIsNone(self.feature.check(types.SimpleNamespace(
-            img=np.zeros((1600, 900, 3), np.uint8))))
+        mine = cv2.imread(str(ROOT / "tests/data/freebies/mine_gauge_empty.png"))
+        self.assertIsNone(self.feature.check(
+            make_frame(mine, gray=cv2.cvtColor(mine, cv2.COLOR_BGR2GRAY))))
         self.assertEqual(self.state.notices_status, "No notices found")
         self.feature.get_screen.assert_not_called()
         self.feature.tap.assert_not_called()
+
+    def test_watcher_check_lets_detection_errors_propagate(self):
+        image = fixture("level")
+        frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+        with patch.object(self.feature, "inspect", side_effect=RuntimeError("detector failed")):
+            with self.assertRaisesRegex(RuntimeError, "detector failed"):
+                self.feature.check(frame)
 
     def test_cancelled_before_any_scan_writes_no_scan_time(self):
         self.assertEqual(self.feature.dismiss(cancelled=lambda: True), "cancelled")
@@ -325,7 +335,7 @@ class NoticesWorkflowTests(unittest.TestCase):
         self.assertIn("dismiss_notices", workflows._STEP_EXECUTORS)
         self.assertEqual(workflows.WORKER_AUTO_SEEDS["notices"], ("NOTICES_ENABLED", False))
         w = watch_list.get("notice_visible")
-        self.assertEqual((w.every_s, w.needs_mine), (300, False))
+        self.assertEqual((w.every_s, w.needs_mine), (30, False))
 
     def test_pending_more_queues_one_followup_run(self):
         from features import workflows

@@ -230,14 +230,11 @@ def check(frame):
 
     No hit on a rainbow floor while a drone pause mode is set. Does not take
     the action lock and does not log on misses."""
-    if frame is None or frame.img is None:
+    if frame is None or frame.img is None or frame.gray is None:
         return None
-    try:
-        if _grainbow_floor():
-            return None
-        m, buy = _detect(frame.img)
-    except Exception:
+    if _grainbow_floor():
         return None
+    m, buy = _detect(frame.gray)
     if m["found"]:
         if m.get("bank"):
             return f"banked lootbugs at ({m['cx']},{m['cy']})"

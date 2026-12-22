@@ -6,6 +6,10 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
+
+from tests.frame_helpers import make_frame
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -130,7 +134,7 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.get_screen.assert_not_called()
 
     def test_watcher_check_reports_lootbug_buy_and_bank_without_clicking(self):
-        frame = types.SimpleNamespace(img=object())
+        frame = types.SimpleNamespace(img=object(), gray=object())
         self.feature._find_any_template.return_value = dict(self.hit)
         self.assertIn("lootbug at", self.feature.check(frame))
         self.feature._find_any_template.return_value = self.miss
@@ -143,6 +147,39 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.tap.assert_not_called()
         self.feature._grainbow_floor.return_value = True
         self.assertIsNone(self.feature.check(frame))
+
+
+class LootbugWatcherFrameTests(unittest.TestCase):
+    def test_real_bgr_frames_hit_lootbug_buy_and_bank_and_miss_a_plain_mine(self):
+        from features import lootbug
+
+        base = cv2.imread(str(ROOT / "tests/data/freebies/mine_gauge_empty.png"))
+        self.assertIsNotNone(base)
+        plain = make_frame(base, gray=cv2.cvtColor(base, cv2.COLOR_BGR2GRAY))
+        with patch.object(lootbug, "_grainbow_floor", return_value=False):
+            self.assertIsNone(lootbug.check(plain))
+            for label, template, x, y in (
+                ("lootbug", "images/Lootbug/lootbug_tpl_1.png", 400, 750),
+                ("Buy dialog", "images/Lootbug/lootbug_buy_bonus.png", 330, 390),
+                ("banked lootbugs", "images/Lootbug/lootbug_bank_all.png", 50, 600),
+            ):
+                with self.subTest(target=label):
+                    image = base.copy()
+                    tpl = cv2.imread(str(ROOT / template))
+                    image[y:y + tpl.shape[0], x:x + tpl.shape[1]] = tpl
+                    frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+                    hit = lootbug.check(frame)
+                    self.assertIsNotNone(hit)
+                    self.assertIn(label, hit)
+
+    def test_watcher_errors_are_not_swallowed(self):
+        from features import lootbug
+        image = cv2.imread(str(ROOT / "tests/data/freebies/mine_gauge_empty.png"))
+        frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+        with patch.object(lootbug, "_grainbow_floor", return_value=False), \
+             patch.object(lootbug, "_detect", side_effect=RuntimeError("matcher failed")):
+            with self.assertRaisesRegex(RuntimeError, "matcher failed"):
+                lootbug.check(frame)
 
 
 class LootbugWorkflowTests(unittest.TestCase):

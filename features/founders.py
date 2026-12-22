@@ -97,10 +97,9 @@ def _guard(img):
 def check(frame):
     """Watcher check: a Founders crate on the shared Frame, or None."""
     img = frame.img if frame is not None else None
-    try:
-        m = _guard(img)
-    except Exception:
+    if img is None:
         return None
+    m = _guard(img)
     if m is None:
         return None
     return f"founders crate at ({m['cx']},{m['cy']})"
