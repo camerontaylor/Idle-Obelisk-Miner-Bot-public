@@ -3740,23 +3740,24 @@ def _lock_at_input(sent: bool = True):
     the acquire hook marks due still goes out before this first input.
     `sent` is false when take_lock() called this before knowing whether a
     tap follows."""
+    run = getattr(_lazy, "run", None)
+    if run is not None and not run["held"]:
+        if getattr(state, "automation_paused", False):
+            raise _LockAtInput("paused")
+        lock = run["lock"]
+        acquiring = getattr(state, "acquiring_for", None)
+        with (acquiring(run["slug"]) if acquiring else contextlib.nullcontext()):
+            taken = lock.acquire(blocking=False)
+        if not taken:
+            raise _LockAtInput("busy")
+        run["held"] = True
+        state.workflow_lock_holder = run["slug"]
+        if _active_inputs() != run["inputs"]:
+            raise _LockAtInput("rerun")
+    # Only count the input once this pass is allowed to send it: a pause,
+    # busy lock or rerun above abandoned the pass without tapping.
     if sent and getattr(_run_input, "active", False):
         _run_input.sent = True
-    run = getattr(_lazy, "run", None)
-    if run is None or run["held"]:
-        return
-    if getattr(state, "automation_paused", False):
-        raise _LockAtInput("paused")
-    lock = run["lock"]
-    acquiring = getattr(state, "acquiring_for", None)
-    with (acquiring(run["slug"]) if acquiring else contextlib.nullcontext()):
-        taken = lock.acquire(blocking=False)
-    if not taken:
-        raise _LockAtInput("busy")
-    run["held"] = True
-    state.workflow_lock_holder = run["slug"]
-    if _active_inputs() != run["inputs"]:
-        raise _LockAtInput("rerun")
 
 
 def _active_inputs():

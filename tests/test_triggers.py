@@ -927,6 +927,33 @@ class WatcherHitFallbackTests(unittest.TestCase):
     def test_buff_totem_close_menu_only_records_the_watcher_hit(self):
         self.run_hit("buff_totem", "buff_bomb_recharge", "bomb recharge buff", steps=1)
 
+    def test_rerun_without_a_later_tap_records_no_hit(self):
+        from config import config_workflows as cw
+        wf = dict(cw.WORKFLOWS["stats_panel_open"])
+        self.w.cfg_wf.WORKFLOWS = {"stats_panel_open": wf}
+        self.w.get_screen.return_value = (object(), 900, 1600)
+
+        def fake_tap(*_args, **_kwargs):
+            self.w._lock_at_input()     # another input won: this pass reruns
+            return True
+
+        passes = []
+
+        def fake_click(_step, _wf):
+            passes.append(1)
+            return self.w.tap(1, 2) if len(passes) == 1 else True
+
+        self.w.tap.side_effect = fake_tap
+        with patch.object(self.w, "_active_inputs", side_effect=[0, 1]), \
+                patch.dict(self.w._STEP_EXECUTORS, {"click_template": fake_click}):
+            self.w.on_watcher_hit("stats_panel_closed", "stats panel collapsed")
+            self.w._scheduler_tick()
+        rt = self.w.state.workflows["stats_panel_open"]
+        self.assertEqual(len(passes), 2)
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(rt.get("hits_today", 0), 0)
+        self.assertFalse(rt.get("last_hit"))
+
 
 if __name__ == "__main__":
     unittest.main()
