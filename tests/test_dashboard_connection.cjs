@@ -192,6 +192,33 @@ test('commands wait for the connection, once each, and are dropped with a messag
   assert.equal(d.sent.length, 2);                                // nothing runs late
 });
 
+test('a waiting command expires by the clock while the page is hidden or asleep', () => {
+  for (const hide of [true, false]) {
+    const d = dashboard();
+    let cleared = 0;
+    d.context.pauseCommandDropped = () => cleared++;
+    d.up();
+    d.down();
+    d.context.cmd('automation_pause');
+    if (hide) d.setHidden(true);
+    d.advance(300000);
+    if (hide) d.setHidden(false);
+    assert.equal(cleared, 1);
+    assert.match(d.toasts[0], /not sent/);
+    d.context.cmd('automation_resume');                          // a new tap is still delivered
+    d.up();
+    assert.deepEqual(d.sent, ['automation_resume']);
+  }
+  const d = dashboard();                                         // connects while still hidden
+  d.up();
+  d.down();
+  d.context.cmd('automation_pause');
+  d.setHidden(true);
+  d.advance(300000);
+  d.up();
+  assert.deepEqual(d.sent, []);
+});
+
 test('the state in the page is rendered before the socket connects', () => {
   const d = dashboard();
   const rendered = [];

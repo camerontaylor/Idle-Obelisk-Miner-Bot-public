@@ -330,6 +330,10 @@ function pauseCommandSent(){
   pausePending.until=Date.now()+PAUSE_CONFIRM_MS;
   updateRunState(botState);
 }
+function pauseCommandDropped(){
+  pausePending=null;
+  updateRunState(botState);
+}
 function updateRunState(d){
   const online=dashboardOnline(), run=runState(d,online);
   const confirmed=!!pausePending && !!(d&&d.automation_paused)===pausePending.want;

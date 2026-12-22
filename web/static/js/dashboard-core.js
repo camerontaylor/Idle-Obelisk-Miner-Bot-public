@@ -17,21 +17,31 @@ const OFFLINE_AFTER_MS=8000;
 const STATE_STALE_MS=5000;       // the bot pushes its state every second
 let offline=false;
 let offlineTimer=null, lastStateAt=0, lastReopenAt=0;
-let queuedCommands=[];
+let queuedCommands=[];           // {command, at}
 
 function showConnection(text,isConnected){
   document.getElementById('conn-dot').classList.toggle('on',isConnected);
   document.getElementById('conn-text').textContent=text;
+}
+/* Age is wall-clock time: timers stand still while the page is hidden or asleep. */
+function dropQueuedCommands(all){
+  const now=Date.now(), dropped=[], kept=[];
+  for(const q of queuedCommands) (all||now-q.at>OFFLINE_AFTER_MS?dropped:kept).push(q);
+  if(!dropped.length) return;
+  queuedCommands=kept;
+  showToast('Could not reach the bot: your last action was not sent',true);
+  if(dropped.some(q=>/^automation_/.test(q.command)) && typeof pauseCommandDropped==='function') pauseCommandDropped();
 }
 function connectionUp(){
   clearTimeout(offlineTimer);
   offlineTimer=null;
   offline=false;
   showConnection('connected',true);
+  dropQueuedCommands();
   if(!socket.connected || !queuedCommands.length) return;
   const waiting=queuedCommands;
   queuedCommands=[];
-  waiting.forEach(c=>socket.emit('command',{cmd:c}));
+  waiting.forEach(q=>socket.emit('command',{cmd:q.command}));
   if(typeof pauseCommandSent==='function') pauseCommandSent();
 }
 /* Repeated failures keep the first deadline. A hidden page has none: its timers
@@ -52,10 +62,7 @@ function connectionFailed(){
   offlineTimer=null;
   offline=true;
   showConnection('disconnected',false);
-  if(queuedCommands.length){
-    queuedCommands=[];
-    showToast('Could not reach the bot: your last action was not sent',true);
-  }
+  dropQueuedCommands(true);
   if(typeof updateRunState==='function') updateRunState(botState);
 }
 /* The page is in use again: retry now instead of waiting for the back-off. A
@@ -63,6 +70,7 @@ function connectionFailed(){
    connect() alone does nothing during a back-off, so disconnect() comes first. */
 function resumeConnection(){
   if(document.hidden) return;
+  dropQueuedCommands();
   const now=Date.now();
   if(socket.connected && now-lastStateAt<STATE_STALE_MS) return;
   if(now-lastReopenAt<1000){                      // visible, pageshow and online arrive together
@@ -107,7 +115,7 @@ function cmd(c,toggle){
     }
   }
   if(socket.connected) socket.emit('command',{cmd:c});
-  else if(!queuedCommands.includes(c)) queuedCommands.push(c);   // a repeated toggle would undo itself
+  else if(!queuedCommands.some(q=>q.command===c)) queuedCommands.push({command:c,at:Date.now()});   // a repeated toggle would undo itself
   if(toggle) _debounceSwitch(toggle);
   return true;
 }

@@ -199,6 +199,9 @@ test('a pause tap works while reconnecting and reports a connection that fails',
   h.context.socket.connected=false;
   h.state(running);h.context.pauseTap();
   h.context.offline=true;h.state(running);
+  h.context.offline=false;h.state(running);h.context.pauseTap();
+  h.context.pauseCommandDropped();
+  assert.equal(h.btn().dataset.pending,undefined);assert.equal(h.label(),'Pause');
   assert.equal(h.toasts.length,0);                                    // dashboard-core.js reports it
 });
 
