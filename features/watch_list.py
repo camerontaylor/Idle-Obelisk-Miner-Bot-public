@@ -7,8 +7,8 @@ entries in this order. Every checker takes a Frame. A watcher that records a
 fact returns None; one that finds something workflows should act on returns a
 short hit string.
 
-The game-running watcher and the four converted workers arrive in PRs 4 and
-5. `freebie_gauge` asks the freebies worker directly because the `freebies`
+The four converted workers (Founders, Lootbug, Freebies, Notices) arrive with
+PR 5. `freebie_gauge` asks the freebies worker directly because the `freebies`
 workflow does not exist yet (PR 5).
 """
 import threading

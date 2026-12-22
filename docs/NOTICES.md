@@ -55,11 +55,10 @@ Create additional pairs with `tools/create_notice_template.py`; see the
 [template creation guide](../tools/CREATE_NOTICE_TEMPLATE.md) for interactive
 selection, known-frame presets, sanitization and validation examples.
 
-**Test detection** uses active settings and a sufficiently fresh `game_scr`
-cache first. If absent or stale, it captures in its isolated `notices_test_scr`
-slot, recreating the temporary directory through the standard capture pipeline
-when necessary. It never clicks, archives or starts the bot. Failed captures
-report an error without falling back to stale images.
+**Test detection** uses active settings and the frame loop's newest frame when
+it is younger than `NOTICES_SCREEN_REUSE_AGE_S` (default 5 s). It never captures
+and never clicks, archives or starts the bot; while no fresh frame is
+available it reports that the test screenshot is unavailable (HTTP 503).
 
 ## Persistence and acknowledgement
 

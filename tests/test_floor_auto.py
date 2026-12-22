@@ -18,16 +18,19 @@ class FloorAutoTests(unittest.TestCase):
     def setUp(self):
         self.state = types.SimpleNamespace(ingame_action_lock=threading.Lock(), smart_craft_trip=None,
                                            automation_paused=False, floor_auto_restored=0)
-        self.settings = types.SimpleNamespace(FLOOR_AUTO_GUARD=True, FLOOR_AUTO_CHECK_INTERVAL_S=30.0)
+        self.settings = types.SimpleNamespace(FLOOR_AUTO_GUARD=True, FLOOR_AUTO_CHECK_INTERVAL_S=5.0)
         frame = np.zeros((1600, 900, 3), np.uint8)
-        self.cached = Mock(return_value=(frame, 900, 1600))
+        self.frame = types.SimpleNamespace(img=frame)
+        self.frames = types.SimpleNamespace(latest=Mock(return_value=self.frame),
+                                            wait_after=Mock(return_value=self.frame))
         self.fresh = Mock(return_value=(frame, 900, 1600))
         self.tap = Mock(return_value=True)
         stubs = {
             "config.app_state": self.state, "config.settings": self.settings,
             "core.file_logger": types.SimpleNamespace(bot_log=Mock()),
+            "core.frames": self.frames,
             "core.game_state": types.SimpleNamespace(is_game_running=Mock(return_value=True)),
-            "core.screen_cache": types.SimpleNamespace(get_cached_screen=self.cached, get_screen=self.fresh),
+            "core.screen_cache": types.SimpleNamespace(get_screen=self.fresh),
             "core.tapper": types.SimpleNamespace(tap=self.tap),
         }
         spec = importlib.util.spec_from_file_location("floor_auto_under_test", ROOT / "features/floor_auto.py")
@@ -37,7 +40,8 @@ class FloorAutoTests(unittest.TestCase):
         module.time = types.SimpleNamespace(sleep=Mock(), time=time.time)
         # 'import config.x as y' binds the already imported real package attribute: set explicitly.
         module.state, module.s = self.state, self.settings
-        module.get_cached_screen, module.get_screen, module.tap = self.cached, self.fresh, self.tap
+        module.frames = self.frames
+        module.get_screen, module.tap = self.fresh, self.tap
         self.f = module
         self.f._target_restored = False
 
@@ -54,15 +58,23 @@ class FloorAutoTests(unittest.TestCase):
         self.fresh.assert_not_called()
         self.tap.assert_not_called()
 
-    def test_no_cached_frame_takes_a_fresh_one(self):
-        # 2026-12-04: game_scr went stale while the Lootbug worker waited; every
-        # check said "unknown" and Auto stayed off for 12-20 min.
-        self.cached.return_value = (None, 0, 0)
-        self.reads(False, False, True)
-        self.assertEqual(self.f.check_once(), "restored")
-        self.tap.assert_called_once_with(843, 867, jitter=3)
-        self.fresh.return_value = (None, 0, 0)
+    def test_no_recent_frame_is_unknown_without_a_capture(self):
+        self.frames.latest.return_value = None
         self.assertEqual(self.f.check_once(), "unknown (no frame)")
+        self.frames.latest.assert_called_once_with(max_age=5.0)
+        self.fresh.assert_not_called()
+        self.tap.assert_not_called()
+
+    def test_wake_waits_for_a_frame_captured_after_the_wake(self):
+        self.f._urgent_until = self.f._wake_ts = 0.0
+        self.f.wake()
+        wake_ts = self.f._wake_ts
+        self.reads(True)
+        self.assertEqual(self.f.check_once(), "on")
+        self.frames.wait_after.assert_called_once_with(
+            wake_ts, timeout=self.f.WAKE_RETRY_S, max_age=5.0)
+        self.frames.latest.assert_not_called()
+        self.f._urgent_until = self.f._wake_ts = 0.0
 
     def test_off_is_confirmed_on_a_fresh_frame_then_tapped_and_verified(self):
         self.reads(False, False, True)

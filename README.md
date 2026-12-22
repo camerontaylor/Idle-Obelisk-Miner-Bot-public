@@ -107,14 +107,14 @@ Open the **Settings** view. Sections are grouped into four tiers: **Account** (w
 | Section | What to configure |
 | --- | --- |
 | **adb** | Preferred device, automatic connection, fallback ports, timeouts and retries. |
-| **detect_level** | Detection enablement, digit ROI, interval, threshold and cache age. |
-| **detect_floor** | Floor tracking: play-area ROI, look interval, match distance and margin, cache age, sample learning and logging. |
+| **detect_level** | Detection enablement, digit ROI, threshold and logging; the `level` watcher scans the frame loop every 5 s. |
+| **detect_floor** | Floor tracking: play-area ROI, look interval, match distance and margin, sample learning and logging. |
 | **FOUNDERS BUNDLE** | Initial/long-term intervals, template and ROI, jitter, claim-chain limit and logging. |
 | **Smart Craft** | Interval, purchase switch and limits, pausing for waiting workflows, floor trips and trip time, craft batch size, list scrolling, recognition thresholds and logging. |
 | **freebies** | Visit intervals (after a failed / completed visit), Store scroll and close ROIs, close-button template, scrolling, waits, gems per claim and logging. |
 | **lootbug** | Interval and variance, detection and Buy ROIs/templates, retry limits and Founders priority window. |
 | **Notices** | Scheduling, masked frame templates, detection ROI, dismiss coordinates, retries and archive size limit. |
-| **running_detection** | Search ROI, threshold and screenshot reuse for game detection. |
+| **running_detection** | Search ROI, threshold and logging for the frame-loop game-running check. |
 | **screenshot_capture** | Capture attempts, retry delays and diagnostics. |
 | **screenshot_viewer** | Candidate PNG filenames in `temp/`; the newest valid matching image is displayed. |
 | **scroll** | Default area, speed presets, drag durations, distances and edge padding. |
@@ -234,7 +234,7 @@ Configure candidate filenames under **Settings → screenshot_viewer**. An older
 
 The inbox shows saved notices, unread count and scan information. This example is empty. When populated, it lists images oldest first: **Enlarge** opens a preview and **Tap to delete** acknowledges and deletes the selected saved image. **Show more** loads further batches.
 
-**Test detection** uses active templates and a fresh-enough cache, or captures a new screenshot if needed. It does not dismiss, archive or enable automation. Acknowledging an image also sends no game input.
+**Test detection** uses active templates on the frame loop's newest frame when it is fresh enough (within `NOTICES_SCREEN_REUSE_AGE_S`). It never captures, dismisses, archives or enables automation, and reports unavailable while no fresh frame exists. Acknowledging an image also sends no game input.
 
 Images survive browser and bot restarts until acknowledged. They live in `temp/notices/`; cleaning that directory deletes unread images too. An unchanged notice is not blindly archived and tapped repeatedly; visually identical consecutive notices may need manual dismissal.
 

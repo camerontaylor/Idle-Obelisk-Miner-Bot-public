@@ -2131,17 +2131,19 @@ class StarBuffParkTest(unittest.TestCase):
     def test_floor_auto_wake_retries_with_fresh_frames(self):
         from features import floor_auto
         floor_auto._urgent_until = 0.0
+        floor_auto._wake_ts = 0.0
         floor_auto._wake_evt.clear()
         floor_auto.wake()
         self.assertTrue(floor_auto._wake_evt.is_set())
         self.assertGreater(floor_auto._urgent_until, time.time())
         with mock.patch.object(floor_auto, "is_game_running", return_value=True), \
                 mock.patch.object(floor_auto, "_blocked", return_value=""), \
-                mock.patch.object(floor_auto, "get_cached_screen") as cached, \
-                mock.patch.object(floor_auto, "get_screen", return_value=(None, 0, 0)):
+                mock.patch.object(floor_auto.frames, "wait_after", return_value=None) as wait:
             self.assertEqual(floor_auto.check_once(), "unknown (no frame)")
-            cached.assert_not_called()                            # no frame from before the park
+            wait.assert_called_once_with(floor_auto._wake_ts, timeout=floor_auto.WAKE_RETRY_S,
+                                         max_age=5.0)                 # ignores a frame from before the wake
         floor_auto._urgent_until = 0.0
+        floor_auto._wake_ts = 0.0
         floor_auto._wake_evt.clear()
 
     def test_star_buff_template_on_real_frames(self):
@@ -2712,6 +2714,17 @@ class RainbowFramesTest(unittest.TestCase):
         self.publish(["plain"] * 3, start=102.0)
         self.assertEqual(self.check("plain", 103.0), (None, 0.0))
         self.assertIsNone(self.catcher._rainbow_since)
+
+    def test_a_partly_rainbow_set_ends_the_time_but_still_hits(self):
+        for mixed in (["rainbow", "rainbow", "plain"], ["plain", "rainbow", "rainbow"],
+                      ["rainbow", "plain", "rainbow"], ["rainbow", "plain", "plain"],
+                      ["plain", "rainbow", "plain"]):
+            with self.subTest(mixed=mixed):
+                self.publish(["rainbow"] * 3, start=100.0)
+                self.assertEqual(self.check("rainbow", 101.0), ("rainbow start", 1.0))
+                self.publish(mixed, start=102.0)
+                self.assertEqual(self.check(mixed[-1], 103.0), ("rainbow burst", 0.0))
+                self.assertIsNone(self.catcher._rainbow_since)
 
     def test_few_off_mine_or_slow_frames_leave_the_rainbow_state_unchanged(self):
         self.publish(["rainbow"] * 3, start=100.0)

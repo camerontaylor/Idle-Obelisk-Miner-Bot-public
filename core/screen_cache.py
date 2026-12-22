@@ -1,6 +1,6 @@
 """Full-device captures with isolated Android paths and atomic local caches.
 
-get_screen may capture; get_cached_screen/get_latest_cached_screen never do.
+get_screen may capture; get_cached_screen never does.
 Readers and publishers share a per-target lock, including legacy captures.
 No screenshot operation acquires the ingame action lock.
 """
@@ -204,49 +204,6 @@ def get_cached_screen(slot: str, max_age: float = 5.0, color: bool = False):
     return img, w, h
 
 
-def _newest_slots(slots, pending=True):
-    """Slots newest first; pending=False orders by the published files only."""
-    return [slot for _, slot in _ranked_slots(slots, pending)]
-
-
-def _ranked_slots(slots, pending=True):
-    """[(capture time, slot)] newest first."""
-    candidates = []
-    for slot in dict.fromkeys(slots):
-        try:
-            path = screen_path(slot)
-            wall = _pending_wall(path) if pending else None
-            candidates.append((wall if wall is not None else os.path.getmtime(path), slot))
-        except FileNotFoundError:
-            continue
-        except (OSError, ValueError) as exc:
-            _log(f"slot={slot!r} phase=cache_stat failed: {type(exc).__name__}: {exc}")
-    return sorted(candidates, reverse=True)
-
-
-def get_latest_cached_screen(slots, max_age: float, color: bool = False):
-    """Return (image, width, height, slot, age), skipping broken/stale slots."""
-    if _frame_source is not None:
-        img, w, h = _replay_frame(color, advance=False)
-        return img, w, h, "replay", 0.0
-    # A slot is ranked by its pending frame; if that frame was dropped before
-    # the read (backlog, failed write), the read returns the older file, so
-    # a slot ranked lower may hold the newest frame after all.
-    best = None                                 # (capture time, img, w, h, age, slot)
-    for ranked_at, slot in _ranked_slots(slots):
-        if best is not None and ranked_at <= best[0]:
-            break                               # nothing left can be newer than best
-        img, w, h, age, captured = _read_cached(slot, max_age, color)
-        if img is None:
-            continue
-        if best is None or captured > best[0]:
-            best = (captured, img, w, h, age, slot)
-    if best is None:
-        return None, 0, 0, None, None
-    _, img, w, h, age, slot = best
-    return img, w, h, slot, age
-
-
 def latest_cached_png(filenames):
     """Dashboard: (PNG bytes, filename), without capturing or open file handles.
 
@@ -260,7 +217,15 @@ def latest_cached_png(filenames):
             slots.append(_validate_slot(filename[:-4]))
         except ValueError:
             continue
-    for slot in _newest_slots(slots, pending=False):
+    ranked = []
+    for slot in dict.fromkeys(slots):
+        try:
+            ranked.append((os.path.getmtime(screen_path(slot)), slot))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as exc:
+            _log(f"slot={slot!r} phase=cache_stat failed: {type(exc).__name__}: {exc}")
+    for _, slot in sorted(ranked, reverse=True):
         with _path_lock(screen_path(slot)):
             try:
                 data, _ = _cached_data(screen_path(slot), float("inf"))

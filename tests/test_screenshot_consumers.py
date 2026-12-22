@@ -72,7 +72,6 @@ class ConsumerSlotTests(unittest.TestCase):
         state = types.ModuleType("config.app_state")
         self.cache = types.ModuleType("core.screen_cache")
         self.cache.get_screen = Mock(return_value=(None, 0, 0))
-        self.cache.get_latest_cached_screen = Mock(return_value=(None, 0, 0, None, None))
         stubs = {"config.settings": self.settings, "config.app_state": state,
                  "core.screen_cache": self.cache}
         for name, attrs in {
@@ -86,28 +85,14 @@ class ConsumerSlotTests(unittest.TestCase):
             module.__dict__.update(attrs)
             stubs[name] = module
         with patch.dict(sys.modules, stubs), \
-             patch.object(config, "settings", self.settings, create=True), \
-             patch.object(config, "app_state", state, create=True):
+            patch.object(config, "settings", self.settings, create=True), \
+            patch.object(config, "app_state", state, create=True):
             self.freebies = load("freebies_capture_under_test", "features/freebies.py")
-            self.level = load("level_capture_under_test", "features/detect_level.py")
 
     def test_freebies_always_requests_fresh_own_full_screenshot(self):
         self.assertIsNone(self.freebies._fresh_screen())
         self.cache.get_screen.assert_called_once_with("freebie_scr", max_age=0.0, force=True, color=True)
         self.freebies.tap.assert_not_called()
-
-    def test_level_uses_only_cache_before_capturing_own_slot(self):
-        self.assertEqual(self.level._get_screen_for_scan(), (None, "level_scr"))
-        self.cache.get_latest_cached_screen.assert_called_once_with(["level_scr"], 15.0)
-        self.cache.get_screen.assert_called_once_with("level_scr", max_age=0.0, force=True)
-
-    def test_level_reuses_shared_frame_without_capture(self):
-        image = np.zeros((8, 12), dtype=np.uint8)
-        self.cache.get_latest_cached_screen.return_value = (image, 12, 8, "freebie_scr", 1.5)
-        result, slot = self.level._get_screen_for_scan()
-        self.assertIs(result, image)
-        self.assertEqual(slot, "freebie_scr")
-        self.cache.get_screen.assert_not_called()
 
 
 class ScreenshotConfigTests(unittest.TestCase):

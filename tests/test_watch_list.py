@@ -29,7 +29,29 @@ EVERY_S = {
     "super_star_log": 2.0, "rainbow": 2.0, "stats_panel_closed": 30.0,
     "challenge_ready": 30.0, "freebie_gauge": 10.0,
 }
-NEEDS_MINE = {name: name not in ("game_running", "stars", "floor_banner") for name in ORDER}
+CHECKS = {
+    "game_running": ("core.game_state", "check", 1.5, False),
+    "stars": ("features.stars", "check", 0.0, False),
+    "floor_banner": ("features.detect_floor", "offer_frame", 0.0, False),
+    "sign_rotation": ("features.floors", "sign_rotation_check", 0.0, True),
+    "floor_look": ("features.detect_floor", "floor_look", 1.0, True),
+    "level": ("features.detect_level", "level_detect", 5.0, True),
+    "prestige_level": ("features.detect_level", "prestige_level_detect", 5.0, True),
+    "star_buff_start": ("features.buff_zone", "star_buff_start_detect", 0.0, True),
+    "star_buff_end": ("features.floors", "star_buff_end_detect", 0.0, True),
+    "exp_buff": ("features.buff_zone", "exp_buff_detect", 0.0, True),
+    "buff_bomb_recharge": ("features.buff_zone", "recharge_detect", 0.0, True),
+    "starburst_buff": ("features.buff_zone", "starburst_detect", 0.0, True),
+    "resource_panel": ("features.resource_panel", "log_detect", 0.0, True),
+    "buff_zone_capture": ("features.buff_zone", "capture_detect", 1.0, True),
+    "drone_pause": ("features.drone_pause", "detect", 2.0, True),
+    "super_star_log": ("features.catcher", "super_star_detect", 2.0, True),
+    "rainbow": ("features.catcher", "rainbow_detect", 2.0, True),
+    "stats_panel_closed": ("features.buff_zone", "panel_closed_detect", 30.0, True),
+    "challenge_ready": ("features.challenges", "detect", 30.0, True),
+    # Temporary wrapper until the freebies workflow carries the row in PR 5.
+    "freebie_gauge": ("features.watch_list", "_freebie_gauge", 10.0, True),
+}
 
 
 class WatchListTableTest(unittest.TestCase):
@@ -51,11 +73,16 @@ class WatchListTableTest(unittest.TestCase):
         self.assertFalse(hasattr(watchers, "NAMES"))
         self.assertFalse(hasattr(watch_list, "WATCHERS"))
 
-    def test_every_table_value_every_s_and_needs_mine(self):
+    def test_every_row_names_its_detector_every_s_and_needs_mine(self):
+        import importlib
         for w in watch_list.watchers():
             with self.subTest(name=w.name):
+                module_name, attr, every_s, needs_mine = CHECKS[w.name]
+                module = importlib.import_module(module_name)
+                self.assertIs(w.check, getattr(module, attr))
                 self.assertEqual(w.every_s, EVERY_S[w.name])
-                self.assertIs(w.needs_mine, NEEDS_MINE[w.name])
+                self.assertEqual(w.every_s, every_s)
+                self.assertIs(w.needs_mine, needs_mine)
                 self.assertTrue(w.says)
 
     def test_every_check_takes_a_frame_and_the_old_api_is_gone(self):

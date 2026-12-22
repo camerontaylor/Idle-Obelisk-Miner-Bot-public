@@ -5,9 +5,11 @@ and dark red when off; it does not move. The game sometimes switches it off
 (picking a floor by hand, possibly other events), and then the miner stays on
 its floor.
 
-Every FLOOR_AUTO_CHECK_INTERVAL_S this worker reads the latest shared
-screenshot (no capture, no action lock). Only when the toggle reads "off" it
-takes the action lock, confirms on a fresh frame and taps the toggle once, then
+Every FLOOR_AUTO_CHECK_INTERVAL_S this worker reads `frames.latest` (no
+capture, no action lock). After `wake()` it waits for a frame captured after
+the wake with `frames.wait_after(wake time)`, so a frame from before the
+park cannot show the old floor. Only when the toggle reads "off" it takes
+the action lock, confirms on a fresh frame and taps the toggle once, then
 verifies it turned green.
 
 Never acts while a Smart Craft floor trip is active (the trip switches Auto off
@@ -21,10 +23,11 @@ import cv2
 
 import config.app_state as state
 import config.settings as s
+from core import frames
 from core.file_logger import bot_log
 from core.game_state import is_game_running
 from core.poll import poll_frames
-from core.screen_cache import get_cached_screen, get_screen
+from core.screen_cache import get_screen
 from core.tapper import tap
 
 _SLOT = "floor_auto_scr"
@@ -33,6 +36,7 @@ _thread_started = False
 _stop_evt = threading.Event()
 _wake_evt = threading.Event()
 _urgent_until = 0.0
+_wake_ts = 0.0
 WAKE_RETRY_S = 1.0     # after a wake: retry a busy lock this often ...
 WAKE_WINDOW_S = 60.0   # ... for this long
 # 2026-12-13 07:03/07:13: 5 s after every restart the guard found Auto off (a
@@ -49,8 +53,9 @@ def wake():
     """Check now (a star-buff park ended: floors.release_buff_park). While
     the action lock is busy the check retries every WAKE_RETRY_S for
     WAKE_WINDOW_S instead of the usual cadence."""
-    global _urgent_until
-    _urgent_until = time.time() + WAKE_WINDOW_S
+    global _urgent_until, _wake_ts
+    _wake_ts = time.time()
+    _urgent_until = _wake_ts + WAKE_WINDOW_S
     _wake_evt.set()
 
 
@@ -144,18 +149,15 @@ def check_once() -> str:
     if _blocked() and not getattr(state, "star_floor_active", False):
         return "blocked"
     restore_target_once()
-    img = None
-    if time.time() >= _urgent_until:   # woken: a cached frame may predate the park
-        img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),
-                                        color=True)
+    interval = float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 5.0))
+    if time.time() < _urgent_until and _wake_ts:
+        # A frame captured before wake() may still show the old floor.
+        frame = frames.wait_after(_wake_ts, timeout=WAKE_RETRY_S, max_age=interval)
+    else:
+        frame = frames.latest(max_age=interval)
+    img = frame.img if frame is not None else None
     if img is None:
-        # No recent shared frame (the Lootbug worker, which refreshes game_scr,
-        # was waiting): take one. Without it every check was "unknown" and
-        # Auto stayed off for 12-20 min after a contract jump or a prestige
-        # (2026-12-04 02:54-03:48, runs prestiged at level 63-70).
-        img, _w, _h = get_screen(_SLOT, max_age=0.0, force=True, color=True)
-        if img is None:
-            return "unknown (no frame)"
+        return "unknown (no frame)"
     if _blocked():
         return "blocked"
     on, _pos = _read(img)
@@ -205,7 +207,7 @@ def _worker():
     _log("[FLOOR_AUTO] worker thread started")
     _stop_evt.wait(5.0)
     while not _stop_evt.is_set():
-        interval = float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0))
+        interval = float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 5.0))
         try:
             if getattr(s, "FLOOR_AUTO_GUARD", True):
                 result = check_once()

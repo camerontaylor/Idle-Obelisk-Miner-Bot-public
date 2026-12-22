@@ -35,7 +35,7 @@ import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
 
-XP_FRESH_S = 150.0        # HUD XP readings come about once a minute (DETECT_LEVEL_INTERVAL_S)
+XP_FRESH_S = 150.0        # HUD XP readings come about once a minute (_record_xp_sometimes)
 LEVEL_FRESH_S = 60.0      # a fresher HUD level than the XP reading's means a level-up landed
 GAP_S = 300.0             # checks further apart than this do not add their gap to the clock
 
