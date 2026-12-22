@@ -117,7 +117,9 @@ class GrpcInputTests(unittest.TestCase):
         self.tapper.GRPC_SWIPE_STEP_S = 0.001
         self.adb = adb_stub.adb
         self.client = FakeTouchClient()
-        self.emu = types.SimpleNamespace(get_client=Mock(side_effect=lambda device: self.client))
+        self.emu = types.SimpleNamespace(get_client=Mock(side_effect=lambda device: self.client),
+                                         disable=Mock(), generation=Mock(return_value=0),
+                                         disabled_reason=Mock(return_value=None))
         self.tapper.emu_grpc = self.emu
         patcher = patch.dict(sys.modules, {"core.adb_helper": adb_stub})
         patcher.start()
@@ -437,6 +439,29 @@ class GrpcInputTests(unittest.TestCase):
         self.assertTrue(self.tapper.tap(100, 200))
         self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200", "100")
         self.assertEqual(self.tapper.input_method(), "adb")
+
+    def test_input_returns_to_grpc_only_after_a_confirmed_recovery(self):
+        # Owner 2026-12-22: input follows capture back, at a new gesture, no finger down.
+        self.emu.get_client.side_effect = RuntimeError("no discovery file")
+        self.assertTrue(self.tapper.tap(100, 200))
+        self.emu.disable.assert_called_once()                       # capture falls back with it
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.emu.get_client.side_effect = lambda device: self.client
+        self.emu.disabled_reason.return_value = "gRPC input failed"
+        self.emu.generation.return_value = 1
+        self.assertTrue(self.tapper.tap(100, 200))                  # still disabled: adb
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.emu.disabled_reason.return_value = None
+        self.tapper._grpc_down = (self.client, 1, 1, "emulator-5554")
+        self.tapper._maybe_resume_grpc()
+        self.assertEqual(self.tapper.input_method(), "adb")         # a finger down: wait
+        self.tapper._grpc_down = None
+        adb_calls = self.adb.call_count
+        self.assertTrue(self.tapper.tap(100, 200))
+        self.assertEqual(self.tapper.input_method(), "grpc")
+        self.assertEqual(self.adb.call_count, adb_calls)            # this tap went over gRPC
+        self.assertEqual(self.client.events[0][2], False)           # the start-up lift again first
+        self.assertIn((100, 200, True), self.client.events)
 
     def test_passive_tap_and_path_use_grpc(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")

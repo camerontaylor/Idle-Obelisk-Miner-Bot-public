@@ -28,6 +28,7 @@ import re
 import stat
 import sys
 import threading
+import time
 
 import config.settings as s
 
@@ -397,11 +398,36 @@ class Client:
 
 _lock = threading.Lock()
 _clients = {}             # device serial -> Client
-_disabled = None          # reason gRPC is unusable for the rest of this process
+_disabled = None          # reason gRPC is unusable until a recovery (try_recover)
+
+# Owner 2026-12-22: a failure falls back to adb at once, but gRPC is retried
+# after a cooldown instead of staying off until a restart (2026-12-22 16:57 one
+# adb hiccup in the capture audit left the bot on pull for hours). The wait
+# doubles on every disable (2 min .. 30 min), so a really broken gRPC (the
+# 2026-12-15 fork-handler hang) is tried rarely; it starts over once a
+# recovery has held for RETRY_RESET_S.
+RETRY_BASE_S = 120.0
+RETRY_MAX_S = 1800.0
+RETRY_RESET_S = 1800.0
+_retry_wait = RETRY_BASE_S
+_retry_at = 0.0           # monotonic time of the next recovery attempt
+_recovering = False       # one recovery attempt at a time
+_confirmed_at = None      # monotonic time gRPC was last confirmed back (confirm())
+_generation = 0           # bumped by confirm(): core/tapper follows it back to gRPC
 
 
 def disabled_reason():
     return _disabled
+
+
+def generation():
+    """Counts confirmed recoveries (input compares it with the one it left at)."""
+    return _generation
+
+
+def retry_in():
+    """Seconds until the next recovery attempt (0 when due or not disabled)."""
+    return max(0.0, _retry_at - time.monotonic()) if _disabled else 0.0
 
 
 # gRPC's C core runs fork handlers on every fork() of this process (grpcio
@@ -429,12 +455,70 @@ def _import_grpc():
 
 
 def disable(reason: str):
-    """Turn gRPC off for the rest of this process: every later get_client
+    """Turn gRPC off until a recovery (try_recover, after a back-off): every later get_client
     raises GrpcUnavailable (core/tapper then moves input to adb, lifting a
     finger it left down). Open clients stay open for such a lift."""
-    global _disabled
     with _lock:
-        _disabled = _disabled or str(reason)
+        _disable_locked(reason)
+
+
+def _disable_locked(reason):
+    """disable() with _lock held: the first reason stays; schedules the retry."""
+    global _disabled, _retry_at, _retry_wait
+    if _disabled:
+        return
+    _disabled = str(reason)
+    now = time.monotonic()
+    if _confirmed_at is not None and now - _confirmed_at >= RETRY_RESET_S:
+        _retry_wait = RETRY_BASE_S      # the last recovery held: start over
+    _retry_at = now + _retry_wait
+    _retry_wait = min(RETRY_MAX_S, _retry_wait * 2)
+
+
+def try_recover(device):
+    """When gRPC is disabled and its back-off has passed: a fresh client for
+    `device` (the cached one may belong to an emulator that restarted) that
+    passes health_check() replaces the cache and clears the disable. Returns
+    True then; the caller (core/screen_cache) confirms it with an adb audit
+    before input follows (confirm()). False when not due, busy or failed
+    (a failure waits the next, longer, back-off). Old clients are dropped,
+    not closed: a lift of a finger left down may still need one."""
+    global _disabled, _recovering, _retry_at, _retry_wait
+    if _blocked():
+        return False
+    with _lock:
+        if not _disabled or _recovering or time.monotonic() < _retry_at:
+            return False
+        _recovering = True
+    try:
+        try:
+            grpc_module = _import_grpc()
+            candidate = Client(find_endpoint(device), grpc_module)
+            try:
+                candidate.health_check()
+            except Exception:
+                candidate.close()
+                raise
+        except Exception:
+            with _lock:
+                _retry_at = time.monotonic() + _retry_wait
+                _retry_wait = min(RETRY_MAX_S, _retry_wait * 2)
+            return False
+        with _lock:
+            _clients.clear()
+            _clients[device] = candidate
+            _disabled = None
+        return True
+    finally:
+        _recovering = False
+
+
+def confirm():
+    """gRPC is back for good (a capture audit passed after try_recover)."""
+    global _generation, _confirmed_at
+    with _lock:
+        _generation += 1
+        _confirmed_at = time.monotonic()
 
 
 def get_client(device) -> Client:
@@ -467,7 +551,7 @@ def get_client(device) -> Client:
             client = _clients.get(device)
             if client is not None and not _disabled:
                 return client               # a concurrent setup succeeded: keep gRPC on
-            _disabled = _disabled or str(exc)
+            _disable_locked(str(exc))
             raise GrpcUnavailable(_disabled) from None
     with _lock:
         if _disabled:
@@ -485,7 +569,7 @@ def reset(device=None):
     """Drop cached clients. Tests only: the bot never calls it (a client of
     a restarted emulator fails its next call, which switches the process to
     adb), so it does not coordinate with a get_client setup in flight."""
-    global _disabled
+    global _disabled, _retry_at, _retry_wait, _confirmed_at
     with _lock:
         for key in list(_clients) if device is None else [device]:
             client = _clients.pop(key, None)
@@ -493,3 +577,4 @@ def reset(device=None):
                 client.close()
         if device is None:
             _disabled = None
+            _retry_at, _retry_wait, _confirmed_at = 0.0, RETRY_BASE_S, None

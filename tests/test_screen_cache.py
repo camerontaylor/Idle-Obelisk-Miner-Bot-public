@@ -159,7 +159,10 @@ class CaptureTests(unittest.TestCase):
             client.screenshot.side_effect = error
         else:
             client.screenshot.return_value = frame if frame is not None else self.grpc_frame()
-        self.cache.emu_grpc = types.SimpleNamespace(get_client=Mock(return_value=client), disable=Mock())
+        self.cache.emu_grpc = types.SimpleNamespace(
+            get_client=Mock(return_value=client), disable=Mock(), retry_in=Mock(return_value=120.0),
+            disabled_reason=Mock(return_value="off"), try_recover=Mock(return_value=False),
+            confirm=Mock())
         self.cache._grpc_last_audit = {self.device: time.monotonic()}   # the adb audit is not due
         if self.cache._gray_lut is None:
             self.cache._gray_lut = shared_gray_lut(self.cache)
@@ -612,6 +615,7 @@ class CaptureTests(unittest.TestCase):
         self.grpc_client()
         self.cache._grpc_last_audit = {}
         self.cache._exec_out_disabled = True                     # the audit goes over pull
+        self.cache._exec_out_retry_at = float("inf")             # (its back-off still runs)
         clock = [1000.0]
         self.cache.time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time,
                                                 sleep=time.sleep)
@@ -628,7 +632,7 @@ class CaptureTests(unittest.TestCase):
         self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
         client = self.grpc_client()
         self.cache._grpc_last_audit = {}
-        self.cache._exec_out_disabled = True                     # the audit goes over pull
+        self.cache._exec_out_failed()                            # the audit goes over pull
         self.pull_hook = lambda args, device, data: (_ for _ in ()).throw(RuntimeError("pull failed"))
         self.cache.get_screen("game_scr", force=True)
         self.assertIn("adb audit failed at pull", self.messages())
@@ -729,6 +733,69 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
         client.screenshot.assert_called_once()                   # B's first capture was its audit
 
+    def test_a_recovered_grpc_is_audited_over_adb_then_confirmed(self):
+        # Owner 2026-12-22: gRPC comes back after a health check and one adb audit.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_capture_disabled = True
+        img, _, _ = self.cache.get_screen("game_scr", force=True)       # not due: adb
+        self.assertIsNotNone(img)
+        client.screenshot.assert_not_called()
+        self.cache.emu_grpc.confirm.assert_not_called()
+        self.assertTrue(self.cache._grpc_capture_disabled)
+        self.cache.emu_grpc.try_recover.return_value = True
+        img, _, _ = self.cache.get_screen("game_scr", force=True)       # due: the audit
+        self.assertIsNotNone(img)
+        client.screenshot.assert_not_called()                           # the audit went over adb
+        self.assertFalse(self.cache._grpc_capture_disabled)
+        self.cache.emu_grpc.confirm.assert_called_once()
+        self.assertIn("gRPC confirmed back by the adb audit", self.messages())
+        self.cache.get_screen("game_scr", force=True)
+        client.screenshot.assert_called_once()                          # gRPC again
+
+    def test_a_failed_recovery_audit_turns_grpc_off_again_unconfirmed(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_capture_disabled = True
+        self.cache.emu_grpc.try_recover.return_value = True
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("timed out"))
+        self.cache.get_screen("game_scr", force=True)
+        client.screenshot.assert_not_called()
+        self.assertTrue(self.cache._grpc_capture_disabled)
+        self.cache.emu_grpc.confirm.assert_not_called()
+        self.cache.emu_grpc.disable.assert_called()
+
+    def test_exec_out_is_retried_after_a_doubling_back_off(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "exec_out"
+        self.assertEqual(self.cache._exec_out_failed(), self.cache.EXEC_OUT_RETRY_BASE_S)
+        self.assertEqual(self.cache._capture_method(), "pull")
+        self.cache._exec_out_retry_at = 0.0                           # the back-off passed
+        self.assertEqual(self.cache._capture_method(), "exec_out")
+        self.assertIn("exec-out capture: retrying", self.messages())
+        self.assertEqual(self.cache._exec_out_failed(), 2 * self.cache.EXEC_OUT_RETRY_BASE_S)
+
+    def test_a_lasting_fallback_warns_once_and_clears(self):
+        # Owner 2026-12-22: "Watcher should warn on such regression too".
+        from core import tapper
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.INPUT_METHOD = "grpc"
+        self.grpc_client()
+        self.cache._grpc_capture_disabled = True
+        with patch.object(tapper, "input_method", return_value="adb"):
+            self.cache._backend_watch()
+            st = self.cache.backend_status()
+            self.assertEqual((st["capture_actual"], st["input_actual"], st["warn"]), ("exec_out", "adb", False))
+            self.cache._backend_since -= self.cache.BACKEND_WARN_S
+            self.cache._backend_watch()
+            self.cache._backend_watch()
+            self.assertEqual(self.messages().count("[BACKEND] WARNING"), 1)
+            self.assertTrue(self.cache.backend_status()["warn"])
+        self.cache._grpc_capture_disabled = False
+        with patch.object(tapper, "input_method", return_value="grpc"):
+            self.cache._backend_watch()
+            self.assertIn("[BACKEND] recovered", self.messages())
+            self.assertIsNone(self.cache.backend_status()["degraded_s"])
+
     def test_a_failed_audit_turns_grpc_capture_off(self):
         # A frozen guest: gRPC would still return the host's last frame.
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
@@ -739,7 +806,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(img)                                   # never a gRPC frame instead
         client.screenshot.assert_not_called()
         self.assertIn("adb audit", self.messages())
-        self.assertIn("-> using pull for the rest", self.messages())
+        self.assertIn("-> using pull until gRPC passes a health check", self.messages())
         self.assertEqual(self.cache._capture_method(), "pull")   # exec_out failed too
 
     def test_grpc_failure_never_returns_an_old_frame(self):

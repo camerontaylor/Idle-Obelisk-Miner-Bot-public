@@ -51,6 +51,8 @@ code{font-family:var(--font);font-size:.92em;color:var(--text-hi)}
 .top-chips{display:flex;gap:6px;flex-shrink:0}
 .chip{font-family:var(--font);font-size:.78rem;padding:3px 9px;border-radius:999px;background:var(--bg-card2);border:1px solid var(--border);color:var(--text-dim);white-space:nowrap}
 .chip b{color:var(--text-hi);font-weight:700}
+.chip-warn{color:var(--yellow);border-color:var(--yellow)}
+.chip[hidden]{display:none}
 .conn-badge{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;font-size:.78rem;font-family:var(--font);color:var(--text-dim)}
 .conn-badge #conn-text{display:none}
 .conn-dot{width:8px;height:8px;border-radius:50%;background:var(--red);flex-shrink:0}

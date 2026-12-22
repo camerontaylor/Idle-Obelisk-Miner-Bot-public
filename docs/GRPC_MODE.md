@@ -80,7 +80,7 @@ Decisions and deviations from the brief, each with its evidence:
   `GRPC_AUDIT_S` (30 s, and on the first gRPC capture) one capture goes over
   `exec_out` (`grpc_audit=1` in its log line). screencap needs the guest to
   compose a frame, so a frozen guest fails the audit, which turns gRPC capture
-  off for the process; later captures then fail loudly over adb as before.
+  off (until it recovers, see "Recovery" below); later captures then fail loudly over adb as before.
   Cost: one ~0.22 s adb capture per 30 s. The audit runs per device; only a
   successful audit restarts the interval, and while one runs every other
   capture of that device goes over adb too (`grpc_audit=pending`). Any failed
@@ -300,8 +300,26 @@ BlueStacks, which has no such API).
   travels unencrypted.
 - Health check before first use and after an error: `getStatus` with the
   token succeeds, `booted` is true and `avd.name` equals the discovery file's.
-  A failed check disables gRPC for the process and logs it, like the exec-out
-  to pull switch.
+  A failed check disables gRPC (capture and input) and logs it, like the exec-out
+  to pull switch; both are retried after a back-off (see "Recovery").
+- Recovery (owner 2026-12-22, after 16:57 that day one adb hiccup during an
+  audit left the bot on pull for hours): `emu_grpc.disable` schedules a retry
+  after 2 min, and the wait doubles with each disable up to 30 min. It starts
+  over once a recovery has held for 30 min. When the retry is due,
+  `screen_cache._grpc_try_recover` asks `emu_grpc.try_recover`, which builds a
+  fresh client (the cached one is dropped, not closed: a finger lift may still
+  need it) that must pass the health check. gRPC capture then turns back on,
+  but the next capture is an adb audit. Only that audit's success confirms it
+  (`emu_grpc.confirm`, "gRPC confirmed back by the adb audit"), and a failed
+  audit turns it off again with the longer wait. Input follows the
+  confirmation (`emu_grpc.generation`) at the start of its next gesture, only
+  while no gRPC finger is recorded down, and sends the start-up lift again. An
+  input failure now also calls `emu_grpc.disable`, so capture and input fall
+  back and come back together. exec_out to pull is retried the same way
+  (2 min doubling to 30 min). A configured/actual mismatch that lasts 2 min
+  logs `[BACKEND] WARNING` once and shows a "Fallback" chip in the dashboard
+  top bar (`backend` in the state, `screen_cache.backend_status()`), and
+  `[BACKEND] recovered` when it clears.
 - One channel per process (channels are thread-safe) with
   `grpc.max_receive_message_length` of 16 MB and a deadline on every call
   (about 2 s for a frame, 1 s for a touch), so a hung emulator cannot block a
@@ -389,7 +407,7 @@ BlueStacks, which has no such API).
 - Failure is not retried. A press whose call failed or timed out may have
   landed, so it reports failure (as an adb error does today) and is never
   sent again over adb: a second press could buy twice. Later presses use adb
-  for the rest of the process, and the switch is logged.
+  until gRPC is confirmed back (see "Recovery"), and the switch is logged.
 - Keep the input gate, `flight_recorder.note_input`, the leave-mine hook and
   `_input_sink` (tests) exactly as they are.
 
@@ -495,7 +513,7 @@ its feature runs on gRPC:
   variable (unless already set) before grpc is first imported; the bot needs
   no gRPC in a child. `tests/test_emu_grpc_fork.py` forks 150 times under a
   live channel (runs where grpcio and fork() exist, not on Windows CI).
-  Also since then: when capture gives up gRPC for the process it calls
+  Also since then: when capture gives up gRPC it calls
   `emu_grpc.disable`, so input moves to adb at its next touch (lifting a
   finger left down); and `core/hang_watch` writes stack dumps (`kill -USR1`)
   and reports an action-lock hold over 5 min with the holder's stack.

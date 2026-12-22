@@ -78,6 +78,22 @@ test('a stuck post-resume floor read appears in the floor tile tooltip',()=>{
   assert.match(title,/Warning: floor re-read after a pause failed 5 times/);
 });
 
+test('a lasting capture/input fallback shows a top-bar chip until it recovers',()=>{
+  // owner 2026-12-22: "Watcher should warn on such regression too"
+  const h=harness();
+  const be={capture_configured:'grpc',capture_actual:'pull',input_configured:'grpc',input_actual:'adb',
+    degraded_s:300,warn:false,reason:'gRPC capture gave up (decode)',grpc_retry_in_s:60};
+  h.status({backend:be});
+  const chip=h.elements.get('top-backend');
+  assert.equal(chip.hidden,true);                                   // not yet warned
+  h.status({backend:{...be,warn:true}});
+  assert.equal(chip.hidden,false);
+  assert.match(chip.textContent,/Fallback: capture pull, input adb \(300s\)/);
+  assert.match(chip.title,/Reason: gRPC capture gave up \(decode\)/);
+  h.status({backend:{...be,capture_actual:'grpc',input_actual:'grpc',warn:false,degraded_s:null}});
+  assert.equal(chip.hidden,true);
+});
+
 function pauseHarness(){
   const elements=new Map(),sent=[],toasts=[];
   function element(){const classes=new Set(),parts={'.pause-label':{textContent:''},'.pause-sub':{textContent:''}};
