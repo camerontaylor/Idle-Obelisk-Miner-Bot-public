@@ -12,6 +12,45 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### PR #142 review round 3 (code through `9ed265ef`; branch `frame-loop/7-audit`)
+
+- Problem: round 2 found a yielded retry could spend its two retries while
+  the urgent entry it gave way to was still in busy or no-game backoff; an
+  expired yielded retry stayed `yielded`, left run count 0 and lost its
+  carried hits and a newer coalesced request; and the `yield_urgent` help
+  text did not warn that a queued feature or manual run repeats from step 1.
+  The review also noted a requeued rotation can run twice back to back.
+- Change:
+  - **P2 yielded retry timing:** a requeued feature or manual run now waits
+    until the latest retry time of the urgent entries it gave way to that are
+    still queued, capped by its own expiry. Before each drain the wait is
+    recalculated, so an entry that ran, expired, was cancelled or was dropped
+    by a reload no longer holds it back. Tests cover the reviewer's staggered
+    table (busy at 0/3, lock free, then 10/11/12/13), the 30 s no-game delay
+    and cancelling the urgent entry while the retry waits. `5e118b73`.
+  - **P3 expired yielded retry:** expiry of a requeued yielded entry now
+    finishes the first pass as `ok`, adds one to the run count and records
+    its carried hits once. A newer coalesced request is kept queued and runs;
+    ordinary trigger expiry still drops as before. `0c53d592`.
+  - **P3 help and docs:** the editor hint, workflow schema docstring,
+    `PROJECT_CONTEXT` and `WATCHERS_PROPOSAL` now say queued feature and
+    manual runs restart from step 1 after the urgent one, at most twice, and
+    warn against setting `yield_urgent` on a workflow with a step that must
+    not be repeated. `9ed265ef`; editor test added.
+  - **P3 double pass (accepted):** a newer coalesced request during a
+    requeued rotation can still give it a back-to-back second pass. Kept as
+    accepted because it only fires extra bombs; answered on the thread, no
+    code change.
+- Verified:
+  - Changed Python modules alone: `test_triggers` (69),
+    `test_workflow_engine` (52), `test_workflow_safety` (22), `test_autoplay`
+    (182), `test_config_safety` (22); also run in parallel with Node tests.
+  - JavaScript: `test_dashboard_editors` (19) and `node --test tests/*.cjs`
+    (112 passed).
+- Unverified / open: simulated tests only; no live bot or device check.
+  Previous open items remain: P3-8 (`catch_stars`), P3-10, and the
+  `sign_rotation` detector pending owner choice.
+
 ### PR #142 review round 2 (code through `24617d25`; branch `frame-loop/7-audit`)
 
 - Problem: a second review round found watcher error limits still spammed when
