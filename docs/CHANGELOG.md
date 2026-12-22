@@ -379,7 +379,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 - Owner 2026-12-22: "It is now possible to have 3 drone skills at once ... update support to handling 3 in all cases."
 - Problem: two slots were hard-coded in the row validation, the grid check, the Suits page check, the swap loop and `settle`. With three worn, every visit would have stopped at "3 suits read as equipped" or "Suits tab not reached".
-- Change (config/strategies.py, features/drone_suits.py, features/policy/drones.py): rows name two or three suits in priority order. Third suits, chosen by the agent from the owner's earlier rules: Elixir for vein farm, Plenty and golden clears; Void on a star park; Veinseeker otherwise. The interim switcher's `PAIRS` match. The slot count comes from the "Capped!" tiles, so a two-slot account still wears the first two.
+- Change (config/strategies.py, features/drone_suits.py, features/policy/drones.py): rows name two or three suits in priority order. Third suits (owner's rule, 2026-12-22: the first of Elixir, Void, Veinseeker not already in the pair): Elixir for vein farm, Plenty and golden clears; Void on a star park; Veinseeker otherwise. The interim switcher's `PAIRS` match. The slot count comes from the "Capped!" tiles, so a two-slot account still wears the first two.
 - Checks: new tests in test_drone_suits (swaps with three and two slots, an unowned suit, a failed equip, the grid rules, a real frame with a third ring drawn on it); the drone, strategy, arbiter, autoplay, replay and settings tests. Not yet seen in game: a real three-slot Suits tab.
 
 ### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)

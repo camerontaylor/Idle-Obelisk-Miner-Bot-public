@@ -3,7 +3,8 @@
 > **Update 2026-12-22 (owner):** "It is now possible to have 3 drone skills at
 > once ... update support to handling 3 in all cases." Rows name up to three
 > suits (`strategies.MAX_SUITS`) in priority order. The first two are the
-> owner's pairs below; the third was chosen by the agent, not by the owner:
+> owner's pairs below. The third follows the owner's rule (2026-12-22): the
+> first of Elixir, Void, Veinseeker that the pair does not already have:
 >
 > | Row | `stars_bars` | `stars_gold` |
 > |---|---|---|
