@@ -3349,8 +3349,9 @@ grouped into tracks: tap on the first detection, retap a track still seen
   section) built 2026-12-03 on branch `watchers-impl`, tested offline only.
   Live checks still open: for one day every `queued by a feature` line is
   followed by a `trigger ... ran after` or a logged expiry; `[WATCH]` hits
-  match what the log shows the three workflows did. Stage 3 (watcher thread)
-  not built: it needs the stage 1 wait log (see the proposal's Staging).
+  match what the log shows the three workflows did. The proposal was replaced
+  on 2026-12-22 by the design for one frame loop, one watch list and workflows
+  with triggers; its Staging section lists the open work.
   Pitfall: `tests/test_lootbug.py` and `tests/test_founders.py` fail with a
   numpy re-import error when run alone with `-p`; run them through the full
   `discover` (passes).

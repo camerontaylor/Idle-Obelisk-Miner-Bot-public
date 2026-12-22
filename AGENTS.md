@@ -19,7 +19,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/STATISTICS.md](docs/STATISTICS.md): statistics, uptime, and migration.
   - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): game facts verified in game, game wiki references, the local early-game workflow setup, verification methods, and open items. Read it before game-facing work.
   - [docs/AUTOPLAY.md](docs/AUTOPLAY.md): the saturn deployment (Android Studio emulator), safe restarts, cloud-save recovery, the core-loop workflows, prestige timing and a map of the game screens.
-  - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): proposed watchers and triggered workflows (not built).
+  - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): accepted design and build plan (owner 2026-12-22): one frame loop, one watch list, workers as workflows with `triggers`, one dashboard list, no Workflows master switch. Read it before touching a watcher, a worker thread or the trigger queue; its build plan table says what is built.
   - [docs/CONTRACTS.md](docs/CONTRACTS.md): contract upgrade costs and values, the resource build for a long World 2 run (veins and bars first, respec at the end), and the proposed bot change (not built).
   - [docs/UPGRADE_TARGETS.md](docs/UPGRADE_TARGETS.md): cost of Triple Contract Chance 0 -> 20 (no contracts: ~8.6e10 Rafflenium Bars, 2.45e13 gold; owner target level 15: ~1.8e10 bars, ~9 h) and `target_upgrade` page `upgrades` (built 2026-12-16: farm and buy a run upgrade to a level; disabled example, Buy offset and row crop unverified).
   - [docs/OBELISK_PLAN.md](docs/OBELISK_PLAN.md): research plan from Obelisk 33 to 37 (unlocks, fight thresholds, ranked gem purchases, proposed bot changes; nothing built).

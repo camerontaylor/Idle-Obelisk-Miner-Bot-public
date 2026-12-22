@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Docs: design for one frame loop, one watch list and workflows with triggers (owner)
+
+- Owner 2026-12-22: consolidate the watchers into the one loop grown from the star worker, without per-worker screenshot caches; then consider unifying workers and workflows in the UI.
+- Change: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) rewritten. The loop, the watch list and the rule "a fresh watcher hit is authoritative, no extra confirming screenshot; mining, pulse and star clicks have their own safety" are accepted, and so are workers as workflows with `triggers`, the single dashboard list and the removal of the Workflows master switch (owner, same day). The document now holds a build plan of seven pull requests. No code changed.
+- Checks: detector costs and workflow run times measured offline and from `bot.log*`. No tests run (docs only).
+
 ### gRPC capture and input are retried after a fallback; the fallback is warned (owner, runtime)
 
 - Owner 2026-12-22 (relayed by the "Consolidating watchers design" session): at 16:57:43 the 30 s adb audit failed. exec_out gave "decode failed: missing PNG signature", and the retry said "adb: device 'emulator-5554' not found". That one failure turned exec_out and gRPC capture off for the rest of the process, and input followed at 17:05:12. The bot captured over pull (median 230 ms against 6 ms on gRPC) until a restart at 18:27:17, which brought gRPC capture and input back.
@@ -50,6 +56,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: `features/targets.read_row` falls back to matching on a 5x5 Gaussian blur of the frame and the template, still at 0.85, on pages whose layout sets `blur_match` (only `workshop`). Blurred, the Bomb Damage row scores 0.902 and Morph Chance and Pickaxe Damage 0.975 and 0.961. Templates for different labels stay at 0.78 or below. Other pages keep the strict match, because some of their labels differ only by a digit (Gild Statue N).
 - Checks: new `test_w3_rows_found_after_the_centred_titles_move` on the live frame (tests/data/targets/workshop_w3_bomb_damage_3_29.png). test_upgrade_targets, test_targets and test_workflow_engine pass. The live buy at the new position is not verified yet.
 - Note: the game now shows Bomb Damage capped at 29 (the batches were built for 28).
+||||||| 38f2fa3c
 
 ## 2026-12-21
 
