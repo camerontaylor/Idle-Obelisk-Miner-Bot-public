@@ -31,6 +31,7 @@ Recognition (900x1600 portrait, English UI):
 
 Only verified bar-count increases are counted. Selling is out of scope.
 """
+import datetime
 import glob
 import math
 import os
@@ -1898,6 +1899,11 @@ def _try_run_with_lock() -> str:
     _lock_owned, _paused = True, False
     try:
         state.smart_craft_last_run_ts = time.time()
+        day = _today()
+        if getattr(state, "smart_craft_runs_day", "") != day:
+            state.smart_craft_runs_day = day
+            state.smart_craft_runs_today = 0
+        state.smart_craft_runs_today = getattr(state, "smart_craft_runs_today", 0) + 1
         return run_cycle()
     finally:
         if _lock_owned:  # a pause may have ended without taking the lock back
@@ -1918,6 +1924,11 @@ def _return_with_lock() -> bool:
         return False
     finally:
         state.ingame_action_lock.release()
+
+
+def _today():
+    """Local calendar day for the daily cycle counter."""
+    return datetime.date.today().isoformat()
 
 
 def _sleep_interruptible(seconds: float):

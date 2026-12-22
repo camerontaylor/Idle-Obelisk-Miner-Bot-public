@@ -32,6 +32,13 @@ test('template: balanced markup, five views with tabs, both pause buttons and ev
   const more = html.slice(html.indexOf('data-view="more"'));
   assert.match(more, /id="card-why"[\s\S]*class="card-body collapsed" id="body-why"/);
   assert.ok(more.indexOf('id="card-notices"') < more.indexOf('id="card-why"'));
+  const home = html.slice(html.indexOf('<section class="view view-home"'), html.indexOf('<section class="view view-workflows"'));
+  assert.match(home, /id="home-runtime"/);
+  assert.ok(!home.includes('id="card-features"'));                // features moved to the Workflows list
+  const workflows = html.slice(html.indexOf('<section class="view view-workflows"'), html.indexOf('<section class="view view-log"'));
+  assert.match(workflows, /id="wf-rows"[\s\S]*<details class="wf-demand" id="wf-demand"/);
+  assert.ok(!workflows.includes('id="card-watch"'));
+  assert.match(more, /id="card-watchers"[\s\S]*id="watcher-rows"/);
 });
 
 test('template has every element the status, run-state and settings scripts look up', () => {

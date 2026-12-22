@@ -57,7 +57,7 @@ test('waits for dashboard modules before connecting, including early server stat
   assert.equal(d.socket.connectCalls, 0);
   const updates = [];
   // These renderers are supplied by scripts loaded after dashboard-core.js.
-  for (const name of ['updateStatus', 'updateButtons', 'updateWorkflows', 'updateGemStatsCard']) {
+  for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
     d.context[name] = () => updates.push(name);
   }
   d.socket.onConnect = () => {

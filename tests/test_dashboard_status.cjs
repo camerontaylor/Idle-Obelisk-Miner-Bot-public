@@ -3,15 +3,27 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtSec = s => {
+  s=Math.max(0,Math.round(s));
+  const two=n=>String(n).padStart(2,'0');
+  if(s>=86400)return `${Math.floor(s/86400)}d${two(Math.floor(s/3600)%24)}h`;
+  if(s>=3600)return `${Math.floor(s/3600)}h${two(Math.floor(s/60)%60)}m`;
+  return `${Math.floor(s/60)}m${two(s%60)}s`;
+};
 function harness(){
   const elements=new Map();
-  function element(){return {textContent:'',style:{},dataset:{},title:'',writes:0,
-    classList:{add(){}},setAttribute(k,v){this[k]=v;},
+  function element(){const classes=new Set();
+    return {textContent:'',style:{},dataset:{},title:'',writes:0,
+    classList:{add(n){classes.add(n);},toggle(n,on){on===undefined?(classes.has(n)?classes.delete(n):classes.add(n)):(on?classes.add(n):classes.delete(n));},contains(n){return classes.has(n);}},setAttribute(k,v){this[k]=v;},
     querySelector(s){return this.nodes?.[s]||null;},
     set innerHTML(v){this.writes++;this.lastHtml=v;this.nodes={'.scan-time':element(),'.scan-fill':element()};}};}
-  const context=vm.createContext({fmtSec:s=>s+'s',document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
+  const context=vm.createContext({fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
+    document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
-  return {elements,status:data=>context.updateStatus(data),update:(data,options)=>context.updateScanCountdown('timer',data,options)};
+  return {elements,context,status:data=>context.updateStatus(data),
+    watchers:data=>context.updateWatcherList(data),
+    update:(data,options)=>context.updateScanCountdown('timer',data,options)};
 }
 test('countdown preserves DOM nodes while time and progress change',()=>{
   const h=harness();
@@ -88,7 +100,7 @@ test('a lasting capture/input fallback shows a top-bar chip until it recovers',(
   assert.equal(chip.hidden,true);                                   // not yet warned
   h.status({backend:{...be,warn:true}});
   assert.equal(chip.hidden,false);
-  assert.match(chip.textContent,/Fallback: capture pull, input adb \(300s\)/);
+  assert.match(chip.textContent,/Fallback: capture pull, input adb \(5m00s\)/);
   assert.match(chip.title,/Reason: gRPC capture gave up \(decode\)/);
   h.status({backend:{...be,capture_actual:'grpc',input_actual:'grpc',warn:false,degraded_s:null}});
   assert.equal(chip.hidden,true);
@@ -150,14 +162,6 @@ test('a pause tap sends the explicit command once, shows it as pending and clear
   assert.equal(h.toasts.length,0);
 });
 
-test('feature switches carry on/off classes, the label as accessible name and aria-checked',()=>{
-  const h=pauseHarness();
-  h.context.updateButtons({star_catcher:{enabled:false},smart_craft:{enabled:true}});
-  assert.equal(h.elements.get('btn-stars').classList.contains('off'),true);
-  assert.equal(h.elements.get('btn-stars')['aria-checked'],'false');
-  assert.equal(h.elements.get('btn-smart-craft').textContent,'Smart Craft');
-});
-
 test('emulator tile shows usage, restarting and off, with limits and last result in the tooltip',()=>{
   const h=harness(),scan={enabled:true,next_check_ts:500,next_check_remaining:60};
   const emu={...scan,restarting:false,restarts:2,uptime_h:3.5,private_gb:12.4,limit_h:6,limit_gb:40,
@@ -175,86 +179,146 @@ test('emulator tile shows usage, restarting and off, with limits and last result
 
 function workflowHarness(){
   const elements=new Map();
-  const context=vm.createContext({fmtSec:s=>s+'s',
-    esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
-    jsArg:v=>JSON.stringify(String(v)),
+  const context=vm.createContext({fmtSec,
+    esc,jsArg:v=>esc(JSON.stringify(String(v))),
     document:{getElementById(id){if(!elements.has(id))elements.set(id,{style:{},innerHTML:''});return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   return {elements,context};
 }
 
-test('a triggered helper shows its source, wait and outcome in place of an interval',()=>{
-  const {elements,context}=workflowHarness();
-  const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
-  context.updateWorkflows({workflows:[
-    {...base,slug:'hidden',name:'Hidden helper'},
-    {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'a feature',
-     trigger_last_wait_s:12.4,trigger_last_outcome:'ran (ok)',trigger_last_ts:Date.now()/1000-5},
-    {...base,slug:'queued_one',name:'Queued',trigger_pending:{source:"workflow 'a'",priority:'urgent',age_s:7,attempts:2,last:'busy'}},
-  ]});
-  const html=elements.get('wf-rows').innerHTML;
-  assert.ok(!html.includes('Hidden helper'));
-  assert.match(html,/on trigger: a feature · waited 12s/);
-  assert.match(html,/Last: ran \(ok\)/);
-  assert.match(html,/>queued</);
-  assert.match(html,/on trigger: workflow &#39;a&#39; · waiting 7s \(2x busy\)/);
-  assert.ok(!html.includes('wf_auto:bomb_spend_cherry'));   // no Auto toggle for a helper
+test('Home runtime line shows what runs now, the next scheduled run and warnings',()=>{
+  const h=harness(),now=Date.now()/1000;
+  h.status({game_running:true,action_lock:{locked:false},frame_age_s:0.4,
+    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
+      triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
+    smart_craft:{enabled:true,next_check_remaining:300}});
+  let el=h.elements.get('home-runtime');
+  assert.equal(el.textContent,'Now: idle · Next: Craft All in 2m00s');
+  assert.equal(el.classList.contains('has-warning'),false);
+  h.status({game_running:true,action_lock:{locked:false},frame_age_s:12,
+    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
+      triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
+    backend:{capture_configured:'grpc',capture_actual:'pull',input_configured:'grpc',
+      input_actual:'adb',degraded_s:300,warn:true,reason:'gRPC capture gave up (decode)'}});
+  el=h.elements.get('home-runtime');
+  assert.match(el.textContent,/Now: idle · Next: Craft All in 2m00s · Warning: fallback capture pull, input adb; no new frame for 12 s/);
+  assert.equal(el.classList.contains('has-warning'),true);
+  assert.match(el.title,/Reason: gRPC capture gave up/);
+  h.status({game_running:true,automation_paused:true,action_lock:{locked:true},frame_age_s:null,
+    workflows:[{slug:'craft',name:'Craft All',running:true,enabled:true,triggers:[{every_s:60}]}]});
+  el=h.elements.get('home-runtime');
+  assert.match(el.textContent,/^Now: pausing \(Craft All\)/);
+  assert.match(el.textContent,/no new frame yet/);
 });
 
-test('a manual Run click on the queue reads "manual run" and keeps the row queued',()=>{
+test('workflow rows show server trigger_text, next timer, hit result and running/queued state',()=>{
   const {elements,context}=workflowHarness();
-  const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
+  const now=Date.now()/1000;
   context.updateWorkflows({workflows:[
-    {...base,slug:'arch_read',name:'Archaeology: read stats',
-     trigger_source:'dashboard',
-     trigger_pending:{source:'dashboard',priority:'normal',manual:true,age_s:5,attempts:1,last:'busy'}},
-    {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'dashboard',
-     trigger_last_wait_s:2.4,trigger_last_outcome:'ran (ok)',trigger_last_ts:Date.now()/1000-5},
+    {slug:'disabled_one',name:'Disabled One',trigger_text:'every 2 min',
+     triggers:[{every_s:120}],enabled:false},
+    {slug:'freebies',name:'Freebies',trigger_text:'when the freebie gauge is nearly full, or every 3 h',
+     triggers:[{watcher:'freebie_gauge'},{every_s:10800}],enabled:true,interval_s:10800,
+     next_remaining:132,last_hit_ts:now-720,last_hit:'claimed 3',hits_today:6,run_count:20,last_status:'ok'},
+    {slug:'running_one',name:'Running One',trigger_text:'when a crate is visible',
+     triggers:[{watcher:'founders_crate'}],enabled:true,running:true,step_count:2},
+    {slug:'queued_one',name:'Queued One',trigger_text:'when a notice is visible',
+     triggers:[{watcher:'notice_visible'}],enabled:true,
+     trigger_pending:{source:'dashboard',priority:'normal',manual:true,age_s:7,attempts:2,last:'busy'}},
   ]});
   const html=elements.get('wf-rows').innerHTML;
-  assert.match(html,/manual run · waiting 5s \(1x busy\)/);
-  assert.match(html,/Pending: manual click/);
-  assert.match(html,/>queued</);
-  assert.match(html,/manual run · waited 2s/);
-  assert.ok(!html.includes('on trigger: dashboard'));
+  assert.match(html,/Freebies/);
+  assert.match(html,/when the freebie gauge is nearly full, or every 3 h · next in 2m12s/);
+  assert.match(html,/last: claimed 3, 12 min ago · 6 today/);
+  assert.match(html,/Running One[\s\S]*?<span class="wf-state running">running<\/span>/);
+  assert.match(html,/Queued One[\s\S]*?<span class="wf-state queued">queued<\/span>/);
+  assert.match(html,/Queued: manual run for 7 s \(2x busy\)/);
+  assert.ok(html.includes('wf_auto:freebies'));
+  assert.ok(html.includes('wf_run:freebies'));
+  assert.ok(html.indexOf('Running One')<html.indexOf('Queued One'));
+  assert.ok(html.indexOf('Queued One')<html.indexOf('Freebies'));
+  assert.ok(html.indexOf('Freebies')<html.indexOf('Disabled One'));
 });
 
-test('watch workflows show a schedule in the Watchers section, not a countdown',()=>{
+test('the unified list puts active rows first and folds no-trigger, helper and inactive rows under On demand',()=>{
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;
   const list=[
-    {slug:'auto_prestige',name:'Auto-Prestige',triggers:[{every_s:60},{watcher:'prestige_level'}],enabled:true,interval_s:60,next_remaining:42,
-     last_hit_ts:now-720,last_hit:'prestige due',hits_today:3,run_count:50,last_status:'ok',step_count:2},
-    {slug:'floor_manager',name:'Floors',triggers:[{watcher:'exp_buff'}],enabled:false,interval_s:0,step_count:2},
-    {slug:'craft_and_buy',name:'Craft and Buy',triggers:[{every_s:300}],enabled:true,interval_s:300,next_remaining:42,step_count:9},
-    {slug:'arch_read',name:'Archaeology',triggers:[],enabled:true,inactive:true,interval_s:0,step_count:3},
-    {slug:'helper',name:'Helper on demand',triggers:[],enabled:true,interval_s:0,step_count:2},
+    {slug:'free',name:'Freebie Worker',trigger_text:'when the gauge is full',triggers:[{watcher:'freebie_gauge'}],enabled:true},
+    {slug:'helper_used',name:'Called Helper',trigger_text:'when stars appear',triggers:[{watcher:'exp_buff'}],helper:true,enabled:true},
+    {slug:'no_triggers',name:'On Demand Row',trigger_text:'on demand',triggers:[],enabled:false},
+    {slug:'off_inactive',name:'Inactive Row',trigger_text:'every 1 min',triggers:[{every_s:60}],inactive:true,enabled:true},
   ];
-  context.updateWorkflows({workflows:list});
-  const watch=elements.get('watch-rows').innerHTML, wf=elements.get('wf-rows').innerHTML;
-  assert.equal(elements.get('card-watch').style.display,'');
-  assert.match(watch,/watching every 60 s · last hit 72[01]s ago · 3 today/);   // Date.now may tick a second
-  assert.match(watch,/Last hit: prestige due/);
-  assert.match(watch,/Floors[\s\S]*>off</);
-  assert.ok(!watch.includes('wf-eta"'));               // no countdown in the Watchers section
-  assert.ok(!wf.includes('Auto-Prestige'));
-  assert.ok(!wf.includes('Archaeology'));
-  assert.match(wf,/Helper on demand[\s\S]*on demand/);
-  assert.match(wf,/Craft and Buy[\s\S]*42s/);
-  context.updateWorkflows({workflows:list.map(w=>w.slug==='auto_prestige'||w.slug==='floor_manager'?{...w,inactive:true}:w)});
-  assert.equal(elements.get('card-watch').style.display,'none');
-  assert.ok(!elements.get('wf-rows').innerHTML.includes('Auto-Prestige'));
-  assert.match(elements.get('wf-rows').innerHTML,/on demand/);
+  context.updateWorkflows({workflows:list,star_catcher:{enabled:true,taps_today:212,last_tap_ts:now-40,taps:500,skipped:1,status:'watching'},
+    smart_craft:{enabled:false,interval_s:600,last_run_ts:now-120,status:'ok: crafted 3',runs_today:4,crafted:10,bought:2}});
+  const active=elements.get('wf-rows').innerHTML;
+  assert.match(active,/Freebie Worker/);
+  assert.ok(!active.includes('Called Helper'));                        // helper folded
+  assert.ok(!active.includes('On Demand Row'));
+  assert.ok(!active.includes('Inactive Row'));
+  assert.match(active,/Stars[\s\S]*on every frame[\s\S]*last tap 40 s ago · 212 today/);
+  assert.match(active,/Smart Craft[\s\S]*every 10 min[\s\S]*last: ok: crafted 3, 2 min ago · 4 today/);
+  assert.match(active,/star_catcher_toggle/);
+  assert.match(active,/smart_craft_toggle/);
+  assert.match(active,/aria-checked="true"/);                          // Stars on
+  assert.match(active,/aria-checked="false"/);                         // Smart Craft off
+  const demand=elements.get('wf-demand');
+  assert.equal(demand.hidden,false);
+  assert.equal(elements.get('wf-demand-count').textContent,'On demand (3)');
+  const folded=elements.get('wf-demand-rows').innerHTML;
+  assert.match(folded,/Called Helper/);
+  assert.match(folded,/On Demand Row[\s\S]*on demand/);
+  assert.match(folded,/Inactive Row[\s\S]*inactive · every 1 min/);
+  assert.ok(!folded.includes('wf_auto:no_triggers'));                  // no switch without triggers
+  context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false},smart_craft:{enabled:false}});
+  assert.equal(elements.get('wf-demand').hidden,true);
 });
 
-test('stars tile tooltip lists each watcher with last hit, hits per hour and last error',()=>{
+test('workflow, feature and watcher text is escaped before reaching HTML',()=>{
+  const {elements,context}=workflowHarness(),h=harness(),now=Date.now()/1000;
+  const evil='<img src=x onerror=alert(1)>';
+  context.updateWorkflows({workflows:[
+    {slug:'evil"',name:'Name '+evil,description:'Desc '+evil,
+     trigger_text:'when '+evil,triggers:[{watcher:'x'}],enabled:true,
+     last_hit_ts:now-5,last_hit:'hit '+evil,hits_today:1},
+  ],star_catcher:{enabled:true,taps_today:1,last_tap_ts:now-5,status:evil},
+    smart_craft:{enabled:true,interval_s:60,next_check_remaining:30,last_run_ts:now-50,
+      status:evil,runs_today:2,crafted:1,bought:1}});
+  for(const html of [elements.get('wf-rows').innerHTML,elements.get('wf-demand-rows').innerHTML]){
+    assert.ok(!html.includes('<img'));
+    assert.ok(!html.includes('<script'));
+    assert.ok(!/<img[^>]*onerror/i.test(html));
+  }
+  const active=elements.get('wf-rows').innerHTML;
+  assert.match(active,/Name &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(active,/when &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(active,/last: hit &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(active,/Desc &lt;img src=x onerror=alert\(1\)&gt;/);
+  h.watchers({star_catcher:{watchers:[{name:'w'+evil,every_s:0,says:'s'+evil,
+    last_hit_ts:now-5,last_hit:'h'+evil,hits_per_hour:1,errors:1,last_error:'e'+evil,
+    last_error_ts:now-3,last_cost_ms:0.2,max_cost_ms:1.4,runs:2,hits:1}]}});
+  const watchers=h.elements.get('watcher-rows').lastHtml;
+  assert.ok(!watchers.includes('<img'));
+  assert.match(watchers,/w&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(watchers,/s&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(watchers,/e&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+
+test('More watchers list shows last hit, age, cost and errors',()=>{
   const h=harness(),now=Date.now()/1000;
-  h.status({star_catcher:{enabled:true,taps:3,skipped:1,status:'watching',interval_s:0.43,watchers:[
-    {name:'grainbow',last_hit_ts:now-30,hits_per_hour:4,last_error:''},
-    {name:'drone_pause',last_hit_ts:0,hits_per_hour:0,last_error:'KeyError: x',last_error_ts:now-5}]}});
-  const title=h.elements.get('s-stars').title;
-  assert.match(title,/Watchers:\ngrainbow: last hit 3[01]s ago · 4\/h/);
-  assert.match(title,/drone_pause: no hit yet · 0\/h · error [56]s ago: KeyError: x/);
-  h.status({star_catcher:{enabled:true,status:'watching'}});
-  assert.ok(!h.elements.get('s-stars').title.includes('Watchers'));
+  h.watchers({star_catcher:{watchers:[
+    {name:'stars',every_s:0,says:'taps moving stars',runs:10,hits:3,hits_per_hour:4,errors:1,
+     slow:2,last_hit_ts:now-30,last_hit:'caught star',last_error_ts:now-5,last_error:'KeyError: x',
+     last_cost_ms:0.2,max_cost_ms:1.4},
+    {name:'notice_visible',every_s:30,says:'a notice is visible',runs:2,hits:0,hits_per_hour:0,
+     errors:0,last_cost_ms:12.5,max_cost_ms:12.5},
+  ]}});
+  const html=h.elements.get('watcher-rows').lastHtml;
+  assert.match(html,/stars[\s\S]*every frame/);
+  assert.match(html,/last hit 30 s ago · last: caught star · 4\/h/);
+  assert.match(html,/cost: 0.2 ms \(max 1.4 ms\) · errors: 1/);
+  assert.match(html,/error 5 s ago: KeyError: x/);
+  assert.match(html,/notice_visible[\s\S]*every 30 s/);
+  assert.match(html,/no hit yet · 0\/h/);
+  assert.match(html,/cost: 12.5 ms · errors: 0/);
 });

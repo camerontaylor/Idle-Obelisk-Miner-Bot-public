@@ -23,6 +23,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 from pathlib import Path
 from queue import Empty
@@ -34,24 +35,55 @@ SCAN = {"enabled": True, "next_check_ts": 0, "next_check_remaining": 45}
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
-    "workflows_running": "", "workflows_reload_status": "idle",
+    "workflows_running": "craft_and_buy", "workflows_reload_status": "idle",
     "workflows_reload_error": "", "gem_statistics_enabled": False, "screenshot_visible": True,
     "gem_statistics": {}, "freebies": {**SCAN, "claimed": 1, "diamonds": 10},
     "detect_level": {**SCAN, "armed": True, "current": 150, "last_age": 5},
     "detect_floor": {**SCAN, "current": 42, "stale": False, "source": "preview", "profiles": 0, "checks": {}},
     "lootbug": {**SCAN, "clicked": 3}, "founders": {**SCAN, "clicked": 1},
-    "star_catcher": {"enabled": True, "taps": 12, "skipped": 0, "last_tap_ts": 0, "status": "watching",
-                     "interval_s": 2, "watchers": []},
-    "smart_craft": {**SCAN, "enabled": False, "crafted": 0, "bought": 0, "status": "", "trip": None},
+    "frame_age_s": 0.4,
+    "backend": {"capture_configured": "grpc", "capture_actual": "grpc",
+                "input_configured": "grpc", "input_actual": "grpc",
+                "degraded_s": None, "warn": False, "reason": ""},
+    "star_catcher": {"enabled": True, "taps": 500, "taps_today": 212, "skipped": 1,
+                     "last_tap_ts": time.time() - 40, "status": "watching", "interval_s": 0.43,
+                     "watchers": [
+                         {"name": "stars", "every_s": 0, "says": "taps moving stars and holds rainbows",
+                          "runs": 900, "hits": 212, "hits_per_hour": 140, "errors": 0, "slow": 1,
+                          "last_hit_ts": time.time() - 40, "last_hit": "tapped 1",
+                          "last_cost_ms": 0.4, "max_cost_ms": 2.1},
+                         {"name": "floor_banner", "every_s": 0, "says": "reads the floor banner",
+                          "runs": 900, "hits": 2, "hits_per_hour": 1, "errors": 0,
+                          "last_hit_ts": time.time() - 300, "last_hit": "floor 42",
+                          "last_cost_ms": 0.9, "max_cost_ms": 3.4},
+                     ]},
+    "smart_craft": {**SCAN, "enabled": True, "crafted": 12, "bought": 3,
+                    "status": "ok: crafted 3", "last_run_ts": time.time() - 120,
+                    "interval_s": 600, "next_check_remaining": 480, "runs_today": 4, "trip": None},
     "items": {}, "emulator": {"enabled": False}, "notices": {**SCAN, "status": "Ready", "error": ""},
     "workflows": [
-        {"slug": "floor_manager", "name": "Floors", "description": "Example watcher",
-         "triggers": [{"every_s": 30, "variance_pct": 0}, {"watcher": "exp_buff"}],
-         "enabled": True, "interval_s": 30, "next_remaining": 12, "step_count": 2, "running": False,
-         "last_hit_ts": 0, "hits_today": 4, "run_count": 40, "last_status": "ok"},
         {"slug": "craft_and_buy", "name": "Craft All + Buy All", "description": "Example workflow",
-         "triggers": [{"every_s": 300}],
-         "enabled": True, "interval_s": 300, "next_remaining": 120, "step_count": 6, "running": True},
+         "triggers": [{"every_s": 300}], "trigger_text": "every 5 min",
+         "enabled": True, "interval_s": 300, "next_remaining": 120, "step_count": 6, "running": True,
+         "last_hit_ts": time.time() - 240, "last_hit": "bought", "hits_today": 41, "run_count": 50,
+         "last_status": "ok"},
+        {"slug": "freebies", "name": "Freebies", "description": "Claim near a full gauge",
+         "triggers": [{"watcher": "freebie_gauge"}, {"every_s": 10800}],
+         "trigger_text": "when the freebie gauge is nearly full, or every 3 h",
+         "enabled": True, "interval_s": 10800, "next_remaining": 132, "step_count": 3,
+         "last_hit_ts": time.time() - 1320, "last_hit": "claimed 3", "hits_today": 6,
+         "run_count": 20, "last_status": "ok"},
+        {"slug": "floor_manager", "name": "Floors",
+         "description": "Example watcher",
+         "triggers": [{"watcher": "exp_buff"}],
+         "trigger_text": "when an experience buff started",
+         "enabled": False, "interval_s": 0, "step_count": 2, "run_count": 40},
+        {"slug": "bomb_rotation", "name": "Bomb Rotation", "helper": True,
+         "description": "Example helper", "triggers": [], "trigger_text": "on demand",
+         "enabled": True, "interval_s": 0, "step_count": 4},
+        {"slug": "prestige", "name": "Prestige", "description": "Example on-demand workflow",
+         "triggers": [], "trigger_text": "on demand", "enabled": True, "interval_s": 0,
+         "step_count": 2},
     ],
 }
 FEATURES = {"star_catcher_toggle": "star_catcher",
@@ -125,6 +157,12 @@ def main():
                 for workflow in state.get("workflows", []):
                     if workflow.get("slug") == command.split(":", 1)[1]:
                         workflow["enabled"] = not workflow.get("enabled")
+            elif command.startswith("wf_run:"):
+                slug = command.split(":", 1)[1]
+                for workflow in state.get("workflows", []):
+                    if workflow.get("slug") == slug:
+                        workflow["running"] = True
+                        threading.Timer(3, lambda wf=workflow: wf.update(running=False)).start()
 
     threading.Thread(target=consume, daemon=True, name="preview-commands").start()
     webapp.start_state_pusher()

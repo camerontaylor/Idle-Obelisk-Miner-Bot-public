@@ -727,6 +727,25 @@ class SettingTest(unittest.TestCase):
         self.assertEqual(runtime, {"STAR_CATCHER_ENABLED": False})
 
 
+class DailyCounterTest(unittest.TestCase):
+    def test_taps_count_today_and_reset_before_the_first_of_a_new_day(self):
+        with patch.object(state, "star_catcher_taps", 5), \
+                patch.object(state, "star_catcher_taps_today", 2), \
+                patch.object(state, "star_catcher_taps_day", "2026-12-22"), \
+                patch.object(state, "star_catcher_skipped", 0), \
+                patch.object(state, "star_catcher_last_tap_ts", 0.0), \
+                patch.object(stars, "passive_tap", return_value="tapped"), \
+                patch.object(stars, "_log"):
+            with patch.object(stars, "_today", return_value="2026-12-22"):
+                self.assertEqual(stars._tap([(1, 2), (3, 4)], 1.0, 0.1), (2, 0))
+            self.assertEqual(state.star_catcher_taps_today, 4)
+            self.assertEqual(state.star_catcher_taps_day, "2026-12-22")
+            with patch.object(stars, "_today", return_value="2026-12-23"):
+                self.assertEqual(stars._tap([(1, 2)], 1.0, 0.1), (1, 0))
+            self.assertEqual(state.star_catcher_taps_today, 1)
+            self.assertEqual(state.star_catcher_taps_day, "2026-12-23")
+
+
 class CatchOutcomeTest(unittest.TestCase):
     """Automator 2026-12-13: a real catch metric for re-fitting the lead."""
 

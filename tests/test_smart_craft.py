@@ -807,6 +807,19 @@ class GoldUpgradeTests(SmartCraftBase):
 
 
 class LockTests(SmartCraftBase):
+    def test_started_cycles_count_today_and_reset_before_the_first_of_a_new_day(self):
+        self.feature.run_cycle = Mock(return_value="ok")
+        self.state.smart_craft_runs_today = 5
+        self.state.smart_craft_runs_day = "2026-12-22"
+        with patch.object(self.feature, "_today", return_value="2026-12-22"):
+            self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        self.assertEqual(self.state.smart_craft_runs_today, 6)
+        self.assertEqual(self.state.smart_craft_runs_day, "2026-12-22")
+        with patch.object(self.feature, "_today", return_value="2026-12-23"):
+            self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        self.assertEqual(self.state.smart_craft_runs_today, 1)
+        self.assertEqual(self.state.smart_craft_runs_day, "2026-12-23")
+
     def test_busy_lock_absent_game_and_missing_templates_do_nothing(self):
         self.feature.run_cycle = Mock(return_value="ok")
         with self.state.ingame_action_lock:

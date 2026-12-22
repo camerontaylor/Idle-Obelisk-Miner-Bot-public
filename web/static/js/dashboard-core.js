@@ -94,7 +94,7 @@ function toggleCard(id) {
    later, so a switch ignores further taps for that long (a double tap would undo itself). */
 function initTips(){
   document.addEventListener('click',event=>{
-    const toggle=event.target.closest&&event.target.closest('.feat .switch');
+    const toggle=event.target.closest&&event.target.closest('.switch');
     if(toggle){toggle.disabled=true;setTimeout(()=>{toggle.disabled=false;},1500);}
   });
   document.addEventListener('click',event=>{
@@ -129,8 +129,8 @@ socket.on('bot_state', (data) => {
   if(typeof updateRunState==='function') updateRunState(data);
   if (!data.started) return;
   updateStatus(data);
-  updateButtons(data);
   updateWorkflows(data);
+  if(typeof updateWatcherList==='function') updateWatcherList(data);
   if(typeof updateGemStatsCard==='function') updateGemStatsCard(data);
   /* Hide/show cards based on startup_defaults visibility flags */
   var gsCard = document.getElementById('card-gem-stats');

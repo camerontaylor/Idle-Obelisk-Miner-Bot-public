@@ -50,6 +50,7 @@
       <div class="hero-title" id="hero-title">Connecting&#x2026;</div>
       <div class="hero-sub" id="hero-sub">Waiting for the bot</div>
     </div>
+    <div class="home-runtime" id="home-runtime" role="status"></div>
     <div class="status-grid">
       <div class="stat" data-tip><div class="stat-label">Game</div><div class="stat-value" id="s-game">&#x2014;</div><div class="stat-sub" id="s-action-lock"></div></div>
       <div class="stat" data-tip title="Detected in-game level (images/level/digit_*_tpl.png)"><div class="stat-label">Level</div><div class="stat-value" id="s-level-val">&#x2014;</div><div class="stat-sub" id="s-level-next"></div></div>
@@ -81,32 +82,6 @@
     </div>
   </div>
 
-  <!-- FEATURES: state and switch per feature -->
-  <div class="card" id="card-features">
-    <div class="card-hdr static"><div class="card-title">Features</div></div>
-    <div class="feat-list">
-      <div class="feat">
-        <div class="feat-info" data-tip>
-          <div class="feat-line"><span class="feat-name">Workflows</span><span class="stat-value" id="s-wf-val">&#x2014;</span></div>
-        </div>
-      </div>
-      <div class="feat" id="s-stars">
-        <div class="feat-info" data-tip>
-          <div class="feat-line"><span class="feat-name">Stars</span><span class="stat-value" id="s-stars-val">&#x2014;</span></div>
-          <div class="stat-sub" id="s-stars-next"></div>
-        </div>
-        <button class="switch" id="btn-stars" type="button" role="switch" onclick="cmd('star_catcher_toggle')" title="Tap moving zodiac stars on the mine (no action lock; runs beside workflows)">Stars</button>
-      </div>
-      <div class="feat" id="s-smart-craft">
-        <div class="feat-info" data-tip>
-          <div class="feat-line"><span class="feat-name">Smart Craft</span><span class="stat-value" id="s-smart-craft-val">&#x2014;</span></div>
-          <div class="stat-sub" id="s-smart-craft-next"></div>
-        </div>
-        <button class="switch" id="btn-smart-craft" type="button" role="switch" onclick="cmd('smart_craft_toggle')" title="Craft the bars that buyable upgrades still need, then buy those upgrades">Smart Craft</button>
-      </div>
-    </div>
-  </div>
-
   <!-- LAST SCREENSHOT -->
   <div class="card" id="card-screenshot">
     <div class="card-hdr" onclick="toggleCard('screenshot')">
@@ -131,15 +106,7 @@
 <!-- ============ WORKFLOWS ============ -->
 <section class="view view-workflows" data-view="workflows">
 
-  <!-- WATCHERS: check-first workflows shown as a schedule (no countdown) -->
-  <div class="card" id="card-watch" style="display:none">
-    <div class="card-hdr static"><div class="card-title">Watchers</div></div>
-    <div class="card-body" id="body-watch">
-      <div id="watch-rows"></div>
-    </div>
-  </div>
-
-  <!-- WORKFLOWS -->
+  <!-- ONE LIST: triggered workflows, Stars and Smart Craft; on-demand rows fold below -->
   <div class="card" id="card-wf">
     <div class="card-hdr static">
       <div class="card-title">Workflows</div>
@@ -147,6 +114,10 @@
     </div>
     <div class="card-body" id="body-wf">
       <div id="wf-rows"></div>
+      <details class="wf-demand" id="wf-demand" hidden>
+        <summary id="wf-demand-count">On demand</summary>
+        <div class="wf-demand-rows" id="wf-demand-rows"></div>
+      </details>
     </div>
   </div>
 
@@ -278,6 +249,18 @@
     </div>
     <div class="card-body collapsed" id="body-why">
       <div id="why-panel" class="why-panel">no decision yet</div>
+    </div>
+  </div>
+
+  <!-- WATCHERS: diagnostics for the shared frame loop's watch list -->
+  <div class="card" id="card-watchers">
+    <div class="card-hdr" onclick="toggleCard('watchers')">
+      <div class="card-title">Watchers <span class="why-sub">frame loop checks</span></div>
+      <span class="card-toggle" id="tog-watchers">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-watchers">
+      <div id="watcher-rows"><div class="scr-placeholder">Waiting for the frame loop&#x2026;</div></div>
+      <div class="card-note">Checks run on the shared frame loop (features/watch_list.py); cost is time spent in the check.</div>
     </div>
   </div>
 
