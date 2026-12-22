@@ -64,6 +64,15 @@ class WatchListTableTest(unittest.TestCase):
             w.on_gap()
         gap.assert_called_once_with()
 
+    def test_game_running_row_has_the_gap_hook_wired_to_game_state_on_gap(self):
+        from core import game_state
+        with patch.object(game_state, "on_gap") as gap, \
+                patch.object(watch_list, "_LIST", None):
+            w = watch_list.get("game_running")
+            self.assertTrue(callable(w.check))
+            w.on_gap()
+        gap.assert_called_once_with()
+
     def test_one_table_in_run_order_with_game_running_then_stars(self):
         ws = watch_list.watchers()
         self.assertEqual(tuple(w.name for w in ws), ORDER)

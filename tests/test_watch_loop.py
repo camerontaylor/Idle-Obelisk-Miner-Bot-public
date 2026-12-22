@@ -114,6 +114,11 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
             p = patch.object(frames, name, value)
             p.start()
             self.addCleanup(p.stop)
+        # A failed capture has a recent frame behind it; the long-gap rule
+        # must not mistake it for a game that stopped.
+        p = patch.object(frames, "age", return_value=0.43)
+        p.start()
+        self.addCleanup(p.stop)
         for name, value in (("star_catcher_enabled", True),
                             ("automation_paused", False),
                             ("emulator_restarting", False),

@@ -37,7 +37,7 @@ def _build():
     W = host.Watcher
     return [
         W("game_running", game_state.check, every_s=1.5, needs_mine=False,
-          says="the game is running"),
+          says="the game is running", on_gap=game_state.on_gap),
         W("stars", stars.check, every_s=0, needs_mine=False,
           says="taps moving stars and holds rainbows", on_gap=stars.on_gap),
         W("floor_banner", detect_floor.offer_frame, every_s=0, needs_mine=False,

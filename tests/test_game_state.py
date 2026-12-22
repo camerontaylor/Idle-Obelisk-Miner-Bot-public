@@ -48,6 +48,32 @@ class GameRunningFactTests(unittest.TestCase):
         state.game_running = False
         state.emulator_restarting = False
 
+    def test_a_short_gap_changes_nothing_and_a_long_gap_marks_stopped(self):
+        state.game_running = True
+        game_state._first_miss_ts = 90.0
+        with mock.patch.object(frames, "age", return_value=15.0), \
+                mock.patch.object(game_state, "bot_log") as log:
+            game_state.on_gap()
+        self.assertTrue(state.game_running)
+        self.assertEqual(game_state._first_miss_ts, 90.0)
+        log.assert_not_called()
+        with mock.patch.object(frames, "age", return_value=15.1), \
+                mock.patch.object(game_state, "bot_log") as log:
+            game_state.on_gap()
+        self.assertFalse(state.game_running)
+        self.assertIsNone(game_state._first_miss_ts)
+        log.assert_called_once()
+
+    def test_a_single_failed_capture_does_not_report_stopped(self):
+        state.game_running = True
+        game_state._first_miss_ts = 90.0
+        with mock.patch.object(frames, "age", return_value=0.43), \
+                mock.patch.object(game_state, "bot_log") as log:
+            game_state.on_gap()
+        self.assertTrue(state.game_running)
+        self.assertEqual(game_state._first_miss_ts, 90.0)
+        log.assert_not_called()
+
     def test_is_game_running_reads_the_recorded_fact_without_capturing(self):
         with mock.patch.object(frames, "latest", return_value=make_frame(object())) as latest, \
                 mock.patch.object(game_state, "get_screen", side_effect=AssertionError("captured")), \

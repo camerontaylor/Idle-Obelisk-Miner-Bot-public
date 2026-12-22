@@ -81,6 +81,26 @@ def check(frame):
     return None
 
 
+def on_gap():
+    """No frame: mark stopped only after 15 s without a new Frame.
+
+    A single failed capture keeps the newest Frame younger than 15 s and
+    changes nothing (the miss streak is kept too).
+    """
+    global _first_miss_ts
+    if frames.age() <= _FRAME_MAX_AGE_S:
+        return
+    with _check_lock:
+        _first_miss_ts = None
+        if state.game_running:
+            state.game_running = False
+            bot_log(
+                f"[RUNNING] no frame for more than {_FRAME_MAX_AGE_S:g} s "
+                f"-> state change: True -> False",
+                getattr(s, "RUNNING_LOG_LEVEL", "FULL"),
+            )
+
+
 def is_game_running(force: bool = False) -> bool:
     """The recorded game-running fact, or a fresh check with force=True.
 
