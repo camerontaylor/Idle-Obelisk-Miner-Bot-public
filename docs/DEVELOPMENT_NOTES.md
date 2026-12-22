@@ -1931,12 +1931,12 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   status and calls `workflows.on_watcher_hit(name, hit)` (switch, pause,
   cooldown, `queue_run`). `register`, `unregister`, `registered`, `get`, `tick`,
   `act`, `fast`, `observe_only` and the old trigger fields are gone.
-  `watchers.NAMES` reads the list's names lazily, so `config/validation.py` can
-  validate trigger names without importing detectors. PR 3 order: `stars`,
+  `watch_list.names()` is the caller API for trigger validation; the old
+  `watchers.NAMES` shim is gone. PR 3 order: `stars`,
   `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
   `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
   `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
-  `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
+  `rainbow`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
   `stars` and `floor_banner` have `needs_mine=False`.
 - A `Frame` of `None` or a pass while the game is not running calls each
   watcher's optional `on_gap` hook instead of its check. `stars.on_gap()`
@@ -1946,8 +1946,12 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
 - To add a watcher: add a check function and a `Watcher` row to
   `features/watch_list.py` in run order, then add its name to the workflow's
   `triggers` in `config/config_workflows.py`. There is no observe-only mode;
-  verify with a Frame offline and the watch-list tests. `watchers.NAMES`
-  follows the table. `grainbow` was removed with its watcher: rainbow hold
+  verify with a Frame offline and the watch-list tests. `watch_list.names()`
+  follows the table. The `rainbow` watcher judges `core.frames.recent(3)`:
+  fewer than three frames, an off-mine frame or a span over 3 s leaves the
+  rainbow time alone; all three rainbow starts or keeps it, otherwise it ends.
+  `stars` clears only the catcher's last star set, never the rainbow time.
+  `grainbow` was removed with its watcher: rainbow hold
   confirms `grainbow_fire` directly.
 - **Pitfall in tests**: watch-list watchers are singletons and keep
   `last_run_ts` and counters between tests; reset `last_run_ts = 0.0` in setUp
@@ -3046,9 +3050,10 @@ grouped into tracks: tap on the first detection, retap a track still seen
   0.43 s, computes gray and
   `floors.on_mine`, publishes an immutable `core.frames.Frame` (`img`, `gray`,
   `on_mine`, capture start `before`, arrival `ts`) and calls
-  `watch_list.run(frame)`. The store keeps the latest frame and the newest
-  off-mine timestamp for `features/transmute_hold.py` (`wait_after`,
-  `off_mine_since`). Off the mine the loop still captures and feeds the watch
+  `watch_list.run(frame)`. The store keeps the latest frame, the newest three
+  frames (`frames.recent(3)`) and the newest off-mine timestamp for
+  `features/transmute_hold.py` (`wait_after`, `off_mine_since`). Off the mine
+  the loop still captures and feeds the watch
   list; the `stars` check skips star taps, colour masks and audits. The
   loop runs always, also while paused, with Stars off and while the game is
   not running; only an emulator restart suppresses captures, retrying after
@@ -3421,8 +3426,9 @@ grouped into tracks: tap on the first detection, retap a track still seen
     `workflows.on_watcher_hit`, logs/counts errors and slow checks). The old
     host API and all `register_watcher(s)` hooks are gone. `stars.check` and
     `stars.on_gap()` replace `stars.on_frame`; off-mine frames still update
-    stream/status but never tap, mask or audit; `catcher.clear_last()` prevents a
-    stale set from blocking holds. `floors.sign_rotation_check` is the
+    stream/status but never tap, mask or audit; `catcher.clear_last()` forgets
+    only a stale set, not the rainbow time (the `rainbow` watcher owns it from
+    `frames.recent(3)`). `floors.sign_rotation_check` is the
     `sign_rotation` watcher and `floor_manager` has its trigger (urgent, 60 s,
     default cooldown 15 s). Retired `STAR_CATCHER_INTERVAL_S` and
     `FREEBIES_GAUGE_EVERY_S`; `freebie_gauge` runs every 10 s and until PR 5
