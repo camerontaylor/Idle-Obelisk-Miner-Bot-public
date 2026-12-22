@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import cv2
 
 from tests.frame_helpers import make_frame
+import warnings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -175,6 +176,45 @@ class FoundersWorkflowTests(unittest.TestCase):
         w = watch_list.get("founders_crate")
         self.assertEqual((w.every_s, w.needs_mine), (10, False))
         self.assertTrue(callable(w.check))
+
+
+class LegacyFoundersSettingsTests(unittest.TestCase):
+    def test_founders_enabled_is_ignored_without_a_warning(self):
+        from config.user_overrides import normalize_user_settings
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = normalize_user_settings({
+                "founders": {"FOUNDERS_ENABLED": True, "FOUNDERS_TAP_JITTER_PX": 3}})
+        self.assertEqual(caught, [])
+        self.assertEqual(result, {"founders": {"FOUNDERS_TAP_JITTER_PX": 3}})
+
+    def test_lootbug_founders_snapshots_surviving_overrides_and_drops_retired(self):
+        from config.user_overrides import normalize_user_settings, apply_overrides_to_settings
+        raw = {
+            "lootbug": {"LOOTBUG_TAP_JITTER_PX": 7, "LOOTBUG_LOG_LEVEL_CLICK": "TXT"},
+            "lootbug_founders": {
+                "LOOTBUG_FOUNDERS_ENABLED": True,
+                "LOOTBUG_FOUNDERS_CHECK_INTERVAL_S": 90,
+                "LOOTBUG_FOUNDERS_TAP_JITTER_PX": 3,
+                "LOOTBUG_FOUNDERS_LOG_LEVEL": "UI",
+            },
+            "founders": {"FOUNDERS_TAP_JITTER_PX": 5},
+        }
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = normalize_user_settings(raw)
+        self.assertEqual(caught, [])
+        self.assertNotIn("lootbug_founders", result)
+        self.assertEqual(result["founders"], {
+            "FOUNDERS_TAP_JITTER_PX": 5,
+            "FOUNDERS_LOG_LEVEL_CLICK": "TXT",
+            "FOUNDERS_LOG_LEVEL": "UI",
+        })
+        settings = {}
+        apply_overrides_to_settings(settings, raw)
+        self.assertEqual(settings["FOUNDERS_TAP_JITTER_PX"], 5)
+        self.assertEqual(settings["FOUNDERS_LOG_LEVEL"], "UI")
+        self.assertEqual(settings["FOUNDERS_LOG_LEVEL_CLICK"], "TXT")
 
 
 if __name__ == "__main__":

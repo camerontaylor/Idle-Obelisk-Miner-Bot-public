@@ -82,6 +82,7 @@ EXPECTED_RETIRED = {
     ('star_catcher', 'STAR_CATCHER_INTERVAL_S'),
     ('freebies', 'FREEBIES_GAUGE_EVERY_S'),
     ('startup_defaults', 'FOUNDERS_ENABLED'),
+    ('founders', 'FOUNDERS_ENABLED'),
     ('founders', 'FOUNDERS_CHECK_INTERVAL_S'),
     ('founders', 'FOUNDERS_CHECK_INTERVAL_S_FIRST'),
     ('founders', 'FOUNDERS_CHECK_INTERVAL_S_SLOW'),
@@ -149,7 +150,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 49)
+        self.assertEqual(len(EXPECTED_RETIRED), 50)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 

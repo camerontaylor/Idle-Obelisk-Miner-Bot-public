@@ -10,12 +10,44 @@ from config.json_store import document_lock, read_json, atomic_write_json
 def migrate_founders_settings(overrides: dict) -> dict:
     """Normalize legacy Founders settings without changing the input or disk.
 
-    Snapshot inherited Lootbug overrides once; explicit Founders values win.
-    After saving the normalized document, future Lootbug edits are independent.
+    Snapshot the surviving inherited Lootbug overrides once; explicit Founders
+    values win. Retired worker fields in the legacy `lootbug_founders` section
+    are ignored, and the old Founders switch seed is read by
+    `features.workflows.seed_saved_auto` from the raw document.
     """
     result = dict(overrides)
     legacy = result.pop("lootbug_founders", None)
+    if isinstance(legacy, dict):
+        founders = {}
+        lootbug = result.get("lootbug")
+        if isinstance(lootbug, dict):
+            for suffix in ("TAP_JITTER_PX", "LOG_LEVEL_CLICK"):
+                key = "LOOTBUG_" + suffix
+                if key in lootbug:
+                    founders["FOUNDERS_" + suffix] = lootbug[key]
+        for key, value in legacy.items():
+            if key.startswith("LOOTBUG_FOUNDERS_"):
+                target = "FOUNDERS_" + key.removeprefix("LOOTBUG_FOUNDERS_")
+                if target in _FOUNDERS_SETTINGS:
+                    founders[target] = value
+        explicit = result.get("founders")
+        if isinstance(explicit, dict):
+            founders.update(explicit)
+        if founders or "founders" in result:
+            result["founders"] = founders
+    if isinstance(result.get("founders"), dict):
+        founders = dict(result["founders"])
+        for key in ("FOUNDERS_ENABLED", "FOUNDERS_CLOSE_ROI",
+                    "FOUNDERS_CLOSE_TEMPLATE", "FOUNDERS_POST_CLICK_DELAY_S"):
+            founders.pop(key, None)
+        result["founders"] = founders
     return result
+
+
+_FOUNDERS_SETTINGS = frozenset({
+    "FOUNDERS_MAX_CLAIMS_PER_CYCLE", "FOUNDERS_DETECT_ROI",
+    "FOUNDERS_TAP_JITTER_PX", "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
+})
 
 
 def validate_screenshot_settings(values: dict) -> dict:

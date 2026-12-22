@@ -99,6 +99,7 @@ RETIRED = {
     # PR 5: worker timing, retries, switches and the template fallback became
     # workflow triggers and one colour guard.
     ("startup_defaults", "FOUNDERS_ENABLED"),
+    ("founders", "FOUNDERS_ENABLED"),
     ("founders", "FOUNDERS_CHECK_INTERVAL_S"),
     ("founders", "FOUNDERS_CHECK_INTERVAL_S_FIRST"),
     ("founders", "FOUNDERS_CHECK_INTERVAL_S_SLOW"),
