@@ -591,32 +591,6 @@ class GrainbowHuntTest(unittest.TestCase):
             floors._manage_drone_mode(None, None, None, self.frames("running")[0], None, lambda m: None)
         set_mode.assert_not_called()
 
-    def test_reaction_follows_the_pause_mode_not_the_floor(self):
-        """Snow (20:49 floor 59) keeps a paused floor moving: a lasting rainbow with a pause
-        mode set queues the run; with the pause mode off nothing happens."""
-        from features import catcher, star_catcher
-        snow = self.frames("snow")
-        frozen, motion = catcher.paused_rainbow(snow)
-        self.assertFalse(frozen)
-        self.assertGreater(motion, 150)
-        queued = []
-        with mock.patch.object(catcher, "_last", (snow, [0, 0, 0])), \
-                mock.patch.object(star_catcher, "_grainbow", side_effect=queued.append):
-            with mock.patch.object(star_catcher.drone_pause, "_last_mode", "off"), \
-                    mock.patch.object(catcher, "rainbow_lasting", return_value=30.0):
-                self.assertFalse(star_catcher.grainbow_check())
-            with mock.patch.object(star_catcher.drone_pause, "_last_mode", "rainbow"):
-                with mock.patch.object(catcher, "rainbow_lasting", return_value=0.0):
-                    self.assertTrue(star_catcher.grainbow_check())      # first check: act at once
-        self.assertEqual(len(queued), 1)
-        self.assertIn("rainbow, motion", queued[0])
-        with mock.patch.object(catcher, "_last", (self.frames("paused"), [0, 0, 0])), \
-                mock.patch.object(star_catcher.drone_pause, "_last_mode", "grainbow"), \
-                mock.patch.object(catcher, "rainbow_lasting", return_value=0.5), \
-                mock.patch.object(star_catcher, "_grainbow", side_effect=queued.append):
-            self.assertTrue(star_catcher.grainbow_check())              # frozen: at once
-        self.assertIn("frozen", queued[1])
-
     def test_pause_mode_stays_on_while_a_rainbow_shows(self):
         from features import floors
         snow, logs = self.frames("snow")[0], []

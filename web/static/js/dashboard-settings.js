@@ -26,8 +26,7 @@ const FIELD_HINTS={
   'FLIGHT_RECORDER_MAX_MB':'PNG data limit of the ring buffer in MiB (1-500); a 900x1600 frame is about 0.1-0.15 MiB',
   'FLIGHT_RECORDER_AUTO_DUMP':'write an incident bundle when a workflow step reports failure and aborts the workflow (at most one per 30 s)',
   'FLIGHT_RECORDER_INCIDENTS_KEEP':'number of bundles kept in temp/incidents/ (1-500); older ones are deleted',
-  'STAR_CATCHER_INTERVAL_S':'seconds between star checks (0.5-600); a check takes one frame, and two more about 0.25 s apart only when the mine is shown',
-  'STAR_CATCHER_SETTLE_S':'skip a star tap when any other feature sent a tap or swipe within this many seconds before the first frame (0-5); larger is safer while menus open, smaller catches more during busy workflows',
+  'STAR_CATCHER_INTERVAL_S':'seconds between watcher ticks on the star frames (0.5-600)',
   'NOTICES_CHECK_INTERVAL_S':'regular interval in seconds; 2700 = 45 minutes; activation checks immediately',
   'NOTICES_INTERVAL_VARIANCE_PCT':'random +/- interval variation, 0-100%; 0 uses a fixed interval',
   'NOTICES_SCREEN_REUSE_AGE_S':'maximum game_scr cache age in seconds; follow-ups always capture fresh',
@@ -223,7 +222,7 @@ const FIELD_HINTS={
 
 /* Unit suffixes for settings fields */
 const FIELD_UNITS={
-  'STAR_CATCHER_INTERVAL_S':'s', 'STAR_CATCHER_SETTLE_S':'s',
+  'STAR_CATCHER_INTERVAL_S':'s',
   'FLIGHT_RECORDER_SECONDS':'s','FLIGHT_RECORDER_MAX_MB':'MiB',
   'STUCK_GUARD_REPEAT_WINDOW_S':'s','STUCK_GUARD_LOOP_WINDOW_S':'s','STUCK_GUARD_STEP_WINDOW_S':'s',
   'STUCK_GUARD_NO_PROGRESS_MIN':'min',
@@ -267,7 +266,7 @@ const FIELD_UNITS={
 
 /* Descriptions shown below certain sections */
 const SECTION_NOTES={
-  'star_catcher':'<b>Stars</b>: a background worker that taps moving zodiac stars on the mine. It never takes the action lock (a visible star is never behind a button), so it also runs while workflows run, for example with the bomb panel open. A tap is dropped when another feature sent input since shortly before its frames, and never overlaps another touch. The HUD buttons that reach into the mine are never tapped. Toggle it with the Stars button; auto-start is under Startup Defaults. Settings require a bot restart.',
+  'star_catcher':'<b>Stars</b>: taps moving zodiac stars on the mine from the shared frame loop (one frame every ~0.43 s). It never takes the action lock (a visible star is never behind a button), so it also runs while workflows run, for example with the bomb panel open. A tap is dropped when another feature sent input since shortly before the triggering frame, and never overlaps another touch. The HUD buttons that reach into the mine are never tapped. Toggle it with the Stars button; auto-start is under Startup Defaults. Settings require a bot restart.',
   'stuck_guard':'<b>Stuck Guard</b> (experiment, after AzurLaneAutoScript): watches named taps, frame signatures, workflow steps and the mine HUD for click loops and stuck screens. Repeated taps of star catching, Grainbow, event collection, farm pulses and hold-and-wiggle are never counted. <b>observe</b> logs <code>[STUCK]</code> and writes an incident bundle once per reason per 10 min; <b>act</b> also aborts the running workflow at its next step and closes pages until the mine shows. Settings require a bot restart.',
   'flight_recorder':'<b>Flight Recorder</b> (experiment): keeps the last captured frames (as captured, no re-encoding), every input sent and the log lines with the calling feature/workflow in memory. <b>Save incident</b> in the header (or a workflow step that aborts its workflow, with AUTO_DUMP) writes them with a state snapshot to <code>temp/incidents/&lt;time&gt;_&lt;reason&gt;/</code>; <code>tools/replay.py</code> replays such frames through a feature function with taps recorded, not sent. Settings require a bot restart.',
   'notices':'Saves notices before a single dismiss tap. Uses a fresh-enough game cache first; follow-up checks always capture a new image. Supports multiple masked frame variants; text and icons are ignored. Search ROI defaults to 0,740,390,925 to cover both known frame sizes. Templates use a matching _mask.png. Images persist in temp/notices until acknowledged. An unchanged image is never blindly tapped twice. Test detection uses active settings and the cache, capturing a new screenshot if the cache is missing or stale, without clicking. Save and restart to apply settings.',

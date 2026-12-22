@@ -237,7 +237,7 @@ def frame_blobs(frames, spec, colours=None):
     it (2026-12-04: pale stars over rainbow decor came out as one 10000 px
     blob). A star moves about 35 px between frames, so little of it is set
     in all three. `colours` may pass the frames' _colour_mask results
-    (features/star_stream.py computes each frame's mask once)."""
+    (features/stars.py computes each frame's mask once)."""
     if colours is None:
         colours = [_colour_mask(img, spec) for img in frames]
     if not spec.get("static_drop"):
@@ -287,7 +287,7 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
     "fall" only accepts blobs moving down at least that many px/s. `blobs`
     may pass the three frames' _blob_list results (cached by the caller).
     With `detail`, each target is a dict: aim point x, y, velocity vx, vy
-    (px/s), frame-2 position px, py and frame-2 area (star_stream tracks).
+    (px/s), frame-2 position px, py and frame-2 area (features/stars.py tracks).
 
     Optional spec keys (defaults: the module constants): "tol_px",
     "tol_rel", "area_ratio", "speed" (px/s range), "target_area" (least

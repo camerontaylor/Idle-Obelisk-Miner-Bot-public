@@ -13,8 +13,8 @@ Examples:
   python tools/replay.py features.floors.grainbow_mark $G/paused_0.png $G/paused_1.png \\
       $G/paused_2.png $G/paused_0.png $G/paused_0.png $G/paused_0.png $C $C $C $C --hold
 
-  # a worker check that captures through core/screen_cache itself
-  python tools/replay.py features.star_catcher.check_once <bundle> --no-io \\
+  # one pass of the frame loop (capture through core/screen_cache itself)
+  python tools/replay.py features.watch_loop.tick <bundle> --no-io \\
       --state star_catcher_enabled=true --state game_running=true
 
 Prints the result, every recorded input and the frames used as JSON.

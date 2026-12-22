@@ -1251,7 +1251,7 @@ WORKFLOWS = {
         ],
     },
     'catch_stars': {
-        'description': 'Off by default: the Stars worker (features/star_catcher.py) catches stars without the action lock. Kept for manual runs: three frames 0.25 s apart on the mine, tap moving gold pickups',
+        'description': 'Off by default: features/stars.py catches stars without the action lock. Kept for manual runs: three frames 0.25 s apart on the mine, tap moving gold pickups',
         'enabled_default': False,
         'inactive': False,
         'interval_s': 5,

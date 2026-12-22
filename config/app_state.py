@@ -249,7 +249,7 @@ items_chest_batches = 0              # item chest openings
 items_relic_batches = 0              # relic chest openings
 floor_auto_restored = 0               # floor Auto switched back on by features/floor_auto.py
 
-# ========= Star catcher (features/star_catcher.py) =========
+# ========= Stars (features/stars.py) =========
 star_catcher_enabled = False
 star_catcher_taps = 0                # passive taps sent on moving stars
 star_catcher_skipped = 0             # taps dropped because other input may have changed the screen
