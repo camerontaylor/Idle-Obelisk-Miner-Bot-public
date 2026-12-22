@@ -23,7 +23,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   - Feature hits now use reserved `@stars` and `@smart_craft` keys
     (`_FEATURE_HIT_KEYS` / `_FEATURE_HITS` in `features/workflows.py`), and
     `web/state_builder.py` reads those keys. Workflow validation requires
-    slugs to match `[a-z0-9_]+`, so `@` keys cannot collide with workflow
+    slugs not to start with `@`, so those keys cannot collide with workflow
     slugs; tests cover both the reserved keys and slug rejection.
   - The Workflows list hold now uses pointer events only and tracks pointer
     ids that started on `#wf-rows`. Unrelated pointers are ignored; the hold
