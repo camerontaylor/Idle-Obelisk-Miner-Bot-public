@@ -98,6 +98,7 @@ _queue_executing = [None]             # queue slug currently inside _run_workflo
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
 _numbers = {}                         # read_number values of the current top-level run (key -> int)
 _run_hits = []                        # what the check steps of the current top-level run found to do
+_run_decided_hit = [False]            # a step in the run recorded its own hit decision
 _run_input = threading.local()        # active: a queue run on this thread; sent: it sent an input
 _step_runs = {}                       # id(step) -> executions in the current top-level run (max_times)
 _run_yield = [None]                   # yield_urgent: the urgent trigger(s) the top-level run gave way to
@@ -3126,6 +3127,14 @@ _STEP_EXECUTORS = {
     "bomb_chain": _step_bomb_chain,
 }
 
+# Step types that decide for themselves whether the run was a hit (they call
+# _note_hit when they acted, and deliberately not when they only visited).
+_SELF_HIT_STEPS = frozenset({
+    "claim_founders", "buy_lootbug", "claim_freebies", "dismiss_notices",
+    "prestige_check", "exp_autofire", "grainbow", "farm_pulse",
+    "target_upgrade", "star_floor",
+})
+
 
 # ============================================================
 #  If / ElseIf / Else — condition evaluator
@@ -3675,6 +3684,8 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
         global _last_click_template_missed
         _last_click_template_missed = False
         step_key = f"{depth}.{idx}"
+        if stype in _SELF_HIT_STEPS:
+            _run_decided_hit[0] = True
         stuck_guard.note_step(slug, step_key, stype)
         try:
             with stuck_guard.scope(stype):
@@ -4175,6 +4186,7 @@ def _reset_defer():
     _defer_until = 0.0
     _numbers.clear()
     _run_hits.clear()
+    _run_decided_hit[0] = False
 
 
 # ============================================================
@@ -4713,8 +4725,11 @@ def _run_queue() -> bool:
                 rt["run_count"] = rt.get("run_count", 0) + 1
                 # A watcher run's own note ("stats panel open") is the hit
                 # when the workflow only sent inputs without noting one, or
-                # only cleared the close-menu X its checks found.
-                if watcher_hit and inputs_sent and (not _run_hits or _only_close_menu_hit()):
+                # only cleared the close-menu X its checks found. A step
+                # that records its own result (including a visited Freebies
+                # with no claim) keeps that decision.
+                if (watcher_hit and inputs_sent and not _run_decided_hit[0]
+                        and (not _run_hits or _only_close_menu_hit())):
                     _run_hits[:] = [watcher_hit]
             if result == "off":
                 rt["next_due_ts"] = 0.0

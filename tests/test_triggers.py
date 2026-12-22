@@ -891,12 +891,14 @@ class WatcherHitFallbackTests(unittest.TestCase):
     close-menu if, records the watcher's own hit text."""
     setUp = TriggerQueueTests.setUp
 
-    def run_hit(self, slug, watcher, hit, steps=None):
+    def run_hit(self, slug, watcher, hit, steps=None, expect_hit=True, expect_last=None):
         from config import config_workflows as cw
         wf = dict(cw.WORKFLOWS[slug])
         if steps is not None:
             wf["steps"] = wf["steps"][:steps]
         self.w.cfg_wf.WORKFLOWS = {slug: wf}
+        self.w.state.workflows[slug] = self.w._new_runtime_entry(wf, slug)
+        self.w.state.workflows[slug]["enabled"] = True
         self.w.get_screen.return_value = (object(), 900, 1600)
         self.w.find_template.return_value = {"found": True, "score": 1.0, "cx": 10, "cy": 20}
 
@@ -914,8 +916,12 @@ class WatcherHitFallbackTests(unittest.TestCase):
         rt = self.w.state.workflows[slug]
         self.assertEqual(rt["last_status"], "ok")
         self.assertEqual(rt["run_count"], 1)
-        self.assertEqual(rt["hits_today"], 1)
-        self.assertEqual(rt["last_hit"], hit)
+        if expect_hit:
+            self.assertEqual(rt["hits_today"], 1)
+            self.assertEqual(rt["last_hit"], expect_last or hit)
+        else:
+            self.assertEqual(rt.get("hits_today", 0), 0)
+            self.assertFalse(rt.get("last_hit"))
         self.w.tap.assert_called()
 
     def test_stats_panel_open_records_the_watcher_hit(self):
@@ -926,6 +932,20 @@ class WatcherHitFallbackTests(unittest.TestCase):
 
     def test_buff_totem_close_menu_only_records_the_watcher_hit(self):
         self.run_hit("buff_totem", "buff_bomb_recharge", "bomb recharge buff", steps=1)
+
+    def test_freebies_visit_records_no_hit_and_a_claim_records_its_own(self):
+        for outcome, expected in (
+            ("visited", False), ("full_not_claimed", False), ("claimed", True),
+        ):
+            with self.subTest(outcome=outcome):
+                self.w._triggers.clear()
+                def claim(cancelled=None, log=None, outcome=outcome):
+                    self.w.tap(1, 2)       # the visit sends input
+                    return outcome
+                with patch("features.freebies.claim", side_effect=claim):
+                    self.run_hit("freebies", "freebie_gauge", "freebie gauge ready",
+                                 expect_hit=expected,
+                                 expect_last="freebies claimed" if expected else None)
 
     def test_rerun_without_a_later_tap_records_no_hit(self):
         from config import config_workflows as cw
