@@ -57,7 +57,8 @@ class WatcherHostTests(unittest.TestCase):
               W("good", after, needs_mine=False)]
         self.w.run(ws, make_frame(object()), now=1.0)
         after.assert_called_once()
-        self.log.assert_called_once_with("[WATCH] bad error: ValueError: x", "FULL")
+        self.log.assert_called_once_with(
+            "[WATCH] bad error: ValueError: x (0 not logged since last line)", "FULL")
         st = {s["name"]: s for s in self.state.watcher_status}
         self.assertEqual(st["bad"]["last_error"], "ValueError: x")
         self.assertEqual(st["bad"]["errors"], 1)
@@ -79,22 +80,31 @@ class WatcherHostTests(unittest.TestCase):
         self.assertAlmostEqual(st["last_cost_ms"], 200.0, places=6)
         self.assertAlmostEqual(st["max_cost_ms"], 200.0, places=6)
 
-    def test_a_repeating_error_is_logged_once_a_minute_and_counted_every_time(self):
-        check = Mock(side_effect=[ValueError("same")] * 4)
+    def test_errors_log_once_a_minute_whatever_the_text_and_count_skipped(self):
+        check = Mock(side_effect=[
+            ValueError("same"), ValueError("changed"), ValueError("number 1"),
+            ValueError("number 2"), ValueError("same"), ValueError("latest"),
+        ])
         w = self.w.Watcher("flaky", check, needs_mine=False)
-        for now in (1.0, 2.0, 30.0, 61.0):
+        for now in (1.0, 2.0, 30.0, 61.0, 70.0, 125.0):
             self.w.run([w], make_frame(object()), now=now)
         logs = [c.args[0] for c in self.log.call_args_list if "error:" in c.args[0]]
-        self.assertEqual(len(logs), 2)             # at 1 s and at 61 s
-        self.assertEqual(w.errors, 4)
-        check.side_effect = [ValueError("changed")] * 3
-        for now in (62.0, 70.0, 125.0):
-            self.w.run([w], make_frame(object()), now=now)
+        self.assertEqual(len(logs), 3)             # at 1 s, 61 s and 125 s
+        self.assertIn("ValueError: same (0 not logged", logs[0])
+        self.assertIn("ValueError: number 2 (2 not logged", logs[1])
+        self.assertIn("ValueError: latest (1 not logged", logs[2])
+        self.assertEqual(w.errors, 6)
+
+    def test_alternating_errors_do_not_add_lines_within_the_minute(self):
+        check = Mock(side_effect=[ValueError(f"err {i}") for i in range(40)])
+        w = self.w.Watcher("flaky", check, needs_mine=False)
+        for i in range(40):
+            self.w.run([w], make_frame(object()), now=1.0 + i)
         logs = [c.args[0] for c in self.log.call_args_list if "error:" in c.args[0]]
-        self.assertEqual(len(logs), 4)             # new text at 62 s, same text at 125 s
-        self.assertIn("ValueError: changed", logs[2])
-        self.assertIn("ValueError: changed", logs[3])
-        self.assertEqual(w.errors, 7)
+        self.assertEqual(len(logs), 1)
+        self.assertIn("ValueError: err 0 (0 not logged", logs[0])
+        self.assertEqual(w.errors, 40)
+        self.assertEqual(w.last_error, "ValueError: err 39")
 
     def test_no_frame_or_game_not_running_calls_on_gap_only(self):
         gap = Mock()

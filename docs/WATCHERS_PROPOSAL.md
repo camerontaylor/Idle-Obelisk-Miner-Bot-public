@@ -442,8 +442,9 @@ apart, so a star regression and a workflow regression cannot be confused.
   `fired`, `error_log` and the old trigger fields are gone. The `watchers.NAMES`
   shim is removed; callers use `watch_list.names()` and `watch_list.watchers()`.
   A hit calls `workflows.on_watcher_hit(name, hit)`;
-  errors and slow checks (>150 ms, logged at most once a minute per watcher)
-  carry the watcher name.
+  errors (at most once a minute per watcher, with the latest error and how
+  many were not logged since the last line) and slow checks (>150 ms, at most
+  once a minute per watcher) carry the watcher name.
 - `stars` is a watcher with `check(frame)` and `on_gap()`; the old
   `stars.on_frame` name and `stars.register_watchers()` are gone. Off the mine
   its check still pushes the frame to the stream, ends tracks, records status

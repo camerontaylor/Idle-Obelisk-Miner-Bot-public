@@ -7,11 +7,13 @@ list order with `check(frame)`. A watcher either records a fact or returns a
 hit; a hit calls `workflows.on_watcher_hit(name, hit)`, which applies the
 switch, pause and cooldown rules and queues the workflows that name it.
 
-A watcher never holds the action lock. One that raises is logged and counted,
-and the other watchers still run. A check longer than SLOW_S is logged with
-its name, at most once a minute per watcher. A frame of None (no capture)
-calls each watcher's optional `on_gap`. While the game is not running only
-the `game_running` check runs (so it can turn tracking back on); the other
+A watcher never holds the action lock. One that raises is counted, and the
+other watchers still run. Its error line is logged at most once a minute per
+watcher, whatever the text, with the latest error and how many were not logged
+since the last line. A check longer than SLOW_S is logged with its name, at
+most once a minute per watcher. A frame of None (no capture) calls each
+watcher's optional `on_gap`. While the game is not running only the
+`game_running` check runs (so it can turn tracking back on); the other
 watchers get their `on_gap` hooks, and the star watcher uses that to reset
 at once and release a rainbow hold.
 """
@@ -51,7 +53,7 @@ class Watcher:
     hit_times: collections.deque = field(default_factory=collections.deque)
     _slow_log_ts: float = 0.0
     _error_log_ts: float = 0.0
-    _error_log_text: str = ""
+    _error_suppressed: int = 0
 
     def due(self, now: float) -> bool:
         return self.every_s <= 0 or now - self.last_run_ts >= self.every_s
@@ -72,12 +74,16 @@ def _error(w: Watcher, exc: Exception, now: float) -> None:
     w.last_error = f"{type(exc).__name__}: {exc}"
     w.last_error_ts = now
     # A failing check can run every frame (~8000 lines/hour). Log at most
-    # once a minute per watcher, or once when the error text changes.
-    if (not w._error_log_ts or w.last_error != w._error_log_text
-            or now - w._error_log_ts >= SLOW_LOG_EVERY_S):
+    # once a minute per watcher, whatever the text; the line names the latest
+    # error and how many errors were skipped since the last line.
+    if not w._error_log_ts or now - w._error_log_ts >= SLOW_LOG_EVERY_S:
+        suppressed = w._error_suppressed
         w._error_log_ts = now
-        w._error_log_text = w.last_error
-        bot_log(f"[WATCH] {w.name} error: {w.last_error}", "FULL")
+        w._error_suppressed = 0
+        bot_log(f"[WATCH] {w.name} error: {w.last_error} "
+                f"({suppressed} not logged since last line)", "FULL")
+    else:
+        w._error_suppressed += 1
 
 
 def _gap(watchers, now: float) -> dict:

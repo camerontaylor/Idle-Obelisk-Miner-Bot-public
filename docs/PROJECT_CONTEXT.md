@@ -779,7 +779,9 @@ rationale is not documented:
   calls `watch_list.run(frame)`. The watch list is one ordered table; every due
   watcher gets `check(frame)` with `every_s` = 0 (every frame) or 1-30 s and
   `needs_mine`. A hit calls `workflows.on_watcher_hit`; errors are logged and
-  counted without stopping the other watchers. A failed frame or a pass while
+  counted without stopping the other watchers (the error line logs at most
+  once a minute per watcher, with the latest error and skipped count). A
+  failed frame or a pass while
   the game is not running calls watcher `on_gap` hooks instead; `stars.on_gap()`
   resets the stream and releases a rainbow hold. The store keeps the latest frame, the
   newest three published frames (`frames.recent(3)`, for the `rainbow` watcher) and the

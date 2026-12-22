@@ -1974,10 +1974,11 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
 - A `Frame` of `None` or a pass while the game is not running calls each
   watcher's optional `on_gap` hook instead of its check. `stars.on_gap()`
   resets the stream and releases a rainbow hold (the old `stars.on_frame(None)`
-  call). A raising check is logged and counted while the other watchers run; a
-  check over 150 ms logs with the watcher name at most once a minute.
-  `stars.check` logs, resets and re-raises an error so the watch-list error
-  counter sees it.
+  call). A raising check is counted while the other watchers run; its error
+  line logs at most once a minute per watcher, whatever the text, naming the
+  latest error and how many were not logged since the last line. A check over
+  150 ms logs with the watcher name at most once a minute. `stars.check` logs,
+  resets and re-raises an error so the watch-list error counter sees it.
 - Frame-loop snapshot consumers:
   - Floor Auto reads `frames.latest(max_age=FLOOR_AUTO_CHECK_INTERVAL_S)` every
     5 s; after `wake()` it waits with `frames.wait_after(wake_ts, timeout=WAKE_RETRY_S,
