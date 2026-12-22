@@ -150,6 +150,10 @@ Details that matter:
   Buy dialog and cover its button. No hit while a full-screen menu is open (the
   test Lootbug uses, `_menu_open`). **`notice_visible`** also has
   `needs_mine=False`.
+- **Founders guard:** the watcher and the `claim_founders` step call one function
+  (crate found by colour and no full-screen menu); the step applies it to its own
+  grab before every tap. The template fallback goes: it scores 0.5 to 0.66 on real
+  crates, below its threshold.
 - **Not watchers:** the Floor Auto guard and the stuck guard keep their threads
   (retry, back-off and boot ordering; recovery) but read `frames.latest`. The
   guard's default interval goes from 30 s to 5 s, since the check is now free; its
@@ -221,7 +225,9 @@ toggle command and tile go.
   turn, and the open dialog is a new hit for `lootbug_visible`.
 - **Switching a running workflow off on the dashboard cancels it** at its next step
   or wait. That replaces the cancel the master switch did, and what the workers'
-  toggles do. The cancel is cleared at the start of every top-level run. A strategy
+  toggles do. It is set in `toggle_wf` (plain and strategy-owned switches), only
+  when that workflow is the running top-level one, and cleared at the top of every
+  scheduler tick. A strategy
   change (`apply_policy_switch`) never cancels, so a preset change cannot cut a
   prestige short.
 - **`floor_manager` switched off** also stops its watchers. This replaces the rule of
@@ -286,6 +292,8 @@ Stars          on every frame                                     [on]
 
 ## Build plan
 
+Reviewed against the code by Fable on 2026-12-22; both rounds are worked in.
+
 One pull request into `main` each. **Every pull request removes what it
 replaces**; there is no clean-up stage at the end.
 
@@ -293,7 +301,7 @@ replaces**; there is no clean-up stage at the end.
 |---|---|---|
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - |
 | 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates | 0 |
-| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, `trigger_text` in the state, the editor field. The existing watchers start workflows through their `triggers` | 0 |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 |
 | 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) |
@@ -307,6 +315,66 @@ tile when its row appears in the workflow list.
 is a fast-forward of `runtime`; rollback is the previous commit and the copied files.
 PRs 1 and 2 are deployed apart, so a star regression and a workflow regression
 cannot be confused.
+
+### Notes for PR 1
+
+- The loop has one consumer, `stars.on_frame(frame)`: today's `step()` after its
+  capture (push, floor offers, tap checks, hold, `watchers.tick`, taps). PR 3
+  replaces that call with the watch list.
+- The loop calls `action_hold.expire()` on every pass, also after a failed capture.
+  `stars` resets its buffer and tracks, and ends a hold, when the previous frame is
+  more than 1 s older than this one, and on an error. Otherwise a rainbow hold could
+  keep the action lock.
+- After a failed capture the next one starts 2 s later, as today.
+- Kept: the slot name `star_stream_scr`, the `state.star_catcher_*` fields, the
+  `star_catcher_toggle` command and the `star_catcher` state block. Removed:
+  `STAR_STREAM_MODE`, `STAR_CATCHER_SETTLE_S` and the old `grainbow` watcher.
+  `STAR_CATCHER_INTERVAL_S` stays as the watcher tick until PR 3.
+- `SCREENSHOT_VIEWER_FILES` changes in PR 5, when the last worker slot goes.
+
+### Notes for PR 2
+
+- `Watcher` loses `trigger`, `priority`, `expires_s` and `cooldown_s`. On a hit the
+  host calls `workflows.on_watcher_hit(name, hit)`, which applies the switch, pause
+  and cooldown rules and calls `queue_run`. The values move unchanged:
+
+| Watcher | Workflow | Priority | Expires | Cooldown |
+|---|---|---|---|---|
+| `star_buff_start`, `star_buff_end` | `floor_manager` | urgent | 60 s | 30 s |
+| `exp_buff` | `floor_manager` | urgent | 60 s | 60 s |
+| `prestige_level` | `auto_prestige` | urgent | 60 s | 45 s |
+| `buff_bomb_recharge` | `buff_totem` | urgent | 45 s | 30 s |
+| `stats_panel_closed` | `stats_panel_open` | normal | default | 120 s |
+| `challenge_ready` | `challenge_claim` | normal | default | 600 s |
+
+- The sign rotation keeps its own `queue_run` until PR 3 (then `floor_manager`,
+  urgent, 60 s), and `freebie_gauge` keeps `freebies.request_visit` until PR 5.
+- The switch is `_wf_auto_enabled`: the strategy for the six policy workflows, fail
+  closed. Both prestige gates stay as they are, the one in `queue_run` for
+  `auto_prestige` and the one in `_run_workflow` for `prestige`. Removing the master
+  test must not touch them.
+- A translated old definition also takes the shipped definition's watcher triggers
+  for the same slug: the old form had no place for them, and a user file replaces
+  the shipped definitions whole.
+- `config/validation.py` checks only the shape of `triggers`. The engine checks the
+  watcher names when it loads or reloads, against a plain tuple of names in
+  `features/watchers.py` (from PR 3: the watch list). The editor gets its list from
+  the engine.
+- A run that started (not `busy`, `no_game` or `paused`) sets the next timer time.
+- Start paused: `bot_app` dispatches `automation_pause` and sets a hold flag;
+  `auto_resume.due()` returns nothing while it is set, `automation_resume` clears it.
+- The lateness record applies to every timer run (it was tied to `display`).
+- `trigger_text` comes with PR 6, its only user.
+
+### Note for PR 4
+
+- After `wake()` the Floor Auto guard uses `frames.wait_after(wake time)`: a frame
+  from before the wake may show the old floor.
+
+### Note for PR 5
+
+- After a claim, the urgent bomb rotation runs before a pending Lootbug Buy. That is
+  accepted: today the same case is a race between two threads.
 
 **Checks for every PR:** named tests of the modules it touches, new tests for the
 rules above that it implements, `tools/replay.py` where a detector moved, CI on
