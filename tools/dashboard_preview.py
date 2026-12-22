@@ -203,6 +203,7 @@ def main():
     webapp.app.config["TEMPLATES_AUTO_RELOAD"] = True
     webapp.app.jinja_env.auto_reload = True
     webapp._log_buffer.extend(logs)
+    run_tokens = {}
 
     def consume():
         """Mock of bot_app's command dispatch: edits the snapshot only."""
@@ -227,10 +228,21 @@ def main():
                         workflow["enabled"] = not workflow.get("enabled")
             elif command.startswith("wf_run:"):
                 slug = command.split(":", 1)[1]
+                token = run_tokens[slug] = run_tokens.get(slug, 0) + 1
                 for workflow in state.get("workflows", []):
-                    if workflow.get("slug") == slug:
-                        workflow["running"] = True
-                        threading.Timer(3, lambda wf=workflow: wf.update(running=False)).start()
+                    workflow["running"] = workflow.get("slug") == slug
+                state["workflows_running"] = slug
+
+                def finish(target=slug, expected=token):
+                    if run_tokens.get(target) != expected:
+                        return
+                    for workflow in state.get("workflows", []):
+                        if workflow.get("slug") == target and workflow.get("running"):
+                            workflow["running"] = False
+                    if state.get("workflows_running") == target:
+                        state["workflows_running"] = ""
+
+                threading.Timer(3, finish).start()
 
     threading.Thread(target=consume, daemon=True, name="preview-commands").start()
     webapp.start_state_pusher()
