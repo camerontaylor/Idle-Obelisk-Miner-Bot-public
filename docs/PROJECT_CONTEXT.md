@@ -72,8 +72,7 @@ conditions read these values.
 - **Freebies:** visits are triggered passively (owner rule 2026-12-05:
   prefer a main-page indicator over periodic navigation). The bottom-right
   shop button fills green with the banked packs; the `freebie_gauge`
-  watcher (`features/watchers.py`, hosted by the frame loop on frames it
-  already takes, mine screen only, every `FREEBIES_GAUGE_EVERY_S`) reads it
+  watcher (`features/watch_list.py`, every 10 s on mine frames) reads it
   with `freebies.shop_fill()` and requests a visit at
   `FREEBIES_GAUGE_TRIGGER` (default 0.75), again at most every
   `FREEBIES_CHECK_INTERVAL_S_FIRST` while it stays high. Otherwise only a
@@ -610,8 +609,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   untouched form.
 - **Live settings**: every `floors`, `bombs` and `arbiter` key is read with
   `getattr(s, KEY)` at use, so setting the module attribute is enough. The
-  Stars setting `STAR_CATCH_LEAD_MS` is live too; `STAR_CATCHER_INTERVAL_S`
-  needs a restart. Other hand-written sections are not live: several are copied into
+  Stars setting `STAR_CATCH_LEAD_MS` is live too. Other hand-written sections
+  are not live: several are copied into
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
@@ -812,28 +811,39 @@ rationale is not documented:
   workflow (its lock); skipped while `ITEMS_ENABLED` is off or the key is
   blocked; never fail the workflow (no use -> `last_step_failed`).
 - Frame loop and stars (`features/watch_loop.py`, `core/frames.py`,
-  `features/stars.py`): one daemon thread captures the mine every
+  `features/stars.py`, `features/watch_list.py`, `features/watchers.py`): one
+  daemon thread captures the mine every
   `watch_loop.PERIOD_S` = 0.43 s into slot `star_stream_scr`, wraps the image
   and its gray copy, off-mine flag, capture start and arrival time in an
   immutable `core.frames.Frame`, publishes it to the latest-frame store and
-  calls `stars.on_frame(frame)`. The store keeps the latest frame and the
+  calls `watch_list.run(frame)`. The watch list is one ordered table; every due
+  watcher gets `check(frame)` with `every_s` = 0 (every frame) or 1-30 s and
+  `needs_mine`. A hit calls `workflows.on_watcher_hit`; errors are logged and
+  counted without stopping the other watchers. A failed frame or a pass while
+  the game is not running calls watcher `on_gap` hooks instead; `stars.on_gap()`
+  resets the stream and releases a rainbow hold. The store keeps the latest frame and the
   newest off-mine timestamp so `transmute_hold` can share the same frames
   (`frames.wait_after`, `frames.off_mine_since`). Off the mine (menus, the
   Event screen, popups) the loop still captures at the same period and hands
-  every frame to the floor banner reader (`detect_floor.offer_frame`) and the
-  watchers; only the star code (tracks, taps, tap checks) is skipped. It runs
+  every frame to the watch list; the `stars` check skips star taps, colour
+  masks and tap audits while keeping status and track resets. It runs
   always, also with Stars switched off, while paused and while the game is not
   running; only an emulator restart suppresses captures; it and a
   failed capture are retried every 2 s (`watch_loop.RETRY_S`). `stars.py` keeps the
   rolling three-frame star/rainbow tracker, taps steadily moving gold blobs
-  through `core.tapper.passive_tap` (never the action lock) and runs the
-  watchers: super-star logger, rainbow-burst logger, drone pause mode, star
-  buff end, then the feature watchers. A star tap is dropped when other input
+  through `core.tapper.passive_tap` (never the action lock). The PR 3 watch list
+  runs `stars`, `floor_banner`, `sign_rotation`, `prestige_level`,
+  `star_buff_start`, `star_buff_end`, `exp_buff`, `buff_bomb_recharge`,
+  `starburst_buff`, `resource_panel`, `buff_zone_capture`, `drone_pause`,
+  `super_star_log`, `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`
+  and `freebie_gauge`; `stars` and `floor_banner` do not require the mine. A
+  star tap is dropped when other input
   went out from `stars.TAP_SETTLE_S` (0.1 s) before the triggering frame's
-  capture onwards; the triggering frame must show the mine. The Stars switch,
-  startup default `STAR_CATCHER_ENABLED` on, stops the star code, the
-  watchers and the floor frames until the watch list arrives (PR 3 of
-  WATCHERS_PROPOSAL.md); the loop keeps capturing. The tile shows the last catch instead of a countdown; the
+  capture onwards; the triggering frame must show the mine. The Stars switch
+  (startup default `STAR_CATCHER_ENABLED` on) stops only `stars.check`, which
+  resets its stream; the other watchers keep running. `catcher.clear_last()`
+  clears a remembered star set when no set is built or the stream resets. The
+  tile shows the last catch instead of a countdown; the
   watcher tooltip lists each watcher's last hit, hits per hour and last
   error. Rainbow hold (`features/action_hold.py`) spans from the first
   rainbow frame to a frame without rainbow, at most 1.5 s

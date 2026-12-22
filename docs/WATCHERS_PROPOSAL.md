@@ -1,8 +1,10 @@
 # Design: one frame loop, watchers and triggered workflows
 
 Status 2026-12-22: **accepted by the owner**, including workers as workflows, the
-single dashboard list and the removal of the Workflows master switch. Not built
-yet; "Build plan" below has the pull requests and their state. This replaces the
+single dashboard list and the removal of the Workflows master switch. PRs 1
+and 2 are merged (#136 and #137); PR 3 is built on branch
+`frame-loop/3-watch-list` as a draft; PRs 4-6 are open. "Build plan" below has
+the pull requests and their state. This replaces the
 proposal of 2026-12-03 (its text is in the git history of this file). Kept from
 it: the trigger queue (`workflows.queue_run`), the `trigger_workflow` step and
 the watcher host (`features/watchers.py`).
@@ -88,6 +90,7 @@ class Watcher:
     every_s: float = 0.0               # 0: every frame
     needs_mine: bool = True
     says: str = ""                     # "the shop gauge is nearly full": dashboard text
+    on_gap: Optional[Callable[[], object]] = None  # frame None / game not running
 ```
 
 `features/watch_list.py` is one table with every watcher, in run order. There is
@@ -99,6 +102,11 @@ the action lock.
 A watcher does one of two things: it **records a fact** (level, floor, buffs), or
 it **returns a hit**, which starts the workflows that name it in their
 `triggers`. The star watcher also taps.
+
+A `Frame` of `None` (failed capture, emulator restart) or a pass while the game
+is not running calls each watcher's optional `on_gap` hook in list order instead
+of its check. PR 3 gives only `stars` a hook: `stars.on_gap()` resets the stream
+and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 
 | Watcher | Now | New `every_s` | On a hit |
 |---|---|---|---|
@@ -120,6 +128,15 @@ it **returns a hit**, which starts the workflows that name it in their
 | `lootbug_visible` | 15 s | 2 | `lootbug` |
 | `founders_crate` | 180 s / 3000 s | 10 | `founders` |
 | `notice_visible` | 300 s | 30 | `notices` |
+
+PR 3 built the rows for the watchers that existed then: `stars`,
+`floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
+`star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
+`resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
+`rainbow_burst_log`, `stats_panel_closed`, `challenge_ready` and
+`freebie_gauge`. `game_running`, `floor_look`, `level`, `lootbug_visible`,
+`founders_crate` and `notice_visible` arrive with PRs 4 and 5. `stars` and
+`floor_banner` have `needs_mine=False`; the other PR 3 watchers need the mine.
 
 Details that matter:
 
@@ -301,9 +318,9 @@ replaces**; there is no clean-up stage at the end.
 | PR | Content | Needs | State |
 |---|---|---| --- |
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - | merged 2026-12-22 (#135) |
-| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`, draft PR; simulated tests only).** | 0 | in progress |
-| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | PR #137 ready for review |
-| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 | open |
+| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`; simulated tests only).** | 0 | merged 2026-12-22 (#136) |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | merged 2026-12-22 (#137) |
+| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (branch `frame-loop/3-watch-list`, draft PR; simulated tests only).** | 1, 2 | in progress |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
 | 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) | open |
 | 6 | **Dashboard list** and the Home line | 5 | open |
@@ -357,9 +374,10 @@ cannot be confused.
 | `stats_panel_closed` | `stats_panel_open` | normal | default | 120 s |
 | `challenge_ready` | `challenge_claim` | normal | default | 600 s |
 
-- The sign rotation keeps its own `queue_run` until PR 3 (then `floor_manager`,
-  urgent, 60 s), and `freebie_gauge` keeps `freebies.request_visit` until PR 5.
-  Its old watcher cooldown is now checked inside `request_visit`
+- The sign rotation kept its own `queue_run` until PR 3; PR 3 makes it a
+  `floor_manager` trigger (urgent, 60 s, cooldown default 15 s).
+  `freebie_gauge` keeps `freebies.request_visit` until PR 5; its old watcher
+  cooldown is now checked inside `request_visit`
   (`FREEBIES_CHECK_INTERVAL_S_FIRST`).
 - The switch is `_wf_auto_enabled`: the strategy for the six policy workflows, fail
   closed. Both prestige gates stay as they are, the one in `queue_run` for
@@ -383,6 +401,65 @@ cannot be confused.
   `workflows_waiting` only after an attempt returned busy.
 - The lateness record applies to every timer run (it was tied to `display`).
 - `trigger_text` comes with PR 6, its only user.
+
+### Notes for PR 3
+
+- Built 2026-12-22 on branch `frame-loop/3-watch-list`, based on merged PR #137
+  (`fork/main` `b261f83d`). `features/watch_list.py` is the one table in run order:
+  `stars`, `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
+  `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
+  `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
+  `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
+  `stars` and `floor_banner` have `needs_mine=False`; the rest need the mine.
+- `features/watchers.py` has the new `Watcher` (`check`, `every_s`, `needs_mine`,
+  `says`, optional `on_gap`) and `run(watchers, frame, now=None)`. `register`,
+  `unregister`, `registered`, `get`, `tick`, `act`, `fast`, `observe_only`,
+  `fired`, `error_log` and the old trigger fields are gone. `watchers.NAMES`
+  reads the list's names lazily, so importing `config/validation.py` does not
+  import detector modules. A hit calls `workflows.on_watcher_hit(name, hit)`;
+  errors and slow checks (>150 ms, logged at most once a minute per watcher)
+  carry the watcher name.
+- `stars` is a watcher with `check(frame)` and `on_gap()`; the old
+  `stars.on_frame` name and `stars.register_watchers()` are gone. Off the mine
+  its check still pushes the frame to the stream, ends tracks, records status
+  and runs the hold/audit steps that need to happen, while taps, colour masks
+  and audits stay mine-only. `catcher.clear_last()` clears the remembered star
+  set and rainbow time when no set is built and on reset, so a stale set cannot
+  block mine holds or Lootbug. `floors.offer_hud_frame` became
+  `floors.sign_rotation_check(frame)`; `floor_manager` gets a `sign_rotation`
+  trigger (urgent, `expires_s` 60 s, default cooldown 15 s).
+- Retired settings: `STAR_CATCHER_INTERVAL_S` (the loop period is fixed at
+  `watch_loop.PERIOD_S`, now reported as the Stars tile's `interval_s`) and
+  `FREEBIES_GAUGE_EVERY_S` (the `freebie_gauge` watcher runs every 10 s) are
+  both in `settings_migration.RETIRED`, so saved values drop cleanly. The old
+  `register_watcher` hooks were removed from challenges, detect_level, buff_zone,
+  freebies and resource_panel.
+- Ordering: the old per-frame order was `stars` (push, floor banner, sign
+  rotation, then star tracks, taps and hold) followed by the old watcher
+  registrations (`super_star_log`, `rainbow_burst_log`, `drone_pause`,
+  `star_buff_end`, buff-zone watchers, `challenges`, `detect_level`,
+  `resource_panel`, on their old cadences). `stars` still runs before
+  `drone_pause` and `starburst_buff`, so it sees the previous frame's mode and
+  buff state. `floor_banner` still runs before `sign_rotation`, because the
+  sign watcher reads the floor the banner watcher just recorded. The visible
+  shifts are that `floor_banner` and `sign_rotation` now run after the star
+  check on the same Frame (so any workflow queueing happens after that frame's
+  star taps) and `prestige_level` runs before the buff-zone watchers. Every
+  watcher reads only the current immutable Frame or state recorded earlier;
+  the two catcher loggers still read the set `stars` records before them.
+- Temporary until PR 5: `_freebie_gauge` in `features/watch_list.py` calls
+  `freebies.gauge_detect` and, on a hit, `freebies.request_visit` directly,
+  because the freebies workflow does not exist yet. `request_visit` keeps the
+  `FREEBIES_CHECK_INTERVAL_S_FIRST` cooldown.
+- Tests: `tests/test_watchers.py` rewritten for the host; new
+  `tests/test_watch_list.py` for the table and gating; updated
+  `tests/test_watch_loop.py`, `tests/test_stars.py`, `tests/test_sign_rotation.py`,
+  `tests/test_challenges.py`, `tests/test_stats_panel.py`,
+  `tests/test_resource_panel.py`, `tests/test_autoplay.py`,
+  `tests/test_prestige_safety.py`, `tests/test_buff_zone.py`,
+  `tests/test_freebies.py`, `tests/test_settings_migration.py`,
+  `tests/test_settings_patch_api.py` and `tests/test_dashboard_editors.cjs`.
+  Simulated only; no live device or bot run.
 
 ### Note for PR 4
 

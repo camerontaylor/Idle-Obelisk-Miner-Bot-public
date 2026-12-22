@@ -59,14 +59,15 @@ buff" is the star generation buff (`floors._star_buff_park`,
 ## 2. Hook point, cost and publication
 
 Hook: the frame loop's frames (`features/watch_loop.py`), through
-`stars.on_frame(frame)` and `watchers.tick`. `core.frames.Frame` already
+`watch_list.run(frame)` (PR 3; previously `stars.on_frame` and `watchers.tick`).
+`core.frames.Frame` already
 carries the full-frame gray and `floors.on_mine`; the detector reuses both and
 takes no new screenshot. (The original design hooked `star_stream.step`; PR 1
 removed that module and the burst worker.)
-`watchers.tick()` runs the full watcher set every `STAR_CATCHER_INTERVAL_S`
-(2 s) on mine full frames and off-mine frames; fast watchers (`fast_only`)
-run on every mine frame. The old burst path in `star_catcher.check_once` is
-gone.
+`features/watch_list.py` runs the due watchers on every Frame, each at its own
+`every_s` (`stars` and `floor_banner` every frame, other watchers 1-30 s). The
+old `STAR_CATCHER_INTERVAL_S` cadence and `fast_only` ticks are gone, as is the
+old burst path in `star_catcher.check_once`.
 
 Algorithm (per frame, only when `on_mine`):
 
@@ -252,14 +253,13 @@ the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
 
 ### Revised design
 
-1. **Watchers, not a new hook.** Register `buff_bomb_recharge` and
-   `star_buff_start` in `stars.register_watchers()`
-   (`features/stars.py`), next to `star_buff_end`. `watchers.tick` runs from
-   `stars.on_frame(frame)` on the frame loop's frames; status, `cooldown_s`,
-   `observe_only` and error isolation come from `features/watchers.py`.
-   Latency stays at the frame or the `STAR_CATCHER_INTERVAL_S` watcher tick,
-   small against the several seconds of taps the reaction needs; PR 1 keeps
-   that cadence (fast watchers run every frame).
+1. **Watchers, not a new hook.** `buff_bomb_recharge` and `star_buff_start` are
+   rows in `features/watch_list.py` next to `star_buff_end` (PR 3).
+   `watch_list.run(frame)` runs them on the frame loop's frames; status,
+   workflow triggers and error isolation come from `features/watchers.py` and
+   the workflow's `triggers` in `config/config_workflows.py`.
+   Latency stays at the frame or the watcher's `every_s`, small against the
+   several seconds of taps the reaction needs.
 2. **React by queueing a workflow.** New inactive helper workflow
    `buff_totem` with one step `{'type': 'use_items', 'items': 'chaos_totem'}`,
    fired with `workflows.queue_run(trigger="buff_totem", priority="urgent",
@@ -369,7 +369,7 @@ super stars via auto catch".
 (ROI 0-80 x 500-1000, threshold 0.8; the timer digits score up to 0.72, so the
 ROI stops at x 80). The fast watcher `starburst_buff` (`buff_zone.starburst_detect`,
 mine frames only, the usual Edge debounce) keeps `state.starburst_buff_on`;
-`buff_zone.skip_stars()` (mode act and the buff on) makes `stars.on_frame`
+`buff_zone.skip_stars()` (mode act and the buff on) makes `stars.check`
 push frames with `stars=False` (no star buffer, targets, tracks or taps); the
 old burst worker is gone. Frame capture, the floor/level readers, the rainbow
 check and the watchers keep running. Observe mode logs the buff but keeps the

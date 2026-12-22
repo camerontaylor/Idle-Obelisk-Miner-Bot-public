@@ -1923,35 +1923,40 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   worker now looks again once with fresh frames after one settle period
   (branch `exp/star-eval`).
 
-### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05; watchers registered from `features/stars.py` since PR 1, 2026-12-22)
-- **Watcher host** (`features/watchers.py`). The frame loop calls
-  `stars.on_frame(frame)`, which calls `watchers.tick(frame.img, frame.gray,
-  on_mine=frame.on_mine)` once per frame (fast-only on frames that skip the
-  regular watcher cadence) and drops the grainbow watcher. Registered by
-  `stars.register_watchers()`, in this order: `super_star_log`,
-  `rainbow_burst_log`, `drone_pause`, `star_buff_end`; then the feature
-  watchers (`buff_zone`, `challenges`, `detect_level`, `resource_panel`, and
-  any PR 2 watcher). `grainbow` is gone: rainbow hold confirms `grainbow_fire`
+### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05; watch list since PR 3, 2026-12-22)
+- **Watch list** (`features/watch_list.py`, `features/watchers.py`). The frame
+  loop calls `watch_list.run(frame)` once per captured Frame. `watchers.run`
+  calls each due watcher's `check(frame)` in list order; a `Watcher` has
+  `check`, `every_s`, `needs_mine`, `says` and optional `on_gap`. A hit records
+  status and calls `workflows.on_watcher_hit(name, hit)` (switch, pause,
+  cooldown, `queue_run`). `register`, `unregister`, `registered`, `get`, `tick`,
+  `act`, `fast`, `observe_only` and the old trigger fields are gone.
+  `watchers.NAMES` reads the list's names lazily, so `config/validation.py` can
+  validate trigger names without importing detectors. PR 3 order: `stars`,
+  `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
+  `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
+  `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
+  `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
+  `stars` and `floor_banner` have `needs_mine=False`.
+- A `Frame` of `None` or a pass while the game is not running calls each
+  watcher's optional `on_gap` hook instead of its check. `stars.on_gap()`
+  resets the stream and releases a rainbow hold (the old `stars.on_frame(None)`
+  call). A raising check is logged and counted while the other watchers run; a
+  check over 150 ms logs with the watcher name at most once a minute.
+- To add a watcher: add a check function and a `Watcher` row to
+  `features/watch_list.py` in run order, then add its name to the workflow's
+  `triggers` in `config/config_workflows.py`. There is no observe-only mode;
+  verify with a Frame offline and the watch-list tests. `watchers.NAMES`
+  follows the table. `grainbow` was removed with its watcher: rainbow hold
+  confirms `grainbow_fire` directly.
+- **Pitfall in tests**: watch-list watchers are singletons and keep
+  `last_run_ts` and counters between tests; reset `last_run_ts = 0.0` in setUp
+  when driving temporary timestamps. `tests/test_stars.py` drives
+  `stars._on_frame`/`stars.check` with `core.frames.Frame` objects;
+  `tests/test_watch_loop.py` covers the loop, `tests/test_watch_list.py` the
+  table and gating, and `tests/test_frames.py` the store. There is no
+  `star_catcher` host left, so build a `Frame` and patch the feature modules
   directly.
-- To add a watcher: `watchers.register(Watcher("name", detect,
-  observe_only=True, ...))` and let it run in observe-only mode until its
-  `[WATCH] name: hit (observe only)` lines match what the log shows. Then
-  give it `act` (lock-free only, for example `core.tapper.passive_tap`) or
-  `trigger` (a workflow that re-checks under the lock). `every_s` counts in
-  host ticks (2 s by default), so a smaller value means every tick.
-  **Changed 2026-12-22 (PR 2, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md))**:
-  `Watcher` has no `trigger`, `priority`, `expires_s` or `cooldown_s`; those
-  values live in the workflow's `triggers`, and a hit calls
-  `workflows.on_watcher_hit(name, hit)` (switch, pause, cooldown, `queue_run`).
-  A new watcher name must be added to `features.watchers.NAMES` (the engine
-  validates trigger names against it on load, reload and dashboard save) and
-  to the workflow's `triggers` in `config/config_workflows.py`. The `grainbow`
-  name was removed with its watcher. The current `features/watchers.py` is
-  still the old host; the watch list is PR 3.
-- **Pitfall in tests**: `tests/test_stars.py` drives `stars._on_frame` with
-  `core.frames.Frame` objects; `tests/test_watch_loop.py` covers the loop and
-  `tests/test_frames.py` the store. There is no `star_catcher` host left, so
-  new tests should build a `Frame` and patch the feature modules directly.
 - **Screen identification** (`features/ui_nav.py`), template scores on every
   full-size fixture in `tests/data` (2026-12-05):
   - `close_menu_tpl` in (405,1471,658,1546): 1.00 on every menu page
@@ -3037,17 +3042,20 @@ every new frame checks the last three with the unchanged
 grouped into tracks: tap on the first detection, retap a track still seen
 `RETAP_S` = 0.9 s after its last tap, at most `MAX_TAPS` = 3.
 
-- Frame loop (PR 1): a daemon thread captures every 0.43 s, computes gray and
+- Frame loop (PR 1; watch list since PR 3): a daemon thread captures every
+  0.43 s, computes gray and
   `floors.on_mine`, publishes an immutable `core.frames.Frame` (`img`, `gray`,
   `on_mine`, capture start `before`, arrival `ts`) and calls
-  `stars.on_frame(frame)`. The store keeps the latest frame and the newest
+  `watch_list.run(frame)`. The store keeps the latest frame and the newest
   off-mine timestamp for `features/transmute_hold.py` (`wait_after`,
-  `off_mine_since`). Off the mine the loop still captures and feeds
-  `detect_floor.offer_frame` and the watchers; only star code is skipped. The
+  `off_mine_since`). Off the mine the loop still captures and feeds the watch
+  list; the `stars` check skips star taps, colour masks and audits. The
   loop runs always, also while paused, with Stars off and while the game is
   not running; only an emulator restart suppresses captures, retrying after
-  `STAR_CATCHER_INTERVAL_S` (2 s). `stars.toggle()` gates the Stars switch
-  without stopping the frame loop. Rainbow hold asks the loop to capture
+  `watch_loop.RETRY_S` (2 s). `stars.toggle()` gates only the `stars` check
+  without stopping the frame loop or the other watchers. On a failed frame or
+  while the game is not running, `stars.on_gap()` resets the stream and
+  releases a rainbow hold. Rainbow hold asks the loop to capture
   faster through `watch_loop.hurry()`.
 
 - Design evidence (saturn, `tests/data/stars`, 43 stars): frames 0.43 s apart
@@ -3065,9 +3073,9 @@ grouped into tracks: tap on the first detection, retap a track still seen
   `TAP_SETTLE_S` 0.1 s against the triggering frame's capture start, so workflow
   input before that frame does not suppress a tap; taps interleave with workflow
   touches on the input gate and the triggering frame must show the mine;
-  watchers keep the `STAR_CATCHER_INTERVAL_S` cadence on full/off-mine frames,
-  with fast-only ticks on the other frames; `grainbow_fire` is confirmed by
-  rainbow hold, not a watcher.
+  the watch list runs each due watcher on every frame according to its
+  `every_s` (the old `STAR_CATCHER_INTERVAL_S` cadence is gone);
+  `grainbow_fire` is confirmed by rainbow hold, not a watcher.
 - Tests: `tests/test_stars.py` (the stream reproduces the burst detector on
   all 64 labelled sets; tracking, retaps, static decor, leaving the mine,
   rainbow transitions; tap audit, hold and rainbow hold steps),
@@ -3406,6 +3414,21 @@ grouped into tracks: tap on the first detection, retap a track still seen
     Open at deploy: existing saved `config/user_workflows.json` files translate
     only after the new code loads them; back them up before deploying and keep
     `temp/workflow_auto.json` choices in mind (they still win over defaults).
+  - PR 3 (2026-12-22, branch `frame-loop/3-watch-list`, based on merged #137):
+    `features/watch_list.py` is the ordered table of 17 watchers and
+    `features/watchers.py` is the new host (`check(frame)`, `every_s`,
+    `needs_mine`, `says`, `on_gap`; `run` reports hits to
+    `workflows.on_watcher_hit`, logs/counts errors and slow checks). The old
+    host API and all `register_watcher(s)` hooks are gone. `stars.check` and
+    `stars.on_gap()` replace `stars.on_frame`; off-mine frames still update
+    stream/status but never tap, mask or audit; `catcher.clear_last()` prevents a
+    stale set from blocking holds. `floors.sign_rotation_check` is the
+    `sign_rotation` watcher and `floor_manager` has its trigger (urgent, 60 s,
+    default cooldown 15 s). Retired `STAR_CATCHER_INTERVAL_S` and
+    `FREEBIES_GAUGE_EVERY_S`; `freebie_gauge` runs every 10 s and until PR 5
+    calls `freebies.request_visit` directly. See WATCHERS_PROPOSAL.md "Notes for
+    PR 3" for the ordering comparison and test list. `_freebie_gauge` is the
+    only temporary direct action left in the table.
 - Manual dashboard clicks (2026-12-21) are entries in `_triggers` with
   `manual=True` and `source="dashboard"`; `_manual_queue` no longer exists.
   They keep `manual=True, triggered=False` on `_run_workflow` (lock at the

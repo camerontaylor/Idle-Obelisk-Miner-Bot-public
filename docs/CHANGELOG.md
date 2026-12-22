@@ -12,6 +12,68 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Watch list on the frame loop (PR 3; code `c3f4f3a7`, branch `frame-loop/3-watch-list`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 3. Watchers lived
+  in a mutable registry with their own `STAR_CATCHER_INTERVAL_S` cadence and
+  fast-only ticks; stars owned floor offers and the registry, and each feature
+  registered itself from a worker hook. That tied checks to Stars being on and
+  left several periods in one loop.
+- Change: new `features/watch_list.py` is the one ordered table (17 watchers:
+  `stars`, `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
+  `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
+  `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
+  `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`,
+  `freebie_gauge`). `features/watch_loop.py` calls `watch_list.run(frame)` (or
+  `run(None)` on a failed capture or emulator restart). `features/watchers.py`
+  has the new `Watcher` (`check`, `every_s`, `needs_mine`, `says`, optional
+  `on_gap`) and `run`; the old registry/tick API and fields are gone. Due
+  watchers run in list order; a hit records status and calls
+  `workflows.on_watcher_hit`; an error or a check over 150 ms is logged and
+  counted without stopping the others (slow logs at most once a minute per
+  watcher). `watchers.NAMES` comes lazily from the table.
+- Stars and offers: `stars.check(frame)` replaces `on_frame`; `stars.on_gap()`
+  resets the stream and releases the rainbow hold on a frame gap or game not
+  running, replacing `on_frame(None)`. Off-mine frames still update the stream,
+  end tracks and status, while star taps, colour masks and audits stay
+  mine-only. `catcher.clear_last()` clears the remembered star set on reset and
+  when no set is built, so a stale set cannot block mine holds or Lootbug.
+  `floors.offer_hud_frame` became `floors.sign_rotation_check`, and
+  `floor_manager` has a `sign_rotation` trigger (urgent, expires 60 s, default
+  cooldown 15 s). `stars` and `floor_banner` have `needs_mine=False`.
+- Retired settings: `STAR_CATCHER_INTERVAL_S` (the Stars tile `interval_s` now
+  reports `watch_loop.PERIOD_S`) and `FREEBIES_GAUGE_EVERY_S` (the gauge watcher
+  runs every 10 s). Both are in `settings_migration.RETIRED`, and removed from
+  defaults, validation, overrides, API and UI hints. The old
+  `register_watcher` hooks were removed from challenges, detect_level,
+  buff_zone, freebies and resource_panel.
+- Decisions: ordering keeps `stars` before `drone_pause` and `starburst_buff`
+  (same previous-frame state lag) and `floor_banner` before `sign_rotation`
+  (same-frame floor first). `floor_banner` and `sign_rotation` now run after
+  the star check on the same Frame, so their workflow queueing follows that
+  frame's passive star taps. `stars` also runs when Stars is off or paused so
+  it can reset and report status, while the other watchers keep running (the
+  old host skipped all of them).
+- Until PR 5: `_freebie_gauge` calls `freebies.gauge_detect` and
+  `freebies.request_visit` directly because the freebies workflow does not
+  exist yet; `request_visit` keeps the `FREEBIES_CHECK_INTERVAL_S_FIRST`
+  cooldown. No local configuration files were changed.
+- Verified (simulated): targeted Python set of 28 modules (`test_watchers`,
+  `test_watch_list`, `test_watch_loop`, `test_watch_display`, `test_stars`,
+  `test_frames`, `test_star_sand`, `test_sign_rotation`, `test_challenges`,
+  `test_stats_panel`, `test_resource_panel`, `test_autoplay`,
+  `test_prestige_safety`, `test_buff_zone`, `test_freebies`,
+  `test_settings_migration`, `test_settings_patch_api`, `test_detect_floor`,
+  `test_screenshot_consumers`, `test_config_safety`, `test_drone_pause`,
+  `test_replay`, `test_transmute_hold`, `test_workflow_engine`,
+  `test_workflow_safety`, `test_triggers`, `test_floor_auto`, `test_auto_resume`)
+  982 tests OK; dashboard JavaScript `node --test tests/test_dashboard_editors.cjs
+  tests/test_dashboard_status.cjs tests/test_dashboard_shell.cjs
+  tests/test_dashboard_connection.cjs tests/test_dashboard_workflow_conditions.cjs
+  tests/test_dashboard_escaping.cjs` 54 pass. Not verified live: no device or
+  bot run; real capture cadence, workflow queue timing and the dashboard
+  against a live bot remain open. Draft PR against `main`.
+
 ### Workflow triggers in the engine and no Workflows master switch (PR #137; code `61ac1448`, merge and review fixes `c6aaa626`)
 
 - Problem: the Workflows master switch duplicated per-workflow Auto, and watchers carried their own trigger/priority/expiry/cooldown fields while workflows carried a single `interval_s`. That split made watcher-driven workflows differ from timer workflows and blocked the one watch list in [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md).
