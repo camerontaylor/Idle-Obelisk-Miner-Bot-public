@@ -232,9 +232,11 @@ toggle command and tile go.
   queued before the pause survive it, as today.
 - **Priority stays `normal` for the four converted workers.** `urgent` makes bomb
   rotations with `yield_urgent` stop half-way; a queued feature or manual run
-  then stays queued and runs again after the urgent one, at most twice more
-  and until its expiry, while a timer or watcher run's next interval does the
-  rest. That is meant for Grainbow. A normal triggered run is listed in
+  then stays queued and starts again from step 1 after the urgent one, at
+  most twice more and until its expiry, while a timer or watcher run's next
+  interval does the rest. That is meant only for repeatable workflows such as
+  the bomb rotation; do not set `yield_urgent` on a step that must not be
+  repeated. It is meant for Grainbow. A normal triggered run is listed in
   `workflows_waiting` once an attempt came back busy or yielded to retry, as
   timer runs are, so Smart Craft yields to it. Do not
   list every queued run there: mine holds, the overlay guard and the transmute

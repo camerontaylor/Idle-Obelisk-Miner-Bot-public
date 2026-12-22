@@ -246,6 +246,16 @@ test('workflow editor accepts the upgrades page target fields', () => {
   }
 });
 
+test('yield_urgent hint says queued feature and manual runs restart from step 1', () => {
+  const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
+    document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});
+  const source = readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-core.js'), 'utf8');
+  vm.runInContext(source, context);
+  const field = vm.runInContext("WF_META_FIELDS.find(f => f.k === 'yield_urgent')", context);
+  assert.match(field.hint, /queued feature or manual run starts again from step 1/);
+  assert.match(field.hint, /must not be repeated/);
+});
+
 test('a bool field shows its declared default when the key is absent (arch_read cards)', () => {
   const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
     document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});

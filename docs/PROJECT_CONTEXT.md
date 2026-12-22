@@ -374,9 +374,14 @@ conditions read these values.
   priority and claim and gives it manual semantics and a manual lifetime from
   the first click (repeated clicks do not restart that clock). A queued
   feature or manual run whose `yield_urgent` workflow gave way to an urgent
-  trigger stays queued and runs again after the urgent one, at most twice
-  more and never past its expiry (its origin, priority and claim stay; a
-  watcher run or timer run still reports `ok` and its next run does the rest).
+  trigger stays queued and starts again from step 1 after the urgent one, at
+  most twice more and never past its expiry (its origin, priority and claim
+  stay). The retry waits for the urgent entries' retry time while they remain
+  queued, and stops waiting when those entries have gone. A retry that expires
+  finishes as an `ok` run once (run count 1, its first-pass hits recorded
+  once) and keeps a newer coalesced request queued. A watcher run or timer
+  run still reports `ok` and its next run does the rest. Do not set
+  `yield_urgent` on a workflow with a step that must not be repeated.
   A yielded run is subject to pause, cancel, Auto off and expiry like any
   waiting run, and is listed while it waits. The scheduler runs urgent
   triggers, yielded urgent retries, dashboard clicks, then normal triggers,
@@ -1035,10 +1040,11 @@ rationale is not documented:
 - `yield_urgent` (workflow flag, 2026-12-05): before each step, including
   inside called helpers, the run ends early while an urgent trigger is queued
   (`state.workflows_waiting_urgent`, e.g. `grainbow_fire`) and releases the
-  lock. A queued feature or manual run stays in the queue and runs again
-  after the urgent one, at most twice more and until its expiry; only then
-  (or for a timer or watcher run, whose next run does the rest) does the
-  top-level run report `ok`. Set on
+  lock. A queued feature or manual run stays in the queue and starts again
+  from step 1 after the urgent one, at most twice more and until its expiry;
+  only then (or for a timer or watcher run, whose next run does the rest)
+  does the top-level run report `ok`. Do not set it on a workflow with a step
+  that must not be repeated. Set on
   the bomb rotation workflows (Bomb-Rotation, its fire and gem-chain helpers,
   Cherry spend). Not for workflows that must close a page they opened
   (`event_collect` ends its visit inside its step instead).

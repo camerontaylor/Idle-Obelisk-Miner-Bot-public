@@ -4642,10 +4642,13 @@ def _trigger_result(slug, result, started_ts=None, yielded_for=(), yielded_hits=
     """After a queue run: retry a run (trigger or manual click) that could not
     start (lock busy, game not running, paused); otherwise it is done. A run
     that arrived while it ran becomes the next pending entry. A feature or
-    manual run that yielded to an urgent workflow stays queued to run after
-    it, at most twice more and never past its expiry; a watcher run (or a
-    run at its retry limit) finishes as ok. Returns the effective result
-    ("yielded" while it is queued again)."""
+    manual run that yielded to an urgent workflow stays queued to restart
+    from step 1 after it, at most twice more and never past its expiry. Its
+    retry waits for the urgent entries' retry_at while they remain queued;
+    when it expires instead, the first pass finishes as ok and any newer
+    coalesced request stays queued. A watcher run (or a run at its retry
+    limit) finishes as ok. Returns the effective result ("yielded" while it
+    is queued again)."""
     now = time.time()
     started_ts = now if started_ts is None else started_ts
     with _manual_lock:

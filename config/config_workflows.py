@@ -27,9 +27,13 @@ WF dict shape:
         "yield_urgent":          end the run before its next step while an urgent
                                  trigger (e.g. grainbow_fire) is queued (bool,
                                  default False); only for workflows whose
-                                 remaining steps may be skipped (owner
-                                 2026-12-05: the bomb rotation gives way to
-                                 Grainbow; the next run does the rest).
+                                 remaining steps may be skipped or repeated
+                                 (owner 2026-12-05: the bomb rotation gives way
+                                 to Grainbow). A queued feature or manual run
+                                 starts again from step 1 after the urgent one,
+                                 at most twice; a timer or watcher run's next
+                                 run does the rest. Do not set it on a workflow
+                                 with a step that must not be repeated.
         "steps":                 list[step-dict]
     }
 

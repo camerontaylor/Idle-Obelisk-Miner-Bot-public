@@ -383,7 +383,7 @@ const WF_META_FIELDS = [
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
   {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (for example Smart Craft or Floor Auto) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
-  {k:'yield_urgent',          label:'Yield to urgent',       type:'bool', hint:'End the run before its next step while an urgent trigger (e.g. Grainbow) is queued; the next run does the rest. Only for workflows whose remaining steps may be skipped (the bomb rotation).'},
+  {k:'yield_urgent',          label:'Yield to urgent',       type:'bool', hint:'End the run before its next step while an urgent trigger (e.g. Grainbow) is queued. Only for workflows whose steps may be skipped or repeated: a queued feature or manual run starts again from step 1 after the urgent one, at most twice (a timer or watcher run\'s next run does the rest; the bomb rotation). Do not set it on a workflow with a step that must not be repeated.'},
 ];
 
 const LOG_LEVELS = ['', 'FULL', 'TXT', 'UI'];
