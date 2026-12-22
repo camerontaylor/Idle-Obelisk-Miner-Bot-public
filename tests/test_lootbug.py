@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+import threading
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -192,6 +193,49 @@ class LootbugWorkflowTests(unittest.TestCase):
         self.assertIn("buy_lootbug", workflows._STEP_EXECUTORS)
         w = watch_list.get("lootbug_visible")
         self.assertEqual((w.every_s, w.needs_mine), (2, False))
+
+
+class LootbugStepEngineTests(unittest.TestCase):
+    def setUp(self):
+        import test_screenshot_consumers as consumers
+        consumers.WorkflowScreenshotTests.setUp(self)
+        self.w = self.workflow
+        self.w.state = types.SimpleNamespace(
+            workflows_lock=threading.RLock(), workflows={}, workflows_running=None,
+            ingame_action_lock=threading.Lock(), workflows_reload_status="idle",
+            workflows_reload_error="", workflows_waiting={})
+        self.w.cfg_wf = types.SimpleNamespace(WORKFLOWS={}, load_workflow_definitions=Mock())
+        self.w.is_game_running.return_value = True
+        self.w.tap.return_value = True
+        self.w.scroll.return_value = True
+        self.w._push_toast = Mock()
+
+    def _run_buy_lootbug(self, outcome):
+        with patch("features.lootbug.buy", return_value=outcome) as buy, \
+             patch.object(self.w, "_incident") as incident, \
+             patch.object(self.w, "_note_hit") as hit, \
+             patch.object(self.w, "_log_step"):
+            result = self.w._run_workflow(
+                "lootbug", {"steps": [{"type": "buy_lootbug"}]}, manual=True)
+        return result, incident, hit, buy
+
+    def test_normal_outcomes_finish_without_error_or_incident(self):
+        for outcome in ("no_lootbug", "rainbow_paused", "cancelled"):
+            with self.subTest(outcome=outcome):
+                result, incident, hit, buy = self._run_buy_lootbug(outcome)
+                self.assertEqual(result, "ok")
+                incident.assert_not_called()
+                hit.assert_not_called()
+                buy.assert_called_once()
+
+    def test_failure_outcomes_still_abort_with_an_incident(self):
+        for outcome in ("exhausted", "tap_failed", "no_screenshot"):
+            with self.subTest(outcome=outcome):
+                result, incident, hit, _buy = self._run_buy_lootbug(outcome)
+                self.assertEqual(result, "error")
+                incident.assert_called_once_with(
+                    "lootbug", 1, "buy_lootbug", "step reported failure -> abort")
+                hit.assert_not_called()
 
 
 class LootbugSettingsTests(unittest.TestCase):

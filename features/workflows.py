@@ -857,7 +857,7 @@ def _step_buy_lootbug(step: dict, wf: dict) -> bool:
     if result in ("bought", "banked"):
         _note_hit(f"lootbug {result}")
     _log_step(f"[WF] buy_lootbug: {result}", wf)
-    return result in ("bought", "banked")
+    return result in ("bought", "banked", "no_lootbug", "rainbow_paused", "cancelled")
 
 
 def _step_claim_freebies(step: dict, wf: dict) -> bool:
