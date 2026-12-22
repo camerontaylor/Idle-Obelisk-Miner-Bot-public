@@ -94,7 +94,9 @@ body[data-view="settings"] .view-settings,body[data-view="more"] .view-more{disp
 .card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px;min-width:0}
 .card-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;cursor:pointer;user-select:none}
 .card-hdr.static{cursor:default}
+.card-hdr-controls{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .card-title{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:var(--text-hi);display:flex;align-items:center;gap:8px;min-width:0}
+.card-hdr-toggle{background:none;border:0;padding:0;font-family:inherit;color:inherit;cursor:pointer;text-align:left}
 .card-toggle{font-size:.8rem;color:var(--text-dim);background:var(--bg-card2);border:1px solid var(--border);border-radius:6px;min-width:34px;height:28px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-family:var(--font);flex-shrink:0}
 .card-toggle:hover{color:var(--text);border-color:var(--border-hi)}
 .card-body{margin-top:10px}

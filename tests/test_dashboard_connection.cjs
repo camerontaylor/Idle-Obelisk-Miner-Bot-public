@@ -176,8 +176,8 @@ test('card headers are keyboard focusable and toggle with Enter or Space', () =>
     addEventListener(){}, querySelector(){return null;},
     getElementById(id){return bodies.get(id)||null;},
     querySelectorAll(sel){
-      if(sel==='.card-hdr[onclick*="toggleCard("]') return headers;
-      if(sel==='.card-hdr[data-card-id]') return headers.filter(h=>h.dataset.cardId);
+      if(sel==='.card-hdr[onclick*="toggleCard("], .card-hdr-toggle[onclick*="toggleCard("]') return headers;
+      if(sel==='[data-card-id]') return headers.filter(h=>h.dataset.cardId);
       return [];
     },
   };
@@ -203,6 +203,61 @@ test('card headers are keyboard focusable and toggle with Enter or Space', () =>
   context.initCardHeaders();
   hdr.dispatch('keydown',{target:hdr,key:'Enter',preventDefault(){prevented++;}});
   assert.equal(hdr.clicks,3,'initialising twice does not bind the key handler twice');
+});
+
+test('a native title button toggles without a duplicate key handler', () => {
+  const headers=[], bodies=new Map();
+  const makeHeader=onclick=>{
+    const attrs={onclick}, handlers={};
+    return {
+      tagName:'BUTTON', dataset:{}, clicks:0,
+      getAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name)?attrs[name]:null;},
+      hasAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name);},
+      setAttribute(name,value){attrs[name]=String(value);},
+      addEventListener(name,fn){(handlers[name]||(handlers[name]=[])).push(fn);},
+      dispatch(name,event){for(const fn of handlers[name]||[])fn(event);},
+      click(){this.clicks++;this.dispatch('click',{});},
+    };
+  };
+  bodies.set('body-gem-stats',{classList:{contains(){return false;}}});
+  const document={
+    addEventListener(){}, querySelector(){return null;},
+    getElementById(id){return bodies.get(id)||null;},
+    querySelectorAll(sel){
+      if(sel==='.card-hdr[onclick*="toggleCard("], .card-hdr-toggle[onclick*="toggleCard("]') return headers;
+      if(sel==='[data-card-id]') return headers.filter(h=>h.dataset.cardId);
+      return [];
+    },
+  };
+  const context=vm.createContext({io(){return {on(){},connect(){},emit(){}};},document,
+    localStorage:{getItem(){return null;},setItem(){}},setTimeout(){return 1;},clearTimeout(){}});
+  vm.runInContext(source,context);
+  const title=makeHeader('toggleCard("gem-stats")');
+  headers.push(title);
+  context.initCardHeaders();
+  assert.equal(title.dataset.cardId,'gem-stats');
+  assert.equal(title.getAttribute('role'),null,'the button already has button semantics');
+  assert.equal(title.hasAttribute('tabindex'),false);
+  assert.equal(title.getAttribute('aria-controls'),'body-gem-stats');
+  assert.equal(title.getAttribute('aria-expanded'),'true');
+  let prevented=0;
+  title.dispatch('keydown',{target:title,key:'Enter',preventDefault(){prevented++;}});
+  assert.equal(prevented,0,'the browser handles Enter on a button');
+  assert.equal(title.clicks,0,'no extra key handler clicks the button again');
+  title.click();
+  assert.equal(title.clicks,1);
+});
+
+test('the Statistics title is the toggle and its buttons sit beside it', () => {
+  const html=readFileSync(join(__dirname,'../web/templates/index.html'),'utf8');
+  const card=html.slice(html.indexOf('id="card-gem-stats"'),html.indexOf('id="body-gem-stats"'));
+  assert.match(card,/<button class="card-title card-hdr-toggle" type="button" onclick="toggleCard\('gem-stats'\)"/);
+  assert.doesNotMatch(card,/class="card-hdr"[^>]*onclick="toggleCard\('gem-stats'\)"/);
+  assert.match(card,/<\/button>\s*<div class="card-hdr-controls">[\s\S]*id="gs-vis-gem"[\s\S]*id="gs-vis-actions"/);
+  const start=card.indexOf('<button class="card-title card-hdr-toggle"');
+  assert.ok(start>=0);
+  const title=card.slice(start,card.indexOf('</button>',start));
+  assert.doesNotMatch(title,/gs-vis-gem|gs-vis-actions/,'the button controls stay outside the title toggle');
 });
 
 function commandHarness(){

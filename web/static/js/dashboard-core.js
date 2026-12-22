@@ -117,7 +117,7 @@ function toggleCard(id) {
 function _syncCardExpanded(id) {
   const body = document.getElementById('body-'+id);
   if (!body || !document.querySelectorAll) return;
-  document.querySelectorAll('.card-hdr[data-card-id]').forEach(hdr => {
+  document.querySelectorAll('[data-card-id]').forEach(hdr => {
     if (hdr.dataset && hdr.dataset.cardId === id) {
       hdr.setAttribute('aria-expanded', body.classList.contains('collapsed') ? 'false' : 'true');
     }
@@ -126,24 +126,29 @@ function _syncCardExpanded(id) {
 
 function initCardHeaders() {
   if (!document.querySelectorAll) return;
-  document.querySelectorAll('.card-hdr[onclick*="toggleCard("]').forEach(hdr => {
+  document.querySelectorAll('.card-hdr[onclick*="toggleCard("], .card-hdr-toggle[onclick*="toggleCard("]').forEach(hdr => {
     if (hdr.dataset && hdr.dataset.cardId) return;
     const match = String(hdr.getAttribute('onclick') || '').match(/toggleCard\(['"]([^'"]+)['"]\)/);
     const id = match && match[1];
     if (!id) return;
     hdr.dataset.cardId = id;
-    if (!hdr.hasAttribute('tabindex')) hdr.tabIndex = 0;
-    if (!hdr.hasAttribute('role')) hdr.setAttribute('role', 'button');
     const body = document.getElementById('body-'+id);
     if (body && !hdr.hasAttribute('aria-controls')) hdr.setAttribute('aria-controls', 'body-'+id);
     _syncCardExpanded(id);
-    hdr.addEventListener('keydown', event => {
-      if (event.target !== hdr) return;
-      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
-        event.preventDefault();        // Space must not scroll the page
-        hdr.click();
-      }
-    });
+    /* A real button handles Enter and Space itself; adding a key handler would
+       activate it twice. Headers that are plain divs still need button semantics. */
+    const nativeButton = String(hdr.tagName || '').toUpperCase() === 'BUTTON';
+    if (!nativeButton) {
+      if (!hdr.hasAttribute('tabindex')) hdr.tabIndex = 0;
+      if (!hdr.hasAttribute('role')) hdr.setAttribute('role', 'button');
+      hdr.addEventListener('keydown', event => {
+        if (event.target !== hdr) return;
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+          event.preventDefault();        // Space must not scroll the page
+          hdr.click();
+        }
+      });
+    }
     hdr.addEventListener('click', () => _syncCardExpanded(id));
   });
 }
