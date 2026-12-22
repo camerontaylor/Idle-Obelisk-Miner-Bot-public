@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Stars: a "?" floor counts as maxed when every unnamed sign is maxed; unknown crops kept (owner, runtime)
+
+- Owner 2026-12-22: "the star chasing is chasing a star that is already maxed". At 12:26:02 the panel read floors 5, 9 and 46 as "?". The bot parked on 46. The nine named signs lacked exactly Gemini, Capricorn and Sagittarius, which are all maxed (export: 20/20, 20/20, 15/15). Four minutes later the same three read correctly.
+- Change: `floors._floor_maxed`, used by `pick_sign` and `sign_maxed`. The star floors carry the twelve signs once each, so an unread glyph counts as maxed when every sign the panel did not name is maxed. If any unnamed sign is below its cap, the "?" floor stays usable.
+- Second bug: `zodiac.save_unknown` kept the newest 24 crops sorted by file name. Names start with the floor, so 24 old floor-60 crops pushed out every new crop from a lower floor, which is why no 12:26 crop was kept. It now sorts by modification time.
+- Checks: two new tests in test_zodiac (the 12:26 panel; the pruning order). test_zodiac, test_star_parity, test_policy_activities, test_sign_rotation and test_autoplay pass. Why the three glyphs failed at 12:26 is still unknown; their crops are kept from now on.
+
+### Targets: Super Star 10x Chance to 20 (owner, runtime)
+
+- Owner 2026-12-22: "continue the super star x10 till done". The step is now "Super Star 10x Chance 20": 10 purchases, done at export level 20 (the row's cap). It is still at the front of the queue.
+
 ### Targets: Workshop rows found after their centred titles move (watcher report, runtime)
 
 - Problem: after Unlock Jurassic Zone Veins was bought (10:24:03), "Workshop W3 Bomb Damage 5" armed and logged "row not found (maxed, hidden or the template is wrong)" at 10:25:06, so the queue moved on to Morph Chance 5. The row was on screen (3/29, "Bomb Damage - 1.45x > 1.60x"). The Workshop centres each title together with its stat text, so the label moves sideways as the level changes, and the game's scaled pixel font snaps its glyphs differently at each position. The level-0 template scored 0.999 on its own frame and 0.796 on this one (limit 0.85). Even "Bomb" on its own scored 0.79.

@@ -1770,12 +1770,13 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         steps = [st for st in cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
                  if st.get("type") == "target_upgrade"]
         self.assertEqual([st["name"] for st in steps[:2]],
-                         ["Super Star 10x Chance 10", "Unlock Jurassic Zone Veins"])
+                         ["Super Star 10x Chance 20", "Unlock Jurassic Zone Veins"])
         star, jur = steps[0], steps[1]
         self.assertEqual(targets.vein_farm_floor(star["veins"]), 70)
         self.assertEqual(targets.parse_costs(star["costs"]), [None])
         self.assertEqual(targets.parse_costs(jur["costs"]), [None, "Omeletite", "Resinite"])
-        self.assertEqual((star["export_key"], star["export_done_at"]), ("stars_regular_upgrades_array[6]", 10))
+        self.assertEqual((star["export_key"], star["export_done_at"]), ("stars_regular_upgrades_array[6]", 20))
+        self.assertEqual(star["purchases"], 10)
         self.assertEqual((jur["export_key"], jur["export_done_at"]), ("vein_researched_array", 12))
 
     def test_check_page_opens_stargazing_reads_the_row_and_closes(self):

@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 import config.settings as s
 from config import registry
@@ -140,6 +141,39 @@ class MaxedSignTest(unittest.TestCase):
             self.assertFalse(floors.sign_maxed(40))
             self.assertFalse(floors.sign_maxed(None))
             self.assertIn("46 sagittarius maxed", floors.sign_note())
+
+    def test_unread_glyph_counts_as_maxed_when_every_unnamed_sign_is(self):
+        # 2026-12-22 12:26: floors 5, 9 and 46 read "?"; the nine named signs
+        # lacked exactly the maxed gemini, capricorn and sagittarius.
+        levels = {"aries": 15, "taurus": 15, "gemini": 20, "cancer": 15, "leo": 3, "virgo": 22,
+                  "libra": 5, "scorpio": 34, "sagittarius": 15, "capricorn": 20, "aquarius": 4,
+                  "pisces": 2}
+        floors._sign_names = {3: "taurus", 5: None, 9: None, 12: "virgo", 17: "libra", 22: "aries",
+                              26: "leo", 29: "aquarius", 36: "scorpio", 41: "cancer", 46: None,
+                              55: "pisces"}
+        with mock.patch.object(zodiac, "_read_levels", return_value=levels), \
+                mock.patch.object(s, "STAR_SIGN", "any", create=True):
+            self.assertEqual(floors.pick_sign([3, 5, 9, 41, 46, 55]), 41)
+            self.assertTrue(floors.sign_maxed(46))
+            # one unnamed sign below its cap: the "?" floor may be it, so it stays
+            levels["capricorn"] = 19
+            self.assertEqual(floors.pick_sign([3, 5, 9, 41, 46, 55]), 46)
+            self.assertFalse(floors.sign_maxed(46))
+
+    def test_unknown_crops_keep_the_newest_by_time(self):
+        import tempfile, os as _os
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(zodiac, "UNKNOWN_DIR", Path(tmp)), \
+                mock.patch.object(zodiac, "UNKNOWN_KEEP", 2), \
+                mock.patch.dict(_os.environ, {"OBELISK_NO_DEVICE": ""}):
+            for i, name in enumerate(["f060_a.png", "f060_b.png"]):
+                (Path(tmp) / name).write_bytes(b"x")
+                _os.utime(Path(tmp) / name, (1000 + i, 1000 + i))
+            zodiac.save_unknown(np.zeros((8, 8, 3), np.uint8), 5)
+            names = sorted(p.name for p in Path(tmp).glob("*.png"))
+            self.assertEqual(len(names), 2)
+            self.assertTrue(names[0].startswith("f005_"))
+            self.assertEqual(names[1], "f060_b.png")
 
     def test_no_export_skips_nothing(self):
         with mock.patch.object(zodiac, "_read_levels", return_value={}), \

@@ -2693,9 +2693,25 @@ def sign_maxed(floor):
     stats export; zodiac.maxed_signs). Never raises."""
     try:
         from features import zodiac
-        return floor is not None and _sign_names.get(int(floor)) in zodiac.maxed_signs()
+        return floor is not None and _floor_maxed(int(floor), zodiac.maxed_signs())
     except Exception:
         return False
+
+
+def _floor_maxed(floor, maxed):
+    """True when the star on `floor` is at its cap. An unread glyph (None,
+    "?") counts as maxed when every sign the panel did not name is maxed: the
+    star floors carry the twelve signs once each (2026-12-22: floors 5, 9 and
+    46 read "?" while the named nine lacked exactly the maxed Gemini,
+    Capricorn and Sagittarius, and the bot parked on 46)."""
+    if floor not in _sign_names:
+        return False
+    name = _sign_names[floor]
+    if name is not None:
+        return name in maxed
+    from features import zodiac
+    unnamed = set(zodiac.SIGNS) - {n for n in _sign_names.values() if n}
+    return bool(unnamed) and unnamed <= set(maxed)
 
 
 def pick_sign(usable, prefer=None):
@@ -2716,7 +2732,7 @@ def pick_sign(usable, prefer=None):
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
-        usable = [f for f in usable if _sign_names.get(int(f)) not in maxed]
+        usable = [f for f in usable if not _floor_maxed(int(f), maxed)]
         if not usable:
             return None
     sign = zodiac.wanted()

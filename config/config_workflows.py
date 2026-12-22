@@ -938,10 +938,13 @@ WORKFLOWS = {
             # - Construct Research "Unlock Jurassic Zone Veins": Volcano veins 740e3/5.50e6,
             #   Omeletite and Resinite 750e9 each (tests/data/targets/
             #   research_jurassic_veins_unmet.png); vein_researched_array 11 -> 12.
-            {'type': 'target_upgrade', 'name': 'Super Star 10x Chance 10', 'page': 'stargazing_upgrades',
+            # Owner 2026-12-22: "continue the super star x10 till done": level 10 was
+            # bought 2026-12-21 12:35; the row's cap is 20, so ten more (the export
+            # stops it at 20 whatever the counted purchases say).
+            {'type': 'target_upgrade', 'name': 'Super Star 10x Chance 20', 'page': 'stargazing_upgrades',
              'row_template': 'workflows/targets/stars_super_star_10x_tpl', 'veins': 'Volcano',
-             'costs': '-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
-             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 10},
+             'costs': '-', 'purchases': 10, 'min_charges': 1700, 'check_every_s': 300,
+             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 20},
             {'type': 'target_upgrade', 'name': 'Unlock Jurassic Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_jurassic_veins_tpl', 'veins': 'Volcano',
              'costs': '-,Omeletite,Resinite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
