@@ -31,10 +31,13 @@ def _freebie_gauge(frame):
 
 
 def _build():
+    from core import game_state
     from features import (buff_zone, catcher, challenges, detect_floor, detect_level,
                           drone_pause, floors, resource_panel, stars)
     W = host.Watcher
     return [
+        W("game_running", game_state.check, every_s=1.5, needs_mine=False,
+          says="the game is running"),
         W("stars", stars.check, every_s=0, needs_mine=False,
           says="taps moving stars and holds rainbows", on_gap=stars.on_gap),
         W("floor_banner", detect_floor.offer_frame, every_s=0, needs_mine=False,

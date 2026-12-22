@@ -1,19 +1,26 @@
 # core/game_state.py - Game-running detection
 """
-Detects whether the Idle Obelisk Miner game is in the foreground by matching
-`images/game_running.png` inside a small ROI on the latest screenshot.
+The `game_running` watcher matches `images/game_running.png` in a small ROI
+on each Frame the frame loop publishes and records the result in
+`config.app_state.game_running`. It is the only watcher that runs while the
+game is not running (features/watchers.py), so it can turn tracking back on.
 
-Reuses the youngest valid full screenshot from RUNNING_ACCEPT_SLOTS when
-younger than RUNNING_CHECK_CACHE_AGE_S, otherwise captures its own game_scr.
-Updates `config.app_state.game_running` as a side effect so the WebUI
-status badge reflects reality.
+`is_game_running()` is a read of that recorded fact. It does not capture:
+it returns False when the newest Frame is older than 15 s (the loop stopped
+or is restarting the emulator). `force=True` still captures a fresh
+`game_scr` and updates the fact, which the emulator restart needs.
+
+A template miss while the game is considered running is tolerated for
+45 s (the HUD icon can be briefly covered or animated); a hit clears the
+streak and a persistent miss marks the game stopped.
 """
 import threading
 import time
 
 import config.app_state as state
 import config.settings as s
-from core.screen_cache import get_screen, get_latest_cached_screen
+from core import frames
+from core.screen_cache import get_screen
 from core.vision import find_template
 from core.file_logger import bot_log
 
@@ -21,65 +28,33 @@ from core.file_logger import bot_log
 _GAME_SCR_SLOT = "game_scr"
 _check_lock = threading.Lock()
 _MISS_GRACE_S = 45.0    # a miss must persist this long before a running game is marked stopped
-_first_miss_ts = None   # monotonic time of the first template miss in the current streak
+_FRAME_MAX_AGE_S = 15.0  # is_game_running() is False when the newest frame is older
+_first_miss_ts = None   # frame time of the first template miss in the current streak
 
 
-def is_game_running(force: bool = False) -> bool:
-    """Match game_running.png in the configured ROI. Updates state.game_running.
-
-    - force  ignore the screenshot cache (pull a fresh frame)
-    """
-    if getattr(state, "emulator_restarting", False):
-        state.game_running = False   # emulator is being restarted: no captures, no ADB retries
-        return False
-    with _check_lock:
-        return _check_game_running(force)
-
-
-def _check_game_running(force: bool) -> bool:
-    level = getattr(s, "RUNNING_LOG_LEVEL", "FULL")
-    max_age = float(getattr(s, "RUNNING_CHECK_CACHE_AGE_S", 5.0))
+def _match(img):
     roi = tuple(getattr(s, "RUNNING_ROI", (8, 3, 48, 43)))
     threshold = float(getattr(s, "RUNNING_MATCH_THRESHOLD", 0.8))
     tpl = getattr(s, "RUNNING_TEMPLATE", "game_running.png")
-    accept_slots = list(getattr(s, "RUNNING_ACCEPT_SLOTS", [_GAME_SCR_SLOT]))
+    return find_template(img, tpl, roi=roi, threshold=threshold), threshold
 
-    img = None
-    source = "fresh:game_scr"
-    if not force:
-        img, _, _, slot, age = get_latest_cached_screen(accept_slots, max_age)
-        if img is not None:
-            source = f"cache:{slot} age={age:.3f}s"
 
-    if img is None:
-        img, _, _ = get_screen(_GAME_SCR_SLOT, max_age=max_age, force=True)
-    if img is None:
-        if state.game_running:
-            bot_log("[RUNNING] screenshot capture failed after retries -> marking STOPPED "
-                    "(game stop unconfirmed; see [SCREENSHOT] failure details)", level)
-        state.game_running = False
-        return False
-
-    m = find_template(img, tpl, roi=roi, threshold=threshold)
-    running = bool(m["found"])
-
-    # The HUD icon is briefly covered or animated on a live game (single
-    # misses with score 0.46-0.78 on healthy frames). A miss only flips a
-    # running game to stopped after it persists for RUNNING_MISS_GRACE_S.
+def _apply(m, now, source, threshold):
+    """Apply one template match with the miss grace. Caller holds _check_lock."""
     global _first_miss_ts
-    grace = _MISS_GRACE_S
+    running = bool(m["found"])
     if running:
         _first_miss_ts = None
     elif state.game_running:
-        now = time.monotonic()
         if _first_miss_ts is None:
-            _first_miss_ts = now
-        if now - _first_miss_ts < grace:
+            _first_miss_ts = float(now)
+        if float(now) - _first_miss_ts < _MISS_GRACE_S:
             return True
     else:
         _first_miss_ts = None
 
     if running != state.game_running:
+        level = getattr(s, "RUNNING_LOG_LEVEL", "FULL")
         bot_log(
             f"[RUNNING] state change: {state.game_running} -> {running} "
             f"(score={m['score']:.3f} thr={threshold} source={source})",
@@ -87,3 +62,52 @@ def _check_game_running(force: bool) -> bool:
         )
     state.game_running = running
     return running
+
+
+def check(frame):
+    """Watcher check: record whether the game is running from one Frame.
+
+    Never captures and returns None (a recorded fact). The frame loop runs
+    this watcher also while the recorded fact is False, so it can turn
+    tracking back on at the first start or after an emulator restart."""
+    if getattr(state, "emulator_restarting", False):
+        state.game_running = False
+        return None
+    if frame is None or getattr(frame, "img", None) is None:
+        return None
+    m, threshold = _match(frame.img)
+    with _check_lock:
+        _apply(m, frame.ts, "frame", threshold)
+    return None
+
+
+def is_game_running(force: bool = False) -> bool:
+    """The recorded game-running fact, or a fresh check with force=True.
+
+    Without force there is no capture: False when the newest Frame is older
+    than 15 s. force pulls a fresh game_scr capture and updates the fact.
+    """
+    if getattr(state, "emulator_restarting", False):
+        state.game_running = False   # emulator is being restarted: no captures, no ADB retries
+        return False
+    if not force:
+        if frames.latest(max_age=_FRAME_MAX_AGE_S) is None:
+            return False
+        return bool(getattr(state, "game_running", False))
+    with _check_lock:
+        return _check_game_running()
+
+
+def _check_game_running() -> bool:
+    global _first_miss_ts
+    level = getattr(s, "RUNNING_LOG_LEVEL", "FULL")
+    img, _, _ = get_screen(_GAME_SCR_SLOT, max_age=0.0, force=True)
+    if img is None:
+        if state.game_running:
+            bot_log("[RUNNING] screenshot capture failed after retries -> marking STOPPED "
+                    "(game stop unconfirmed; see [SCREENSHOT] failure details)", level)
+        _first_miss_ts = None
+        state.game_running = False
+        return False
+    m, threshold = _match(img)
+    return _apply(m, time.time(), "fresh:game_scr", threshold)
