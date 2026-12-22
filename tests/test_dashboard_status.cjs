@@ -54,15 +54,16 @@ test('long countdowns stay compact and error details remain accessible as plain 
 
 test('status updates retain unchanged value markup and countdown nodes across all scan tiles',()=>{
   const h=harness(),scan={enabled:true,next_check_ts:500,next_check_remaining:60};
-  const state={game_running:true,freebies:{...scan,claimed:3,diamonds:84},
-    lootbug:{...scan,clicked:12},founders:{...scan,clicked:2},
-    detect_level:{enabled:true,armed:true,current:226,last_age:8}};
+  const state={game_running:true,
+    detect_level:{enabled:true,armed:true,current:226,last_age:8},
+    detect_floor:{...scan,current:60,last_age:3,source:'move',profiles:2}};
   h.status(state);
-  const value=h.elements.get('s-gem-val'),countdown=h.elements.get('s-gem-next');
+  const value=h.elements.get('s-level-val'),countdown=h.elements.get('s-floor-next');
   assert.equal(value.writes,1);assert.equal(countdown.writes,1);
-  state.freebies.next_check_remaining=30;h.status(state);
+  const floorTime=countdown.querySelector('.scan-time');
+  state.detect_floor.next_check_remaining=30;h.status(state);
   assert.equal(value.writes,1);assert.equal(countdown.writes,1);
-  assert.equal(countdown.querySelector('.scan-time').textContent,'0:30');
+  assert.equal(floorTime.textContent,'0:30');
   const level=h.elements.get('s-level-next');
   assert.equal(level.textContent,'last detection 8s ago');             // no countdown
   assert.equal(level.querySelector('.scan-time'),null);
@@ -166,10 +167,10 @@ test('a pause tap sends the explicit command once, shows it as pending and clear
 
 test('feature switches carry on/off classes, the label as accessible name and aria-checked',()=>{
   const h=pauseHarness();
-  h.context.updateButtons({lootbug:{enabled:false},freebies:{enabled:true}});
-  assert.equal(h.elements.get('btn-lootbug').classList.contains('off'),true);
-  assert.equal(h.elements.get('btn-lootbug')['aria-checked'],'false');
-  assert.equal(h.elements.get('btn-freebies').textContent,'Freebies');
+  h.context.updateButtons({star_catcher:{enabled:false},smart_craft:{enabled:true}});
+  assert.equal(h.elements.get('btn-stars').classList.contains('off'),true);
+  assert.equal(h.elements.get('btn-stars')['aria-checked'],'false');
+  assert.equal(h.elements.get('btn-smart-craft').textContent,'Smart Craft');
 });
 
 test('emulator tile shows usage, restarting and off, with limits and last result in the tooltip',()=>{

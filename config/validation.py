@@ -256,34 +256,28 @@ SETTINGS = {
             "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports,
             "EMULATOR_GRPC_DISCOVERY_FILE": discovery_file},
     "startup_defaults": {key: boolean for key in (
-        "FOUNDERS_ENABLED", "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
-        "freebies_enabled", "lootbug_enabled", "workflows_enabled",
+        "SMART_CRAFT_ENABLED",
+        "workflows_enabled",
         "detect_level_enabled", "detect_floor_enabled", "gem_statistics_enabled", "screenshot_visible",
         "STAR_CATCHER_ENABLED")},
     "running_detection": {"RUNNING_ROI": roi, "RUNNING_MATCH_THRESHOLD": UNIT,
                           "RUNNING_LOG_LEVEL": LOG},
-    "freebies": _schema(POS="FREEBIES_CHECK_INTERVAL_S_FIRST FREEBIES_CHECK_INTERVAL_S_SLOW "
-                            "FREEBIES_SAFETY_INTERVAL_S",
-        N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
+    "freebies": _schema(N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
         I="FREEBIES_SCROLL_ATTEMPTS FREEBIES_SCROLL_TO_TOP_COUNT FREEBIES_TAP_JITTER_PX FREEBIES_DIAMONDS_PER_CLAIM",
         roi="FREEBIES_DETECT_ROI FREEBIES_CLAIM_ROI FREEBIES_CLOSE_ROI",
         UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL FREEBIES_LOG_LEVEL_CLAIMED",
         relative_path="FREEBIES_CLOSE_TEMPLATE"),
-    "lootbug": _schema(POS="LOOTBUG_CHECK_INTERVAL_S LOOTBUG_BUSY_RETRY_S LOOTBUG_BUY_RETRY_S",
-        N="LOOTBUG_SCREEN_REUSE_AGE_S LOOTBUG_POST_CLICK_DELAY_S LOOTBUG_FOUNDERS_LOOKAHEAD_S LOOTBUG_LOCK_WAIT_S",
+    "lootbug": _schema(POS="LOOTBUG_BUY_RETRY_S",
+        N="LOOTBUG_POST_CLICK_DELAY_S",
         I="LOOTBUG_TAP_JITTER_PX LOOTBUG_BONUS_TAP_JITTER_PX",
         roi="LOOTBUG_DETECT_ROI LOOTBUG_BONUS_BUY_ROI LOOTBUG_POPUP_CLOSE_ROI LOOTBUG_BANK_ROI",
         UNIT="LOOTBUG_MATCH_THRESHOLD LOOTBUG_BANK_THRESHOLD",
-        PERCENT="LOOTBUG_INTERVAL_VARIANCE_PCT",
         relative_path="LOOTBUG_BONUS_BUY_TEMPLATE LOOTBUG_POPUP_CLOSE_TEMPLATE LOOTBUG_BANK_TEMPLATE",
         LOG="LOOTBUG_LOG_LEVEL LOOTBUG_LOG_LEVEL_DETECT LOOTBUG_LOG_LEVEL_CLICK LOOTBUG_LOG_LEVEL_BUSY LOOTBUG_LOG_LEVEL_BONUS")
         | {"LOOTBUG_BUY_MAX_ATTEMPTS": number(1, 100, integer=True),
-           "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE": boolean,
            "LOOTBUG_CLOSE_POPUP": boolean},
-    "founders": _schema(POS="FOUNDERS_CHECK_INTERVAL_S_FIRST FOUNDERS_CHECK_INTERVAL_S_SLOW FOUNDERS_BUSY_RETRY_S",
-        N="FOUNDERS_SCREEN_REUSE_AGE_S", I="FOUNDERS_TAP_JITTER_PX",
-        roi="FOUNDERS_DETECT_ROI", relative_path="FOUNDERS_TEMPLATE", UNIT="FOUNDERS_MATCH_THRESHOLD",
-        LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
+    "founders": _schema(I="FOUNDERS_TAP_JITTER_PX", roi="FOUNDERS_DETECT_ROI",
+        LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "account": registry_rules("account"),
@@ -358,8 +352,7 @@ SETTINGS = {
            "SMART_CRAFT_TIMING_SCALE": number(0.1, 2),
            "SMART_CRAFT_TIMING_LOG": boolean,
            "SMART_CRAFT_GLYPH_MAX_RATIO": number(0.1, 1)},
-    "notices": _schema(POS="NOTICES_CHECK_INTERVAL_S NOTICES_RETRY_S",
-        PERCENT="NOTICES_INTERVAL_VARIANCE_PCT", N="NOTICES_SCREEN_REUSE_AGE_S NOTICES_POST_CLICK_DELAY_S",
+    "notices": _schema(N="NOTICES_SCREEN_REUSE_AGE_S NOTICES_POST_CLICK_DELAY_S",
         roi="NOTICES_DETECT_ROI", relative_path="NOTICES_TEMPLATE_GLOB",
         UNIT="NOTICES_MATCH_THRESHOLD", I="NOTICES_TAP_X NOTICES_TAP_Y NOTICES_TAP_JITTER_PX",
         LOG="NOTICES_LOG_LEVEL") | {"NOTICES_MAX_PER_CYCLE": number(1, 100, integer=True),
@@ -485,6 +478,10 @@ def _on_done(value, path):
 
 
 STEPS = {
+    "claim_founders": {},
+    "buy_lootbug": {},
+    "claim_freebies": {},
+    "dismiss_notices": {},
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT, **SETTLE},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT, **SETTLE},
     "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},

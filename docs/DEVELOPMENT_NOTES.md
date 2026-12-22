@@ -1419,7 +1419,8 @@ are also a different colour now."
 ## Local Workflow Setup (not versioned)
 
 `config/user_workflows.json` is git-ignored (all `*.json` are) and fully
-replaces the default workflows. The reference setup uses:
+replaces the default workflows, except that a missing `founders`, `lootbug`,
+`freebies` or `notices` definition is added back at load. The reference setup uses:
 
 | Slug | Auto | Purpose |
 | --- | --- | --- |
@@ -3473,6 +3474,43 @@ grouped into tracks: tap on the first detection, retap a track still seen
     calls `freebies.request_visit` directly. See WATCHERS_PROPOSAL.md "Notes for
     PR 3" for the ordering comparison and test list. `_freebie_gauge` is the
     only temporary direct action left in the table.
+  - PR 5 (2026-12-22, branch `frame-loop/5-workers`, based on `frame-loop/3-watch-list`):
+    one commit each for Founders, Lootbug, Freebies and Notices. The workers'
+    modules now expose `check(frame)` for the watch list and bounded actions
+    (`claim`, `buy`, `_guard`/`claim`, `dismiss`) for workflow steps. Shipped
+    workflows `founders` (order 2, `founders_crate`), `lootbug` (order 1,
+    `lootbug_visible`), `freebies` (order 3, `freebie_gauge` cooldown 300 s plus
+    fixed `every_s: 10800`) and `notices` (order 4, `notice_visible` every 30 s)
+    are disabled by default. The action steps are `buy_lootbug`, `claim_founders`,
+    `claim_freebies` and `dismiss_notices`. The steps capture fresh `wf_scr`
+    frames and the engine keeps the action lock; Notices calls
+    `workflows.take_lock()` before persisting its first archive attempt, and
+    re-queues one follow-up run when notices remain after its bounded taps.
+    Founders queues the urgent bomb rotation after each claim; Lootbug and
+    Founders no longer know each other's schedule.
+    `WORKER_AUTO_SEEDS` seeds missing workflow Auto entries from the old
+    `startup_defaults` switches (`FOUNDERS_ENABLED`, `NOTICES_ENABLED`) before
+    those keys are retired. Retired: Founders startup switch, intervals,
+    busy-retry, template/threshold, reuse-age and busy log level; Lootbug
+    interval/variance, busy retry, lock wait, reuse-age, slots, Founders trigger
+    and lookahead; Freebies all check/visit interval keys; Notices startup
+    switch, interval/variance and retry. Timer-derived worker state, tiles,
+    switches, dashboard countdowns and settings API fields were removed. The
+    persistent Notices inbox and its More badge remain; Freebie-Gems statistics
+    follow the `freebies` workflow Auto switch (`freebies_workflow_stats_active`).
+    Pitfall: removing the `freebies_toggle` command branch left a leading
+    `elif` in `bot_app._dispatch`; `py_compile` caught it and it is now `if`.
+    Converted-workflow tests were adapted from worker
+    activation/countdown assertions to watcher hits, workflow queueing, bounded
+    steps, fresh-frame verification, cancellation and retired-key migration.
+    Verified (simulated, targeted): Notices/settings migration/watch list/
+    config safety (74), Founders/Lootbug/Freebies/Notices/action results/
+    screenshot consumers (89), workflow engine/triggers/watchers/
+    workflow safety/auto resume/config safety/settings patch/settings migration/
+    dashboard Python suites, and affected JavaScript suites (editors,
+    connection, workflow conditions, notices, status). No real-game or PR 4
+    facts change was run here; the branch starts on PR 3 and must be reconciled
+    with PR 4 when that merges. No local config files were changed.
 - Manual dashboard clicks (2026-12-21) are entries in `_triggers` with
   `manual=True` and `source="dashboard"`; `_manual_queue` no longer exists.
   They keep `manual=True, triggered=False` on `_run_workflow` (lock at the

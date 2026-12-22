@@ -128,7 +128,7 @@ def inspector_run():
                 return jsonify({"ok": False, "error": "screenshot viewer is hidden (startup_defaults.screenshot_visible)"}), 403
             from config import settings as s
             from core.screen_cache import latest_cached_png
-            allowed = getattr(s, "SCREENSHOT_VIEWER_FILES", ["game_scr.png", "freebie_scr.png"])
+            allowed = getattr(s, "SCREENSHOT_VIEWER_FILES", ["star_stream_scr.png", "wf_scr.png"])
             data, filename = latest_cached_png(allowed)
             if data is None:
                 return jsonify({"ok": False, "error": "no cached screenshot"}), 404

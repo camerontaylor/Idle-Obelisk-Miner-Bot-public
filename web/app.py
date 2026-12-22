@@ -198,7 +198,7 @@ def api_screenshot():
     """Serve the newest allowed screenshot from ./temp/."""
     from config import settings as s
     from core.screen_cache import latest_cached_png
-    allowed = getattr(s, "SCREENSHOT_VIEWER_FILES", ["game_scr.png", "freebie_scr.png"])
+    allowed = getattr(s, "SCREENSHOT_VIEWER_FILES", ["star_stream_scr.png", "wf_scr.png"])
     data, filename = latest_cached_png(allowed)
     if data is None:
         return jsonify({"error": "no screenshot"}), 404

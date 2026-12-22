@@ -79,7 +79,7 @@ function setStatusMarkup(element, html){
   statusMarkup.set(element,html);
 }
 
-/* Watchers hosted by the Stars worker (features/watchers.py): one tooltip line each (plain text) */
+/* Watchers run by the frame loop's watch list (features/watchers.py): one tooltip line each (plain text) */
 function watcherLines(list){
   if(!Array.isArray(list)||!list.length)return '';
   const now=Date.now()/1000;
@@ -115,16 +115,6 @@ function updateStatus(d) {
     setStatusMarkup(wfVal, running ? `<span style="color:var(--orange)">${escText(running)}</span>`
       : `<span style="color:var(--green)">Active</span>`);
   }
-
-  const fb = d.freebies||{};
-  const claims = fb.claimed||0;
-  const diamonds = fb.diamonds||0;
-  document.getElementById('s-gem-val').title = 'Estimated gems from claim taps; reward not verified in game';
-  /* Show total diamonds + claim count in parentheses, e.g. "28 💎 (1x)" */
-  setStatusMarkup(document.getElementById('s-gem-val'), claims>0
-    ? `${diamonds}<span class="ico">\u{1F48E}</span> <span style="font-size:.7em;color:var(--text-dim)">(${claims}x)</span>`
-    : `0<span class="ico">\u{1F48E}</span>`);
-  updateScanCountdown('s-gem-next',fb);
 
   /* Action lock indicator under Game tile (small, dim) */
   const al = d.action_lock||{};
@@ -210,22 +200,6 @@ function updateStatus(d) {
     flVal.className = 'stat-value';
   }
 
-  /* Lootbug tile */
-  const lb = d.lootbug||{};
-  const lbVal = document.getElementById('s-lootbug-val');
-  const lbNext = document.getElementById('s-lootbug-next');
-  if(lbVal && lbNext){
-    const clicks = lb.clicked||0;
-    if(!lb.enabled){
-      setStatusMarkup(lbVal, `<span style="color:var(--text-dim)">Off</span>`);
-      lbVal.className = 'stat-value';
-      updateScanCountdown('s-lootbug-next',lb);
-    } else {
-      setStatusMarkup(lbVal, `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${clicks}x)</span>`);
-      lbVal.className = 'stat-value';
-      updateScanCountdown('s-lootbug-next',lb);
-    }
-  }
 
   /* Star catcher tile: a watcher, so it shows its schedule and last catch, no countdown */
   const st = d.star_catcher||{};
@@ -244,16 +218,6 @@ function updateStatus(d) {
       + watcherLines(st.watchers);
   }
 
-  /* Independent Founders tile */
-  const founders = d.founders||{};
-  const foundersVal = document.getElementById('s-founders-val');
-  const foundersNext = document.getElementById('s-founders-next');
-  if(foundersVal && foundersNext){
-    setStatusMarkup(foundersVal, founders.enabled
-      ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${founders.clicked||0}x)</span>`
-      : `<span style="color:var(--text-dim)">Off</span>`);
-    updateScanCountdown('s-founders-next',founders);
-  }
 
   /* Smart Craft tile: verified crafted bars; last cycle result as tooltip */
   const sc = d.smart_craft||{};
@@ -288,12 +252,7 @@ function updateStatus(d) {
 
 
 function updateButtons(d) {
-  const fb=d.freebies||{};
-  setBtn('btn-freebies',fb.enabled,'Freebies');
-  const lb=d.lootbug||{};
-  setBtn('btn-lootbug',lb.enabled,'Lootbug');
   setBtn('btn-stars',(d.star_catcher||{}).enabled,'Stars');
-  setBtn('btn-founders',(d.founders||{}).enabled,'Founders Bundle');
   setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'Smart Craft');
 }
 

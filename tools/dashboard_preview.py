@@ -55,8 +55,7 @@ MINIMAL = {
          "enabled": True, "interval_s": 300, "next_remaining": 120, "step_count": 6, "running": True},
     ],
 }
-FEATURES = {"freebies_toggle": "freebies", "lootbug_toggle": "lootbug", "founders_toggle": "founders",
-            "notices_toggle": "notices", "star_catcher_toggle": "star_catcher",
+FEATURES = {"star_catcher_toggle": "star_catcher",
             "smart_craft_toggle": "smart_craft"}
 
 

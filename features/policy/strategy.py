@@ -899,14 +899,13 @@ def _seeded_overrides():
 def _raw_settings():
     """The saved user_settings.json as written, for the provenance the
     settings module loses (a default and an explicit value look the same).
-    {} when the file or a section is unreadable: the migration then seeds
-    nothing new."""
+    {} when the file is missing; a valid document of another type is returned
+    as parsed so callers can treat it as unreadable or wrong-type."""
     path = store_dir() / "config" / "user_settings.json"
     if not path.exists():
         return {}
     from config.json_store import read_json
-    data = read_json(path)
-    return data if isinstance(data, dict) else {}
+    return read_json(path)
 
 
 def _seed_chain_drones(raw):
@@ -1164,11 +1163,13 @@ def ensure_store(base_dir=None):
         # Another root's fallback is not this root's answer (CR F5).
         _set_fallback(None)
     _invalidate_store()
+    raw_readable = True
     try:
         raw = _raw_settings()
     except Exception as exc:
         _warn(f"[STRATEGY] migration: raw settings unreadable ({type(exc).__name__}: {exc}); "
               f"the old Chain / suit keys seed nothing")
+        raw_readable = False
         raw = {}
     try:
         section = _read_store()
@@ -1273,18 +1274,34 @@ def ensure_store(base_dir=None):
         sync_policy_switches(_record(section), persist=not in_fallback)
     except Exception as exc:
         _warn(f"[STRATEGY] could not mirror the policy switches: {type(exc).__name__}: {exc}")
-    # Phase 6: the strategy store above has now read every old Chain / suit /
-    # floor-priority key, so the settings file can lose them. One backup, one
-    # rewrite; a document without old keys is left untouched (idempotent).
+    # PR 5: seed missing converted-worker Auto choices from the startup
+    # settings before the settings migration hides their old names. A failed
+    # seed keeps the legacy settings for the next start (a failed start must
+    # not lose a saved worker choice).
+    seeded = False
     try:
-        from config import settings_migration
-        backup = settings_migration.migrate_file(store_dir())
-        if backup is not None:
-            _warn(f"[STRATEGY] settings migration: moved and retired keys rewritten "
-                  f"(backup: config/{backup.name})")
+        from features import workflows
+        if raw_readable:
+            seeded = workflows.seed_saved_auto(raw).persisted
     except Exception as exc:
-        _warn(f"[STRATEGY] settings migration failed ({type(exc).__name__}: {exc}); "
-              f"the old keys stay in config/user_settings.json")
+        _warn(f"[STRATEGY] worker Auto seed failed: {type(exc).__name__}: {exc}")
+    # Phase 6: the strategy store above has now read every old Chain / suit /
+    # floor-priority key, so the settings file can lose them, but only after
+    # the worker Auto choices are safely persisted. One backup, one rewrite; a
+    # document without old keys is left untouched (idempotent).
+    if not seeded:
+        _warn("[STRATEGY] settings migration postponed until the worker Auto "
+              "choices are saved")
+    else:
+        try:
+            from config import settings_migration
+            backup = settings_migration.migrate_file(store_dir())
+            if backup is not None:
+                _warn(f"[STRATEGY] settings migration: moved and retired keys rewritten "
+                      f"(backup: config/{backup.name})")
+        except Exception as exc:
+            _warn(f"[STRATEGY] settings migration failed ({type(exc).__name__}: {exc}); "
+                  f"the old keys stay in config/user_settings.json")
     return section
 
 

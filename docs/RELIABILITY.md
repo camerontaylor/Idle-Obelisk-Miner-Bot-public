@@ -123,8 +123,10 @@ workflows may contain incomplete drafts; supplied fields remain type-checked.
 Existing Founders/Lootbug migrations are preserved. The older editor value
 `area: [0]`, representing the default scroll area, is normalized to `null` in a
 copy. The editor now produces `[]` for blank ROI fields. A valid empty workflow
-object `{}` removes all workflows, including after restart; only a missing file
-selects the built-in definitions.
+object `{}` removes all workflows, including after restart, except `founders`,
+`lootbug`, `freebies` and `notices`: the loader adds a missing one of these four
+back (their Auto switch turns them off). A missing file, or an invalid file at
+startup, selects all built-in definitions.
 
 `config/json_store.py` first writes the complete settings or workflow document
 to its own temporary file in the destination directory, calls `flush` and

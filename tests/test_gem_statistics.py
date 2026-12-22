@@ -298,38 +298,63 @@ class StatisticsTests(unittest.TestCase):
 
 
 class FreebieStatisticsIntegrationTests(unittest.TestCase):
-    def test_worker_start_and_toggle_drive_statistics_without_dashboard_requests(self):
-        fixture = consumers.ConsumerSlotTests()
-        fixture.setUp()
-        feature = fixture.freebies
+    def _setup(self):
+        slot_fixture = consumers.ConsumerSlotTests()
+        slot_fixture.setUp()
+        feature = slot_fixture.freebies
+        workflow_fixture = consumers.WorkflowScreenshotTests()
+        workflow_fixture.setUp()
+        workflows = workflow_fixture.workflow
+        workflows.state = types.SimpleNamespace(
+            workflows_lock=threading.RLock(), workflows={}, workflows_running=None,
+            ingame_action_lock=threading.Lock(), workflows_reload_status="idle",
+            workflows_reload_error="", workflows_waiting={},
+            workflows_waiting_since={}, automation_paused=False)
+        freebies_definition = {
+            "name": "Freebies", "enabled_default": False, "inactive": False,
+            "triggers": [], "steps": [], "log_level": None}
+        workflows.cfg_wf = types.SimpleNamespace(
+            WORKFLOWS={"freebies": freebies_definition},
+            load_workflow_definitions=Mock())
         stub = types.ModuleType("features.gem_statistics")
         stub.get_gem_statistics = Mock()
-        feature.state.freebies_enabled = False
+        return workflows, feature, stub
+
+    def test_workflow_start_and_toggle_drive_statistics_without_dashboard_requests(self):
+        workflows, feature, stub = self._setup()
+        import features
+        worker = Mock()
+        worker.start = Mock()
+        threading_stub = types.SimpleNamespace(Thread=Mock(return_value=worker))
         with patch.dict(sys.modules, {"features.gem_statistics": stub}), \
-             patch.object(feature.threading.Thread, "start"):
-            feature.start()
+             patch.object(features, "freebies", feature, create=True), \
+             patch.object(workflows, "threading", threading_stub):
+            workflows.start()
+            worker.start.assert_called_once()
             stub.get_gem_statistics.return_value.set_active.assert_called_with(False)
-            self.assertTrue(feature.toggle())
+            self.assertTrue(workflows.toggle_wf("freebies"))
             stub.get_gem_statistics.return_value.set_active.assert_called_with(True)
-            self.assertTrue(feature._wake_evt.is_set())
-            self.assertFalse(feature.toggle())
+            self.assertTrue(workflows._wake_evt.is_set())
+            self.assertFalse(workflows.toggle_wf("freebies"))
             stub.get_gem_statistics.return_value.set_active.assert_called_with(False)
 
-    def test_enabled_start_and_statistics_io_failure_do_not_prevent_worker_or_toggle(self):
-        fixture = consumers.ConsumerSlotTests()
-        fixture.setUp()
-        feature = fixture.freebies
-        feature.state.freebies_enabled = True
-        stub = types.ModuleType("features.gem_statistics")
-        stub.get_gem_statistics = Mock()
+    def test_workflow_start_and_toggle_survive_statistics_io_failure(self):
+        workflows, feature, stub = self._setup()
+        import features
         stub.get_gem_statistics.return_value.set_active.side_effect = OSError("disk full")
+        worker = Mock()
+        worker.start = Mock()
+        threading_stub = types.SimpleNamespace(Thread=Mock(return_value=worker))
         with patch.dict(sys.modules, {"features.gem_statistics": stub}), \
-             patch.object(feature.threading.Thread, "start") as start:
-            feature.start()
-            start.assert_called_once()
-            stub.get_gem_statistics.return_value.set_active.assert_called_with(True)
-            self.assertFalse(feature.toggle())
-            self.assertFalse(feature.state.freebies_enabled)
+             patch.object(features, "freebies", feature, create=True), \
+             patch.object(workflows, "threading", threading_stub):
+            workflows.start()
+            worker.start.assert_called_once()
+            stub.get_gem_statistics.return_value.set_active.assert_called_with(False)
+            self.assertTrue(workflows.toggle_wf("freebies"))
+            self.assertTrue(workflows.state.workflows["freebies"]["enabled"])
+            self.assertFalse(workflows.toggle_wf("freebies"))
+            self.assertFalse(workflows.state.workflows["freebies"]["enabled"])
             self.assertTrue(any("statistics state update failed" in call.args[0]
                                 for call in feature.bot_log.call_args_list))
 

@@ -7,9 +7,10 @@ entries in this order. Every checker takes a Frame. A watcher that records a
 fact returns None; one that finds something workflows should act on returns a
 short hit string.
 
-The four converted workers (Founders, Lootbug, Freebies, Notices) arrive with
-PR 5. `freebie_gauge` asks the freebies worker directly because the `freebies`
-workflow does not exist yet (PR 5).
+The level, floor look, game-running and converted worker watchers are all
+rows here. `prestige_level` reads the HUD digits itself (it also feeds the
+run tracker), and `freebie_gauge`, `lootbug_visible`, `founders_crate` and
+`notice_visible` check through the converted workflows' feature modules.
 """
 import threading
 
@@ -19,21 +20,11 @@ _LOCK = threading.Lock()
 _LIST = None
 
 
-def _freebie_gauge(frame):
-    from features import freebies
-    hit = freebies.gauge_detect(frame.img, frame.gray, frame.ts)
-    if hit:
-        # until PR 5: the freebies workflow does not exist yet; the worker
-        # still gets the visit request from here (request_visit keeps its
-        # own cooldown, so 10 s gauge checks do not spam it).
-        freebies.request_visit(hit)
-    return hit
-
-
 def _build():
     from core import game_state
     from features import (buff_zone, catcher, challenges, detect_floor, detect_level,
-                          drone_pause, floors, resource_panel, stars)
+                          drone_pause, floors, founders, freebies, lootbug, notices,
+                          resource_panel, stars)
     W = host.Watcher
     return [
         W("game_running", game_state.check, every_s=1.5, needs_mine=False,
@@ -74,8 +65,14 @@ def _build():
           says="the stats panel is collapsed"),
         W("challenge_ready", challenges.detect, every_s=30,
           says="a challenge is ready to claim"),
-        W("freebie_gauge", _freebie_gauge, every_s=10,
+        W("freebie_gauge", freebies.check, every_s=10,
           says="the freebie gauge is nearly full"),
+        W("lootbug_visible", lootbug.check, every_s=2, needs_mine=False,
+          says="a Lootbug, open Buy dialog or banked counter is visible"),
+        W("founders_crate", founders.check, every_s=10, needs_mine=False,
+          says="a Founders crate is on the screen"),
+        W("notice_visible", notices.check, every_s=30, needs_mine=False,
+          says="a game notice is visible"),
     ]
 
 

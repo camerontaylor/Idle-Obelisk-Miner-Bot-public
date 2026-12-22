@@ -1,35 +1,39 @@
 # Notices
 
-The independent **Notices** control saves a game notice before sending one
-dismiss tap. Its inbox sits below **Last Screenshot**, remains available while
-the feature is off, and survives browser reloads and bot restarts. No OCR.
-Startup is disabled by default. All operational defaults live in
-`config/notice_defaults.py` and appear under Settings > notices; activation at
-startup is under Startup Defaults. Save settings and restart to apply them.
-The **Notices** row under Home → Features shows the unacknowledged inbox count
-(also as a badge on the **More** tab, where the inbox card is),
-last successful detection scan age (including checks without a match), and next
-scan countdown. Timing uses one muted gray line, as the feature rows do:
-`next 38m22s · 1m22s ago`. A timestamp tooltip gives the last scan's local date/time.
-Busy locks, unavailable frames and failed detection do not advance the last-scan
-timestamp. The count shares the inbox refresh and updates immediately on local
-acknowledgement, even while the feature is off. Scan timestamps reset on restart.
+The **notices** workflow saves a game notice before sending one dismiss tap.
+Its inbox sits under **More**, remains available while the workflow Auto switch
+is off, and survives browser reloads and bot restarts. No OCR. The workflow is
+off by default. All operational defaults live in `config/notice_defaults.py`
+and appear under Settings > Notices; save settings and restart to apply them.
+The inbox toolbar shows the last scan age and status, and the inbox count is
+also the **More** tab badge. The count shares the inbox refresh and updates
+immediately on local acknowledgement. A failed capture, busy lock or failed
+detection does not advance the last-scan timestamp. Scan timestamps reset on
+restart.
 
 ## Detection and scheduling
 
-Activation checks immediately. A check with no notice schedules one random
-interval, default 2700 seconds +/-15%. The dashboard uses that same deadline.
-Busy locks, errors, missing screenshots, unchanged notices and remaining notices
-use `NOTICES_RETRY_S` instead, without interval variance.
+The `notice_visible` watcher in `features/watch_list.py` checks the shared frame
+every 30 seconds (`needs_mine=False`). A visible notice hits the watcher and
+queues the `notices` workflow through its `{"watcher": "notice_visible"}`
+trigger (default cooldown 15 seconds; busy/game-absent retries use the workflow
+engine). There is no separate timer, worker thread or startup switch. The
+workflow's **Auto** switch controls its trigger. The old timing and startup
+keys are retired.
 
-The worker acquires `state.ingame_action_lock` before reading the initial cache.
-It reuses `game_scr` only within `NOTICES_SCREEN_REUSE_AGE_S` (default 5 seconds),
-otherwise captures in `notices_scr`. Every successful tap requires a fresh
-follow-up capture after a configurable animation delay. Failed fresh captures
-never fall back to cached frames. The lock is released after at most
-`NOTICES_MAX_PER_CYCLE` taps (default 10), including a fresh check after the last
-tap. Pending work continues on a short retry. Turning the feature off cancels
-at execution boundaries; an in-flight ADB call is not interrupted.
+The `dismiss_notices` step calls `features.notices.dismiss`. It captures fresh
+workflow frames in `WORKFLOWS_OWN_SCREEN_SLOT` (`wf_scr`) and never falls back
+to a stale frame. On the first visible notice it calls
+`workflows.take_lock()` before saving the archive attempt, so an attempt cannot
+be persisted without the action lock; the engine keeps the lock through the
+step. Every successful tap requires a fresh follow-up capture after
+`NOTICES_POST_CLICK_DELAY_S`. The run stops after at most
+`NOTICES_MAX_PER_CYCLE` taps (default 10), including a fresh check after the
+last tap; if notices remain, the step queues one follow-up run (expires after
+60 seconds) keeping the run origin: a watcher follow-up stops when Auto is off
+and a manual run stays manual. It does not hold the lock or spin. An unchanged
+image stops without another tap. Turning the workflow Auto off cancels at
+execution boundaries; an in-flight ADB call is not interrupted.
 
 Two masked frame variants were derived from supplied 900 x 1600 screenshots:
 
@@ -97,7 +101,10 @@ leave an extra preserved entry, but cannot cause a tap before storage succeeds.
 
 ## Integration and verification
 
-Worker: `features/notices.py`; helpers: `core/notice_detection.py` and
+Action and watcher check: `features/notices.py` (`check(frame)` and `dismiss`);
+workflow step `dismiss_notices` in `features/workflows.py`; trigger `notices`
+in `config/config_workflows.py`; watcher `notice_visible` in
+`features/watch_list.py`; helpers: `core/notice_detection.py` and
 `core/notice_archive.py`. The `web/notices_api.py` blueprint uses the existing
 Flask LAN/origin policy. Validated IDs prevent arbitrary client file paths.
 UI: `web/static/js/dashboard-notices.js`, dashboard template, stylesheet and

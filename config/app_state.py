@@ -178,12 +178,8 @@ gem_statistics_enabled = True
 screenshot_visible = True
 
 # ========= Freebies feature =========
-freebies_enabled = True
 freebies_claimed_count = 0           # claim taps sent without an ADB error
 freebies_diamonds_total = 0          # estimated diamonds, not measured in-game
-freebies_last_claim_ts = 0.0
-freebies_next_check_ts = 0.0
-freebies_gauge_full_count = 0        # full-gauge episodes seen by the watcher (trigger too high?)
 
 # ========= Detect Level feature =========
 detect_level_enabled = True
@@ -218,20 +214,6 @@ detect_floor_last_match = ""         # last visual match summary (UI tooltip)
 detect_floor_last_error = ""
 detect_floor_checks = {}             # panel-read audit since start: {"agree": n, "wrong": n, ...}
 floor_banner_unusual = None          # {"floor", "ts", "diff", "file"}: a banner unlike the floor's usual one
-
-# ========= Lootbug feature =========
-lootbug_enabled = False
-lootbug_clicked_count = 0            # number of successful lootbug clicks
-lootbug_bonus_count = 0              # Buy taps sent without an ADB error
-lootbug_last_click_ts = 0.0
-lootbug_next_check_ts = 0.0
-
-# ========= Founders feature =========
-founders_enabled = False
-founders_clicked_count = 0
-founders_last_click_ts = 0.0
-founders_next_check_ts = 0.0
-founders_followup_pending = False    # unresolved bundle or failed fresh follow-up needs a short retry
 
 # ========= Smart Craft feature =========
 smart_craft_enabled = False
@@ -274,9 +256,7 @@ emulator_uptime_s = 0.0
 emulator_private_gb = 0.0
 emulator_next_check_ts = 0.0
 
-notices_enabled = False
 notices_clicked_count = 0
-notices_next_check_ts = 0.0
 notices_last_scan_ts = 0.0
 notices_status = "Idle"
 notices_error = ""

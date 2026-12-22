@@ -831,7 +831,7 @@ class CaptureTests(unittest.TestCase):
                 raise RuntimeError("simulated interrupted transfer")
 
         self.pull_hook = pull
-        self.assertIsNotNone(self.cache.get_screen("lootbug_scr", force=True)[0])
+        self.assertIsNotNone(self.cache.get_screen("wf_scr", force=True)[0])
         self.assertEqual(len(pulls), 2)
         self.assertNotEqual(pulls[0][1], pulls[1][1])
         self.assertIn("phase=pull failed", self.messages())
@@ -843,11 +843,11 @@ class CaptureTests(unittest.TestCase):
         for bad in (b"", b"not a PNG", self.payload[:-8],
                     b"\x89PNG\r\n\x1a\ninvalid\x00\x00\x00\x00IEND\xaeB`\x82"):
             with self.subTest(data=bad[:16]):
-                path = self.write_cache("freebie_scr")
+                path = self.write_cache("wf_scr")
                 old_mtime = path.stat().st_mtime_ns
                 old = path.read_bytes()
                 self.payload = bad
-                self.assertEqual(self.cache.get_screen("freebie_scr", force=True), (None, 0, 0))
+                self.assertEqual(self.cache.get_screen("wf_scr", force=True), (None, 0, 0))
                 self.assertEqual(path.read_bytes(), old)
                 self.assertEqual(path.stat().st_mtime_ns, old_mtime)
                 self.payload = png()
@@ -917,7 +917,7 @@ class CaptureTests(unittest.TestCase):
 
     def test_cleanup_failure_does_not_repeat_or_invalidate_success(self):
         self.cleanup_hook = lambda *args: (_ for _ in ()).throw(RuntimeError("cleanup unavailable"))
-        self.assertIsNotNone(self.cache.get_screen("founders_scr", force=True)[0])
+        self.assertIsNotNone(self.cache.get_screen("wf_scr", force=True)[0])
         self.assertEqual(len(self.adb.call_args_list), 3)
         self.assertIn("phase=remote_cleanup", self.messages())
 
@@ -937,7 +937,7 @@ class CaptureTests(unittest.TestCase):
             self.device = "emulator-B"
 
         self.pull_hook = change_once
-        self.assertIsNotNone(self.cache.get_screen("founders_scr", force=True)[0])
+        self.assertIsNotNone(self.cache.get_screen("wf_scr", force=True)[0])
         devices = [call.kwargs["device"] for call in self.adb.call_args_list]
         self.assertEqual(devices, ["emulator-A"] * 3 + ["emulator-B"] * 3)
         self.assertIn("phase=device_check failed", self.messages())
@@ -949,7 +949,7 @@ class CaptureTests(unittest.TestCase):
         self.capture_hook = lambda *args: barrier.wait(timeout=3)
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda slot: self.cache.get_screen(slot, force=True),
-                                    ["game_scr", "freebie_scr"]))
+                                    ["game_scr", "wf_scr"]))
         self.assertTrue(all(result[0] is not None for result in results))
         remotes = [call.args[3] for call in self.adb.call_args_list
                    if call.args[:3] == ("shell", "screencap", "-p")]

@@ -305,6 +305,63 @@ def _contract_plan_steps(plan):
 
 WORKFLOWS = {
     # ---- Core loop (game v2.2.61, World 2, 900 x 1600 English; 2026-12-02) ----
+    'lootbug': {
+        'description': 'Buy a visible Lootbug or verify an open Buy dialog on fresh frames; bounded Buy retries; optional close and rainbow-floor guard',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'lootbug_visible', 'expires_s': 45}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Lootbug',
+        'order': 1,
+        'steps': [
+            {'type': 'buy_lootbug', 'note': 'buy the visible Lootbug'},
+        ],
+    },
+    'founders': {
+        'description': 'Claim Founders Bundle crates when the founders_crate watcher sees one on a fresh frame; bounded per run; each claim queues the urgent bomb rotation',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'founders_crate'}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Founders Bundle',
+        'order': 2,
+        'steps': [
+            {'type': 'claim_founders', 'note': 'claim visible Founders crates on fresh frames'},
+        ],
+    },
+    'freebies': {
+        'description': 'Open the Store, locate the Freebie Pack row with strict left-margin scrolling, claim banked packs with fresh verification and close the menu safely',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'freebie_gauge', 'cooldown_s': 300},
+                     {'every_s': 10800}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Freebies',
+        'order': 3,
+        'steps': [
+            {'type': 'claim_freebies', 'note': 'claim the Freebie Pack in the Store'},
+        ],
+    },
+    'notices': {
+        'description': 'Save visible game notices and dismiss them with one tap each on fresh frames; bounded per run',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'notice_visible'}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Notices',
+        'order': 4,
+        'steps': [
+            {'type': 'dismiss_notices', 'note': 'save and dismiss visible game notices'},
+        ],
+    },
     # Steps shared by these workflows: close a menu left open by an earlier
     # abort, open the main menu, and close the page again at the end.
     'craft_and_buy': {
@@ -2401,6 +2458,17 @@ WORKFLOWS = {
 # =========== Apply user_workflows.json overrides ===========
 _DEFAULT_WORKFLOWS = copy.deepcopy(WORKFLOWS)
 
+# Converted worker workflows took their startup choice from a startup_defaults
+# key. features/workflows.seed_saved_auto reads these tuples, and
+# load_workflow_definitions restores a missing shipped definition in a saved
+# user_workflows.json collection from an older version.
+WORKER_AUTO_SEEDS = {
+    "founders": ("FOUNDERS_ENABLED", False),
+    "lootbug": ("lootbug_enabled", False),
+    "freebies": ("freebies_enabled", False),
+    "notices": ("NOTICES_ENABLED", False),
+}
+
 
 def max_if_depth():
     """settings.WORKFLOWS_MAX_IF_DEPTH (levels of nested if steps), default 3."""
@@ -2456,13 +2524,30 @@ def check_watcher_names(data):
 
 
 def load_workflow_definitions():
-    """Load and validate a candidate without mutating active definitions."""
+    """Load and validate a candidate without mutating active definitions.
+
+    A collection saved by a previous version can lack the converted worker
+    workflows. Add their shipped definitions at load time (their Auto switch
+    still comes from the saved choice) and warn once; a saved definition for a
+    worker slug stays exactly as the user saved it."""
     p = BASE_DIR / "config" / "user_workflows.json"
-    data = read_json(p) if p.exists() else copy.deepcopy(_DEFAULT_WORKFLOWS)
-    if isinstance(data, dict):
-        for slug, workflow in data.items():
-            if isinstance(workflow, dict) and "triggers" not in workflow:
-                _translate_old_workflow(slug, workflow)
+    if p.exists():
+        data = read_json(p)
+        restored = []
+        if isinstance(data, dict):
+            for slug in WORKER_AUTO_SEEDS:
+                if slug not in data and slug in _DEFAULT_WORKFLOWS:
+                    data[slug] = copy.deepcopy(_DEFAULT_WORKFLOWS[slug])
+                    restored.append(slug)
+            for slug, workflow in data.items():
+                if isinstance(workflow, dict) and "triggers" not in workflow:
+                    _translate_old_workflow(slug, workflow)
+            if restored:
+                warnings.warn(
+                    "user_workflows.json lacked converted worker workflows; restored "
+                    + ", ".join(restored), RuntimeWarning)
+    else:
+        data = copy.deepcopy(_DEFAULT_WORKFLOWS)
     result = validate_workflows(data, max_if_depth=max_if_depth())
     check_watcher_names(result)
     return result

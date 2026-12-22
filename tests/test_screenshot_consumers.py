@@ -28,7 +28,11 @@ class WorkflowScreenshotTests(unittest.TestCase):
             "core.scroll": {"scroll": Mock()},
             "core.adb_helper": {"adb": Mock()},
             "core.game_state": {"is_game_running": Mock()},
-            "config.config_workflows": {"WORKFLOWS": {}},
+            # the real seeds: features read them from this module at import time
+            "config.config_workflows": {
+                "WORKFLOWS": {},
+                "WORKER_AUTO_SEEDS": load("workflow_seed_source",
+                                          "config/config_workflows.py").WORKER_AUTO_SEEDS},
         }.items():
             module = types.ModuleType(name)
             module.__dict__.update(attrs)
@@ -65,9 +69,6 @@ class WorkflowScreenshotTests(unittest.TestCase):
 class ConsumerSlotTests(unittest.TestCase):
     def setUp(self):
         self.settings = types.ModuleType("config.settings")
-        self.settings.FREEBIES_CHECK_INTERVAL_S_FIRST = 300
-        self.settings.FREEBIES_CHECK_INTERVAL_S_SLOW = 900
-        self.settings.FREEBIES_SAFETY_INTERVAL_S = 10800
         self.settings.FREEBIES_GAUGE_TRIGGER = 0.75
         state = types.ModuleType("config.app_state")
         self.cache = types.ModuleType("core.screen_cache")
@@ -91,7 +92,7 @@ class ConsumerSlotTests(unittest.TestCase):
 
     def test_freebies_always_requests_fresh_own_full_screenshot(self):
         self.assertIsNone(self.freebies._fresh_screen())
-        self.cache.get_screen.assert_called_once_with("freebie_scr", max_age=0.0, force=True, color=True)
+        self.cache.get_screen.assert_called_once_with("wf_scr", max_age=0.0, force=True, color=True)
         self.freebies.tap.assert_not_called()
 
 

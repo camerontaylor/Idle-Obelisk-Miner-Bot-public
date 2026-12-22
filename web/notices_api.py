@@ -6,7 +6,7 @@ from config import settings as s
 from core.notice_archive import NoticeArchive
 
 notices_bp = Blueprint("notices_api", __name__)
-# Share one archive lock between the worker and API without importing workers.
+# Share one archive lock with the notice workflow without importing it.
 archive = NoticeArchive(s.TEMP_DIR / "notices")
 
 

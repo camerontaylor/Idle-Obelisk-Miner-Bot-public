@@ -38,7 +38,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. `INPUT_METHOD` picks the backend below them: `adb` (default) or `grpc`. |
 | `core/poll.py` | Read-only waits on fresh frames (`poll_frames(screen, predicate, timeout_s, step_s, sleep, now)`): a failed capture is skipped, the poll count and the wall clock are bounded by the timeout, so a timeout costs the old fixed sleep. Used by the workflow `settle` field and the menu, floor, auto-fire and purchase waits. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). |
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
-| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
+| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
 | `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
@@ -61,154 +61,45 @@ conditions read these values.
 
 ## Implemented Features
 
-- **Notices:** independent cache-first worker and Controls switch. Saves color
-  notice crops before a single dismiss tap, then checks fresh screenshots until
-  no notice remains. Default interval: 45 minutes +/-15%; operational settings
-  are editable in WebUI, startup is OFF. Two masked frame variants support the
-  supplied level and decorated shard boxes at 900 x 1600. Persistent inbox below
-  Last Screenshot, manual acknowledgement, animated deletion, preview and a
-  cache-first detection test with fresh-capture fallback. Shared action lock, bounded chains and protection
-  against blind repeated taps. No OCR. Details: [Notices](NOTICES.md).
-- **Freebies:** visits are triggered passively (owner rule 2026-12-05:
-  prefer a main-page indicator over periodic navigation). The bottom-right
-  shop button fills green with the banked packs; the `freebie_gauge`
-  watcher (`features/watch_list.py`, every 10 s on mine frames) reads it
-  with `freebies.shop_fill()` and requests a visit at
-  `FREEBIES_GAUGE_TRIGGER` (default 0.75), again at most every
-  `FREEBIES_CHECK_INTERVAL_S_FIRST` while it stays high. Otherwise only a
-  safety-net visit runs `FREEBIES_SAFETY_INTERVAL_S` (default 3 h) after the
-  last visit or the worker start; unreadable gauges are logged at most every
-  10 min. `FREEBIES_CHECK_INTERVAL_S_SLOW` is unused. The rest of this
-  paragraph describes one visit (older text; tap count and scheduling
-  details above win). Each visit (under the shared action lock) opens the main
-  menu and the Store tile (`workflows/menu/permanent/store_tpl.png`; Store
-  ready = `freebie/store_loot_tables.png`), finds the Freebie Pack row by
-  `freebie/freebie_pack_label.png` (scrolling to the top and then slowly down
-  through `FREEBIES_CLAIM_ROI` if needed), reads "Banked N/2" with Smart
-  Craft's digit reader and taps Claim while a pack is banked and the button
-  is lit (at most two). A claim counts (state, statistics,
-  `FREEBIES_DIAMONDS_PER_CLAIM` gems, default 5) only when a fresh frame
-  shows a lower banked count or a dark Claim button; an unconfirmed claim is
-  logged and its frame saved to `temp/freebies_debug/`. The bottom-right
-  shop icon is not used (it can show a promotional sale), so
-  `FREEBIES_DETECT_ROI` and the icon templates are unused. The close button
-  is matched with `FREEBIES_CLOSE_TEMPLATE` inside `FREEBIES_CLOSE_ROI`.
-  Enabling wakes the worker for a prompt visit. After a completed visit the
-  next one is due in `FREEBIES_CHECK_INTERVAL_S_SLOW` (default 900 s; the
-  pack adds one claim per 10 min and banks two), after a failed visit (no
-  screenshot, menu, Store or row) in `FREEBIES_CHECK_INTERVAL_S_FIRST`
-  (default 300 s). Startup and reactivation start with FIRST; game-absent
-  retries remain capped at 30 seconds. Logs go through `FREEBIES_LOG_LEVEL`
-  (default TXT); the claim summary (`claimed N of M banked (confirmed)`)
-  through `FREEBIES_LOG_LEVEL_CLAIMED`. Both intervals are editable in the
-  WebUI and require a process restart.
-  Legacy `FREEBIES_CHECK_INTERVAL_S` migrates to FIRST, explicit new values win,
-  and SLOW uses its default when absent. Migration does not modify files until
-  settings are saved.
-- **Lootbugs:** detect `lootbug_tpl_*.png`, click, wait and capture a fresh
-  screenshot; then find `Lootbug/lootbug_buy_bonus.png` within
-  `LOOTBUG_BONUS_BUY_ROI` and tap at the match center. Wait
-  `LOOTBUG_POST_CLICK_DELAY_S` (default 2 seconds) before the first Buy scan. Buy ROI:
-  `(310, 370, 505, 672)`. If notifications obscure the Buy box, retry with fresh
-  screenshots every `LOOTBUG_BUY_RETRY_S` (default 3 seconds), up to
-  `LOOTBUG_BUY_MAX_ATTEMPTS` (default 5; integer 1-100). Missing screenshots
-  and failed Buy taps also consume attempts. After each successful ADB Buy tap,
-  wait `LOOTBUG_BUY_RETRY_S` and verify with a fresh own-slot screenshot. A still
-  visible Buy box or missing verification frame triggers another bounded attempt.
-  Count once only when that fresh post-tap frame no longer matches Buy; this
-  observes disappearance, not the actual reward. No Close tap is issued unless
-  `LOOTBUG_CLOSE_POPUP` is enabled (default off): then, after a verified Buy and
-  after exhausted attempts, a fresh frame is checked for
-  `LOOTBUG_POPUP_CLOSE_TEMPLATE` in `LOOTBUG_POPUP_CLOSE_ROI` and the X is tapped
-  if visible. Game layouts differ: the reference setup of
-  [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) shows a "Free" offer instead of
-  "Buy Checked" and uses `Lootbug/lootbug_free.png` as Buy template.
-  When no Lootbug is detected, also check for an existing Buy box and resume
-  its bounded search, including after a Founders interruption. Cached detections
-  are only hints; purchase taps always require a fresh match. Exhaustion aborts this cycle and
-  releases the action lock; the next regular scan uses the normal interval unless
-  Founders has become due. Optional `LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE`
-  (default OFF, editable in the Lootbug settings; process restart required)
-  triggers Founders only after all Buy attempts are exhausted. When Founders
-  automation is enabled, reset its deadline and wake its worker for an immediate
-  check after Lootbug releases the lock. When disabled, run one bounded manual
-  Founders chain under the already held action lock, starting with a fresh
-  `founders_scr` capture. The manual chain uses the Founders template, ROI,
-  tap settings and `FOUNDERS_MAX_CLAIMS_PER_CYCLE`; it never enables automation
-  or leaves automatic follow-up retries while disabled. Lootbug disable/stop
-  cancels recovery at action boundaries. Successful Buy dismissal and early
-  cancellation do not trigger recovery. Existing settings files need no migration
-  and keep the previous behavior until the option is enabled. No local user
-  settings are changed automatically.
-  Disabling/stopping or an enabled Founders check becoming due aborts early.
-  The action lock stays held only during this bounded search. There is
-  no automatic closing; obsolete close settings are removed.
-  The switch is ON/OFF only; the bot no longer selects bonuses or double-clicks.
-  Regular scan intervals use `LOOTBUG_INTERVAL_VARIANCE_PCT` (default +/-15%,
-  0 means fixed, bounded to 0-100%). After each cycle the worker draws exactly
-  one delay and publishes the same target time as `lootbug_next_check_ts`; the
-  status countdown derives from it. Busy, game-absent and Buy retries retain
-  their separate delays without this variance.
-  Enabled Founders checks due within `LOOTBUG_FOUNDERS_LOOKAHEAD_S` (default
-  5 seconds), overdue/uninitialized checks and pending Founders follow-ups
-  take priority. Lootbug yields without holding the action lock, retrying its
-  scheduling check after at most one second without interval variance. The
-  priority is rechecked after acquiring the lock and during Buy retries.
-  A zero lookahead still yields to due/pending checks; disabled Founders does
-  not block Lootbug. Attempt numbers, exhausted attempts and priority yields
-  are logged. Both new settings are configurable in the WebUI.
-  With the feature disabled, select the desired bonuses in the game and confirm
-  with Buy; the game remembers the selection. Enable **Remove lootbug gem
-  confirmation** in the game settings. Old bonus-selection settings are removed
-  on load/save; the previous default Buy ROI migrates to the new value. Other
-  custom ROIs are preserved.
-- **Founders:** independent worker in `features/founders.py`, with its own
-  switch, status tile, counters and countdown. The **Founders** WebUI section
-  (`founders`, `FOUNDERS_*`) provides separate scan interval, detection and click
-  settings. Independent of the Lootbug switch; both still share
-  `state.ingame_action_lock`.
-  Flow: detect the crate by colour (`_find_crate_by_color`: an orange emblem
-  ring of about 40 x 40 px with a blue strap on each side, inside
-  `FOUNDERS_DETECT_ROI`; score = weaker strap / 250 px, found at >= 0.6;
-  2026-12-03), falling back to `FOUNDERS_TEMPLATE` /
-  `FOUNDERS_MATCH_THRESHOLD` when the colour test finds nothing (the stock
-  template does not match the animated balloon at 900 x 1600). Scans use
-  colour frames. Click once; immediately
-  force a fresh screenshot in `founders_scr` after every successful tap and
-  handle any further bundle under the same action lock. No shared cached frame
-  is used for follow-ups and there is no post-click sleep or closing logic.
-  `FOUNDERS_MAX_CLAIMS_PER_CYCLE` (default 3; integer 1-100) caps each chain;
-  even its final tap gets a fresh recheck. If a detected bundle tap fails,
-  a bundle remains or that fresh capture fails, release the lock and schedule a short retry capped by
-  `FOUNDERS_BUSY_RETRY_S`; Lootbug continues yielding to the pending follow-up.
-  Failed taps never count or start another immediate recheck. Disable, stop
-  and reactivation stop the current chain at execution boundaries. The cap is
-  editable in the WebUI. Its template resides in `images/Founders/`,
-  so Lootbug image changes do not affect Founders.
-  Legacy `lootbug_founders` settings migrate to `founders` on load/API access;
-  previously inherited Lootbug overrides are copied, and explicit Founders
-  values take precedence. Saving writes only the new format and removes
-  obsolete Founders popup settings.
-  `FOUNDERS_ENABLED` belongs to **Startup Defaults** (`startup_defaults`) and
-  controls the initial value; the dashboard switch only changes
-  `state.founders_enabled` at runtime.
-  Startup and each runtime activation use `FOUNDERS_CHECK_INTERVAL_S_FIRST`
-  (default 180 seconds) until the first template detection. That detection
-  immediately selects `FOUNDERS_CHECK_INTERVAL_S_SLOW` (default 3000 seconds),
-  including when the tap fails; failed taps still do not increase counters.
-  A later regular scan without a bundle returns to FIRST (fast checks) until
-  the next detection selects SLOW again. Immediate fresh rechecks after taps
-  do not reset SLOW; unavailable screenshots do not change the phase.
-  Restarting or disabling and enabling resets
-  the phase and activation wakes the worker for a prompt scan. Busy/game-absent
-  retries keep their shorter delays. Both intervals are editable in the WebUI
-  and require a process restart. Legacy `FOUNDERS_CHECK_INTERVAL_S` migrates
-  to FIRST; explicit new values win and SLOW uses its default when absent.
-  Logs show startup interval values, FIRST on reactivation, transitions back to
-  FIRST after misses and to SLOW after detection, and each next-check delay with mode and scheduling reason
-  (`ok`, `busy`, `no_game`, `pending`), fresh rechecks and chain limits.
-  These use the configured Founders log routing;
-  busy scheduling uses `FOUNDERS_LOG_LEVEL_BUSY`.
+- **Notices:** `features/notices.py` provides a read-only `check(frame)` for the
+  `notice_visible` watcher (every 30 s, `needs_mine=False`) and a bounded
+  `dismiss(cancelled, log)` step (`dismiss_notices`). Fresh workflow frames come
+  from `wf_scr`; each notice is archived under `workflows.take_lock()` before
+  its single dismiss tap, then rechecked on a fresh frame after
+  `NOTICES_POST_CLICK_DELAY_S`. A failed archive can therefore leave the run
+  holding the lock without sending input. The shipped `notices` workflow is
+  off by default. If notices remain after the per-run tap cap, the step queues
+  one follow-up run keeping the run origin (a watcher follow-up stops when
+  Auto is off; a manual run stays manual). The persistent inbox under **More**,
+  acknowledgement, preview, archive size limit and cache-first test detection
+  remain unchanged. No OCR. Details: [Notices](NOTICES.md).
+- **Freebies:** the `freebie_gauge` watcher reads the shop button every 10 s and
+  the shipped `freebies` workflow owns the visit. Its triggers are the gauge
+  watcher (`FREEBIES_GAUGE_TRIGGER`, default 0.75, 300 s cooldown) and a fixed
+  `every_s: 10800` (3 h) timer. The `claim_freebies` step opens the Store,
+  reads "Banked N/2", claims confirmed packs (state, statistics,
+  `FREEBIES_DIAMONDS_PER_CLAIM`) and closes the menu; failed or unconfirmed
+  frames are saved to `temp/freebies_debug/`. Freebie-Gems statistics follow
+  the workflow Auto switch (`freebies_workflow_stats_active`), so disabling Auto
+  pauses uptime and claim recording. `freebies.py` exposes the claim action and
+  `shop_fill()`.
+- **Lootbug:** the `lootbug_visible` watcher (2 s, also hits on an open Buy
+  dialog or banked counter) and the shipped `lootbug` workflow own the flow.
+  After an exhausted Buy search the watcher ignores an open Buy dialog for
+  60 s, while a visible Lootbug still hits (a banked counter only when the
+  dialog is not matched). The watcher scans
+  without the action lock; the workflow's `buy_lootbug` step takes a fresh
+  workflow frame and uses the Lootbug action helpers for the bounded Buy
+  search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`, and
+  `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while the
+  workflow waits for the lock.
+- **Founders:** the `founders_crate` watcher (colour ring and blue straps,
+  `needs_mine=False`, no open menu) and the shipped `founders` workflow own the
+  flow. `features/founders.py` provides the guarded crate check and
+  `claim_founders` step; each successful tap gets a fresh `wf_scr` recheck up to
+  `FOUNDERS_MAX_CLAIMS_PER_CYCLE` and queues the urgent bomb rotation as a
+  follow-up. Failed taps do not count; the workflow Auto switch controls its
+  trigger.
 - **Stats export** (2026-12-17): workflow "Stats: export JSON" (step
   `stats_export`, `features/stats_export.py`; off by default) runs the in-game
   "Export Stats To JSON" and reads the JSON from the emulator clipboard over
@@ -628,14 +519,10 @@ never read at import time).
 
 ## Dashboard Scan Countdowns
 
-The Freebie, Lootbug, Founders and Notices status tiles use a fixed,
+The Level, floor, Smart Craft and Emulator status tiles use a fixed,
 single-line footer: a slim progress track and compact `m:ss` / `h:mm:ss`
 countdown. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
-The Level tile has no countdown: its watcher runs every 5 s and the tile shows the
-reading with its last-detection age (or `Setup` / the last error) in a plain muted line.
-The Notices tile shows red `OFF` while disabled and the saved notice count while
-enabled. The inbox count and saved notices remain available while disabled.
-Level setup issues use `Setup` in that plain footer. Last-detection/scan ages and errors remain in
+Level setup issues use `Setup`. Last-detection/scan ages and errors remain in
 the footer tooltip and accessible label instead of extending the tile height.
 All visible countdown text stays dim grey, including Ready; status colors apply
 to the bar. Countdown initialization replaces the entire footer even when a
@@ -649,8 +536,9 @@ CSS transform. Unchanged status value markup is retained. There is no added
 polling loop or full status-panel replacement. Progress fills from the first
 observed remaining time for a deadline to its expiry; a changed deadline or
 feature reactivation resets it. Reloading the page starts a new observation.
-The remaining time always comes from the worker's published schedule, including
-variance and busy retries. The Notices state now also exposes `next_check_ts`.
+The remaining time always comes from the owner's published schedule, including
+variance and busy retries. Freebies, Lootbug, Founders and Notices no longer have
+Home tiles or countdowns; their workflows show Auto state and watcher schedule.
 Reduced-motion preferences disable the short transform transition.
 
 Regression tests: `tests/test_dashboard_status.cjs` and
@@ -680,8 +568,10 @@ disabled states, compact times and tooltip details without game access.
   at import time. Later assignments would not update values already copied
   through `from ... import ...`.
 - Workflows: after validation, `config/user_workflows.json` replaces the Python
-  defaults completely, without a deep merge. `{}` is a valid empty workflow
-  collection. A missing file selects built-in defaults.
+  defaults completely, without a deep merge, except that a saved collection
+  missing `founders`, `lootbug`, `freebies` or `notices` gets those shipped
+  definitions restored at load (a saved definition for the slug is kept) with
+  one warning. A missing file selects built-in defaults.
 - **Reload only reloads workflows. General settings require a process restart.**
   The API initially saves only the JSON files.
 - Persistent statistics: `gem_statistics.json`; screenshots: `temp/`; file log:
@@ -733,28 +623,30 @@ rationale is not documented:
   disabled variation, plain taps, ADB failures and API/configuration round trips
   without game access. The dashboard editor tests cover rendering and saving
   the new controls. Real-game registration of the varied holds is unverified.
-- Feature workers are daemon threads. Game actions normally coordinate through
-  `state.ingame_action_lock`; pure detection does not need this lock. Freebies
-  waits for it; Workflows postpone if it is busy. A scheduled workflow runs
+- Game actions normally coordinate through
+  `state.ingame_action_lock`; pure detection does not need this lock. Workflows
+  postpone if it is busy. A scheduled workflow runs
   its checks without the lock and takes it at its first input (owner
   2026-12-13; `core.tapper.set_lock_hook` -> `workflows._lock_at_input`): a
-  run that sends no input never holds it, a busy lock at that first input
+  run that sends no input never holds it, except `dismiss_notices`, which
+  takes the lock before archiving its first notice, so an archive failure can
+  leave that run holding the lock without sending input; a busy lock at that
+  first input
   postpones the run, and an input from elsewhere during its checks makes the
   run start over under the lock. Dashboard runs and reserved locks
   (`action_hold`) take it at the start; nested calls share the outer run's
-  lock. `state.workflow_lock_holder` names the workflow holding it. Lootbug scans without the
-  lock and takes it only when a lootbug is visible, waiting up to
-  `LOOTBUG_LOCK_WAIT_S` (listed in `state.workflows_waiting`, so Smart Craft
-  yields) and re-detecting on a fresh frame after a wait.
+  lock. `state.workflow_lock_holder` names the workflow holding it. The
+  `lootbug_visible`, `freebie_gauge`, `founders_crate` and `notice_visible`
+  watchers scan without the lock; when a hit queues a workflow that needs the
+  lock, the engine lists it in `state.workflows_waiting` while it waits, so
+  Smart Craft yields. The step takes a fresh workflow frame under the lock.
 - Global pause ("Pause after current", commands `automation_pause` and
   `automation_resume` from the dashboard, `automation_pause_toggle` for scripts;
   runtime flag `state.automation_paused`, not persisted): every feature checks
   the flag right before it takes `state.ingame_action_lock` for new work and
   takes its postpone path instead (Workflows: the scheduler starts nothing and
-  keeps queued manual runs on the trigger queue; Smart Craft returns `paused`;
-  Lootbug and Founders
-  `busy`; Notices `retry`; Freebies waits and re-checks the flag after it got
-  the lock). Work already holding the lock finishes: nested `call_workflow`,
+  keeps queued manual runs on the trigger queue; Smart Craft returns `paused`).
+  Work already holding the lock finishes: nested `call_workflow`,
   Smart Craft's re-lock after a yield (it stops yielding while paused) and the
   floor-trip return when Smart Craft is switched off are not gated. The
   dashboard derives *Pausing…* from `action_lock.locked`. A new feature that
@@ -1571,9 +1463,9 @@ File timestamps up to 50 ms ahead of Python's wall clock
 are treated as age zero to tolerate Windows timestamp precision/rounding;
 larger future offsets and expired frames remain invalid. This also prevents
 the viewer from rejecting just-published PNGs with slightly negative ages.
-If the shared cache is unavailable, Lootbug and Founders
-capture only in their own slots. Forced or failed fresh captures never return
-old images as a fallback. Rainbow Check receives its color image directly from
+If the shared cache is unavailable, converted workflow steps capture fresh
+frames in the workflow slot (`wf_scr`). Forced or failed fresh captures never
+return old images as a fallback. Rainbow Check receives its color image directly from
 the validated capture/cache access. The dashboard displays an independent copy
 of the last valid image and may therefore still show an older frame. Run
 Detection serializes its checks; exhausted capture retries preserve the
@@ -1599,20 +1491,16 @@ Settings, logging and verification details: [Screenshots](SCREENSHOTS.md).
 - For settings/workflow changes, consider the backend, editor fields, JSON
   format, reload behavior and dashboard state together. For feature changes,
   consider locks, screenshot age and menu/popup state.
-- Targeted Founders regression tests: `tests/test_founders.py`. Smart Craft
-  (number reading from the shipped glyphs, list-shift measurement, craft and
-  purchase verification, locking, settings): `tests/test_smart_craft.py`.
-  Freebie phase scheduling, logs, reactivation, migration and configuration API
-  regressions: `tests/test_freebies.py`; editor controls: `tests/test_dashboard_editors.cjs`.
-  Run `python -B -m unittest discover -s tests -v`. Tests cover migration,
-  configuration API, independent activation, exactly one click without a popup,
-  and locking/timing with simulated game access. There is no complete end-to-end
-  suite for all real game flows. Windows CI runs Python and JavaScript
-  regression tests.
-  `tests/test_lootbug.py` covers the Buy-box flow with post-tap verification,
-  ignored taps, existing-dialog recovery, obscured Buy box, missing screenshots,
-  tap failures, bounded retries, ON/OFF
-  and configuration migration without real game access.
+- Converted workflow regression tests: `tests/test_founders.py`,
+  `tests/test_lootbug.py`, `tests/test_freebies.py` and `tests/test_notices.py`
+  cover the `check(frame)` watchers, bounded steps, fresh-frame verification,
+  locking, cancellation, settings migration and retired timing keys without
+  real game access. Smart Craft (number reading from the shipped glyphs,
+  list-shift measurement, craft and purchase verification, locking, settings):
+  `tests/test_smart_craft.py`; editor controls:
+  `tests/test_dashboard_editors.cjs`. Run `python -B -m unittest discover -s
+  tests -v`. There is no complete end-to-end suite for all real game flows.
+  Windows CI runs Python and JavaScript regression tests.
   `tests/test_screen_cache.py` and `tests/test_screenshot_consumers.py` cover
   isolated capture paths, actual PNG decoding, failures/retries, concurrency,
   atomic replacement, device binding, all feature consumers, Run Detection,

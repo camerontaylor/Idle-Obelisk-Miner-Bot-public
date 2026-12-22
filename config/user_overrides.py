@@ -10,39 +10,44 @@ from config.json_store import document_lock, read_json, atomic_write_json
 def migrate_founders_settings(overrides: dict) -> dict:
     """Normalize legacy Founders settings without changing the input or disk.
 
-    Snapshot inherited Lootbug overrides once; explicit Founders values win.
-    After saving the normalized document, future Lootbug edits are independent.
+    Snapshot the surviving inherited Lootbug overrides once; explicit Founders
+    values win. Retired worker fields in the legacy `lootbug_founders` section
+    are ignored, and the old Founders switch seed is read by
+    `features.workflows.seed_saved_auto` from the raw document.
     """
     result = dict(overrides)
     legacy = result.pop("lootbug_founders", None)
     if isinstance(legacy, dict):
         founders = {}
-        lootbug = result.get("lootbug", {})
-        for suffix in (
-            "CHECK_INTERVAL_S", "BUSY_RETRY_S", "MATCH_THRESHOLD",
-            "SCREEN_REUSE_AGE_S", "TAP_JITTER_PX", "LOG_LEVEL_CLICK", "LOG_LEVEL_BUSY",
-        ):
-            key = "LOOTBUG_" + suffix
-            if key in lootbug:
-                founders["FOUNDERS_" + suffix] = lootbug[key]
+        lootbug = result.get("lootbug")
+        if isinstance(lootbug, dict):
+            for suffix in ("TAP_JITTER_PX", "LOG_LEVEL_CLICK"):
+                key = "LOOTBUG_" + suffix
+                if key in lootbug:
+                    founders["FOUNDERS_" + suffix] = lootbug[key]
         for key, value in legacy.items():
             if key.startswith("LOOTBUG_FOUNDERS_"):
-                founders[key.removeprefix("LOOTBUG_")] = value
-        founders.update(result.get("founders", {}))
-        result["founders"] = founders
-    if "founders" in result:
+                target = "FOUNDERS_" + key.removeprefix("LOOTBUG_FOUNDERS_")
+                if target in _FOUNDERS_SETTINGS:
+                    founders[target] = value
+        explicit = result.get("founders")
+        if isinstance(explicit, dict):
+            founders.update(explicit)
+        if founders or "founders" in result:
+            result["founders"] = founders
+    if isinstance(result.get("founders"), dict):
         founders = dict(result["founders"])
-        if "FOUNDERS_CHECK_INTERVAL_S" in founders:
-            founders.setdefault("FOUNDERS_CHECK_INTERVAL_S_FIRST",
-                                founders.pop("FOUNDERS_CHECK_INTERVAL_S"))
-        if "FOUNDERS_ENABLED" in founders:
-            startup = dict(result.get("startup_defaults", {}))
-            startup.setdefault("FOUNDERS_ENABLED", founders.pop("FOUNDERS_ENABLED"))
-            result["startup_defaults"] = startup
-        for key in ("FOUNDERS_CLOSE_ROI", "FOUNDERS_CLOSE_TEMPLATE", "FOUNDERS_POST_CLICK_DELAY_S"):
+        for key in ("FOUNDERS_ENABLED", "FOUNDERS_CLOSE_ROI",
+                    "FOUNDERS_CLOSE_TEMPLATE", "FOUNDERS_POST_CLICK_DELAY_S"):
             founders.pop(key, None)
         result["founders"] = founders
     return result
+
+
+_FOUNDERS_SETTINGS = frozenset({
+    "FOUNDERS_MAX_CLAIMS_PER_CYCLE", "FOUNDERS_DETECT_ROI",
+    "FOUNDERS_TAP_JITTER_PX", "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
+})
 
 
 def validate_screenshot_settings(values: dict) -> dict:
@@ -94,12 +99,6 @@ def normalize_user_settings(overrides: dict) -> dict:
             startup["detect_level_enabled"] = level.pop("DETECT_LEVEL_ENABLED")
             result["startup_defaults"] = startup
         result["detect_level"] = level
-    if "freebies" in result:
-        freebies = dict(result["freebies"])
-        if "FREEBIES_CHECK_INTERVAL_S" in freebies:
-            freebies.setdefault("FREEBIES_CHECK_INTERVAL_S_FIRST",
-                                freebies.pop("FREEBIES_CHECK_INTERVAL_S"))
-        result["freebies"] = freebies
     if "screenshot_capture" in result:
         result["screenshot_capture"] = validate_screenshot_settings(result["screenshot_capture"])
     if "lootbug" in result:
@@ -331,8 +330,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
 
     freebies = overrides.get("freebies", {})
     _freebies_keys = (
-        "FREEBIES_CHECK_INTERVAL_S_FIRST", "FREEBIES_CHECK_INTERVAL_S_SLOW",
-        "FREEBIES_GAUGE_TRIGGER", "FREEBIES_SAFETY_INTERVAL_S",
+        "FREEBIES_GAUGE_TRIGGER",
         "FREEBIES_DETECT_ROI",
         "FREEBIES_CLAIM_ROI",
         "FREEBIES_MATCH_THRESHOLD",
@@ -359,12 +357,8 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
 
     lootbug = overrides.get("lootbug", {})
     _lootbug_keys = (
-        "LOOTBUG_CHECK_INTERVAL_S",
-        "LOOTBUG_INTERVAL_VARIANCE_PCT",
-        "LOOTBUG_BUSY_RETRY_S",
         "LOOTBUG_DETECT_ROI",
         "LOOTBUG_MATCH_THRESHOLD",
-        "LOOTBUG_SCREEN_REUSE_AGE_S",
         "LOOTBUG_TAP_JITTER_PX",
         "LOOTBUG_POST_CLICK_DELAY_S",
         "LOOTBUG_LOG_LEVEL",
@@ -376,8 +370,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "LOOTBUG_BONUS_BUY_ROI",
         "LOOTBUG_BONUS_TAP_JITTER_PX",
         "LOOTBUG_BUY_RETRY_S",
-        "LOOTBUG_BUY_MAX_ATTEMPTS", "LOOTBUG_FOUNDERS_LOOKAHEAD_S",
-        "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE",
+        "LOOTBUG_BUY_MAX_ATTEMPTS",
         "LOOTBUG_CLOSE_POPUP", "LOOTBUG_POPUP_CLOSE_TEMPLATE", "LOOTBUG_POPUP_CLOSE_ROI",
         "LOOTBUG_BANK_TEMPLATE", "LOOTBUG_BANK_ROI", "LOOTBUG_BANK_THRESHOLD",
     )
@@ -394,12 +387,9 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
 
     founders = overrides.get("founders", {})
     for key in (
-        "FOUNDERS_CHECK_INTERVAL_S_FIRST", "FOUNDERS_CHECK_INTERVAL_S_SLOW",
-        "FOUNDERS_BUSY_RETRY_S",
         "FOUNDERS_MAX_CLAIMS_PER_CYCLE",
-        "FOUNDERS_DETECT_ROI", "FOUNDERS_TEMPLATE", "FOUNDERS_MATCH_THRESHOLD",
-        "FOUNDERS_SCREEN_REUSE_AGE_S", "FOUNDERS_TAP_JITTER_PX",
-        "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK", "FOUNDERS_LOG_LEVEL_BUSY",
+        "FOUNDERS_DETECT_ROI", "FOUNDERS_TAP_JITTER_PX",
+        "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
     ):
         if key in founders:
             value = founders[key]
@@ -437,16 +427,8 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
             settings_globals[target] = sd[key]
     for key, value in overrides.get("notices", {}).items():
         settings_globals[key] = tuple(int(c) for c in value) if key == "NOTICES_DETECT_ROI" else value
-    if "NOTICES_ENABLED" in sd:
-        settings_globals["NOTICES_ENABLED"] = sd["NOTICES_ENABLED"]
     if "STAR_CATCHER_ENABLED" in sd:
         settings_globals["STAR_CATCHER_ENABLED"] = bool(sd["STAR_CATCHER_ENABLED"])
-    if "FOUNDERS_ENABLED" in sd:
-        settings_globals["FOUNDERS_ENABLED"] = bool(sd["FOUNDERS_ENABLED"])
-    if "freebies_enabled" in sd:
-        settings_globals["FREEBIES_ENABLED_DEFAULT"] = bool(sd["freebies_enabled"])
-    if "lootbug_enabled" in sd:
-        settings_globals["LOOTBUG_ENABLED_DEFAULT"] = bool(sd["lootbug_enabled"])
     if "detect_level_enabled" in sd:
         settings_globals["DETECT_LEVEL_ENABLED"] = bool(sd["detect_level_enabled"])
     if "detect_floor_enabled" in sd:

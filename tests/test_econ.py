@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 import config.settings as s
+from tests.frame_helpers import isolate_temp
 from config import config_workflows as cw, strategies
 from features import econ, floors, workflows
 from features.policy import strategy
@@ -438,6 +439,7 @@ class PassiveMaxFloorTest(unittest.TestCase):
     """Owner 2026-12-09 21:50: no Floor Select opening for the deepest floor
     (FLOOR_PANEL_READ off); it follows the exact floors seen passively."""
     def setUp(self):
+        isolate_temp(self, "econ-")
         scratch_state(self)
         econ.reset_after_prestige()
         self.addCleanup(econ.reset_after_prestige)

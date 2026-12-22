@@ -17,7 +17,8 @@ ORDER = (
     "star_buff_start", "star_buff_end", "exp_buff", "buff_bomb_recharge",
     "starburst_buff", "resource_panel", "buff_zone_capture", "drone_pause",
     "super_star_log", "rainbow", "stats_panel_closed",
-    "challenge_ready", "freebie_gauge",
+    "challenge_ready", "freebie_gauge", "lootbug_visible", "founders_crate",
+    "notice_visible",
 )
 EVERY_S = {
     "game_running": 1.5,
@@ -28,7 +29,11 @@ EVERY_S = {
     "resource_panel": 0.0, "buff_zone_capture": 1.0, "drone_pause": 2.0,
     "super_star_log": 2.0, "rainbow": 2.0, "stats_panel_closed": 30.0,
     "challenge_ready": 30.0, "freebie_gauge": 10.0,
+    "lootbug_visible": 2.0, "founders_crate": 10.0, "notice_visible": 30.0,
 }
+NEEDS_MINE = {name: name not in ("game_running", "stars", "floor_banner",
+                                 "lootbug_visible", "founders_crate",
+                                 "notice_visible") for name in ORDER}
 CHECKS = {
     "game_running": ("core.game_state", "check", 1.5, False),
     "stars": ("features.stars", "check", 0.0, False),
@@ -49,8 +54,10 @@ CHECKS = {
     "rainbow": ("features.catcher", "rainbow_detect", 2.0, True),
     "stats_panel_closed": ("features.buff_zone", "panel_closed_detect", 30.0, True),
     "challenge_ready": ("features.challenges", "detect", 30.0, True),
-    # Temporary wrapper until the freebies workflow carries the row in PR 5.
-    "freebie_gauge": ("features.watch_list", "_freebie_gauge", 10.0, True),
+    "freebie_gauge": ("features.freebies", "check", 10.0, True),
+    "lootbug_visible": ("features.lootbug", "check", 2.0, False),
+    "founders_crate": ("features.founders", "check", 10.0, False),
+    "notice_visible": ("features.notices", "check", 30.0, False),
 }
 
 
@@ -141,7 +148,10 @@ class WatchListWiringTest(unittest.TestCase):
         "rainbow": ("features.catcher", "rainbow_detect"),
         "stats_panel_closed": ("features.buff_zone", "panel_closed_detect"),
         "challenge_ready": ("features.challenges", "detect"),
-        "freebie_gauge": ("features.freebies", "gauge_detect"),
+        "freebie_gauge": ("features.freebies", "check"),
+        "lootbug_visible": ("features.lootbug", "check"),
+        "founders_crate": ("features.founders", "check"),
+        "notice_visible": ("features.notices", "check"),
     }
 
     def build_mocked(self, errors=None):
@@ -167,10 +177,7 @@ class WatchListWiringTest(unittest.TestCase):
             self.assertTrue(callable(w.check), w.name)
         for w in ws:
             mock = mocks[w.name]
-            if w.name == "freebie_gauge":
-                mock.assert_called_once_with(frame.img, frame.gray, frame.ts)
-            else:
-                mock.assert_called_once_with(frame)
+            mock.assert_called_once_with(frame)
 
     def test_each_frame_is_offered_to_the_floor_tracker(self):
         mocks, _ws = self.build_mocked()
@@ -304,11 +311,11 @@ class RealWatchListFrameTest(unittest.TestCase):
         from pathlib import Path
 
         import cv2
-        import numpy as np
 
         import config.settings as s
-        from core import frames, game_state, vision
-        from features import buff_zone, detect_floor, detect_level, stars
+        from core import frames, game_state
+        from features import (buff_zone, detect_floor, detect_level, floors, founders,
+                              freebies, lootbug, stars, workflows)
 
         saved_state = {k: v for k, v in vars(state).items() if not k.startswith("__")}
 
@@ -321,17 +328,40 @@ class RealWatchListFrameTest(unittest.TestCase):
 
         self.addCleanup(restore_state)
 
-        tpl = cv2.imread(str(Path(vision.IMG_DIR) / "game_running.png"), cv2.IMREAD_GRAYSCALE)
+        root = Path(__file__).resolve().parent.parent
+        data = root / "tests" / "data"
+        # Real mine frame with the HUD game-running badge, star buff icon and
+        # zodiac telescope box, plus real crops/templates for the converted
+        # Freebies, Lootbug, Founders and Notices watcher rows.
+        img = cv2.imread(str(data / "targets" / "mine_hud_virgo_floor12.png"))
+        self.assertIsNotNone(img)
+        self.assertEqual(img.shape, (1600, 900, 3))
+        gauge = cv2.imread(str(data / "freebies" / "mine_gauge_full.png"))
+        self.assertIsNotNone(gauge)
+        x1, y1, x2, y2 = freebies._SHOP_FILL_STRIP
+        img[y1:y2, x1:x2] = gauge[y1:y2, x1:x2]
+        crate = cv2.imread(str(data / "founders" / "founders_crate_beach.png"))
+        self.assertIsNotNone(crate)
+        m = founders._find_crate_by_color(crate, (110, 201, 753, 1021))
+        self.assertTrue(m["found"], m)
+        cx, cy = int(m["cx"]), int(m["cy"])
+        img[cy - 80:cy + 80, cx - 80:cx + 80] = crate[cy - 80:cy + 80, cx - 80:cx + 80]
+        tpl = cv2.imread(str(root / "images" / "Lootbug" / "lootbug_tpl_1.png"))
         self.assertIsNotNone(tpl)
-        img = np.zeros((1600, 900, 3), dtype=np.uint8)
         h, w = tpl.shape[:2]
-        x, y = 8, 3
-        img[y:y + h, x:x + w] = cv2.cvtColor(tpl, cv2.COLOR_GRAY2BGR)
+        img[750:750 + h, 540:540 + w] = tpl
+        notice = cv2.imread(str(root / "images" / "Notices" / "level_frame.png"))
+        self.assertIsNotNone(notice)
+        img[772:772 + notice.shape[0], :notice.shape[1]] = notice
+
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         self.assertTrue(game_state._match(gray)[0]["found"])
+        self.assertTrue(floors.star_buff(gray))
+        self.assertIsNotNone(floors.hud_sign_crop(img, gray))
 
         with contextlib.ExitStack() as stack:
             tmp = stack.enter_context(tempfile.TemporaryDirectory())
+            stack.enter_context(patch.object(state, "star_floor_active", True, create=True))
             for target, name, value in (
                     (s, "TEMP_DIR", Path(tmp)),
                     (state, "game_running", False),
@@ -342,10 +372,10 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (state, "detect_floor_enabled", True),
                     (state, "current_level", None),
                     (state, "current_level_ts", 0.0),
-                    (state, "current_floor", None),
+                    (state, "current_floor", 17),
                     (state, "current_floor_stale", False),
-                    (state, "current_floor_source", ""),
-                    (state, "current_floor_ts", 0.0),
+                    (state, "current_floor_source", "look"),
+                    (state, "current_floor_ts", 100.0),
                     (state, "detect_floor_next_check_ts", 0.0),
                     (state, "watcher_status", []),
                     (watch_list, "_LIST", None),
@@ -366,7 +396,23 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (detect_floor, "_learned", detect_floor._learned),
                     (detect_floor, "bot_log", lambda *a, **k: None),
                     (detect_level, "bot_log", lambda *a, **k: None),
-                    (buff_zone, "bot_log", lambda *a, **k: None)):
+                    (buff_zone, "bot_log", lambda *a, **k: None),
+                    (floors, "_parked_floor", 17),
+                    (floors, "_parked_final", False),
+                    (floors, "_hud_sign", {
+                        "floor": None, "ref": None, "cand": None,
+                        "misses": 0, "frame_ts": 0.0, "rotated": False}),
+                    (floors, "_buff_misses", 0),
+                    (floors, "_buff_miss_since", 0.0),
+                    (floors, "_buff_eval_ts", 0.0),
+                    (floors, "bot_log", lambda *a, **k: None),
+                    (lootbug, "_grainbow_floor", lambda: False),
+                    (freebies, "_gauge_failures", 0),
+                    (freebies, "_gauge_fail_log_ts", 0.0),
+                    (freebies, "_gauge_full_episode", False),
+                    (freebies, "bot_log", lambda *a, **k: None),
+                    (founders, "bot_log", lambda *a, **k: None),
+                    (workflows, "on_watcher_hit", Mock())):
                 stack.enter_context(patch.object(target, name, value))
             buff_zone.reset()
             try:
@@ -382,6 +428,14 @@ class RealWatchListFrameTest(unittest.TestCase):
                 buff_zone.reset()
 
             self.assertTrue(state.game_running)
+            self.assertTrue(floors._hud_sign["ref"] is not None)
+            self.assertFalse(floors._hud_sign["rotated"])
+            self.assertEqual(floors._buff_eval_ts, times[-1])
+            self.assertTrue(state.star_floor_active)
+            hit_names = {c.args[0] for c in workflows.on_watcher_hit.call_args_list}
+            for name in ("lootbug_visible", "founders_crate",
+                         "freebie_gauge", "notice_visible"):
+                self.assertIn(name, hit_names)
             for w in ws:
                 with self.subTest(name=w.name):
                     self.assertEqual(w.errors, 0, w.last_error)

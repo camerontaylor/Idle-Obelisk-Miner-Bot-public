@@ -12,6 +12,144 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Workers to workflows (PR 5; code `27d4f1e9` Founders, `bb85cbd2` Lootbug, `0236d0ca` Freebies, `279f8fef` Notices; branch `frame-loop/5-workers`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 5. Founders,
+  Lootbug, Freebies and Notices still ran as independent daemon workers with
+  their own timers, switches, start/wake logic and dashboard tiles, beside the
+  frame loop and the workflow trigger engine.
+- Change: Founders, Lootbug, Freebies and Notices are now shipped workflows
+  (all off by default): `founders` on `founders_crate`, `lootbug` on
+  `lootbug_visible`, `freebies` on `freebie_gauge` (300 s cooldown) plus a
+  fixed 3 h timer, and `notices` on `notice_visible` (every 30 s). Each runs
+  one bounded step (`claim_founders`, `buy_lootbug`, `claim_freebies`,
+  `dismiss_notices`) on fresh `wf_scr` frames under the workflow lock. Founders
+  queues the urgent bomb rotation after each claim; Lootbug no longer has a
+  separate Founders priority; Notices uses `workflows.take_lock()` before its
+  first archive attempt and queues one follow-up run when notices remain.
+  `WORKER_AUTO_SEEDS` carries the old `startup_defaults` choices into missing
+  workflow Auto entries before retirement. Removed worker threads, startup
+  wake logic, dashboard tiles/switches/countdowns and state fields. The
+  persistent Notices inbox and More badge stay; Freebie-Gems statistics follow
+  the `freebies` workflow Auto switch. Updated settings descriptions, README,
+  [NOTICES.md](NOTICES.md), [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) and the
+  watcher build plan.
+- Retired settings (migration keeps saved files readable until the next save):
+  `FOUNDERS_ENABLED`, `FOUNDERS_CHECK_INTERVAL_S`,
+  `FOUNDERS_CHECK_INTERVAL_S_FIRST`, `FOUNDERS_CHECK_INTERVAL_S_SLOW`,
+  `FOUNDERS_BUSY_RETRY_S`, `FOUNDERS_TEMPLATE`, `FOUNDERS_MATCH_THRESHOLD`,
+  `FOUNDERS_SCREEN_REUSE_AGE_S`, `FOUNDERS_LOG_LEVEL_BUSY`;
+  `LOOTBUG_CHECK_INTERVAL_S`, `LOOTBUG_INTERVAL_VARIANCE_PCT`,
+  `LOOTBUG_BUSY_RETRY_S`, `LOOTBUG_LOCK_WAIT_S`,
+  `LOOTBUG_SCREEN_REUSE_AGE_S`, `LOOTBUG_SHARED_SCREEN_SLOT`,
+  `LOOTBUG_OWN_SCREEN_SLOT`, `LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE`,
+  `LOOTBUG_FOUNDERS_LOOKAHEAD_S`; `FREEBIES_CHECK_INTERVAL_S`,
+  `FREEBIES_CHECK_INTERVAL_S_FIRST`, `FREEBIES_CHECK_INTERVAL_S_SLOW`,
+  `FREEBIES_SAFETY_INTERVAL_S`; `NOTICES_ENABLED`,
+  `NOTICES_CHECK_INTERVAL_S`, `NOTICES_INTERVAL_VARIANCE_PCT`,
+  `NOTICES_RETRY_S`.
+- Decisions: the action lock is still taken at the first workflow input, so
+  watcher scans stay lock-free and Smart Craft yields via
+  `workflows_waiting`; failed taps never count; the Notices archive must be
+  saved before its tap; no local configuration files were changed.
+- Review round 1 (`bac2614d` PR 3 merge; `4031ae61` startup import;
+  `2f9b4d05` watcher real-frame checks and 30 s `notice_visible`; `60b7edb3`
+  Lootbug normal step outcomes; `1284a932` Freebies leave-after-tap and
+  context restore; `a54830e4` restored real-frame Store/Founders/Lootbug
+  tests; `15266daa` diagnostic Gem statistics tests; `cd553f81` legacy
+  Founders settings migration; `cf3eb227` hit accounting; `055dddc0` legacy
+  Founders Auto seeding; `3ec7ec1f` live screenshot slot lists; `7c03ecb0`
+  startup test restores `state.cfg` for replay tests): fixed the bot
+  startup crash, made Lootbug and other watchers read the grey shared Frame
+  with real templates and let errors propagate, stopped Lootbug normal
+  outcomes from being step failures, made Freebies leave the Store only after
+  this run tapped and restored `_ctx` on exceptions, restored the real-frame
+  Store and audited action tests, ported the two Freebies statistics
+  integration tests to the workflow switch, added saved-choice seeding and
+  hit-accounting tests, and replaced dead worker slots in
+  `SCREENSHOT_VIEWER_FILES`, the web fallbacks, the stuck-guard frame list
+  and the dashboard help text.
+- Verified (simulated, targeted): feature/trigger/statistics/screenshot group
+  219 tests OK; config/workflow-engine/strategy group 317 tests OK; remaining
+  feature consumers 533 tests OK and `tests.test_autoplay` 178 tests OK in its
+  own run (a parallel run under CPU load had timing-only Event tests fail);
+  dashboard JavaScript 86 tests OK; `test_bot_startup` with `test_replay` and
+  `test_incident_deep_delve_menu_retry` 20 tests OK. This branch is based on
+  PR 3; at round 1 it was not yet reconciled with PR 4 and it has not been
+  tested in the real game; no live bot or device action was run.
+- Merge reconciliation (`fork/main` `beae1855`, PR 4 and PR #140 review
+  fixes): kept `game_running`, `floor_look`, `level`, the frame-backed stuck
+  guard and the notices test frame; combined both retired-settings and
+  validation lists; kept the converted worker removals and workflow-era
+  dashboard/docs; extended the real-frame watch-list test with real
+  Freebies/Lootbug/Founders/Notices crops and open sign-rotation and star-buff
+  park gates. Re-ran 212 + 476 + 197 Python tests in three named groups and
+  all 87 dashboard JavaScript tests OK (simulated; no live device).
+- Review round 2 (`0d011ebf`): Problem: a saved `user_workflows.json` made
+  before PR 5 lacked the converted worker definitions; `seed_saved_auto`
+  needed to tolerate a null or list settings document and leave unreadable
+  files for the next start; a Notices continuation forgot its run origin; an
+  open Lootbug Buy dialog kept the watcher retrying a bounded search that
+  could not finish; Founders could tap after cancellation during its guard;
+  and dead imports/counters, an unchecked Founders test fixture, a Freebies
+  inner-test cleanup and the notice cadence docs remained.
+- Change: `load_workflow_definitions` restores missing `founders`, `lootbug`,
+  `freebies` and `notices` definitions with one warning while keeping a saved
+  definition for those slugs; `seed_saved_auto` treats null/list documents as
+  defaults without writing, logs unreadable/unparsable files and writes
+  nothing so the next start retries. A Notices `more` continuation keeps
+  `watcher` or `manual` origin (a watcher follow-up stops when Auto is off;
+  a manual continuation stays manual). After an exhausted Lootbug Buy search
+  the watcher ignores an open Buy dialog for 60 s while a visible Lootbug
+  still hits (a banked counter only when the dialog is not matched). Founders checks `cancelled()` after its guard and
+  before the tap. Removed unused imports and write-only Lootbug, Founders and
+  Freebies counters; made the Founders crate fixture assert it loads; ran the
+  Freebies child test's cleanups so its `gem_statistics` stub does not stay
+  in `sys.modules`; corrected README, NOTICES and PROJECT_CONTEXT cadence and
+  restore wording to the 30 s `notice_visible` watcher.
+- Tests: named group of 247 Python tests
+  (`test_config_safety`, `test_triggers`, `test_workflow_auto_seed`,
+  `test_strategy_store`, `test_lootbug`, `test_founders`, `test_freebies`,
+  `test_notices`, `test_action_results`) OK and all 87 dashboard JavaScript
+  tests OK. The reviewer's 30-minute `buybox` simulation improved from 106
+  runs / 530 taps / 87% lock held to 40 runs / 200 taps / 31% lock held.
+  Simulated only; no live device, game or bot run.
+- Review round 3 (`08b68256`): Problem: 46 tests in 13 modules wrote into
+  the worktree's `temp/` files; a failed worker Auto write still migrated
+  `startup_defaults` out of `user_settings.json` and could lose a saved
+  worker choice; Lootbug could tap after cancellation during detection,
+  before popup close, before a banked `All` tap and before the normal
+  Lootbug tap; an exhausted banked run left the Buy dialog visible to the
+  watcher; a Notices failure after some dismissals lost their hit record;
+  and the Notices cadence and first-input lock exception were documented
+  wrongly or incompletely.
+- Change: `tests/frame_helpers.isolate_temp` points `settings.TEMP_DIR` at
+  a scratch directory for the affected test classes, `_store` tests redirect
+  the Auto file, and `_write_auto_data` refuses the repository's
+  `temp/workflow_auto.json` under `OBELISK_NO_DEVICE=1` while redirected
+  test paths still write. `seed_saved_auto` returns an `AutoSeedResult`
+  with `persisted`; `strategy.ensure_store` postpones
+  `settings_migration.migrate_file` until the seed is persisted and logs
+  the postponement. Lootbug checks cancellation at the four new points
+  and suppresses an open Buy dialog after a banked exhausted search;
+  `_step_dismiss_notices` records completed dismissals in a `finally`
+  block with `outcome` defaulting to `failed`. Corrected
+  [AUTOPLAY.md](AUTOPLAY.md) and [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)
+  to the 30 s `notice_visible` watcher, documented the failed-archive lock
+  exception in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), and noted that a
+  missing or invalid workflow file at startup selects built-in definitions
+  in [RELIABILITY.md](RELIABILITY.md). `WATCHERS_PROPOSAL.md`'s row (`300 s`
+  now, `30` new) is accurate and was left as the design record.
+- Tests: 107 tests in `test_workflow_auto_seed`, `test_lootbug`,
+  `test_strategy_store` and `test_workflow_hit_accounting` OK; a grouped
+  run of the 17 affected modules 2368 tests OK; the 69-module write audit
+  2357 tests OK with no `WRITE` line and identical `temp/` and `config/`
+  snapshots; all 87 dashboard JavaScript tests OK. Named isolated module
+  runs all passed; `test_autoplay` hit the existing timing-only
+  `EventSlotsTest.test_next_frame_is_taken_during_the_hold` on one loaded
+  run and passed in the broad run and a lone rerun. Simulated only; no
+  live device, game or bot run.
+
 ### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)
 
 - Problem: PR #140 review found the `game_running` row passed a BGR frame to

@@ -112,15 +112,6 @@ def build_state_dict():
             "gem_statistics_enabled": getattr(state, 'gem_statistics_enabled', True),
             "screenshot_visible": getattr(state, 'screenshot_visible', True),
             "gem_statistics": _get_gem_statistics() if getattr(state, 'gem_statistics_enabled', True) else {},
-            "freebies": {
-                "enabled": getattr(state, 'freebies_enabled', True),
-                "claimed": getattr(state, 'freebies_claimed_count', 0),
-                "diamonds": getattr(state, 'freebies_diamonds_total', 0),
-                "last_claim_ts": getattr(state, 'freebies_last_claim_ts', 0.0),
-                "next_check_ts": getattr(state, 'freebies_next_check_ts', 0.0),
-                "gauge_full_count": getattr(state, 'freebies_gauge_full_count', 0),
-                "next_check_remaining": max(0, int(getattr(state, 'freebies_next_check_ts', 0.0) - now)),
-            },
             "detect_level": {
                 "enabled": getattr(state, 'detect_level_enabled', True),
                 "armed": int(getattr(state, 'detect_level_digits_loaded', 0)) > 0,
@@ -163,14 +154,6 @@ def build_state_dict():
             "action_lock": {
                 "locked": bool(getattr(state, 'ingame_action_lock', None) and state.ingame_action_lock.locked()),
             },
-            "lootbug": {
-                "enabled": getattr(state, 'lootbug_enabled', False),
-                "clicked": getattr(state, 'lootbug_clicked_count', 0),
-                "bonus_count": getattr(state, 'lootbug_bonus_count', 0),
-                "last_click_ts": getattr(state, 'lootbug_last_click_ts', 0.0),
-                "next_check_ts": getattr(state, 'lootbug_next_check_ts', 0.0),
-                "next_check_remaining": max(0, int(getattr(state, 'lootbug_next_check_ts', 0.0) - now)),
-            },
             "star_catcher": {
                 "enabled": getattr(state, "star_catcher_enabled", False),
                 "taps": getattr(state, "star_catcher_taps", 0),
@@ -179,13 +162,6 @@ def build_state_dict():
                 "status": getattr(state, "star_catcher_status", ""),
                 "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
-            },
-            "founders": {
-                "enabled": state.founders_enabled,
-                "clicked": state.founders_clicked_count,
-                "last_click_ts": state.founders_last_click_ts,
-                "next_check_ts": state.founders_next_check_ts,
-                "next_check_remaining": max(0, int(state.founders_next_check_ts - now)),
             },
             "smart_craft": {
                 "enabled": state.smart_craft_enabled,
@@ -218,12 +194,9 @@ def build_state_dict():
                 "next_check_remaining": max(0, int(getattr(state, "emulator_next_check_ts", 0.0) - now)),
             },
             "notices": {
-                "enabled": state.notices_enabled,
                 "clicked": state.notices_clicked_count,
                 "last_scan_ts": state.notices_last_scan_ts,
-                "next_check_ts": state.notices_next_check_ts,
                 "last_scan_age": max(0, int(now - state.notices_last_scan_ts)) if state.notices_last_scan_ts > 0 else None,
-                "next_check_remaining": max(0, int(state.notices_next_check_ts - now)),
                 "status": state.notices_status,
                 "error": state.notices_error,
                 "score": state.notices_last_score,

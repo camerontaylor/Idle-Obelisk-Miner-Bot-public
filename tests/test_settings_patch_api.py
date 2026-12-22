@@ -39,7 +39,7 @@ class SettingsPatchApiTest(unittest.TestCase):
                                     # assertion (review follow-up 5, CR F1).
                                     (s, "STAR_PREFER_ZONE", "auto"),
                                     (s, "FLIGHT_RECORDER_SECONDS", 90.0),
-                                    (s, "LOOTBUG_CHECK_INTERVAL_S", 15.0)):
+                                    (s, "NOTICES_SCREEN_REUSE_AGE_S", 5.0)):
             patcher = patch.object(target, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -69,17 +69,18 @@ class SettingsPatchApiTest(unittest.TestCase):
     def test_mixed_patch_reports_restart_keys_and_leaves_them_unapplied(self):
         r = self.post({"account": {"veins_unlocked_to": 54},
                        "flight_recorder": {"FLIGHT_RECORDER_SECONDS": 120.0},
-                       "lootbug": {"LOOTBUG_CHECK_INTERVAL_S": 20}})
+                       "notices": {"NOTICES_SCREEN_REUSE_AGE_S": 12.0}})
         body = r.get_json()
         self.assertEqual(body["apply"], "mixed")
         self.assertEqual([c["key"] for c in body["live"]], ["veins_unlocked_to"])
-        self.assertEqual(sorted(body["restart"]), ["FLIGHT_RECORDER_SECONDS", "LOOTBUG_CHECK_INTERVAL_S"])
+        self.assertEqual(sorted(body["restart"]), ["FLIGHT_RECORDER_SECONDS", "NOTICES_SCREEN_REUSE_AGE_S"])
         self.assertEqual(s.STAR_MAX_FLOOR, 54)
         self.assertEqual(s.FLIGHT_RECORDER_SECONDS, 90.0)        # restart-required
-        self.assertEqual(s.LOOTBUG_CHECK_INTERVAL_S, 15.0)
+        self.assertEqual(s.NOTICES_SCREEN_REUSE_AGE_S, 5.0)
         self.assertEqual(self.saved()["flight_recorder"], {"FLIGHT_RECORDER_SECONDS": 120.0})
+        self.assertEqual(self.saved()["notices"], {"NOTICES_SCREEN_REUSE_AGE_S": 12.0})
         pending = self.client.get("/api/config/pending").get_json()["restart"]
-        self.assertEqual(sorted(pending), ["FLIGHT_RECORDER_SECONDS", "LOOTBUG_CHECK_INTERVAL_S"])
+        self.assertEqual(sorted(pending), ["FLIGHT_RECORDER_SECONDS", "NOTICES_SCREEN_REUSE_AGE_S"])
         self.assertIn("restart the bot to apply", self.logs[-1])
 
     def test_an_old_key_name_applies_live_as_its_new_name(self):

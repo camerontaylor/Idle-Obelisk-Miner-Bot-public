@@ -7,6 +7,7 @@ from features import floors, targets
 from features.actuators import floor as actuator
 from features.beliefs import Belief
 from features.policy.activities import Claim, FREE, HOLD
+from tests.frame_helpers import isolate_temp
 
 
 def _beliefs(floor=None, exact=True):
@@ -36,6 +37,7 @@ class PlanTest(unittest.TestCase):
 
 class ReconcileTest(unittest.TestCase):
     def setUp(self):
+        isolate_temp(self, "floor-actuator-")
         self._saved = {name: getattr(state, name, None) for name in
                        ("floor_claim", "floor_claim_activity", "floor_claim_hold",
                         "floor_hold_until", "target_floor", "target_hold",

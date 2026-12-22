@@ -30,6 +30,7 @@ import config.settings as s
 from features import arbiter, floors
 from features.policy import autofire
 from tests.test_autoplay import DATA
+from tests.frame_helpers import isolate_temp
 
 
 def frame(name):
@@ -40,6 +41,9 @@ def frame(name):
 
 class _Check:
     """One real `manage_autofire` check with the game I/O faked."""
+
+    def setUp(self):
+        isolate_temp(self, "arbiter-cutover-")
 
     def check(self, img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None,
               last_early=None, last_destruct=None, panel_age=0.0, target_floor=None, wf=None,

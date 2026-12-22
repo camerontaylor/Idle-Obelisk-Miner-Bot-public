@@ -126,7 +126,7 @@ class ClickLoopTests(unittest.TestCase):
         g = sg.Guard(settings())
         fired = []
         for i in range(12):
-            fired += g.note_tap("lootbug:Buy", "lootbug-worker", None, 1, 2, now=1000.0 + i)
+            fired += g.note_tap("lootbug:Buy", "lootbug", None, 1, 2, now=1000.0 + i)
         self.assertEqual([r for r, _ in fired], ["click_loop:lootbug:Buy"])
 
     def test_six_each_on_two_names(self):

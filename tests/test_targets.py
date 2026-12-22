@@ -8,6 +8,7 @@ import cv2
 
 import config.app_state as state
 from features import floor_auto, floors, ore_map, targets, workflows
+from tests.frame_helpers import isolate_temp
 
 DATA = Path(__file__).resolve().parents[1] / "tests/data/targets"
 TPL = "workflows/targets/workshop_transmuter_bomb_multi_tpl.png"
@@ -53,6 +54,9 @@ class OreMapTest(unittest.TestCase):
 
 
 class TargetPageTest(unittest.TestCase):
+    def setUp(self):
+        isolate_temp(self, "targets-page-")
+
     def test_workshop_row(self):
         row = targets.read_row(_img("workshop_page.png"), TPL, "workshop")
         self.assertIsNotNone(row)
@@ -383,6 +387,7 @@ class TargetFlowTest(unittest.TestCase):
            "purchases": 1, "min_charges": 1200, "check_every_s": 300}
 
     def setUp(self):
+        isolate_temp(self, "targets-flow-")
         self.tmp = tempfile.TemporaryDirectory()
         self.patch = mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "targets.json")
         self.patch.start()
@@ -996,6 +1001,7 @@ class FarmPulseTest(unittest.TestCase):
     check instead of ~1.3 charges/s (owner: one per rock set applies)."""
 
     def setUp(self):
+        isolate_temp(self, "targets-farm-")
         self.af_on = True
         self.taps = []
         self.slot = None
@@ -1350,6 +1356,7 @@ class BuyOnlyTest(unittest.TestCase):
     ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
 
     def setUp(self):
+        isolate_temp(self, "targets-buy-only-")
         self.tmp = tempfile.TemporaryDirectory()
         self.patch = mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "targets.json")
         self.patch.start()

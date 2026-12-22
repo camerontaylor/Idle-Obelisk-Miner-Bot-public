@@ -14,11 +14,8 @@ See [Notices](NOTICES.md) before cleaning the temporary directory.
 | --- | --- |
 | Run Detection (`is_game_running(force=True)` only) | `game_scr` |
 | Frame loop (stars, floor, level, game running, consumers) | `star_stream_scr` |
-| Freebies, claim search and menu closing | `freebie_scr` |
-| Lootbug detection and Buy-box retries | `lootbug_scr` |
-| Founders | `founders_scr` |
-| Notices (fresh captures and mandatory post-tap checks) | `notices_scr` |
-| Workflow templates, rotation, Rainbow and If conditions | `wf_scr` |
+| Workflow action steps (templates, rotation, Rainbow, Freebies, Lootbug, Founders, Notices and If conditions) | `wf_scr` |
+| Stuck Guard recovery | `stuck_scr` |
 | Compatibility helper `screenshot_gray()` | `manual_scr`; destination defaults to `temp/__scr.png` through `LOCAL_SCREEN`, or an explicit argument |
 
 The slot settings in the code remain authoritative. Each capture attempt creates
@@ -65,8 +62,6 @@ implementation until it restarts.
   instead of ranking slots; no frame means unavailable, never a fallback
   capture in those readers. Fresh confirm and action captures still use their
   own slots.
-- Lootbug and Founders initially read only `game_scr` from the cache. If it is
-  unsuitable, they capture in their own slots.
 - `color=True` returns the color image from the same validated access. In
   particular, Rainbow Check does not read an old file after a failed capture.
 - The viewer receives immutable PNG bytes through `latest_cached_png()`, without

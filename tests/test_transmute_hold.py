@@ -9,6 +9,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from tests.frame_helpers import isolate_temp
 from core import tapper
 from features import transmute_hold as th
 
@@ -524,6 +525,7 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
     so want became True and AF_BOMBS[True] raised KeyError)."""
 
     def setUp(self):
+        isolate_temp(self, "transmute-hold-")
         # manage_autofire writes many module globals; put every one back so later
         # test modules (test_autoplay, test_arbiter*) see the state they expect.
         import copy

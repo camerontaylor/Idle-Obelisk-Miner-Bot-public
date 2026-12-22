@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 import config.settings as s
+from tests.frame_helpers import isolate_temp
 from config import registry, settings_migration
 from config.settings_migration import MOVED, RETIRED, migrate_sections
 from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
@@ -81,6 +82,35 @@ EXPECTED_RETIRED = {
     ('star_catcher', 'STAR_CATCHER_SETTLE_S'),
     ('star_catcher', 'STAR_CATCHER_INTERVAL_S'),
     ('freebies', 'FREEBIES_GAUGE_EVERY_S'),
+    ('startup_defaults', 'FOUNDERS_ENABLED'),
+    ('founders', 'FOUNDERS_ENABLED'),
+    ('founders', 'FOUNDERS_CHECK_INTERVAL_S'),
+    ('founders', 'FOUNDERS_CHECK_INTERVAL_S_FIRST'),
+    ('founders', 'FOUNDERS_CHECK_INTERVAL_S_SLOW'),
+    ('founders', 'FOUNDERS_BUSY_RETRY_S'),
+    ('founders', 'FOUNDERS_TEMPLATE'),
+    ('founders', 'FOUNDERS_MATCH_THRESHOLD'),
+    ('founders', 'FOUNDERS_SCREEN_REUSE_AGE_S'),
+    ('founders', 'FOUNDERS_LOG_LEVEL_BUSY'),
+    ('startup_defaults', 'lootbug_enabled'),
+    ('lootbug', 'LOOTBUG_CHECK_INTERVAL_S'),
+    ('lootbug', 'LOOTBUG_INTERVAL_VARIANCE_PCT'),
+    ('lootbug', 'LOOTBUG_BUSY_RETRY_S'),
+    ('lootbug', 'LOOTBUG_LOCK_WAIT_S'),
+    ('lootbug', 'LOOTBUG_SCREEN_REUSE_AGE_S'),
+    ('lootbug', 'LOOTBUG_SHARED_SCREEN_SLOT'),
+    ('lootbug', 'LOOTBUG_OWN_SCREEN_SLOT'),
+    ('lootbug', 'LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE'),
+    ('lootbug', 'LOOTBUG_FOUNDERS_LOOKAHEAD_S'),
+    ('startup_defaults', 'freebies_enabled'),
+    ('freebies', 'FREEBIES_CHECK_INTERVAL_S'),
+    ('freebies', 'FREEBIES_CHECK_INTERVAL_S_FIRST'),
+    ('freebies', 'FREEBIES_CHECK_INTERVAL_S_SLOW'),
+    ('freebies', 'FREEBIES_SAFETY_INTERVAL_S'),
+    ('startup_defaults', 'NOTICES_ENABLED'),
+    ('notices', 'NOTICES_CHECK_INTERVAL_S'),
+    ('notices', 'NOTICES_INTERVAL_VARIANCE_PCT'),
+    ('notices', 'NOTICES_RETRY_S'),
     ('running_detection', 'RUNNING_CHECK_CACHE_AGE_S'),
     ('running_detection', 'RUNNING_ACCEPT_SLOTS'),
     ('detect_level', 'DETECT_LEVEL_INTERVAL_S'),
@@ -129,7 +159,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 29)
+        self.assertEqual(len(EXPECTED_RETIRED), 58)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -315,6 +345,7 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
     store migrates, so the seeding must read them from the saved document."""
 
     def setUp(self):
+        isolate_temp(self, "settings-seed-")
         import config.app_state  # noqa: F401  (strategy reads state.workflows)
         from features import workflows
         from features.policy import strategy

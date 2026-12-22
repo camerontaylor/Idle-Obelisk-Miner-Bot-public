@@ -92,14 +92,10 @@ RUNNING_MATCH_THRESHOLD = 0.8
 RUNNING_LOG_LEVEL = "TXT"
 
 # ========= Freebies feature =========
-FREEBIES_ENABLED_DEFAULT = False
-FREEBIES_CHECK_INTERVAL_S_FIRST = 300.0  # gauge watcher: min seconds between two visit requests (retry while the gauge stays high)
-FREEBIES_CHECK_INTERVAL_S_SLOW = 900.0   # legacy, unused since visits follow the shop-button gauge (2026-12-05)
 # Passive trigger (owner rule 2026-12-05: prefer main-page indicators over periodic navigation).
 # 0.75 of a 13-pack bank is ~10 packs: one tap claims them all, and the ~3 packs of headroom
 # (about 10 min at the 3:16 refill seen 2026-12-05, 30 min at 10 min/pack) cover action-lock waits.
 FREEBIES_GAUGE_TRIGGER = 0.75            # shop-button green share that requests a Store visit
-FREEBIES_SAFETY_INTERVAL_S = 10800.0     # safety-net visit this long after the last one (gauge unreadable / Stars off)
 
 FREEBIES_FULL_TEMPLATE = "freebie/freebie_full.png"
 FREEBIES_FULL2_TEMPLATE = "freebie/freebie_full2.png"
@@ -130,21 +126,9 @@ FREEBIES_POST_CLAIM_DELAY_S = 1.0   # wait after claim before searching close bu
 # ========= Lootbug feature =========
 # A "Lootbug" can spawn in-game; clicking it grants a temporary buff or gems.
 # Detect, click and buy using the selection remembered by the game.
-LOOTBUG_ENABLED_DEFAULT = False
-LOOTBUG_CHECK_INTERVAL_S = 15.0        # between scans; a scan without a lootbug takes no action lock
-LOOTBUG_INTERVAL_VARIANCE_PCT = 15.0   # random +/- percent per regular scan interval
-LOOTBUG_BUSY_RETRY_S = 15.0            # retry sooner if action lock is busy
-LOOTBUG_LOCK_WAIT_S = 45.0             # lootbug visible but lock busy: wait this long for it (0 = postpone at once)
-
 LOOTBUG_TEMPLATE_GLOB = "Lootbug/lootbug_tpl_*.png"   # ANY match within ROI counts
 LOOTBUG_DETECT_ROI = (323, 730, 665, 877)
 LOOTBUG_MATCH_THRESHOLD = 0.8
-
-# Screenshot cache: reuse game_scr.png if younger than this; else pull a fresh
-# one into the lootbug-owned slot.
-LOOTBUG_SCREEN_REUSE_AGE_S = 5.0
-LOOTBUG_SHARED_SCREEN_SLOT = "game_scr"   # cache slot to piggy-back on
-LOOTBUG_OWN_SCREEN_SLOT = "lootbug_scr"   # slot used when forced fresh pull
 
 LOOTBUG_TAP_JITTER_PX = 4
 LOOTBUG_POST_CLICK_DELAY_S = 2.0       # wait between lootbug-tap and buy-box scan
@@ -159,33 +143,23 @@ LOOTBUG_BONUS_BUY_ROI = (310, 370, 505, 672)
 LOOTBUG_BONUS_TAP_JITTER_PX = 4
 LOOTBUG_BUY_RETRY_S = 3.0             # fresh screenshot retry while Buy is obscured
 LOOTBUG_BUY_MAX_ATTEMPTS = 5          # release the action lock after exhausted Buy attempts
-LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE = False  # advance Founders or run one manual chain
-LOOTBUG_FOUNDERS_LOOKAHEAD_S = 5.0    # yield to enabled Founders when due within this window
 LOOTBUG_CLOSE_POPUP = False           # tap the popup's X after a Buy or exhausted attempts
 LOOTBUG_POPUP_CLOSE_TEMPLATE = "Lootbug/lootbug_popup_close.png"
 LOOTBUG_POPUP_CLOSE_ROI = (380, 960, 520, 1110)
 
 # Per-event log levels — set to FULL while testing, lower later.
-LOOTBUG_LOG_LEVEL = "TXT"             # general worker / scan messages
+LOOTBUG_LOG_LEVEL = "TXT"             # general workflow / scan messages
 LOOTBUG_LOG_LEVEL_DETECT = "TXT"      # template-match outcomes
 LOOTBUG_LOG_LEVEL_CLICK = "FULL"       # actual taps performed
 LOOTBUG_LOG_LEVEL_BUSY = "FULL"        # postponed because action lock held
 LOOTBUG_LOG_LEVEL_BONUS = "FULL"       # bonus-purchase events
 
-# ========= Founders feature (independent of Lootbug) =========
-FOUNDERS_ENABLED = False             # startup default; runtime toggle is separate
-FOUNDERS_CHECK_INTERVAL_S_FIRST = 180.0  # fast scans at startup/activation and after a regular miss
-FOUNDERS_CHECK_INTERVAL_S_SLOW = 3000.0  # after detection until a regular scan misses
-FOUNDERS_BUSY_RETRY_S = 15.0
+# ========= Founders workflow =========
 FOUNDERS_MAX_CLAIMS_PER_CYCLE = 3     # fresh recheck after every successful tap
 FOUNDERS_DETECT_ROI = (110, 201, 753, 1021)
-FOUNDERS_TEMPLATE = "Founders/founders_bundle_tpl.png"
-FOUNDERS_MATCH_THRESHOLD = 0.8
-FOUNDERS_SCREEN_REUSE_AGE_S = 5.0
 FOUNDERS_TAP_JITTER_PX = 4
 FOUNDERS_LOG_LEVEL = "FULL"
 FOUNDERS_LOG_LEVEL_CLICK = "FULL"
-FOUNDERS_LOG_LEVEL_BUSY = "FULL"
 
 # ========= Smart Craft feature =========
 # Reads bar costs of buyable upgrades, crafts the missing bars, then buys
@@ -332,9 +306,9 @@ SCROLL_LOG_LEVEL = "TXT"
 
 # ========= Screenshot Viewer =========
 # Filenames to look for in TEMP_DIR; the newest file found wins.
-# star_stream_scr: the frame loop's shared frame (~0.43 s), so the viewer is
-# near-live between workflows; game_scr alone was 15-45 s old (2026-12-06).
-SCREENSHOT_VIEWER_FILES = ["game_scr.png", "freebie_scr.png", "lootbug_scr.png", "wf_scr.png", "star_stream_scr.png"]
+# star_stream_scr is the frame loop's shared frame (~0.43 s), and wf_scr the
+# workflow scan slot.
+SCREENSHOT_VIEWER_FILES = ["star_stream_scr.png", "wf_scr.png"]
 
 # ========= Workflows feature =========
 # Workflows are user-defined step sequences (taps, swipes, template clicks).
@@ -354,7 +328,7 @@ WORKFLOWS_MAX_CALL_DEPTH = 5             # max nested call_workflow depth
 WORKFLOWS_MAX_IF_DEPTH = 3               # levels of nested if steps (1 = no if inside an if; max 6)
 
 # Per-event log levels — pro-WF override possible via WF dict
-WORKFLOWS_LOG_LEVEL = "FULL"             # general worker / scheduler messages
+WORKFLOWS_LOG_LEVEL = "FULL"             # general scheduler messages
 WORKFLOWS_LOG_LEVEL_STEP = "FULL"        # individual step execution
 WORKFLOWS_LOG_LEVEL_BUSY = "FULL"        # postponed / rejected (lock busy)
 
@@ -398,7 +372,6 @@ STUCK_GUARD_NO_PROGRESS_MIN = 5.0        # automation on and no mine HUD (or wor
 # ========= Notices feature =========
 from config.notice_defaults import NOTICE_DEFAULTS
 globals().update(NOTICE_DEFAULTS)
-NOTICES_ENABLED = False
 
 # --- Apply WebUI overrides (if present) ---
 try:

@@ -14,7 +14,7 @@ import numpy as np
 
 import config.app_state as state
 from features import event_collect, founders, run_tracker, workflows
-from tests.frame_helpers import make_frame
+from tests.frame_helpers import isolate_temp, make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data"
@@ -1217,6 +1217,9 @@ class CraftBuySettingTest(unittest.TestCase):
 class BuyRowsTest(unittest.TestCase):
     """Contracts page frames from 2026-12-03 (Buy 1 mode unless noted)."""
     C = "menu/this_prestige/contracts/"
+
+    def setUp(self):
+        isolate_temp(self, "buy-rows-")
 
     def run_step(self, files, entries, strict=True, hidden=False):
         frames = [cv2.imread(str(DATA / "contracts" / f)) for f in files]
