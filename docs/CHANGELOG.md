@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Docs: design for one frame loop, one watch list and workflows with triggers (owner)
+
+- Owner 2026-12-22: consolidate the watchers into the one loop grown from the star worker, without per-worker screenshot caches; then consider unifying workers and workflows in the UI.
+- Change: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) rewritten. The loop, the watch list and the rule "a fresh watcher hit is authoritative, no extra confirming screenshot; mining, pulse and star clicks have their own safety" are accepted, and so are workers as workflows with `triggers`, the single dashboard list and the removal of the Workflows master switch (owner, same day). The document now holds a build plan of seven pull requests. No code changed.
+- Checks: detector costs and workflow run times measured offline and from `bot.log*`. No tests run (docs only).
+||||||| 38f2fa3c
+
 ### PR #135 review fixes: gRPC recovery, veins_by_level, Upgrade Pickaxe icon (runtime)
 
 - CI: `test_challenges.test_workflow_step_is_first_and_valid` expected the Demonite challenge first. The owner moved Super Star 10x Chance and Unlock Jurassic Zone Veins to the front (2026-12-21), so the test now checks those two first and the challenge third.
