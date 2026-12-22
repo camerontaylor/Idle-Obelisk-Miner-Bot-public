@@ -49,7 +49,6 @@ def settings_defaults():
         "startup_defaults": {
             "gem_statistics_enabled": s.GEM_STATISTICS_ENABLED_DEFAULT,
             "screenshot_visible": s.SCREENSHOT_VISIBLE_DEFAULT,
-            "freebies_enabled": getattr(s, "FREEBIES_ENABLED_DEFAULT", True),
             "NOTICES_ENABLED": s.NOTICES_ENABLED,
             "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
             "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
@@ -90,10 +89,7 @@ def settings_defaults():
             "RUNNING_LOG_LEVEL": s.RUNNING_LOG_LEVEL,
         },
         "freebies": {
-            "FREEBIES_CHECK_INTERVAL_S_FIRST": s.FREEBIES_CHECK_INTERVAL_S_FIRST,
-            "FREEBIES_CHECK_INTERVAL_S_SLOW": s.FREEBIES_CHECK_INTERVAL_S_SLOW,
             "FREEBIES_GAUGE_TRIGGER": s.FREEBIES_GAUGE_TRIGGER,
-            "FREEBIES_SAFETY_INTERVAL_S": s.FREEBIES_SAFETY_INTERVAL_S,
             "FREEBIES_DETECT_ROI": list(s.FREEBIES_DETECT_ROI),
             "FREEBIES_CLAIM_ROI": list(s.FREEBIES_CLAIM_ROI),
             "FREEBIES_MATCH_THRESHOLD": s.FREEBIES_MATCH_THRESHOLD,

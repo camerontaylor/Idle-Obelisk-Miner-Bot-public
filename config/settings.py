@@ -97,14 +97,10 @@ RUNNING_ACCEPT_SLOTS = ["game_scr", "freebie_scr", "lootbug_scr"]
 RUNNING_LOG_LEVEL = "TXT"
 
 # ========= Freebies feature =========
-FREEBIES_ENABLED_DEFAULT = False
-FREEBIES_CHECK_INTERVAL_S_FIRST = 300.0  # gauge watcher: min seconds between two visit requests (retry while the gauge stays high)
-FREEBIES_CHECK_INTERVAL_S_SLOW = 900.0   # legacy, unused since visits follow the shop-button gauge (2026-12-05)
 # Passive trigger (owner rule 2026-12-05: prefer main-page indicators over periodic navigation).
 # 0.75 of a 13-pack bank is ~10 packs: one tap claims them all, and the ~3 packs of headroom
 # (about 10 min at the 3:16 refill seen 2026-12-05, 30 min at 10 min/pack) cover action-lock waits.
 FREEBIES_GAUGE_TRIGGER = 0.75            # shop-button green share that requests a Store visit
-FREEBIES_SAFETY_INTERVAL_S = 10800.0     # safety-net visit this long after the last one (gauge unreadable / Stars off)
 
 FREEBIES_FULL_TEMPLATE = "freebie/freebie_full.png"
 FREEBIES_FULL2_TEMPLATE = "freebie/freebie_full2.png"

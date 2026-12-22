@@ -333,6 +333,21 @@ WORKFLOWS = {
             {'type': 'claim_founders', 'note': 'claim visible Founders crates on fresh frames'},
         ],
     },
+    'freebies': {
+        'description': 'Open the Store, locate the Freebie Pack row with strict left-margin scrolling, claim banked packs with fresh verification and close the menu safely',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'freebie_gauge', 'cooldown_s': 300},
+                     {'every_s': 10800}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Freebies',
+        'order': 3,
+        'steps': [
+            {'type': 'claim_freebies', 'note': 'claim the Freebie Pack in the Store'},
+        ],
+    },
     # Steps shared by these workflows: close a menu left open by an earlier
     # abort, open the main menu, and close the page again at the end.
     'craft_and_buy': {

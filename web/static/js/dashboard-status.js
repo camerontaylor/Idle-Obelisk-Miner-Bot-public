@@ -116,16 +116,6 @@ function updateStatus(d) {
       : `<span style="color:var(--green)">Active</span>`);
   }
 
-  const fb = d.freebies||{};
-  const claims = fb.claimed||0;
-  const diamonds = fb.diamonds||0;
-  document.getElementById('s-gem-val').title = 'Estimated gems from claim taps; reward not verified in game';
-  /* Show total diamonds + claim count in parentheses, e.g. "28 💎 (1x)" */
-  setStatusMarkup(document.getElementById('s-gem-val'), claims>0
-    ? `${diamonds}<span class="ico">\u{1F48E}</span> <span style="font-size:.7em;color:var(--text-dim)">(${claims}x)</span>`
-    : `0<span class="ico">\u{1F48E}</span>`);
-  updateScanCountdown('s-gem-next',fb);
-
   /* Action lock indicator under Game tile (small, dim) */
   const al = d.action_lock||{};
   const alEl = document.getElementById('s-action-lock');
@@ -257,8 +247,6 @@ function updateStatus(d) {
 
 
 function updateButtons(d) {
-  const fb=d.freebies||{};
-  setBtn('btn-freebies',fb.enabled,'Freebies');
   setBtn('btn-stars',(d.star_catcher||{}).enabled,'Stars');
   setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'Smart Craft');
 }

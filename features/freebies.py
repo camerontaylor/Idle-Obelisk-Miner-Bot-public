@@ -24,21 +24,13 @@ icon with a red "!") when the bank is full. Each visit reads that fill from
 its first frame; a full gauge after a visit that claimed nothing is logged as
 a failure (frame dumped).
 
-When a visit runs:
-  * the "freebie_gauge" watcher (features/watch_list.py, every 10 s on
-    mine frames) reads the gauge and requests a visit once it reaches
-    FREEBIES_GAUGE_TRIGGER; until PR 5 the watch list requests the visit
-    directly, and while the gauge stays high (failed visit) it asks again
-    at most every FREEBIES_CHECK_INTERVAL_S_FIRST;
-  * a safety-net visit FREEBIES_SAFETY_INTERVAL_S after the last visit (or
-    the worker start), in case the gauge cannot be read or Stars is off;
-  * the dashboard toggle switching Freebies on.
-There are no periodic visits otherwise. FREEBIES_CHECK_INTERVAL_S_SLOW is
-no longer used. The worker runs in its own daemon thread and is gated by
-`state.freebies_enabled` (toggleable via WebUI).
+The `freebies` workflow owns timing, its Auto switch and the action lock.
+Its triggers are the `freebie_gauge` watcher (with a 5 min cooldown while the
+gauge stays high) and a 3 h safety net in case the gauge cannot be read or
+Stars is off. `check(frame)` is the read-only gauge watcher; `claim(...)` is
+one bounded Store visit on fresh workflow frames.
 """
 import os
-import threading
 import time
 
 import config.app_state as state
@@ -62,25 +54,12 @@ SCROLL_STRIP_X = (5, 25)
 def _scroll_area():
     y1, y2 = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 175, 835, 1472)))[1::2]
     return (SCROLL_STRIP_X[0], int(y1), SCROLL_STRIP_X[1], int(y2))
-from core.game_state import is_game_running
-
-
-_SCR_SLOT = "freebie_scr"
-_thread = None
-_thread_started = False
-_stop_evt = threading.Event()
-_wake_evt = threading.Event()   # set to make the worker run a cycle ASAP
-_activation_generation = 0
-_last_visit_ok = False          # the last visit reached the Freebie Pack row
-_visit_requested = False        # gauge watcher or toggle asked for a visit
-_visit_request_ts = 0.0         # last gauge watcher request (cooldown)
-_next_safety_ts = 0.0           # safety-net visit due (time.time()); 0: not set yet
 _gauge_failures = 0             # unreadable gauge reads on mine frames since the last log
 _gauge_fail_log_ts = 0.0
 _GAUGE_FAIL_LOG_EVERY_S = 600.0
 _GAUGE_FULL = 0.98              # gauge at the cap: packs may be lost (trigger set too high)
 _gauge_full_episode = False     # an overflow warning was logged; reset when the gauge drops
-_visit_fill = None              # shop-button freebie fill (0..1) seen at the start of this visit
+_ctx = {"cancelled": lambda: False, "log": None, "visit_fill": None}
 
 # Navigation (900 x 1600, English; templates relative to images/)
 _MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
@@ -108,19 +87,17 @@ _CLOSE_FALLBACK_TPL = "workflows/menu/close_menu_tpl.png"   # 0.98 on every menu
 _PAGE_WAIT_S = 3.0
 
 
-def _check_interval() -> float:
-    """Safety-net interval: the only scheduled visit (the gauge triggers the rest)."""
-    return float(getattr(s, "FREEBIES_SAFETY_INTERVAL_S", 10800.0))
-
-
 def _log(msg: str):
-    level = getattr(s, "FREEBIES_LOG_LEVEL", "FULL")
-    bot_log(msg, level)
+    if _ctx["log"] is not None:
+        _ctx["log"](msg)
+    else:
+        bot_log(msg, getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
 
 
 def _fresh_screen():
     """Force a new screenshot pull and return the color image (or None)."""
-    img, _, _ = get_screen(_SCR_SLOT, max_age=0.0, force=True, color=True)
+    slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
+    img, _, _ = get_screen(slot, max_age=0.0, force=True, color=True)
     return img
 
 
@@ -144,12 +121,11 @@ def _click_with_log(cx: int, cy: int, what: str):
     return ok
 
 
-def _cycle_active(generation):
-    return (getattr(state, "freebies_enabled", True) and not _stop_evt.is_set()
-            and generation == _activation_generation)
+def _cycle_active(generation=None):
+    return not _ctx["cancelled"]()
 
 
-def _cycle_wait(seconds, generation):
+def _cycle_wait(seconds, generation=None):
     """Keep animation timing, but release a cancelled cycle within 100 ms."""
     remaining = max(0.0, float(seconds))
     while remaining > 0:
@@ -216,37 +192,18 @@ def shop_fill(img):
     return float(green) / float(green + red)
 
 
-def request_visit(reason: str) -> bool:
-    """Ask the worker for a Store visit now (lock-free; called by the watcher)."""
-    global _visit_requested, _visit_request_ts
-    if not getattr(state, "freebies_enabled", False) or _stop_evt.is_set():
-        return False
-    now = time.time()
-    cooldown = float(getattr(s, "FREEBIES_CHECK_INTERVAL_S_FIRST", 300.0))
-    if _visit_request_ts and now - _visit_request_ts < cooldown:
-        return False
-    _visit_request_ts = now
-    _visit_requested = True
-    _log(f"[FREEBIES] {reason} -> Store visit requested")
-    _wake_evt.set()
-    return True
-
-
 def gauge_detect(img, _gray_img=None, now=None):
     """Watcher detect: a hit (text) when the shop-button gauge reaches
     FREEBIES_GAUGE_TRIGGER. Unreadable gauges are counted and logged at most
     every 10 min (the safety-net visit covers them)."""
     global _gauge_failures, _gauge_fail_log_ts, _gauge_full_episode
-    if not getattr(state, "freebies_enabled", False):
-        return None
     now = time.time() if now is None else now
     fill = shop_fill(img)
     if fill is None:
         _gauge_failures += 1
         if now - _gauge_fail_log_ts >= _GAUGE_FAIL_LOG_EVERY_S:
             bot_log(f"[FREEBIES] shop-button gauge unreadable on {_gauge_failures} mine frame(s) "
-                    f"since the last report (safety-net visit every "
-                    f"{_check_interval():g}s)", "TXT")
+                    "since the last report (the 3 h safety-net visit covers them)", "TXT")
             _gauge_failures, _gauge_fail_log_ts = 0, now
         return None
     trigger = float(getattr(s, "FREEBIES_GAUGE_TRIGGER", 0.75))
@@ -260,6 +217,13 @@ def gauge_detect(img, _gray_img=None, now=None):
     else:
         _gauge_full_episode = False
     return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
+
+
+def check(frame):
+    """Watcher check: the Freebie gauge reaches FREEBIES_GAUGE_TRIGGER."""
+    img = frame.img if frame is not None else None
+    now = frame.ts if frame is not None else None
+    return gauge_detect(img, None, now)
 
 
 def _label(gray):
@@ -297,14 +261,13 @@ def _store_open(img):
 
 def _open_store(generation):
     """Main menu -> Store. Returns the first Store frame or None."""
-    global _visit_fill
     img = _fresh_screen()
     if img is None:
         _log("[FREEBIES] no screenshot -> skipping cycle")
         return None
-    _visit_fill = shop_fill(img)
-    if _visit_fill is not None:
-        _log(f"[FREEBIES] shop button freebie gauge {_visit_fill:.0%}")
+    _ctx["visit_fill"] = shop_fill(img)
+    if _ctx["visit_fill"] is not None:
+        _log(f"[FREEBIES] shop button freebie gauge {_ctx['visit_fill']:.0%}")
     if _store_open(img):
         return img
     if not _find(img, _MENU_READY_TPL, _MENU_ROI)["found"]:
@@ -424,25 +387,21 @@ def _dump(img, reason):
         pass
 
 
-def _run_claim_cycle() -> bool:
-    """One Store visit. Returns True when the Freebie Pack row was reached
-    (whether or not anything was banked) and the menu was closed."""
-    global _last_visit_ok, _visit_fill
-    generation = _activation_generation
+def _run_claim_cycle() -> str:
+    """One Store visit; returns a short outcome for the workflow step."""
+    generation = None
     if not _cycle_active(generation):
-        return False
-    _visit_fill = None
+        return "cancelled"
+    _ctx["visit_fill"] = None
     img = _open_store(generation)
     if img is None:
-        _last_visit_ok = False if _cycle_active(generation) else _last_visit_ok
-        return False
+        return "unavailable" if _cycle_active(generation) else "cancelled"
     img, pack = _find_pack(img, generation)
     if pack is None:
         if _cycle_active(generation):
-            _last_visit_ok = False
             _close_menu(generation)
-        return False
-    _last_visit_ok = True
+            return "not_found"
+        return "cancelled"
     banked_at_start = pack["banked"]
     amount = int(getattr(s, "FREEBIES_DIAMONDS_PER_CLAIM", 0))
     claimed = 0      # packs
@@ -454,13 +413,13 @@ def _run_claim_cycle() -> bool:
                 _dump(img, "banked_but_dark")
             break
         if not _cycle_active(generation):
-            return False
+            return "cancelled"
         if not _click_with_log(*pack["claim"], "claim-button"):
-            return False
+            return "cancelled" if not _cycle_active(generation) else "tap_failed"
         after = None
         for _attempt in range(6):
             if not _cycle_wait(0.3, generation):
-                return False
+                return "cancelled"
             frame = _fresh_screen()
             after = read_pack(frame) if frame is not None else None
             if _claimed(pack, after):
@@ -478,35 +437,44 @@ def _run_claim_cycle() -> bool:
         pack = after
     banked = "?" if banked_at_start is None else banked_at_start
     if claimed:
+        outcome = "claimed"
         claimed_level = getattr(s, "FREEBIES_LOG_LEVEL_CLAIMED", getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
         bot_log(f"[FREEBIES] claimed {claimed} of {banked} banked in {taps} tap(s) (confirmed); "
                 f"estimated +{claimed * amount} "
                 f"Diamonds (totals: {state.freebies_diamonds_total} estimated gems / "
                 f"{state.freebies_claimed_count}x)", claimed_level)
     else:
+        outcome = "visited"
         _log(f"[FREEBIES] nothing claimed ({banked} banked)")
-        if _visit_fill is not None and _visit_fill >= _SHOP_FILL_FULL:
-            bot_log(f"[FREEBIES] shop button shows a full freebie bank ({_visit_fill:.0%}) but nothing "
+        fill = _ctx["visit_fill"]
+        if fill is not None and fill >= _SHOP_FILL_FULL:
+            bot_log(f"[FREEBIES] shop button shows a full freebie bank ({fill:.0%}) but nothing "
                     f"was claimed (banked {banked}, Claim {'lit' if pack['lit'] else 'dark'}) "
-                    f"-> the gauge watcher asks again within "
-                    f"{float(s.FREEBIES_CHECK_INTERVAL_S_FIRST):g}s", "FULL")
+                    "-> the gauge watcher asks again after its cooldown", "FULL")
             _dump(img, "full_not_claimed")
-            _last_visit_ok = False
-    return _close_menu(generation)
+            outcome = "full_not_claimed"
+    closed = _close_menu(generation)
+    if outcome == "claimed" and not closed:
+        return "claimed_not_closed"
+    return outcome
 
 
-def _visit():
-    """One Store visit, then make sure nothing is left open (owner 2026-12-12,
-    "add hardening": a failed visit left the Store open on 2026-12-11 23:20).
-    The caller holds the action lock. back_to_mine only taps known close
-    buttons, never an unknown screen or a dialog."""
+def claim(cancelled=lambda: False, log=None) -> str:
+    """One Store visit on fresh workflow frames, then leave the Store safely."""
+    previous = dict(_ctx)
+    _ctx["cancelled"] = cancelled
+    _ctx["log"] = log
+    _ctx["visit_fill"] = None
     try:
-        return _run_claim_cycle()
+        outcome = _run_claim_cycle()
     finally:
         try:
             _leave_store()
         except Exception as exc:
             _log(f"[FREEBIES] leaving the Store failed: {type(exc).__name__}: {exc}")
+        _ctx.clear()
+        _ctx.update(previous)
+    return outcome
 
 
 def _leave_store():
@@ -520,128 +488,10 @@ def _leave_store():
     _log(f"[FREEBIES] left open after the visit: {page} -> {after}")
 
 
-def _visit_due(now: float) -> bool:
-    return _visit_requested or now >= _next_safety_ts
-
-
-def _worker():
-    global _visit_requested, _next_safety_ts
-    _log(f"[FREEBIES] worker thread started (enabled={state.freebies_enabled}, "
-         f"gauge trigger={float(getattr(s, 'FREEBIES_GAUGE_TRIGGER', 0.75)):.0%}, "
-         f"safety net={_check_interval():g}s)")
-    if not _next_safety_ts:
-        _next_safety_ts = time.time() + _check_interval()
-    # Small initial delay so ADB + game_state get a head start (wake-able)
-    _sleep_interruptible(3.0)
-    while not _stop_evt.is_set():
-        try:
-            interval = _check_interval()
-            if not getattr(state, "freebies_enabled", True):
-                state.freebies_next_check_ts = 0.0  # disabled -> no cooldown shown
-                # Use interruptible sleep so a toggle-ON wake doesn't get
-                # buffered and trigger an extra cycle after the first run.
-                _sleep_interruptible(min(5.0, interval))
-                continue
-
-            now = time.time()
-            if not _visit_due(now):
-                # Passive: sleep until the gauge watcher, a toggle or the
-                # safety net wakes the worker; no navigation meanwhile.
-                _wait_for_next_check(max(1.0, _next_safety_ts - now), "waiting for the gauge")
-                continue
-
-            if not is_game_running():
-                _log("[FREEBIES] game not running -> skipping tick")
-                wait = min(30.0, interval)
-                _wait_for_next_check(wait, "no_game")
-                continue
-
-            if getattr(state, "automation_paused", False):
-                _log("[FREEBIES] automation paused -> waiting")
-                _wait_for_next_check(min(10.0, interval), "paused")
-                continue
-            lock = getattr(state, "ingame_action_lock", None)
-            if lock is not None:
-                # Block — freebies cycles are infrequent, waiting is fine.
-                if lock.locked():
-                    _log("[FREEBIES] another feature is busy -> waiting for action lock")
-                with lock:
-                    # A pause may have been requested while this thread waited.
-                    paused = getattr(state, "automation_paused", False)
-                    ran = state.freebies_enabled and not paused
-                    if ran:
-                        _visit_requested = False
-                        _visit()
-                if paused:
-                    _wait_for_next_check(min(10.0, interval), "paused")
-                    continue
-                if not ran:
-                    continue
-            else:
-                _visit_requested = False
-                _visit()
-            _wake_evt.clear()     # a request made during the visit is stale now
-            _next_safety_ts = time.time() + _check_interval()
-            _wait_for_next_check(_check_interval(), "ok" if _last_visit_ok else "visit_failed")
-        except Exception as e:
-            _log(f"[FREEBIES] worker error: {type(e).__name__}: {e}")
-            time.sleep(5.0)
-
-
-def _wait_for_next_check(wait: float, reason: str):
-    state.freebies_next_check_ts = time.time() + wait if state.freebies_enabled else 0.0
-    if state.freebies_enabled:
-        _log(f"[FREEBIES] next check in {wait:g}s (reason={reason})")
-    _sleep_interruptible(wait)
-
-
-def _sleep_interruptible(seconds: float):
-    """Sleep until `seconds` elapse, or until stop/wake is signalled.
-    Wake clears itself, so a toggle()-induced wake triggers exactly one cycle."""
-    if _wake_evt.wait(timeout=seconds):
-        _wake_evt.clear()
-
-
-def _sync_statistics(active):
+def sync_statistics(active):
     """Keep statistics failures from stopping game automation or its switch."""
     try:
         from features.gem_statistics import get_gem_statistics
         get_gem_statistics().set_active(active and getattr(state, "gem_statistics_enabled", True))
     except Exception as exc:
         _log(f"[FREEBIES] statistics state update failed: {type(exc).__name__}: {exc}")
-
-
-def start():
-    """Start the background worker (idempotent)."""
-    global _thread, _thread_started, _last_visit_ok, _visit_requested, _next_safety_ts
-    if _thread_started:
-        return
-    _sync_statistics(bool(getattr(state, "freebies_enabled", True)))
-    _thread_started = True
-    _last_visit_ok = False
-    _visit_requested = False
-    _next_safety_ts = time.time() + _check_interval()
-    _stop_evt.clear()
-    _thread = threading.Thread(target=_worker, daemon=True, name="freebies-worker")
-    _thread.start()
-
-
-def toggle() -> bool:
-    """Flip state.freebies_enabled. Returns the new value.
-    On ON-transition the worker wakes immediately and runs a cycle — no
-    waiting for the configured interval first."""
-    global _activation_generation, _last_visit_ok, _visit_requested
-    new = not bool(getattr(state, "freebies_enabled", True))
-    _sync_statistics(new)
-    state.freebies_enabled = new
-    state.freebies_next_check_ts = 0.0
-    if new:
-        _activation_generation += 1
-        _last_visit_ok = False
-        _visit_requested = True
-    _wake_evt.set()
-    if new:
-        _log(f"[FREEBIES] toggled -> ON (checking now)")
-    else:
-        _log("[FREEBIES] toggled -> OFF")
-    return new

@@ -117,6 +117,11 @@ RETIRED = {
     ("lootbug", "LOOTBUG_OWN_SCREEN_SLOT"),
     ("lootbug", "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE"),
     ("lootbug", "LOOTBUG_FOUNDERS_LOOKAHEAD_S"),
+    ("startup_defaults", "freebies_enabled"),
+    ("freebies", "FREEBIES_CHECK_INTERVAL_S"),
+    ("freebies", "FREEBIES_CHECK_INTERVAL_S_FIRST"),
+    ("freebies", "FREEBIES_CHECK_INTERVAL_S_SLOW"),
+    ("freebies", "FREEBIES_SAFETY_INTERVAL_S"),
 }
 
 def has_legacy(document) -> bool:

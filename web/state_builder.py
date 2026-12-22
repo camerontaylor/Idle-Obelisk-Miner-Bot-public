@@ -111,15 +111,6 @@ def build_state_dict():
             "gem_statistics_enabled": getattr(state, 'gem_statistics_enabled', True),
             "screenshot_visible": getattr(state, 'screenshot_visible', True),
             "gem_statistics": _get_gem_statistics() if getattr(state, 'gem_statistics_enabled', True) else {},
-            "freebies": {
-                "enabled": getattr(state, 'freebies_enabled', True),
-                "claimed": getattr(state, 'freebies_claimed_count', 0),
-                "diamonds": getattr(state, 'freebies_diamonds_total', 0),
-                "last_claim_ts": getattr(state, 'freebies_last_claim_ts', 0.0),
-                "next_check_ts": getattr(state, 'freebies_next_check_ts', 0.0),
-                "gauge_full_count": getattr(state, 'freebies_gauge_full_count', 0),
-                "next_check_remaining": max(0, int(getattr(state, 'freebies_next_check_ts', 0.0) - now)),
-            },
             "detect_level": {
                 "enabled": getattr(state, 'detect_level_enabled', True),
                 "armed": int(getattr(state, 'detect_level_digits_loaded', 0)) > 0,

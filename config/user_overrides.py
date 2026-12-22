@@ -67,12 +67,6 @@ def normalize_user_settings(overrides: dict) -> dict:
             startup["detect_level_enabled"] = level.pop("DETECT_LEVEL_ENABLED")
             result["startup_defaults"] = startup
         result["detect_level"] = level
-    if "freebies" in result:
-        freebies = dict(result["freebies"])
-        if "FREEBIES_CHECK_INTERVAL_S" in freebies:
-            freebies.setdefault("FREEBIES_CHECK_INTERVAL_S_FIRST",
-                                freebies.pop("FREEBIES_CHECK_INTERVAL_S"))
-        result["freebies"] = freebies
     if "screenshot_capture" in result:
         result["screenshot_capture"] = validate_screenshot_settings(result["screenshot_capture"])
     if "lootbug" in result:
@@ -305,8 +299,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
 
     freebies = overrides.get("freebies", {})
     _freebies_keys = (
-        "FREEBIES_CHECK_INTERVAL_S_FIRST", "FREEBIES_CHECK_INTERVAL_S_SLOW",
-        "FREEBIES_GAUGE_TRIGGER", "FREEBIES_SAFETY_INTERVAL_S",
+        "FREEBIES_GAUGE_TRIGGER",
         "FREEBIES_DETECT_ROI",
         "FREEBIES_CLAIM_ROI",
         "FREEBIES_MATCH_THRESHOLD",
@@ -407,8 +400,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         settings_globals["NOTICES_ENABLED"] = sd["NOTICES_ENABLED"]
     if "STAR_CATCHER_ENABLED" in sd:
         settings_globals["STAR_CATCHER_ENABLED"] = bool(sd["STAR_CATCHER_ENABLED"])
-    if "freebies_enabled" in sd:
-        settings_globals["FREEBIES_ENABLED_DEFAULT"] = bool(sd["freebies_enabled"])
     if "detect_level_enabled" in sd:
         settings_globals["DETECT_LEVEL_ENABLED"] = bool(sd["detect_level_enabled"])
     if "detect_floor_enabled" in sd:

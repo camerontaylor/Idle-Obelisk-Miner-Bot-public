@@ -257,14 +257,12 @@ SETTINGS = {
             "EMULATOR_GRPC_DISCOVERY_FILE": discovery_file},
     "startup_defaults": {key: boolean for key in (
         "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
-        "freebies_enabled", "workflows_enabled",
+        "workflows_enabled",
         "detect_level_enabled", "detect_floor_enabled", "gem_statistics_enabled", "screenshot_visible",
         "STAR_CATCHER_ENABLED")},
     "running_detection": {"RUNNING_ROI": roi, "RUNNING_MATCH_THRESHOLD": UNIT,
                           "RUNNING_CHECK_CACHE_AGE_S": N, "RUNNING_LOG_LEVEL": LOG},
-    "freebies": _schema(POS="FREEBIES_CHECK_INTERVAL_S_FIRST FREEBIES_CHECK_INTERVAL_S_SLOW "
-                            "FREEBIES_SAFETY_INTERVAL_S",
-        N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
+    "freebies": _schema(N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
         I="FREEBIES_SCROLL_ATTEMPTS FREEBIES_SCROLL_TO_TOP_COUNT FREEBIES_TAP_JITTER_PX FREEBIES_DIAMONDS_PER_CLAIM",
         roi="FREEBIES_DETECT_ROI FREEBIES_CLAIM_ROI FREEBIES_CLOSE_ROI",
         UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL FREEBIES_LOG_LEVEL_CLAIMED",
@@ -484,6 +482,7 @@ def _on_done(value, path):
 STEPS = {
     "claim_founders": {},
     "buy_lootbug": {},
+    "claim_freebies": {},
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT, **SETTLE},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT, **SETTLE},
     "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},

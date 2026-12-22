@@ -48,7 +48,6 @@ const FIELD_HINTS={
   'EMULATOR_GRPC_DISCOVERY_FILE':'path of the launcher\'s copy of the emulator discovery file (pid_<pid>.ini, holds the gRPC port and token); empty = search the emulator\'s discovery directory. Used only by the grpc methods. Restart required',
   'gem_statistics_enabled':'Gem Statistics tracking + card',
   'screenshot_visible':'show Screenshot card',
-  'freebies_enabled':'auto-start Freebies feature on bot launch',
   'detect_level_enabled':'auto-start Detect Level feature on bot launch (required by workflow level_* if-conditions)',
   /* detect_level */
   'DETECT_LEVEL_ROI':'x1,y1,x2,y2 search area for digit_*_tpl.png on the base screen',
@@ -88,10 +87,7 @@ const FIELD_HINTS={
   'RUNNING_CHECK_CACHE_AGE_S':'reuse last screenshot if younger than this',
   'RUNNING_LOG_LEVEL':'FULL | TXT | UI',
   /* freebies */
-  'FREEBIES_CHECK_INTERVAL_S_FIRST':'minimum seconds between two Store visits requested by the shop-button gauge (retries while the gauge stays high)',
-  'FREEBIES_CHECK_INTERVAL_S_SLOW':'legacy, unused: visits follow the shop-button gauge',
   'FREEBIES_GAUGE_TRIGGER':'0.0-1.0 green share of the bottom-right shop button that requests a Store visit (0.75 of a 13-pack bank is about 10 packs)',
-  'FREEBIES_SAFETY_INTERVAL_S':'safety-net Store visit this long after the last visit, in case the gauge cannot be read or Stars is off',
   'FREEBIES_DETECT_ROI':'legacy, unused: the Store is opened through the main menu',
   'FREEBIES_CLAIM_ROI':'x1,y1,x2,y2 swipe area for scrolling the Store list',
   'FREEBIES_MATCH_THRESHOLD':'0.0-1.0 template match score',
@@ -221,7 +217,7 @@ const FIELD_UNITS={
   /* running detection */
   'RUNNING_CHECK_CACHE_AGE_S':'s',
   /* freebies */
-  'FREEBIES_CHECK_INTERVAL_S_FIRST':'s','FREEBIES_CHECK_INTERVAL_S_SLOW':'s','FREEBIES_SAFETY_INTERVAL_S':'s','FREEBIES_POST_OPEN_DELAY_S':'s','FREEBIES_POST_CLAIM_DELAY_S':'s',
+  'FREEBIES_POST_OPEN_DELAY_S':'s','FREEBIES_POST_CLAIM_DELAY_S':'s',
   'FREEBIES_TAP_JITTER_PX':'px',
   /* lootbug */
   'LOOTBUG_BONUS_TAP_JITTER_PX':'px','LOOTBUG_BUY_RETRY_S':'s',

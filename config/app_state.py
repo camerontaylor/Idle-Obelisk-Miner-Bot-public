@@ -178,11 +178,9 @@ gem_statistics_enabled = True
 screenshot_visible = True
 
 # ========= Freebies feature =========
-freebies_enabled = True
 freebies_claimed_count = 0           # claim taps sent without an ADB error
 freebies_diamonds_total = 0          # estimated diamonds, not measured in-game
 freebies_last_claim_ts = 0.0
-freebies_next_check_ts = 0.0
 freebies_gauge_full_count = 0        # full-gauge episodes seen by the watcher (trigger too high?)
 
 # ========= Detect Level feature =========

@@ -95,13 +95,7 @@ def _prestige_level(frame):
 
 def _freebie_gauge(frame):
     from features import freebies
-    hit = freebies.gauge_detect(frame.img, frame.gray, frame.ts)
-    if hit:
-        # until PR 5: the freebies workflow does not exist yet; the worker
-        # still gets the visit request from here (request_visit keeps its
-        # own cooldown, so 10 s gauge checks do not spam it).
-        freebies.request_visit(hit)
-    return hit
+    return freebies.check(frame)
 
 
 def _floor_banner(frame):

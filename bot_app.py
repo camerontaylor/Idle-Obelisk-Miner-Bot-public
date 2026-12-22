@@ -53,9 +53,7 @@ def run():
     print("Bot main loop started.", flush=True)
 
     # Apply startup defaults to runtime state
-    _settings_mod = __import__("config.settings",
-                               fromlist=["FREEBIES_ENABLED_DEFAULT"])
-    state.freebies_enabled = bool(getattr(_settings_mod, "FREEBIES_ENABLED_DEFAULT", True))
+    _settings_mod = __import__("config.settings")
     state.notices_enabled = bool(getattr(_settings_mod, "NOTICES_ENABLED", False))
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     from features import auto_resume
@@ -67,7 +65,6 @@ def run():
     state.screenshot_visible = _settings_mod.SCREENSHOT_VISIBLE_DEFAULT
 
     # Start features
-    from features import freebies as freebies_feature
     from features import notices as notices_feature
     from features import workflows as workflows_feature
     from features import detect_level as detect_level_feature
@@ -81,7 +78,6 @@ def run():
     from features import mine_holds as mine_holds_feature
     from features import transmute_hold as transmute_hold_feature
     from features import overlay_guard as overlay_guard_feature
-    freebies_feature.start()
     notices_feature.start()
     workflows_feature.start()
     detect_level_feature.start()
@@ -96,7 +92,6 @@ def run():
     overlay_guard_feature.start()
     from features.policy import strategy as strategy_policy
     strategy_policy.current()   # [STRATEGY] line at start (phase 1)
-    bot_log(f"[STARTUP] Freebies feature armed (enabled={state.freebies_enabled})")
     bot_log(f"[STARTUP] Star catcher armed (enabled={state.star_catcher_enabled})")
     bot_log(f"[STARTUP] Workflows feature armed (start_paused={start_paused})")
     from core import flight_recorder, stuck_guard
@@ -111,8 +106,6 @@ def run():
 
     def _dispatch(c: str):
         bot_log(f"[CMD] {c}")
-        if c == "freebies_toggle":
-            freebies_feature.toggle()
         elif c == "notices_toggle":
             notices_feature.toggle()
         elif c == "star_catcher_toggle":

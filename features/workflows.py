@@ -860,6 +860,15 @@ def _step_buy_lootbug(step: dict, wf: dict) -> bool:
     return result in ("bought", "banked")
 
 
+def _step_claim_freebies(step: dict, wf: dict) -> bool:
+    """Visit the Store and claim the Freebie Pack on fresh frames."""
+    from features import freebies
+    outcome = freebies.claim(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
+    _note_hit(f"freebies {outcome}")
+    _log_step(f"[WF] claim_freebies: {outcome}", wf)
+    return outcome in ("claimed", "claimed_not_closed", "visited", "full_not_claimed")
+
+
 def _step_item_cooldown(step: dict, wf: dict) -> bool:
     """Block `use_items` steps with this cooldown_key for `seconds`, when such a
     step used an item in the last few minutes (the attempt really happened)."""
@@ -3039,6 +3048,7 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
 _STEP_EXECUTORS = {
     "claim_founders": _step_claim_founders,
     "buy_lootbug": _step_buy_lootbug,
+    "claim_freebies": _step_claim_freebies,
     "buy_rows": _step_buy_rows,
     "sell_surplus": _step_sell_surplus,
     "exp_gain": _step_exp_gain,
@@ -3951,6 +3961,8 @@ _auto_file_lock = threading.Lock()   # temp/workflow_auto.json read-modify-write
 # takes that saved choice once; later starts read the Auto entry.
 WORKER_AUTO_SEEDS = {
     "founders": ("FOUNDERS_ENABLED", False),
+    "lootbug": ("lootbug_enabled", False),
+    "freebies": ("freebies_enabled", False),
 }
 
 
@@ -4650,6 +4662,7 @@ def start():
     for slug, wf in cfg_wf.WORKFLOWS.items():
         if isinstance(wf, dict):
             _ensure_runtime_entry(slug, wf)
+    sync_freebies_statistics()
     _load_hits()
     _thread = threading.Thread(target=_worker, daemon=True, name="workflows-worker")
     _thread.start()
@@ -4777,8 +4790,21 @@ def _toggle_wf_runtime(slug: str) -> bool:
         if was:
             _cancel_if_running(slug)
     _save_auto(slug, rt["enabled"])
+    if slug == "freebies":
+        sync_freebies_statistics()
     _log(f"[WORKFLOWS] '{slug}' Auto {'on' if rt['enabled'] else 'off'} (dashboard)")
     return rt["enabled"]
+
+
+def sync_freebies_statistics():
+    """Gem statistics follow the Freebies workflow Auto switch."""
+    try:
+        from features import freebies
+        rt = state.workflows.get("freebies")
+        enabled = bool(rt and _wf_auto_enabled("freebies", rt))
+        freebies.sync_statistics(enabled)
+    except Exception as exc:
+        _log(f"[WORKFLOWS] failed to sync Freebies statistics: {type(exc).__name__}: {exc}")
 
 
 def apply_policy_switch(slug: str, enabled: bool, log: bool = True,
