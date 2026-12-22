@@ -8,7 +8,7 @@ let settingsData={};
 let settingsSchema={};
 
 const FIELD_HINTS={
-  'STAR_CATCHER_ENABLED':'auto-start the Stars worker on bot launch (taps moving zodiac stars on the mine)',
+  'STAR_CATCHER_ENABLED':'auto-start Stars on bot launch (taps moving zodiac stars on the mine)',
   'STUCK_GUARD_MODE':'off | observe (log [STUCK] + incident bundle, default) | act (also abort the running workflow and return to the mine, never blind taps)',
   'STUCK_GUARD_REPEAT_TAPS':'same named target tapped this many times (2-100) within the window while the screen did not change',
   'STUCK_GUARD_REPEAT_WINDOW_S':'window of the same-target rule (5-3600 s)',
@@ -47,9 +47,7 @@ const FIELD_HINTS={
   'detect_level_enabled':'auto-start Detect Level feature on bot launch (required by workflow level_* if-conditions)',
   /* detect_level */
   'DETECT_LEVEL_ROI':'x1,y1,x2,y2 search area for digit_*_tpl.png on the base screen',
-  'DETECT_LEVEL_INTERVAL_S':'seconds between level scans',
   'DETECT_LEVEL_THRESHOLD':'0.0-1.0 match score required per digit',
-  'DETECT_LEVEL_CACHE_MAX_AGE_S':'reuse any recent cached screenshot younger than this (sec) before pulling fresh',
   'DETECT_LEVEL_NMS_MIN_DX_PX':'min horizontal gap between accepted digit centers (prevents stacked matches)',
   'DETECT_LEVEL_LOG_LEVEL':'FULL | TXT | UI',
   'detect_floor_enabled':'auto-start floor tracking on bot launch (required by workflow floor_* if-conditions)',
@@ -58,7 +56,6 @@ const FIELD_HINTS={
   'DETECT_FLOOR_INTERVAL_S':'seconds between looks at the mine',
   'DETECT_FLOOR_MAX_DIST':'0.0-1.0 histogram distance a floor profile may have and still match',
   'DETECT_FLOOR_MARGIN':'0.0-1.0 how much further the next floor must be for a confident match',
-  'DETECT_FLOOR_CACHE_MAX_AGE_S':'reuse any cached screenshot younger than this (sec) before capturing',
   'DETECT_FLOOR_LEARN':'save a mine sample after every Floor Select read or floor tap (learns profiles in temp/)',
   'DETECT_FLOOR_LOG_LEVEL':'FULL | TXT | UI',
   /* workflows */
@@ -80,7 +77,6 @@ const FIELD_HINTS={
   /* running detection */
   'RUNNING_ROI':'x1, y1, x2, y2 search area for game_running.png',
   'RUNNING_MATCH_THRESHOLD':'0.0-1.0 template match score',
-  'RUNNING_CHECK_CACHE_AGE_S':'reuse last screenshot if younger than this',
   'RUNNING_LOG_LEVEL':'FULL | TXT | UI',
   /* freebies */
   'FREEBIES_GAUGE_TRIGGER':'0.0-1.0 green share of the bottom-right shop button that requests a Store visit (0.75 of a 13-pack bank is about 10 packs)',
@@ -92,7 +88,7 @@ const FIELD_HINTS={
   'FREEBIES_POST_OPEN_DELAY_S':'minimum wait for the Store page to open (polled, at least 3 s)',
   'FREEBIES_TAP_JITTER_PX':'random +/- pixel jitter on taps',
   'FREEBIES_DIAMONDS_PER_CLAIM':'gems per confirmed claim; used by statistics',
-  'FREEBIES_LOG_LEVEL':'general worker logs — FULL | TXT | UI',
+  'FREEBIES_LOG_LEVEL':'general workflow logs — FULL | TXT | UI',
   'FREEBIES_LOG_LEVEL_CLAIMED':'"Freebie Claimed +X Diamonds" line — FULL | TXT | UI',
   'FREEBIES_CLOSE_ROI':'x1,y1,x2,y2 search area for the close button after claim',
   'FREEBIES_CLOSE_TEMPLATE':'close-button template path relative to images/ (default close_menu.png; when it is not found, workflows/menu/close_menu_tpl.png is tried, which matches current game builds)',
@@ -101,7 +97,7 @@ const FIELD_HINTS={
   'FOUNDERS_MAX_CLAIMS_PER_CYCLE':'maximum Founders taps per cycle (1-100); fresh recheck after every tap; remaining bundles use a short retry',
   'FOUNDERS_DETECT_ROI':'x1,y1,x2,y2 search area for the Founders lootbox',
   'FOUNDERS_TAP_JITTER_PX':'random +/- pixel jitter on Founders taps',
-  'FOUNDERS_LOG_LEVEL':'general worker and detection logs — FULL | TXT | UI',
+  'FOUNDERS_LOG_LEVEL':'general workflow and detection logs — FULL | TXT | UI',
   'FOUNDERS_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
   /* smart craft */
   'SMART_CRAFT_ENABLED':'auto-start Smart Craft on bot launch (requires restart)',
@@ -166,7 +162,7 @@ const FIELD_HINTS={
   'LOOTBUG_BUY_MAX_ATTEMPTS':'maximum Buy screenshot/tap attempts per cycle (1-100); then release the action lock without clicking Close',
   'LOOTBUG_BUY_RETRY_S':'seconds between Buy retries and before fresh post-tap verification; never closes the popup',
   'LOOTBUG_POST_CLICK_DELAY_S':'wait before the first Buy scan after a Lootbug tap or when resuming an open dialog (default 2 seconds)',
-  'LOOTBUG_LOG_LEVEL':'general worker logs — FULL | TXT | UI',
+  'LOOTBUG_LOG_LEVEL':'general workflow logs — FULL | TXT | UI',
   'LOOTBUG_LOG_LEVEL_DETECT':'template-match outcome logs — FULL | TXT | UI',
   'LOOTBUG_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
   'LOOTBUG_LOG_LEVEL_BUSY':'postponed-by-lock logs — FULL | TXT | UI',
@@ -210,8 +206,6 @@ const FIELD_UNITS={
   'SCROLL_DURATION_SLOW_MS':'ms','SCROLL_DURATION_MID_MS':'ms','SCROLL_DURATION_FAST_MS':'ms',
   'SCROLL_DISTANCE_SLOW_PX':'px','SCROLL_DISTANCE_MID_PX':'px','SCROLL_DISTANCE_FAST_PX':'px',
   'SCROLL_EDGE_PADDING_PX':'px',
-  /* running detection */
-  'RUNNING_CHECK_CACHE_AGE_S':'s',
   /* freebies */
   'FREEBIES_POST_OPEN_DELAY_S':'s','FREEBIES_POST_CLAIM_DELAY_S':'s',
   'FREEBIES_TAP_JITTER_PX':'px',
@@ -219,7 +213,7 @@ const FIELD_UNITS={
   'LOOTBUG_BONUS_TAP_JITTER_PX':'px','LOOTBUG_BUY_RETRY_S':'s',
   'DETECT_LEVEL_INTERVAL_S':'s','DETECT_LEVEL_CACHE_MAX_AGE_S':'s',
   'DETECT_LEVEL_NMS_MIN_DX_PX':'px',
-  'DETECT_FLOOR_INTERVAL_S':'s','DETECT_FLOOR_CACHE_MAX_AGE_S':'s',
+  'DETECT_FLOOR_INTERVAL_S':'s',
   'LOOTBUG_POST_CLICK_DELAY_S':'s',
   'LOOTBUG_TAP_JITTER_PX':'px',
   /* smart craft */
@@ -250,7 +244,7 @@ const SECTION_NOTES={
   'lootbug':'<b>Lootbug</b>: the <code>lootbug_visible</code> watcher checks a shared frame every 2 seconds for a Lootbug, an open Buy dialog or a banked counter, and skips a rainbow floor while a drone pause mode is set. The <code>lootbug</code> workflow buys the visible Lootbug on fresh workflow frames, verifies the Buy box on fresh screenshots and runs a bounded Buy search up to <b>BUY_MAX_ATTEMPTS</b> attempts. Existing Buy dialogs are resumed; successful buys and exhausted searches close the popup only with <b>CLOSE_POPUP</b>. The workflow owns timing, its Auto switch and the action lock.<br><b>Gem-Bonus selection</b>: disable the workflow, wait for a Lootbug popup, select the bonuses you want in-game, then click <b>Buy</b>. The game remembers your selection. Enable the workflow again afterwards.<br><b>Required in-game setting</b>: enable <b>Remove lootbug gem confirmation</b> so buying requires only one click.',
   'smart_craft':'<b>Smart Craft</b>: opens Upgrades, scrolls through the list and reads each buyable upgrade that costs bars (bar icon + have/need). Per bar type the target is the sum of all needs. On the Craft page it presses that bar\'s Craft button in batches, verifying the bar count with a fresh screenshot after each batch; it stops at the target, when ore runs out, or when a batch shows no progress. Then (optional) it taps Buy on each affordable bar-cost upgrade, verifying every purchase on a fresh screenshot, and closes the menu. The in-game Buy All button (first tap arms it, second tap buys every affordable upgrade) is never tapped. Numbers that cannot be read with certainty are skipped, never guessed. Templates live in <code>images/smart_craft/</code>; layout targets 900x1600 portrait, English UI. Bars are never sold. Auto-start is configured under Startup Defaults. Settings require a bot restart.',
   'workflows':'<b>Workflows</b>: user-defined step sequences (taps, swipes, template clicks). Edit them in the <b>Workflows</b> tab above. Each workflow runs from its watcher and timer triggers or the Run button; Pause stops all automation. Timers get a global variance (set here) plus an optional per-trigger override.',
-  'detect_level':'<b>Detect Level</b>: periodically scans <b>ROI</b> for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
+  'detect_level':'<b>Detect Level</b>: the level watcher reads <b>ROI</b> from the frame loop every 5 s for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
   'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
 };
 

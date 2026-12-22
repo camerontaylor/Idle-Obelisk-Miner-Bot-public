@@ -23,8 +23,6 @@ def load_module(name, path):
 
 class LootbugActionTests(unittest.TestCase):
     def setUp(self):
-        self.state = types.SimpleNamespace(
-            lootbug_clicked_count=0, lootbug_bonus_count=0, lootbug_last_click_ts=0.0)
         self.settings = types.SimpleNamespace(
             BASE_DIR=ROOT, LOOTBUG_TEMPLATE_GLOB="Lootbug/lootbug_tpl_*.png",
             LOOTBUG_TEMPLATE="Lootbug/lootbug_tpl_lootbug.png",
@@ -55,7 +53,6 @@ class LootbugActionTests(unittest.TestCase):
         with patch.dict(sys.modules, stubs):
             self.feature = load_module("lootbug_under_test", "features/lootbug.py")
         self.feature.s = self.settings
-        self.feature.state = self.state
         self.feature.get_screen = Mock(return_value=(object(), 900, 1600))
         self.feature.find_template = Mock()
         self.feature.tap = Mock(return_value=True)
@@ -84,7 +81,6 @@ class LootbugActionTests(unittest.TestCase):
             dict(self.hit), dict(self.hit), dict(self.miss)]
         self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(self.feature.tap.call_count, 1)
-        self.assertEqual(self.state.lootbug_bonus_count, 1)
         self.assertEqual(self.feature._sleep_interruptible.call_args_list[0].args, (3.0, self.feature.buy.__defaults__[0]))
 
     def test_missing_verification_frame_never_counts(self):
@@ -94,7 +90,6 @@ class LootbugActionTests(unittest.TestCase):
                           side_effect=[object(), object(), None]):
             self.assertEqual(self.feature.buy(), "exhausted")
         self.assertEqual(self.feature.tap.call_count, 1)
-        self.assertEqual(self.state.lootbug_bonus_count, 0)
 
     def test_obscured_buy_box_retries_and_counts_once_verified(self):
         self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
@@ -104,7 +99,6 @@ class LootbugActionTests(unittest.TestCase):
                           side_effect=[object(), object(), object(), object()]):
             self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(self.feature.tap.call_count, 1)
-        self.assertEqual(self.state.lootbug_bonus_count, 1)
 
     def test_failed_tap_and_still_visible_retry_until_bounded_exhaustion(self):
         self.feature.find_template.side_effect = [
@@ -112,20 +106,17 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.tap.side_effect = [False, True]
         self.assertEqual(self.feature.buy(), "exhausted")
         self.assertEqual(self.feature.tap.call_count, 2)
-        self.assertEqual(self.state.lootbug_bonus_count, 0)
 
     def test_all_successful_buy_taps_with_visible_box_never_count(self):
         self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
         self.feature.find_template.return_value = dict(self.hit)
         self.assertEqual(self.feature.buy(), "exhausted")
         self.assertEqual(self.feature.tap.call_count, 2)
-        self.assertEqual(self.state.lootbug_bonus_count, 0)
 
     def test_verified_after_retry_counts_once(self):
         self.feature.find_template.side_effect = [
             dict(self.hit), dict(self.hit), dict(self.hit), dict(self.hit), dict(self.miss)]
         self.assertEqual(self.feature.buy(), "bought")
-        self.assertEqual(self.state.lootbug_bonus_count, 1)
 
     def test_missing_popup_screenshot_is_retried(self):
         self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
@@ -136,7 +127,6 @@ class LootbugActionTests(unittest.TestCase):
             self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(fresh.call_count, 4)
         self.assertEqual(self.feature.tap.call_count, 2)
-        self.assertEqual(self.state.lootbug_bonus_count, 1)
 
     def test_opt_in_close_after_exhausted_attempts_and_not_when_gone(self):
         self.settings.LOOTBUG_CLOSE_POPUP = True
@@ -147,7 +137,6 @@ class LootbugActionTests(unittest.TestCase):
         self.assertEqual(self.feature.buy(), "exhausted")
         self.assertEqual(self.feature.tap.call_count, 1)
         self.assertEqual(self.feature.tap.call_args.args, (450, 1036))
-        self.assertEqual(self.state.lootbug_bonus_count, 0)
         self.feature.tap.reset_mock()
         self.feature.find_template.side_effect = [
             dict(self.hit), self.miss, self.miss]
@@ -165,7 +154,6 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.tap.side_effect = click
         self.assertEqual(self.feature.buy(cancelled=lambda: flag["cancelled"]), "cancelled")
         self.feature.tap.assert_called_once()
-        self.assertEqual(self.state.lootbug_bonus_count, 0)
 
     def test_cancellation_stops_bank_chain_and_buy_without_tapping(self):
         self.feature._find_any_template.return_value = {
@@ -177,7 +165,6 @@ class LootbugActionTests(unittest.TestCase):
             return bool(stop)
         self.assertEqual(self.feature.buy(cancelled=cancelled), "cancelled")
         self.assertEqual(self.feature.tap.call_count, 1)
-        self.assertEqual(self.state.lootbug_clicked_count, 0)
 
     def test_bank_tap_counts_after_two_taps_and_runs_bounded_buy(self):
         self.feature._find_any_template.return_value = {
@@ -185,8 +172,6 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.find_template.side_effect = [self.miss, self.hit, self.miss]
         self.assertEqual(self.feature.buy(), "banked")
         self.assertEqual(self.feature.tap.call_count, 3)
-        self.assertEqual(self.state.lootbug_clicked_count, 1)
-        self.assertEqual(self.state.lootbug_bonus_count, 1)
 
     def test_close_after_verified_buy_is_opt_in_and_fresh_verified(self):
         self.settings.LOOTBUG_CLOSE_POPUP = True
@@ -197,7 +182,6 @@ class LootbugActionTests(unittest.TestCase):
             self.miss]                               # close verification
         self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(self.feature.tap.call_count, 2)
-        self.assertEqual(self.state.lootbug_bonus_count, 1)
 
     def test_rainbow_floor_blocks_the_tap(self):
         self.feature._grainbow_floor.return_value = True
@@ -219,6 +203,39 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.tap.assert_not_called()
         self.feature._grainbow_floor.return_value = True
         self.assertIsNone(self.feature.check(frame))
+
+    def test_exhausted_buy_dialog_is_hidden_from_watcher_for_60s_only(self):
+        clock = [1000.0]
+        self.feature.time = types.SimpleNamespace(time=lambda: clock[0])
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 1
+        self.feature.find_template.return_value = dict(self.hit)
+        self.assertEqual(self.feature.buy(), "exhausted")
+        frame = types.SimpleNamespace(img=object(), gray=object())
+        self.feature._detect = Mock(side_effect=[
+            (self.miss, dict(self.hit)),
+            (dict(self.hit), None),
+            (dict(self.hit, bank=True), None),
+            (self.miss, dict(self.hit)),
+        ])
+        clock[0] += 59.9
+        self.assertIsNone(self.feature.check(frame))
+        self.assertIn("lootbug at", self.feature.check(frame))
+        self.assertIn("banked lootbugs", self.feature.check(frame))
+        clock[0] += 0.2
+        self.assertIn("open Buy dialog", self.feature.check(frame))
+
+    def test_exhausted_after_clicking_a_lootbug_also_hides_the_dialog(self):
+        clock = [2000.0]
+        self.feature.time = types.SimpleNamespace(time=lambda: clock[0])
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 1
+        self.feature._find_any_template.return_value = dict(self.hit)
+        self.feature.find_template.return_value = dict(self.hit)
+        self.assertEqual(self.feature.buy(), "exhausted")
+        self.feature._find_any_template.return_value = self.miss
+        frame = types.SimpleNamespace(img=object(), gray=object())
+        self.assertIsNone(self.feature.check(frame))
+        clock[0] += 60.1
+        self.assertIn("open Buy dialog", self.feature.check(frame))
 
 
 class LootbugWatcherFrameTests(unittest.TestCase):

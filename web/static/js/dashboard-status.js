@@ -102,31 +102,36 @@ function updateStatus(d) {
       : `<span style="color:var(--text-dim)">action: idle</span>`);
   }
 
-  /* Level tile */
+  /* Level tile: a watcher (every 5 s), so no countdown; show the reading and age */
   const dl = d.detect_level||{};
   const lvlVal = document.getElementById('s-level-val');
   const lvlNext = document.getElementById('s-level-next');
   if(lvlVal && lvlNext){
+    let sub = '', detail = '';
+    lvlVal.className = 'stat-value';
     if(!dl.enabled){
       setStatusMarkup(lvlVal, `<span style="color:var(--text-dim)">disabled</span>`);
-      lvlVal.className = 'stat-value';
-      updateScanCountdown('s-level-next',dl);
+      detail = 'Level scanning disabled';
     } else if(!dl.armed){
       setStatusMarkup(lvlVal, `<span style="color:var(--red)">&#x2014;</span>`);
-      lvlVal.className = 'stat-value';
-      updateScanCountdown('s-level-next',dl,{blocked:'Setup',detail:'Place digit_*_tpl.png into images/level/'});
+      sub = 'Setup';
+      detail = 'Place digit_*_tpl.png into images/level/';
     } else if(dl.current==null){
       setStatusMarkup(lvlVal, `<span style="color:var(--text-dim)">&#x2014;</span>`);
-      lvlVal.className = 'stat-value';
-      updateScanCountdown('s-level-next',dl,{detail:dl.last_error||'Level not detected yet'});
+      sub = dl.last_error || 'Level not detected yet';
+      detail = sub;
     } else {
       const age = (typeof dl.last_age === 'number') ? dl.last_age : null;
-      const interval = 60;
-      const stale = age!=null && age > interval*2;
-      const color = stale ? 'var(--yellow)' : 'var(--green)';
+      const color = (age!=null && age > 120) ? 'var(--yellow)' : 'var(--green)';
       setStatusMarkup(lvlVal, `<span style="color:${color}">${dl.current}</span>`);
-      lvlVal.className = 'stat-value';
-      updateScanCountdown('s-level-next',dl,{detail:dl.last_error||(age!=null?'Last detection: '+fmtSec(age)+' ago':'')});
+      sub = age!=null ? 'last detection '+fmtSec(age)+' ago' : '';
+      detail = [age!=null ? 'Last detection: '+fmtSec(age)+' ago' : '', dl.last_error]
+        .filter(Boolean).join(' \u00b7 ');
+    }
+    if(lvlNext.textContent!==sub) lvlNext.textContent = sub;
+    if(lvlNext.title!==detail){
+      lvlNext.title = detail;
+      lvlNext.setAttribute('aria-label', detail);
     }
   }
 

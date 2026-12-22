@@ -6,12 +6,9 @@ is the read-only watcher check on the shared Frame. `claim(...)` is the bounded
 action: it checks each fresh frame with the same guard before tapping, counts
 only successful taps and queues the urgent bomb rotation after each claim.
 """
-import time
-
 import cv2
 import numpy as np
 
-import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
@@ -149,6 +146,8 @@ def claim(cancelled=lambda: False, log=None):
         except Exception as exc:
             _log(f"[FOUNDERS] detector error: {type(exc).__name__}: {exc}", log=log)
             break
+        if cancelled():
+            break
         if m is None:
             if claimed == 0:
                 _log("[FOUNDERS] no crate visible", log=log)
@@ -158,8 +157,6 @@ def claim(cancelled=lambda: False, log=None):
             _log("[FOUNDERS] detected bundle tap failed -> not counted", log=log)
             break
         claimed += 1
-        state.founders_clicked_count = getattr(state, "founders_clicked_count", 0) + 1
-        state.founders_last_click_ts = time.time()
         _queue_followup(log=log)
         if cancelled():
             break

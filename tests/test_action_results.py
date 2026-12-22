@@ -13,12 +13,10 @@ class FoundersFailureTests(unittest.TestCase):
     def setUp(self):
         founders.FoundersActionTests.setUp(self)
 
-    def test_failed_tap_does_not_count_or_timestamp_and_releases_lock(self):
+    def test_failed_tap_claims_nothing_and_releases_lock(self):
         self.feature._guard.return_value = {"found": True, "score": 1, "cx": 21, "cy": 22}
         self.feature.tap.return_value = False
         self.assertEqual(self.feature.claim(), 0)
-        self.assertEqual(self.state.founders_clicked_count, 0)
-        self.assertEqual(self.state.founders_last_click_ts, 0)
         self.feature.tap.assert_called_once()
 
 
@@ -26,17 +24,12 @@ class LootbugFailureTests(unittest.TestCase):
     def setUp(self):
         lootbugs.LootbugActionTests.setUp(self)
 
-    def test_failed_initial_tap_never_starts_buy_wait_or_counts(self):
-        self.state.lootbug_clicked_count = 0
-        self.state.lootbug_last_click_ts = 0
+    def test_failed_initial_tap_never_starts_buy_wait(self):
         self.feature._find_any_template.return_value = dict(self.hit)
         self.feature.tap.return_value = False
         with patch.object(self.feature, "_buy_when_visible") as buy:
             self.assertEqual(self.feature.buy(), "tap_failed")
         buy.assert_not_called()
-        self.assertEqual(self.state.lootbug_clicked_count, 0)
-        self.assertEqual(self.state.lootbug_last_click_ts, 0)
-        self.assertEqual(self.state.lootbug_bonus_count, 0)
         self.feature._sleep_interruptible.assert_not_called()
 
 
@@ -48,7 +41,6 @@ class FreebieResultTests(unittest.TestCase):
         self.state = self.feature.state
         self.state.freebies_claimed_count = 0
         self.state.freebies_diamonds_total = 0
-        self.state.freebies_last_claim_ts = 0
         self.feature.s.FREEBIES_DIAMONDS_PER_CLAIM = 28
         self.feature.get_screen.return_value = (object(), 900, 1600)
         self.hit = {"found": True, "score": 1, "cx": 20, "cy": 30, "x": 10, "y": 20}
@@ -75,7 +67,6 @@ class FreebieResultTests(unittest.TestCase):
         self.assertEqual(self.feature._run_claim_cycle(), "tap_failed")
         self.assertEqual(self.state.freebies_claimed_count, 0)
         self.assertEqual(self.state.freebies_diamonds_total, 0)
-        self.assertEqual(self.state.freebies_last_claim_ts, 0)
         self.stats.get_gem_statistics.assert_not_called()
 
     def test_both_banked_claims_are_confirmed_and_close_failure_does_not_undo_them(self):

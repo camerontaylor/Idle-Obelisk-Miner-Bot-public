@@ -123,8 +123,10 @@ workflows may contain incomplete drafts; supplied fields remain type-checked.
 Existing Founders/Lootbug migrations are preserved. The older editor value
 `area: [0]`, representing the default scroll area, is normalized to `null` in a
 copy. The editor now produces `[]` for blank ROI fields. A valid empty workflow
-object `{}` removes all workflows, including after restart; only a missing file
-selects the built-in definitions.
+object `{}` removes all workflows, including after restart, except `founders`,
+`lootbug`, `freebies` and `notices`: the loader adds a missing one of these four
+back (their Auto switch turns them off). Only a missing file selects all
+built-in definitions.
 
 `config/json_store.py` first writes the complete settings or workflow document
 to its own temporary file in the destination directory, calls `flush` and
@@ -183,7 +185,7 @@ each step failure and each completed run.
 | `click_loop` | 12 / last 15 taps, 180 s | ALAS's rule: one name 12 times, or two names 6 each. A workflow that completes removes its taps from the history (ALAS clears its record once a page is reached). |
 | `step_loop` | 30 entries / 60 s | one workflow step (slug, depth, index, type) entered that often. |
 | `step_abort_loop` | 3 aborts / 15 min | one workflow step aborted its workflow that often. |
-| `no_progress` | 5 min | automation active (game running, not paused, not emulator-restarting) and the monitor (every 15 s, newest cached frame, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. Auto off does not suppress recovery in `act` mode when no workflow runs. |
+| `no_progress` | 5 min | automation active (game running, not paused, not emulator-restarting) and the monitor (every 15 s, `frames.latest(max_age=CHECK_S * 2)`, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. Auto off does not suppress recovery in `act` mode when no workflow runs. |
 
 Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
 the star catcher's passive taps, `catch_moving`, Grainbow holds and auto-fire
@@ -214,6 +216,11 @@ log through the same detectors (read-only). A log has no frames, so
 `same_target` is listed as unverified candidates; unlogged taps (floors,
 targets, ui_nav) are missing; `no_progress` uses level scans, floor banners
 and star catches as mine evidence. Tests: `tests/test_stuck_guard.py`.
+
+The monitor reads only the frame loop's `core.frames` store, never captures.
+When the newest frame is 60 s old it logs one `[STUCK] no new frame for 60 s`
+warning, re-arms when a fresh frame returns, and resets during an emulator
+restart; `act` recovery still captures its own fresh `stuck_scr` frames.
 
 ## Windows Left Over the Game (overlay guard)
 

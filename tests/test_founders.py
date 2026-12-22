@@ -23,7 +23,6 @@ def load_module(name, path):
 
 class FoundersActionTests(unittest.TestCase):
     def setUp(self):
-        self.state = types.SimpleNamespace(founders_clicked_count=0, founders_last_click_ts=0.0)
         self.settings = types.SimpleNamespace(
             FOUNDERS_MAX_CLAIMS_PER_CYCLE=3, FOUNDERS_DETECT_ROI=(10, 20, 30, 40),
             FOUNDERS_TAP_JITTER_PX=2, WORKFLOWS_OWN_SCREEN_SLOT="wf_scr",
@@ -42,7 +41,6 @@ class FoundersActionTests(unittest.TestCase):
         with patch.dict(sys.modules, stubs):
             self.feature = load_module("founders_under_test", "features/founders.py")
         self.feature.s = self.settings
-        self.feature.state = self.state
         self.feature.get_screen = Mock(return_value=(object(), 900, 1600))
         self.feature.tap = Mock(return_value=True)
         self.feature.bot_log = Mock()
@@ -57,7 +55,6 @@ class FoundersActionTests(unittest.TestCase):
             {"found": True, "score": 0.99, "cx": 21, "cy": 22}, None]
         self.assertEqual(self.feature.claim(), 1)
         self.feature.tap.assert_called_once_with(21, 22, jitter=2)
-        self.assertEqual(self.state.founders_clicked_count, 1)
         self.feature._queue_followup.assert_called_once_with(log=None)
         self.assertEqual(self.feature.get_screen.call_count, 2)
         for call in self.feature.get_screen.call_args_list:
@@ -78,14 +75,12 @@ class FoundersActionTests(unittest.TestCase):
         self.feature.get_screen.return_value = (object(), 900, 1600)
         self.feature.tap.return_value = False
         self.assertEqual(self.feature.claim(), 0)
-        self.assertEqual(self.state.founders_clicked_count, 0)
         self.feature._queue_followup.assert_not_called()
 
     def test_failed_second_bundle_tap_counts_only_the_first(self):
         self.feature.tap.side_effect = [True, False]
         self.assertEqual(self.feature.claim(), 1)
         self.assertEqual(self.feature.tap.call_count, 2)
-        self.assertEqual(self.state.founders_clicked_count, 1)
         self.feature._queue_followup.assert_called_once_with(log=None)
 
     def test_missing_second_frame_never_counts_or_reuses_a_frame(self):
@@ -94,7 +89,6 @@ class FoundersActionTests(unittest.TestCase):
         self.assertEqual(self.feature.claim(), 1)
         self.feature.tap.assert_called_once()
         self.assertEqual(self.feature.get_screen.call_count, 2)
-        self.assertEqual(self.state.founders_clicked_count, 1)
 
     def test_cancellation_after_a_claim_stops_before_the_next_bundle(self):
         flag = {"cancelled": False}
@@ -106,8 +100,18 @@ class FoundersActionTests(unittest.TestCase):
         self.feature.tap.side_effect = click
         self.assertEqual(self.feature.claim(cancelled=lambda: flag["cancelled"]), 1)
         self.feature.tap.assert_called_once()
-        self.assertEqual(self.state.founders_clicked_count, 1)
         self.feature._queue_followup.assert_called_once_with(log=None)
+
+    def test_cancellation_during_the_guard_stops_before_the_tap(self):
+        flag = {"cancelled": False}
+
+        def guard(img):
+            flag["cancelled"] = True
+            return {"found": True, "score": 0.99, "cx": 1, "cy": 2}
+
+        self.feature._guard.side_effect = guard
+        self.assertEqual(self.feature.claim(cancelled=lambda: flag["cancelled"]), 0)
+        self.feature.tap.assert_not_called()
 
     def test_no_crate_and_cancellation_stop_without_tapping(self):
         self.feature._guard.return_value = None
@@ -133,11 +137,11 @@ class FoundersActionTests(unittest.TestCase):
         with patch.object(self.feature, "_guard", return_value=None):
             self.assertIsNone(self.feature.check(frame))
         img = cv2.imread(str(ROOT / "tests/data/founders/founders_crate_beach.png"))
-        if img is not None:
-            self.settings.FOUNDERS_DETECT_ROI = (0, 0, img.shape[1], img.shape[0])
-            self.assertIsNotNone(self.real_guard(img))
-            self.feature._menu_open.return_value = True
-            self.assertIsNone(self.real_guard(img))
+        self.assertIsNotNone(img)
+        self.settings.FOUNDERS_DETECT_ROI = (0, 0, img.shape[1], img.shape[0])
+        self.assertIsNotNone(self.real_guard(img))
+        self.feature._menu_open.return_value = True
+        self.assertIsNone(self.real_guard(img))
 
     def test_color_detection_finds_real_crates(self):
         img = cv2.imread(str(ROOT / "tests/data/founders/founders_crate_beach.png"))

@@ -1,12 +1,14 @@
 """Workflow engine experiment: condition registry and all/any/not combinators,
 nested if blocks, wait_stable, and the per-step max_times / on_error fields."""
 import sys
+import time
 import types
 import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
 
+import config.app_state as app_state
 import features
 from config.validation import (CONDITION_COMBINATORS, CONDITION_LEAF_KINDS, MAX_CONDITION_DEPTH,
                                validate_workflows)
@@ -99,7 +101,10 @@ class ConditionRegistryTests(_Engine):
 
     def test_all_any_short_circuit_in_order(self):
         seen = []
-        self.w.state.current_level = 10
+        for name, value in (("current_level", 10), ("current_level_ts", time.time())):
+            p = patch.object(app_state, name, value)
+            p.start()
+            self.addCleanup(p.stop)
         probe = {"kind": "level_gte", "value": 5}
         original = self.w._CONDITIONS["level_gte"]
         with patch.dict(self.w._CONDITIONS, {"level_gte": lambda c, k, x: seen.append(c) or original(c, k, x)}):
@@ -231,7 +236,10 @@ class NestedIfTests(_Engine):
         self.w.tap.assert_called_once()
 
     def test_nested_branch_selection_else_and_last_step_ok(self):
-        self.w.state.current_level = 20
+        for name, value in (("current_level", 20), ("current_level_ts", time.time())):
+            p = patch.object(app_state, name, value)
+            p.start()
+            self.addCleanup(p.stop)
         steps = [{"type": "tap_xy", "x": 1, "y": 1},
                  _if({"kind": "level_gte", "value": 10}, [
                      _if({"kind": "level_gte", "value": 50}, [{"type": "tap_xy", "x": 2, "y": 2}],

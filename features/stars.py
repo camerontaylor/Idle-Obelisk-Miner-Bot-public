@@ -564,13 +564,14 @@ def _on_frame(host, frame):
 def check(frame):
     """Watcher check: process one Frame from features/watch_loop.py. An
     error logs, ends any hold and resets the buffer and tracks, so no stale
-    lock stays."""
+    lock stays, then re-raises so the watch list counts the error."""
     host = _host
     try:
         _on_frame(host, frame)
     except Exception as exc:
         bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
         _reset(host, "stream error")
+        raise
 
 
 def on_gap():

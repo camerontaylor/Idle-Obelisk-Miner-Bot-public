@@ -209,8 +209,145 @@ Local, unversioned changes (`config/user_workflows.json`,
   own run (a parallel run under CPU load had timing-only Event tests fail);
   dashboard JavaScript 86 tests OK; `test_bot_startup` with `test_replay` and
   `test_incident_deep_delve_menu_retry` 20 tests OK. This branch is based on
-  PR 3 and has not been reconciled with PR 4 or tested in the real game; no
-  live bot or device action was run.
+  PR 3; at round 1 it was not yet reconciled with PR 4 and it has not been
+  tested in the real game; no live bot or device action was run.
+- Merge reconciliation (`fork/main` `beae1855`, PR 4 and PR #140 review
+  fixes): kept `game_running`, `floor_look`, `level`, the frame-backed stuck
+  guard and the notices test frame; combined both retired-settings and
+  validation lists; kept the converted worker removals and workflow-era
+  dashboard/docs; extended the real-frame watch-list test with real
+  Freebies/Lootbug/Founders/Notices crops and open sign-rotation and star-buff
+  park gates. Re-ran 212 + 476 + 197 Python tests in three named groups and
+  all 87 dashboard JavaScript tests OK (simulated; no live device).
+- Review round 2 (`0d011ebf`): Problem: a saved `user_workflows.json` made
+  before PR 5 lacked the converted worker definitions; `seed_saved_auto`
+  needed to tolerate a null or list settings document and leave unreadable
+  files for the next start; a Notices continuation forgot its run origin; an
+  open Lootbug Buy dialog kept the watcher retrying a bounded search that
+  could not finish; Founders could tap after cancellation during its guard;
+  and dead imports/counters, an unchecked Founders test fixture, a Freebies
+  inner-test cleanup and the notice cadence docs remained.
+- Change: `load_workflow_definitions` restores missing `founders`, `lootbug`,
+  `freebies` and `notices` definitions with one warning while keeping a saved
+  definition for those slugs; `seed_saved_auto` treats null/list documents as
+  defaults without writing, logs unreadable/unparsable files and writes
+  nothing so the next start retries. A Notices `more` continuation keeps
+  `watcher` or `manual` origin (a watcher follow-up stops when Auto is off;
+  a manual continuation stays manual). After an exhausted Lootbug Buy search
+  the watcher ignores an open Buy dialog for 60 s while a visible Lootbug
+  still hits (a banked counter only when the dialog is not matched). Founders checks `cancelled()` after its guard and
+  before the tap. Removed unused imports and write-only Lootbug, Founders and
+  Freebies counters; made the Founders crate fixture assert it loads; ran the
+  Freebies child test's cleanups so its `gem_statistics` stub does not stay
+  in `sys.modules`; corrected README, NOTICES and PROJECT_CONTEXT cadence and
+  restore wording to the 30 s `notice_visible` watcher.
+- Tests: named group of 247 Python tests
+  (`test_config_safety`, `test_triggers`, `test_workflow_auto_seed`,
+  `test_strategy_store`, `test_lootbug`, `test_founders`, `test_freebies`,
+  `test_notices`, `test_action_results`) OK and all 87 dashboard JavaScript
+  tests OK. The reviewer's 30-minute `buybox` simulation improved from 106
+  runs / 530 taps / 87% lock held to 40 runs / 200 taps / 31% lock held.
+  Simulated only; no live device, game or bot run.
+
+### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)
+
+- Problem: PR #140 review found the `game_running` row passed a BGR frame to
+  a gray template match and raised on real frames; level freshness had
+  per-reader rules; two clearing tests asserted after their state patch
+  ended; the `game_running` watch row had no gap hook; the Level tile still
+  showed a scan countdown although its watcher runs every 5 s; and the
+  parallel force-check test passed without `_check_lock`.
+- Change: `core.vision.to_gray` converts colour frames for the shared gray
+  matchers and `game_state.check` reads `frame.gray`; added
+  `tests/test_vision.py` and a real 1600x900 BGR watch-list run over 32 s
+  in `tests/test_watch_list.py`. `detect_level.current_level(now)` is the one
+  120 s freshness rule used by the aging check, `prestige_level_detect`,
+  `run_tracker.prestige_due`, `prestige_hold.reasons_now`, workflow level
+  conditions and the dashboard state. Both clearing tests assert inside the
+  patch context. `game_state.on_gap` marks the game stopped and clears the
+  miss streak after 15 s without a frame; short gaps and a single failed
+  capture change nothing, and the no-frame hold tests model a recent frame
+  age. Removed `detect_level_next_check_ts` and the Level tile countdown;
+  the tile shows a plain last-detection age line while floor and feature rows
+  keep countdowns. The parallel force-check test waits until the second
+  thread reaches the wrapped real `_check_lock`.
+- Tests: named module runs covered `test_vision`, `test_watch_list`,
+  `test_game_state`, `test_watch_loop`, `test_prestige_safety`,
+  `test_prestige_hold`, `test_autoplay.RunTrackerTest`, `test_workflow_engine`,
+  `test_auto_resume`, `test_detect_floor`, `test_bot_app_startup` and
+  `test_lootbug`; the BGR matcher test failed on the old code (`cv2` type
+  error) and the clearing tests failed with the clearing lines removed;
+  the parallel test failed with `_check_lock` removed. Dashboard JavaScript
+  tests passed 87 of 87; simulated only, no live device or bot run.
+- Unverified live: the frame-loop review fixes on a real emulator/game
+  session; PR #140 remains a draft. Item 6 (F5) was answered in the thread:
+  PR 5 follows directly.
+
+### Frame-loop facts and consumers (PR 4; code `3ba79989`, `1fc28334`, `f8949a4b`, `e79fb612`, `789e939a`, branch `frame-loop/4-facts`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 4. Level and floor
+  tracking and game-running detection still had worker threads, screenshot
+  slot lists and cache-age settings, and `get_latest_cached_screen` ranked
+  slots; Floor Auto could read a pre-wake frame, the stuck guard went silent
+  without frames, and the notices test captured its own fallback slot. The
+  PR 3 review also found that `stars.check` swallowed an error before the
+  watch-list error counter and that a partly rainbow set ended the time
+  without a hit/log.
+- Change: the watch list adds `game_running` (`core.game_state.check`, every
+  1.5 s, `needs_mine=False`), `floor_look` (every 1 s, keeps the 10 s picture
+  interval) and `level` (every 5 s). `game_running` is the only row checked
+  while the game is recorded as not running; other rows get their `on_gap`
+  hook. Its miss grace is 45 s, and `is_game_running()` reads the recorded
+  fact (False when the newest Frame is over 15 s old or during an emulator
+  restart); `force=True` still captures `game_scr`. `level_detect(frame)` is
+  the only HUD digit reader, feeds `run_tracker.note_level` once, keeps the
+  60 s XP sample and the 120 s stale limit; `prestige_level` runs after it on
+  the same Frame without parsing digits. `detect_level` and `detect_floor`
+  have no worker threads; `start()` only loads templates/profiles.
+- Consumers: Floor Auto reads `frames.latest(max_age=interval)` every
+  `FLOOR_AUTO_CHECK_INTERVAL_S` (default now 5 s), returns
+  `unknown (no frame)` instead of capturing a fallback, and after `wake()`
+  uses `frames.wait_after(wake_ts, timeout=WAKE_RETRY_S, max_age=interval)` so
+  a frame from before the park cannot confirm the old floor; its confirm/tap
+  still captures `floor_auto_scr`. The stuck guard reads
+  `frames.latest(max_age=CHECK_S * 2)` and logs one `[STUCK] no new frame for
+  60 s` warning while `frames.age() >= 60` (not during an emulator restart,
+  re-armed by a fresh frame); its `act` recovery still captures fresh
+  `stuck_scr` frames. Items' Level Capped check reads
+  `frames.latest(max_age=120.0)` and treats no frame as capped. The notices
+  Test detection endpoint reads `frames.latest(max_age=NOTICES_SCREEN_REUSE_AGE_S)`
+  and returns 503 while waiting for a frame instead of capturing
+  `notices_test_scr`.
+- Stars addendum: `stars.check` logs, resets and re-raises an error so the
+  watch-list error counter sees it. The `rainbow` watcher judges the newest
+  three frames: whenever at least one of the three is rainbow it returns a hit
+  and logs/saves a burst (`rainbow start` on the first all-rainbow frame,
+  `rainbow burst` otherwise), even when the mixed set ends the rainbow time.
+- Retired settings (`settings_migration.RETIRED`):
+  `RUNNING_CHECK_CACHE_AGE_S`, `RUNNING_ACCEPT_SLOTS`,
+  `DETECT_LEVEL_INTERVAL_S`, `DETECT_LEVEL_CACHE_MAX_AGE_S`,
+  `DETECT_LEVEL_OWN_SCREEN_SLOT`, `DETECT_LEVEL_ACCEPT_SLOTS`,
+  `DETECT_FLOOR_CACHE_MAX_AGE_S` and `DETECT_FLOOR_ACCEPT_SLOTS`;
+  `get_latest_cached_screen` and slot ranking go (the viewer's
+  `latest_cached_png` orders published files itself).
+  `NOTICES_SCREEN_REUSE_AGE_S` remains as the frame age limit.
+- Tests: `tests/test_floor_auto.py` dropped the old fresh-capture fallback
+  test (that fallback is intentionally gone) and covers `frames.latest` and
+  the wake wait; `tests/test_screen_cache.py` dropped the
+  `get_latest_cached_screen`/pending-ranking tests (helper and ranking
+  removed), checks the viewer's newest published slot, checks future-mtime
+  tolerance through `get_cached_screen`, and uses the written `founders_scr`
+  slot for device rebinding; `tests/test_screenshot_consumers.py` dropped
+  level-cache/reuse tests; `tests/test_watch_list.py` checks each row's
+  detector, interval and mine requirement. Updated `test_items`,
+  `test_notices`, `test_stuck_guard`, `test_settings_migration`,
+  `test_autoplay`, `test_stars` and `test_replay`; added
+  `tests/test_bot_app_startup.py`. Named module runs passed 747 Python test
+  executions (some overlap) and 86 dashboard JavaScript tests; simulated
+  only, no live device or bot run.
+- Unverified live: the frame-loop cadences, `game_running` grace, no-frame
+  warning and each consumer's behaviour on a real emulator/game session; PR 4
+  is still a draft and has not been deployed.
 
 ### Watch list on the frame loop (PR 3; code `c3f4f3a7`, review fixes `41922baf`, branch `frame-loop/3-watch-list`, draft PR)
 

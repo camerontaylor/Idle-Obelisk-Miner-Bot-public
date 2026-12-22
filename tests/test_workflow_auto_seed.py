@@ -90,6 +90,44 @@ class WorkflowAutoSeedTests(unittest.TestCase):
         self.assertEqual(self.start(self.workflow()), {slug: False for slug in SLUGS})
         self.assertEqual(self.auto_file(), {slug: False for slug in SLUGS})
 
+    def test_unreadable_or_unparsable_settings_write_nothing_until_repaired(self):
+        path = self.root / "config" / "user_settings.json"
+        auto = self.root / "temp" / "workflow_auto.json"
+        for label, setup in (
+            ("corrupt", lambda: path.write_text('{"startup_defaults": {"lootbug_enabled": true,}')),
+            ("read error", lambda: path.write_text("{}")),
+        ):
+            with self.subTest(settings=label):
+                auto.unlink(missing_ok=True)
+                setup()
+                workflows = self.workflow()
+                if label == "read error":
+                    with patch.object(workflows.Path, "read_text", side_effect=OSError("denied")):
+                        first = workflows.seed_saved_auto()
+                else:
+                    first = workflows.seed_saved_auto()
+                self.assertEqual(first, {})
+                self.assertFalse(auto.exists())
+                path.write_text(json.dumps({"startup_defaults": {"lootbug_enabled": True}}))
+                second = workflows.seed_saved_auto()
+                self.assertTrue(second["lootbug"])
+                self.assertTrue(self.auto_file()["lootbug"])
+
+    def test_null_or_list_settings_use_defaults_without_writing(self):
+        auto = self.root / "temp" / "workflow_auto.json"
+        path = self.root / "config" / "user_settings.json"
+        for content in ("null", "[]"):
+            with self.subTest(content=content):
+                auto.unlink(missing_ok=True)
+                path.write_text(content)
+                workflows = self.workflow()
+                data = workflows.seed_saved_auto()
+                self.assertEqual(data, {slug: False for slug in SLUGS})
+                self.assertFalse(auto.exists())
+                self.assertEqual(workflows.seed_saved_auto([]),
+                                 {slug: False for slug in SLUGS})
+                self.assertFalse(auto.exists())
+
     def test_legacy_founders_switch_locations_are_seeded(self):
         cases = (
             ({"startup_defaults": {"FOUNDERS_ENABLED": True}}, True),

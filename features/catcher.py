@@ -109,7 +109,7 @@ MIN_SPEED, MAX_SPEED = 40.0, 600.0  # px/s (stars ~75 px/s, faster on scrolling 
 STATIC_PX = 12                # a blob this close to one in another frame has not moved
 TOL_PX, TOL_REL = 12.0, 0.35  # constant-velocity fit: allowed frame-0 miss
 AREA_RATIO = (0.5, 2.0)       # a blob's area between frames (same sprite)
-CRATE_ROI = (110, 201, 753, 1021)   # "skip_crate": where the Founders worker looks for the crate
+CRATE_ROI = (110, 201, 753, 1021)   # "skip_crate": where the Founders watcher looks for the crate
 CRATE_BOX = (110, 300, 60)          # px around its emblem: half width, canopy above, below
 EDGE_PX, EDGE_NEAR_PX = 15, 45  # "edge_pairs": star entering the field (see moving_targets)
 EDGE_GROW = 0.9               # an entering star does not shrink (frame-2 area / frame-1 area)
@@ -384,8 +384,8 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
 def _off_crate(img, found):
     """Drop targets on a falling Founders crate: its gold emblem drifts down
     like a star (2026-12-04: 3 of the 7 false hits of a looser spec), and a
-    tap on the crate opens its reward dialog, which the lock-free star worker
-    must never do. Uses the Founders worker's colour test; the canopy (about
+    tap on the crate opens its reward dialog, which the lock-free star watcher
+    must never do. Uses the Founders watcher's colour test; the canopy (about
     200 px wide, up to 280 px above the emblem) is gold-striped too."""
     if img is None:
         return found

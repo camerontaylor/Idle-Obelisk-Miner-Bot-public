@@ -2458,6 +2458,17 @@ WORKFLOWS = {
 # =========== Apply user_workflows.json overrides ===========
 _DEFAULT_WORKFLOWS = copy.deepcopy(WORKFLOWS)
 
+# Converted worker workflows took their startup choice from a startup_defaults
+# key. features/workflows.seed_saved_auto reads these tuples, and
+# load_workflow_definitions restores a missing shipped definition in a saved
+# user_workflows.json collection from an older version.
+WORKER_AUTO_SEEDS = {
+    "founders": ("FOUNDERS_ENABLED", False),
+    "lootbug": ("lootbug_enabled", False),
+    "freebies": ("freebies_enabled", False),
+    "notices": ("NOTICES_ENABLED", False),
+}
+
 
 def max_if_depth():
     """settings.WORKFLOWS_MAX_IF_DEPTH (levels of nested if steps), default 3."""
@@ -2513,13 +2524,30 @@ def check_watcher_names(data):
 
 
 def load_workflow_definitions():
-    """Load and validate a candidate without mutating active definitions."""
+    """Load and validate a candidate without mutating active definitions.
+
+    A collection saved by a previous version can lack the converted worker
+    workflows. Add their shipped definitions at load time (their Auto switch
+    still comes from the saved choice) and warn once; a saved definition for a
+    worker slug stays exactly as the user saved it."""
     p = BASE_DIR / "config" / "user_workflows.json"
-    data = read_json(p) if p.exists() else copy.deepcopy(_DEFAULT_WORKFLOWS)
-    if isinstance(data, dict):
-        for slug, workflow in data.items():
-            if isinstance(workflow, dict) and "triggers" not in workflow:
-                _translate_old_workflow(slug, workflow)
+    if p.exists():
+        data = read_json(p)
+        restored = []
+        if isinstance(data, dict):
+            for slug in WORKER_AUTO_SEEDS:
+                if slug not in data and slug in _DEFAULT_WORKFLOWS:
+                    data[slug] = copy.deepcopy(_DEFAULT_WORKFLOWS[slug])
+                    restored.append(slug)
+            for slug, workflow in data.items():
+                if isinstance(workflow, dict) and "triggers" not in workflow:
+                    _translate_old_workflow(slug, workflow)
+            if restored:
+                warnings.warn(
+                    "user_workflows.json lacked converted worker workflows; restored "
+                    + ", ".join(restored), RuntimeWarning)
+    else:
+        data = copy.deepcopy(_DEFAULT_WORKFLOWS)
     result = validate_workflows(data, max_if_depth=max_if_depth())
     check_watcher_names(result)
     return result

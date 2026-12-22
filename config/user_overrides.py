@@ -316,7 +316,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     _running_keys = (
         "RUNNING_ROI",
         "RUNNING_MATCH_THRESHOLD",
-        "RUNNING_CHECK_CACHE_AGE_S",
         "RUNNING_LOG_LEVEL",
     )
     for k in _running_keys:
@@ -438,9 +437,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     dl = overrides.get("detect_level", {})
     _dl_keys = (
         "DETECT_LEVEL_ROI",
-        "DETECT_LEVEL_INTERVAL_S",
         "DETECT_LEVEL_THRESHOLD",
-        "DETECT_LEVEL_CACHE_MAX_AGE_S",
         "DETECT_LEVEL_NMS_MIN_DX_PX",
         "DETECT_LEVEL_LOG_LEVEL",
     )
@@ -456,7 +453,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
 
     df = overrides.get("detect_floor", {})
     for k in ("DETECT_FLOOR_ROI", "DETECT_FLOOR_INTERVAL_S", "DETECT_FLOOR_MAX_DIST",
-              "DETECT_FLOOR_MARGIN", "DETECT_FLOOR_CACHE_MAX_AGE_S", "DETECT_FLOOR_LEARN",
+              "DETECT_FLOOR_MARGIN", "DETECT_FLOOR_LEARN",
               "DETECT_FLOOR_LOG_LEVEL"):
         if k in df:
             v = df[k]

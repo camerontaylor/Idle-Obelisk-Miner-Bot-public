@@ -194,12 +194,14 @@ def shop_fill(img):
     return float(green) / float(green + red)
 
 
-def gauge_detect(img, _gray_img=None, now=None):
-    """Watcher detect: a hit (text) when the shop-button gauge reaches
-    FREEBIES_GAUGE_TRIGGER. Unreadable gauges are counted and logged at most
-    every 10 min (the safety-net visit covers them)."""
+def check(frame):
+    """Watcher check: the Freebie gauge reaches FREEBIES_GAUGE_TRIGGER.
+
+    Unreadable gauges are counted and logged at most every 10 min (the
+    safety-net visit covers them)."""
     global _gauge_failures, _gauge_fail_log_ts, _gauge_full_episode
-    now = time.time() if now is None else now
+    img = frame.img if frame is not None else None
+    now = frame.ts if frame is not None else time.time()
     fill = shop_fill(img)
     if fill is None:
         _gauge_failures += 1
@@ -212,20 +214,11 @@ def gauge_detect(img, _gray_img=None, now=None):
     if fill >= _GAUGE_FULL:
         if not _gauge_full_episode:
             _gauge_full_episode = True
-            state.freebies_gauge_full_count = getattr(state, "freebies_gauge_full_count", 0) + 1
             bot_log(f"[FREEBIES] ERROR gauge full ({fill:.0%}): possible overflow, packs may be lost "
-                    f"- lower FREEBIES_GAUGE_TRIGGER (now {trigger:.0%}) "
-                    f"[{state.freebies_gauge_full_count}x]", "FULL")
+                    f"- lower FREEBIES_GAUGE_TRIGGER (now {trigger:.0%})", "FULL")
     else:
         _gauge_full_episode = False
     return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
-
-
-def check(frame):
-    """Watcher check: the Freebie gauge reaches FREEBIES_GAUGE_TRIGGER."""
-    img = frame.img if frame is not None else None
-    now = frame.ts if frame is not None else None
-    return gauge_detect(img, None, now)
 
 
 def _label(gray):
@@ -346,7 +339,6 @@ def _packs_taken(before, after):
 def _record_claim(amount, packs=1):
     state.freebies_claimed_count = getattr(state, "freebies_claimed_count", 0) + packs
     state.freebies_diamonds_total = getattr(state, "freebies_diamonds_total", 0) + amount
-    state.freebies_last_claim_ts = time.time()
     # Freebie-Gems statistics (survive restarts, tracked per hourly bucket)
     try:
         from features.gem_statistics import get_gem_statistics

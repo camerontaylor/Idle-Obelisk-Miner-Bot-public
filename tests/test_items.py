@@ -10,8 +10,10 @@ import unittest
 from unittest.mock import Mock, patch
 
 import cv2
+import numpy as np
 
 import core.vision  # noqa: F401  real module, imported before the settings stub
+from core.frames import Frame
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data/items"
@@ -29,6 +31,7 @@ class ItemsBase(unittest.TestCase):
         self.settings = types.SimpleNamespace(IMG_DIR=ROOT / "images", BASE_DIR=ROOT,
                                               ITEMS_ENABLED=True, ITEMS_RESERVE=2)
         self.taps = []
+        self.frames = types.SimpleNamespace(latest=Mock(return_value=None))
         stubs = {
             "config.app_state": self.state, "config.settings": self.settings,
             "core.file_logger": types.SimpleNamespace(bot_log=Mock()),
@@ -41,6 +44,7 @@ class ItemsBase(unittest.TestCase):
         with patch.dict(sys.modules, stubs):
             spec.loader.exec_module(module)
         module.state, module.s = self.state, self.settings
+        module.frames = self.frames
         module.time = types.SimpleNamespace(sleep=Mock(), time=lambda: 1000.0,
                                             strftime=lambda *a: "", localtime=lambda *a: None)
         module.tap = lambda x, y, jitter=0: self.taps.append((x, y)) or True
@@ -56,6 +60,15 @@ class ItemsBase(unittest.TestCase):
 
 
 class BagReadingTests(ItemsBase):
+    def test_level_capped_reads_frames_latest_and_defaults_to_capped(self):
+        self.assertTrue(self.m._level_capped())          # no frame: do not spend Strawberries
+        self.frames.latest.assert_called_once_with(max_age=120.0)
+        img = np.zeros((1600, 900, 3), np.uint8)
+        self.frames.latest.return_value = Frame(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), True, 0, 1)
+        with patch.object(self.m, "_find", return_value={"found": False}) as find:
+            self.assertFalse(self.m._level_capped())
+        self.assertEqual(find.call_args.args[1], self.m._LEVEL_CAPPED)
+
     def test_live_bag_counts_and_active_timer(self):
         bag = self.m.read_bag(*frame("bag.png"))
         self.assertEqual({k: v["count"] for k, v in bag.items()},

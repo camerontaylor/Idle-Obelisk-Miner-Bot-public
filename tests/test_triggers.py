@@ -1,8 +1,12 @@
 """Trigger queue and trigger_workflow step (docs/WATCHERS_PROPOSAL.md, stage 1)."""
+import json
+from pathlib import Path
+import tempfile
 import threading
 import time
 import types
 import unittest
+import warnings
 from unittest.mock import Mock
 from unittest.mock import patch
 
@@ -586,6 +590,31 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertIn("[WF:timer_wf] starting (1 step(s), timer)", self.logs)
         self.assertNotIn("[WF:timer_wf] starting (1 step(s), manual)", self.logs)
 
+    def test_restored_worker_workflow_starts_on_its_watcher_hit(self):
+        from config import config_workflows
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "temp").mkdir()
+            (root / "config" / "user_workflows.json").write_text(json.dumps({
+                "keep": {"triggers": [], "steps": [dict(TAP)]}}))
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with patch.object(config_workflows, "BASE_DIR", root):
+                    loaded = config_workflows.load_workflow_definitions()
+            self.assertIn("lootbug", loaded)
+            (root / "temp" / "workflow_auto.json").write_text(
+                json.dumps({"lootbug": True}))
+            self.w.cfg_wf = types.SimpleNamespace(
+                WORKFLOWS=loaded, load_workflow_definitions=Mock(return_value=loaded))
+            self.w.s.TEMP_DIR = root / "temp"
+            with patch("features.lootbug.buy", return_value="no_lootbug") as buy:
+                self.w.on_watcher_hit("lootbug_visible", "buy dialog")
+                self.w._scheduler_tick()
+            buy.assert_called_once()
+            self.assertEqual(self.w.state.workflows["lootbug"]["run_count"], 1)
+            self.assertEqual(self.w.state.workflows["lootbug"]["last_status"], "ok")
+
     def test_off_blocks_a_watcher_hit_but_a_direct_queue_still_runs(self):
         wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}], enabled=False)
         self.w.on_watcher_hit("x", "hit")
@@ -593,6 +622,62 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertNotIn("watcher_fired_ts", rt)
         self.assertTrue(self.w.queue_run("w", source="feature"))
         self.assertIn("w", self.w._triggers)
+
+    def test_notices_more_continuation_keeps_watcher_origin_and_auto_off_stops_it(self):
+        self.add("notices", [{"watcher": "notice_visible", "cooldown_s": 0.0}],
+                 steps=[{"type": "dismiss_notices"}])
+        with patch("features.notices.dismiss", return_value="more") as dismiss:
+            self.w.on_watcher_hit("notice_visible", "notice")
+            self.w._scheduler_tick()
+            pending = self.w._triggers.get("notices")
+            self.assertIsNotNone(pending)
+            self.assertEqual((pending["origin"], pending["manual"]), ("watcher", False))
+            with patch.object(self.w, "_save_auto"):
+                self.w.toggle_wf("notices")
+            self.w._scheduler_tick()
+        dismiss.assert_called_once()
+
+    def test_notices_more_continuation_stays_manual(self):
+        self.add("notices", [{"watcher": "notice_visible", "cooldown_s": 0.0}],
+                 enabled=False, steps=[{"type": "dismiss_notices"}])
+        with patch("features.notices.dismiss", side_effect=["more", "dismissed"]) as dismiss:
+            self.assertTrue(self.w.manual_trigger("notices"))
+            self.w._scheduler_tick()
+            pending = self.w._triggers.get("notices")
+            self.assertIsNotNone(pending)
+            self.assertEqual((pending["origin"], pending["manual"]), ("manual", True))
+            self.assertEqual(pending["expires_s"], 60.0)
+            self.w._scheduler_tick()
+        self.assertEqual(dismiss.call_count, 2)
+
+    def test_converted_workflows_tap_nothing_when_game_is_not_running(self):
+        from config import config_workflows as cw
+        from features import watch_list
+
+        pairs = (("lootbug", "lootbug_visible"), ("founders", "founders_crate"),
+                 ("freebies", "freebie_gauge"), ("notices", "notice_visible"))
+        self.w.cfg_wf.WORKFLOWS = {slug: cw.WORKFLOWS[slug] for slug, _ in pairs}
+        self.w.is_game_running.return_value = False
+        for slug, watcher in pairs:
+            with self.subTest(slug=slug):
+                wf = cw.WORKFLOWS[slug]
+                self.assertIn(watcher, watch_list.names())
+                self.assertTrue(any(t.get("watcher") == watcher
+                                    for t in wf.get("triggers") or []))
+                self.assertEqual(self.w._run_workflow(slug, wf), "no_game")
+        self.w.tap.assert_not_called()
+        self.assertFalse(self.w.state.ingame_action_lock.locked())
+
+    def test_converted_watcher_hits_while_paused_start_nothing(self):
+        pairs = (("lootbug", "lootbug_visible"), ("founders", "founders_crate"),
+                 ("freebies", "freebie_gauge"), ("notices", "notice_visible"))
+        for slug, watcher in pairs:
+            self.add(slug, [{"watcher": watcher, "cooldown_s": 30.0}])
+        self.w.state.automation_paused = True
+        for _slug, watcher in pairs:
+            self.w.on_watcher_hit(watcher, "hit")
+        self.assertEqual(self.w._triggers, {})
+        self.w.tap.assert_not_called()
 
     def test_pause_blocks_a_hit_without_starting_its_cooldown(self):
         wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}])

@@ -16,8 +16,8 @@ Scheduling rules:
     - A scheduled WF runs its checks WITHOUT `state.ingame_action_lock` and
       takes it at its first input (owner 2026-12-13: "change the workflow
       engine to lock at first tap"; core.tapper's lock hook). From then on
-      it holds the lock for the rest of the run - other features
-      (freebies/lootbug) wait until the WF is fully done, including between
+      it holds the lock for the rest of the run - other workflows
+      wait until the WF is fully done, including between
       steps and across nested call_workflow. A run that sends no input never
       takes the lock. If the lock is busy at that first input, or already
       when the WF wants to start, the WF retries after
@@ -871,6 +871,19 @@ def _step_claim_freebies(step: dict, wf: dict) -> bool:
     return outcome in ("claimed", "claimed_not_closed", "visited", "full_not_claimed")
 
 
+def _current_run_origin(slug: str, fallback: str = "feature") -> str:
+    """Origin of the running top-level trigger entry for `slug`, or `fallback`
+    when the run did not come from the trigger queue (a timer or direct call)."""
+    with _manual_lock:
+        entry = _triggers.get(slug)
+        if (entry is not None and entry.get("state") == "running"
+                and _queue_executing[0] == slug):
+            if entry.get("manual") or entry.get("origin") == "manual":
+                return "manual"
+            return entry.get("origin") or "feature"
+    return fallback
+
+
 def _step_dismiss_notices(step: dict, wf: dict) -> bool:
     """Save and dismiss visible notices on fresh workflow frames."""
     from features import notices
@@ -879,7 +892,7 @@ def _step_dismiss_notices(step: dict, wf: dict) -> bool:
     clicked = getattr(state, "notices_clicked_count", 0) - before
     if outcome == "more":
         queue_run("notices", priority="normal", expires_s=60.0,
-                  source="notices pending")
+                  source="notices pending", origin=_current_run_origin("notices"))
     msg = f"notices {outcome} ({clicked} dismissed)"
     if clicked:
         _note_hit(msg)
@@ -3388,7 +3401,9 @@ def _cond_floor(cond, kind, ctx):
 
 @condition("level_eq", "level_gte", "level_lte")
 def _cond_level(cond, kind, ctx):
-    cur = getattr(state, "current_level", None)
+    # features/detect_level.py: False while the level is unknown or stale.
+    from features import detect_level
+    cur = detect_level.current_level()
     if cur is None:
         return False, False
     try:
@@ -3769,9 +3784,9 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     lock-free like a scheduled one. Only a dashboard click takes the lock at
     the start. `needs_auto`: a timer or watcher run: the Auto switch is
     checked again once `_run_top` is set, so an off just before the start
-    drops the run ("off"). `origin`: the real queue/scheduler origin for the
-    start log ("watcher", "timer", "feature" or "manual"); it never changes
-    the run's semantics.
+    drops the run ("off"). `origin`: the fallback origin for the start log
+    when no trigger-queue entry is running ("timer" for scheduler runs); the
+    log and continuation origin both come from `_current_run_origin`.
     """
     # Phase 0 interlock (plan 2.2 item 2): no path runs the prestige workflow
     # while prestige_gate refuses, "Run now" included.
@@ -3854,7 +3869,10 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
                 _log(f"[WF:{slug}] Auto is off -> dropped", wf)
                 result = "off"
                 return result
-        origin_label = origin or ("manual" if manual else None)
+        origin_label = None
+        if not _call_stack:
+            origin_label = _current_run_origin(
+                slug, origin or ("manual" if manual else "feature"))
         _log(f"[WF:{slug}] starting ({len(top_steps)} step(s)"
              f"{', ' + origin_label if origin_label else ''})", wf)
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
@@ -3979,15 +3997,11 @@ def _saved_auto() -> dict:
 _auto_file_lock = threading.Lock()   # temp/workflow_auto.json read-modify-write (bot thread and Flask)
 
 
-# Each converted worker took its startup choice from a startup_defaults key.
-# Once its old settings are retired, a missing Auto entry in workflow_auto.json
-# takes that saved choice once; later starts read the Auto entry.
-WORKER_AUTO_SEEDS = {
-    "founders": ("FOUNDERS_ENABLED", False),
-    "lootbug": ("lootbug_enabled", False),
-    "freebies": ("freebies_enabled", False),
-    "notices": ("NOTICES_ENABLED", False),
-}
+# Converted worker slugs and their old startup_defaults keys live in
+# config_workflows so the saved-collection loader restores their missing
+# definitions too. Once the old settings are retired, a missing Auto entry in
+# workflow_auto.json takes that saved choice once; later starts read Auto.
+WORKER_AUTO_SEEDS = cfg_wf.WORKER_AUTO_SEEDS
 
 
 def _write_auto_data(data: dict):
@@ -4023,18 +4037,34 @@ def seed_saved_auto(raw=None):
     no entry already in temp/workflow_auto.json the startup setting is read
     once; a dashboard switch then survives a restart. Older Founders files may
     carry the switch in `founders.FOUNDERS_ENABLED` or
-    `lootbug_founders.LOOTBUG_FOUNDERS_ENABLED` instead of startup_defaults."""
+    `lootbug_founders.LOOTBUG_FOUNDERS_ENABLED` instead of startup_defaults.
+    An unreadable or unparsable settings file writes nothing so the next start
+    retries; a valid null or list document uses off defaults without writing."""
     path = _auto_file()
     if path is None:
         return {}
+    persist = True
     if raw is None:
-        try:
-            import json
-            base = getattr(s, "BASE_DIR", None)
-            raw = json.loads((Path(base) / "config" / "user_settings.json").read_text()) \
-                if base is not None else {}
-        except (OSError, ValueError):
+        import json
+        base = getattr(s, "BASE_DIR", None)
+        if base is not None:
+            settings_path = Path(base) / "config" / "user_settings.json"
+            try:
+                raw = json.loads(settings_path.read_text())
+            except FileNotFoundError:
+                raw = {}
+            except (OSError, ValueError) as exc:
+                _log(f"[WORKFLOWS] could not read saved worker choices; "
+                     f"not seeding Auto: {exc}")
+                return {k: bool(v) for k, v in saved_auto_raw().items()}
+            if not isinstance(raw, dict):
+                persist = False
+        else:
             raw = {}
+    elif not isinstance(raw, dict):
+        persist = False
+    if not isinstance(raw, dict):
+        raw = {}
     startup = raw.get("startup_defaults") if isinstance(raw, dict) else None
     if not isinstance(startup, dict):
         startup = {}
@@ -4061,7 +4091,7 @@ def seed_saved_auto(raw=None):
                     value = startup.get(key, default)
                 data[slug] = value if isinstance(value, bool) else bool(default)
                 changed = True
-            if changed:
+            if changed and persist:
                 _write_auto_data(data)
             return {k: bool(v) for k, v in data.items()}
     except OSError as exc:
@@ -4604,7 +4634,6 @@ def _run_queue() -> bool:
             triggered_run = (entry is not None and entry.get("state") == "running"
                              and not entry.get("manual"))
             needs_auto = triggered_run and entry.get("origin") == "watcher"
-            entry_origin = entry.get("origin") if entry is not None else None
             _queue_executing[0] = slug
         state.delve_claim_run = claim_token
         if claim_token:
@@ -4613,7 +4642,7 @@ def _run_queue() -> bool:
             state.delve_claim_token = claim_token
         try:
             try:
-                run_kwargs = dict(manual=True, triggered=triggered_run, origin=entry_origin)
+                run_kwargs = dict(manual=True, triggered=triggered_run)
                 if needs_auto:
                     run_kwargs["needs_auto"] = True
                 result = _run_workflow(slug, wf, **run_kwargs)
@@ -5028,9 +5057,11 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
     also refused (and logged) unless
     features.prestige_gate.prestige_allowed() - a trigger must not start a
     prestige while Auto-Prestige is off (plan 2.2 item 3). Helper (inactive)
-    workflows are allowed. `origin` is "watcher" for a watcher hit or
-    "feature" otherwise; only a watcher or timer run re-checks Auto at its
-    start, while a merged click or feature entry keeps its explicit origin."""
+    workflows are allowed. `origin` is "watcher" for a watcher hit, "manual"
+    for a manual run's continuation, or "feature" otherwise; only a watcher
+    or timer run re-checks Auto at its start, while a merged click or feature
+    entry keeps its explicit origin. `origin="manual"` also sets the manual
+    flag, so a manual continuation keeps its lock-at-start semantics."""
     if slug not in cfg_wf.WORKFLOWS:
         return False
     if slug == prestige_gate.AUTO_PRESTIGE:
@@ -5039,20 +5070,25 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
             _log(f"[WORKFLOWS] '{slug}' trigger by {source} refused: {why}")
             return False
     priority = "urgent" if str(priority).strip().lower() == "urgent" else "normal"
+    manual = origin == "manual"
     now = time.time()
     with _manual_lock:
         entry = _triggers.get(slug)
         if entry is None:
-            _triggers[slug] = _new_trigger(source, priority, expires_s, now, origin=origin)
+            _triggers[slug] = _new_trigger(source, priority, expires_s, now,
+                                           manual=manual, origin=origin)
             _triggers[slug]["claim_token"] = claim_token
             outcome = "queued"
         elif entry["state"] == "running" and _queue_executing[0] == slug and entry["again"] is None:
-            entry["again"] = _new_trigger(source, priority, expires_s, now, origin=origin)
+            entry["again"] = _new_trigger(source, priority, expires_s, now,
+                                          manual=manual, origin=origin)
             entry["again"]["claim_token"] = claim_token
             outcome = "queued once more (target running)"
         else:
             pending = entry["again"] or entry
-            if origin == "feature" and pending.get("origin") == "watcher":
+            if origin == "manual" and not pending.get("manual"):
+                _mark_manual(pending, now)
+            elif origin == "feature" and pending.get("origin") == "watcher":
                 pending["origin"] = "feature"
             if priority == "urgent":
                 pending["priority"] = "urgent"

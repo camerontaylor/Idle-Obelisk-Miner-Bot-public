@@ -186,13 +186,59 @@ class WorkflowValidationTests(unittest.TestCase):
             with patch.object(module, "BASE_DIR", root):
                 self.assertEqual(module.load_workflow_definitions(), validate_workflows(module._DEFAULT_WORKFLOWS))
                 path.write_text("{}")
-                self.assertEqual(module.load_workflow_definitions(), {})
+                with self.assertWarns(RuntimeWarning):
+                    restored = module.load_workflow_definitions()
+                self.assertEqual(set(restored), set(module.WORKER_AUTO_SEEDS))
                 for content in ("{broken", "[]", '{"a":{"steps":[{"type":"unknown"}]}}'):
                     path.write_text(content)
-                    with self.assertRaises(ValueError):
-                        module.load_workflow_definitions()
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", RuntimeWarning)
+                        with self.assertRaises(ValueError):
+                            module.load_workflow_definitions()
                     self.assertIs(module.WORKFLOWS, active)
                     self.assertEqual(path.read_text(), content)
+
+    def test_saved_collection_restores_missing_worker_workflows_and_keeps_saved_ones(self):
+        module = helpers.load_module("workflow_loader_restore", "config/config_workflows.py")
+        saved = {
+            "active": {"interval_s": 90, "steps": []},
+            "founders": {"triggers": [], "steps": [
+                {"type": "tap_xy", "x": 1, "y": 2, "note": "my founders edit"}]},
+        }
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "temp").mkdir()
+            path = root / "config/user_workflows.json"
+            path.write_text(json.dumps(saved), encoding="utf-8")
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with patch.object(module, "BASE_DIR", root):
+                    loaded = module.load_workflow_definitions()
+            self.assertEqual(len(caught), 1)
+            message = str(caught[0].message)
+            self.assertIn("lootbug, freebies, notices", message)
+            self.assertNotIn("\n", message)
+            self.assertEqual(loaded["founders"]["steps"], saved["founders"]["steps"])
+            self.assertEqual(loaded["active"]["triggers"], [{"every_s": 90}])
+            for slug in ("lootbug", "freebies", "notices"):
+                self.assertEqual(loaded[slug], module._DEFAULT_WORKFLOWS[slug])
+                self.assertIsNot(loaded[slug], module._DEFAULT_WORKFLOWS[slug])
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+            (root / "temp" / "workflow_auto.json").write_text(json.dumps({"lootbug": True}))
+            from features import workflows as wfmod
+            with patch.object(wfmod.s, "TEMP_DIR", root / "temp"):
+                self.assertTrue(wfmod._new_runtime_entry(loaded["lootbug"], "lootbug")["enabled"])
+            # The editor saves the loaded collection back with all four present.
+            api = helpers.load_module("workflow_loader_restore_api", "web/config_api.py")
+            app = Flask(__name__)
+            app.register_blueprint(api.config_bp)
+            with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
+                response = app.test_client().post("/api/config/workflows/full", json=loaded)
+            self.assertEqual(response.status_code, 200, response.get_json())
+            saved_again = json.loads(path.read_text(encoding="utf-8"))
+            for slug in ("founders", "lootbug", "freebies", "notices"):
+                self.assertIn(slug, saved_again)
 
     def test_old_user_definitions_translate_to_triggers_and_shipped_watchers(self):
         module = helpers.load_module("workflow_loader_translation", "config/config_workflows.py")
@@ -210,7 +256,8 @@ class WorkflowValidationTests(unittest.TestCase):
             root = Path(directory)
             (root / "config").mkdir()
             (root / "config/user_workflows.json").write_text(json.dumps(old), encoding="utf-8")
-            with patch.object(module, "BASE_DIR", root):
+            with warnings.catch_warnings(), patch.object(module, "BASE_DIR", root):
+                warnings.simplefilter("ignore", RuntimeWarning)
                 result = module.load_workflow_definitions()
         totem = result["buff_totem"]
         self.assertEqual(totem["triggers"], [
@@ -240,7 +287,8 @@ class WorkflowValidationTests(unittest.TestCase):
                 "buff_totem": {"inactive": True, "enabled_default": False, "interval_s": 600, "steps": []},
                 "active": {"interval_s": 90, "steps": []},
             }), encoding="utf-8")
-            with patch.object(module, "BASE_DIR", root):
+            with warnings.catch_warnings(), patch.object(module, "BASE_DIR", root):
+                warnings.simplefilter("ignore", RuntimeWarning)
                 loaded = module.load_workflow_definitions()
             (root / "workflow_auto.json").write_text(
                 json.dumps({"buff_totem": False, "active": True}), encoding="utf-8")
@@ -256,12 +304,15 @@ class WorkflowValidationTests(unittest.TestCase):
             path = root / "config/user_workflows.json"
             path.write_text(json.dumps({"a": {"triggers": [{"watcher": "no_such_watcher"}], "steps": []}}),
                             encoding="utf-8")
-            with patch.object(module, "BASE_DIR", root), \
-                    self.assertRaisesRegex(ValueError, "unknown watcher"):
-                module.load_workflow_definitions()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                with patch.object(module, "BASE_DIR", root), \
+                        self.assertRaisesRegex(ValueError, "unknown watcher"):
+                    module.load_workflow_definitions()
             path.write_text(json.dumps({"a": {"triggers": [{"watcher": "exp_buff"}], "steps": []}}),
                             encoding="utf-8")
-            with patch.object(module, "BASE_DIR", root):
+            with warnings.catch_warnings(), patch.object(module, "BASE_DIR", root):
+                warnings.simplefilter("ignore", RuntimeWarning)
                 self.assertEqual(module.load_workflow_definitions()["a"]["triggers"],
                                  [{"watcher": "exp_buff"}])
 

@@ -35,8 +35,7 @@ class FreebiesActionTests(unittest.TestCase):
     def setUp(self):
         self.state = types.SimpleNamespace(
             gem_statistics_enabled=True, freebies_claimed_count=0,
-            freebies_diamonds_total=0, freebies_last_claim_ts=0.0,
-            freebies_gauge_full_count=0)
+            freebies_diamonds_total=0)
         self.settings = types.SimpleNamespace(
             BASE_DIR=ROOT, WORKFLOWS_OWN_SCREEN_SLOT="wf_scr",
             FREEBIES_GAUGE_TRIGGER=0.75, FREEBIES_DIAMONDS_PER_CLAIM=28,
@@ -394,6 +393,7 @@ class FreebiesGaugeWatcherTests(unittest.TestCase):
     def setUp(self):
         action = FreebiesActionTests()
         action.setUp()
+        self.addCleanup(action.doCleanups)
         self.feature = action.feature
         self.feature._gauge_failures = 0
         self.feature._gauge_fail_log_ts = 0.0
@@ -428,7 +428,6 @@ class FreebiesGaugeWatcherTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("possible overflow", errors[0].args[0])
         self.assertEqual(errors[0].args[1], "FULL")
-        self.assertEqual(self.feature.state.freebies_gauge_full_count, 1)
         self.fill = 0.2
         self.feature.check(types.SimpleNamespace(img=object(), ts=0))
         self.fill = 1.0

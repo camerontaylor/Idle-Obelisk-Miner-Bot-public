@@ -590,11 +590,28 @@ class MigrationTest(StoreTestCase):
 
     def test_a_corrupt_file_is_left_alone_and_the_start_cannot_prestige(self):
         self.path.write_text("{not json", encoding="utf-8")
-        with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": False}):
+        auto = self.root / "temp" / "workflow_auto.json"
+        with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": False}), \
+                mock.patch.object(workflows, "_auto_file", return_value=auto):
             strategy.ensure_store()
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
         self.assertEqual(strategy.current().prestige.rule, "never")
         self.assertTrue(any("cannot read" in w for w in self.warnings), self.warnings)
+        self.assertFalse(auto.exists())
+
+    def test_a_repaired_settings_file_seeds_worker_auto_choices(self):
+        self.path.write_text("{not json", encoding="utf-8")
+        auto = self.root / "temp" / "workflow_auto.json"
+        auto.parent.mkdir()
+        with mock.patch.object(workflows, "saved_auto_raw", lambda: {}), \
+                mock.patch.object(workflows, "_auto_file", return_value=auto):
+            strategy.ensure_store()
+            self.assertFalse(auto.exists())
+            self.path.write_text(json.dumps({"startup_defaults": {"lootbug_enabled": True}}))
+            strategy._invalidate_store()
+            strategy._set_fallback(None)
+            strategy.ensure_store()
+        self.assertTrue(json.loads(auto.read_text())["lootbug"])
 
     def test_an_existing_store_is_not_migrated_again(self):
         save_strategy_section(self.root, {"active": "farm", "overrides": {}})

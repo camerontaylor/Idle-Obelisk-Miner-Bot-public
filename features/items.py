@@ -48,10 +48,11 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from config.json_store import atomic_write_json, read_json
+from core import frames
 from core.file_logger import bot_log
 from core.game_state import is_game_running
 from core.image_io import read_image
-from core.screen_cache import get_cached_screen, get_screen
+from core.screen_cache import get_screen
 from core import stuck_guard
 from core.tapper import tap
 from core.vision import find_template
@@ -641,10 +642,11 @@ def chest_yield(before, after) -> dict:
 # ============================================================
 
 def _level_capped() -> bool:
-    img, _w, _h = get_cached_screen("game_scr", max_age=120.0, color=False)
-    if img is None:
+    frame = frames.latest(max_age=120.0)
+    if frame is None or frame.img is None:
         return True   # unknown: do not spend Strawberries
-    return _find(img, _LEVEL_CAPPED, _HUD_CAPPED_ROI, 0.9)["found"]
+    gray = frame.gray if frame.gray is not None else cv2.cvtColor(frame.img, cv2.COLOR_BGR2GRAY)
+    return _find(gray, _LEVEL_CAPPED, _HUD_CAPPED_ROI, 0.9)["found"]
 
 
 def _periodic_keys() -> list:

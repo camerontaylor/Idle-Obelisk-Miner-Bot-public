@@ -6,7 +6,7 @@ from unittest import mock
 
 import numpy as np
 
-from core import stuck_guard as sg
+from core import frames, stuck_guard as sg
 
 
 def settings(**over):
@@ -126,7 +126,7 @@ class ClickLoopTests(unittest.TestCase):
         g = sg.Guard(settings())
         fired = []
         for i in range(12):
-            fired += g.note_tap("lootbug:Buy", "lootbug-worker", None, 1, 2, now=1000.0 + i)
+            fired += g.note_tap("lootbug:Buy", "lootbug", None, 1, 2, now=1000.0 + i)
         self.assertEqual([r for r, _ in fired], ["click_loop:lootbug:Buy"])
 
     def test_six_each_on_two_names(self):
@@ -379,13 +379,35 @@ class IntegrationTests(unittest.TestCase):
                 mock.patch.multiple(state, game_running=True, automation_paused=False,
                                     emulator_restarting=False, workflows_running=None,
                                     ingame_action_lock=lock), \
-                mock.patch("core.screen_cache.get_latest_cached_screen", return_value=(None, 0, 0, None, None)), \
-                mock.patch("core.screen_cache.get_screen", return_value=(None, 0, 0)), \
+                mock.patch.object(frames, "latest", return_value=None), \
+                mock.patch.object(frames, "age", return_value=1.0), \
                 mock.patch.object(sg, "_log"), mock.patch("core.flight_recorder.dump_incident"), \
                 mock.patch.object(sg, "recover", return_value="mine") as rec:
             sg._monitor_once()
         rec.assert_called_once()
         self.assertFalse(lock.locked())
+
+    def test_monitor_reports_no_new_frame_for_60s_once_but_not_in_a_restart(self):
+        import config.app_state as state
+        logs = []
+        lock = threading.Lock()
+        with mock.patch.multiple(state, game_running=True, automation_paused=False,
+                                 emulator_restarting=False, workflows_running=None,
+                                 ingame_action_lock=lock), \
+                mock.patch.object(frames, "latest", return_value=None), \
+                mock.patch.object(frames, "age", return_value=61.0), \
+                mock.patch.object(sg, "_guard") as guard, \
+                mock.patch.object(sg, "_log", side_effect=logs.append), \
+                mock.patch.object(sg, "_no_frame_warned", False):
+            guard.check_progress.return_value = []
+            sg._monitor_once()
+            sg._monitor_once()
+            self.assertEqual(len(logs), 1)
+            self.assertIn("no new frame for 60 s", logs[0])
+            logs.clear()
+            with mock.patch.multiple(state, emulator_restarting=True):
+                sg._monitor_once()
+            self.assertEqual(logs, [])
 
 
 class SettingsTests(unittest.TestCase):

@@ -7,10 +7,10 @@ entries in this order. Every checker takes a Frame. A watcher that records a
 fact returns None; one that finds something workflows should act on returns a
 short hit string.
 
-The level, floor look and game-running watchers arrive in PR 4. Until then
-`prestige_level` keeps its own digit read (it also feeds the run tracker).
-PR 5 added the `lootbug_visible`, `founders_crate` and `notice_visible`
-watchers and switched `freebie_gauge` to the converted workflow path.
+The level, floor look, game-running and converted worker watchers are all
+rows here. `prestige_level` reads the HUD digits itself (it also feeds the
+run tracker), and `freebie_gauge`, `lootbug_visible`, `founders_crate` and
+`notice_visible` check through the converted workflows' feature modules.
 """
 import threading
 
@@ -21,17 +21,24 @@ _LIST = None
 
 
 def _build():
+    from core import game_state
     from features import (buff_zone, catcher, challenges, detect_floor, detect_level,
                           drone_pause, floors, founders, freebies, lootbug, notices,
                           resource_panel, stars)
     W = host.Watcher
     return [
+        W("game_running", game_state.check, every_s=1.5, needs_mine=False,
+          says="the game is running", on_gap=game_state.on_gap),
         W("stars", stars.check, every_s=0, needs_mine=False,
           says="taps moving stars and holds rainbows", on_gap=stars.on_gap),
         W("floor_banner", detect_floor.offer_frame, every_s=0, needs_mine=False,
           says="reads the floor banner"),
         W("sign_rotation", floors.sign_rotation_check, every_s=0,
           says="star sign rotated"),
+        W("floor_look", detect_floor.floor_look, every_s=1,
+          says="checks the mine picture for the floor"),
+        W("level", detect_level.level_detect, every_s=5,
+          says="records the HUD level and feeds the run tracker"),
         W("prestige_level", detect_level.prestige_level_detect, every_s=5,
           says="level reached the prestige target"),
         W("star_buff_start", buff_zone.star_buff_start_detect, every_s=0,

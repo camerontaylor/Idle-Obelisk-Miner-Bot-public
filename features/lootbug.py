@@ -12,10 +12,6 @@ import glob
 import os
 import time
 
-import cv2
-import numpy as np
-
-import config.app_state as state
 import config.settings as s
 from config.settings import BASE_DIR
 
@@ -52,6 +48,19 @@ def _resolve_templates(pattern_attr: str = "LOOTBUG_TEMPLATE_GLOB",
 
 # Module-level seam kept for tests and callers: the template list.
 LOOTBUG_TEMPLATE_GLOB = "Lootbug/lootbug_tpl_*.png"
+
+_BUY_DIALOG_SUPPRESS_S = 60.0
+_buy_dialog_suppressed_until = 0.0
+
+
+def _suppress_buy_dialog():
+    """Keep the watcher from retrying an open Buy dialog right after an
+    exhausted search (the 15 s trigger cooldown is shorter than a run)."""
+    global _buy_dialog_suppressed_until
+    _buy_dialog_suppressed_until = time.time() + _BUY_DIALOG_SUPPRESS_S
+    _log(f"[LOOTBUG] open Buy dialog ignored by the watcher for "
+         f"{_BUY_DIALOG_SUPPRESS_S:.0f}s after an exhausted search",
+         "LOOTBUG_LOG_LEVEL_BONUS")
 
 
 def _find_any_template(img, roi, thr,
@@ -158,7 +167,6 @@ def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
                         check = find_template(check_img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
                                               roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
                         if not check["found"]:
-                            state.lootbug_bonus_count = getattr(state, "lootbug_bonus_count", 0) + 1
                             _log("[LOOTBUG] Buy box absent after tap; reward not independently verified",
                                  "LOOTBUG_LOG_LEVEL_BONUS", log)
                             _close_popup(thr, "after Buy", cancelled, log)
@@ -229,7 +237,10 @@ def check(frame):
     """Watcher check: Lootbug, open Buy dialog or banked counter on the Frame.
 
     No hit on a rainbow floor while a drone pause mode is set. Does not take
-    the action lock and does not log on misses."""
+    the action lock and does not log on misses. An open Buy dialog is hidden
+    for 60 s after a run ended exhausted; a visible Lootbug still hits during
+    that time, a banked counter only when the dialog is not matched
+    (_detect looks for the dialog first)."""
     if frame is None or frame.img is None or frame.gray is None:
         return None
     if _grainbow_floor():
@@ -240,6 +251,8 @@ def check(frame):
             return f"banked lootbugs at ({m['cx']},{m['cy']})"
         return f"lootbug at ({m['cx']},{m['cy']})"
     if buy is not None and buy["found"]:
+        if time.time() < _buy_dialog_suppressed_until:
+            return None
         return f"open Buy dialog at ({buy['cx']},{buy['cy']})"
     return None
 
@@ -267,7 +280,10 @@ def buy(cancelled=lambda: False, log=None) -> str:
     if not m["found"]:
         _log("[LOOTBUG] existing Buy box detected -> resuming bounded Buy search",
              "LOOTBUG_LOG_LEVEL_BONUS", log)
-        return _buy_when_visible(thr, cancelled, log)
+        result = _buy_when_visible(thr, cancelled, log)
+        if result == "exhausted":
+            _suppress_buy_dialog()
+        return result
 
     if m.get("bank"):
         _log(f"[LOOTBUG] banked lootbugs (score={m['score']:.3f}) -> loot all",
@@ -280,8 +296,6 @@ def buy(cancelled=lambda: False, log=None) -> str:
             return "cancelled"
         if not _click(m["cx"], m["cy"], "banked lootbugs (All, confirm)", log=log):
             return "tap_failed"
-        state.lootbug_clicked_count = getattr(state, "lootbug_clicked_count", 0) + 1
-        state.lootbug_last_click_ts = time.time()
         if not _sleep_interruptible(float(s.LOOTBUG_POST_CLICK_DELAY_S) + 2.0, cancelled):
             return "cancelled"
         result = _buy_when_visible(thr, cancelled, log)
@@ -291,8 +305,9 @@ def buy(cancelled=lambda: False, log=None) -> str:
          "LOOTBUG_LOG_LEVEL_DETECT", log)
     if not _click(m["cx"], m["cy"], "lootbug", log=log):
         return "tap_failed"
-    state.lootbug_clicked_count = getattr(state, "lootbug_clicked_count", 0) + 1
-    state.lootbug_last_click_ts = time.time()
     if not _sleep_interruptible(float(s.LOOTBUG_POST_CLICK_DELAY_S), cancelled):
         return "cancelled"
-    return _buy_when_visible(thr, cancelled, log)
+    result = _buy_when_visible(thr, cancelled, log)
+    if result == "exhausted":
+        _suppress_buy_dialog()
+    return result
