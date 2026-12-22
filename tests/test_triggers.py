@@ -484,8 +484,61 @@ class YieldRetryQueueTests(unittest.TestCase):
         self.w._scheduler_tick()
         self.assertEqual(taps, [1, 90])                # rotation expired; blocker ran
         self.assertNotIn("rotation", self.w._triggers)
-        self.assertTrue(any("trigger 'rotation'" in m and "expired after" in m for m in self.logs),
-                        self.logs)
+        rt = self.w.state.workflows["rotation"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertTrue(any("trigger 'rotation'" in m and "expired after" in m
+                            and "finished as ok" in m for m in self.logs), self.logs)
+
+    def test_an_expired_retry_finishes_ok_once_and_keeps_the_newer_request(self):
+        self.add("rotation", [
+            {"type": "claim_founders"},
+            {"type": "tap_xy", "x": 11, "y": 2},
+            {"type": "tap_xy", "x": 12, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 99, "y": 2}])
+        taps = []
+        claims = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(4000.0)
+
+        def claim(cancelled=None, log=None):
+            claims.append(1)
+            if len(claims) == 1:                      # coalesce a newer request while running
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+                self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=300,
+                                                 source="a feature"))
+            return 1
+
+        with patch("features.founders.claim", side_effect=claim), clock_patch:
+            self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=60,
+                                             source="a feature"))
+            self.w._scheduler_tick()
+            entry = self.w._triggers["rotation"]
+            self.assertEqual((entry["last"], entry["yield_retries"], entry["attempts"]),
+                             ("yielded", 1, 1))
+            self.assertIsNotNone(entry["again"])
+            self.assertEqual(entry["yield_hits"], ["claimed 1 Founders bundle(s)"])
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"]), ("yielded", 0))
+
+            clock[0] = 4061.0                        # retry expires while the blocker runs
+            self.w._scheduler_tick()
+            self.assertEqual(taps, [99])
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"], rt["hits_today"]), ("ok", 1, 1))
+            self.assertEqual(rt["last_hit"], "claimed 1 Founders bundle(s)")
+            self.assertTrue(any("trigger 'rotation'" in m and "expired after" in m
+                                and "finished as ok; one more run queued" in m
+                                for m in self.logs), self.logs)
+            entry = self.w._triggers["rotation"]
+            self.assertEqual((entry["state"], entry["yield_retries"], entry["attempts"]),
+                             ("queued", 0, 0))
+
+            self.w._scheduler_tick()                 # the coalesced request still runs
+            self.assertEqual(taps, [99, 11, 12])
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"], rt["hits_today"]), ("ok", 2, 2))
+            self.assertEqual(self.w._triggers, {})
 
     def test_auto_off_cancels_a_running_rotation_instead_of_retrying(self):
         self.add("rotation", [

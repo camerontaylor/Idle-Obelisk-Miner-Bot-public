@@ -4259,14 +4259,15 @@ def _hits_snapshot_locked() -> dict:
     return snapshot
 
 
-def _record_hits(slug: str, wf: dict, rt: dict):
+def _record_hits(slug: str, wf: dict, rt: dict, reasons=None):
     """After a top-level run (caller holds workflows_lock): count a hit of a
     workflow (every workflow records hits). Returns a snapshot to persist, or
     None."""
-    if not _run_hits or not isinstance(wf, dict):
+    hits = list(_run_hits if reasons is None else reasons)
+    if not hits or not isinstance(wf, dict):
         return None
-    _entry_hit(rt, _run_hits[0], 1)
-    _log(f"[WATCH] {slug}: hit ({'; '.join(_run_hits)}); {rt['hits_today']} today", wf)
+    _entry_hit(rt, hits[0], 1)
+    _log(f"[WATCH] {slug}: hit ({'; '.join(hits)}); {rt['hits_today']} today", wf)
     return _hits_snapshot_locked()
 
 
@@ -4447,10 +4448,52 @@ def _trigger_desc(slug: str, entry: dict) -> str:
     return f"trigger '{slug}' (queued by {entry['source']}, {entry['priority']})"
 
 
-def _expire_entry(slug: str, entry: dict, age: float, now: float):
+def _is_yielded_retry(entry: dict) -> bool:
+    """A requeued yielded run that has not run its next pass yet."""
+    return entry.get("last") == "yielded" and int(entry.get("yield_retries", 0) or 0) > 0
+
+
+def _finish_yielded_retry(slug: str, entry: dict, now: float):
+    """An expired yielded retry finishes as a normal ok run: count the first
+    pass once and record the hits it carried."""
+    wf = cfg_wf.WORKFLOWS.get(slug)
+    if not isinstance(wf, dict):
+        return
+    with state.workflows_lock:
+        _ensure_runtime_entry(slug, wf)
+        rt = state.workflows[slug]
+        rt["last_status"] = "ok"
+        rt["run_count"] = int(rt.get("run_count", 0) or 0) + 1
+        rt["last_run_ts"] = now
+        hits = _record_hits(slug, wf, rt, entry.get("yield_hits") or ())
+    _save_hits(hits)
+
+
+def _pop_expired_entry(slug: str, entry: dict) -> bool:
+    """Keep a newer coalesced request of an expired yielded retry queued.
+    Caller holds _manual_lock and has already popped the expired entry;
+    returns whether one more run was kept."""
+    if not _is_yielded_retry(entry):
+        return False
+    again = entry.get("again")
+    if again is None:
+        return False
+    again["state"] = "queued"
+    again["retry_at"] = 0.0
+    _triggers[slug] = again
+    return True
+
+
+def _expire_entry(slug: str, entry: dict, age: float, now: float, kept_again: bool = False):
     """Log and record a queue entry that expired (already removed)."""
+    yielded_retry = _is_yielded_retry(entry)
+    if yielded_retry:
+        _finish_yielded_retry(slug, entry, now)
+    end = "finished as ok" if yielded_retry else "dropped"
+    if kept_again:
+        end += "; one more run queued"
     _log(f"[WORKFLOWS] {_trigger_desc(slug, entry)} expired "
-         f"after {age:.0f}s ({entry['attempts']} attempt(s), last: {entry['last'] or 'none'}) -> dropped")
+         f"after {age:.0f}s ({entry['attempts']} attempt(s), last: {entry['last'] or 'none'}) -> {end}")
     _note_trigger(slug, trigger_last_outcome="expired", trigger_last_ts=now)
 
 
@@ -4564,8 +4607,11 @@ def _drain_manual_queue():
         for slug, entry in list(_triggers.items()):
             if entry["state"] != "queued":
                 continue
-            if _trigger_age(entry, now) >= entry["expires_s"]:
-                expired.append((slug, _triggers.pop(slug), _trigger_age(entry, now)))
+            age = _trigger_age(entry, now)
+            if age >= entry["expires_s"]:
+                popped = _triggers.pop(slug)
+                kept = _pop_expired_entry(slug, popped)
+                expired.append((slug, popped, age, kept))
                 continue
             if entry.get("yield_wait"):
                 entry["retry_at"] = _yield_retry_at(entry, now)
@@ -4574,8 +4620,8 @@ def _drain_manual_queue():
                 ready.append((_queue_rank(entry), entry["since"], slug))
         ready.sort()
         items = [slug for _, _, slug in ready]
-    for slug, entry, age in expired:
-        _expire_entry(slug, entry, age, now)
+    for slug, entry, age, kept_again in expired:
+        _expire_entry(slug, entry, age, now, kept_again)
     if expired:
         _sync_waiting()
     return items
@@ -4732,11 +4778,12 @@ def _run_queue() -> bool:
             if entry.get("state") == "running":
                 age = _trigger_age(entry, now)
                 if age >= entry["expires_s"]:
-                    expired = (entry, age)
-                    _triggers.pop(slug, None)
+                    popped = _triggers.pop(slug, None)
+                    kept = _pop_expired_entry(slug, popped) if popped is not None else False
+                    expired = (entry, age, kept)
         if expired is not None:
             # An earlier run in this drain outlived this entry's limit.
-            _expire_entry(slug, expired[0], expired[1], now)
+            _expire_entry(slug, expired[0], expired[1], now, expired[2])
             _sync_waiting()
             continue
         wf = cfg_wf.WORKFLOWS.get(slug)
