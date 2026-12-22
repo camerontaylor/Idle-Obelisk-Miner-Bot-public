@@ -142,6 +142,17 @@ class SocketIntegrationTests(unittest.TestCase):
         state = {"started": True, "error": "</script><script>alert(1)</script>"}
         with patch.object(self.web, "build_state_dict", return_value=state):
             self.assertEqual(json.loads(embedded()), state)
+            response = client.get("/", **host)
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            # The page is not under the /api/ guard, so it carries state only for
+            # a peer that would be allowed to read it from /api/state.
+            public = {"base_url": host["base_url"],
+                      "environ_overrides": {"REMOTE_ADDR": "8.8.8.8"}}
+            self.assertEqual(client.get("/api/state", **public).status_code, 403)
+            page = client.get("/", **public)
+            self.assertEqual(page.status_code, 200)       # the shell still loads
+            embedded_public = page.get_data(as_text=True).split(marker, 1)[1].split("</script>", 1)[0]
+            self.assertEqual(json.loads(embedded_public), {"started": False})
         with patch.object(self.web, "build_state_dict", side_effect=RuntimeError):
             self.assertEqual(json.loads(embedded()), {"started": False})
 

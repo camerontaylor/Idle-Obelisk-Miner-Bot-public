@@ -119,6 +119,18 @@ test('offline is shown only after reconnecting has failed for 8 s', () => {
   d.badge('connected');                                          // a success cancels the deadline
 });
 
+test('a hidden page never starts the offline deadline', () => {
+  const d = dashboard();
+  d.up();
+  d.setHidden(true);
+  d.down();
+  d.advance(8000);                                               // the deadline would fire here
+  d.badge('reconnecting…');
+  d.setHidden(false);
+  d.advance(8000);
+  d.badge('disconnected');                                       // it starts when the page returns
+});
+
 test('a connection the server refuses is offline at once', () => {
   const d = dashboard();
   d.socket.active = false;
@@ -147,6 +159,7 @@ test('opening the page again reconnects at once and never starts offline', () =>
   d.setHidden(true);
   d.setHidden(false);
   d.badge('reconnecting…');                                      // a new visit is optimistic again
+  assert.equal(d.elements.get('conn-text').textContent, 'reconnecting…');
 });
 
 test('a frozen page with a dead socket that still reports connected is reopened', () => {
@@ -223,12 +236,13 @@ test('the state in the page is rendered before the socket connects', () => {
   const d = dashboard();
   const rendered = [];
   d.context.updateRunState = state => rendered.push(state);
+  d.context.document.getElementById('conn-text').textContent = 'unset';
   d.context.document.getElementById('initial-state').textContent = '{"started":false,"error":"x"}';
   d.socket.onConnect = () => assert.equal(rendered.length, 1);
   d.listeners.DOMContentLoaded();
   assert.equal(rendered[0].error, 'x');
   assert.equal(d.socket.connectCalls, 1);
-  d.badge('reconnecting…');
+  d.badge('connecting…');                                        // a first load has nothing to re-try
 });
 
 function cardHarness(saved) {

@@ -107,6 +107,18 @@ def enforce_dashboard_access_policy():
     return None
 
 
+def peer_may_read_state() -> bool:
+    """May this client be given bot state? The dashboard page embeds the state,
+    and only /api/ and /socket.io pass through enforce_dashboard_access_policy.
+    The peer-IP restriction applies; the cross-site origin rule does not, because
+    opening the dashboard from a link on another site is a top-level navigation
+    and must still work (it then carries no state, only the shell)."""
+    try:
+        return _public_access_enabled() or _is_private_or_local_ip(_get_client_ip())
+    except Exception:
+        return False
+
+
 def check_socketio_access() -> bool:
     try:
         if (not _public_access_enabled()) and (not _is_private_or_local_ip(_get_client_ip())):

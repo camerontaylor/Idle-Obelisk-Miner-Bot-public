@@ -46,9 +46,9 @@ function connectionUp(){
 }
 /* Repeated failures keep the first deadline. A hidden page has none: its timers
    are frozen and would report offline at the moment the page is opened again. */
-function connectionLost(){
+function connectionLost(first){
   if(offline) return;
-  showConnection('reconnecting\u2026',false);
+  showConnection(first?'connecting\u2026':'reconnecting\u2026',false);
   if(offlineTimer!==null || document.hidden) return;
   const due=Date.now()+OFFLINE_AFTER_MS;
   offlineTimer=setTimeout(()=>{
@@ -88,7 +88,7 @@ function resumeConnection(){
   socket.connect();
 }
 socket.on('connect',connectionUp);
-socket.on('disconnect',connectionLost);
+socket.on('disconnect',()=>connectionLost());
 // An inactive socket was refused by the server and does not retry.
 socket.on('connect_error',()=>{ if(socket.active===false) connectionFailed(); else connectionLost(); });
 document.addEventListener('visibilitychange',()=>{
@@ -279,7 +279,7 @@ document.addEventListener('DOMContentLoaded', function(){
   if(initial && initial.textContent){
     try{renderBotState(JSON.parse(initial.textContent));}catch(e){console.error('Initial state:',e);}
   }
-  connectionLost();                // starts the same deadline as a reconnection
+  connectionLost(true);            // starts the same deadline as a reconnection
   socket.connect();
 });
 
