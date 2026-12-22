@@ -2013,8 +2013,9 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
      `workflows.on_watcher_hit(name, hit)`.
   2. Add one `Watcher` row to `features/watch_list.py` in run order with
      `every_s`, `needs_mine`, `says` and any `on_gap`. `watch_list.names()`
-     follows the table and `tests/test_watch_list.py` mirrors the table
-     (names, order, cadence and mine flag), so update it too.
+     follows the table and `tests/test_watch_list.py` has one `TABLE` row
+     per watcher in run order (module, check, cadence, mine flag), so add
+     the row there too.
   3. Name the watcher in the workflow's `triggers` in
      `config/config_workflows.py` (optional `cooldown_s`, `priority` and
      `expires_s`). Auto is off unless the definition sets
