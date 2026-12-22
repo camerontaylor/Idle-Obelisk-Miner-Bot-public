@@ -74,6 +74,11 @@ class LootbugActionTests(unittest.TestCase):
             "wf_scr", max_age=0.0, force=True)
         self.feature.tap.assert_not_called()
 
+    def test_missing_initial_screenshot_does_not_tap(self):
+        self.feature.get_screen.return_value = (None, 0, 0)
+        self.assertEqual(self.feature.buy(), "no_screenshot")
+        self.feature.tap.assert_not_called()
+
     def test_buy_dialog_is_resumed_verified_and_counted_once(self):
         self.feature.find_template.side_effect = [
             dict(self.hit), dict(self.hit), dict(self.miss)]
@@ -81,6 +86,25 @@ class LootbugActionTests(unittest.TestCase):
         self.assertEqual(self.feature.tap.call_count, 1)
         self.assertEqual(self.state.lootbug_bonus_count, 1)
         self.assertEqual(self.feature._sleep_interruptible.call_args_list[0].args, (3.0, self.feature.buy.__defaults__[0]))
+
+    def test_missing_verification_frame_never_counts(self):
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 1
+        self.feature.find_template.return_value = dict(self.hit)
+        with patch.object(self.feature, "_fresh_own_screen",
+                          side_effect=[object(), object(), None]):
+            self.assertEqual(self.feature.buy(), "exhausted")
+        self.assertEqual(self.feature.tap.call_count, 1)
+        self.assertEqual(self.state.lootbug_bonus_count, 0)
+
+    def test_obscured_buy_box_retries_and_counts_once_verified(self):
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
+        self.feature.find_template.side_effect = [
+            dict(self.hit), self.miss, dict(self.hit), self.miss]
+        with patch.object(self.feature, "_fresh_own_screen",
+                          side_effect=[object(), object(), object(), object()]):
+            self.assertEqual(self.feature.buy(), "bought")
+        self.assertEqual(self.feature.tap.call_count, 1)
+        self.assertEqual(self.state.lootbug_bonus_count, 1)
 
     def test_failed_tap_and_still_visible_retry_until_bounded_exhaustion(self):
         self.feature.find_template.side_effect = [
@@ -90,11 +114,58 @@ class LootbugActionTests(unittest.TestCase):
         self.assertEqual(self.feature.tap.call_count, 2)
         self.assertEqual(self.state.lootbug_bonus_count, 0)
 
+    def test_all_successful_buy_taps_with_visible_box_never_count(self):
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
+        self.feature.find_template.return_value = dict(self.hit)
+        self.assertEqual(self.feature.buy(), "exhausted")
+        self.assertEqual(self.feature.tap.call_count, 2)
+        self.assertEqual(self.state.lootbug_bonus_count, 0)
+
     def test_verified_after_retry_counts_once(self):
         self.feature.find_template.side_effect = [
             dict(self.hit), dict(self.hit), dict(self.hit), dict(self.hit), dict(self.miss)]
         self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(self.state.lootbug_bonus_count, 1)
+
+    def test_missing_popup_screenshot_is_retried(self):
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
+        self.feature._find_any_template.return_value = dict(self.hit)
+        self.feature.find_template.side_effect = [dict(self.hit), self.miss]
+        with patch.object(self.feature, "_fresh_own_screen",
+                          side_effect=[object(), None, object(), object()]) as fresh:
+            self.assertEqual(self.feature.buy(), "bought")
+        self.assertEqual(fresh.call_count, 4)
+        self.assertEqual(self.feature.tap.call_count, 2)
+        self.assertEqual(self.state.lootbug_bonus_count, 1)
+
+    def test_opt_in_close_after_exhausted_attempts_and_not_when_gone(self):
+        self.settings.LOOTBUG_CLOSE_POPUP = True
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 1
+        close = {"found": True, "score": .95, "cx": 450, "cy": 1036}
+        self.feature.find_template.side_effect = [
+            dict(self.hit), self.miss, close, self.miss]
+        self.assertEqual(self.feature.buy(), "exhausted")
+        self.assertEqual(self.feature.tap.call_count, 1)
+        self.assertEqual(self.feature.tap.call_args.args, (450, 1036))
+        self.assertEqual(self.state.lootbug_bonus_count, 0)
+        self.feature.tap.reset_mock()
+        self.feature.find_template.side_effect = [
+            dict(self.hit), self.miss, self.miss]
+        self.assertEqual(self.feature.buy(), "exhausted")
+        self.feature.tap.assert_not_called()
+
+    def test_cancellation_after_lootbug_click_skips_buy(self):
+        flag = {"cancelled": False}
+        self.feature._find_any_template.return_value = dict(self.hit)
+
+        def click(*args, **kwargs):
+            flag["cancelled"] = True
+            return True
+
+        self.feature.tap.side_effect = click
+        self.assertEqual(self.feature.buy(cancelled=lambda: flag["cancelled"]), "cancelled")
+        self.feature.tap.assert_called_once()
+        self.assertEqual(self.state.lootbug_bonus_count, 0)
 
     def test_cancellation_stops_bank_chain_and_buy_without_tapping(self):
         self.feature._find_any_template.return_value = {

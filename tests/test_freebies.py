@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import cv2
 
 from tests.frame_helpers import make_frame
+import test_screenshot_consumers as consumers
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -188,6 +189,40 @@ class FreebiesActionTests(unittest.TestCase):
             self.assertTrue(0 <= x1 <= x2 <= 30)
             self.assertGreater(y1, 158)
 
+    def test_scroll_to_top_swipes_start_below_the_loot_tables_button(self):
+        x1, y1, x2, y2 = self.settings.FREEBIES_CLAIM_ROI
+        self.assertGreater(y1 + 20, 158)
+        self.feature.scroll_down.return_value = True
+        self.assertTrue(self.feature._scroll_to_top(None))
+        calls = self.feature.scroll_down.call_args_list
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertGreaterEqual(call.kwargs["area"][1], 160)
+
+    def test_cut_off_row_scrolls_on_from_here_and_claims(self):
+        self.feature.find_template.return_value = self.hit
+        self.feature.scroll_up.return_value = True
+        self.feature.read_pack.side_effect = [
+            None, None, self.pack(13), self.pack(0)]
+        self.assertEqual(self.feature.claim(), "claimed")
+        self.feature.scroll_down.assert_not_called()
+        self.feature.scroll_up.assert_called_once()
+        self.assertEqual(self.state.freebies_claimed_count, 13)
+
+    def test_error_after_a_tap_still_leaves_the_store(self):
+        baseline = dict(self.feature._ctx)
+
+        def cycle():
+            self.assertTrue(self.feature._click_with_log(1, 2, "claim"))
+            raise RuntimeError("boom")
+
+        self.feature._run_claim_cycle = Mock(side_effect=cycle)
+        with self.assertRaises(RuntimeError):
+            self.feature.claim()
+        self.feature._leave_store.assert_called_once()
+        self.feature._ctx.clear()
+        self.feature._ctx.update(baseline)
+
     def test_error_before_any_tap_does_not_leave_the_store(self):
         self.feature._run_claim_cycle = Mock(side_effect=RuntimeError("boom"))
         with self.assertRaises(RuntimeError):
@@ -264,6 +299,95 @@ class FreebiesActionTests(unittest.TestCase):
                          "cancelled")
         self.feature.tap.assert_called_once()
         self.feature._leave_store.assert_called_once()
+
+
+class FreebiesStoreFrameTests(unittest.TestCase):
+    """Live Store frames: Freebie Pack row reading and the shop-button gauge."""
+    def setUp(self):
+        import cv2
+        import core.vision as vision
+        import test_smart_craft
+        consumers.ConsumerSlotTests.setUp(self)
+        self.feature = self.freebies
+        self.feature.find_template = vision.find_template
+        fixture = test_smart_craft.SmartCraftBase()
+        fixture.setUp()
+        self.sc = fixture.feature
+        self.img = cv2.imread(str(ROOT / "tests/data/freebies/store_freebie_pack.png"))
+
+    def read(self, img):
+        import features
+        with patch.dict(sys.modules, {"features.smart_craft": self.sc}), \
+             patch.object(features, "smart_craft", self.sc, create=True):
+            return self.feature.read_pack(img)
+
+    def test_reads_banked_count_and_dark_claim(self):
+        self.assertEqual(self.read(self.img), {"banked": 0, "lit": False, "claim": (747, 1020)})
+        self.assertTrue(self.feature._store_open(self.img))
+
+    def test_lit_claim_is_detected(self):
+        img = self.img.copy()
+        img[985:1055, 690:805] = (40, 40, 170)
+        self.assertFalse(self.read(img)["lit"])            # red is not the lit colour
+
+    def test_live_frame_with_two_banked_and_green_claim(self):
+        import cv2
+        img = cv2.imread(str(ROOT / "tests/data/freebies/store_banked_lit.png"))
+        self.assertEqual(self.read(img), {"banked": 2, "lit": True, "claim": (747, 277)})
+
+    def test_row_cut_off_at_the_bottom_is_not_used(self):
+        self.assertIsNotNone(self.read(self.img[:1100]))   # Claim box ends at y 1055
+        self.assertIsNone(self.read(self.img[:1040]))      # label visible, Claim cut off
+
+    def test_row_under_the_bottom_toolbar_is_not_used(self):
+        """Live 2026-12-05 08:44: label at y 1445, Claim hidden under the toolbar,
+        "Banked: 13/13" with the '/' running into it (read as '1313')."""
+        import cv2
+        img = cv2.imread(str(ROOT / "tests/data/freebies/store_row_cut_full_13.png"))
+        self.assertTrue(self.feature._label(self.feature._gray(img))["found"])
+        self.assertIsNone(self.read(img))
+
+    def test_row_after_a_claim_reads_zero_of_thirteen(self):
+        """Live 2026-12-05 09:00:34, right after one tap took all 13 packs."""
+        import cv2
+        img = cv2.imread(str(ROOT / "tests/data/freebies/store_after_claim_0_13.png"))
+        self.assertEqual(self.read(img), {"banked": 0, "lit": False, "claim": (747, 592)})
+        self.assertEqual(self.feature.shop_fill(img), 0.0)
+
+    def test_shop_button_gauge_reads_the_banked_share(self):
+        import cv2
+        fill = {name: self.feature.shop_fill(cv2.imread(str(ROOT / f"tests/data/freebies/{name}.png")))
+                for name in ("mine_gauge_full", "mine_gauge_partial", "mine_gauge_empty",
+                             "store_row_cut_full_13")}
+        self.assertGreaterEqual(fill["mine_gauge_full"], self.feature._SHOP_FILL_FULL)
+        self.assertGreaterEqual(fill["store_row_cut_full_13"], self.feature._SHOP_FILL_FULL)
+        self.assertTrue(0.1 < fill["mine_gauge_partial"] < 0.3)
+        self.assertEqual(fill["mine_gauge_empty"], 0.0)
+        self.assertIsNone(self.feature.shop_fill(self.img[:1500]))
+        self.assertIsNone(self.feature.shop_fill(object()))
+
+
+class FreebiesLeaveStoreTests(unittest.TestCase):
+    def setUp(self):
+        consumers.ConsumerSlotTests.setUp(self)
+        self.feature = self.freebies
+        self.nav = types.ModuleType("features.ui_nav")
+        self.nav.where = Mock(return_value="menu_page")
+        self.nav.back_to_mine = Mock(return_value="mine")
+        import features
+        for p in (patch.dict(sys.modules, {"features.ui_nav": self.nav}),
+                  patch.object(features, "ui_nav", self.nav, create=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_leave_store_closes_the_store(self):
+        self.feature._leave_store()
+        self.nav.back_to_mine.assert_called_once()
+
+    def test_leave_store_on_the_mine_does_nothing_more(self):
+        self.nav.where.return_value = "mine"
+        self.feature._leave_store()
+        self.nav.back_to_mine.assert_not_called()
 
 
 class FreebiesGaugeWatcherTests(unittest.TestCase):

@@ -80,6 +80,34 @@ class FoundersActionTests(unittest.TestCase):
         self.assertEqual(self.state.founders_clicked_count, 0)
         self.feature._queue_followup.assert_not_called()
 
+    def test_failed_second_bundle_tap_counts_only_the_first(self):
+        self.feature.tap.side_effect = [True, False]
+        self.assertEqual(self.feature.claim(), 1)
+        self.assertEqual(self.feature.tap.call_count, 2)
+        self.assertEqual(self.state.founders_clicked_count, 1)
+        self.feature._queue_followup.assert_called_once_with(log=None)
+
+    def test_missing_second_frame_never_counts_or_reuses_a_frame(self):
+        self.feature.get_screen.side_effect = [
+            (object(), 900, 1600), (None, 0, 0)]
+        self.assertEqual(self.feature.claim(), 1)
+        self.feature.tap.assert_called_once()
+        self.assertEqual(self.feature.get_screen.call_count, 2)
+        self.assertEqual(self.state.founders_clicked_count, 1)
+
+    def test_cancellation_after_a_claim_stops_before_the_next_bundle(self):
+        flag = {"cancelled": False}
+
+        def click(*args, **kwargs):
+            flag["cancelled"] = True
+            return True
+
+        self.feature.tap.side_effect = click
+        self.assertEqual(self.feature.claim(cancelled=lambda: flag["cancelled"]), 1)
+        self.feature.tap.assert_called_once()
+        self.assertEqual(self.state.founders_clicked_count, 1)
+        self.feature._queue_followup.assert_called_once_with(log=None)
+
     def test_no_crate_and_cancellation_stop_without_tapping(self):
         self.feature._guard.return_value = None
         self.assertEqual(self.feature.claim(), 0)
