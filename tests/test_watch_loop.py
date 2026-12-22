@@ -97,5 +97,83 @@ class WatchLoopTest(unittest.TestCase):
         self.assertIn("boom", log.call_args.args[0])
 
 
+class WatchLoopNoFrameHoldTest(unittest.TestCase):
+    """A pass without a frame still reaches the consumer, so a live rainbow
+    hold releases the action lock at once (review PR #136)."""
+
+    def setUp(self):
+        for name, value in (("_latest", None), ("_off_mine_ts", 0.0)):
+            p = patch.object(frames, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        for name, value in (("star_catcher_enabled", True),
+                            ("automation_paused", False),
+                            ("emulator_restarting", False),
+                            ("game_running", True)):
+            p = patch.object(state, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.get_screen = patch.object(watch_loop, "get_screen")
+        self.get_screen_mock = self.get_screen.start()
+        self.addCleanup(self.get_screen.stop)
+        self.host = patch.object(watch_loop.stars, "_host", watch_loop.stars._Host())
+        self.host.start()
+        self.addCleanup(self.host.stop)
+        p = patch.object(watch_loop.s, "STAR_CATCHER_INTERVAL_S", 2.0)
+        p.start()
+        self.addCleanup(p.stop)
+        from features import action_hold
+        self.action_hold = action_hold
+        self.lock = state.ingame_action_lock
+        self.addCleanup(self._free)
+
+    def _free(self):
+        if self.action_hold.holder():
+            self.action_hold._clear()
+        if self.lock.locked():
+            self.lock.release()
+
+    def _live_hold(self):
+        host = watch_loop.stars._host
+        self.assertTrue(self.action_hold.try_hold(watch_loop.stars.HOLD_OWNER, 5.0))
+        host.hold = {"since": 100.0, "phase": "confirming", "locked": True, "mode": "rainbow"}
+        host.frame_ts = 99.0
+        host.stream.frames.append(object())
+        host.stream.tracks.append(
+            watch_loop.stars.Track(1, 0.0, {"px": 100, "py": 200, "vx": 0, "vy": 0}))
+        self.assertTrue(self.lock.locked())
+
+    def _assert_released(self, status):
+        self.assertFalse(self.lock.locked())
+        self.assertIsNone(self.action_hold.holder())
+        host = watch_loop.stars._host
+        self.assertIsNone(host.hold)
+        self.assertEqual(list(host.stream.frames), [])
+        self.assertEqual(host.stream.tracks, [])
+        self.assertIsNone(host.frame_ts)
+        self.assertEqual(state.star_catcher_status, status)
+
+    def test_failed_capture_ends_a_live_hold(self):
+        self.get_screen_mock.return_value = (None, 0, 0)
+        self._live_hold()
+        self.assertEqual(watch_loop.tick(), 2.0)
+        self._assert_released("no screenshot")
+
+    def test_get_screen_exception_ends_a_live_hold(self):
+        self.get_screen_mock.side_effect = RuntimeError("capture failed")
+        self._live_hold()
+        with patch.object(watch_loop, "bot_log") as log:
+            self.assertEqual(watch_loop.tick(), 2.0)
+        self.assertIn("capture failed", log.call_args.args[0])
+        self._assert_released("no screenshot")
+
+    def test_emulator_restart_ends_a_live_hold(self):
+        self._live_hold()
+        with patch.object(state, "emulator_restarting", True):
+            self.assertEqual(watch_loop.tick(), 2.0)
+        self.get_screen_mock.assert_not_called()
+        self._assert_released("emulator restarting")
+
+
 if __name__ == "__main__":
     unittest.main()

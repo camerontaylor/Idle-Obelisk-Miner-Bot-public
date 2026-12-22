@@ -48,11 +48,11 @@ mine HUD tells us two things the bot used to learn late or never.
 6. The Starburst drone fuel buff (owner 2026-12-18). It catches stars by
    itself, so our star logic is redundant while it runs: `starburst_detect`
    keeps the debounced state (state.starburst_buff_on) and `skip_stars()`
-   (mode act and the buff on) makes the star stream and the burst worker skip
-   star detection and taps. The frames are still taken and still feed the
-   floor and level readers, the rainbow (Grainbow) check and the watchers.
+   (mode act and the buff on) makes `stars.on_frame` skip star detection and
+   taps. The frames are still taken and still feed the floor and level
+   readers, the rainbow (Grainbow) check and the watchers.
 
-Detectors run on every star stream frame (Watcher.fast) and on the regular
+Detectors run on every frame loop frame (Watcher.fast) and on the regular
 ticks; they hold no lock and send nothing. An edge is debounced: the first
 frame after start (or after a gap over GAP_S) is only a baseline, so a buff
 that was already active at start causes no reaction; a rise needs RISE_FRAMES

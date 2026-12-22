@@ -542,9 +542,12 @@ def _on_frame(host, frame):
     from features import buff_zone, drone_pause, watchers
     reason = _blocked()
     if reason:
-        _hold_end(host, reason)
-        _end_tracks(host.stream.reset(), natural=False)
+        _reset(host, reason)
         _status(reason)
+        return
+    if frame is None:
+        _reset(host, "no screenshot")
+        _status("no screenshot")
         return
     prev = host.frame_ts
     if prev is not None and frame.ts - prev > FRAME_GAP_S:

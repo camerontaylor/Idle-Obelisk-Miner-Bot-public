@@ -208,6 +208,26 @@ class StepTest(unittest.TestCase):
         self.assertAlmostEqual(ts, 2 * DT)
         self.assertTrue(offer.call_args.kwargs["on_mine"])
 
+    def test_a_full_set_is_remembered_for_the_catcher(self):
+        host = stars._Host()
+        with patch.object(catcher, "_remember") as remember:
+            self.run_steps(host, 4, tap=lambda *a: "tapped")
+        self.assertGreaterEqual(remember.call_count, 1)
+        frames_arg, times_arg = remember.call_args.args
+        self.assertEqual(len(frames_arg), 3)
+        self.assertEqual(len(times_arg), 3)
+        self.assertTrue(all(img.ndim == 3 for img in frames_arg))
+
+    def test_hud_frame_is_offered_only_on_mine_frames(self):
+        host = stars._Host()
+        with patch("features.floors.offer_hud_frame") as hud, \
+             patch("features.detect_floor.offer_frame"):
+            stars._on_frame(host, fr(frame(), 1.0, 1.0, on_mine=True))
+            stars._on_frame(host, fr(frame(), 1.5, 1.5, on_mine=False))
+            stars._on_frame(host, fr(frame(), 2.0, 2.0, on_mine=True))
+        self.assertEqual(hud.call_count, 2)
+        self.assertEqual([c.args[1] for c in hud.call_args_list], [1.0, 2.0])
+
     def test_starburst_buff_skips_star_logic_but_keeps_the_frames(self):
         """Owner 2026-12-18: while the Starburst drone buff runs, no star
         detection or taps; the floor reader and the watchers still get frames."""
@@ -488,6 +508,18 @@ class RainbowHoldStepTest(StepTest):
         self.assertFalse(self.lock.locked())
         self.assertIsNone(host.hold)
         self.assertEqual(self.grainbow, [])
+
+    def test_stars_blocked_ends_the_hold(self):
+        host = stars._Host()
+        self.run_rainbow(host, [True])
+        self.assertTrue(self.lock.locked())
+        with patch.object(state, "star_catcher_enabled", False):
+            stars._on_frame(host, fr(frame(), self.clock, self.clock))
+        self.assertFalse(self.lock.locked())
+        self.assertIsNone(self.action_hold.holder())
+        self.assertIsNone(host.hold)
+        self.assertIsNone(host.frame_ts)
+        self.assertEqual(state.star_catcher_status, "off")
 
     def test_unconfirmed_hold_times_out(self):
         host = stars._Host()

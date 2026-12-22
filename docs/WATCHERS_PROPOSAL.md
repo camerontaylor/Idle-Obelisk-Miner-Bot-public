@@ -321,9 +321,11 @@ cannot be confused.
   capture (push, floor offers, tap checks, hold, `watchers.tick`, taps). PR 3
   replaces that call with the watch list.
 - The loop calls `action_hold.expire()` on every pass, also after a failed capture.
-  `stars` resets its buffer and tracks, and ends a hold, when the previous frame is
-  more than 1 s older than this one, and on an error. Otherwise a rainbow hold could
-  keep the action lock.
+  On a failed capture, an exception from `get_screen` or an emulator restart it
+  calls `stars.on_frame(None)`: `stars` ends a hold and resets its buffer, tracks
+  and `frame_ts` at once, with status "no screenshot" / "emulator restarting".
+  `stars` also resets when the previous frame is more than 1 s older than this
+  one, and on an error. Otherwise a rainbow hold could keep the action lock.
 - After a failed capture the next one starts 2 s later, as today.
 - Kept: the slot name `star_stream_scr`, the `state.star_catcher_*` fields, the
   `star_catcher_toggle` command and the `star_catcher` state block. Removed:
@@ -332,7 +334,7 @@ cannot be confused.
 - `SCREENSHOT_VIEWER_FILES` changes in PR 5, when the last worker slot goes.
 - Built 2026-12-22 on branch `frame-loop/1-loop`: all notes above hold. The
   rainbow hold asks for the faster frame with `watch_loop.hurry()`; the
-  `grainbow_fire` watcher was removed. Tests: `tests/test_frames.py`,
+  `grainbow` watcher was removed. Tests: `tests/test_frames.py`,
   `tests/test_watch_loop.py`, `tests/test_stars.py` replace
   `tests/test_star_stream.py` and `tests/test_star_catcher.py`; the grainbow
   watcher test in `tests/test_drone_pause.py` went with the watcher. No live

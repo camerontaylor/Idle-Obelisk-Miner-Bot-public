@@ -88,6 +88,23 @@ class SalvageTests(unittest.TestCase):
             self.assertIn("freebies.FREEBIES_CHECK_INTERVAL_S", user_overrides.DROPPED)
             self.assertIn("no_such_section.X", user_overrides.DROPPED)
 
+    def test_retired_star_settings_load_silently_and_keep_other_overrides(self):
+        import warnings
+        from config import user_overrides
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_settings.json").write_text(
+                '{"star_stream":{"STAR_STREAM_MODE":"on"},'
+                '"star_catcher":{"STAR_CATCHER_SETTLE_S":0.6},'
+                '"stars":{"STAR_PREFER_ZONE":"deepest"}}')
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                loaded = load_user_settings(root)
+            self.assertEqual(caught, [])
+            self.assertEqual(user_overrides.DROPPED, {})
+            self.assertEqual(loaded["stars"]["STAR_PREFER_ZONE"], "deepest")
+
     def test_live_file_loads_without_drops(self):
         from config import user_overrides
         live = Path.home() / "repos/Idle-Obelisk-Miner-Bot/config/user_settings.json"

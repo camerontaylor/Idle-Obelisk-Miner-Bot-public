@@ -49,11 +49,17 @@ def tick() -> float:
     before the next capture start."""
     action_hold.expire()
     if getattr(state, "emulator_restarting", False):
+        stars.on_frame(None)       # end a hold at once and reset the star state
         return _retry_s()
     before = time.time()
-    img, _w, _h = get_screen(SLOT, max_age=0.0, force=True, color=True)
+    try:
+        img, _w, _h = get_screen(SLOT, max_age=0.0, force=True, color=True)
+    except Exception as exc:       # a failed capture, as when img is None
+        bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
+        img = None
     ts = time.time()
     if img is None:
+        stars.on_frame(None)
         return _retry_s()
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     on_mine = bool(floors.on_mine(gray))
