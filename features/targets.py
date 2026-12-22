@@ -102,7 +102,7 @@ ROW_ROI = (40, 150, 860, 1460)
 LAYOUTS = {
     "workshop": {"buy": (770, 42), "level": (725, -54, 820, -24),
                  "costs": [(200, 29, 335, 61), (385, 29, 520, 61), (568, 29, 692, 61)],
-                 "crop": (50, -25, 850, 100)},
+                 "crop": (50, -25, 850, 100), "blur_match": True},
     "construct_research": {"buy": (770, 81), "level": None,
                            "costs": [(365, 37, 520, 69), (365, 88, 520, 120), (365, 138, 520, 170)],
                            "crop": (50, -30, 850, 195)},
@@ -1231,15 +1231,46 @@ def buy_armed(img_bgr, cx, cy):
     return r >= 180 and g >= 100 and r > g + 50 and r > b + 100
 
 
+ROW_BLUR = (5, 5)
+
+
+def _blurred_match(gray, tpl, roi, thr):
+    """The row label matched on a 5x5 Gaussian blur of frame and template.
+    The Workshop centres each title with its stat text ("Bomb Damage - 1.45x
+    > 1.60x"), so the label moves sideways as the level changes, and the game's
+    scaled pixel font snaps its glyphs differently at each position: the W3
+    Bomb Damage template cut at level 0 scored 0.999 there but 0.796 at level 3
+    (2026-12-22, "row not found"). Blurred: 0.902, while different labels stay
+    at 0.78 or below."""
+    from core.vision import _load_template_gray
+    t = _load_template_gray(tpl) if isinstance(tpl, str) else tpl
+    miss = {"found": False, "score": 0.0, "cx": 0, "cy": 0}
+    if t is None or gray is None:
+        return miss
+    x1, y1, x2, y2 = roi
+    area = gray[y1:y2, x1:x2]
+    th, tw = t.shape[:2]
+    if area.shape[0] < th or area.shape[1] < tw:
+        return miss
+    res = cv2.matchTemplate(cv2.GaussianBlur(area, ROW_BLUR, 0),
+                            cv2.GaussianBlur(t, ROW_BLUR, 0), cv2.TM_CCOEFF_NORMED)
+    _, val, _, loc = cv2.minMaxLoc(res)
+    return {"found": val >= thr, "score": float(val),
+            "cx": x1 + loc[0] + tw // 2, "cy": y1 + loc[1] + th // 2}
+
+
 def read_row(img_bgr, tpl, page, label_dy=0):
     """Find the target row on an open page: {'cy', 'met': [...], 'lit',
     'buy': (x, y)} or None when the label is not shown. `label_dy` moves the
     anchor from the template to where a one-line label would be (a two-line
     Workshop label: template on its first line, +20)."""
-    m = floors._found(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY), tpl, ROW_ROI, 0.85)
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    m = floors._found(gray, tpl, ROW_ROI, 0.85)
+    lay = LAYOUTS[page]
+    if not m["found"] and lay.get("blur_match"):
+        m = _blurred_match(gray, tpl, ROW_ROI, 0.85)
     if not m["found"]:
         return None
-    lay = LAYOUTS[page]
     cy = int(m["cy"]) + int(label_dy)
     met = [cost_met(img_bgr, (x1, cy + y1, x2, cy + y2)) for x1, y1, x2, y2 in lay["costs"]]
     bx, bdy = lay["buy"]

@@ -1030,6 +1030,27 @@ class UpgradesNavigationTest(_Base):
                                 "Morph Chance": (798, [False, False, False], (770, 840)),
                                 "Pickaxe Damage": (989, [False, False, False], (770, 1031))})
 
+    def test_w3_rows_found_after_the_centred_titles_move(self):
+        # 2026-12-22: Bomb Damage at 3/29 ("1.45x > 1.60x") moved its centred title
+        # and the level-0 template scored 0.796 ("row not found"); the Workshop's
+        # blurred fallback finds each row, and only its own.
+        import cv2
+        from config import config_workflows as cfg_wf
+        from core import vision
+        steps = cfg_wf._workshop_w3_batches()
+        img = cv2.imread(str(Path(__file__).parent / "data" / "targets" / "workshop_w3_bomb_damage_3_29.png"))
+        bomb = _named(steps, "Workshop W3 Bomb Damage 5")["row_template"] + ".png"
+        self.assertFalse(vision.find_template(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), bomb,
+                                              roi=targets.ROW_ROI, threshold=0.85)["found"])
+        seen = {}
+        for label in ("Bomb Damage", "Morph Chance", "Pickaxe Damage"):
+            row = targets.read_row(img, _named(steps, f"Workshop W3 {label} 5")["row_template"] + ".png",
+                                   "workshop")
+            seen[label] = row["cy"] // 10
+        self.assertEqual(seen, {"Bomb Damage": 46, "Morph Chance": 65, "Pickaxe Damage": 84})
+        # a page without the flag keeps the strict match
+        self.assertIsNone(targets.read_row(img, bomb, "construct_research"))
+
     def test_remaining_platinize_steps_are_buy_only_in_order(self):
         # owner 2026-12-18: the remaining platinizes (rows 8 and 9) built when resources permit
         from config import config_workflows as cfg_wf

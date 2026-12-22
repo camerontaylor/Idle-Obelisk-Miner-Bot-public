@@ -10,6 +10,15 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-22
+
+### Targets: Workshop rows found after their centred titles move (watcher report, runtime)
+
+- Problem: after Unlock Jurassic Zone Veins was bought (10:24:03), "Workshop W3 Bomb Damage 5" armed and logged "row not found (maxed, hidden or the template is wrong)" at 10:25:06, so the queue moved on to Morph Chance 5. The row was on screen (3/29, "Bomb Damage - 1.45x > 1.60x"). The Workshop centres each title together with its stat text, so the label moves sideways as the level changes, and the game's scaled pixel font snaps its glyphs differently at each position. The level-0 template scored 0.999 on its own frame and 0.796 on this one (limit 0.85). Even "Bomb" on its own scored 0.79.
+- Change: `features/targets.read_row` falls back to matching on a 5x5 Gaussian blur of the frame and the template, still at 0.85, on pages whose layout sets `blur_match` (only `workshop`). Blurred, the Bomb Damage row scores 0.902 and Morph Chance and Pickaxe Damage 0.975 and 0.961. Templates for different labels stay at 0.78 or below. Other pages keep the strict match, because some of their labels differ only by a digit (Gild Statue N).
+- Checks: new `test_w3_rows_found_after_the_centred_titles_move` on the live frame (tests/data/targets/workshop_w3_bomb_damage_3_29.png). test_upgrade_targets, test_targets and test_workflow_engine pass. The live buy at the new position is not verified yet.
+- Note: the game now shows Bomb Damage capped at 29 (the batches were built for 28).
+
 ## 2026-12-21
 
 ### Stars: Pisces template, so the maxed Pisces floor is skipped (owner, runtime)
