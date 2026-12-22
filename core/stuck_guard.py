@@ -449,8 +449,8 @@ def recover(screen, tap, sleep, log=None):
     return page
 
 
-_FRAME_SLOTS = ("star_scr", "wf_scr", "game_scr", "floor_scr", "level_scr", "lootbug_scr",
-                "founders_scr", "freebie_scr", "smart_craft_scr", "stuck_scr")
+_FRAME_SLOTS = ("star_stream_scr", "wf_scr", "game_scr", "floor_scr", "level_scr",
+                "smart_craft_scr", "stuck_scr")
 
 
 def _automation_active(state) -> bool:

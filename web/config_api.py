@@ -215,7 +215,7 @@ def settings_defaults():
             "LOOTBUG_LOG_LEVEL_BONUS": getattr(s, "LOOTBUG_LOG_LEVEL_BONUS", "FULL"),
         },
         "screenshot_viewer": {
-            "SCREENSHOT_VIEWER_FILES": getattr(s, "SCREENSHOT_VIEWER_FILES", ["game_scr.png", "freebie_scr.png", "lootbug_scr.png"]),
+            "SCREENSHOT_VIEWER_FILES": getattr(s, "SCREENSHOT_VIEWER_FILES", ["star_stream_scr.png", "wf_scr.png"]),
         },
         "screenshot_capture": {
             "SCREENSHOT_CAPTURE_ATTEMPTS": s.SCREENSHOT_CAPTURE_ATTEMPTS,

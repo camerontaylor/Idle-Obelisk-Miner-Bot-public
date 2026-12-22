@@ -75,7 +75,7 @@ test('Notices watcher and action controls render with descriptions and save as n
     NOTICES_POST_CLICK_DELAY_S:0.35}};renderSettings(settingsData);saveSettings();`,context);
   assert.match(container.innerHTML,/cfg-notices-NOTICES_MAX_PER_CYCLE/);
   assert.match(container.innerHTML,/cfg-notices-NOTICES_POST_CLICK_DELAY_S/);
-  assert.match(container.innerHTML,/notice_visible<\/code> watcher checks a shared frame every 5 minutes/);
+  assert.match(container.innerHTML,/notice_visible<\/code> watcher checks a shared frame every 30 seconds/);
   assert.match(container.innerHTML,/saves each notice image before its single dismiss tap/);
   assert.match(container.innerHTML,/takes the action lock before saving an attempt/);
   assert.deepEqual(saved.notices,{NOTICES_MAX_PER_CYCLE:7,NOTICES_POST_CLICK_DELAY_S:0.5});

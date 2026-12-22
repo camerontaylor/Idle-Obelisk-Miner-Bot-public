@@ -322,9 +322,9 @@ SCROLL_LOG_LEVEL = "TXT"
 
 # ========= Screenshot Viewer =========
 # Filenames to look for in TEMP_DIR; the newest file found wins.
-# star_stream_scr: the frame loop's shared frame (~0.43 s), so the viewer is
-# near-live between workflows; game_scr alone was 15-45 s old (2026-12-06).
-SCREENSHOT_VIEWER_FILES = ["game_scr.png", "freebie_scr.png", "lootbug_scr.png", "wf_scr.png", "star_stream_scr.png"]
+# star_stream_scr is the frame loop's shared frame (~0.43 s), and wf_scr the
+# workflow scan slot.
+SCREENSHOT_VIEWER_FILES = ["star_stream_scr.png", "wf_scr.png"]
 
 # ========= Workflows feature =========
 # Workflows are user-defined step sequences (taps, swipes, template clicks).
