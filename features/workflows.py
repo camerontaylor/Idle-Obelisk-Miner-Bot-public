@@ -4017,7 +4017,9 @@ def seed_saved_auto(raw=None):
     `raw` is the pre-migration user_settings.json document when the caller has
     it (strategy.ensure_store, before settings_migration.migrate_file). With
     no entry already in temp/workflow_auto.json the startup setting is read
-    once; a dashboard switch then survives a restart."""
+    once; a dashboard switch then survives a restart. Older Founders files may
+    carry the switch in `founders.FOUNDERS_ENABLED` or
+    `lootbug_founders.LOOTBUG_FOUNDERS_ENABLED` instead of startup_defaults."""
     path = _auto_file()
     if path is None:
         return {}
@@ -4039,7 +4041,20 @@ def seed_saved_auto(raw=None):
             for slug, (key, default) in WORKER_AUTO_SEEDS.items():
                 if slug in data:
                     continue
-                value = startup.get(key, default)
+                if slug == "founders":
+                    if key in startup:
+                        value = startup[key]
+                    else:
+                        value = default
+                        for section, legacy_key in (
+                            (raw.get("founders"), "FOUNDERS_ENABLED"),
+                            (raw.get("lootbug_founders"), "LOOTBUG_FOUNDERS_ENABLED"),
+                        ):
+                            if isinstance(section, dict) and legacy_key in section:
+                                value = section[legacy_key]
+                                break
+                else:
+                    value = startup.get(key, default)
                 data[slug] = value if isinstance(value, bool) else bool(default)
                 changed = True
             if changed:
