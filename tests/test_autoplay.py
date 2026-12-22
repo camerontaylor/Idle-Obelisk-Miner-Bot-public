@@ -55,6 +55,28 @@ class RunTrackerTest(unittest.TestCase):
         self.assertGreater(run_tracker._run["run_start_ts"], 1000.0)
         self.assertLessEqual(run_tracker._run["run_start_ts"], last)
 
+    def test_two_misreads_do_not_start_a_new_run(self):
+        self.feed([125, 125, 125], start=1000.0, step=5.0)
+        start = run_tracker._run["run_start_ts"]
+        self.feed([25, 25], start=1015.0, step=5.0)
+        self.assertEqual(run_tracker._run["run_start_ts"], start)
+        self.assertEqual(run_tracker._run["best_level"], 125)
+
+    def test_a_good_read_between_misreads_does_not_start_a_new_run(self):
+        self.feed([125, 125, 125], start=1000.0, step=5.0)
+        start = run_tracker._run["run_start_ts"]
+        self.feed([25, 125, 25], start=1015.0, step=5.0)
+        self.assertEqual(run_tracker._run["run_start_ts"], start)
+        self.assertEqual(run_tracker._run["best_level"], 125)
+
+    def test_three_readings_below_best_start_a_new_run(self):
+        self.feed([125, 125, 125], start=1000.0, step=5.0)
+        start = run_tracker._run["run_start_ts"]
+        self.feed([30, 31, 32], start=1015.0, step=5.0)
+        self.assertGreater(run_tracker._run["run_start_ts"], start)
+        self.assertEqual(run_tracker._run["run_start_ts"], 1025.0)
+        self.assertEqual(run_tracker._run["best_level"], 31)
+
     def test_levelup_dates_from_its_first_reading(self):
         """2026-12-08 12:09: the median filter saw 125 one scan late."""
         self.feed([124, 124, 124, 125, 125], start=1000.0, step=60.0)
