@@ -833,8 +833,10 @@ def validate_workflows(data, max_if_depth=MAX_IF_DEPTH):
         _error("workflows", "expected object keyed by workflow slug")
     data = copy.deepcopy(data)
     for slug, workflow in data.items():
-        if not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9_]+", slug):
-            _error("workflows", "workflow slug must contain only lowercase letters, digits and underscores")
+        # "@" starts the reserved keys of the hit record (features/workflows.py).
+        # Other old names stay valid: one bad slug would reject the whole file.
+        if not isinstance(slug, str) or not slug.strip() or slug.startswith("@"):
+            _error("workflows", "workflow slug must be a nonempty string that does not start with @")
         path = f"workflows.{slug}"
         fields(workflow, WF, path)
         for trigger in workflow.get("triggers") or []:

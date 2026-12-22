@@ -446,8 +446,8 @@ conditions read these values.
   `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
   and the shared hit record's last hit and today's count. Stars taps and Smart
   Craft started cycles record into that same `state.watch_hits` map under
-  reserved keys `@stars` and `@smart_craft` (workflow validation only allows
-  lowercase letters, digits and underscores), and persist in
+  reserved keys `@stars` and `@smart_craft` (workflow validation rejects a
+  slug that starts with `@`), and persist in
   `temp/watch_hits.json` with the workflow hits (same day and count reset
   rules, star saves throttled to 5 s), so today's numbers survive restarts.
   Home gains one line with what runs now, the next scheduled work and
