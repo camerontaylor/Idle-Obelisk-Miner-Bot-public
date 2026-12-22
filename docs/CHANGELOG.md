@@ -12,6 +12,51 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Merge PR 5 workers into PR 6 dashboard (merge `d8cc68d7`; cleanup `883dad59`; branch `frame-loop/6-dashboard`)
+
+- Problem: PR 6 was stacked on PR 5 and had to absorb its worker-to-workflow
+  conversion before review, keeping both branches' intents and the reviewed
+  PR 4 facts.
+- Change:
+  - Merged `fork/frame-loop/5-workers` (`350d8239`) without rebasing or
+    rewriting branch history. Conflict resolutions: `README.md` combines the
+    workflow restore wording with the runtime line, floor progress/countdown
+    and the Level tile having no countdown; `features/watch_list.py` keeps
+    the star-sign wording; `tests/test_triggers.py` keeps both the origin
+    start-log tests and the restored-worker workflow test.
+  - Reconciled queue origin handling in `features/workflows.py` around
+    `_current_run_origin(slug, fallback=...)`: start logs and Notices
+    continuations use one source, while timer and queue calls keep their
+    explicit fallback origin.
+  - Removed the now-unused `_referenced_workflows` helper from
+    `web/state_builder.py`.
+  - Protected the four restored workflows (`founders`, `lootbug`, `freebies`,
+    `notices`) in the workflow editor: no delete button, a `restored if
+    deleted` hint, and `delWorkflow` refuses with a toast. The editor test
+    checks the JS set against Python `WORKER_AUTO_SEEDS`, the hint, the
+    missing delete controls and refused deletion, while a custom workflow
+    remains deletable.
+  - Updated the merged Level-tile status test to expect the shared
+    `last detection ... ago` text without a countdown, and documented the
+    merged state in `README.md`, `docs/PROJECT_CONTEXT.md` and
+    `docs/WATCHERS_PROPOSAL.md`.
+- Timing: `record_watch_hit("star_catcher", ...)` was measured on saturn
+  with 80 writes to a scratch `TEMP_DIR`: p50 0.264 ms, p95 0.399 ms, min
+  0.221 ms, max 0.542 ms. Since p95 is well below 5 ms, the write stays on
+  its existing path without moving work off the tap path.
+- Verified: all 26 runnable changed Python test modules, plus
+  `test_dashboard_state`, run individually (27 modules; `test_bot_startup.py`
+  was deleted), 894 tests passed; all JavaScript tests (`node --test
+  tests/*.cjs`, 99 passed), with changed `test_dashboard_editors.cjs` (16)
+  and `test_dashboard_status.cjs` (18) also run alone. Dashboard preview at
+  360x800 and 1440x900: Home and Workflows screenshots captured, Level tile
+  has no `.scan-countdown`/`.scan-time` and no tile overflow, and
+  `document.documentElement.scrollWidth - window.innerWidth` is 0 on both
+  views and widths. Screenshots are under
+  `/Users/ctaylor/.jcode/scratch/frame-loop-6-screens/merged/`.
+- Unverified / open: simulated tests and dashboard preview only; no live bot
+  or emulator check.
+
 ### PR 6 dashboard review fixes (code `95e1cd3f71a2`; branch `frame-loop/6-dashboard`, draft PR)
 
 - Problem: the independent review on PR #141 found eight issues (F1-F8):

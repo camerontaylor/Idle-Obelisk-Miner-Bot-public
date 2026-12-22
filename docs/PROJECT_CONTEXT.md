@@ -423,10 +423,11 @@ conditions read these values.
   unchanged-state return); `/api/state` reports no countdown during the hold
   (saved definitions and the key stay readable; there is no dashboard master
   switch). Normal triggered runs are listed in `workflows_waiting` only after
-  an attempt returned busy, like timer runs. Queue runs log their real
-  `origin` (`watcher`, `timer`, `feature` or `manual`) in the `starting` line;
-  timer runs pass `origin="timer"` directly, and the value changes no run
-  semantics.
+  an attempt returned busy, like timer runs. Queue runs and notices
+  continuations take their origin from `_current_run_origin` (the running
+  trigger entry's `manual`, `watcher` or `feature` origin); timer runs use its
+  `"timer"` fallback. The `starting` line and the notices `queue_run` call use
+  that one helper, and the value changes no run semantics.
   **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
   from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
   phrases with commas and one final "or") and `frame_age_s` from
@@ -466,6 +467,10 @@ conditions read these values.
   every editor bool/select default matches the engine missing-key default. All
   validation condition kinds and `star_floor.mode` choices render, and
   `bomb_count_gt.value` accepts a number or `"excess"` in a text input.
+  The shipped `founders`, `lootbug`, `freebies` and `notices` workflows are
+  restored by `load_workflow_definitions` when a saved collection lacks them,
+  so the editor shows a `restored if deleted` hint instead of a delete button
+  for those four and `delWorkflow` refuses them. Other workflows keep Delete.
   `dashboard-workflow-editor.js` is an intentionally retained placeholder;
   `web/templates/index.html` lists the scripts actually loaded.
 - **Gem statistics:** Freebie yields, hourly buckets, session/all-time counters,
@@ -557,9 +562,10 @@ live, pending routes; live keys are never read at import time).
 
 ## Dashboard Scan Countdowns
 
-The Level, floor, Smart Craft and Emulator status tiles use a fixed,
+The floor, Smart Craft and Emulator status tiles use a fixed,
 single-line footer: a slim progress track and compact `m:ss` / `h:mm:ss`
-countdown. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
+countdown. The Level tile is a passive watcher (every 5 s) with no countdown;
+it shows the last detection age and errors in a plain line. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
 Level setup issues use `Setup`. Last-detection/scan ages and errors remain in
 the footer tooltip and accessible label instead of extending the tile height.
 All visible countdown text stays dim grey, including Ready; status colors apply

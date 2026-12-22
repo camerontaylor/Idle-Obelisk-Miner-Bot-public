@@ -1,9 +1,8 @@
 # Design: one frame loop, watchers and triggered workflows
 
 Status 2026-12-22: **accepted by the owner**, including workers as workflows, the
-single dashboard list and the removal of the Workflows master switch. PRs 1
-and 2 are merged (#136 and #137); PR 3 is built on branch
-`frame-loop/3-watch-list` as a draft; PRs 4-6 are open. "Build plan" below has
+single dashboard list and the removal of the Workflows master switch. PRs 1-4
+are merged and live; PR 5 is merged; PR 6 is in review. "Build plan" below has
 the pull requests and their state. This replaces the
 proposal of 2026-12-03 (its text is in the git history of this file). Kept from
 it: the trigger queue (`workflows.queue_run`), the `trigger_workflow` step and
@@ -331,12 +330,12 @@ replaces**; there is no clean-up stage at the end.
 | PR | Content | Needs | State |
 |---|---|---| --- |
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - | merged 2026-12-22 (#135) |
-| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`; simulated tests only).** | 0 | merged 2026-12-22 (#136) |
-| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | merged 2026-12-22 (#137) |
-| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (branch `frame-loop/3-watch-list`, draft PR; simulated tests only).** | 1, 2 | in progress |
-| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go. **Built 2026-12-22 (branch `frame-loop/4-facts`, draft PR; simulated tests only).** | 3 | in progress |
-| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (branch `frame-loop/5-workers`, draft PR; simulated tests only).** | 3 (merges after 4) | in progress |
-| 6 | **Dashboard list** and the Home line. **Built 2026-12-22 (branch `frame-loop/6-dashboard`, draft PR; simulated tests and dashboard preview only).** | 5 | in progress |
+| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (simulated tests only).** | 0 | merged 2026-12-22 (#136), live |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | merged 2026-12-22 (#137), live |
+| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (simulated tests only).** | 1, 2 | merged 2026-12-22 (#138), live |
+| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go. **Built 2026-12-22 (simulated tests only).** | 3 | merged 2026-12-22 (#140), live |
+| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (simulated tests only).** | 3 (merged after 4) | merged 2026-12-22 (#139) |
+| 6 | **Dashboard list** and the Home line. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 5 | in review (#141) |
 
 PRs 1 and 2 can be built at the same time, and so can 4 and 5. Until PR 6 the
 dashboard must stay usable: PR 2 removes the master button, PR 5 removes a worker's
