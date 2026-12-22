@@ -1805,6 +1805,33 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         self.assertIn(targets.TABS["stargazing_upgrades"], taps)
         self.assertEqual(cur[0], "mine")             # closed with the shared X
 
+    def test_super_star_vein_zone_follows_the_next_level(self):
+        # Owner 2026-12-22: Lvl 12/20 costs Jungle veins (wiki: odd levels Jungle)
+        from config import config_workflows as cw
+        from config.validation import validate_workflows
+        from features import game_data
+        step = [st for st in cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
+                if st.get("name") == "Super Star 10x Chance 20"][0]
+        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": [dict(step, veins_by_level="13:Mars")]}})
+        cfg = workflows._target_cfg(step)
+        targets._level_seen.pop(cfg["name"], None)
+        stats = lambda lvl: {"stars_regular_upgrades_array": [13.0, 15.0, 20.0, 20.0, 20.0, 20.0, lvl, 0.0]}
+        try:
+            with mock.patch.object(game_data, "export", return_value={"stats": stats(12.0)}):
+                self.assertEqual(targets.level_veins(cfg), "Jungle")
+                self.assertEqual(targets.vein_farm_floor(targets.level_veins(cfg)), 66)
+                targets._level_seen[cfg["name"]] = 13          # bought by the bot since the export
+                self.assertEqual(targets.level_veins(cfg), "Volcano")
+            with mock.patch.object(game_data, "export", return_value={"stats": stats(15.0)}):
+                self.assertEqual(targets.level_veins(cfg), "Volcano")   # the export moved past it
+            with mock.patch.object(game_data, "export", return_value=None):
+                targets._level_seen.pop(cfg["name"], None)
+                self.assertEqual(targets.level_veins(cfg), "Volcano")   # unknown: the step's veins
+        finally:
+            targets._level_seen.pop(cfg["name"], None)
+
     def test_export_index_marks_the_star_step_done(self):
         from features import game_data
         cfg = {"name": "Super Star 10x Chance 10", "export_key": "stars_regular_upgrades_array[6]",

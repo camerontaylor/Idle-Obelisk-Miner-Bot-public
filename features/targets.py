@@ -251,6 +251,44 @@ def clear_claim():
         state.floor_claim_hold = False
 
 
+_level_seen = {}      # {target name: level the bot bought up to} (veins_by_level)
+_veins_logged = {}    # {target name: zone last logged}
+
+
+def parse_level_veins(text):
+    """{next level: vein zone} from "11:Jungle,12:Volcano" ({} when unset or bad)."""
+    out = {}
+    for part in str(text or "").split(","):
+        lvl, _, zone = part.partition(":")
+        try:
+            if zone.strip():
+                out[int(lvl)] = zone.strip().capitalize()
+        except ValueError:
+            continue
+    return out
+
+
+def current_level(cfg):
+    """The row's level for `veins_by_level`: the stats export value of
+    `export_key`, or higher when the bot bought since (_level_seen). None
+    when neither is known."""
+    from features import game_data
+    value = game_data.export_value(cfg.get("export_key")) if cfg.get("export_key") else None
+    known = [int(value)] if value is not None else []
+    if cfg["name"] in _level_seen:
+        known.append(_level_seen[cfg["name"]])
+    return max(known) if known else None
+
+
+def level_veins(cfg):
+    """Owner 2026-12-22 (Super Star 10x Chance, "changes per level"): the vein
+    zone the next level costs, from `veins_by_level`; the step's `veins` when
+    the level or its entry is unknown."""
+    table = parse_level_veins(cfg.get("veins_by_level"))
+    level = current_level(cfg) if table else None
+    return table.get(level + 1, cfg.get("veins") or "") if level is not None else (cfg.get("veins") or "")
+
+
 def vein_zones(cfg):
     """The vein zones of a step's first costs, in row order: `veins` is one
     zone ("Jungle": cost 0) or a comma list ("Valley,Jungle,Volcano": costs
@@ -1495,6 +1533,10 @@ def check_page(screen, tap, sleep, log, cfg):
         if not changed:
             return "Buy tapped, no visible change", row, False
         count = _add_bought(name)
+        if cfg.get("veins_by_level"):
+            level = current_level(cfg)
+            if level is not None:
+                _level_seen[name] = level + 1
         log(f"[TARGET] bought {name} ({count}/{cfg['purchases']})")
         return "bought", row, True
     finally:
@@ -2270,6 +2312,13 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
                 release(log, f"{name} done (stats export)")
             apply_on_done(cfg, log)
             return f"done ({name})"
+    if cfg.get("veins_by_level"):
+        zone = level_veins(cfg)
+        if zone and zone != cfg.get("veins"):
+            if _veins_logged.get(name) != zone:
+                _veins_logged[name] = zone
+                log(f"[TARGET] {name}: level {current_level(cfg)} -> the next level costs {zone} veins")
+            cfg = dict(cfg, veins=zone)
     _charges.pop("plenty", None)
     _charges.pop("transmuter", None)
     _read_charges(img)

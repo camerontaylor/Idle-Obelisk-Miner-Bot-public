@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Targets: Super Star 10x Chance farms the vein zone its next level costs (owner, runtime)
+
+- Owner 2026-12-22: "This is one of the targets that changes per level". Their screenshot showed Lvl 12/20 with a cost of 1.09e6/2.21e6 Jungle veins, but the bot was farming Volcano veins on floor 70.
+- Source: the wiki Stargazing table (read 2026-12-22). From level 10, the cost alternates: odd levels 11-19 cost Jungle Vein and even levels 12-20 cost Volcano Vein. Level 13 is 2,213,318, matching the game's 2.21e6.
+- Change: a new step key `veins_by_level` ("next level:zone" pairs) is in the validation and the editor. `targets.level_veins` takes the zone of the level after `current_level`, which is the export value of `export_key` or higher after the bot's own buys (`_level_seen`, raised on each counted purchase). `tick` uses that zone for the run and logs the change once. The Super Star step has the ten pairs and `export_max_age_s` 900, so the export is refreshed on demand when it is older than 15 minutes. Jungle veins are farmed on floor 66, the zone's last floor.
+- Checks: new `test_super_star_vein_zone_follows_the_next_level`. test_targets, test_upgrade_targets, test_workflow_engine, test_workflow_safety, test_config_safety, test_game_data and node test_dashboard_editors pass.
+
 ### Targets: Upgrade Pickaxe to 171, skipping while its floor is not open (owner, runtime)
 
 - Owner 2026-12-22: Upgrade Pickaxe "should be done for any open floor". Asked to choose, they picked "Both": farm it to the cap, and while the floor for its current resource is not open, let the next target farm instead of waiting.

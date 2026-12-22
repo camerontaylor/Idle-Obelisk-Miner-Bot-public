@@ -447,6 +447,19 @@ def _vein_zones(value, path):
             _error(path, "expected " + "/".join(_VEIN_ZONES) + " (comma list allowed)")
 
 
+def _level_veins(value, path):
+    """target_upgrade `veins_by_level`: "next level:zone" pairs, comma
+    separated ("11:Jungle,12:Volcano"), each zone one of _VEIN_ZONES."""
+    if not isinstance(value, str):
+        _error(path, 'expected "level:zone" pairs, e.g. 11:Jungle,12:Volcano')
+    for part in value.split(","):
+        if not part.strip():
+            continue
+        lvl, sep, zone = part.partition(":")
+        if not sep or not lvl.strip().isdigit() or zone.strip().capitalize() not in _VEIN_ZONES:
+            _error(path, 'expected "level:zone" pairs with zones ' + "/".join(_VEIN_ZONES))
+
+
 def _on_done(value, path):
     """target_upgrade `on_done`: {section: {key: value}} of live registry
     settings (config/registry.py LIVE_KEYS), applied once the target is bought."""
@@ -552,6 +565,7 @@ STEPS = {
                        "label_dy": optional(number(-500, 500, integer=True)),
                        "farm": boolean, "on_done": _on_done, "gems_short_ok": optional(boolean),
                        "skip_unreached": optional(boolean),
+                       "veins_by_level": optional(_level_veins),
                        "export_key": optional(text), "export_done_at": optional(number(0, 1e9)),
                        "export_max_age_s": optional(number(0, 604800)),
                        "veins": optional(_vein_zones)},

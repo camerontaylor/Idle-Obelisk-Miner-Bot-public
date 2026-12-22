@@ -944,7 +944,15 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Super Star 10x Chance 20', 'page': 'stargazing_upgrades',
              'row_template': 'workflows/targets/stars_super_star_10x_tpl', 'veins': 'Volcano',
              'costs': '-', 'purchases': 10, 'min_charges': 1700, 'check_every_s': 300,
-             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 20},
+             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 20,
+             # Owner 2026-12-22: "This is one of the targets that changes per level"
+             # (Lvl 12/20, cost 1.09e6/2.21e6 Jungle veins). Wiki Stargazing table
+             # (read 2026-12-22): levels 11-19 odd cost Jungle Vein, 12-20 even
+             # Volcano Vein (level 13: 2213318, as in the game). The level is the
+             # export's, refreshed when older than 15 min, plus the bot's own buys.
+             'veins_by_level': '11:Jungle,12:Volcano,13:Jungle,14:Volcano,15:Jungle,'
+                               '16:Volcano,17:Jungle,18:Volcano,19:Jungle,20:Volcano',
+             'export_max_age_s': 900},
             {'type': 'target_upgrade', 'name': 'Unlock Jurassic Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_jurassic_veins_tpl', 'veins': 'Volcano',
              'costs': '-,Omeletite,Resinite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,

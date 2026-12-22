@@ -1790,6 +1790,8 @@ def _target_cfg(step: dict) -> dict:
         # The vein zone of the first cost (star preference, vein farming);
         # missing here until 2026-12-07, so neither ever ran from a workflow.
         "veins": str(step.get("veins") or ""),
+        # Owner 2026-12-22: the vein zone per next level ("11:Jungle,12:Volcano").
+        "veins_by_level": str(step.get("veins_by_level") or ""),
         # Buy only (features/targets.py): no holds or farming, `on_done`
         # settings once bought (owner 2026-12-13, platinized statues).
         "farm": step.get("farm", True) is not False,
