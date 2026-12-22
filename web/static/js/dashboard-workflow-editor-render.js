@@ -59,7 +59,11 @@ function renderWorkflowEditor(preserveOpen){
     h += `<div style="flex:1"></div>`;
     h += `<label style="font-size:.6rem;display:flex;align-items:center;gap:4px">`;
     h += `<input type="checkbox" data-wfmeta="inactive" ${inactive?'checked':''} onchange="onInactiveToggle(${jsArg(slug)},this)"> inactive</label>`;
-    h += `<button class="wfe-step-btn del" onclick="delWorkflow(${jsArg(slug)})" title="Delete workflow">\u2715</button>`;
+    if(WFE_RESTORED_WORKFLOWS.has(slug)){
+      h += `<span style="font-size:.55rem;color:var(--text-dim)" title="This shipped workflow is added back whenever user_workflows.json lacks it">restored if deleted</span>`;
+    } else {
+      h += `<button class="wfe-step-btn del" onclick="delWorkflow(${jsArg(slug)})" title="Delete workflow">\u2715</button>`;
+    }
     h += `</div>`;
 
     h += `<div id="wfe-copy-${esc(slug)}" class="wfe-copy-row" style="display:none"></div>`;

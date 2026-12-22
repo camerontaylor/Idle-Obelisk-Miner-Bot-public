@@ -29,6 +29,10 @@ function toggleHideInactive(){
 }
 
 function delWorkflow(slug){
+  if(WFE_RESTORED_WORKFLOWS.has(slug)){
+    showToast('This workflow is restored on load and cannot be deleted', true);
+    return;
+  }
   if(!confirm(`Delete workflow "${slug}"?`)) return;
   collectWorkflows();
   delete wfeData[slug];

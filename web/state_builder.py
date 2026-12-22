@@ -85,32 +85,6 @@ def _watcher_says():
         return {}
 
 
-def _referenced_workflows(wf):
-    """Slugs called or queued by a workflow definition (helpers included)."""
-    out = set()
-    if not isinstance(wf, dict):
-        return out
-    stack = [wf.get("steps") or []]
-    while stack:
-        steps = stack.pop()
-        if not isinstance(steps, list):
-            continue
-        for step in steps:
-            if not isinstance(step, dict) or step.get("_disabled"):
-                continue
-            if step.get("type") in ("call_workflow", "trigger_workflow"):
-                target = step.get("target")
-                if isinstance(target, str) and target:
-                    out.add(target)
-            if step.get("type") == "if":
-                for branch in step.get("branches") or []:
-                    if isinstance(branch, dict) and isinstance(branch.get("steps"), list):
-                        stack.append(branch["steps"])
-                if isinstance(step.get("else_steps"), list):
-                    stack.append(step["else_steps"])
-    return out
-
-
 def _frame_age():
     """Seconds since the frame loop published a frame; None before the first."""
     try:

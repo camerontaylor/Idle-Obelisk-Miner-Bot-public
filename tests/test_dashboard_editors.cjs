@@ -647,3 +647,31 @@ test('new, copied and kind-changed editor objects write their visible default va
   assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[1])'));
   assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[1].condition)'));
 });
+
+test('restored worker workflows show a hint and cannot be deleted in the editor', () => {
+  const h = workflowEditorHarness();
+  const seeds = JSON.parse(runPython(pythonRunner(),
+    'import json; from config import config_workflows as c; print(json.dumps(sorted(c.WORKER_AUTO_SEEDS)))'));
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify([...WFE_RESTORED_WORKFLOWS].sort())')), seeds);
+  const defs = Object.fromEntries([...seeds, 'custom'].map((slug, i) =>
+    [slug, {name: slug, order: (i + 1) * 10, steps: []}]));
+  h.run(`wfeData = ${JSON.stringify(defs)}`);
+  h.run('renderWorkflowEditor()');
+  const html = h.elements.get('wfe-container').innerHTML;
+  assert.equal((html.match(/restored if deleted/g) || []).length, seeds.length);
+  assert.match(html, /This shipped workflow is added back whenever user_workflows\.json lacks it/);
+  for (const slug of seeds) {
+    assert.equal(html.includes(`delWorkflow(${JSON.stringify(slug)})`), false, `${slug} has no delete button`);
+  }
+  assert.ok(html.includes('delWorkflow("custom")'), 'other workflows keep their delete button');
+  h.run('__toasts = []; showToast = (msg, err) => __toasts.push([msg, err])');
+  for (const slug of seeds) {
+    h.run(`delWorkflow(${JSON.stringify(slug)})`);
+    assert.ok(h.run(`Object.prototype.hasOwnProperty.call(wfeData, ${JSON.stringify(slug)})`),
+      `${slug} survives a delete attempt`);
+  }
+  assert.equal(h.run('__toasts.length'), seeds.length);
+  assert.match(h.run('__toasts[0][0]'), /restored on load/);
+  h.run('delWorkflow("custom")');
+  assert.equal(h.run('Object.prototype.hasOwnProperty.call(wfeData, "custom")'), false);
+});
