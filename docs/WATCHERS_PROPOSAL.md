@@ -1,9 +1,9 @@
 # Design: one frame loop, watchers and triggered workflows
 
-Status 2026-12-22: **accepted by the owner**, including workers as workflows, the
-single dashboard list and the removal of the Workflows master switch. PRs 1-5
-are merged; PR 6 is merged (#141); the audit follow-up PR 7 is open. "Build
-plan" below has the pull requests and their state. This replaces the
+Status 2026-12-23: **built and live.** The owner accepted it on 2026-12-22,
+including workers as workflows, the single dashboard list and the removal of the
+Workflows master switch. "Build plan" below has the pull requests; the results
+of the live hours are in [CHANGELOG.md](CHANGELOG.md). This replaces the
 proposal of 2026-12-03 (its text is in the git history of this file). Kept from
 it: the trigger queue (`workflows.queue_run`), the `trigger_workflow` step and
 the watcher host (`features/watchers.py`).
@@ -350,9 +350,9 @@ replaces**; there is no clean-up stage at the end.
 | 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | merged 2026-12-22 (#137), live |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (simulated tests only).** | 1, 2 | merged 2026-12-22 (#138), live |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go. **Built 2026-12-22 (simulated tests only).** | 3 | merged 2026-12-22 (#140), live |
-| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (simulated tests only).** | 3 (merged after 4) | merged 2026-12-22 (#139) |
-| 6 | **Dashboard list** and the Home line. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 5 | merged 2026-12-22 (#141) |
-| 7 | **Audit follow-ups.** Inactive definitions skipped, watcher hit record, three-low level-drop guard, rate-limited watcher errors, editor step labels and condition fields, keyboard card headers, queued helpers, one preview run, removed dead names and old Freebies settings, and documentation corrections. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 6 | open (this PR) |
+| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (simulated tests only).** | 3 (merged after 4) | merged 2026-12-22 (#139), live |
+| 6 | **Dashboard list** and the Home line. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 5 | merged 2026-12-22 (#141), live |
+| 7 | **Audit follow-ups.** Inactive definitions skipped, watcher hit record, three-low level-drop guard, rate-limited watcher errors, editor step labels and condition fields, keyboard card headers, queued helpers, one preview run, removed dead names and old Freebies settings, and documentation corrections. **Built 2026-12-22 (simulated tests and dashboard preview only).** | 6 | merged 2026-12-22 (#142), live |
 
 PRs 1 and 2 can be built at the same time, and so can 4 and 5. Until PR 6 the
 dashboard must stay usable: PR 2 removes the master button, PR 5 removes a worker's

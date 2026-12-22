@@ -24,7 +24,10 @@ REMOVED_FEATURES = ("freebies", "lootbug", "founders", "notices")
 
 class BotAppStartupTests(unittest.TestCase):
     def test_run_applies_settings_and_starts_only_live_feature_modules(self):
-        from core import game_state
+        # import_module reads sys.modules, as bot_app's own imports do. The package
+        # attribute (`from core import x`) can be another copy after a test that
+        # loaded a feature with stubbed modules.
+        game_state = importlib.import_module("core.game_state")
         self.assertFalse(hasattr(game_state, "start"))
 
         # Import the features before their core modules are stubbed, so that this
@@ -75,9 +78,10 @@ class BotAppStartupTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-        from features import auto_resume
-        from features.policy import strategy
-        from core import flight_recorder, stuck_guard
+        auto_resume = importlib.import_module("features.auto_resume")
+        strategy = importlib.import_module("features.policy.strategy")
+        flight_recorder = importlib.import_module("core.flight_recorder")
+        stuck_guard = importlib.import_module("core.stuck_guard")
         with (
             patch.object(auto_resume, "startup_pause_requested", return_value=False),
             patch.object(auto_resume, "due", return_value=None),
