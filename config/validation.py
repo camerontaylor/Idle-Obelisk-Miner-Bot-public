@@ -578,7 +578,7 @@ STEPS = {
 }
 def _validate_triggers(value, path):
     """Shape of a workflow's triggers list. Watcher names are checked by the
-    engine against features.watchers.NAMES when definitions load."""
+    engine against features.watch_list.names() when definitions load."""
     if not isinstance(value, list):
         _error(path, "expected a list")
     seen_timer = False

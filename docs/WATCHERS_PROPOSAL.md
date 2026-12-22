@@ -121,7 +121,7 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `buff_bomb_recharge` | every frame | 0 | `buff_totem` |
 | `starburst_buff`, `resource_panel` | every frame | 0 | records |
 | `buff_zone_capture` | 1 s | 1 | records |
-| `drone_pause`, `super_star_log`, `rainbow_burst_log` | 2 s | 2 | records |
+| `drone_pause`, `super_star_log`, `rainbow` | 2 s | 2 | records |
 | `stats_panel_closed` | 30 s | 30 | `stats_panel_open` |
 | `challenge_ready` | 30 s | 30 | `challenge_claim` |
 | `freebie_gauge` | 30 s | 10 | `freebies` |
@@ -133,7 +133,7 @@ PR 3 built the rows for the watchers that existed then: `stars`,
 `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
 `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
 `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
-`rainbow_burst_log`, `stats_panel_closed`, `challenge_ready` and
+`rainbow`, `stats_panel_closed`, `challenge_ready` and
 `freebie_gauge`. `game_running`, `floor_look`, `level`, `lootbug_visible`,
 `founders_crate` and `notice_visible` arrive with PRs 4 and 5. `stars` and
 `floor_banner` have `needs_mine=False`; the other PR 3 watchers need the mine.
@@ -156,9 +156,14 @@ Details that matter:
   `DETECT_LEVEL_INTERVAL_S`.
 - **`stars`** keeps today's `_blocked()` test (stars off, paused, game not running)
   and the Starburst skip. Blocked means: no star sets, taps, rainbow hold or
-  Grainbow, and tracks reset. Whenever it builds no set it also clears the
-  catcher's last set and rainbow time; a stale rainbow would block mine holds and
-  Lootbug.
+  Grainbow, and tracks reset. Whenever it builds no set it clears only the
+  catcher's last star set (used by the super-star logger); it never touches the
+  rainbow time.
+- **`rainbow`** judges `core.frames.recent(3)` directly. Fewer than three
+  frames, a frame off the mine, or more than 3 s between the first and last
+  leave the rainbow time unchanged; all three rainbow start or keep it running;
+  otherwise it ends. It returns a short hit text on a rainbow start and logs a
+  burst as before.
 - **`lootbug_visible`** also hits on an open Buy dialog and on banked lootbugs, so
   it has `needs_mine=False`. No hit on a rainbow floor while a drone pause mode is
   set.
@@ -409,23 +414,23 @@ cannot be confused.
   `stars`, `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
   `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
   `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
-  `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
+  `rainbow`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
   `stars` and `floor_banner` have `needs_mine=False`; the rest need the mine.
 - `features/watchers.py` has the new `Watcher` (`check`, `every_s`, `needs_mine`,
   `says`, optional `on_gap`) and `run(watchers, frame, now=None)`. `register`,
   `unregister`, `registered`, `get`, `tick`, `act`, `fast`, `observe_only`,
-  `fired`, `error_log` and the old trigger fields are gone. `watchers.NAMES`
-  reads the list's names lazily, so importing `config/validation.py` does not
-  import detector modules. A hit calls `workflows.on_watcher_hit(name, hit)`;
+  `fired`, `error_log` and the old trigger fields are gone. The `watchers.NAMES`
+  shim is removed; callers use `watch_list.names()` and `watch_list.watchers()`.
+  A hit calls `workflows.on_watcher_hit(name, hit)`;
   errors and slow checks (>150 ms, logged at most once a minute per watcher)
   carry the watcher name.
 - `stars` is a watcher with `check(frame)` and `on_gap()`; the old
   `stars.on_frame` name and `stars.register_watchers()` are gone. Off the mine
   its check still pushes the frame to the stream, ends tracks, records status
   and runs the hold/audit steps that need to happen, while taps, colour masks
-  and audits stay mine-only. `catcher.clear_last()` clears the remembered star
-  set and rainbow time when no set is built and on reset, so a stale set cannot
-  block mine holds or Lootbug. `floors.offer_hud_frame` became
+  and audits stay mine-only. `catcher.clear_last()` clears only the remembered
+  star set when no set is built and on reset; the `rainbow` watcher owns the
+  rainbow time from the last three published frames. `floors.offer_hud_frame` became
   `floors.sign_rotation_check(frame)`; `floor_manager` gets a `sign_rotation`
   trigger (urgent, `expires_s` 60 s, default cooldown 15 s).
 - Retired settings: `STAR_CATCHER_INTERVAL_S` (the loop period is fixed at
@@ -436,7 +441,7 @@ cannot be confused.
   freebies and resource_panel.
 - Ordering: the old per-frame order was `stars` (push, floor banner, sign
   rotation, then star tracks, taps and hold) followed by the old watcher
-  registrations (`super_star_log`, `rainbow_burst_log`, `drone_pause`,
+  registrations (`super_star_log`, `rainbow` (then `rainbow_burst_log`), `drone_pause`,
   `star_buff_end`, buff-zone watchers, `challenges`, `detect_level`,
   `resource_panel`, on their old cadences). `stars` still runs before
   `drone_pause` and `starburst_buff`, so it sees the previous frame's mode and
@@ -446,19 +451,23 @@ cannot be confused.
   check on the same Frame (so any workflow queueing happens after that frame's
   star taps) and `prestige_level` runs before the buff-zone watchers. Every
   watcher reads only the current immutable Frame or state recorded earlier;
-  the two catcher loggers still read the set `stars` records before them.
+  the super-star logger still reads the set `stars` records before it; the
+  `rainbow` watcher judges the three newest published frames.
 - Temporary until PR 5: `_freebie_gauge` in `features/watch_list.py` calls
   `freebies.gauge_detect` and, on a hit, `freebies.request_visit` directly,
   because the freebies workflow does not exist yet. `request_visit` keeps the
   `FREEBIES_CHECK_INTERVAL_S_FIRST` cooldown.
 - Tests: `tests/test_watchers.py` rewritten for the host; new
   `tests/test_watch_list.py` for the table and gating; updated
-  `tests/test_watch_loop.py`, `tests/test_stars.py`, `tests/test_sign_rotation.py`,
+  `tests/test_frames.py`, `tests/test_watch_loop.py`, `tests/test_stars.py`,
+  `tests/test_autoplay.py`, `tests/test_drone_pause.py`,
+  `tests/test_sign_rotation.py`,
   `tests/test_challenges.py`, `tests/test_stats_panel.py`,
-  `tests/test_resource_panel.py`, `tests/test_autoplay.py`,
+  `tests/test_resource_panel.py`, `tests/test_detect_floor.py`,
   `tests/test_prestige_safety.py`, `tests/test_buff_zone.py`,
   `tests/test_freebies.py`, `tests/test_settings_migration.py`,
   `tests/test_settings_patch_api.py` and `tests/test_dashboard_editors.cjs`.
+  Detector tests build Frames with `tests.frame_helpers.make_frame`.
   Simulated only; no live device or bot run.
 
 ### Note for PR 4

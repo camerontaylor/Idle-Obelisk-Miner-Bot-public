@@ -388,7 +388,7 @@ conditions read these values.
   optional `priority`, `expires_s`, `cooldown_s` default 15) and at most one
   timer (`every_s`, optional `variance_pct`); the old `interval_s`,
   `interval_variance_pct`, `display` and worker-trigger fields are rejected.
-  Load and reload check watcher names against `features.watchers.NAMES` and
+  Load and reload check watcher names against `features.watch_list.names()` and
   translate an old saved definition: an active timed workflow's interval
   becomes a timer, inactive and previously manual-only definitions drop the timer, and
   the shipped watcher triggers for that slug are restored (adding watchers
@@ -706,7 +706,8 @@ rationale is not documented:
   `needs_mine`. A hit calls `workflows.on_watcher_hit`; errors are logged and
   counted without stopping the other watchers. A failed frame or a pass while
   the game is not running calls watcher `on_gap` hooks instead; `stars.on_gap()`
-  resets the stream and releases a rainbow hold. The store keeps the latest frame and the
+  resets the stream and releases a rainbow hold. The store keeps the latest frame, the
+  newest three published frames (`frames.recent(3)`, for the `rainbow` watcher) and the
   newest off-mine timestamp so `transmute_hold` can share the same frames
   (`frames.wait_after`, `frames.off_mine_since`). Off the mine (menus, the
   Event screen, popups) the loop still captures at the same period and hands
@@ -720,14 +721,16 @@ rationale is not documented:
   runs `stars`, `floor_banner`, `sign_rotation`, `prestige_level`,
   `star_buff_start`, `star_buff_end`, `exp_buff`, `buff_bomb_recharge`,
   `starburst_buff`, `resource_panel`, `buff_zone_capture`, `drone_pause`,
-  `super_star_log`, `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`
+  `super_star_log`, `rainbow`, `stats_panel_closed`, `challenge_ready`
   and `freebie_gauge`; `stars` and `floor_banner` do not require the mine. A
   star tap is dropped when other input
   went out from `stars.TAP_SETTLE_S` (0.1 s) before the triggering frame's
   capture onwards; the triggering frame must show the mine. The Stars switch
   (startup default `STAR_CATCHER_ENABLED` on) stops only `stars.check`, which
   resets its stream; the other watchers keep running. `catcher.clear_last()`
-  clears a remembered star set when no set is built or the stream resets. The
+  clears only the remembered star set when no set is built or the stream
+  resets; the `rainbow` watcher judges the last three published frames and
+  owns the rainbow time. The
   tile shows the last catch instead of a countdown; the
   watcher tooltip lists each watcher's last hit, hits per hour and last
   error. Rainbow hold (`features/action_hold.py`) spans from the first

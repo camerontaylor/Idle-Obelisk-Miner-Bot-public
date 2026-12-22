@@ -1,4 +1,5 @@
-"""core/frames.py: one published frame shared by the frame loop and consumers."""
+"""core/frames.py: published frames shared by the frame loop and consumers."""
+import collections
 import threading
 import time
 import unittest
@@ -21,6 +22,9 @@ class FrameStoreTest(unittest.TestCase):
             p = patch.object(frames, name, value)
             p.start()
             self.addCleanup(p.stop)
+        p = patch.object(frames, "_recent", collections.deque(maxlen=3))
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_publish_then_read_returns_the_frame(self):
         img = np.zeros((4, 4, 3), np.uint8)
@@ -67,6 +71,15 @@ class FrameStoreTest(unittest.TestCase):
         now = time.time()
         frames.publish(_frame(now))
         self.assertLess(frames.age(), 0.5)
+
+    def test_recent_keeps_the_newest_three_oldest_first(self):
+        for ts in (101.0, 102.0, 103.0, 104.0):
+            frames.publish(_frame(ts))
+        self.assertEqual([f.ts for f in frames.recent(3)], [102.0, 103.0, 104.0])
+        self.assertEqual([f.ts for f in frames.recent(2)], [103.0, 104.0])
+        self.assertEqual([f.ts for f in frames.recent(9)], [102.0, 103.0, 104.0])
+        self.assertEqual(frames.recent(0), [])
+        self.assertEqual(frames.recent(-1), [])
 
     def test_off_mine_since_uses_the_off_mine_frame_start(self):
         self.assertFalse(frames.off_mine_since(100.0))

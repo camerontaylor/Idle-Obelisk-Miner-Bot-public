@@ -464,7 +464,6 @@ class _Host:
 
     def __init__(self):
         self.stream = Stream()
-        self.last_tick = 0.0
         self.hold = None        # {"since", "phase": "confirming" | "reserved", "locked", "mode"}
         self.audits = []        # taps awaiting the next frame (see _audit_tap)
         self.frame_ts = None    # capture time of the previous frame
@@ -487,7 +486,7 @@ def _reset(host, why):
         _end_tracks(host.stream.reset(), natural=False)
     except Exception as exc:
         bot_log(f"[STREAM] reset error: {type(exc).__name__}: {exc}", "FULL")
-    catcher.clear_last()       # no star set is current; a stale one blocks holds
+    catcher.clear_last()       # no star set is current for the super-star logger
     host.frame_ts = None
 
 
@@ -497,10 +496,6 @@ def _on_frame(host, frame):
     if reason:
         _reset(host, reason)
         _status(reason)
-        return
-    if frame is None:
-        _reset(host, "no screenshot")
-        _status("no screenshot")
         return
     prev = host.frame_ts
     if prev is not None and frame.ts - prev > FRAME_GAP_S:
@@ -527,7 +522,7 @@ def _on_frame(host, frame):
         catcher._remember(host.stream.images(), host.stream.times())
     else:
         # No set was built (filling, off the mine, Starburst skipped it): a
-        # stale catcher set or rainbow time would block mine holds and Lootbug.
+        # stale star set would feed the super-star logger.
         catcher.clear_last()
     if not r["on_mine"]:
         # Off the mine (menus, the Event screen, popups): no star code; the

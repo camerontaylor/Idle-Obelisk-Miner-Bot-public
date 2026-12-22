@@ -3077,7 +3077,7 @@ def release_buff_park(log, why="star buff ended"):
     return True
 
 
-def star_buff_end_detect(img, gray=None, _now=None):
+def star_buff_end_detect(frame):
     """Watcher (owner 2026-12-10: the buff end was noticed 1-2 min late by the
     30 s floor manager): while parked for the buff, a frame without the buff
     icon counts as a miss (shared with the floor manager's count, so the
@@ -3086,7 +3086,7 @@ def star_buff_end_detect(img, gray=None, _now=None):
     BUFF_ZONE_MODE off keeps the old pace: one look per BUFF_WATCH_EVERY_S,
     BUFF_WATCH_MISSES in a row."""
     global _buff_misses, _buff_miss_since, _buff_eval_ts
-    now = time.time() if _now is None else _now
+    img, gray, now = frame.img, frame.gray, frame.ts
     if not buff_parked():
         _buff_miss_since = 0.0
         return None

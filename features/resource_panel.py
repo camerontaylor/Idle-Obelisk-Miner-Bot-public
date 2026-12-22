@@ -598,10 +598,10 @@ def latest(max_age_s: float = 10.0):
         return list(_state["rows"])
 
 
-def log_detect(img, gray=None, now=None):
+def log_detect(frame):
     """Watcher detect (never a hit): read the panel and append the readable
     rows to temp/resource_panel.csv, rate limited by RESOURCE_PANEL_INTERVAL_S."""
-    now = time.time() if now is None else now
+    img, gray, now = frame.img, frame.gray, frame.ts
     if not enabled() or now - _state["last"] < interval_s():
         return None
     _state["last"] = now

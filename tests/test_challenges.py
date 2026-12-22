@@ -12,6 +12,7 @@ import cv2
 
 from config import config_workflows as cw
 from features import challenges
+from tests.frame_helpers import make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data/challenges"
@@ -36,15 +37,16 @@ def best(img, tpl_rel, roi):
 class DotDetectorTest(unittest.TestCase):
     def test_dot_on_the_menu_button(self):
         self.assertGreaterEqual(challenges.dot_pixels(frame("main_menu_dot")), 300)
-        self.assertIn("challenge ready", challenges.detect(frame("main_menu_dot")))
+        self.assertIn("challenge ready",
+                      challenges.detect(make_frame(frame("main_menu_dot"))))
 
     def test_no_dot(self):
         self.assertEqual(challenges.dot_pixels(frame("main_no_dot")), 0)
-        self.assertIsNone(challenges.detect(frame("main_no_dot")))
+        self.assertIsNone(challenges.detect(make_frame(frame("main_no_dot"))))
 
     def test_bad_frames(self):
-        self.assertIsNone(challenges.detect(None))
-        self.assertIsNone(challenges.detect(frame("main_menu_dot")[:800]))
+        self.assertIsNone(challenges.detect(make_frame(None)))
+        self.assertIsNone(challenges.detect(make_frame(frame("main_menu_dot")[:800])))
 
 
 class TemplateTest(unittest.TestCase):

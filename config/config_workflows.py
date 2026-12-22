@@ -2500,9 +2500,9 @@ def _translate_old_workflow(slug, workflow):
 
 
 def check_watcher_names(data):
-    """The engine checks watcher trigger names against features.watchers.NAMES."""
-    from features.watchers import NAMES
-    known = set(NAMES)
+    """The engine checks watcher trigger names against the watch list table."""
+    from features import watch_list
+    known = set(watch_list.names())
     for slug, workflow in data.items():
         if not isinstance(workflow, dict):
             continue

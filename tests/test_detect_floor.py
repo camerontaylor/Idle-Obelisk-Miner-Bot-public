@@ -13,6 +13,7 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from features import detect_floor as df
+from tests.frame_helpers import make_frame
 from features import workflows
 
 DATA = Path(__file__).parent / "data"
@@ -427,7 +428,8 @@ class StreamFrameTests(Base):
 
     def test_a_climb_on_stream_frames_ends_exact(self):
         df.note(31, "banner")
-        got = [df.offer_frame(img, 100.0 + 0.43 * i) for i, img in enumerate(self.frames)]
+        got = [df.offer_frame(make_frame(img, ts=100.0 + 0.43 * i))
+               for i, img in enumerate(self.frames)]
         self.assertEqual(got, [None, 35, 36])     # 31 -> 34 waits; 35 follows it
         self.assertEqual((state.current_floor, state.current_floor_source, state.current_floor_stale),
                          (36, "banner", False))
@@ -435,29 +437,29 @@ class StreamFrameTests(Base):
     def test_a_stale_floor_takes_the_first_banner(self):
         df.note(29, "banner")
         state.current_floor_stale = True
-        self.assertEqual(df.offer_frame(self.frames[0], 100.0), 34)
+        self.assertEqual(df.offer_frame(make_frame(self.frames[0], ts=100.0)), 34)
         self.assertFalse(state.current_floor_stale)
 
     def test_a_fading_banner_is_not_read_and_the_frame_kept(self):
         df.note(32, "banner")
         img = _img(DATA / "floors" / "stream_banner_fading_32.png")
-        self.assertIsNone(df.offer_frame(img, 100.0, on_mine=True))
+        self.assertIsNone(df.offer_frame(make_frame(img, ts=100.0, on_mine=True)))
         self.assertIs(df._last_mine_frame[1], img)
 
     def test_nothing_is_read_while_tracking_is_off_or_on_a_bad_frame(self):
         state.detect_floor_enabled = False
-        self.assertIsNone(df.offer_frame(self.frames[0], 100.0))
+        self.assertIsNone(df.offer_frame(make_frame(self.frames[0], ts=100.0)))
         self.assertIsNone(df._stream_frame)
         state.detect_floor_enabled = True
-        self.assertIsNone(df.offer_frame(None, 100.0))
-        self.assertIsNone(df.offer_frame(np.zeros((10, 10), np.uint8), 100.0))
+        self.assertIsNone(df.offer_frame(make_frame(None, ts=100.0)))
+        self.assertIsNone(df.offer_frame(make_frame(np.zeros((10, 10), np.uint8), ts=100.0)))
         with patch.object(df, "read_banner", side_effect=RuntimeError("boom")):
-            self.assertIsNone(df.offer_frame(self.frames[0], 100.0))   # never raises
+            self.assertIsNone(df.offer_frame(make_frame(self.frames[0], ts=100.0)))   # never raises
 
     def test_looks_use_a_recent_stream_frame_without_a_capture(self):
         img = self.frames[0]
         with patch.object(df, "read_banner", return_value=None):
-            df.offer_frame(img, time.time(), on_mine=False)
+            df.offer_frame(make_frame(img, ts=time.time(), on_mine=False))
         with patch.object(df, "get_latest_cached_screen") as cached, patch.object(df, "get_screen") as cap:
             self.assertIs(df._get_frame(), img)
             self.assertIs(df._get_frame(fresh=True), img)

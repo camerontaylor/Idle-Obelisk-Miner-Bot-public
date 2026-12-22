@@ -34,7 +34,7 @@ def dot_pixels(img) -> int:
     return int((cv2.inRange(hsv, DOT_HSV_LO, DOT_HSV_HI) > 0).sum())
 
 
-def detect(img, _gray=None, _now=None):
+def detect(frame):
     """Watcher detector: a hint string when the menu button shows the dot."""
-    n = dot_pixels(img)
+    n = dot_pixels(frame.img)
     return f"menu button yellow dot ({n} px): challenge ready" if n >= DOT_MIN_PX else None

@@ -111,7 +111,7 @@ _banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
 _banner_doubt = None        # (floor, frame time) of a deep jump read once, waiting for a second frame
 _last_banner_frame = 0.0   # capture time of the last frame checked for a banner
 _last_mine_frame = None    # last mine frame a look or banner check saw (for audit saves)
-_stream_frame = None       # (capture ts, img) newest frame the star stream offered
+_stream_frame = None       # (capture ts, img) newest frame the watch list offered
 _banner_lock = threading.Lock()  # the worker and the star stream both read banners
 STREAM_FRAME_MAX_AGE_S = 10.0    # a look uses an offered frame up to this old
 
@@ -763,15 +763,16 @@ def _check_banner():
     return _consider_banner(img, newest)
 
 
-def offer_frame(img, ts, on_mine=None):
-    """A frame the star stream captured (every ~0.43 s). The floor-change
+def offer_frame(frame):
+    """A frame the watch loop captured (every ~0.43 s). The floor-change
     banner shows for about a second, so the worker's own reads (every
     ~15 s on a climb) caught 9 of 38 banners (2026-12-11 11:16-11:20); the
     stream sees most of them, often on two frames in a row, which also
     satisfies the deep-jump second-frame rule. The frame is kept for looks
-    too. Never raises: the caller is the star stream."""
+    too. Never raises: the caller is the watch list."""
     global _stream_frame
     try:
+        img, ts, on_mine = frame.img, frame.ts, frame.on_mine
         if img is None or getattr(img, "ndim", 0) != 3 or not getattr(state, "detect_floor_enabled", True):
             return None
         _stream_frame = (float(ts), img)

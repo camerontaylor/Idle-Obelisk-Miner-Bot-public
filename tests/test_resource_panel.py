@@ -20,6 +20,7 @@ import config.settings as s
 from config import registry, validation
 from features import resource_panel as rp
 from features import watchers
+from tests.frame_helpers import make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data/resource_panel"
@@ -165,7 +166,7 @@ class WatcherTests(unittest.TestCase):
 
     def test_appends_readable_rows_with_context_and_a_header(self):
         img = frame("snow_fading_row.png")
-        self.assertIsNone(rp.log_detect(img, None, 1000.0))     # never a watcher hit
+        self.assertIsNone(rp.log_detect(make_frame(img, ts=1000.0)))     # never a watcher hit
         lines = self.lines()
         self.assertEqual(list(lines[0].keys()), list(rp.COLUMNS))
         self.assertEqual(len(lines), 3)                         # the fading row is left out
@@ -178,30 +179,30 @@ class WatcherTests(unittest.TestCase):
 
     def test_rate_limited_by_the_live_interval(self):
         img = frame("flower_3rows.png")
-        rp.log_detect(img, None, 1000.0)
-        rp.log_detect(img, None, 1000.5)          # too soon
+        rp.log_detect(make_frame(img, ts=1000.0))
+        rp.log_detect(make_frame(img, ts=1000.5))          # too soon
         self.assertEqual(len(self.lines()), 3)
-        rp.log_detect(img, None, 1001.0)
+        rp.log_detect(make_frame(img, ts=1001.0))
         self.assertEqual(len(self.lines()), 6)
         with mock.patch.object(s, "RESOURCE_PANEL_INTERVAL_S", 5.0):
-            rp.log_detect(img, None, 1002.0)
+            rp.log_detect(make_frame(img, ts=1002.0))
             self.assertEqual(len(self.lines()), 6)
-            rp.log_detect(img, None, 1006.0)
+            rp.log_detect(make_frame(img, ts=1006.0))
         self.assertEqual(len(self.lines()), 9)
 
     def test_switched_off(self):
         with mock.patch.object(s, "RESOURCE_PANEL_LOG", "off"):
-            rp.log_detect(frame("flower_3rows.png"), None, 1000.0)
+            rp.log_detect(make_frame(frame("flower_3rows.png"), ts=1000.0))
         self.assertFalse(self.path.exists())
 
     def test_nothing_written_without_readable_rows(self):
-        rp.log_detect(frame("menu_open.png"), None, 1000.0)
+        rp.log_detect(make_frame(frame("menu_open.png"), ts=1000.0))
         self.assertFalse(self.path.exists())
 
     def test_rotation(self):
         with mock.patch.object(rp, "CSV_MAX_BYTES", 300):
             for i in range(8):
-                rp.log_detect(frame("flower_3rows.png"), None, 1000.0 + 2 * i)
+                rp.log_detect(make_frame(frame("flower_3rows.png"), ts=1000.0 + 2 * i))
         names = sorted(os.listdir(self.tmp.name))
         self.assertIn("resource_panel.csv.1", names)
         self.assertNotIn(f"resource_panel.csv.{rp.CSV_KEEP + 1}", names)
@@ -215,13 +216,13 @@ class WatcherTests(unittest.TestCase):
         self.addCleanup(rp.reload_templates)
         with mock.patch.object(rp, "ICON_DIR", Path(empty.name)):
             img = frame("snow_ore_vein_star.png")
-            rp.log_detect(img, None, 1000.0)
+            rp.log_detect(make_frame(img, ts=1000.0))
             learn_dir = Path(self.tmp.name) / rp.LEARN_DIR
             self.assertFalse(learn_dir.exists())           # one sighting is not enough
-            rp.log_detect(img, None, 1001.0)
+            rp.log_detect(make_frame(img, ts=1001.0))
             learned = sorted(p.stem for p in learn_dir.glob("*.png"))
             self.assertEqual(len(learned), 4)
-            rp.log_detect(img, None, 1002.0)
+            rp.log_detect(make_frame(img, ts=1002.0))
             icons = [line["icon"] for line in self.lines()]
             self.assertEqual(sorted(set(icons[-4:])), learned)      # matched by the learned name
             self.assertEqual(len(list(learn_dir.glob("*.png"))), 4)  # not saved again

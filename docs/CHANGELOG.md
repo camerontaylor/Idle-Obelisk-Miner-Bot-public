@@ -21,7 +21,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: Founders, Lootbug, Freebies and Notices are now shipped workflows
   (all off by default): `founders` on `founders_crate`, `lootbug` on
   `lootbug_visible`, `freebies` on `freebie_gauge` (300 s cooldown) plus a
-  fixed 3 h timer, and `notices` on `notice_visible` (every 300 s). Each runs
+  fixed 3 h timer, and `notices` on `notice_visible` (every 30 s). Each runs
   one bounded step (`claim_founders`, `buy_lootbug`, `claim_freebies`,
   `dismiss_notices`) on fresh `wf_scr` frames under the workflow lock. Founders
   queues the urgent bomb rotation after each claim; Lootbug no longer has a
@@ -60,7 +60,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   This branch is based on PR 3 and has not been reconciled with PR 4 or tested
   in the real game; no live bot or device action was run.
 
-### Watch list on the frame loop (PR 3; code `c3f4f3a7`, branch `frame-loop/3-watch-list`, draft PR)
+### Watch list on the frame loop (PR 3; code `c3f4f3a7`, review fixes `41922baf`, branch `frame-loop/3-watch-list`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 3. Watchers lived
   in a mutable registry with their own `STAR_CATCHER_INTERVAL_S` cadence and
@@ -71,7 +71,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   `stars`, `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
   `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
   `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
-  `rainbow_burst_log`, `stats_panel_closed`, `challenge_ready`,
+  `rainbow`, `stats_panel_closed`, `challenge_ready`,
   `freebie_gauge`). `features/watch_loop.py` calls `watch_list.run(frame)` (or
   `run(None)` on a failed capture or emulator restart). `features/watchers.py`
   has the new `Watcher` (`check`, `every_s`, `needs_mine`, `says`, optional
@@ -79,13 +79,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   watchers run in list order; a hit records status and calls
   `workflows.on_watcher_hit`; an error or a check over 150 ms is logged and
   counted without stopping the others (slow logs at most once a minute per
-  watcher). `watchers.NAMES` comes lazily from the table.
+  watcher). `watch_list.names()` is the caller API; the old `watchers.NAMES`
+  shim is gone.
 - Stars and offers: `stars.check(frame)` replaces `on_frame`; `stars.on_gap()`
   resets the stream and releases the rainbow hold on a frame gap or game not
   running, replacing `on_frame(None)`. Off-mine frames still update the stream,
   end tracks and status, while star taps, colour masks and audits stay
-  mine-only. `catcher.clear_last()` clears the remembered star set on reset and
-  when no set is built, so a stale set cannot block mine holds or Lootbug.
+  mine-only. `catcher.clear_last()` clears only the remembered star set on
+  reset and when no set is built; the `rainbow` watcher owns the rainbow time
+  from the newest three published frames.
   `floors.offer_hud_frame` became `floors.sign_rotation_check`, and
   `floor_manager` has a `sign_rotation` trigger (urgent, expires 60 s, default
   cooldown 15 s). `stars` and `floor_banner` have `needs_mine=False`.
@@ -106,7 +108,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   `freebies.request_visit` directly because the freebies workflow does not
   exist yet; `request_visit` keeps the `FREEBIES_CHECK_INTERVAL_S_FIRST`
   cooldown. No local configuration files were changed.
-- Verified (simulated): targeted Python set of 28 modules (`test_watchers`,
+- Review fixes (`41922baf`): `core.frames.recent(3)` keeps the newest three
+  published Frames, oldest first. `catcher.rainbow_detect` judges those three
+  directly: fewer than three, any off-mine frame or a first-to-last span over
+  3 s leaves the rainbow time unchanged; all three rainbow start or keep it
+  running; otherwise it ends. The `rainbow_burst_log` row is now `rainbow`.
+  Every detector check takes a Frame directly (no per-watcher adapters);
+  `drone_pause.detect` and `catcher.super_star_detect` return hit text.
+  `stars.py` drops the unreachable `frame is None` branch and unused
+  `last_tick`. New tests cover real table wiring, floor-tracker calls, rainbow
+  recent-frame rules and `clear_last()` leaving the rainbow time alone, using
+  `tests/frame_helpers.make_frame`.
+- Verified (simulated): before review fixes, 28 modules (`test_watchers`,
   `test_watch_list`, `test_watch_loop`, `test_watch_display`, `test_stars`,
   `test_frames`, `test_star_sand`, `test_sign_rotation`, `test_challenges`,
   `test_stats_panel`, `test_resource_panel`, `test_autoplay`,
@@ -115,7 +128,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_screenshot_consumers`, `test_config_safety`, `test_drone_pause`,
   `test_replay`, `test_transmute_hold`, `test_workflow_engine`,
   `test_workflow_safety`, `test_triggers`, `test_floor_auto`, `test_auto_resume`)
-  982 tests OK; dashboard JavaScript `node --test tests/test_dashboard_editors.cjs
+  982 tests OK. After review fixes, the 18 affected modules (`test_frames`,
+  `test_watch_list`, `test_watchers`, `test_watch_loop`, `test_stars`,
+  `test_autoplay`, `test_buff_zone`, `test_resource_panel`, `test_detect_floor`,
+  `test_challenges`, `test_stats_panel`, `test_prestige_safety`,
+  `test_drone_pause`, `test_sign_rotation`, `test_freebies`,
+  `test_settings_migration`, `test_settings_patch_api`,
+  `test_screenshot_consumers`) 620 tests OK; dashboard JavaScript `node --test
+  tests/test_dashboard_editors.cjs
   tests/test_dashboard_status.cjs tests/test_dashboard_shell.cjs
   tests/test_dashboard_connection.cjs tests/test_dashboard_workflow_conditions.cjs
   tests/test_dashboard_escaping.cjs` 54 pass. Not verified live: no device or
@@ -125,7 +145,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Workflow triggers in the engine and no Workflows master switch (PR #137; code `61ac1448`, merge and review fixes `c6aaa626`)
 
 - Problem: the Workflows master switch duplicated per-workflow Auto, and watchers carried their own trigger/priority/expiry/cooldown fields while workflows carried a single `interval_s`. That split made watcher-driven workflows differ from timer workflows and blocked the one watch list in [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md).
-- Change: a workflow's `triggers` list holds watcher triggers (`watcher`, optional `priority`, `expires_s`, `cooldown_s` default 15 s) and at most one timer (`every_s`, optional `variance_pct`); old `interval_s`, `interval_variance_pct`, `display` and `Watcher` trigger fields are rejected/removed. Load and reload validate watcher names against `features.watchers.NAMES` and translate old saved definitions: active timed workflows get a timer, inactive and old `manual_only` definitions drop it, and shipped watcher triggers are restored (with shipped `inactive` and `enabled_default` when watchers are added); saved `workflow_auto.json` choices still win. Each workflow's Auto switch controls its triggers only; Auto off cancels the running top-level workflow, while a queued timer or watcher run is re-checked after `_run_top` is set and dropped if Auto is off. Empty `triggers` means on demand only; `manual_only` was removed from validation, definitions, engine, state, dashboard and editor. Queue entries carry an explicit `origin` (`watcher`, `feature` or `manual`): a dashboard click or feature `queue_run` merged into a watcher entry keeps that explicit origin and still runs. `workflows.on_watcher_hit(name, hit)` applies the switch (strategy for the six policy workflows), pause (no queued hit and no cooldown while paused), cooldown (stamped only when `queue_run` returned True) and `queue_run(source="watcher <name>", origin="watcher")`. Normal triggered runs are listed in `workflows_waiting` only after an attempt returned busy, like timer runs. The master switch is removed from state, commands, settings, API and dashboard; saved `startup_defaults.workflows_enabled: false` stays readable and starts the bot paused, holding auto-resume until any resume command (including a pause toggle to running, cleared before the unchanged-state return); `/api/state` reports no countdown during the hold. Watcher names are also validated when saving `/api/config/workflows/full`, and the retired `grainbow` name was removed from `NAMES`. `take_lock()` was added for steps that save before their first tap. The workflow editor edits triggers and rejects a second timer before collecting or losing watcher row edits. The Workflows and Watchers lists keep their existing layout until PR 6.
+- Change: a workflow's `triggers` list holds watcher triggers (`watcher`, optional `priority`, `expires_s`, `cooldown_s` default 15 s) and at most one timer (`every_s`, optional `variance_pct`); old `interval_s`, `interval_variance_pct`, `display` and `Watcher` trigger fields are rejected/removed. Load and reload validate watcher names against `features.watch_list.names()` and translate old saved definitions: active timed workflows get a timer, inactive and old `manual_only` definitions drop it, and shipped watcher triggers are restored (with shipped `inactive` and `enabled_default` when watchers are added); saved `workflow_auto.json` choices still win. Each workflow's Auto switch controls its triggers only; Auto off cancels the running top-level workflow, while a queued timer or watcher run is re-checked after `_run_top` is set and dropped if Auto is off. Empty `triggers` means on demand only; `manual_only` was removed from validation, definitions, engine, state, dashboard and editor. Queue entries carry an explicit `origin` (`watcher`, `feature` or `manual`): a dashboard click or feature `queue_run` merged into a watcher entry keeps that explicit origin and still runs. `workflows.on_watcher_hit(name, hit)` applies the switch (strategy for the six policy workflows), pause (no queued hit and no cooldown while paused), cooldown (stamped only when `queue_run` returned True) and `queue_run(source="watcher <name>", origin="watcher")`. Normal triggered runs are listed in `workflows_waiting` only after an attempt returned busy, like timer runs. The master switch is removed from state, commands, settings, API and dashboard; saved `startup_defaults.workflows_enabled: false` stays readable and starts the bot paused, holding auto-resume until any resume command (including a pause toggle to running, cleared before the unchanged-state return); `/api/state` reports no countdown during the hold. Watcher names are also validated when saving `/api/config/workflows/full`, and the retired `grainbow` name was removed from the watch list names. `take_lock()` was added for steps that save before their first tap. The workflow editor edits triggers and rejects a second timer before collecting or losing watcher row edits. The Workflows and Watchers lists keep their existing layout until PR 6.
 - Merge: `fork/main` PR #136 (frame loop and `features/stars.py`) merged in `c6aaa626`; its watcher registration no longer passes the removed trigger fields.
 - Decisions: `freebie_gauge` keeps its direct `freebies.request_visit` action until PR 5, with its old watcher cooldown checked in `request_visit` (`FREEBIES_CHECK_INTERVAL_S_FIRST`). Normal triggered runs stay `normal` priority until PR 5; only the existing urgent watchers use urgent. No local configuration files were changed.
 - Verified: final targeted Python set (31 modules: workflow safety/engine, prestige safety, lock-at-input, autoplay, freebies, buff zone, dashboard security, settings patch API/migration, stuck guard, stars/frames/watch loop, replay, transmute hold, econ, challenges, watchers, triggers, auto resume, config safety, archaeology, drone pause/suits, watch display, autofire, resource/stats panel, detect floor) 1246 tests OK. Affected JavaScript dashboard tests (`node --test tests/test_dashboard_workflow_conditions.cjs tests/test_dashboard_status.cjs tests/test_dashboard_editors.cjs`) 34 pass. Offline preview at 390 px from the pre-review head showed no master switch, workflow rows and the trigger editor; no live bot or device check was run. Existing saved workflow definitions translate on load after deploy.

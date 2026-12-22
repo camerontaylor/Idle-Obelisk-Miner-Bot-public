@@ -8,6 +8,7 @@ from unittest import mock
 import numpy as np
 
 from features import drone_pause as dp
+from tests.frame_helpers import make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,6 +35,12 @@ class DronePauseTest(unittest.TestCase):
         x1, y1, x2, y2 = dp.ROI
         img[y1:y2, x1:x2] = np.clip(img[y1:y2, x1:x2].astype(int) + 4, 0, 255)   # a changed look
         self.assertIsNone(dp.classify(img)[0])
+
+    def test_detector_hits_on_a_mode_change(self):
+        with mock.patch.object(dp, "bot_log"):
+            self.assertEqual(dp.detect(make_frame(_frame("off"))), "mode off")
+            self.assertIsNone(dp.detect(make_frame(_frame("off"))))
+            self.assertEqual(dp.detect(make_frame(_frame("grainbow"))), "mode grainbow")
 
     def test_watch_logs_changes_and_saves_an_unknown_look(self):
         with tempfile.TemporaryDirectory() as tmp, \
