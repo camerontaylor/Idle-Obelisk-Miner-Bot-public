@@ -58,7 +58,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   context restore; `a54830e4` restored real-frame Store/Founders/Lootbug
   tests; `15266daa` diagnostic Gem statistics tests; `cd553f81` legacy
   Founders settings migration; `cf3eb227` hit accounting; `055dddc0` legacy
-  Founders Auto seeding; `3ec7ec1f` live screenshot slot lists): fixed the bot
+  Founders Auto seeding; `3ec7ec1f` live screenshot slot lists; `7c03ecb0`
+  startup test restores `state.cfg` for replay tests): fixed the bot
   startup crash, made Lootbug and other watchers read the grey shared Frame
   with real templates and let errors propagate, stopped Lootbug normal
   outcomes from being step failures, made Freebies leave the Store only after
@@ -72,9 +73,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   219 tests OK; config/workflow-engine/strategy group 317 tests OK; remaining
   feature consumers 533 tests OK and `tests.test_autoplay` 178 tests OK in its
   own run (a parallel run under CPU load had timing-only Event tests fail);
-  dashboard JavaScript 86 tests OK. This branch is based on PR 3 and has not
-  been reconciled with PR 4 or tested in the real game; no live bot or device
-  action was run.
+  dashboard JavaScript 86 tests OK; `test_bot_startup` with `test_replay` and
+  `test_incident_deep_delve_menu_retry` 20 tests OK. This branch is based on
+  PR 3 and has not been reconciled with PR 4 or tested in the real game; no
+  live bot or device action was run.
 
 ### Watch list on the frame loop (PR 3; code `c3f4f3a7`, review fixes `41922baf`, branch `frame-loop/3-watch-list`, draft PR)
 
