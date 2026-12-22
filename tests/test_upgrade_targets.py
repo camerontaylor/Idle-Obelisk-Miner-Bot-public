@@ -461,6 +461,24 @@ class UpgradesTickTest(_Base):
         self.assertEqual(targets.level_read(NAME), 13)
         self.assertIn(f"[TARGET] {NAME}: armed (Plenty+Transmuter 2058); prestige held", self.logs)
 
+    def test_skip_unreached_frees_the_queue_while_the_farm_floor_is_not_open(self):
+        # Owner 2026-12-22 (Upgrade Pickaxe "for any open floor", choice "Both")
+        def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
+            return "bar short", _info(13, bar_have=1e9), False
+
+        with mock.patch.object(floors, "_read_max_floor"):
+            self.cfg = workflows._target_cfg(dict(self.STEP, farm_floor=85))
+            r = self.tick(check=check)
+            self.assertIn("climbing", r)                      # default: holds while climbing
+            self.assertTrue(targets._armed)
+            targets.release()
+            self.cfg = workflows._target_cfg(dict(self.STEP, farm_floor=85, skip_unreached=True))
+            r = self.tick(check=check)
+        self.assertTrue(r.startswith("skipped: farm floor"), r)
+        self.assertFalse(targets._armed)
+        self.assertEqual(state.target_hold, "")
+        self.assertTrue(targets.waiting_nonbar(NAME))         # the next target is not queued behind it
+
     def test_a_page_that_did_not_open_keeps_the_target_armed(self):
         # 2026-12-20 09:28 / 09:45: both World 3 targets were released for it
         self.arm()
@@ -892,7 +910,7 @@ class UpgradesNavigationTest(_Base):
         i = names.index(NAME)
         self.assertEqual(names[i:i + 8], [NAME, "Fuel Save Chance 13", "Rainbow Vein Chance 10",
                                           "Rainbow Floor Multi 10", "Challenge: mine floor 61",
-                                          "Upgrade Pickaxe 99", "W3 Pickaxe Damage 7",
+                                          "Upgrade Pickaxe 171", "W3 Pickaxe Damage 7",
                                           "Workshop W3 Bomb Damage 5"])
         self.assertEqual(names[-1], "Platinize Statue 9 (Valley)")
         step = [st for st in steps if st["name"] == "Fuel Save Chance 13"][0]
@@ -958,13 +976,14 @@ class UpgradesNavigationTest(_Base):
         from features import ore_map
         steps = [st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if st.get("type") == "target_upgrade"]
         names = [st["name"] for st in steps]
-        i = names.index("Upgrade Pickaxe 99")          # owner 2026-12-20: Upgrade Pickaxe first
+        i = names.index("Upgrade Pickaxe 171")          # owner 2026-12-20: Upgrade Pickaxe first
         pick, w3 = steps[i:i + 2]
         shop = _named(steps, "Workshop W3 Pickaxe Damage 5")
         self.assertEqual((w3["name"], w3["page"], w3["row"], w3["level"], w3["costs"], w3["arm_floor"]),
                          ("W3 Pickaxe Damage 7", "upgrades", "w3_pickaxe_damage", 7, "Omeletite", 73))
         self.assertEqual((pick["name"], pick["page"], pick["row"], pick["level"], pick["costs"]),
-                         ("Upgrade Pickaxe 99", "upgrades", upgrade_rows.PICKAXE_ROW, 99, "Tricerastone"))
+                         ("Upgrade Pickaxe 171", "upgrades", upgrade_rows.PICKAXE_ROW, 171, "Tricerastone"))
+        self.assertIs(pick["skip_unreached"], True)
         # Owner 2026-12-21: the row's resource rotates; the bar read off its cost
         # icon picks the floor (targets.step_costs), no fixed farm floor.
         self.assertNotIn("farm_floor", pick)

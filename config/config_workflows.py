@@ -1218,10 +1218,14 @@ WORKFLOWS = {
             # Owner 2026-12-21: "That always changes, through every resource":
             # the bot reads the bar off the row's cost icon (targets.step_costs);
             # `costs` only stands until the first read, and no farm_floor.
-            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 99',
-             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 99,
+            # Owner 2026-12-22: "should be done for any open floor" (choice "Both"):
+            # farm it to the row's cap 171, but while the floor for its current
+            # resource is not open the next target farms (skip_unreached).
+            # 'Upgrade Pickaxe 99' was reached on 2026-12-21.
+            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 171',
+             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 171,
              'costs': 'Tricerastone', 'arm_floor': 73, 'min_charges': 1700,
-             'check_every_s': 300},
+             'check_every_s': 300, 'skip_unreached': True},
             # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
             # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
             {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 7',

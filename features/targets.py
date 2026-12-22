@@ -2175,6 +2175,13 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         floors._read_max_floor(screen, tap, sleep, log)
         reach = floors._max_floor or 0
     if floor is None or reach < floor:
+        if cfg.get("skip_unreached"):
+            # Owner 2026-12-22 (Upgrade Pickaxe "for any open floor"): its
+            # resource's floor is not open yet, so the next target farms
+            # (waiting_nonbar frees the queue) and it looks again later.
+            release(log, f"{name}: farm floor for {wanted_bars} not open")
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
+            return f"skipped: farm floor for {wanted_bars} not open (deepest floor {floors._max_floor})"
         state.target_floor = None
         state.target_veins = ""
         clear_claim()

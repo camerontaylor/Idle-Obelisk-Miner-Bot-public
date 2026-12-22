@@ -1796,6 +1796,9 @@ def _target_cfg(step: dict) -> dict:
         # Owner 2026-12-19 (Platinize 9, Tin): farm the bars while only the gem
         # cost (the last cost box) is short, instead of waiting for the gems.
         "gems_short_ok": step.get("gems_short_ok") is True,
+        # Owner 2026-12-22 (Upgrade Pickaxe): when the farm floor for the cost
+        # is not reached, let the next target farm instead of holding.
+        "skip_unreached": step.get("skip_unreached") is True,
         "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
         # Owner 2026-12-19: done from the stats export (features/game_data.py)
         # once stats[export_key] >= export_done_at, without opening the page.

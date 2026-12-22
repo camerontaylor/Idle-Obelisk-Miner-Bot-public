@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Targets: Upgrade Pickaxe to 171, skipping while its floor is not open (owner, runtime)
+
+- Owner 2026-12-22: Upgrade Pickaxe "should be done for any open floor". Asked to choose, they picked "Both": farm it to the cap, and while the floor for its current resource is not open, let the next target farm instead of waiting.
+- Change: the step is now "Upgrade Pickaxe 171" (was 99, reached 2026-12-21), in the same place in the queue (before W3 Pickaxe Damage 7 and the Workshop W3 batches). The new step key `skip_unreached` is in the validation and the workflow editor ("Skip While Farm Floor Unreached"). When the farm floor for the row's cost is not reached, or the bar has no known floor, the target releases its arm and backs off for `check_every_s`. While it waits, `waiting_nonbar` stops later targets from queueing behind it. Without the key, the target still holds while the bot climbs.
+- Checks: new `test_skip_unreached_frees_the_queue_while_the_farm_floor_is_not_open`. test_upgrade_targets, test_targets, test_workflow_engine, test_workflow_safety, test_config_safety and node test_dashboard_editors pass. Deepest floor is 89, so the skip path is not seen live yet.
+
 ### Stars: a "?" floor counts as maxed when every unnamed sign is maxed; unknown crops kept (owner, runtime)
 
 - Owner 2026-12-22: "the star chasing is chasing a star that is already maxed". At 12:26:02 the panel read floors 5, 9 and 46 as "?". The bot parked on 46. The nine named signs lacked exactly Gemini, Capricorn and Sagittarius, which are all maxed (export: 20/20, 20/20, 15/15). Four minutes later the same three read correctly.

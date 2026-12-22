@@ -551,6 +551,7 @@ STEPS = {
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
                        "label_dy": optional(number(-500, 500, integer=True)),
                        "farm": boolean, "on_done": _on_done, "gems_short_ok": optional(boolean),
+                       "skip_unreached": optional(boolean),
                        "export_key": optional(text), "export_done_at": optional(number(0, 1e9)),
                        "export_max_age_s": optional(number(0, 604800)),
                        "veins": optional(_vein_zones)},
