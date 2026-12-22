@@ -1,10 +1,11 @@
 # Freebie-Gem Statistics
 
-The Freebie worker initializes statistics at startup and forwards its initial
-enabled state and every ON/OFF transition. Dashboard requests do not activate
-tracking. Search time, configured waits, waiting for the game and waiting for
-the action lock count while the Freebie switch is ON and statistics tracking
-is enabled in Startup Defaults. Disabled time does not. Active durations use
+The Freebies workflow syncs statistics at startup and on every Auto switch
+change (`workflows.sync_freebies_statistics` calls `freebies.sync_statistics`).
+Dashboard requests do not activate tracking. Search time, configured waits,
+waiting for the game and waiting for the action lock count while the Freebies
+Auto switch is ON and statistics tracking is enabled in Startup Defaults.
+Disabled time does not. Active durations use
 the platform monotonic clock, independently of wall-clock corrections. Computer
 sleep follows that platform clock's suspend behavior; it is not special-cased.
 
@@ -45,7 +46,8 @@ changed data is written: a paused, unchanged ticker performs no JSON write or
 fsync. Pruning expired buckets, migration and failed-save retries still count
 as changes. An
 abrupt process exit can lose the uncheckpointed tail. The enabled flag is not
-restored from statistics: the worker supplies the configured state each start.
+restored from statistics: the workflow supplies the configured state each
+start.
 
 Legacy files did not store activation time or permanent active uptime. Migration
 preserves gem totals and buckets, uses the previous reset time or earliest

@@ -53,6 +53,9 @@ class ExportTest(unittest.TestCase):
 
     def test_values_and_arrays(self):
         self.write({"vein_researched_array": 10.0, "workshop_array": [1.0, 16.0], "flag": True})
+        with mock.patch.object(game_data, "after_prestige", return_value=False):   # an old run's export
+            self.assertIsNone(game_data.export_value("vein_researched_array"))
+            self.assertEqual(game_data.export_value("vein_researched_array", permanent=True), 10.0)
         self.assertEqual(game_data.export_value("vein_researched_array"), 10.0)
         self.assertEqual(game_data.export_value("workshop_array[1]"), 16.0)
         self.assertIsNone(game_data.export_value("workshop_array[5]"))

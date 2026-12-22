@@ -187,13 +187,14 @@ function renderConditionEditor(cond, condPath){
     h += `<div class="wfe-cond-row" title="Reuse the last workflow screenshot (a few seconds old at most) instead of capturing a new one"><label>Use Prev Screenshot</label><select data-cond-field="use_prev_screenshot" data-wfe-default="false"><option value="false"${prev?'':' selected'}>false</option><option value="true"${prev?' selected':''}>true</option></select></div>`;
   } else if(kind === 'bomb_count_gt'){
     const bombs = ['gem','cherry','battery','d20','basic','chain','exp','mega','infinity'];
-    h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb" data-wfe-default="gem">${bombs.map(b=>`<option value="${b}"${cond.bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
+    const bomb = cond.bomb != null ? String(cond.bomb) : '';
+    h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb" data-wfe-default=""><option value=""${bomb===''?' selected':''}>(unset)</option>${bombs.map(b=>`<option value="${b}"${bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
     h += `<div class="wfe-cond-row"><label>Value</label><input type="text" inputmode="decimal" data-cond-field="value" data-ftype="bombvalue" value="${esc(cond.value!=null?cond.value:'')}" placeholder="excess (Bomb Stock setting)"></div>`;
   } else if(kind === 'floor_eq' || kind === 'floor_gte' || kind === 'floor_lte'){
-    h += `<div class="wfe-cond-row"><label>Floor</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="1" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
+    h += `<div class="wfe-cond-row"><label>Floor</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="" step="1" value="${cond.value!=null?esc(cond.value):''}"></div>`;
     h += `<div class="wfe-cond-warn">False while the floor is unknown or stale (Floor tile shows "?").</div>`;
   } else if(kind === 'level_eq' || kind === 'level_gte' || kind === 'level_lte'){
-    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="1" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
+    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="" step="1" value="${cond.value!=null?esc(cond.value):''}"></div>`;
     if(!lvlEnabled){
       h += `<div class="wfe-cond-warn">\u26A0 Detect Level is disabled — this condition will always be false at runtime.</div>`;
     }
@@ -277,6 +278,8 @@ function onConditionKindChange(sel){
       if(obj.threshold == null) obj.threshold = 0.8;
     } else if(['level_eq','level_gte','level_lte','floor_eq','floor_gte','floor_lte'].includes(obj.kind)){
       if(obj.value == null) obj.value = 1;
+    } else if(obj.kind === 'bomb_count_gt'){
+      if(obj.bomb == null) obj.bomb = 'gem';
     }
   }
   renderWorkflowEditor();

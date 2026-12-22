@@ -47,6 +47,25 @@ ZONE_ORDER = ("stone", "magma", "virtual", "space", "cloud", "atomic",
               "deepsea", "beach", "valley", "jungle", "volcano")
 
 
+# The zone vein researches are bought in floor order, so their count (the stats
+# export's vein_researched_array: 7 = Deepsea, 10 = Jungle, 12 = Jurassic) gives
+# the deepest floor with veins. World 3's zones are not in VEIN_ZONES; their
+# last floors come from the ore chains (features/ore_map.PAIRS).
+RESEARCHED_LAST_FLOORS = tuple(VEIN_ZONES[z][1] for z in ZONE_ORDER) + (78, 84, 90, 96, 102)
+
+
+def veins_last_floor(researched):
+    """Last floor whose veins can be mined with `researched` zone researches
+    bought; None when the count is unknown or 0."""
+    try:
+        count = int(researched)
+    except (TypeError, ValueError):
+        return None
+    if count < 1:
+        return None
+    return RESEARCHED_LAST_FLOORS[min(count, len(RESEARCHED_LAST_FLOORS)) - 1]
+
+
 def zone_floors(zone):
     """(first, last) floor of a vein zone, e.g. "Space" -> (25, 30); None if unknown."""
     return VEIN_ZONES.get(str(zone or "").strip().lower())

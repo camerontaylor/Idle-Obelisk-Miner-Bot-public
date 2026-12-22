@@ -1791,7 +1791,9 @@ def _hand_pressing():
 
 def _table_cfg():
     """The settings the Chain, drone and mine-hold tables read (facts.live cfg)."""
-    return {"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
+    from features import beliefs
+    return {"veins_last_floor": beliefs.veins_last_floor(star_max_floor()),
+            "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
             "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
             "destruct_floor": destruct_floor(),
             "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),

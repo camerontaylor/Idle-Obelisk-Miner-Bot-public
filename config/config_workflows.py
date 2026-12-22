@@ -27,9 +27,13 @@ WF dict shape:
         "yield_urgent":          end the run before its next step while an urgent
                                  trigger (e.g. grainbow_fire) is queued (bool,
                                  default False); only for workflows whose
-                                 remaining steps may be skipped (owner
-                                 2026-12-05: the bomb rotation gives way to
-                                 Grainbow; the next run does the rest).
+                                 remaining steps may be skipped or repeated
+                                 (owner 2026-12-05: the bomb rotation gives way
+                                 to Grainbow). A queued feature or manual run
+                                 starts again from step 1 after the urgent one,
+                                 at most twice; a timer or watcher run's next
+                                 run does the rest. Do not set it on a workflow
+                                 with a step that must not be repeated.
         "steps":                 list[step-dict]
     }
 
@@ -1391,7 +1395,7 @@ WORKFLOWS = {
         ],
     },
     'grainbow_fire': {
-        'description': 'Grainbow hunting on cheap floors (owner 2026-12-04; switch on to hunt): up to BOMB_GRAINBOW_MAX_FLOOR the floor manager keeps auto-fire off and the drone pause mode on (BOMB_GRAINBOW_PAUSE_MODE). The Stars worker queues this run when a rainbow floor stays frozen (drones paused): Transmuter 0.6 s, Plenty 0.6 s (auto-fire, never Fire All), then only while the rainbow stays: Infinity on auto-fire + alternating centre holds until it is gone; after 60 s the pause mode goes off for 3 min. Every instance is logged ([GRAINBOW], metric grainbow). Game option "Make Transmuter Bomb Do No Damage" should be on.',
+        'description': 'Grainbow hunting on cheap floors (owner 2026-12-04; switch on to hunt): up to BOMB_GRAINBOW_MAX_FLOOR the floor manager keeps auto-fire off and the drone pause mode on (BOMB_GRAINBOW_PAUSE_MODE). The stars watcher queues this run when a rainbow floor stays frozen (drones paused): Transmuter 0.6 s, Plenty 0.6 s (auto-fire, never Fire All), then only while the rainbow stays: Infinity on auto-fire + alternating centre holds until it is gone; after 60 s the pause mode goes off for 3 min. Every instance is logged ([GRAINBOW], metric grainbow). Game option "Make Transmuter Bomb Do No Damage" should be on.',
         'enabled_default': False,
         'inactive': False,
         'triggers': [{'every_s': 600}],

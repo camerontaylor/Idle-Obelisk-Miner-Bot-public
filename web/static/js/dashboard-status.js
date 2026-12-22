@@ -73,10 +73,34 @@ function updateScanCountdown(id, data, options={}) {
 }
 
 const statusMarkup = new WeakMap();
+function _statusFocusKey(el){
+  if(!el || typeof el.getAttribute!=='function') return '';
+  for(const name of ['data-command','data-focus-key','onclick','id']){
+    const value=el.getAttribute(name);
+    if(value) return name+':'+value;
+  }
+  return '';
+}
+function _restoreStatusFocus(root, saved){
+  if(!saved || !root || typeof root.querySelectorAll!=='function') return;
+  const nodes=root.querySelectorAll('button,a[href],input,select,textarea,[tabindex],[data-command],[data-focus-key],[onclick]');
+  for(const el of nodes){
+    if(_statusFocusKey(el)!==saved.key) continue;
+    try{el.focus({preventScroll:true});}catch(e){try{el.focus();}catch(_e){}}
+    break;
+  }
+}
 function setStatusMarkup(element, html){
   if(statusMarkup.get(element)===html)return;
+  let focus=null;
+  const active=typeof document!=='undefined'?document.activeElement:null;
+  if(active && active!==element && element.contains && element.contains(active)){
+    const key=_statusFocusKey(active);
+    if(key) focus={key};
+  }
   element.innerHTML=html;
   statusMarkup.set(element,html);
+  if(focus) _restoreStatusFocus(element,focus);
 }
 
 function updateStatus(d) {
@@ -234,9 +258,9 @@ function fmtInterval(seconds){
 function nextScheduled(d){
   let next=null;
   for(const wf of d.workflows||[]){
-    if(!wf || wf.inactive || wf.running) continue;
+    if(!wf || wf.running) continue;
     if(wf.trigger_pending) return {name:wf.name||wf.slug||'workflow',queued:true};
-    if(!wf.enabled) continue;
+    if(wf.inactive || !wf.enabled) continue;
     const hasTimer=Array.isArray(wf.triggers)&&wf.triggers.some(t=>t && t.every_s!=null);
     if(!hasTimer) continue;
     const rem=Math.max(0,Number(wf.next_remaining)||0);

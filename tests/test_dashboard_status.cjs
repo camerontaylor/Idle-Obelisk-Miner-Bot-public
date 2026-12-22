@@ -271,6 +271,49 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
   assert.equal(el.textContent,'Waiting for the bot');
 });
 
+test('Home runtime shows a queued inactive helper before its inactive or enabled guard',()=>{
+  const h=harness(),now=Date.now()/1000;
+  h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:0.4,
+    workflows:[
+      {slug:'helper',name:'Called Helper',running:false,enabled:false,inactive:true,
+        triggers:[],trigger_pending:{source:'dashboard',age_s:3}},
+      {slug:'later',name:'Later',running:false,enabled:true,inactive:false,
+        triggers:[{every_s:60}],next_remaining:300,next_due_ts:now+300},
+    ]});
+  assert.match(h.elements.get('home-runtime').textContent,/Next: Called Helper \(queued\)/);
+});
+
+test('status markup replacement restores focus to the control with the same command key',()=>{
+  const focused=[]; let active=null, html='', controls=[];
+  const make=key=>{
+    const el={key,getAttribute(name){return name==='data-command'?key:null;},
+      focus(options){this.options=options;active=this;focused.push({key,options});}};
+    return el;
+  };
+  const old=make('wf_auto:freebies');
+  controls=[old]; active=old;
+  const root={
+    get innerHTML(){return html;},
+    set innerHTML(value){
+      html=String(value);
+      const m=html.match(/data-command="([^"]+)"/);
+      controls=[make(m?m[1]:'other')];
+    },
+    contains(el){return el===old||controls.includes(el);},
+    querySelectorAll(){return controls;},
+  };
+  const context=vm.createContext({fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
+    document:{get activeElement(){return active;},getElementById(){return null;}}});
+  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
+  context.setStatusMarkup(root,'<button data-command="wf_auto:freebies">Freebies</button>');
+  assert.equal(controls.length,1);
+  assert.equal(active.key,'wf_auto:freebies');
+  assert.notEqual(active,old);
+  assert.equal(focused.at(-1).key,'wf_auto:freebies');
+  assert.equal(focused.at(-1).options.preventScroll,true);
+  assert.equal(root.querySelectorAll().length,1);
+});
+
 test('workflow rows show server trigger_text, next timer, hit result and running/queued state',()=>{
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;

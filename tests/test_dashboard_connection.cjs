@@ -306,9 +306,113 @@ test('On demand uses the shared + / - marker and remembers its fold across reloa
   assert.equal(h.elements.get('tog-wf-demand').textContent, '+');
 });
 
+test('card headers are keyboard focusable and toggle with Enter or Space', () => {
+  const headers=[], bodies=new Map();
+  const makeHeader=onclick=>{
+    const attrs={onclick}, handlers={};
+    return {
+      dataset:{}, tabIndex:-1, clicks:0,
+      getAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name)?attrs[name]:null;},
+      hasAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name);},
+      setAttribute(name,value){attrs[name]=String(value);},
+      addEventListener(name,fn){(handlers[name]||(handlers[name]=[])).push(fn);},
+      dispatch(name,event){for(const fn of handlers[name]||[])fn(event);},
+      click(){this.clicks++;this.dispatch('click',{});},
+    };
+  };
+  const body={classList:{contains(){return false;}}};
+  bodies.set('body-more',body);
+  const document={
+    addEventListener(){}, querySelector(){return null;},
+    getElementById(id){return bodies.get(id)||null;},
+    querySelectorAll(sel){
+      if(sel==='.card-hdr[onclick*="toggleCard("], .card-hdr-toggle[onclick*="toggleCard("]') return headers;
+      if(sel==='[data-card-id]') return headers.filter(h=>h.dataset.cardId);
+      return [];
+    },
+  };
+  const context=vm.createContext({io(){return {on(){},connect(){},emit(){}};},document,
+    localStorage:{getItem(){return null;},setItem(){}},setTimeout(){return 1;},clearTimeout(){}});
+  vm.runInContext(source,context);
+  const hdr=makeHeader('toggleCard("more")');
+  headers.push(hdr);
+  context.initCardHeaders();
+  assert.equal(hdr.dataset.cardId,'more');
+  assert.equal(hdr.tabIndex,0);
+  assert.equal(hdr.getAttribute('role'),'button');
+  assert.equal(hdr.getAttribute('aria-controls'),'body-more');
+  assert.equal(hdr.getAttribute('aria-expanded'),'true');
+  let prevented=0;
+  hdr.dispatch('keydown',{target:hdr,key:'Enter',preventDefault(){prevented++;}});
+  hdr.dispatch('keydown',{target:hdr,key:' ',preventDefault(){prevented++;}});
+  assert.equal(prevented,2);
+  assert.equal(hdr.clicks,2);
+  hdr.dispatch('keydown',{target:{},key:'Enter',preventDefault(){prevented++;}});
+  assert.equal(prevented,2);
+  assert.equal(hdr.clicks,2);
+  context.initCardHeaders();
+  hdr.dispatch('keydown',{target:hdr,key:'Enter',preventDefault(){prevented++;}});
+  assert.equal(hdr.clicks,3,'initialising twice does not bind the key handler twice');
+});
+
+test('a native title button toggles without a duplicate key handler', () => {
+  const headers=[], bodies=new Map();
+  const makeHeader=onclick=>{
+    const attrs={onclick}, handlers={};
+    return {
+      tagName:'BUTTON', dataset:{}, clicks:0,
+      getAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name)?attrs[name]:null;},
+      hasAttribute(name){return Object.prototype.hasOwnProperty.call(attrs,name);},
+      setAttribute(name,value){attrs[name]=String(value);},
+      addEventListener(name,fn){(handlers[name]||(handlers[name]=[])).push(fn);},
+      dispatch(name,event){for(const fn of handlers[name]||[])fn(event);},
+      click(){this.clicks++;this.dispatch('click',{});},
+    };
+  };
+  bodies.set('body-gem-stats',{classList:{contains(){return false;}}});
+  const document={
+    addEventListener(){}, querySelector(){return null;},
+    getElementById(id){return bodies.get(id)||null;},
+    querySelectorAll(sel){
+      if(sel==='.card-hdr[onclick*="toggleCard("], .card-hdr-toggle[onclick*="toggleCard("]') return headers;
+      if(sel==='[data-card-id]') return headers.filter(h=>h.dataset.cardId);
+      return [];
+    },
+  };
+  const context=vm.createContext({io(){return {on(){},connect(){},emit(){}};},document,
+    localStorage:{getItem(){return null;},setItem(){}},setTimeout(){return 1;},clearTimeout(){}});
+  vm.runInContext(source,context);
+  const title=makeHeader('toggleCard("gem-stats")');
+  headers.push(title);
+  context.initCardHeaders();
+  assert.equal(title.dataset.cardId,'gem-stats');
+  assert.equal(title.getAttribute('role'),null,'the button already has button semantics');
+  assert.equal(title.hasAttribute('tabindex'),false);
+  assert.equal(title.getAttribute('aria-controls'),'body-gem-stats');
+  assert.equal(title.getAttribute('aria-expanded'),'true');
+  let prevented=0;
+  title.dispatch('keydown',{target:title,key:'Enter',preventDefault(){prevented++;}});
+  assert.equal(prevented,0,'the browser handles Enter on a button');
+  assert.equal(title.clicks,0,'no extra key handler clicks the button again');
+  title.click();
+  assert.equal(title.clicks,1);
+});
+
+test('the Statistics title is the toggle and its buttons sit beside it', () => {
+  const html=readFileSync(join(__dirname,'../web/templates/index.html'),'utf8');
+  const card=html.slice(html.indexOf('id="card-gem-stats"'),html.indexOf('id="body-gem-stats"'));
+  assert.match(card,/<button class="card-title card-hdr-toggle" type="button" onclick="toggleCard\('gem-stats'\)"/);
+  assert.doesNotMatch(card,/class="card-hdr"[^>]*onclick="toggleCard\('gem-stats'\)"/);
+  assert.match(card,/<\/button>\s*<div class="card-hdr-controls">[\s\S]*id="gs-vis-gem"[\s\S]*id="gs-vis-actions"/);
+  const start=card.indexOf('<button class="card-title card-hdr-toggle"');
+  assert.ok(start>=0);
+  const title=card.slice(start,card.indexOf('</button>',start));
+  assert.doesNotMatch(title,/gs-vis-gem|gs-vis-actions/,'the button controls stay outside the title toggle');
+});
+
 function commandHarness(){
   let now=1000000, nextTimer=1, answer=true;
-  const timers=new Map(), listeners=new Map(), commands=[], confirms=[];
+  const timers=new Map(), listeners=new Map(), commands=[], confirms=[], disabledWrites=[];
   const context=vm.createContext({
     io(){return {connected:true,on(){},connect(){},emit(name,payload){if(name==='command')commands.push(payload.cmd);}};},
     document:{
@@ -330,10 +434,14 @@ function commandHarness(){
     while(ran){ran=false;for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn();ran=true;}}
   };
   const toggle=(command,id)=>{
-    const t={id:id||'',dataset:command?{command}:{},disabled:false,
-      getAttribute(name){return name==='onclick'?'cmd("legacy")':'';},
+    const attrs={};
+    let disabled=false;
+    const t={id:id||'',dataset:command?{command}:{},
+      getAttribute(name){ return Object.prototype.hasOwnProperty.call(attrs,name)?attrs[name]:(name==='onclick'?'cmd("legacy")':null); },
+      setAttribute(name,value){attrs[name]=String(value);},
       closest(sel){return sel==='.switch'?this:null;},
       onclick(){ if(command) context.cmd(command,this); }};
+    Object.defineProperty(t,'disabled',{get(){return disabled;},set(value){disabled=!!value;disabledWrites.push(id||command||'');}});
     return t;
   };
   const click=target=>{
@@ -343,7 +451,7 @@ function commandHarness(){
     if(!event.prevented&&!event.stopped&&typeof target.onclick==='function') target.onclick();
     return event;
   };
-  return {context,commands,confirms,advance,click,toggle,
+  return {context,commands,confirms,disabledWrites,advance,click,toggle,
     answer(value){answer=value;},
     setWorkflows(rows){vm.runInContext('botState='+JSON.stringify({workflows:rows}),context);}};
 }
@@ -352,18 +460,20 @@ test('switch debounce is per command and suppresses only the same switch within 
   const h=commandHarness();
   const loot=h.toggle('wf_auto:lootbugs'), stars=h.toggle('star_catcher_toggle');
   assert.equal(h.click(loot).stopped,false);
-  assert.equal(loot.disabled,true);
+  assert.equal(loot.getAttribute('aria-disabled'),'true');
+  assert.equal(loot.disabled,false,'aria-disabled keeps keyboard focus on the switch');
   h.advance(700);
   const again=h.click(loot);
   assert.equal(again.prevented,true);
   assert.equal(again.stopped,true);
   const other=h.click(stars);
   assert.equal(other.stopped,false, 'another switch is not blocked');
-  assert.equal(stars.disabled,true);
+  assert.equal(stars.getAttribute('aria-disabled'),'true');
   h.advance(850);                              // t=1550: lootbugs cooldown ended, stars still held to 2200
-  assert.equal(loot.disabled,false);
+  assert.equal(loot.getAttribute('aria-disabled'),'false');
   assert.equal(h.click(loot).stopped,false);
   assert.equal(h.click(stars).stopped,true);
+  assert.deepEqual(h.disabledWrites,[],'the native disabled property is never set');
 });
 
 test('switch debounce falls back to an element id or legacy onclick key',()=>{
@@ -372,8 +482,10 @@ test('switch debounce falls back to an element id or legacy onclick key',()=>{
   assert.equal(h.click(byId).stopped,false);
   h.advance(200);
   assert.equal(h.click(byId).stopped,true);
-  const legacy={dataset:{},id:'',disabled:false,
-    getAttribute(name){return name==='onclick'?'cmd("legacy_action")':'';},
+  const legacyAttrs={};
+  const legacy={dataset:{},id:'',
+    getAttribute(name){return Object.prototype.hasOwnProperty.call(legacyAttrs,name)?legacyAttrs[name]:(name==='onclick'?'cmd("legacy_action")':null);},
+    setAttribute(name,value){legacyAttrs[name]=String(value);},
     closest(sel){return sel==='.switch'?this:null;}};
   const fresh=h.toggle('', 'other-switch');
   assert.equal(h.click(legacy).stopped,false);
@@ -388,19 +500,21 @@ test('a cancelled auto_prestige confirmation leaves the switch enabled and does 
   const sw=h.toggle('wf_auto:auto_prestige');
   h.answer(false);
   assert.equal(h.click(sw).stopped,false);
+  assert.equal(sw.getAttribute('aria-disabled'),null);
   assert.equal(sw.disabled,false);
   assert.equal(h.commands.length,0);
   assert.equal(h.confirms.length,1);
   h.advance(2000);
   h.answer(true);
   assert.equal(h.click(sw).stopped,false);
-  assert.equal(sw.disabled,true);
+  assert.equal(sw.getAttribute('aria-disabled'),'true');
   assert.deepEqual(h.commands,['wf_auto:auto_prestige']);
   const blocked=h.click(sw);
   assert.equal(blocked.stopped,true,'the accepted command starts the 1.5 s debounce');
   assert.equal(h.commands.length,1);
   h.advance(1500);
-  assert.equal(sw.disabled,false);
+  assert.equal(sw.getAttribute('aria-disabled'),'false');
+  assert.deepEqual(h.disabledWrites,[]);
 });
 
 test('prestige runs and turning Auto Prestige on ask before sending; other commands do not',()=>{

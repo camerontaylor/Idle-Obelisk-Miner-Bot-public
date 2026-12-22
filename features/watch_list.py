@@ -8,9 +8,10 @@ fact returns None; one that finds something workflows should act on returns a
 short hit string.
 
 The level, floor look, game-running and converted worker watchers are all
-rows here. `prestige_level` reads the HUD digits itself (it also feeds the
-run tracker), and `freebie_gauge`, `lootbug_visible`, `founders_crate` and
-`notice_visible` check through the converted workflows' feature modules.
+rows here. `level` reads the HUD digits once and feeds the run tracker;
+`prestige_level` runs after it, never parses digits and only compares the
+run tracker snapshot. `freebie_gauge`, `lootbug_visible`, `founders_crate`
+and `notice_visible` check through the converted workflows' feature modules.
 """
 import threading
 

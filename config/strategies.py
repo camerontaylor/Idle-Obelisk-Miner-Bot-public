@@ -99,12 +99,14 @@ SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker",
          "starburst", "elixir", "void", "angler", "prism",
          "minotaur")
 SUIT_CHOICES = ("off",) + SUITS
+MAX_SUITS = 3   # suits worn at once: the third drone (skill "Three's A Crowd", owner 2026-12-22)
 
 # Drone suit protocols (phase 4d, docs/DRONE_SUIT_PROTOCOL.md section 2). A
-# protocol is an ordered list of (condition, (suit_a, suit_b)); the first row
-# whose condition holds gives the wanted pair. No row holds: the suits are
-# left as they are (the owner's "neither bomb" state). A pair always names
-# two different known suits. Owner 2026-12-12: the goals are super stars and
+# protocol is an ordered list of (condition, (suit_a, suit_b, suit_c)); the
+# first row whose condition holds gives the wanted suits. No row holds: the
+# suits are left as they are (the owner's "neither bomb" state). A row names two
+# or three different known suits in priority order: with only two slots the
+# actuator wears the first two. Owner 2026-12-12: the goals are super stars and
 # gold; ~22:15 superseded "Elixir is not kept" for the star-chasing pair
 # (Veinmorpher: Void + Elixir, so the Elixir buffs stay while the Veinmorpher
 # runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
@@ -115,32 +117,38 @@ SUIT_CHOICES = ("off",) + SUITS
 # Owner 2026-12-20: "Starburst should never be used when not on a star parked":
 # `star_parked` (the star_park / star_follow activity on its star floor) is the
 # only row that wears Starburst; every other known slot wears Elixir + Void.
+# Third drone (owner 2026-12-22: "possible to have 3 drone skills at once"). The
+# first two suits of each row are the owner's pairs; the third is chosen here
+# from the owner's earlier rules: Elixir is always worn (its random buffs keep
+# running; "leave elixir in the other slot", 2026-12-12), Veinseeker is the
+# "otherwise" suit (same message), Midas stays Plenty only and Starburst star
+# park only. Void + Chain + Elixir is also the wiki's Platinize Statues trio.
 SUIT_CONDITIONS = ("vein_farm", "plenty_in_use", "veinmorph_in_use", "transmuter_in_use",
                    "star_parked", "always")
-STAR_PARK_ROW = ("star_parked", ("elixir", "starburst"))
-VEIN_FARM_ROW = ("vein_farm", ("veinseeker", "void"))
+STAR_PARK_ROW = ("star_parked", ("elixir", "starburst", "void"))
+VEIN_FARM_ROW = ("vein_farm", ("veinseeker", "void", "elixir"))
 SUIT_PROTOCOLS = {
     # Owner 2026-12-16: "Anything where there is midas but not plenty should be
     # changed ... all cases not with plenty (main or pulsed) to be elixir and
     # starburst (changed from void)". Every known slot that is not Plenty
     # (Veinmorpher, Exp, Transmuter, destructive, off) now has a row.
     "stars_gold": {
-        "label": "Vein farm: Veinseeker + Void; Plenty (auto or pulsed): Chain + Midas; "
-                 "star parked: Elixir + Starburst; otherwise: Elixir + Void",
+        "label": "Vein farm: Veinseeker + Void + Elixir; Plenty (auto or pulsed): Chain + Midas + Elixir; "
+                 "star parked: Elixir + Starburst + Void; otherwise: Elixir + Void + Veinseeker",
         "rows": (VEIN_FARM_ROW,
-                 ("plenty_in_use", ("chain", "midas")),
+                 ("plenty_in_use", ("chain", "midas", "elixir")),
                  STAR_PARK_ROW,
-                 ("always", ("elixir", "void"))),
+                 ("always", ("elixir", "void", "veinseeker"))),
     },
     # Owner 2026-12-13: Plenty engaged on auto-fire or pulsed by transmute+pulse
     # -> Chain Bomber + Void; no Plenty -> Elixir + Starburst.
     "stars_bars": {
-        "label": "Vein farm: Veinseeker + Void; Plenty (auto or pulsed): Chain + Void; "
-                 "star parked: Elixir + Starburst; otherwise: Elixir + Void",
+        "label": "Vein farm: Veinseeker + Void + Elixir; Plenty (auto or pulsed): Chain + Void + Elixir; "
+                 "star parked: Elixir + Starburst + Void; otherwise: Elixir + Void + Veinseeker",
         "rows": (VEIN_FARM_ROW,
-                 ("plenty_in_use", ("chain", "void")),
+                 ("plenty_in_use", ("chain", "void", "elixir")),
                  STAR_PARK_ROW,
-                 ("always", ("elixir", "void"))),
+                 ("always", ("elixir", "void", "veinseeker"))),
     },
     "off": {"label": "No suit changes", "rows": ()},
 }
@@ -298,12 +306,11 @@ FIELDS = (
           "It no longer follows the buying switch.",
           "Chain"),
     Field("drones.protocol", "Suit protocol", "choice",
-          "Which suit pair to wear, by the bomb in use (owner 2026-12-12 ~22:15: stars_gold - Plenty: "
-          "Chain Bomber + Midas, Veinmorpher: Void + Elixir; other bombs leave the suits as they "
-          "are). stars_bars (owner 2026-12-13): Plenty in use, on auto-fire or pulsed by "
-          "transmute+pulse - Chain Bomber + Void; on a star park Elixir + Starburst; otherwise "
-          "Elixir + Void (owner 2026-12-20: Starburst only star parked; not while the slot is "
-          "unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
+          "Which suits to wear (up to three; with two drone slots, the first two). stars_gold - Plenty in use, "
+          "on auto-fire or pulsed by transmute+pulse: Chain Bomber + Midas + Elixir. stars_bars - Plenty "
+          "in use: Chain Bomber + Void + Elixir. Both - vein farm: Veinseeker + Void + Elixir; star park: "
+          "Elixir + Starburst + Void (owner 2026-12-20: Starburst only star parked); otherwise: "
+          "Elixir + Void + Veinseeker (not while the slot is unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
           "Veinmorpher rows of every protocol. off: no suit changes. Replaces the 4c "
           "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),
@@ -318,8 +325,8 @@ FIELDS = (
           "kept for when it is back on.",
           "Drones"),
     Field("drones.chain_clear", "Chain Bomber on golden clears", "choice",
-          "A golden rainbow clear equips the Plenty pair (Chain Bomber + Midas) urgently, before the "
-          "clear fires. on: urgent (default). off: the pair is left to the normal settle.",
+          "A golden rainbow clear equips the protocol's Plenty suits (with Chain Bomber) urgently, before the "
+          "clear fires. on: urgent (default). off: the suits are left to the normal settle.",
           "Drones", choices=("on", "off")),
     Field("drones.pause_below_floor", "Pause all drones below", "int",
           "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
@@ -667,9 +674,9 @@ def suit_protocol(name):
 
 
 def suit_rows(name):
-    """A protocol's validated rows: ((condition, (suit_a, suit_b)), ...). A row
-    with an unknown condition or a pair that is not two different known suits
-    is dropped (the strategy loader warns); an unknown protocol has no rows."""
+    """A protocol's validated rows: ((condition, (suit, ...)), ...). A row with
+    an unknown condition or without two to MAX_SUITS different known suits is
+    dropped (the strategy loader warns); an unknown protocol has no rows."""
     entry = suit_protocol(name)
     if entry is None:
         return ()
@@ -677,15 +684,15 @@ def suit_rows(name):
     for row in entry.get("rows") or ():
         if not isinstance(row, (tuple, list)) or len(row) != 2:
             continue
-        condition, pair = row[0], row[1]
+        condition, suits = row[0], row[1]
         if condition not in SUIT_CONDITIONS:
             continue
-        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+        if not isinstance(suits, (tuple, list)) or not 2 <= len(suits) <= MAX_SUITS:
             continue
-        a, b = str(pair[0]), str(pair[1])
-        if a not in SUITS or b not in SUITS or a == b:
+        suits = tuple(str(name) for name in suits)
+        if len(set(suits)) != len(suits) or any(name not in SUITS for name in suits):
             continue
-        out.append((condition, (a, b)))
+        out.append((condition, suits))
     return tuple(out)
 
 

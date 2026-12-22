@@ -194,6 +194,46 @@ function toggleCard(id) {
   tog.textContent = collapsed ? '+' : '−';
   cardStates[id] = collapsed;
   saveCardStates();
+  _syncCardExpanded(id);
+}
+
+function _syncCardExpanded(id) {
+  const body = document.getElementById('body-'+id);
+  if (!body || !document.querySelectorAll) return;
+  document.querySelectorAll('[data-card-id]').forEach(hdr => {
+    if (hdr.dataset && hdr.dataset.cardId === id) {
+      hdr.setAttribute('aria-expanded', body.classList.contains('collapsed') ? 'false' : 'true');
+    }
+  });
+}
+
+function initCardHeaders() {
+  if (!document.querySelectorAll) return;
+  document.querySelectorAll('.card-hdr[onclick*="toggleCard("], .card-hdr-toggle[onclick*="toggleCard("]').forEach(hdr => {
+    if (hdr.dataset && hdr.dataset.cardId) return;
+    const match = String(hdr.getAttribute('onclick') || '').match(/toggleCard\(['"]([^'"]+)['"]\)/);
+    const id = match && match[1];
+    if (!id) return;
+    hdr.dataset.cardId = id;
+    const body = document.getElementById('body-'+id);
+    if (body && !hdr.hasAttribute('aria-controls')) hdr.setAttribute('aria-controls', 'body-'+id);
+    _syncCardExpanded(id);
+    /* A real button handles Enter and Space itself; adding a key handler would
+       activate it twice. Headers that are plain divs still need button semantics. */
+    const nativeButton = String(hdr.tagName || '').toUpperCase() === 'BUTTON';
+    if (!nativeButton) {
+      if (!hdr.hasAttribute('tabindex')) hdr.tabIndex = 0;
+      if (!hdr.hasAttribute('role')) hdr.setAttribute('role', 'button');
+      hdr.addEventListener('keydown', event => {
+        if (event.target !== hdr) return;
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+          event.preventDefault();        // Space must not scroll the page
+          hdr.click();
+        }
+      });
+    }
+    hdr.addEventListener('click', () => _syncCardExpanded(id));
+  });
 }
 
 /* Touch screens have no hover: tapping a status tile or row shows its tooltip.
@@ -201,6 +241,14 @@ function toggleCard(id) {
    later, so a switch ignores further taps for that long (a double tap would undo itself). */
 const SWITCH_DEBOUNCE_MS=1500;
 const switchCooldown=new Map();
+function _switchIsBusy(toggle){
+  return !!(toggle&&toggle.getAttribute&&toggle.getAttribute('aria-disabled')==='true');
+}
+function _setSwitchBusy(toggle,busy){
+  if(toggle&&typeof toggle.setAttribute==='function'){
+    toggle.setAttribute('aria-disabled',busy?'true':'false');
+  }
+}
 function _switchKey(toggle){
   if(!toggle) return '';
   return (toggle.dataset&&toggle.dataset.command) || toggle.id
@@ -210,9 +258,9 @@ function _debounceSwitch(toggle){
   const key=_switchKey(toggle), now=Date.now();
   if(!key) return;
   switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
-  if(!toggle.disabled){
-    toggle.disabled=true;
-    setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+  if(!_switchIsBusy(toggle)){
+    _setSwitchBusy(toggle,true);
+    setTimeout(()=>{_setSwitchBusy(toggle,false);},SWITCH_DEBOUNCE_MS);
   }
 }
 function initTips(){
@@ -225,9 +273,9 @@ function initTips(){
     if(until>now){
       event.preventDefault();
       event.stopImmediatePropagation();
-      if(!toggle.disabled){
-        toggle.disabled=true;
-        setTimeout(()=>{toggle.disabled=false;},until-now);
+      if(!_switchIsBusy(toggle)){
+        _setSwitchBusy(toggle,true);
+        setTimeout(()=>{_setSwitchBusy(toggle,false);},until-now);
       }
       return;
     }
@@ -239,8 +287,8 @@ function initTips(){
   document.addEventListener('click',event=>{
     const toggle=event.target.closest&&event.target.closest('.switch');
     if(toggle&&!(toggle.dataset&&toggle.dataset.command)){
-      toggle.disabled=true;
-      setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+      _setSwitchBusy(toggle,true);
+      setTimeout(()=>{_setSwitchBusy(toggle,false);},SWITCH_DEBOUNCE_MS);
     }
   });
   document.addEventListener('click',event=>{
@@ -273,7 +321,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var ib=document.getElementById('gs-info-btn');if(ib)ib.style.display='none';
     var vt=document.getElementById('gs-vis-toggles');if(vt)vt.style.display='none';
   }
-  if(document.body&&typeof window!=='undefined'){initViews();initTips();}
+  if(document.body&&typeof window!=='undefined'){initCardHeaders();initViews();initTips();}
   /* The page carries the bot's state, so it is usable before the socket is up. */
   const initial=document.getElementById('initial-state');
   if(initial && initial.textContent){

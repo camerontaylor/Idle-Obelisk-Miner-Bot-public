@@ -20,10 +20,206 @@ Local, unversioned changes (`config/user_workflows.json`,
   once, and the normal view stays usable meanwhile. Commands wait for the
   connection. *Offline* appears only after 8 s without success; waiting
   commands are then dropped with a message.
+- The page is `no-store` and carries the state only for a peer that may read
+  it (`/` is outside the `/api/` access guard), from the review of PR #143.
 - Verified: dashboard connection, status and security tests; the preview
-  dashboard in headless Chromium.
+  dashboard in headless Chromium through a proxy that hung, froze and dropped
+  the connection.
+
+### PR #142 review round 3 (code through `9ed265ef`; branch `frame-loop/7-audit`)
+
+- Problem: round 2 found a yielded retry could spend its two retries while
+  the urgent entry it gave way to was still in busy or no-game backoff; an
+  expired yielded retry stayed `yielded`, left run count 0 and lost its
+  carried hits and a newer coalesced request; and the `yield_urgent` help
+  text did not warn that a queued feature or manual run repeats from step 1.
+  The review also noted a requeued rotation can run twice back to back.
+- Change:
+  - **P2 yielded retry timing:** a requeued feature or manual run now waits
+    until the latest retry time of the urgent entries it gave way to that are
+    still queued, capped by its own expiry. Before each drain the wait is
+    recalculated, so an entry that ran, expired, was cancelled or was dropped
+    by a reload no longer holds it back. Tests cover the reviewer's staggered
+    table (busy at 0/3, lock free, then 10/11/12/13), the 30 s no-game delay
+    and cancelling the urgent entry while the retry waits. `5e118b73`.
+  - **P3 expired yielded retry:** expiry of a requeued yielded entry now
+    finishes the first pass as `ok`, adds one to the run count and records
+    its carried hits once. A newer coalesced request is kept queued and runs;
+    ordinary trigger expiry still drops as before. `0c53d592`.
+  - **P3 help and docs:** the editor hint, workflow schema docstring,
+    `PROJECT_CONTEXT` and `WATCHERS_PROPOSAL` now say queued feature and
+    manual runs restart from step 1 after the urgent one, at most twice, and
+    warn against setting `yield_urgent` on a workflow with a step that must
+    not be repeated. `9ed265ef`; editor test added.
+  - **P3 double pass (accepted):** a newer coalesced request during a
+    requeued rotation can still give it a back-to-back second pass. Kept as
+    accepted because it only fires extra bombs; answered on the thread, no
+    code change.
+- Verified:
+  - Changed Python modules alone: `test_triggers` (69),
+    `test_workflow_engine` (52), `test_workflow_safety` (22), `test_autoplay`
+    (182), `test_config_safety` (22); also run in parallel with Node tests.
+  - JavaScript: `test_dashboard_editors` (19) and `node --test tests/*.cjs`
+    (112 passed).
+- Unverified / open: simulated tests only; no live bot or device check.
+  Previous open items remain: P3-8 (`catch_stars`), P3-10, and the
+  `sign_rotation` detector pending owner choice.
+
+### PR #142 review round 2 (code through `24617d25`; branch `frame-loop/7-audit`)
+
+- Problem: a second review round found watcher error limits still spammed when
+  the error text varied, input-sent accounting counted a pass abandoned for a
+  rerun, self-recording steps lost their hit decisions, a yielded feature or
+  manual run ended as `ok` after only part of its work, the drone-suit doc
+  overstated the two-slot rules, the watch-list how-to missed a test table,
+  switches lost keyboard focus when disabled, and the Statistics card header
+  wrapped its buttons inside the card toggle. A live regression also showed a
+  Founders-queued `bomb_basic_rotation_all` yielding to an overlapping
+  `floor_manager` and reporting `ok` without finishing. Separately, live
+  `sign_rotation` hits immediately after crate claims were investigated.
+- Change:
+  - **Watcher error logs:** log one error line per watcher per minute
+    regardless of message text, naming the latest error and how many were
+    skipped; error counters still count every failure. `16c87ead`; docs updated.
+  - **Input accounting:** count an input only after pause, lock and rerun
+    checks pass; clear abandoned-pass input state before rerunning. `fdb1350c`.
+  - **Self-recording hits:** keep a self-recording step's own hit decision
+    instead of overwriting it with the watcher or fallback text. `576b7318`.
+  - **Yielded feature/manual runs:** a queued feature or manual run that yields
+    to urgent workflow work stays queued and retries after it, at most twice
+    and never past expiry; its origin, priority, claim token, expiry and hit
+    decisions are preserved and hits are recorded once on the final pass.
+    Timer/watcher runs keep their existing `ok` behavior. `39d5c484`; tests and
+    docs updated.
+  - **Drone suit docs:** limit the Elixir-every-row and one-suit-swap claims to
+    three slots; two-slot runs wear the first two suits. `8deffa4c`.
+  - **Watch-list how-to:** consolidate `ORDER`, `EVERY_S`, `NEEDS_MINE`,
+    `CHECKS` and `SPEC` into one `TABLE` and update the how-to accordingly.
+    `15cbb46c`; throwaway add-a-watcher copy passes 18 tests.
+  - **Statistics card header:** make only the title (with its collapse marker)
+    the toggle button; Gem, Actions and the info control sit beside it, not
+    inside it. Native buttons handle Enter/Space without a duplicate key
+    handler. `b538d8b6`; checked at 360 px.
+  - **Switch debounce:** use `aria-disabled` instead of the native `disabled`
+    property, keeping keyboard focus while the existing per-command 1.5 s
+    debounce suppresses repeated taps. `24617d25`.
+  - **Sign-rotation investigation (no detector change):** six live
+    `sign_rotation` hits fell within 4 s of Founders taps/claims, and before
+    and after star-panel reads show unchanged signs; recorded in
+    `docs/DEVELOPMENT_NOTES.md` as false hits from the crate reward animation.
+- Verified:
+  - Python modules alone: `test_watchers` (11), `test_watch_list` (18),
+    `test_triggers` (65), `test_workflow_engine` + `test_workflow_safety`
+    (74), `test_autoplay` (182); how-to throwaway copy `test_watch_list`
+    (18).
+  - JavaScript: `node --test tests/*.cjs` (111 passed), including new card and
+    title-button tests.
+  - Dashboard preview: 360 px layout has no horizontal overflow, title and
+    controls are separate; a visited workflow switch keeps focus through the
+    debounce and row re-render (`aria-disabled` true, native `disabled` false).
+- Unverified / open: simulated tests, probes and preview only; no live bot,
+  device or live dashboard check. P3-8 (`catch_stars`) awaits the owner;
+  P3-10 (test-only refusal in production save) is intentionally kept. The
+  `sign_rotation` detector is left unchanged until the owner chooses a fix.
+
+## 2026-12-23
+
+### Watcher redesign: live results, and a test that depended on the order
+
+- All seven pull requests of [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) are
+  live. `runtime` equals `main` since 08:31 (`40f7ec6b`); no deploy was rolled
+  back. Each had one watched hour or more: no prestige start, no false new run, no
+  traceback, no watcher error, frame spacing about 0.434 s.
+
+  | Deploy (2026-12-22/23) | Star tap checks, "star gone" | Other |
+  | --- | --- | --- |
+  | day before | 568 of 579 (98.1 %) | Lootbug about 11 to 14 an hour |
+  | PR 1, 23:22 | 34 of 35 | - |
+  | PR 2, 01:29 | - (Starburst) | same runs per workflow as the hour before |
+  | PRs 3 and 4, 02:50 | 118 of 122 | 20 watchers |
+  | PRs 5 and 6, 06:00 | 26 of 27 | Lootbug 13 bought, 1 banked; first Store visit clean |
+  | PR 7, 08:31 | 69 of 69 | 13 Lootbug hits, 13 runs |
+
+- Not seen live yet: the bomb rotation that gives way after a Founders claim and
+  comes back (PR 7); no crate fell in that hour.
+- `tests/test_bot_app_startup.py` failed when it ran in one process with
+  `test_freebies` and `test_stars`: it patched the package attribute, while
+  `bot_app` imports from `sys.modules`. It now takes its modules with
+  `importlib.import_module`. Checked alone and in three groups and orders.
 
 ## 2026-12-22
+
+### Final frame-loop audit fixes (code `c0612267`; branch `frame-loop/7-audit`, PR #142)
+
+- Problem: the final Opus audit found inactive workflows still fired from
+  watcher hits, triggered runs that only acted recorded no hit text, two
+  level misreads could start a false new run, repeated watcher exceptions
+  logged every frame, four new editor step types showed raw names, dead
+  names and old Freebies settings remained, and several specification and
+  how-to passages were stale. Review follow-ups also covered workflow
+  condition fields, keyboard card headers, focus retention, queued inactive
+  helpers and the dashboard preview's single running workflow.
+- Change:
+  - **Item 1, runtime commits:** cherry-picked the owner's three live drone
+    suit commits (`e2a9a8b3`, `04b1a67f`, `3219bb2f`) and kept both sides of
+    the doc conflicts. Behavior is unchanged.
+  - **Item 2, P2-1:** `on_watcher_hit` now skips an `inactive` workflow, as
+    timers do; manual Run still works. Commit `cc1480ba`.
+  - **Item 3, P2-2:** a watcher-started run that ends ok, sent an input and
+    noted no hit records the watcher's hit text in `_run_queue`. Commit
+    `b1654e13`; tests cover `stats_panel_open`, `challenge_claim` and
+    `buff_totem`.
+  - **Item 4, P3-1:** level-drop detection requires all three readings below
+    `best_level - 5`, so two misreads do not reset the run while three real
+    low reads still do. Commit `4ccd6d29`.
+  - **Item 5, P3-9:** watcher exceptions log at most once a minute per
+    watcher, plus once when the error text changes; error counters still
+    count every error. Commit `597ae305`.
+  - **Item 6, P3-6/F6:** the editor's step list includes the four watcher
+    steps with labels, and condition floor, level and bomb fields show only
+    saved values and preserve unset fields. Commit `0ebd8908`.
+  - **Item 7, P3-7:** removed the always-`None` freebies `generation`
+    parameter, `challenges.TRIGGER`, `buff_zone.TOTEM_WORKFLOW` and
+    `PANEL_WORKFLOW`, `screen_cache.slot_time` (and its pending helper),
+    `state.star_catcher_last_check_ts`, and retired the four old
+    `FREEBIES_FULL_TEMPLATE`, `FREEBIES_FULL2_TEMPLATE`,
+    `FREEBIES_CLAIM_TEMPLATE` and `FREEBIES_DETECT_ROI` keys; corrected stale
+    worker and thread wording in code and docs. Commit `c0612267`.
+  - **Item 8, docs:** corrected the `watch_list` docstring, the AGENTS.md
+    watcher-plus-trigger rule, replaced the add-a-watcher bullet with a
+    complete numbered how-to, updated the watch-list row count to 23, and
+    recorded the old-definition/no-timer and restored-worker rules, the 60 s
+    Buy dialog silence, hit-returning rows and the runtime rebase deploy
+    rule. Also merged #141 as `acdccab6` and updated PR 6 to merged.
+  - **Review follow-ups:** keyboard card headers, focus retention and queued
+    inactive helpers (`67974ba7`); preview keeps one running workflow with a
+    token guard (`4d04a64b`).
+- Verified:
+  - Python modules alone: `test_triggers` (55), `test_watchers` (10),
+    `test_autoplay` (182), `test_prestige_safety` (35), `test_freebies` (35),
+    `test_settings_migration` (17), `test_settings_patch_api` (27),
+    `test_config_safety` (22), `test_challenges` (16), `test_screen_cache`
+    (72), `test_stars` (74), `test_buff_zone` (50), `test_dashboard_state`
+    (7), `test_smart_craft` (88), `test_watch_display` (10),
+    `test_drone_suits` (38), `test_game_data` (29), `test_drone_pause`
+    (36), `test_suits_pulse` (17), `test_policy_chain_drones` (57); all
+    passed.
+  - JavaScript: `node --test tests/*.cjs` (109 passed); changed shell (11),
+    connection (9), editors (18) and status (24) files also passed alone.
+  - Audit probes: `audit_probe.py` 32 tests OK, with inactive watcher hit
+    tapping 0; `p_engine.py` shows `stats_panel_open` recording
+    `last_hit='HIT TEXT'` and today 1; `p_misc.py` shows both two-misread
+    sequences leaving the run and best level unchanged; `p_level.py` reads
+    98 mine fixtures with 0 unread. `p_hits.py` is a static step-only check
+    and still lists `stats_panel_open` (now covered by the engine fallback)
+    and `catch_stars` (left open).
+  - Preview probe: two queued `wf_run` commands left only `founders`
+    running with `workflows_running='founders'`; after its timer both
+    cleared.
+- Unverified / open: simulated tests, audit probes and the preview HTTP
+  probe only; no live bot, emulator, device or live dashboard Save. P3-8
+  (`catch_stars`) is left for the owner's decision and P3-10 (the test-only
+  refusal in the production save) is intentionally kept.
 
 ### PR 6 round 2 review fixes and PR 139 merge (code `33cd979f`; merge `a8285b7b`; branch `frame-loop/6-dashboard`)
 
@@ -387,6 +583,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   `EventSlotsTest.test_next_frame_is_taken_during_the_hold` on one loaded
   run and passed in the broad run and a lone rerun. Simulated only; no
   live device, game or bot run.
+
+### Drone suits: Frogger instead of Veinseeker below the minable veins (owner, runtime)
+
+- Owner 2026-12-22: "if out of the depth where veins can even be mined then use frogger in the place of veinseeker."
+- Change (features/policy/drones.py `_for_depth`, features/beliefs.py, game/zones.py `veins_last_floor`): on an exact floor below the last unlocked vein zone, "otherwise" is Elixir + Void + Frogger. The depth comes from the export's `vein_researched_array` (12 at 21:32, Jurassic, floor 78), else `veins_unlocked_to` (66 locally, lower than what is unlocked). The vein farm row keeps Veinseeker.
+- Limits: the last floors of the World 3 zones (78, 84, 90, 96, 102) are inferred from the ore chains. After a new zone is unlocked, the change follows the next stats export.
+- Checks: new tests in test_policy_chain_drones. Not yet seen in game.
+
+### Drone suits: three worn at once (owner, runtime)
+
+- Owner 2026-12-22: "It is now possible to have 3 drone skills at once ... update support to handling 3 in all cases."
+- Problem: two slots were hard-coded in the row validation, the grid check, the Suits page check, the swap loop and `settle`. With three worn, every visit would have stopped at "3 suits read as equipped" or "Suits tab not reached".
+- Change (config/strategies.py, features/drone_suits.py, features/policy/drones.py): rows name two or three suits in priority order. Third suits (owner's rule, 2026-12-22: the first of Elixir, Void, Veinseeker not already in the pair): Elixir for vein farm, Plenty and golden clears; Void on a star park; Veinseeker otherwise. The interim switcher's `PAIRS` match. The slot count comes from the "Capped!" tiles, so a two-slot account still wears the first two.
+- Checks: new tests in test_drone_suits (swaps with three and two slots, an unowned suit, a failed equip, the grid rules, a real frame with a third ring drawn on it); the drone, strategy, arbiter, autoplay, replay and settings tests. Not yet seen in game: a real three-slot Suits tab.
 
 ### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)
 

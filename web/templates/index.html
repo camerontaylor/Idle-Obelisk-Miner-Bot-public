@@ -197,15 +197,17 @@
 
 <!-- GEM STATISTICS -->
 <div class="card" id="card-gem-stats">
-  <div class="card-hdr" onclick="toggleCard('gem-stats')">
-    <div class="card-title">Statistics</div>
-    <div style="display:flex;align-items:center;gap:6px">
-      <div class="gs-vis-toggles" id="gs-vis-toggles" onclick="event.stopPropagation()">
-        <button class="gs-vis-btn on" id="gs-vis-gem" onclick="toggleGsVisibility('gem')" title="Show/hide Gem section">Gem</button>
-        <button class="gs-vis-btn on" id="gs-vis-actions" onclick="toggleGsVisibility('actions')" title="Show/hide action buttons"><span class="gs-vis-full">Actions</span><span class="gs-vis-short">Act.</span></button>
+  <div class="card-hdr">
+    <button class="card-title card-hdr-toggle" type="button" onclick="toggleCard('gem-stats')" title="Show/hide Statistics">
+      <span>Statistics</span>
+      <span class="card-toggle" id="tog-gem-stats" aria-hidden="true">&#x2212;</span>
+    </button>
+    <div class="card-hdr-controls">
+      <div class="gs-vis-toggles" id="gs-vis-toggles">
+        <button class="gs-vis-btn on" id="gs-vis-gem" type="button" onclick="toggleGsVisibility('gem')" title="Show/hide Gem section">Gem</button>
+        <button class="gs-vis-btn on" id="gs-vis-actions" type="button" onclick="toggleGsVisibility('actions')" title="Show/hide action buttons"><span class="gs-vis-full">Actions</span><span class="gs-vis-short">Act.</span></button>
       </div>
       <span class="gs-info-btn" id="gs-info-btn" onclick="showGemStatsHelp(event)" title="Click to view statistics guide">&#x2139;&#xFE0F;</span>
-      <span class="card-toggle" id="tog-gem-stats">&#x2212;</span>
     </div>
   </div>
   <div class="card-body" id="body-gem-stats">

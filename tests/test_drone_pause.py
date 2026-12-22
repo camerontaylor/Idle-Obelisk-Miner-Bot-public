@@ -545,7 +545,7 @@ class GrainbowHuntTest(unittest.TestCase):
         settle.assert_not_called()
         trace = floors.last_trace
         self.assertFalse(trace["suit_actuate"])
-        self.assertEqual(trace["suit_table"], ("chain", "midas"), trace)
+        self.assertEqual(trace["suit_table"], ("chain", "midas", "elixir"), trace)
         self.assertTrue(trace["suit_urgent"], trace)
         self.assertTrue(any("shadowed (SUIT_PROTOCOL_ACTUATE off)" in m for m in logs), logs)
         # The clear still runs Transmuter, then Plenty exactly as with a swap

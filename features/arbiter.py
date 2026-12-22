@@ -258,7 +258,7 @@ def _agrees(actuated, want, applied):
     return _norm(actuated, applied) == _norm(want, applied)
 
 
-DRONE_SETTLE_S = 5.0   # after a pause-mode switch the observed mode lags (star worker frames)
+DRONE_SETTLE_S = 5.0   # after a pause-mode switch the observed mode lags (stars watcher frames)
 
 
 def compare(decision, trace, applied, observed_drone=None, now=None):

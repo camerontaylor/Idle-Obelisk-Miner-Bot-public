@@ -107,6 +107,10 @@ EXPECTED_RETIRED = {
     ('freebies', 'FREEBIES_CHECK_INTERVAL_S_FIRST'),
     ('freebies', 'FREEBIES_CHECK_INTERVAL_S_SLOW'),
     ('freebies', 'FREEBIES_SAFETY_INTERVAL_S'),
+    ('freebies', 'FREEBIES_FULL_TEMPLATE'),
+    ('freebies', 'FREEBIES_FULL2_TEMPLATE'),
+    ('freebies', 'FREEBIES_CLAIM_TEMPLATE'),
+    ('freebies', 'FREEBIES_DETECT_ROI'),
     ('startup_defaults', 'NOTICES_ENABLED'),
     ('notices', 'NOTICES_CHECK_INTERVAL_S'),
     ('notices', 'NOTICES_INTERVAL_VARIANCE_PCT'),
@@ -159,7 +163,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 58)
+        self.assertEqual(len(EXPECTED_RETIRED), 62)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 

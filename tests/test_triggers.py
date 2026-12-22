@@ -185,6 +185,425 @@ class TriggerQueueTests(unittest.TestCase):
         self.assertIn("t", self.w._triggers)
 
 
+class YieldRetryQueueTests(unittest.TestCase):
+    """A queued feature or manual run that gives way to an urgent workflow
+    stays in the queue and runs again after it (limit 2), through the real
+    scheduler and workflow engine."""
+    setUp = TriggerQueueTests.setUp
+
+    def add(self, slug, steps, **extra):
+        wf = {"steps": steps, **extra}
+        self.w.cfg_wf.WORKFLOWS[slug] = wf
+        return wf
+
+    def add_rotation_and_floor(self, floor_steps=None):
+        self.add("bomb_basic_rotation_all", [
+            {"type": "tap_xy", "x": 11, "y": 2, "note": "Fire All Battery"},
+            {"type": "tap_xy", "x": 12, "y": 2, "note": "Fire All Gem"},
+            {"type": "tap_xy", "x": 13, "y": 2, "note": "Fire All Cherry"},
+        ], yield_urgent=True)
+        self.add("floor_manager", floor_steps or [{"type": "tap_xy", "x": 99, "y": 2}])
+
+    def fake_clock(self, start):
+        clock = [float(start)]
+        fake = types.SimpleNamespace(
+            time=lambda: clock[0], monotonic=lambda: clock[0],
+            strftime=time.strftime, localtime=time.localtime)
+        return clock, patch.object(self.w, "time", fake)
+
+    def test_founders_claim_and_floor_manager_run_then_the_rotation_completes(self):
+        self.add("founders", [{"type": "claim_founders"}])
+        self.add_rotation_and_floor()
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            return True
+
+        def claim(cancelled=None, log=None):
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="founders"))
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            return 1
+
+        self.w.tap.side_effect = tap
+        with patch("features.founders.claim", side_effect=claim):
+            self.assertTrue(self.w.manual_trigger("founders"))
+            self.w._scheduler_tick()
+        for _ in range(4):
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [99, 11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(rt["trigger_last_outcome"], "ran (ok)")
+        self.assertEqual(self.w._triggers, {})
+        self.assertTrue(any("yielded to ['floor_manager']" in m and "retry 1/2" in m
+                            for m in self.logs), self.logs)
+
+    def test_a_second_urgent_workflow_runs_before_the_rotation_retry(self):
+        self.add_rotation_and_floor([
+            {"type": "tap_xy", "x": 99, "y": 2},
+            {"type": "tap_xy", "x": 88, "y": 2},
+        ])
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == 99:
+                self.assertTrue(self.w.queue_run("second_urgent", priority="urgent",
+                                                 source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.add("second_urgent", [{"type": "tap_xy", "x": 77, "y": 2}])
+        self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                         source="a feature"))
+        self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                         source="watcher sign_rotation"))
+        for _ in range(5):
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [99, 88, 77, 11, 12, 13])
+        self.assertEqual(self.w._triggers, {})
+
+    def test_staggered_busy_arrival_waits_for_the_urgent_entry_backoff(self):
+        self.add_rotation_and_floor()
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(1000.0)
+        with clock_patch:
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="a feature"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()              # busy: rotation next try t=1010
+            self.assertEqual(self.w._triggers["bomb_basic_rotation_all"]["retry_at"], 1010.0)
+            clock[0] += 3.0
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()              # busy: floor_manager next try t=1013
+            self.assertEqual(self.w._triggers["floor_manager"]["retry_at"], 1013.0)
+            clock[0] = 1010.0
+            self.w._scheduler_tick()                  # rotation yields; waits for t=1013
+            self.assertEqual(taps, [])
+            entry = self.w._triggers["bomb_basic_rotation_all"]
+            self.assertEqual((entry["yield_retries"], entry["retry_at"]), (1, 1013.0))
+            for t in (1011.0, 1012.0):
+                clock[0] = t
+                self.w._scheduler_tick()
+                self.assertEqual(taps, [])
+            clock[0] = 1013.0
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [99, 11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(self.w._triggers, {})
+
+    def test_staggered_no_game_delay_waits_for_the_urgent_entry_backoff(self):
+        self.add_rotation_and_floor()
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(2000.0)
+        with clock_patch:
+            self.w.is_game_running.return_value = False
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="a feature"))
+            self.w._scheduler_tick()                  # no game: rotation next try t=2030
+            self.assertEqual(self.w._triggers["bomb_basic_rotation_all"]["retry_at"], 2030.0)
+            clock[0] += 3.0
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            self.w._scheduler_tick()                  # no game: floor_manager next try t=2033
+            self.assertEqual(self.w._triggers["floor_manager"]["retry_at"], 2033.0)
+            self.w.is_game_running.return_value = True
+            clock[0] = 2030.0
+            self.w._scheduler_tick()                  # rotation yields; waits for t=2033
+            self.assertEqual(taps, [])
+            entry = self.w._triggers["bomb_basic_rotation_all"]
+            self.assertEqual((entry["yield_retries"], entry["retry_at"]), (1, 2033.0))
+            clock[0] = 2031.0
+            self.w._scheduler_tick()
+            self.assertEqual(taps, [])
+            clock[0] = 2033.0
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [99, 11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(self.w._triggers, {})
+
+    def test_a_cancelled_urgent_entry_no_longer_holds_the_retry_back(self):
+        self.add_rotation_and_floor()
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(3000.0)
+        with clock_patch:
+            self.assertTrue(self.w.queue_run("bomb_basic_rotation_all", priority="urgent",
+                                             source="a feature"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()
+            clock[0] += 3.0
+            self.assertTrue(self.w.queue_run("floor_manager", priority="urgent",
+                                             source="watcher sign_rotation"))
+            with self.w.state.ingame_action_lock:
+                self.w._scheduler_tick()
+            clock[0] = 3010.0
+            self.w._scheduler_tick()                  # rotation yields; waits for t=3013
+            self.assertEqual(self.w._triggers["bomb_basic_rotation_all"]["retry_at"], 3013.0)
+            self.w._drop_triggers("cancelled", keep={"bomb_basic_rotation_all"})
+            clock[0] = 3011.0
+            self.w._scheduler_tick()                  # urgent entry gone: rotation runs now
+        self.assertEqual(taps, [11, 12, 13])
+        rt = self.w.state.workflows["bomb_basic_rotation_all"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(self.w._triggers, {})
+
+    def test_the_rotation_runs_at_most_twice_more_after_yielding(self):
+        self.add("bomb_rotation", [
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 90, "y": 2}])
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == 1:
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.queue_run("bomb_rotation", priority="urgent", source="a feature"))
+        for _ in range(6):
+            self.w._scheduler_tick()
+        self.assertEqual(taps.count(1), 3)             # the first pass + 2 more
+        self.assertNotIn(2, taps)                      # every pass yielded at step 2
+        self.assertEqual(self.w._triggers, {})
+        rt = self.w.state.workflows["bomb_rotation"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(rt["trigger_last_outcome"], "ran (ok)")
+        self.assertTrue(any("retry 1/2" in m for m in self.logs), self.logs)
+        self.assertTrue(any("retry 2/2" in m for m in self.logs), self.logs)
+
+    def test_a_timer_run_still_reports_ok_and_its_next_run_does_the_rest(self):
+        self.add("timer_wf", [
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], enabled_default=True, triggers=[{"every_s": 600}], yield_urgent=True)
+        self.add("urgent_wf", [{"type": "tap_xy", "x": 9, "y": 2}])
+        self.w._ensure_runtime_entry("timer_wf", self.w.cfg_wf.WORKFLOWS["timer_wf"])
+        rt = self.w.state.workflows["timer_wf"]
+        rt["enabled"] = True
+        rt["next_due_ts"] = time.time() - 1
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == 1:
+                self.assertTrue(self.w.queue_run("urgent_wf", priority="urgent", source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [1])                    # yielded before step 2
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertNotIn("timer_wf", self.w._triggers)  # not retried by the queue
+        self.assertGreater(rt["next_due_ts"], time.time() + 500)
+        self.assertIn("urgent_wf", self.w._triggers)
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [1, 9])
+
+    def test_retry_keeps_origin_priority_claim_and_records_hits_once(self):
+        self.add("rotation", [
+            {"type": "claim_founders"},
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 90, "y": 2}])
+        queued = [False]
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == 1 and not queued[0]:
+                queued[0] = True
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        with patch("features.founders.claim", return_value=1):
+            self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=300,
+                                             source="a feature", claim_token="tok"))
+            self.w._scheduler_tick()
+            entry = self.w._triggers["rotation"]
+            self.assertEqual((entry["state"], entry["origin"], entry["priority"], entry["claim_token"]),
+                             ("queued", "feature", "urgent", "tok"))
+            self.assertEqual((entry["yield_retries"], entry["attempts"]), (1, 1))
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"]), ("yielded", 0))
+            self.assertEqual(rt.get("hits_today", 0), 0)
+            self.assertIn("rotation", self.w.state.workflows_waiting)
+            self.assertIn("rotation", self.w.state.workflows_waiting_since)
+            self.assertIn("rotation", self.w.state.workflows_waiting_urgent)
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [1, 90, 1, 2])
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual((rt["hits_today"], rt["last_hit"]), (1, "claimed 1 Founders bundle(s)"))
+        self.assertEqual(rt["trigger_last_outcome"], "ran (ok)")
+        self.assertIsNone(self.w.state.delve_claim_token)
+        self.assertEqual(self.w._triggers, {})
+        for key in ("workflows_waiting", "workflows_waiting_since"):
+            self.assertNotIn("rotation", getattr(self.w.state, key))
+        self.assertNotIn("rotation", self.w.state.workflows_waiting_urgent)
+
+    def test_pause_holds_the_retry_and_expiry_finishes_it_as_ok(self):
+        self.add("rotation", [
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 90, "y": 2}])
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == 1:
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=300,
+                                         source="a feature"))
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [1])                    # yielded before step 2
+        self.w.state.automation_paused = True
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [1])                    # nothing runs while paused
+        self.assertEqual(self.w._triggers["rotation"]["state"], "queued")
+        self.assertIn("rotation", self.w.state.workflows_waiting)
+        self.w.state.automation_paused = False
+        self.w._triggers["rotation"]["since"] -= 301
+        self.w._scheduler_tick()
+        self.assertEqual(taps, [1, 90])                # rotation expired; blocker ran
+        self.assertNotIn("rotation", self.w._triggers)
+        rt = self.w.state.workflows["rotation"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertTrue(any("trigger 'rotation'" in m and "expired after" in m
+                            and "finished as ok" in m for m in self.logs), self.logs)
+
+    def test_a_busy_attempt_after_the_first_pass_does_not_hide_that_it_ran(self):
+        self.add("rotation", [
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 90, "y": 2}])
+
+        def tap(x, y, **kwargs):
+            if x == 1:
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+            return True
+
+        self.w.tap.side_effect = tap
+        self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=300,
+                                         source="a feature"))
+        self.w._scheduler_tick()                        # taps once, then gives way
+        self.w._triggers["rotation"]["last"] = "busy"   # a later attempt found the lock taken
+        self.w._triggers["rotation"]["since"] -= 301
+        self.w._scheduler_tick()
+        rt = self.w.state.workflows["rotation"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+
+    def test_an_expired_retry_finishes_ok_once_and_keeps_the_newer_request(self):
+        self.add("rotation", [
+            {"type": "claim_founders"},
+            {"type": "tap_xy", "x": 11, "y": 2},
+            {"type": "tap_xy", "x": 12, "y": 2},
+        ], yield_urgent=True)
+        self.add("blocker", [{"type": "tap_xy", "x": 99, "y": 2}])
+        taps = []
+        claims = []
+        self.w.tap.side_effect = lambda x, y, **kw: taps.append(x) or True
+        clock, clock_patch = self.fake_clock(4000.0)
+
+        def claim(cancelled=None, log=None):
+            claims.append(1)
+            if len(claims) == 1:                      # coalesce a newer request while running
+                self.assertTrue(self.w.queue_run("blocker", priority="urgent", source="a feature"))
+                self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=300,
+                                                 source="a feature"))
+            return 1
+
+        with patch("features.founders.claim", side_effect=claim), clock_patch:
+            self.assertTrue(self.w.queue_run("rotation", priority="urgent", expires_s=60,
+                                             source="a feature"))
+            self.w._scheduler_tick()
+            entry = self.w._triggers["rotation"]
+            self.assertEqual((entry["last"], entry["yield_retries"], entry["attempts"]),
+                             ("yielded", 1, 1))
+            self.assertIsNotNone(entry["again"])
+            self.assertEqual(entry["yield_hits"], ["claimed 1 Founders bundle(s)"])
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"]), ("yielded", 0))
+
+            clock[0] = 4061.0                        # retry expires while the blocker runs
+            self.w._scheduler_tick()
+            self.assertEqual(taps, [99])
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"], rt["hits_today"]), ("ok", 1, 1))
+            self.assertEqual(rt["last_hit"], "claimed 1 Founders bundle(s)")
+            self.assertTrue(any("trigger 'rotation'" in m and "expired after" in m
+                                and "finished as ok; one more run queued" in m
+                                for m in self.logs), self.logs)
+            entry = self.w._triggers["rotation"]
+            self.assertEqual((entry["state"], entry["yield_retries"], entry["attempts"]),
+                             ("queued", 0, 0))
+
+            self.w._scheduler_tick()                 # the coalesced request still runs
+            self.assertEqual(taps, [99, 11, 12])
+            rt = self.w.state.workflows["rotation"]
+            self.assertEqual((rt["last_status"], rt["run_count"], rt["hits_today"]), ("ok", 2, 2))
+            self.assertEqual(self.w._triggers, {})
+
+    def test_auto_off_cancels_a_running_rotation_instead_of_retrying(self):
+        self.add("rotation", [
+            {"type": "tap_xy", "x": 1, "y": 2},
+            {"type": "tap_xy", "x": 2, "y": 2},
+        ], yield_urgent=True, enabled_default=True)
+        taps = []
+
+        def tap(x, y, **kwargs):
+            taps.append(x)
+            if x == 1:
+                self.w.toggle_wf("rotation")
+            return True
+
+        self.w.tap.side_effect = tap
+        with patch.object(self.w, "_save_auto"):
+            self.assertTrue(self.w.queue_run("rotation", priority="urgent", source="a feature"))
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [1])
+        self.assertEqual(self.w._triggers, {})
+        rt = self.w.state.workflows["rotation"]
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("cancelled", 0))
+        self.assertEqual(rt["trigger_last_outcome"], "ran (cancelled)")
+
+    def test_two_yielding_workflows_do_not_loop_on_each_other(self):
+        for slug, x in (("first", 1), ("second", 2)):
+            self.add(slug, [
+                {"type": "tap_xy", "x": x, "y": 2},
+                {"type": "tap_xy", "x": x + 10, "y": 2},
+            ], yield_urgent=True)
+        taps = []
+        self.w.tap.side_effect = lambda x, y, **kwargs: taps.append(x) or True
+        self.assertTrue(self.w.queue_run("first", priority="urgent", source="a feature"))
+        self.assertTrue(self.w.queue_run("second", priority="urgent", source="a feature"))
+        for _ in range(5):
+            self.w._scheduler_tick()
+        self.assertEqual(taps, [2, 12, 1, 11])
+        self.assertEqual(self.w._triggers, {})
+        for slug in ("first", "second"):
+            rt = self.w.state.workflows[slug]
+            self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1), slug)
+
+
 class ManualRunQueueTests(unittest.TestCase):
     """A dashboard Run click lives on the trigger queue: queued while another
     workflow runs or a feature holds the action lock, retried, coalesced,
@@ -623,6 +1042,18 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertTrue(self.w.queue_run("w", source="feature"))
         self.assertIn("w", self.w._triggers)
 
+    def test_inactive_workflow_skips_a_watcher_hit_but_still_runs_manually(self):
+        wf, rt = self.add("inactive_wf", [{"watcher": "x", "cooldown_s": 0.0}],
+                          inactive=True)
+        self.w.on_watcher_hit("x", "hit")
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("watcher_fired_ts", rt)
+        self.w.tap.assert_not_called()
+        self.assertTrue(self.w.manual_trigger("inactive_wf"))
+        self.w._scheduler_tick()
+        self.w.tap.assert_called_once()
+        self.assertEqual((rt["run_count"], rt["last_status"]), (1, "ok"))
+
     def test_notices_more_continuation_keeps_watcher_origin_and_auto_off_stops_it(self):
         self.add("notices", [{"watcher": "notice_visible", "cooldown_s": 0.0}],
                  steps=[{"type": "dismiss_notices"}])
@@ -696,7 +1127,7 @@ class WatcherTriggerTests(unittest.TestCase):
             self.w.on_watcher_hit("x", "one")
             self.w.on_watcher_hit("x", "two")
             queued.assert_called_once_with("w", priority="normal", expires_s=None,
-                                           source="watcher x", origin="watcher")
+                                           source="watcher x", origin="watcher", watcher_hit="one")
             rt["watcher_fired_ts"]["x"] -= 16
             self.w.on_watcher_hit("x", "three")
             self.assertEqual(queued.call_count, 2)
@@ -872,6 +1303,95 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertEqual(rt["run_count"], 1)
         self.assertLess(rt["next_due_ts"], time.time() + 70)
         self.assertGreater(rt["next_due_ts"], time.time() + 50)
+
+
+class WatcherHitFallbackTests(unittest.TestCase):
+    """A watcher-started run that only sent inputs, or only noted the
+    close-menu if, records the watcher's own hit text."""
+    setUp = TriggerQueueTests.setUp
+
+    def run_hit(self, slug, watcher, hit, steps=None, expect_hit=True, expect_last=None):
+        from config import config_workflows as cw
+        wf = dict(cw.WORKFLOWS[slug])
+        if steps is not None:
+            wf["steps"] = wf["steps"][:steps]
+        self.w.cfg_wf.WORKFLOWS = {slug: wf}
+        self.w.state.workflows[slug] = self.w._new_runtime_entry(wf, slug)
+        self.w.state.workflows[slug]["enabled"] = True
+        self.w.get_screen.return_value = (object(), 900, 1600)
+        self.w.find_template.return_value = {"found": True, "score": 1.0, "cx": 10, "cy": 20}
+
+        def fake_tap(*_args, **_kwargs):
+            self.w._lock_at_input()
+            return True
+
+        def fake_click(_step, _wf):
+            return self.w.tap(1, 2)
+
+        self.w.tap.side_effect = fake_tap
+        with patch.dict(self.w._STEP_EXECUTORS, {"click_template": fake_click}):
+            self.w.on_watcher_hit(watcher, hit)
+            self.w._scheduler_tick()
+        rt = self.w.state.workflows[slug]
+        self.assertEqual(rt["last_status"], "ok")
+        self.assertEqual(rt["run_count"], 1)
+        if expect_hit:
+            self.assertEqual(rt["hits_today"], 1)
+            self.assertEqual(rt["last_hit"], expect_last or hit)
+        else:
+            self.assertEqual(rt.get("hits_today", 0), 0)
+            self.assertFalse(rt.get("last_hit"))
+        self.w.tap.assert_called()
+
+    def test_stats_panel_open_records_the_watcher_hit(self):
+        self.run_hit("stats_panel_open", "stats_panel_closed", "stats panel collapsed")
+
+    def test_challenge_claim_close_menu_only_records_the_watcher_hit(self):
+        self.run_hit("challenge_claim", "challenge_ready", "challenge ready", steps=1)
+
+    def test_buff_totem_close_menu_only_records_the_watcher_hit(self):
+        self.run_hit("buff_totem", "buff_bomb_recharge", "bomb recharge buff", steps=1)
+
+    def test_freebies_visit_records_no_hit_and_a_claim_records_its_own(self):
+        for outcome, expected in (
+            ("visited", False), ("full_not_claimed", False), ("claimed", True),
+        ):
+            with self.subTest(outcome=outcome):
+                self.w._triggers.clear()
+                def claim(cancelled=None, log=None, outcome=outcome):
+                    self.w.tap(1, 2)       # the visit sends input
+                    return outcome
+                with patch("features.freebies.claim", side_effect=claim):
+                    self.run_hit("freebies", "freebie_gauge", "freebie gauge ready",
+                                 expect_hit=expected,
+                                 expect_last="freebies claimed" if expected else None)
+
+    def test_rerun_without_a_later_tap_records_no_hit(self):
+        from config import config_workflows as cw
+        wf = dict(cw.WORKFLOWS["stats_panel_open"])
+        self.w.cfg_wf.WORKFLOWS = {"stats_panel_open": wf}
+        self.w.get_screen.return_value = (object(), 900, 1600)
+
+        def fake_tap(*_args, **_kwargs):
+            self.w._lock_at_input()     # another input won: this pass reruns
+            return True
+
+        passes = []
+
+        def fake_click(_step, _wf):
+            passes.append(1)
+            return self.w.tap(1, 2) if len(passes) == 1 else True
+
+        self.w.tap.side_effect = fake_tap
+        with patch.object(self.w, "_active_inputs", side_effect=[0, 1]), \
+                patch.dict(self.w._STEP_EXECUTORS, {"click_template": fake_click}):
+            self.w.on_watcher_hit("stats_panel_closed", "stats panel collapsed")
+            self.w._scheduler_tick()
+        rt = self.w.state.workflows["stats_panel_open"]
+        self.assertEqual(len(passes), 2)
+        self.assertEqual((rt["last_status"], rt["run_count"]), ("ok", 1))
+        self.assertEqual(rt.get("hits_today", 0), 0)
+        self.assertFalse(rt.get("last_hit"))
 
 
 if __name__ == "__main__":

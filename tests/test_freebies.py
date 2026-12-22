@@ -90,7 +90,7 @@ class FreebiesActionTests(unittest.TestCase):
     def script_pack(self, banked):
         wrapper = self
 
-        def find_pack(img, generation):
+        def find_pack(img):
             return object(), wrapper.pack(banked[0])
 
         self.feature._find_pack = Mock(side_effect=find_pack)
@@ -146,7 +146,7 @@ class FreebiesActionTests(unittest.TestCase):
         self.stats.get_gem_statistics.assert_not_called()
 
     def test_full_gauge_without_a_claim_logs_failure_and_dumps(self):
-        def open_store(generation):
+        def open_store():
             self.feature._ctx["visit_fill"] = 1.0
             return object()
         self.feature._open_store = open_store
@@ -157,7 +157,7 @@ class FreebiesActionTests(unittest.TestCase):
                             for c in self.feature.bot_log.call_args_list))
 
     def test_partial_gauge_without_a_claim_is_a_normal_visit(self):
-        def open_store(generation):
+        def open_store():
             self.feature._ctx["visit_fill"] = 0.5
             return object()
         self.feature._open_store = open_store
@@ -173,14 +173,14 @@ class FreebiesActionTests(unittest.TestCase):
             {"found": True, "score": 1, "cx": 166, "cy": 400},
             self.hit,
         ]
-        self.assertIsNotNone(self.real_open_store(None))
+        self.assertIsNotNone(self.real_open_store())
         self.assertEqual([c.args[:2] for c in self.feature.tap.call_args_list],
                          [(450, 1512), (166, 400)])
         self.feature.get_screen.assert_called_with(
             "wf_scr", max_age=0.0, force=True, color=True)
 
     def test_store_scrolls_stay_in_the_left_margin_strip(self):
-        self.feature._scroll_to_top(None)
+        self.feature._scroll_to_top()
         calls = self.feature.scroll_down.call_args_list
         self.assertTrue(calls)
         for call in calls:
@@ -192,7 +192,7 @@ class FreebiesActionTests(unittest.TestCase):
         x1, y1, x2, y2 = self.settings.FREEBIES_CLAIM_ROI
         self.assertGreater(y1 + 20, 158)
         self.feature.scroll_down.return_value = True
-        self.assertTrue(self.feature._scroll_to_top(None))
+        self.assertTrue(self.feature._scroll_to_top())
         calls = self.feature.scroll_down.call_args_list
         self.assertTrue(calls)
         for call in calls:
@@ -283,7 +283,7 @@ class FreebiesActionTests(unittest.TestCase):
         self.feature.read_pack.return_value = None
         state = {"cancelled": False}
 
-        def find_pack(img, generation):
+        def find_pack(img):
             state["cancelled"] = True
             return None, None
 
