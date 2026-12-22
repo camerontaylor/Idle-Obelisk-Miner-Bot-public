@@ -708,7 +708,7 @@ class WatcherTriggerTests(unittest.TestCase):
             self.w.on_watcher_hit("x", "one")
             self.w.on_watcher_hit("x", "two")
             queued.assert_called_once_with("w", priority="normal", expires_s=None,
-                                           source="watcher x", origin="watcher")
+                                           source="watcher x", origin="watcher", watcher_hit="one")
             rt["watcher_fired_ts"]["x"] -= 16
             self.w.on_watcher_hit("x", "three")
             self.assertEqual(queued.call_count, 2)
@@ -884,6 +884,48 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertEqual(rt["run_count"], 1)
         self.assertLess(rt["next_due_ts"], time.time() + 70)
         self.assertGreater(rt["next_due_ts"], time.time() + 50)
+
+
+class WatcherHitFallbackTests(unittest.TestCase):
+    """A watcher-started run that only sent inputs, or only noted the
+    close-menu if, records the watcher's own hit text."""
+    setUp = TriggerQueueTests.setUp
+
+    def run_hit(self, slug, watcher, hit, steps=None):
+        from config import config_workflows as cw
+        wf = dict(cw.WORKFLOWS[slug])
+        if steps is not None:
+            wf["steps"] = wf["steps"][:steps]
+        self.w.cfg_wf.WORKFLOWS = {slug: wf}
+        self.w.get_screen.return_value = (object(), 900, 1600)
+        self.w.find_template.return_value = {"found": True, "score": 1.0, "cx": 10, "cy": 20}
+
+        def fake_tap(*_args, **_kwargs):
+            self.w._lock_at_input()
+            return True
+
+        def fake_click(_step, _wf):
+            return self.w.tap(1, 2)
+
+        self.w.tap.side_effect = fake_tap
+        with patch.dict(self.w._STEP_EXECUTORS, {"click_template": fake_click}):
+            self.w.on_watcher_hit(watcher, hit)
+            self.w._scheduler_tick()
+        rt = self.w.state.workflows[slug]
+        self.assertEqual(rt["last_status"], "ok")
+        self.assertEqual(rt["run_count"], 1)
+        self.assertEqual(rt["hits_today"], 1)
+        self.assertEqual(rt["last_hit"], hit)
+        self.w.tap.assert_called()
+
+    def test_stats_panel_open_records_the_watcher_hit(self):
+        self.run_hit("stats_panel_open", "stats_panel_closed", "stats panel collapsed")
+
+    def test_challenge_claim_close_menu_only_records_the_watcher_hit(self):
+        self.run_hit("challenge_claim", "challenge_ready", "challenge ready", steps=1)
+
+    def test_buff_totem_close_menu_only_records_the_watcher_hit(self):
+        self.run_hit("buff_totem", "buff_bomb_recharge", "bomb recharge buff", steps=1)
 
 
 if __name__ == "__main__":

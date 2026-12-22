@@ -98,6 +98,7 @@ _queue_executing = [None]             # queue slug currently inside _run_workflo
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
 _numbers = {}                         # read_number values of the current top-level run (key -> int)
 _run_hits = []                        # what the check steps of the current top-level run found to do
+_run_input = threading.local()        # active: a queue run on this thread; sent: it sent an input
 _step_runs = {}                       # id(step) -> executions in the current top-level run (max_times)
 _run_yield = [None]                   # yield_urgent: the urgent trigger(s) the top-level run gave way to
 _run_abort = [False]                  # stuck guard / fail_wf: end the top-level run even through
@@ -3731,12 +3732,16 @@ class _LockAtInput(BaseException):
 _lazy = threading.local()   # .run: the lock-free run of this thread (dict) or None
 
 
-def _lock_at_input():
+def _lock_at_input(sent: bool = True):
     """core.tapper lock hook: a no-op except in the thread of a lock-free
     workflow run that has not taken the lock yet. Takes it (named for the
     run's workflow, so the floors acquire hook tells floor_manager apart)
     or raises _LockAtInput. Runs before the floors input hook, so a restore
-    the acquire hook marks due still goes out before this first input."""
+    the acquire hook marks due still goes out before this first input.
+    `sent` is false when take_lock() called this before knowing whether a
+    tap follows."""
+    if sent and getattr(_run_input, "active", False):
+        _run_input.sent = True
     run = getattr(_lazy, "run", None)
     if run is None or run["held"]:
         return
@@ -3764,7 +3769,7 @@ def take_lock():
     """Take the action lock before a step's first tap when it saves
     something first (e.g. marks a notice attempted). Raises the internal
     _LockAtInput to busy/paused/rerun the run exactly like the tap hook."""
-    _lock_at_input()
+    _lock_at_input(False)
 
 
 def _install_lock_hook():
@@ -4184,6 +4189,11 @@ def _note_hit(reason: str):
     _run_hits.append(str(reason))
 
 
+def _only_close_menu_hit() -> bool:
+    """True when the run noted only top-level if hits for the close-menu X."""
+    return bool(_run_hits) and all("menu/close_menu_tpl" in reason for reason in _run_hits)
+
+
 def _today() -> str:
     return time.strftime("%Y-%m-%d", time.localtime())
 
@@ -4382,7 +4392,7 @@ def _trigger_age(entry: dict, now: float) -> float:
 
 
 def _new_trigger(source: str, priority: str, expires_s, now: float, manual: bool = False,
-                 origin: str = None) -> dict:
+                 origin: str = None, watcher_hit: str = None) -> dict:
     try:
         expires = float(expires_s) if expires_s not in (None, "") else TRIGGER_EXPIRES_S
     except (TypeError, ValueError):
@@ -4391,7 +4401,8 @@ def _new_trigger(source: str, priority: str, expires_s, now: float, manual: bool
             "state": "queued",          # "queued" | "running" (taken off the queue for a run)
             "source": source, "priority": priority, "expires_s": max(1.0, expires),
             "attempts": 0, "last": "", "again": None, "manual": bool(manual),
-            "origin": origin or ("manual" if manual else "feature")}
+            "origin": origin or ("manual" if manual else "feature"),
+            "watcher_hit": watcher_hit or ""}
 
 
 def _mark_manual(entry: dict, now: float):
@@ -4565,6 +4576,9 @@ def _trigger_result(slug, result, started_ts=None):
             if again is not None:        # coalesce: still one pending run
                 if again["priority"] == "urgent":
                     entry["priority"] = "urgent"
+                if again.get("origin") == "watcher" and entry.get("origin") == "watcher" \
+                        and again.get("watcher_hit"):
+                    entry["watcher_hit"] = again["watcher_hit"]
                 if again.get("manual") and not entry.get("manual"):
                     entry["manual"] = True
                     entry["origin"] = again.get("origin", "manual")
@@ -4660,6 +4674,7 @@ def _run_queue() -> bool:
             triggered_run = (entry is not None and entry.get("state") == "running"
                              and not entry.get("manual"))
             needs_auto = triggered_run and entry.get("origin") == "watcher"
+            watcher_hit = entry.get("watcher_hit") if entry and entry.get("origin") == "watcher" else ""
             _queue_executing[0] = slug
         state.delve_claim_run = claim_token
         if claim_token:
@@ -4667,11 +4682,18 @@ def _run_queue() -> bool:
             # a retried claim cannot leave a stale token behind.
             state.delve_claim_token = claim_token
         try:
+            inputs_sent = False
             try:
                 run_kwargs = dict(manual=True, triggered=triggered_run)
                 if needs_auto:
                     run_kwargs["needs_auto"] = True
-                result = _run_workflow(slug, wf, **run_kwargs)
+                _run_input.sent = False
+                _run_input.active = True
+                try:
+                    result = _run_workflow(slug, wf, **run_kwargs)
+                finally:
+                    _run_input.active = False
+                    inputs_sent = bool(getattr(_run_input, "sent", False))
             finally:
                 state.delve_claim_run = None
             if claim_token and result == "ok":
@@ -4688,6 +4710,11 @@ def _run_queue() -> bool:
             rt["last_run_ts"] = time.time()
             if result == "ok":
                 rt["run_count"] = rt.get("run_count", 0) + 1
+                # A watcher run's own note ("stats panel open") is the hit
+                # when the workflow only sent inputs without noting one, or
+                # only cleared the close-menu X its checks found.
+                if watcher_hit and inputs_sent and (not _run_hits or _only_close_menu_hit()):
+                    _run_hits[:] = [watcher_hit]
             if result == "off":
                 rt["next_due_ts"] = 0.0
             elif _timer_trigger(wf) is not None and result not in ("busy", "no_game", "paused"):
@@ -4873,17 +4900,17 @@ def on_watcher_hit(name: str, hit=None):
                 break
         if chosen is None:
             continue
+        message = hit if isinstance(hit, str) else repr(hit)
+        if len(message) > 120:
+            message = message[:117] + "..."
         queued = queue_run(slug, priority=chosen.get("priority") or "normal",
                            expires_s=chosen.get("expires_s"), source=f"watcher {name}",
-                           origin="watcher")
+                           origin="watcher", watcher_hit=message)
         if queued:
             with state.workflows_lock:
                 rt = state.workflows.get(slug)
                 if rt is not None:
                     rt.setdefault("watcher_fired_ts", {})[name] = now
-        message = hit if isinstance(hit, str) else repr(hit)
-        if len(message) > 120:
-            message = message[:117] + "..."
         bot_log(f"[WATCH] {name}: hit ({message}) -> {slug} "
                 f"{'queued' if queued else 'not queued'}", "TXT")
 
@@ -5073,7 +5100,7 @@ def claim_token_pending(slug: str, token) -> bool:
 
 
 def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str = "a feature",
-              claim_token=None, origin: str = "feature") -> bool:
+              claim_token=None, origin: str = "feature", watcher_hit: str = None) -> bool:
     """Trigger a run (Founders after a claim, a trigger_workflow step). It
     queues while a workflow is running (the run waits its turn) and survives
     a busy lock or a missing game until `expires_s` (default
@@ -5104,12 +5131,12 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
         entry = _triggers.get(slug)
         if entry is None:
             _triggers[slug] = _new_trigger(source, priority, expires_s, now,
-                                           manual=manual, origin=origin)
+                                           manual=manual, origin=origin, watcher_hit=watcher_hit)
             _triggers[slug]["claim_token"] = claim_token
             outcome = "queued"
         elif entry["state"] == "running" and _queue_executing[0] == slug and entry["again"] is None:
             entry["again"] = _new_trigger(source, priority, expires_s, now,
-                                          manual=manual, origin=origin)
+                                          manual=manual, origin=origin, watcher_hit=watcher_hit)
             entry["again"]["claim_token"] = claim_token
             outcome = "queued once more (target running)"
         else:
@@ -5118,6 +5145,8 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
                 _mark_manual(pending, now)
             elif origin == "feature" and pending.get("origin") == "watcher":
                 pending["origin"] = "feature"
+            if origin == "watcher" and pending.get("origin") == "watcher" and watcher_hit:
+                pending["watcher_hit"] = watcher_hit
             if priority == "urgent":
                 pending["priority"] = "urgent"
             if claim_token:
