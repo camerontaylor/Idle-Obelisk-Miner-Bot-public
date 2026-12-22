@@ -4140,22 +4140,66 @@ def _hits_path():
     return None if temp is None else temp / "watch_hits.json"
 
 
+_HIT_KEYS = ("last_hit_ts", "last_hit", "hits_day", "hits_today")
+_FEATURE_HITS = frozenset(("star_catcher", "smart_craft"))
+STAR_HIT_SAVE_INTERVAL_S = 5.0
+_hits_last_save_ts = 0.0
+_HITS_SAVE_LOCK = threading.Lock()
+
+
+def _entry_hit(entry: dict, reason: str, count: int = 1):
+    """Add hits to one runtime entry (caller holds workflows_lock)."""
+    today = _today()
+    if entry.get("hits_day") != today:
+        entry["hits_day"], entry["hits_today"] = today, 0
+    entry["hits_today"] = int(entry.get("hits_today", 0) or 0) + int(count)
+    entry["last_hit_ts"] = time.time()
+    entry["last_hit"] = str(reason)
+
+
+def _hit_snapshot(entry: dict) -> dict:
+    return {key: entry[key] for key in _HIT_KEYS if key in entry}
+
+
+def _hits_snapshot_locked() -> dict:
+    snapshot = {}
+    for name, entry in state.workflows.items():
+        if isinstance(entry, dict) and entry.get("last_hit_ts"):
+            snapshot[name] = _hit_snapshot(entry)
+    extra = getattr(state, "watch_hits", None)
+    if isinstance(extra, dict):
+        for name, entry in extra.items():
+            if isinstance(entry, dict) and entry.get("last_hit_ts"):
+                snapshot[name] = _hit_snapshot(entry)
+    return snapshot
+
+
 def _record_hits(slug: str, wf: dict, rt: dict):
     """After a top-level run (caller holds workflows_lock): count a hit of a
     workflow (every workflow records hits). Returns a snapshot to persist, or
     None."""
     if not _run_hits or not isinstance(wf, dict):
         return None
-    today = _today()
-    if rt.get("hits_day") != today:
-        rt["hits_day"], rt["hits_today"] = today, 0
-    rt["hits_today"] = int(rt.get("hits_today", 0)) + 1
-    rt["last_hit_ts"] = time.time()
-    rt["last_hit"] = _run_hits[0]
+    _entry_hit(rt, _run_hits[0], 1)
     _log(f"[WATCH] {slug}: hit ({'; '.join(_run_hits)}); {rt['hits_today']} today", wf)
-    return {name: {key: entry[key] for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today")
-                   if key in entry}
-            for name, entry in state.workflows.items() if entry.get("last_hit_ts")}
+    return _hits_snapshot_locked()
+
+
+def record_watch_hit(name: str, count: int = 1, reason: str = "", min_interval_s: float = 0.0) -> bool:
+    """Record a hit for a non-workflow row (Stars, Smart Craft) in the same
+    persistent record as workflow hits. Returns True when the file was written."""
+    n = int(count)
+    if n <= 0:
+        return False
+    with state.workflows_lock:
+        extra = getattr(state, "watch_hits", None)
+        if not isinstance(extra, dict):
+            extra = {}
+            state.watch_hits = extra
+        entry = extra.setdefault(name, {})
+        _entry_hit(entry, reason or f"{name} x{n}", n)
+        snapshot = _hits_snapshot_locked()
+    return _save_hits(snapshot, min_interval_s=min_interval_s)
 
 
 WATCH_LATE_LOG_S = 30.0
@@ -4184,16 +4228,26 @@ def _note_lateness(slug: str, wf: dict, rt: dict, due_ts: float, started_ts: flo
         _log(f"[WATCH] {slug}: started {late:.0f}s late", wf)
 
 
-def _save_hits(snapshot):
+def _save_hits(snapshot, min_interval_s: float = 0.0):
+    global _hits_last_save_ts
     path = _hits_path()
     if snapshot is None or path is None:
-        return
-    try:
-        from config.json_store import atomic_write_json
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(path, snapshot)
-    except Exception as exc:
-        _log(f"[WATCH] could not save {path.name}: {type(exc).__name__}: {exc}")
+        return False
+    with _HITS_SAVE_LOCK:
+        with state.workflows_lock:
+            snapshot = _hits_snapshot_locked()
+        now = time.monotonic()
+        if min_interval_s and _hits_last_save_ts and now - _hits_last_save_ts < float(min_interval_s):
+            return False
+        try:
+            from config.json_store import atomic_write_json
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(path, snapshot)
+            _hits_last_save_ts = now
+            return True
+        except Exception as exc:
+            _log(f"[WATCH] could not save {path.name}: {type(exc).__name__}: {exc}")
+            return False
 
 
 def _load_hits():
@@ -4208,11 +4262,20 @@ def _load_hits():
         _log(f"[WATCH] could not read {path.name}: {type(exc).__name__}: {exc}")
         return
     with state.workflows_lock:
-        for slug, saved in (data or {}).items():
-            rt = state.workflows.get(slug)
-            if rt is not None and isinstance(saved, dict):
-                rt.update({key: saved[key] for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today")
-                           if key in saved})
+        extra = getattr(state, "watch_hits", None)
+        if not isinstance(extra, dict):
+            extra = {}
+            state.watch_hits = extra
+        for name, saved in (data or {}).items():
+            if not isinstance(saved, dict):
+                continue
+            if name in _FEATURE_HITS:
+                entry = extra.setdefault(name, {})
+                entry.update({key: saved[key] for key in _HIT_KEYS if key in saved})
+                continue
+            rt = state.workflows.get(name)
+            if rt is not None:
+                rt.update({key: saved[key] for key in _HIT_KEYS if key in saved})
 
 
 def _apply_defer(rt):

@@ -111,14 +111,6 @@ def _referenced_workflows(wf):
     return out
 
 
-def _helper_slugs(workflows):
-    """Every workflow slug another workflow calls or triggers."""
-    helpers = set()
-    for wf in (workflows or {}).values():
-        helpers.update(_referenced_workflows(wf))
-    return helpers
-
-
 def _frame_age():
     """Seconds since the frame loop published a frame; None before the first."""
     try:
@@ -127,6 +119,17 @@ def _frame_age():
         return round(max(0.0, age), 1) if math.isfinite(age) else None
     except Exception:
         return None
+
+
+def _hit_fields(entry, today):
+    """Shared hit-record fields for a non-workflow row (Stars, Smart Craft)."""
+    entry = entry if isinstance(entry, dict) else {}
+    return {
+        "last_hit_ts": float(entry.get("last_hit_ts", 0.0) or 0.0),
+        "last_hit": entry.get("last_hit", ""),
+        "hits_today": (int(entry.get("hits_today", 0) or 0)
+                       if entry.get("hits_day") == today else 0),
+    }
 
 
 def build_state_dict():
@@ -146,6 +149,9 @@ def build_state_dict():
         with state.workflows_lock:
             items = [(slug, wf) for slug, wf in workflow_config.WORKFLOWS.items() if isinstance(wf, dict)]
             runtime = {slug: dict(rt) for slug, rt in state.workflows.items()}
+            watch_hits = {name: dict(entry)
+                          for name, entry in (getattr(state, "watch_hits", None) or {}).items()
+                          if isinstance(entry, dict)}
             running = state.workflows_running
             reload_status = state.workflows_reload_status
             reload_error = state.workflows_reload_error
@@ -156,7 +162,6 @@ def build_state_dict():
         except Exception:
             pending = {}
         watcher_says = _watcher_says()
-        helpers = _helper_slugs(workflow_config.WORKFLOWS)
         for slug, wf in items:
             rt = runtime.get(slug, {})
             next_due = float(rt.get("next_due_ts", 0.0))
@@ -170,7 +175,6 @@ def build_state_dict():
                 "inactive": bool(wf.get("inactive", False)),
                 "triggers": triggers,
                 "trigger_text": _trigger_text(triggers, watcher_says),
-                "helper": slug in helpers,
                 "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
                 "enabled": bool(rt.get("enabled", False)),
                 "next_due_ts": next_due,
@@ -260,25 +264,21 @@ def build_state_dict():
                 "enabled": getattr(state, "star_catcher_enabled", False),
                 "taps": getattr(state, "star_catcher_taps", 0),
                 "skipped": getattr(state, "star_catcher_skipped", 0),
-                "last_tap_ts": getattr(state, "star_catcher_last_tap_ts", 0.0),
                 "status": getattr(state, "star_catcher_status", ""),
                 "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
-                "taps_today": (int(getattr(state, "star_catcher_taps_today", 0) or 0)
-                               if getattr(state, "star_catcher_taps_day", "") == today else 0),
+                **_hit_fields(watch_hits.get("star_catcher"), today),
             },
             "smart_craft": {
                 "enabled": state.smart_craft_enabled,
                 "crafted": state.smart_craft_bars_crafted,
                 "bought": state.smart_craft_upgrades_bought,
-                "last_run_ts": state.smart_craft_last_run_ts,
                 "next_check_ts": state.smart_craft_next_check_ts,
                 "next_check_remaining": max(0, int(state.smart_craft_next_check_ts - now)),
                 "status": state.smart_craft_last_status,
                 "trip": state.smart_craft_trip,
                 "interval_s": float(getattr(s, "SMART_CRAFT_INTERVAL_S", 600.0)),
-                "runs_today": (int(getattr(state, "smart_craft_runs_today", 0) or 0)
-                               if getattr(state, "smart_craft_runs_day", "") == today else 0),
+                **_hit_fields(watch_hits.get("smart_craft"), today),
             },
             "items": {
                 "status": getattr(state, "items_last_status", ""),

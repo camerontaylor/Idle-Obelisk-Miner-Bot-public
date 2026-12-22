@@ -41,7 +41,6 @@ def _preview_workflows(now):
     from web import state_builder
     defs = config_workflows._DEFAULT_WORKFLOWS
     says = state_builder._watcher_says()
-    helpers = state_builder._helper_slugs(defs)
     replay = {
         "craft_and_buy": {
             "enabled": True, "running": True, "next_remaining": 220,
@@ -80,7 +79,6 @@ def _preview_workflows(now):
             "inactive": bool(wf.get("inactive", False)),
             "triggers": triggers,
             "trigger_text": state_builder._trigger_text(triggers, says),
-            "helper": slug in helpers,
             "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
             "enabled": enabled,
             "next_due_ts": now + remaining if remaining else 0,
@@ -144,12 +142,14 @@ MINIMAL = {
     "backend": {"capture_configured": "grpc", "capture_actual": "grpc",
                 "input_configured": "grpc", "input_actual": "grpc",
                 "degraded_s": None, "warn": False, "reason": ""},
-    "star_catcher": {"enabled": True, "taps": 500, "taps_today": 212, "skipped": 1,
-                     "last_tap_ts": time.time() - 40, "status": "watching", "interval_s": 0.43,
+    "star_catcher": {"enabled": True, "taps": 500, "skipped": 1,
+                     "last_hit_ts": time.time() - 40, "hits_today": 212,
+                     "status": "watching", "interval_s": 0.43,
                      "watchers": _preview_watchers(time.time())},
     "smart_craft": {**SCAN, "enabled": True, "crafted": 12, "bought": 3,
-                    "status": "ok: crafted 3", "last_run_ts": time.time() - 120,
-                    "interval_s": 600, "next_check_remaining": 480, "runs_today": 4, "trip": None},
+                    "status": "ok: crafted 3", "last_hit_ts": time.time() - 120,
+                    "hits_today": 4, "interval_s": 600, "next_check_remaining": 480,
+                    "trip": None},
     "items": {}, "emulator": {"enabled": False}, "notices": {**SCAN, "status": "Ready", "error": ""},
     "workflows": _preview_workflows(time.time()),
 }

@@ -155,3 +155,105 @@ test('On demand uses the shared + / - marker and remembers its fold across reloa
   assert.equal(h.elements.get('wf-demand').open, false);
   assert.equal(h.elements.get('tog-wf-demand').textContent, '+');
 });
+
+function commandHarness(){
+  let now=1000000, nextTimer=1, answer=true;
+  const timers=new Map(), listeners=new Map(), commands=[], confirms=[];
+  const context=vm.createContext({
+    io(){return {on(){},connect(){},emit(name,payload){if(name==='command')commands.push(payload.cmd);}};},
+    document:{
+      addEventListener(name,fn){(listeners.get(name)||listeners.set(name,[]).get(name)).push(fn);},
+      getElementById(){return null;},querySelector(){return null;},querySelectorAll(){return [];},
+    },
+    localStorage:{getItem(){return null;},setItem(){}},
+    setTimeout(fn,ms){const id=nextTimer++;timers.set(id,{fn,at:now+Number(ms||0)});return id;},
+    clearTimeout(id){timers.delete(id);},
+    confirm(msg){confirms.push(msg);return answer;},
+    showToast(){},
+    Date:{now:()=>now},
+  });
+  vm.runInContext(source,context);
+  context.initTips();
+  const advance=ms=>{
+    now+=ms;
+    let ran=true;
+    while(ran){ran=false;for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn();ran=true;}}
+  };
+  const toggle=(command,id)=>({id:id||'',dataset:command?{command}:{},disabled:false,
+    getAttribute(name){return name==='onclick'?'cmd("legacy")':'';},
+    closest(sel){return sel==='.switch'?this:null;}});
+  const click=target=>{
+    const event={target,prevented:false,stopped:false,
+      preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;}};
+    for(const fn of listeners.get('click')||[]){fn(event);if(event.stopped)break;}
+    return event;
+  };
+  return {context,commands,confirms,advance,click,toggle,
+    answer(value){answer=value;},
+    setWorkflows(rows){vm.runInContext('botState='+JSON.stringify({workflows:rows}),context);}};
+}
+
+test('switch debounce is per command and suppresses only the same switch within 1.5 s',()=>{
+  const h=commandHarness();
+  const loot=h.toggle('wf_auto:lootbugs'), stars=h.toggle('star_catcher_toggle');
+  assert.equal(h.click(loot).stopped,false);
+  assert.equal(loot.disabled,true);
+  h.advance(700);
+  const again=h.click(loot);
+  assert.equal(again.prevented,true);
+  assert.equal(again.stopped,true);
+  const other=h.click(stars);
+  assert.equal(other.stopped,false, 'another switch is not blocked');
+  assert.equal(stars.disabled,true);
+  h.advance(850);                              // t=1550: lootbugs cooldown ended, stars still held to 2200
+  assert.equal(loot.disabled,false);
+  assert.equal(h.click(loot).stopped,false);
+  assert.equal(h.click(stars).stopped,true);
+});
+
+test('switch debounce falls back to an element id or legacy onclick key',()=>{
+  const h=commandHarness();
+  const byId=h.toggle('', 'custom-switch');
+  assert.equal(h.click(byId).stopped,false);
+  h.advance(200);
+  assert.equal(h.click(byId).stopped,true);
+  const legacy={dataset:{},id:'',disabled:false,
+    getAttribute(name){return name==='onclick'?'cmd("legacy_action")':'';},
+    closest(sel){return sel==='.switch'?this:null;}};
+  const fresh=h.toggle('', 'other-switch');
+  assert.equal(h.click(legacy).stopped,false);
+  assert.equal(h.click(fresh).stopped,false);
+  h.advance(100);
+  assert.equal(h.click(legacy).stopped,true);
+});
+
+test('prestige runs and turning Auto Prestige on ask before sending; other commands do not',()=>{
+  const h=commandHarness();
+  h.answer(false);
+  for(const command of ['wf_run:prestige','wf_run:auto_prestige','wf_auto:auto_prestige']){
+    h.context.cmd(command);
+  }
+  assert.equal(h.commands.length,0);
+  assert.equal(h.confirms.length,3);
+  assert.match(h.confirms[0],/Run the Prestige workflow now/);
+  assert.match(h.confirms[1],/Run the Auto Prestige workflow now/);
+  assert.match(h.confirms[2],/Turn Auto Prestige on/);
+  h.answer(true);
+  h.context.cmd('wf_run:prestige');
+  h.context.cmd('wf_run:auto_prestige');
+  assert.deepEqual(h.commands,['wf_run:prestige','wf_run:auto_prestige']);
+  assert.equal(h.confirms.length,5);
+  h.commands.length=0; h.confirms.length=0;
+  h.context.cmd('wf_auto:lootbugs');
+  h.context.cmd('wf_run:lootbugs');
+  h.context.cmd('wf_auto:prestige');
+  h.context.cmd('automation_pause');
+  assert.equal(h.confirms.length,0);
+  assert.deepEqual(h.commands,['wf_auto:lootbugs','wf_run:lootbugs','wf_auto:prestige','automation_pause']);
+  h.setWorkflows([{slug:'auto_prestige',enabled:true}]);
+  h.context.cmd('wf_auto:auto_prestige');
+  assert.equal(h.confirms.length,0, 'turning Auto Prestige off needs no confirmation');
+  h.setWorkflows([{slug:'auto_prestige',enabled:false}]);
+  h.context.cmd('wf_auto:auto_prestige');
+  assert.equal(h.confirms.length,1, 'turning it on confirms again after it was off');
+});

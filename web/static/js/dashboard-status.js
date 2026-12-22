@@ -264,15 +264,22 @@ function updateHomeRuntime(d, isConnected){
   }
   const busy=!!(d.action_lock||{}).locked;
   const wf=runningWorkflowName(d);
-  let nowText;
-  if(d.automation_paused) nowText=busy?'pausing'+(wf?' ('+wf+')':''):'paused';
-  else if(!d.game_running) nowText='game not running';
-  else if(wf) nowText=wf;
-  else nowText=busy?'an action':'idle';
-  const parts=['Now: '+nowText];
-  const next=nextScheduled(d);
-  if(next) parts.push('Next: '+next.name+(next.queued?' (queued)':(next.rem>0?' in '+fmtSec(next.rem):' now')));
-  else parts.push('Next: '+(hasEnabledWatcher(d)?'waits for a trigger':'nothing scheduled'));
+  const parts=[];
+  if(d.automation_paused){
+    const stateText=busy
+      ? 'Now: Paused (finishing '+(wf||'the current action')+')'
+      : 'Now: Paused';
+    parts.push(stateText,'runs continue after resume');
+  }else{
+    let nowText;
+    if(!d.game_running) nowText='game not running';
+    else if(wf) nowText=wf;
+    else nowText=busy?'an action':'idle';
+    parts.push('Now: '+nowText);
+    const next=nextScheduled(d);
+    if(next) parts.push('Next: '+next.name+(next.queued?' (queued)':(next.rem>0?' in '+fmtSec(next.rem):' now')));
+    else parts.push('Next: '+(hasEnabledWatcher(d)?'waits for a trigger':'nothing scheduled'));
+  }
   const warns=[];
   const be=backendInfo(d);
   if(be.show) warns.push('fallback '+be.off.join(', '));
@@ -349,9 +356,15 @@ function pauseTap(){
 }
 
 /* ============ WORKFLOWS: one unified list ============
-   Rows with triggers, joined by Stars and Smart Craft, sorted running, queued,
-   on, off (saved order within a group); rows without triggers or inactive
-   workflows fold under On demand. */
+   Rows with triggers, joined by Stars and Smart Craft; rows without triggers
+   or inactive workflows fold under On demand. Row order is snapshotted at
+   page load, when the Workflows tab is opened, or when the set of rows
+   changes: on rows first, then off rows, saved order within each group (On
+   demand keeps saved order). Running/queued only change the badge and
+   border, never the order. While a pointer is down on the list, and for
+   400 ms after it lifts, state updates do not touch the list; the newest
+   state is rendered once afterwards, so a command stays on the row where
+   the touch started. */
 function _wfHasTimer(wf){
   return Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.every_s!=null);
 }
@@ -367,14 +380,149 @@ function _wfStatus(wf){
   if(wf.trigger_pending) return 'queued';
   return '';
 }
-function _wfRank(wf){
-  if(wf.running) return 0;
-  if(wf.trigger_pending) return 1;
-  return (wf.enabled && !wf.inactive)?2:3;
+const WF_LIST_HOLD_MS=400;
+let wfListOrderReady=false, wfListOrderKey='';
+let wfListMainOrder=[], wfListDemandOrder=[];
+let wfListLastData=null, wfListPendingData=null;
+let wfListPointerDown=false, wfListPointerUpAt=0, wfListRenderTimer=null;
+
+function _wfIsListTarget(target){
+  try{
+    return !!(target && target.closest
+      && (target.closest('#wf-rows') || target.closest('#wf-demand-rows') || target.closest('#wf-demand')));
+  }catch(e){ return false; }
 }
-function _sortRows(rows, rank){
-  return rows.map((row,index)=>({row,index,rank:rank(row)}))
-    .sort((a,b)=>a.rank-b.rank||a.index-b.index).map(entry=>entry.row);
+function _wfMembershipKey(d){
+  const list=Array.isArray(d&&d.workflows)?d.workflows:[];
+  const active=[], demand=[];
+  for(const wf of list){
+    if(!wf || typeof wf!=='object') continue;
+    const key='wf:'+String(wf.slug);
+    if(_wfHasTriggers(wf) && !wf.inactive) active.push(key); else demand.push(key);
+  }
+  return active.join('|')+'||'+demand.join('|');
+}
+function _wfComputeOrder(d){
+  const list=Array.isArray(d&&d.workflows)?d.workflows:[];
+  const base=new Map();
+  let index=0;
+  for(const wf of list){
+    if(wf && typeof wf==='object') base.set('wf:'+String(wf.slug), index++);
+  }
+  base.set('stars', index++);
+  base.set('smart', index++);
+  const active=[], demand=[];
+  for(const wf of list){
+    if(!wf || typeof wf!=='object') continue;
+    const item={key:'wf:'+String(wf.slug), on:!!wf.enabled};
+    if(_wfHasTriggers(wf) && !wf.inactive) active.push(item); else demand.push(item);
+  }
+  active.push({key:'stars', on:!!((d&&d.star_catcher)||{}).enabled});
+  active.push({key:'smart', on:!!((d&&d.smart_craft)||{}).enabled});
+  wfListMainOrder=active.map((item,order)=>({item,order}))
+    .sort((a,b)=>(a.item.on===b.item.on?0:(a.item.on?-1:1))
+      || (base.get(a.item.key)-base.get(b.item.key)) || (a.order-b.order))
+    .map(entry=>entry.item.key);
+  wfListDemandOrder=demand.map(item=>item.key);
+  wfListOrderKey=_wfMembershipKey(d);
+  wfListOrderReady=true;
+}
+function _wfSyncOrder(d){
+  const key=_wfMembershipKey(d);
+  if(!wfListOrderReady || key!==wfListOrderKey) _wfComputeOrder(d);
+}
+function _wfRenderWorkflows(d){
+  const container=document.getElementById('wf-rows');
+  if(!container)return;
+  const list=Array.isArray(d&&d.workflows)?d.workflows:[];
+  const now=Date.now()/1000;
+  const activeMap=new Map(), demandMap=new Map();
+  for(const wf of list){
+    if(!wf || typeof wf!=='object') continue;
+    const slug=String(wf.slug);
+    if(_wfHasTriggers(wf) && !wf.inactive) activeMap.set(slug,wf); else demandMap.set(slug,wf);
+  }
+  const activeParts=[];
+  if(list.length===0) activeParts.push('<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>');
+  const activeSeen=new Set();
+  for(const key of wfListMainOrder){
+    if(key==='stars') activeParts.push(_starsRowHtml(d,now));
+    else if(key==='smart') activeParts.push(_smartCraftRowHtml(d,now));
+    else if(key.startsWith('wf:')){
+      const slug=key.slice(3), wf=activeMap.get(slug);
+      if(wf){ activeParts.push(_workflowRowHtml(wf,{now,toggle:true,run:true,demand:false})); activeSeen.add(slug); }
+    }
+  }
+  // Safety net for a row whose membership arrived with a deferred layout.
+  for(const [slug,wf] of activeMap){
+    if(!activeSeen.has(slug)) activeParts.push(_workflowRowHtml(wf,{now,toggle:true,run:true,demand:false}));
+  }
+  setStatusMarkup(container,activeParts.join(''));
+
+  const demand=document.getElementById('wf-demand');
+  const demandCount=document.getElementById('wf-demand-count');
+  const demandContainer=document.getElementById('wf-demand-rows');
+  if(!demand)return;
+  demand.hidden=demandMap.size===0;
+  if(demandCount) demandCount.textContent='On demand ('+demandMap.size+')';
+  if(demandContainer){
+    const demandParts=[], demandSeen=new Set();
+    for(const key of wfListDemandOrder){
+      if(!key.startsWith('wf:')) continue;
+      const slug=key.slice(3), wf=demandMap.get(slug);
+      if(wf){
+        demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,run:true,demand:true}));
+        demandSeen.add(slug);
+      }
+    }
+    for(const [slug,wf] of demandMap){
+      if(!demandSeen.has(slug)) demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,run:true,demand:true}));
+    }
+    setStatusMarkup(demandContainer,demandParts.join(''));
+  }
+}
+function _wfFlushRender(){
+  wfListRenderTimer=null;
+  if(wfListPointerDown || wfListPendingData===null) return;
+  const wait=wfListPointerUpAt+WF_LIST_HOLD_MS-Date.now();
+  if(wait>0){ _wfScheduleRender(wait); return; }
+  const latest=wfListPendingData;
+  wfListPendingData=null;
+  _wfRenderWorkflows(latest);
+}
+function _wfScheduleRender(delay){
+  if(wfListRenderTimer) clearTimeout(wfListRenderTimer);
+  wfListRenderTimer=setTimeout(_wfFlushRender,Math.max(0,delay));
+}
+function _wfRequestRender(d){
+  wfListPendingData=d;
+  if(wfListPointerDown) return;
+  const wait=wfListPointerUpAt+WF_LIST_HOLD_MS-Date.now();
+  if(wait>0){
+    if(!wfListRenderTimer) _wfScheduleRender(wait);
+    return;
+  }
+  if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
+  const latest=wfListPendingData;
+  wfListPendingData=null;
+  _wfRenderWorkflows(latest);
+}
+function _wfListPointerDown(event){
+  const target=event&&event.target;
+  if(!_wfIsListTarget(target)) return;
+  wfListPointerDown=true;
+  if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
+}
+function _wfListPointerUp(){
+  if(!wfListPointerDown) return;
+  wfListPointerDown=false;
+  wfListPointerUpAt=Date.now();
+  if(wfListPendingData!==null) _wfScheduleRender(WF_LIST_HOLD_MS);
+}
+function _wfRecomputeOnView(){
+  if(!wfListLastData) return;
+  _wfComputeOrder(wfListLastData);
+  _wfRequestRender(wfListLastData);
 }
 function _wfLastText(wf, now){
   const hits=Number(wf.hits_today)||0;
@@ -398,7 +546,7 @@ function _wfTitle(wf){
   return lines.join('\n');
 }
 function _switchHtml(on, command, label, title){
-  return `<button class="switch wf-switch${on?' on':''}" type="button" role="switch" aria-checked="${on?'true':'false'}" aria-label="${esc(label)}" title="${esc(title)}" onclick="cmd(${jsArg(command)})"></button>`;
+  return `<button class="switch wf-switch${on?' on':''}" type="button" role="switch" aria-checked="${on?'true':'false'}" data-command="${esc(command)}" aria-label="${esc(label)}" title="${esc(title)}" onclick="cmd(${jsArg(command)})"></button>`;
 }
 function _workflowRowHtml(wf, opts){
   const now=opts.now, on=!!wf.enabled, status=_wfStatus(wf);
@@ -442,8 +590,8 @@ function _featureRowHtml(opts){
 }
 function _starsRowHtml(d, now){
   const st=d.star_catcher||{}, on=!!st.enabled;
-  const ts=Number(st.last_tap_ts)||0;
-  const last=(ts?'last tap '+fmtAgo(now-ts)+' ago':'no tap yet')+` \u00B7 ${Number(st.taps_today)||0} today`;
+  const ts=Number(st.last_hit_ts)||0;
+  const last=(ts?'last tap '+fmtAgo(now-ts)+' ago':'no tap yet')+` \u00B7 ${Number(st.hits_today)||0} today`;
   const desc=(st.status?'Last check: '+st.status+'\n':'')
     +`Taps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`;
   return _featureRowHtml({name:'Stars',on,command:'star_catcher_toggle',
@@ -456,10 +604,11 @@ function _smartCraftRowHtml(d, now){
     const rem=Math.max(0,Number(sc.next_check_remaining)||0);
     trigger+=' \u00B7 next in '+(rem>0?fmtSec(rem):'now');
   }
-  const ts=Number(sc.last_run_ts)||0;
+  const ts=Number(sc.last_hit_ts)||0;
+  const hits=Number(sc.hits_today)||0;
   const last=ts
-    ? `last: ${sc.status||'ran'}, ${fmtAgo(now-ts)} ago \u00B7 ${Number(sc.runs_today)||0} today`
-    : `no cycle yet \u00B7 ${Number(sc.runs_today)||0} today`;
+    ? `last: ${sc.status||'ran'}, ${fmtAgo(now-ts)} ago \u00B7 ${hits} today`
+    : `no cycle yet \u00B7 ${hits} today`;
   const trip=sc.trip?'\nFloor trip '+sc.trip.origin+' \u2192 '+sc.trip.floor:'';
   const desc=(sc.status?'Last cycle: '+sc.status:'No cycle yet')+trip
     +`\nCrafted: ${Number(sc.crafted)||0} bars \u00B7 bought: ${Number(sc.bought)||0} upgrades`;
@@ -469,45 +618,9 @@ function _smartCraftRowHtml(d, now){
 function updateWorkflows(d){
   const container=document.getElementById('wf-rows');
   if(!container)return;
-  const list=Array.isArray(d.workflows)?d.workflows:[];
-  const now=Date.now()/1000;
-  const activeRows=[], demandRows=[];
-  for(const wf of list){
-    if(!wf) continue;
-    if(!_wfHasTriggers(wf) || wf.inactive) demandRows.push(wf);
-    else activeRows.push(wf);
-  }
-  const starsOn=!!(d.star_catcher||{}).enabled, smartOn=!!(d.smart_craft||{}).enabled;
-  const entries=[
-    ...activeRows.map(wf=>({kind:'workflow',wf})),
-    {kind:'stars',on:starsOn},
-    {kind:'smart',on:smartOn},
-  ];
-  const entriesSorted=_sortRows(entries,entry=>entry.kind==='workflow'
-    ? _wfRank(entry.wf) : (entry.on?2:3));
-  let activeHtml='';
-  if(list.length===0) activeHtml+='<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>';
-  for(const entry of entriesSorted){
-    if(entry.kind==='stars') activeHtml+=_starsRowHtml(d,now);
-    else if(entry.kind==='smart') activeHtml+=_smartCraftRowHtml(d,now);
-    else activeHtml+=_workflowRowHtml(entry.wf,{now,toggle:true,run:true,demand:false});
-  }
-  setStatusMarkup(container,activeHtml);
-
-  const demand=document.getElementById('wf-demand');
-  const demandCount=document.getElementById('wf-demand-count');
-  const demandContainer=document.getElementById('wf-demand-rows');
-  if(!demand)return;
-  demand.hidden=demandRows.length===0;
-  if(demandCount) demandCount.textContent='On demand ('+demandRows.length+')';
-  if(demandContainer){
-    let demandHtml='';
-    for(const wf of _sortRows(demandRows,_wfRank)){
-      demandHtml+=_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,
-        run:true,demand:true});
-    }
-    setStatusMarkup(demandContainer,demandHtml);
-  }
+  wfListLastData=d;
+  _wfSyncOrder(d);
+  _wfRequestRender(d);
 }
 
 /* ============ WATCHERS (More diagnostics) ============
@@ -548,3 +661,15 @@ function updateWatcherList(d){
   }
   setStatusMarkup(container,html);
 }
+
+
+/* Pointer safety for the Workflows list: real touch, pointer and mouse events. */
+if(typeof document!=='undefined' && document.addEventListener){
+  for(const [name,fn] of [['pointerdown',_wfListPointerDown],['touchstart',_wfListPointerDown]]){
+    document.addEventListener(name,fn,true);
+  }
+  for(const name of ['pointerup','pointercancel','touchend','touchcancel']){
+    document.addEventListener(name,_wfListPointerUp,true);
+  }
+}
+if(typeof onViewChange==='function') onViewChange(view=>{ if(view==='workflows') _wfRecomputeOnView(); });

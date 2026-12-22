@@ -7,6 +7,7 @@
 */
 
 function renderWorkflowEditor(preserveOpen){
+  _wfeLoaded();
   const openState = preserveOpen || _wfeGetOpenState();
   const c = document.getElementById('wfe-container');
   const slugs = Object.keys(wfeData).sort((a,b)=>{
@@ -238,10 +239,12 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
     h += `<option value="false" ${on?'':'selected'}>No</option>`;
     h += `</select>`;
   } else if(f.type==='select'){
-    const dflt = (f.options||[]).length ? String(f.options[0]) : '';
+    const dflt = f.default !== undefined ? String(f.default)
+      : ((f.options||[]).length ? String(f.options[0]) : '');
+    const chosen = val==null ? dflt : String(val);
     h += `<select id="${id}" ${dataAttr} data-wfe-default="${esc(dflt)}" ${dis}>`;
     (f.options||[]).forEach(o=>{
-      const sel = (val===o || (o==='' && val==null))?'selected':'';
+      const sel = chosen===String(o) ? 'selected' : '';
       h += `<option value="${esc(o)}" ${sel}>${esc(o===''?(f.blankLabel||'(default)'):o)}</option>`;
     });
     h += `</select>`;

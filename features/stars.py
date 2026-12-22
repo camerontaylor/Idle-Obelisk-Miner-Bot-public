@@ -26,7 +26,6 @@ or the game is not running); the floor banner, sign rotation and all other
 checks are separate watchers after it in features/watch_list.py.
 """
 import collections
-import datetime
 import time
 
 import cv2
@@ -452,22 +451,19 @@ def _tap(targets, since, settle):
     tapped, skipped = results.count("tapped"), results.count("skipped")
     if tapped:
         state.star_catcher_taps = getattr(state, "star_catcher_taps", 0) + tapped
-        day = _today()
-        if getattr(state, "star_catcher_taps_day", "") != day:
-            state.star_catcher_taps_day = day
-            state.star_catcher_taps_today = 0
-        state.star_catcher_taps_today = getattr(state, "star_catcher_taps_today", 0) + tapped
-        state.star_catcher_last_tap_ts = time.time()
+        try:
+            from features import workflows as wf_mod
+            wf_mod.record_watch_hit(
+                "star_catcher", count=tapped,
+                reason=f"tapped {tapped} star" + ("s" if tapped != 1 else ""),
+                min_interval_s=wf_mod.STAR_HIT_SAVE_INTERVAL_S)
+        except Exception as exc:
+            _log(f"[CATCH] star hit record failed: {type(exc).__name__}: {exc}", "TXT")
     if skipped:
         state.star_catcher_skipped = getattr(state, "star_catcher_skipped", 0) + skipped
     _log(f"[CATCH] stars: {tapped} tap(s), {skipped} skipped (other input), "
          f"{len(results) - tapped - skipped} failed at {targets}")
     return tapped, skipped
-
-
-def _today():
-    """Local calendar day for the daily tap counter."""
-    return datetime.date.today().isoformat()
 
 
 class _Host:

@@ -20,7 +20,20 @@ socket.on('disconnect',()=>updateConnectionStatus(false));
 socket.on('connect_error',()=>updateConnectionStatus(false));
 socket.on('toast',(d)=>{if(d&&d.msg)showToast(d.msg,!!d.error);});
 
-function cmd(c){socket.emit('command',{cmd:c})}
+function cmd(c){
+  const command=String(c||'');
+  if(command==='wf_run:prestige' || command==='wf_run:auto_prestige'){
+    const name=command==='wf_run:prestige'?'Prestige':'Auto Prestige';
+    if(!confirm('Run the '+name+' workflow now? It can prestige and reset the run.')) return;
+  }else if(command==='wf_auto:auto_prestige'){
+    const wf=(Array.isArray(botState.workflows)?botState.workflows:[])
+      .find(row=>row && row.slug==='auto_prestige');
+    if(!wf || !wf.enabled){
+      if(!confirm('Turn Auto Prestige on? It can prestige automatically and reset the run.')) return;
+    }
+  }
+  socket.emit('command',{cmd:c});
+}
 
 /* ============ VIEWS ============
    One view at a time on phones (tabs in the top bar); from 1100 px the
@@ -101,10 +114,37 @@ function toggleCard(id) {
 /* Touch screens have no hover: tapping a status tile or row shows its tooltip.
    Feature switches send toggle commands and the new state arrives about a second
    later, so a switch ignores further taps for that long (a double tap would undo itself). */
+const SWITCH_DEBOUNCE_MS=1500;
+const switchCooldown=new Map();
+function _switchKey(toggle){
+  if(!toggle) return '';
+  return (toggle.dataset&&toggle.dataset.command) || toggle.id
+    || (toggle.getAttribute?toggle.getAttribute('onclick'):'') || '';
+}
 function initTips(){
   document.addEventListener('click',event=>{
     const toggle=event.target.closest&&event.target.closest('.switch');
-    if(toggle){toggle.disabled=true;setTimeout(()=>{toggle.disabled=false;},1500);}
+    if(!toggle) return;
+    const key=_switchKey(toggle), now=Date.now();
+    if(!key) return;
+    const until=switchCooldown.get(key)||0;
+    if(until>now){
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if(!toggle.disabled){
+        toggle.disabled=true;
+        setTimeout(()=>{toggle.disabled=false;},until-now);
+      }
+      return;
+    }
+    switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
+  },true);
+  document.addEventListener('click',event=>{
+    const toggle=event.target.closest&&event.target.closest('.switch');
+    if(toggle){
+      toggle.disabled=true;
+      setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+    }
   });
   document.addEventListener('click',event=>{
     const host=event.target.closest&&event.target.closest('[data-tip]');

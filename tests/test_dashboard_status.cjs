@@ -131,7 +131,7 @@ test('run state and pause button: running, pausing while an action runs, paused,
   assert.match(h.context.document.title,/WebUI \u{1F7E2}/u);
   h.state({...base,automation_paused:true,action_lock:{locked:true}});
   assert.equal(h.btn().dataset.state,'pausing');assert.match(h.label(),/Pausing/);
-  assert.match(h.elements.get('home-runtime').textContent,/^Now: pausing \(Craft All\) · /);
+  assert.match(h.elements.get('home-runtime').textContent,/^Now: Paused \(finishing Craft All\) · runs continue after resume · /);
   h.state({...base,workflows:[],automation_paused:true,action_lock:{locked:false}});
   assert.equal(h.btn().dataset.state,'paused');assert.equal(h.label(),'Resume');
   assert.equal(h.context.document.body.dataset.run,'paused');
@@ -210,9 +210,14 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
   h.status({started:true,game_running:true,automation_paused:true,action_lock:{locked:true},frame_age_s:null,
     workflows:[{slug:'craft',name:'Craft All',running:true,enabled:true,triggers:[{every_s:60}]}]});
   el=h.elements.get('home-runtime');
-  assert.match(el.textContent,/^Now: pausing \(Craft All\)/);
-  assert.match(el.textContent,/no new frame yet/);
+  assert.equal(el.textContent,'Now: Paused (finishing Craft All) · runs continue after resume' +
+    ' · Warning: no new frame yet');
   assert.ok(!el.textContent.includes('\n'));
+  h.status({started:true,game_running:true,automation_paused:true,action_lock:{locked:false},frame_age_s:0.4,
+    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
+      triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}]});
+  el=h.elements.get('home-runtime');
+  assert.equal(el.textContent,'Now: Paused · runs continue after resume');
   h.context.connected=false;
   h.status({started:true,game_running:true});
   el=h.elements.get('home-runtime');
@@ -250,9 +255,9 @@ test('workflow rows show server trigger_text, next timer, hit result and running
   assert.match(html,/Queued: manual run for 7 s \(2x busy\)/);
   assert.ok(html.includes('wf_auto:freebies'));
   assert.ok(html.includes('wf_run:freebies'));
+  assert.ok(html.indexOf('Freebies')<html.indexOf('Running One'));
   assert.ok(html.indexOf('Running One')<html.indexOf('Queued One'));
-  assert.ok(html.indexOf('Queued One')<html.indexOf('Freebies'));
-  assert.ok(html.indexOf('Freebies')<html.indexOf('Disabled One'));
+  assert.ok(html.indexOf('Queued One')<html.indexOf('Disabled One'));
 });
 
 test('the unified list joins Stars and Smart Craft, sorts active rows first and folds no-trigger or inactive rows under On demand',()=>{
@@ -261,15 +266,15 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
   const list=[
     {slug:'off_row',name:'Off Row',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
     {slug:'free',name:'Freebie Worker',trigger_text:'when the gauge is full',triggers:[{watcher:'freebie_gauge'}],enabled:true},
-    {slug:'helper_used',name:'Called Helper',trigger_text:'when stars appear',triggers:[{watcher:'exp_buff'}],helper:true,enabled:true},
+    {slug:'helper_used',name:'Called Helper',trigger_text:'when stars appear',triggers:[{watcher:'exp_buff'}],enabled:true},
     {slug:'queued_row',name:'Queued Row',trigger_text:'when a notice is visible',triggers:[{watcher:'notice_visible'}],enabled:true,
       trigger_pending:{source:'watcher notice_visible',priority:'normal',age_s:2}},
     {slug:'running_row',name:'Running Row',trigger_text:'when a star buff starts',triggers:[{watcher:'star_buff_start'}],enabled:true,running:true},
     {slug:'no_triggers',name:'On Demand Row',trigger_text:'on demand',triggers:[],enabled:false},
     {slug:'off_inactive',name:'Inactive Row',trigger_text:'every 1 min',triggers:[{every_s:60}],inactive:true,enabled:true},
   ];
-  context.updateWorkflows({workflows:list,star_catcher:{enabled:true,taps_today:212,last_tap_ts:now-40,taps:500,skipped:1,status:'watching'},
-    smart_craft:{enabled:false,interval_s:600,last_run_ts:now-120,status:'ok: crafted 3',runs_today:4,crafted:10,bought:2}});
+  context.updateWorkflows({workflows:list,star_catcher:{enabled:true,hits_today:212,last_hit_ts:now-40,taps:500,skipped:1,status:'watching'},
+    smart_craft:{enabled:false,interval_s:600,last_hit_ts:now-120,status:'ok: crafted 3',hits_today:4,crafted:10,bought:2}});
   const active=elements.get('wf-rows').innerHTML;
   assert.match(active,/Running Row/);
   assert.match(active,/Queued Row/);
@@ -277,10 +282,10 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
   assert.match(active,/Called Helper/);                                // a helper with triggers stays in the main list
   assert.ok(!active.includes('On Demand Row'));
   assert.ok(!active.includes('Inactive Row'));
-  assert.ok(active.indexOf('Running Row')<active.indexOf('Queued Row'));
-  assert.ok(active.indexOf('Queued Row')<active.indexOf('Freebie Worker'));
   assert.ok(active.indexOf('Freebie Worker')<active.indexOf('Called Helper'));
-  assert.ok(active.indexOf('Called Helper')<active.indexOf('Stars'));
+  assert.ok(active.indexOf('Called Helper')<active.indexOf('Queued Row'));
+  assert.ok(active.indexOf('Queued Row')<active.indexOf('Running Row'));
+  assert.ok(active.indexOf('Running Row')<active.indexOf('Stars'));
   assert.ok(active.indexOf('Stars')<active.indexOf('Off Row'));
   assert.ok(active.indexOf('Off Row')<active.indexOf('Smart Craft'));
   assert.match(active,/Stars[\s\S]*on every frame[\s\S]*last tap 40 s ago · 212 today/);
@@ -299,6 +304,98 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
   assert.ok(!folded.includes('wf_auto:off_inactive'));                 // no switch on an inactive row
   context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false},smart_craft:{enabled:false}});
   assert.equal(elements.get('wf-demand').hidden,true);
+});
+
+function workflowPointerHarness(){
+  let now=1000000, nextTimer=1;
+  const timers=new Map(), elements=new Map(), listeners=new Map();
+  let viewCb=null;
+  function element(id){
+    let html='';
+    return {id,dataset:{},style:{},hidden:false,textContent:'',writes:0,
+      get innerHTML(){return html;},
+      set innerHTML(v){html=String(v);this.writes++;},
+      querySelector(){return null;},
+      setAttribute(){},
+      classList:{add(){},remove(){},toggle(){},contains(){return false;}}};
+  }
+  const context=vm.createContext({fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
+    Date:{now:()=>now},
+    setTimeout(fn,ms){const id=nextTimer++;timers.set(id,{fn,at:now+Math.max(0,Number(ms)||0)});return id;},
+    clearTimeout(id){timers.delete(id);},
+    document:{title:'',body:{dataset:{}},
+      getElementById(id){if(!elements.has(id))elements.set(id,element(id));return elements.get(id);},
+      addEventListener(name,fn){(listeners.get(name)||listeners.set(name,[]).get(name)).push(fn);}},
+    onViewChange(cb){viewCb=cb;}});
+  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
+  const fire=(name,event)=>{for(const fn of listeners.get(name)||[])fn(event);};
+  function advance(ms){
+    now+=ms;
+    let ran=true;
+    while(ran){
+      ran=false;
+      for(const [id,t] of [...timers]) if(t.at<=now){timers.delete(id);t.fn();ran=true;}
+    }
+  }
+  return {elements,context,fire,advance,view:name=>viewCb&&viewCb(name),now:()=>now};
+}
+
+test('workflow list holds the touched row while state arrives and renders the newest state after the 400 ms hold',()=>{
+  const h=workflowPointerHarness();
+  const list=[
+    {slug:'auto_prestige',name:'Auto Prestige',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
+    {slug:'lootbugs',name:'Lootbug Auto',trigger_text:'when a Lootbug is visible',
+     triggers:[{watcher:'lootbug_visible'}],enabled:false},
+  ];
+  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  h.context.updateWorkflows({workflows:list,...features});
+  const rows=h.elements.get('wf-rows'), first=rows.innerHTML;
+  assert.equal(rows.writes,1);
+  assert.ok(first.indexOf('Auto Prestige')<first.indexOf('Lootbug Auto'));
+  assert.ok(first.includes('wf_auto:lootbugs'));
+  const target={closest:sel=>sel==='#wf-rows'?{}:null};
+  h.fire('touchstart',{target});
+  const changed=list.map(wf=>wf.slug==='auto_prestige'?{...wf,running:true}:wf);
+  h.context.updateWorkflows({workflows:changed,...features});
+  assert.equal(rows.writes,1, 'no DOM replacement while the finger is down');
+  assert.equal(rows.innerHTML,first);
+  assert.ok(rows.innerHTML.includes('wf_auto:lootbugs'), 'the command under the finger does not move');
+  h.fire('touchend',{target});
+  h.advance(390);
+  assert.equal(rows.writes,1, 'Hold keeps the rows still after the finger lifts');
+  h.advance(20);
+  assert.equal(rows.writes,2, 'The newest state renders once after the hold');
+  assert.match(rows.innerHTML,/Auto Prestige[\s\S]*?<span class="wf-state running">running<\/span>/);
+  assert.ok(rows.innerHTML.indexOf('Auto Prestige')<rows.innerHTML.indexOf('Lootbug Auto'));
+});
+
+test('workflow list order is snapshotted until the view opens or row membership changes',()=>{
+  const h=workflowPointerHarness();
+  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const make=(alpha,beta)=>[
+    {slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:alpha},
+    {slug:'beta',name:'Beta',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:beta},
+  ];
+  h.context.updateWorkflows({workflows:make(true,false),...features});
+  const rows=h.elements.get('wf-rows');
+  const moved=rows.innerHTML;
+  assert.ok(moved.indexOf('Alpha')<moved.indexOf('Beta'));
+  h.context.updateWorkflows({workflows:make(false,true),...features});
+  assert.ok(rows.innerHTML.indexOf('Alpha')<rows.innerHTML.indexOf('Beta'),
+    'toggling on/off does not reorder the rows');
+  h.view('workflows');
+  const reopened=rows.innerHTML;
+  assert.ok(reopened.indexOf('Beta')<reopened.indexOf('Alpha'), 'opening the view re-snapshots the order');
+  const withNew=[...make(false,true),
+    {slug:'gamma',name:'Gamma',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:true}];
+  h.context.updateWorkflows({workflows:withNew,...features});
+  assert.ok(rows.innerHTML.indexOf('Beta')<rows.innerHTML.indexOf('Gamma'),
+    'changing row membership re-snapshots the order');
+  assert.ok(rows.innerHTML.indexOf('Gamma')<rows.innerHTML.indexOf('Alpha'));
+  const before=rows.writes;
+  h.fire('pointerdown',{target:{closest:()=>null}});
+  h.context.updateWorkflows({workflows:withNew,...features});
+  assert.equal(rows.writes,before, 'unchanged markup is not rewritten');
 });
 
 function pythonRunner(){
@@ -331,19 +428,17 @@ test('every shipped active triggered workflow, including craft_and_buy, renders 
 from config.config_workflows import _DEFAULT_WORKFLOWS as W
 from web import state_builder as sb
 says = sb._watcher_says()
-helpers = sb._helper_slugs(W)
 rows = []
 for slug, wf in W.items():
     triggers = wf.get("triggers") or []
     rows.append({"slug": slug, "name": wf.get("name", slug), "triggers": triggers,
                  "trigger_text": sb._trigger_text(triggers, says),
                  "inactive": bool(wf.get("inactive")),
-                 "helper": slug in helpers,
                  "enabled": bool(wf.get("enabled_default", False))})
 print(json.dumps(rows))`));
   assert.ok(rows.length>=30);
   const craft=rows.find(row=>row.slug==='craft_and_buy');
-  assert.ok(craft && craft.helper && craft.triggers.length>0 && !craft.inactive);
+  assert.ok(craft && craft.triggers.length>0 && !craft.inactive);
   const {elements,context}=workflowHarness();
   context.updateWorkflows({workflows:rows,star_catcher:{enabled:false},smart_craft:{enabled:false}});
   const active=elements.get('wf-rows').innerHTML;
@@ -370,9 +465,9 @@ test('workflow, feature and watcher text is escaped before reaching HTML',()=>{
     {slug:'evil"',name:'Name '+evil,description:'Desc '+evil,
      trigger_text:'when '+evil,triggers:[{watcher:'x'}],enabled:true,
      last_hit_ts:now-5,last_hit:'hit '+evil,hits_today:1},
-  ],star_catcher:{enabled:true,taps_today:1,last_tap_ts:now-5,status:evil},
-    smart_craft:{enabled:true,interval_s:60,next_check_remaining:30,last_run_ts:now-50,
-      status:evil,runs_today:2,crafted:1,bought:1}});
+  ],star_catcher:{enabled:true,hits_today:1,last_hit_ts:now-5,status:evil},
+    smart_craft:{enabled:true,interval_s:60,next_check_remaining:30,last_hit_ts:now-50,
+      status:evil,hits_today:2,crafted:1,bought:1}});
   for(const html of [elements.get('wf-rows').innerHTML,elements.get('wf-demand-rows').innerHTML]){
     assert.ok(!html.includes('<img'));
     assert.ok(!html.includes('<script'));

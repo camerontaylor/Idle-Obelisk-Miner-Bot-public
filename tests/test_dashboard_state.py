@@ -63,24 +63,7 @@ class TriggerTextTests(unittest.TestCase):
                               "freebie_gauge": "the freebie gauge is nearly full"})
 
 
-class HelperTests(unittest.TestCase):
-    def test_helpers_include_calls_triggers_and_if_branches_but_not_disabled_steps(self):
-        workflows = {
-            "parent": {"steps": [
-                {"type": "call_workflow", "target": "called"},
-                {"type": "trigger_workflow", "target": "queued"},
-                {"type": "call_workflow", "target": "turned_off", "_disabled": True},
-                {"type": "if", "branches": [{"condition": {}, "steps": [
-                    {"type": "call_workflow", "target": "in_branch"}]}],
-                 "else_steps": [{"type": "trigger_workflow", "target": "in_else"}]},
-                {"type": "if", "_disabled": True, "branches": [{"steps": [
-                    {"type": "call_workflow", "target": "hidden_branch"}]}]},
-            ]},
-            "other": {"steps": [{"type": "call_workflow", "target": ""}]},
-        }
-        self.assertEqual(state_builder._helper_slugs(workflows),
-                         {"called", "queued", "in_branch", "in_else"})
-
+class FrameAgeTests(unittest.TestCase):
     def test_frame_age_rounds_and_turns_infinity_or_failure_into_none(self):
         with patch("core.frames.age", return_value=1.234):
             self.assertEqual(state_builder._frame_age(), 1.2)
@@ -91,7 +74,7 @@ class HelperTests(unittest.TestCase):
 
 
 class StateDictTests(unittest.TestCase):
-    def test_workflow_trigger_text_helper_hits_and_daily_feature_counts(self):
+    def test_workflow_trigger_text_helper_hits_and_shared_feature_hits(self):
         today = datetime.date.today().isoformat()
         defs = {
             "freebies": {"name": "Freebies", "order": 1,
@@ -115,11 +98,13 @@ class StateDictTests(unittest.TestCase):
             patch.object(state, "workflows_reload_error", ""),
             patch.object(state, "star_catcher_enabled", True),
             patch.object(state, "star_catcher_taps", 500),
-            patch.object(state, "star_catcher_taps_today", 212),
-            patch.object(state, "star_catcher_taps_day", today),
             patch.object(state, "smart_craft_enabled", True),
-            patch.object(state, "smart_craft_runs_today", 4),
-            patch.object(state, "smart_craft_runs_day", today),
+            patch.object(state, "watch_hits", {
+                "star_catcher": {"last_hit_ts": 101.0, "last_hit": "tapped 2 stars",
+                                 "hits_day": today, "hits_today": 212},
+                "smart_craft": {"last_hit_ts": 102.0, "last_hit": "cycle started",
+                                "hits_day": today, "hits_today": 4},
+            }),
             patch.object(state_builder, "_watcher_says",
                          return_value={"freebie_gauge": "the freebie gauge is nearly full"}),
             patch.object(state_builder, "_frame_age", return_value=0.4),
@@ -134,12 +119,28 @@ class StateDictTests(unittest.TestCase):
         rows = {row["slug"]: row for row in data["workflows"]}
         self.assertEqual(rows["freebies"]["trigger_text"],
                          "when the freebie gauge is nearly full, or every 3 h")
-        self.assertFalse(rows["freebies"]["helper"])
-        self.assertTrue(rows["helper"]["helper"])
+        self.assertNotIn("helper", rows["freebies"])
+        self.assertNotIn("helper", rows["helper"])
         self.assertEqual(rows["freebies"]["hits_today"], 6)
         self.assertEqual(rows["freebies"]["last_hit"], "claimed 3")
-        self.assertEqual(data["star_catcher"]["taps_today"], 212)
-        self.assertEqual(data["smart_craft"]["runs_today"], 4)
+        self.assertEqual(data["star_catcher"]["taps"], 500)
+        self.assertEqual(data["star_catcher"]["hits_today"], 212)
+        self.assertEqual(data["star_catcher"]["last_hit_ts"], 101.0)
+        self.assertEqual(data["star_catcher"]["last_hit"], "tapped 2 stars")
+        self.assertEqual(data["smart_craft"]["hits_today"], 4)
+        self.assertEqual(data["smart_craft"]["last_hit_ts"], 102.0)
+        self.assertEqual(data["smart_craft"]["last_hit"], "cycle started")
+        self.assertNotIn("runs_today", data["smart_craft"])
+        self.assertNotIn("taps_today", data["star_catcher"])
+
+    def test_feature_hits_reset_when_the_saved_day_is_older(self):
+        today = datetime.date.today().isoformat()
+        with patch.object(state, "workflows", {}), \
+                patch.object(state, "watch_hits", {"star_catcher": {
+                    "last_hit_ts": 10.0, "hits_day": "2000-01-01", "hits_today": 9}}):
+            self.assertEqual(state_builder._hit_fields(
+                state.watch_hits["star_catcher"], today),
+                {"last_hit_ts": 10.0, "last_hit": "", "hits_today": 0})
 
 
 if __name__ == "__main__":

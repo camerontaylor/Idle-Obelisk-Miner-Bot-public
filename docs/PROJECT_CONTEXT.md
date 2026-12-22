@@ -419,35 +419,43 @@ conditions read these values.
   semantics.
   **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
   from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
-  phrases with commas and one final "or"), `helper`
-  (`_referenced_workflows` follows `call_workflow`, `trigger_workflow` and
-  `if` branches/else, skipping disabled steps) and `frame_age_s` from
+  phrases with commas and one final "or") and `frame_age_s` from
   `core.frames.age()`. The Workflows view joins workflows with triggers,
-  Stars and Smart Craft rows and sorts all of them running, queued, enabled
-  and off (saved order keeps ties); rows without triggers and inactive
-  workflows fold under **On demand**, while a helper with triggers stays in
-  the main list. The fold uses the shared card toggle, starts closed and
-  remembers its state as `cardStates['wf-demand']`. Rows
-  show the server `trigger_text`, next timer, and the existing hit record's
-  last hit and today's count; Stars taps and Smart Craft runs also carry
-  daily counters (in memory; reset on process restart). Home gains one line
-  with what runs now, the next scheduled work and capture/input fallback or
-  stale-frame warnings; the old hero subtitle is removed and
-  `updateRunState` keeps that line current, including offline
-  (`No connection to the bot`) and waiting/error states. Watcher diagnostics
-  move to one folded card under More (name, description, last hit age, rate,
-  cost, errors). Scheduling and locking are unchanged. A hit is a run in
-  which a check step found something to do (`prestige_check` due, `star_floor`
-  moved, `exp_autofire` switched, `target_upgrade` armed / moved / bought) or a
-  top-level `if` matched a branch (not inside a called helper). Logged as
-  `[WATCH] <slug>: hit (...)` and kept in `temp/watch_hits.json` across
-  restarts.
+  Stars and Smart Craft rows. The order is snapshotted on page load, when the
+  Workflows tab opens, or when row membership changes: on rows first, then off
+  rows, saved order within each group. Running/queued only changes the badge
+  and border, and state updates do not reorder or replace the list while a
+  pointer is down on it or for 400 ms after release; the newest state renders
+  afterwards. Rows without triggers and inactive workflows fold under **On
+  demand**, while a helper with triggers stays in the main list. The fold uses
+  the shared card toggle, starts closed and remembers its state as
+  `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
+  and the shared hit record's last hit and today's count. Stars taps and Smart
+  Craft started cycles record into that same `state.watch_hits` map and persist
+  in `temp/watch_hits.json` with the workflow hits (same day and count reset
+  rules, star saves throttled to 5 s), so today's numbers survive restarts.
+  Home gains one line with what runs now, the next scheduled work and
+  capture/input fallback or stale-frame warnings; while paused it says the
+  bot is paused and runs continue after resume instead of showing a due timer
+  as "now". The old hero subtitle is removed and `updateRunState` keeps that
+  line current, including offline (`No connection to the bot`) and
+  waiting/error states. Watcher diagnostics move to one folded card under More
+  (name, description, last hit age, rate, cost, errors). Scheduling and
+  locking are unchanged. A hit is a run in which a check step found something
+  to do (`prestige_check` due, `star_floor` moved, `exp_autofire` switched,
+  `target_upgrade` armed / moved / bought) or a top-level `if` matched a
+  branch (not inside a called helper), and a Stars tap or Smart Craft cycle
+  hit; logged as `[WATCH] <slug>: hit (...)` and kept in
+  `temp/watch_hits.json` across restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
   step comments, disabled steps and hierarchical template selection. Save
   preserves every shipped definition unchanged through validation: untouched
-  default-valued fields are omitted, all validation condition kinds and
-  `star_floor.mode` choices render, and `bomb_count_gt.value` accepts a number
-  or `"excess"` in a text input.
+  loaded fields keep their loaded value/absence, while new, copied or
+  kind-changed objects write their visible defaults (including Plenty/
+  Transmuter and event snowflakes true, and a condition's shown `bomb`), and
+  every editor bool/select default matches the engine missing-key default. All
+  validation condition kinds and `star_floor.mode` choices render, and
+  `bomb_count_gt.value` accepts a number or `"excess"` in a text input.
   `dashboard-workflow-editor.js` is an intentionally retained placeholder;
   `web/templates/index.html` lists the scripts actually loaded.
 - **Gem statistics:** Freebie yields, hourly buckets, session/all-time counters,
@@ -527,13 +535,15 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
-`tests/test_dashboard_status.cjs` (run state, pause, unified list, Home line,
-escaping, watcher diagnostics), `tests/test_dashboard_state.py` (trigger text,
-helper detection, frame age, state fields),
-`tests/test_dashboard_editors.cjs` (patch save, live badges),
-`tests/test_dashboard_connection.cjs` (On demand fold state),
-`tests/test_settings_patch_api.py` (patch, live, pending routes; live keys are
-never read at import time).
+`tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
+Home line, shared hit fields, escaping, watcher diagnostics),
+`tests/test_dashboard_state.py` (trigger text, frame age, shared feature
+hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, live
+badges, forced defaults and engine-default parity),
+`tests/test_dashboard_connection.cjs` (On demand fold, per-command switch
+debounce, destructive-run confirms), `tests/test_watch_display.py` (shared
+hit persistence and throttle), `tests/test_settings_patch_api.py` (patch,
+live, pending routes; live keys are never read at import time).
 
 ## Dashboard Scan Countdowns
 

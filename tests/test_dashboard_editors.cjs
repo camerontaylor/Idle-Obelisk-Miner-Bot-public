@@ -455,3 +455,195 @@ test('all shipped workflows render in the editor and save back unchanged, trigge
   runPython(py, 'import json, sys; from config.validation import validate_workflows; validate_workflows(json.load(sys.stdin))',
     JSON.stringify(saved));
 });
+
+test('editor bool and select defaults match the workflow engine defaults', () => {
+  const py = pythonRunner();
+  const defaults = JSON.parse(runPython(py, `
+import ast, json
+tree = ast.parse(open('features/workflows.py').read())
+funcs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+executors = {}
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == '_STEP_EXECUTORS' for t in node.targets):
+        for key, value in zip(node.value.keys, node.value.values):
+            if isinstance(key, ast.Constant) and isinstance(value, ast.Name):
+                executors[key.value] = value.id
+def literal(node):
+    try:
+        return ast.literal_eval(node)
+    except Exception:
+        return None
+out = {}
+for step_type, fn_name in executors.items():
+    node = funcs.get(fn_name)
+    if not node:
+        continue
+    found = {}
+    for call in ast.walk(node):
+        key = value = None
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == 'get' and len(call.args) >= 2:
+            key, value = call.args[0], call.args[1]
+        elif isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == '_opt' and len(call.args) >= 2:
+            key, value = call.args[0], call.args[1]
+        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            v = literal(value)
+            if isinstance(v, (str, bool, int, float)) or v is None:
+                found.setdefault(key.value, set()).add(v)
+    out[step_type] = {k: next(iter(v)) for k, v in found.items() if len(v) == 1}
+print(json.dumps(out))`));
+  const context = vm.createContext({esc,
+    document:{addEventListener(){},querySelectorAll(){return [];}},
+    localStorage:{getItem(){return null;}}});
+  for (const file of ['dashboard-workflow-editor-core.js', 'dashboard-workflow-editor-render.js']) {
+    vm.runInContext(readFileSync(join(__dirname, '../web/static/js', file), 'utf8'), context);
+  }
+  const fields = JSON.parse(vm.runInContext(`JSON.stringify(Object.fromEntries(
+    Object.entries(STEP_FIELDS).map(([type, fs]) => [type, fs.filter(f => f.type === 'bool' || f.type === 'select')
+      .map(f => ({k: f.k, type: f.type, default: f.default, options: f.options,
+        html: renderField(f, undefined, 'wf', '0.' + f.k, false, false)}))])))`, context));
+  const checked = [];
+  const plain = s => String(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  for (const [type, list] of Object.entries(fields)) {
+    const engine = defaults[type] || {};
+    for (const f of list) {
+      if (!(f.k in engine)) continue;
+      checked.push(`${type}.${f.k}`);
+      const expected = f.type === 'bool'
+        ? (f.default === true ? 'true' : 'false')
+        : String(f.default !== undefined ? f.default : ((f.options || [])[0] ?? ''));
+      assert.equal(String(engine[f.k]), expected, `${type}.${f.k} declared default`);
+      const m = f.html.match(/<option value="([^"]*)" selected>/);
+      assert.ok(m, `${type}.${f.k} renders a selected option`);
+      assert.equal(plain(m[1]), String(engine[f.k]), `${type}.${f.k} rendered default`);
+    }
+  }
+  for (const key of ['swipe.speed', 'event_collect.mode', 'event_collect.snowflakes',
+                     'exp_autofire.resource_bombs']) {
+    assert.ok(checked.includes(key), `engine default was checked for ${key}`);
+  }
+});
+
+function workflowEditorHarness(){
+  const elements = new Map(), listeners = new Map();
+  let bodies = [];
+  const context = vm.createContext({esc, jsArg: v=>JSON.stringify(v),
+    localStorage:{getItem(){return null;}, setItem(){}},
+    document:{
+      addEventListener(name, fn){ (listeners.get(name) || listeners.set(name, []).get(name)).push(fn); },
+      head:{appendChild(){}},
+      getElementById(id){ return elements.get(id) || null; },
+      querySelectorAll(sel){ return sel === '.wfe-wf-body' ? bodies : []; },
+      querySelector(){ return null; },
+      createElement(){ return {style:{}, appendChild(){}, remove(){}, classList:{add(){}}}; },
+    },
+    showToast(){}, confirm(){ return true; },
+    fetch(){ return Promise.resolve({json:()=>({})}); },
+    setTimeout(){ return 1; }, clearTimeout(){},
+  });
+  for (const file of ['core', 'render', 'if', 'mutations']) {
+    let source = readFileSync(join(__dirname, `../web/static/js/dashboard-workflow-editor-${file}.js`), 'utf8');
+    if (file === 'mutations') source = source.replace(/loadWorkflows\(\);\s*$/, '');
+    vm.runInContext(source, context);
+  }
+  elements.set('wfe-container', {innerHTML:''});
+  vm.runInContext(`function _renderTplPicker(val, attrs){ return '<input ' + attrs + ' value="' + esc(val||'') + '">'; }`, context);
+  return {context, elements,
+    run: code => vm.runInContext(code, context),
+    setBodies(list){ bodies = list; },
+    fire(name, event){ for (const fn of listeners.get(name) || []) fn(event); }};
+}
+
+function fakeEditorField(tagName, dataset, value){
+  return {tagName, dataset, value: value === undefined ? '' : value};
+}
+
+test('workflow editor omits loaded-absent defaults until touched and writes loaded or forced values', () => {
+  const h = workflowEditorHarness();
+  h.run(`wfeData = {wf: {steps: [
+    {type: 'click_template', template: 'a'},
+    {type: 'if', branches: [{condition: {kind: 'floor_free'}, steps: []}]},
+  ]}}`);
+  h.run('wfeLoadedData = JSON.parse(JSON.stringify(wfeData))');
+  const optional = fakeEditorField('SELECT', {path:'0.optional', wfeDefault:'false'}, 'false');
+  const touched = fakeEditorField('SELECT', {path:'0.use_prev_screenshot', wfeDefault:'false'}, 'false');
+  h.fire('input', {target: touched});                              // capture listener marks user edits
+  assert.equal(touched.dataset.wfeTouched, '1');
+  const template = fakeEditorField('INPUT', {path:'0.template'}, 'b');
+  const threshold = fakeEditorField('INPUT', {path:'0.threshold', ftype:'num'}, '');
+  const condKind = fakeEditorField('SELECT', {condField:'kind'}, 'floor_free');
+  const condPrev = fakeEditorField('SELECT', {condField:'use_prev_screenshot', wfeDefault:'false'}, 'false');
+  const cond = {dataset:{condPath:'1.branches.0.condition'}, querySelectorAll(sel){
+    if (sel === '[data-cond-field]') return [condKind, condPrev];
+    return [];
+  }};
+  const body = {dataset:{wfkey:'wf'}, querySelector(sel){
+    return sel === '.wfe-triggers' ? null : null;
+  }, querySelectorAll(sel){
+    if (sel.startsWith('input[data-path]') || sel.includes('textarea[data-path]'))
+      return [optional, touched, template, threshold];
+    if (sel === '.wfe-cond') return [cond];
+    return [];
+  }};
+  h.setBodies([body]);
+  const result = JSON.parse(h.run('JSON.stringify(collectWorkflows())'));
+  const step0 = result.wf.steps[0], condOut = result.wf.steps[1].branches[0].condition;
+  assert.equal('optional' in step0, false, 'untouched absent default stays omitted');
+  assert.equal(step0.use_prev_screenshot, false, 'touched default is written');
+  assert.equal(step0.template, 'b', 'loaded value change is written');
+  assert.equal('threshold' in step0, false, 'blank absent numeric default stays omitted');
+  assert.equal(condOut.kind, 'floor_free');
+  assert.equal('use_prev_screenshot' in condOut, false);
+
+  h.run(`wfeData.wf.steps[0].clicks = 3; wfeLoadedData.wf.steps[0].clicks = 3`);
+  const clicks = fakeEditorField('INPUT', {path:'0.clicks', ftype:'num'}, '4');
+  h.setBodies([{...body, querySelectorAll(sel){
+    if (sel.startsWith('input[data-path]')) return [clicks];
+    return [];
+  }}]);
+  const changed = JSON.parse(h.run('JSON.stringify(collectWorkflows())'));
+  assert.equal(changed.wf.steps[0].clicks, 4);
+});
+
+test('new, copied and kind-changed editor objects write their visible default values', () => {
+  const h = workflowEditorHarness();
+  h.run(`wfeData = {src: {name: 'Src', order: 10, steps: [{type: 'swipe', direction: 'down'}]}}`);
+  h.run('wfeLoadedData = JSON.parse(JSON.stringify(wfeData))');
+  h.elements.set('wfe-new-slug', {value:'New Flow'});
+  h.run('addWorkflow()');
+  assert.ok(h.run('_wfeIsForced(wfeData.new_flow)'), 'new workflow is forced');
+  h.run(`copyStep('src', '0')`);
+  assert.equal(h.run('wfeData.src.steps.length'), 2);
+  assert.ok(h.run('_wfeIsForced(wfeData.src.steps[1])'), 'copied step is forced');
+  assert.equal(h.run('wfeData.src.steps[0] !== wfeData.src.steps[1]'), true);
+  h.elements.set('wfe-copy-input-src', {value:'Copied Flow', classList:{add(){}}});
+  h.run(`confirmCopyWorkflow('src')`);
+  assert.ok(h.run('_wfeIsForced(wfeData.copied_flow)'), 'copied workflow is forced');
+  assert.ok(h.run('_wfeIsForced(wfeData.copied_flow.steps[0])'), 'steps inside copied workflow are forced');
+  h.elements.set('add-sel', {value:'swipe'});
+  h.run(`addStep('src', '', 'add-sel')`);
+  assert.equal(h.run('wfeData.src.steps[2].type'), 'swipe');
+  assert.ok(h.run('_wfeIsForced(wfeData.src.steps[2])'), 'newly added step is forced');
+  const speed = fakeEditorField('SELECT', {path:'2.speed', wfeDefault:'mid'}, 'mid');
+  h.setBodies([{dataset:{wfkey:'src'}, querySelector(){return null;},
+    querySelectorAll(sel){
+      if (sel.startsWith('input[data-path]')) return [speed];
+      return [];
+    }}]);
+  const saved = JSON.parse(h.run('JSON.stringify(collectWorkflows())'));
+  assert.equal(saved.src.steps[2].speed, 'mid', 'forced new step writes its visible default');
+
+  h.setBodies([]);
+  h.run(`wfeData.ifwf = {order: 20, steps: [{type: 'if', branches: [{condition: {kind: 'floor_free'}, steps: []}]}]}`);
+  const box = {dataset:{condPath:'0.branches.0.condition'},
+    closest(sel){ return sel === '.wfe-wf-body' ? {dataset:{wfkey:'ifwf'}} : null; }};
+  const sel = {value:'not', dataset:{prevKind:'floor_free'},
+    closest(where){ return where === '.wfe-cond' ? box : null; }};
+  h.context.__sel = sel;
+  h.run('onConditionKindChange(__sel)');
+  assert.equal(h.run('wfeData.ifwf.steps[0].branches[0].condition.kind'), 'not');
+  assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[0].condition)'));
+  assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[0].condition.condition)'));
+  h.run(`addElseIf('ifwf', '0')`);
+  assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[1])'));
+  assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[1].condition)'));
+});

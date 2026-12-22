@@ -209,7 +209,8 @@ function addElseIf(slug, ifPath){
   const step = _walkStep(wfeData[slug], ifPath);
   if(!step || step.type !== 'if') return;
   if(!Array.isArray(step.branches)) step.branches = [];
-  step.branches.push({condition:{kind:'template_visible', template:'', roi:[0,0,900,1600], threshold:0.8}, steps:[]});
+  const branch = {condition:{kind:'template_visible', template:'', roi:[0,0,900,1600], threshold:0.8}, steps:[]};
+  step.branches.push(_wfeMarkForcedDeep(branch));
   renderWorkflowEditor();
 }
 function delBranch(slug, ifPath, branchIdx){
@@ -269,6 +270,7 @@ function onConditionKindChange(sel){
   const obj = _resolveFromSteps(wfeData[slug], condPath);
   if(obj && typeof obj === 'object'){
     _morphCondition(obj, sel.dataset.prevKind || '', sel.value);
+    _wfeMarkForcedDeep(obj);
     if(obj.kind === 'template_visible' || obj.kind === 'template_not_visible'){
       if(obj.template == null) obj.template = '';
       if(!Array.isArray(obj.roi)) obj.roi = [0,0,900,1600];
