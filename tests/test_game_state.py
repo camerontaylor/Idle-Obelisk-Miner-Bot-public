@@ -122,26 +122,42 @@ class GameRunningFactTests(unittest.TestCase):
     def test_parallel_force_checks_do_not_capture_out_of_order(self):
         entered = threading.Event()
         release = threading.Event()
-        second_started = threading.Event()
+        second_at_lock = threading.Event()
 
         def match(*args, **kwargs):
             entered.set()
             self.assertTrue(release.wait(3))
             return {"found": True, "score": 1.0}
 
+        real_lock = game_state._check_lock
+
+        class WatchedLock:
+            owner = None
+
+            def __enter__(self):
+                if self.owner is None:
+                    self.owner = threading.get_ident()
+                elif threading.get_ident() != self.owner:
+                    second_at_lock.set()
+                real_lock.acquire()
+                return self
+
+            def __exit__(self, *exc):
+                real_lock.release()
+
         def second():
-            second_started.set()
             return game_state.is_game_running(True)
 
         with mock.patch.object(game_state, "get_screen",
                                return_value=(object(), 0, 0)) as get, \
                 mock.patch.object(game_state, "find_template", side_effect=match), \
+                mock.patch.object(game_state, "_check_lock", WatchedLock()), \
                 mock.patch.object(game_state, "bot_log"):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(game_state.is_game_running, True)
                 self.assertTrue(entered.wait(3))
                 other = pool.submit(second)
-                self.assertTrue(second_started.wait(3))
+                self.assertTrue(second_at_lock.wait(3))
                 self.assertEqual(get.call_count, 1)
                 release.set()
                 self.assertTrue(first.result(timeout=3))
