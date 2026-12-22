@@ -214,10 +214,8 @@ def check(frame):
     if fill >= _GAUGE_FULL:
         if not _gauge_full_episode:
             _gauge_full_episode = True
-            state.freebies_gauge_full_count = getattr(state, "freebies_gauge_full_count", 0) + 1
             bot_log(f"[FREEBIES] ERROR gauge full ({fill:.0%}): possible overflow, packs may be lost "
-                    f"- lower FREEBIES_GAUGE_TRIGGER (now {trigger:.0%}) "
-                    f"[{state.freebies_gauge_full_count}x]", "FULL")
+                    f"- lower FREEBIES_GAUGE_TRIGGER (now {trigger:.0%})", "FULL")
     else:
         _gauge_full_episode = False
     return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
@@ -341,7 +339,6 @@ def _packs_taken(before, after):
 def _record_claim(amount, packs=1):
     state.freebies_claimed_count = getattr(state, "freebies_claimed_count", 0) + packs
     state.freebies_diamonds_total = getattr(state, "freebies_diamonds_total", 0) + amount
-    state.freebies_last_claim_ts = time.time()
     # Freebie-Gems statistics (survive restarts, tracked per hourly bucket)
     try:
         from features.gem_statistics import get_gem_statistics

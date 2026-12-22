@@ -346,7 +346,7 @@ class NoticesWorkflowTests(unittest.TestCase):
              patch.object(workflows.state, "notices_clicked_count", 1):
             self.assertTrue(workflows._step_dismiss_notices({}, {}))
         queue.assert_called_once_with("notices", priority="normal", expires_s=60.0,
-                                      source="notices pending")
+                                      source="notices pending", origin="feature")
 
 
 class SettingsAndApiTests(unittest.TestCase):

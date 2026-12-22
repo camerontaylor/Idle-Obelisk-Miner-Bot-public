@@ -899,14 +899,13 @@ def _seeded_overrides():
 def _raw_settings():
     """The saved user_settings.json as written, for the provenance the
     settings module loses (a default and an explicit value look the same).
-    {} when the file or a section is unreadable: the migration then seeds
-    nothing new."""
+    {} when the file is missing; a valid document of another type is returned
+    as parsed so callers can treat it as unreadable or wrong-type."""
     path = store_dir() / "config" / "user_settings.json"
     if not path.exists():
         return {}
     from config.json_store import read_json
-    data = read_json(path)
-    return data if isinstance(data, dict) else {}
+    return read_json(path)
 
 
 def _seed_chain_drones(raw):
@@ -1164,11 +1163,13 @@ def ensure_store(base_dir=None):
         # Another root's fallback is not this root's answer (CR F5).
         _set_fallback(None)
     _invalidate_store()
+    raw_readable = True
     try:
         raw = _raw_settings()
     except Exception as exc:
         _warn(f"[STRATEGY] migration: raw settings unreadable ({type(exc).__name__}: {exc}); "
               f"the old Chain / suit keys seed nothing")
+        raw_readable = False
         raw = {}
     try:
         section = _read_store()
@@ -1277,7 +1278,8 @@ def ensure_store(base_dir=None):
     # settings before the settings migration hides their old names.
     try:
         from features import workflows
-        workflows.seed_saved_auto(raw)
+        if raw_readable:
+            workflows.seed_saved_auto(raw)
     except Exception as exc:
         _warn(f"[STRATEGY] worker Auto seed failed: {type(exc).__name__}: {exc}")
     # Phase 6: the strategy store above has now read every old Chain / suit /

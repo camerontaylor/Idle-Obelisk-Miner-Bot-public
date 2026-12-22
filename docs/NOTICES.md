@@ -14,7 +14,7 @@ restart.
 ## Detection and scheduling
 
 The `notice_visible` watcher in `features/watch_list.py` checks the shared frame
-every 300 seconds (`needs_mine=False`). A visible notice hits the watcher and
+every 30 seconds (`needs_mine=False`). A visible notice hits the watcher and
 queues the `notices` workflow through its `{"watcher": "notice_visible"}`
 trigger (default cooldown 15 seconds; busy/game-absent retries use the workflow
 engine). There is no separate timer, worker thread or startup switch. The
@@ -30,9 +30,10 @@ step. Every successful tap requires a fresh follow-up capture after
 `NOTICES_POST_CLICK_DELAY_S`. The run stops after at most
 `NOTICES_MAX_PER_CYCLE` taps (default 10), including a fresh check after the
 last tap; if notices remain, the step queues one follow-up run (expires after
-60 seconds) rather than holding the lock or spinning. An unchanged image stops
-without another tap. Turning the workflow Auto off cancels at execution
-boundaries; an in-flight ADB call is not interrupted.
+60 seconds) keeping the run origin: a watcher follow-up stops when Auto is off
+and a manual run stays manual. It does not hold the lock or spin. An unchanged
+image stops without another tap. Turning the workflow Auto off cancels at
+execution boundaries; an in-flight ADB call is not interrupted.
 
 Two masked frame variants were derived from supplied 900 x 1600 screenshots:
 

@@ -68,9 +68,10 @@ conditions read these values.
   its single dismiss tap, then rechecked on a fresh frame after
   `NOTICES_POST_CLICK_DELAY_S`. The shipped `notices` workflow is off by
   default. If notices remain after the per-run tap cap, the step queues one
-  follow-up run. The persistent inbox under **More**, manual acknowledgement,
-  preview, archive size limit and cache-first test detection remain unchanged.
-  No OCR. Details: [Notices](NOTICES.md).
+  follow-up run keeping the run origin (a watcher follow-up stops when Auto is
+  off; a manual run stays manual). The persistent inbox under **More**, manual
+  acknowledgement, preview, archive size limit and cache-first test detection
+  remain unchanged. No OCR. Details: [Notices](NOTICES.md).
 - **Freebies:** the `freebie_gauge` watcher reads the shop button every 10 s and
   the shipped `freebies` workflow owns the visit. Its triggers are the gauge
   watcher (`FREEBIES_GAUGE_TRIGGER`, default 0.75, 300 s cooldown) and a fixed
@@ -83,11 +84,13 @@ conditions read these values.
   `shop_fill()`.
 - **Lootbug:** the `lootbug_visible` watcher (2 s, also hits on an open Buy
   dialog or banked counter) and the shipped `lootbug` workflow own the flow.
-  The watcher scans without the action lock; the workflow's `buy_lootbug` step
-  takes a fresh workflow frame and uses the Lootbug action helpers for the
-  bounded Buy search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`,
-  and `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while
-  the workflow waits for the lock.
+  After an exhausted Buy search the watcher ignores an open Buy dialog for
+  60 s, while a visible Lootbug or banked counter still hits. The watcher scans
+  without the action lock; the workflow's `buy_lootbug` step takes a fresh
+  workflow frame and uses the Lootbug action helpers for the bounded Buy
+  search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`, and
+  `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while the
+  workflow waits for the lock.
 - **Founders:** the `founders_crate` watcher (colour ring and blue straps,
   `needs_mine=False`, no open menu) and the shipped `founders` workflow own the
   flow. `features/founders.py` provides the guarded crate check and
@@ -563,8 +566,10 @@ disabled states, compact times and tooltip details without game access.
   at import time. Later assignments would not update values already copied
   through `from ... import ...`.
 - Workflows: after validation, `config/user_workflows.json` replaces the Python
-  defaults completely, without a deep merge. `{}` is a valid empty workflow
-  collection. A missing file selects built-in defaults.
+  defaults completely, without a deep merge, except that a saved collection
+  missing `founders`, `lootbug`, `freebies` or `notices` gets those shipped
+  definitions restored at load (a saved definition for the slug is kept) with
+  one warning. A missing file selects built-in defaults.
 - **Reload only reloads workflows. General settings require a process restart.**
   The API initially saves only the JSON files.
 - Persistent statistics: `gem_statistics.json`; screenshots: `temp/`; file log:
