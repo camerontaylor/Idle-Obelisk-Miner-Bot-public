@@ -386,6 +386,7 @@ def predict_due(ratio=0.08, min_level=50, min_run_s=600.0, now=None):
 def prestige_due(min_level=50, ratio=0.08, min_run_s=600.0, min_stall_s=120.0,
                  max_stall_s=1800.0, now=None):
     """Return (due: bool, reason: str)."""
+    from features import detect_level
     with _LOCK:
         _load()
         now = float(now or time.time())
@@ -395,7 +396,7 @@ def prestige_due(min_level=50, ratio=0.08, min_run_s=600.0, min_stall_s=120.0,
         if not start or not last:
             return False, "run not tracked yet"
         reading_age = now - float(getattr(state, "current_level_ts", 0.0) or 0.0)
-        if getattr(state, "current_level", None) is None or reading_age > LEVEL_STALE_AFTER_S:
+        if detect_level.current_level(now) is None:
             return False, f"no recent level reading ({reading_age:.0f}s old)"
         run_s, stall = now - start, now - last
         need = max(float(min_stall_s), float(ratio) * run_s)

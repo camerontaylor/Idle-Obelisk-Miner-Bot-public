@@ -3337,7 +3337,9 @@ def _cond_floor(cond, kind, ctx):
 
 @condition("level_eq", "level_gte", "level_lte")
 def _cond_level(cond, kind, ctx):
-    cur = getattr(state, "current_level", None)
+    # features/detect_level.py: False while the level is unknown or stale.
+    from features import detect_level
+    cur = detect_level.current_level()
     if cur is None:
         return False, False
     try:

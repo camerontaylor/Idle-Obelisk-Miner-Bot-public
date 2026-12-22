@@ -154,8 +154,11 @@ def reasons_now(now, screen=None, capture=True):
     """(reasons, source): every hold reason that applies now, in the order the
     log names them. Read-only; `check` and `would_hold` share it."""
     reasons, source = buff_reasons(now, screen, capture=capture)
-    xp = xp_reason(now, level=getattr(state, "current_level", None),
-                   level_ts=getattr(state, "current_level_ts", 0.0))
+    from features import detect_level
+    level = detect_level.current_level(now)
+    xp = xp_reason(now, level=level,
+                   level_ts=(getattr(state, "current_level_ts", 0.0)
+                             if level is not None else 0.0))
     if xp:
         reasons.append(xp)
     return reasons, source

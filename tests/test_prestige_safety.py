@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -305,6 +306,76 @@ class LevelWatcherFactsTests(unittest.TestCase):
             run_tracker.note_level(60, 600.0)
             self.assertIsNone(state.current_level)
             self.assertEqual(state.current_level_ts, 0.0)
+
+
+class LevelFreshnessReadersTest(unittest.TestCase):
+    """Every reader applies the one 120 s rule (PR #140 review P2): an old
+    reading is unknown, whether the game is running, on a menu or after a
+    failed capture, with no per-reader special case."""
+
+    def setUp(self):
+        run_tracker.reset_for_tests()
+        self.addCleanup(run_tracker.reset_for_tests)
+        p = mock.patch.object(run_tracker, "_save")
+        p.start()
+        self.addCleanup(p.stop)
+        self.now = time.time()
+        for name, value in (("current_level", 137), ("current_level_ts", self.now - 121.0),
+                            ("detect_level_enabled", True), ("game_running", False)):
+            p = mock.patch.object(state, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_rule_keeps_the_level_through_120_s_then_returns_none(self):
+        with mock.patch.object(state, "current_level", 42), \
+                mock.patch.object(state, "current_level_ts", 100.0):
+            self.assertEqual(detect_level.current_level(220.0), 42)
+            self.assertIsNone(detect_level.current_level(220.1))
+            self.assertIsNone(detect_level.current_level())
+
+    def test_workflow_conditions_false_for_an_old_level(self):
+        self.assertEqual(workflows._cond_level({"value": 137}, "level_eq", None), (False, False))
+        with mock.patch.object(state, "current_level_ts", self.now):
+            self.assertEqual(workflows._cond_level({"value": 137}, "level_eq", None), (True, False))
+
+    def test_prestige_due_uses_the_rule(self):
+        run_tracker._run.update(run_start_ts=self.now - 2000.0, best_level=137,
+                                last_levelup_ts=self.now - 1000.0)
+        due, why = run_tracker.prestige_due(now=self.now)
+        self.assertFalse(due)
+        self.assertIn("no recent level reading", why)
+        with mock.patch.object(state, "current_level_ts", self.now):
+            self.assertTrue(run_tracker.prestige_due(now=self.now)[0])
+
+    def test_prestige_level_watcher_ignores_an_old_level(self):
+        current = mock.Mock()
+        current.prestige.mode_level = 137
+        with mock.patch.object(prestige_gate, "prestige_allowed", return_value=(True, "")), \
+                mock.patch.object(strategy, "current", return_value=current), \
+                mock.patch.object(run_tracker, "snapshot",
+                                  return_value={"best_level": 137, "run_s": 900.0}):
+            frame = make_frame(np.zeros((1600, 900), dtype=np.uint8), ts=self.now)
+            self.assertIsNone(detect_level.prestige_level_detect(frame))
+            with mock.patch.object(state, "current_level_ts", self.now):
+                self.assertIsNotNone(detect_level.prestige_level_detect(frame))
+
+    def test_prestige_hold_passes_unknown_level_for_an_old_reading(self):
+        from features import prestige_hold
+        with mock.patch.object(prestige_hold, "buff_reasons", return_value=([], "test")), \
+                mock.patch.object(prestige_hold, "xp_reason", return_value="") as xp:
+            self.assertEqual(prestige_hold.reasons_now(self.now), ([], "test"))
+            self.assertIsNone(xp.call_args.kwargs["level"])
+            with mock.patch.object(state, "current_level_ts", self.now):
+                prestige_hold.reasons_now(self.now)
+            self.assertEqual(xp.call_args.kwargs["level"], 137)
+
+    def test_state_builder_reports_an_old_level_as_none(self):
+        from web import state_builder
+        d = state_builder.build_state_dict()
+        self.assertIsNone(d["detect_level"]["current"])
+        with mock.patch.object(state, "current_level_ts", time.time()):
+            d = state_builder.build_state_dict()
+        self.assertEqual(d["detect_level"]["current"], 137)
 
 
 class WatcherInterlockTests(_Engine):

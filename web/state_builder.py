@@ -39,6 +39,7 @@ def build_state_dict():
         import config.app_state as state
         import config.settings as s
         import config.config_workflows as workflow_config
+        from features import detect_level
         from features.watch_loop import PERIOD_S
         from core.adb_helper import get_active_device, _connected
 
@@ -124,7 +125,7 @@ def build_state_dict():
                 "enabled": getattr(state, 'detect_level_enabled', True),
                 "armed": int(getattr(state, 'detect_level_digits_loaded', 0)) > 0,
                 "digits_loaded": int(getattr(state, 'detect_level_digits_loaded', 0)),
-                "current": getattr(state, 'current_level', None),
+                "current": detect_level.current_level(now),
                 "last_ts": float(getattr(state, 'current_level_ts', 0.0)),
                 "last_age": (int(now - getattr(state, 'current_level_ts', 0.0))
                              if getattr(state, 'current_level_ts', 0.0) > 0 else None),

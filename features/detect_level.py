@@ -12,13 +12,15 @@ distance and the left-to-right digits form the level (1..999).
 
 A failed read keeps the last good level; after 120 s without a good one it
 becomes None. A prestige (`run_tracker.mark_prestige`) or a confirmed level
-drop clears it at once. The `prestige_level` watcher runs after `level` on
+drop clears it at once. Every reader asks `current_level(now)` for the
+freshness rule, so menus, a failed capture or a stopped game need no
+special case. The `prestige_level` watcher runs after `level` on
 the same 5 s cadence, never parses digits, and compares the run tracker
 snapshot with the strategy's floor-mode prestige level. It returns nothing
 unless the prestige interlock allows a prestige.
 
 Workflow if-conditions (level_eq / level_gte / level_lte) consume
-state.current_level — None when unavailable or disabled.
+`current_level(now)` -> None when unavailable or stale.
 """
 import glob
 import os
@@ -46,6 +48,24 @@ _digit_templates = []
 def _log(msg: str):
     level = getattr(s, "DETECT_LEVEL_LOG_LEVEL", "FULL")
     bot_log(msg, level)
+
+
+def current_level(now=None):
+    """The current HUD level, or None when unknown or older than 120 s.
+
+    The one freshness rule for every reader: a stopped game, a menu or a
+    failed capture simply lets the last good reading age out.
+    """
+    level = getattr(state, "current_level", None)
+    if level is None:
+        return None
+    ts = float(getattr(state, "current_level_ts", 0.0) or 0.0)
+    if not ts:
+        return None
+    now = time.time() if now is None else float(now)
+    if now - ts > run_tracker.LEVEL_STALE_AFTER_S:
+        return None
+    return int(level)
 
 
 def _load_digit_templates():
@@ -238,7 +258,7 @@ def level_detect(frame):
         state.detect_level_last_error = reason
         current = getattr(state, "current_level", None)
         last_ts = float(getattr(state, "current_level_ts", 0.0) or 0.0)
-        if current is not None and (not last_ts or now - last_ts > run_tracker.LEVEL_STALE_AFTER_S):
+        if current is not None and current_level(now) is None:
             state.current_level = None
             _log(f"[LEVEL] no good reading for {now - last_ts:.0f} s -> level unknown")
         _log_failure(reason, now)
@@ -269,10 +289,8 @@ def prestige_level_detect(frame):
     target = strategy.current().prestige.mode_level
     if not target:
         return None
-    current = getattr(state, "current_level", None)
     now = float(getattr(frame, "ts", time.time()) or time.time())
-    last_ts = float(getattr(state, "current_level_ts", 0.0) or 0.0)
-    if current is None or not last_ts or now - last_ts > run_tracker.LEVEL_STALE_AFTER_S:
+    if current_level(now) is None:
         return None
     snap = run_tracker.snapshot()
     if (snap.get("best_level") or 0) >= target and (snap.get("run_s") or 0) >= PRESTIGE_LEVEL_MIN_RUN_S:
