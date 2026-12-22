@@ -121,6 +121,11 @@ def right_toggle(f):
     # the floor rows below decide as everywhere else.
     if f.applied == "transmuter" and f.hold_mode != "inverted":
         return "running", "Transmuter on auto: right toggle runs (it does no damage)"
+    if f.auto_floor:
+        # Owner 2026-12-20: "When the game switches to auto/delve mode the
+        # drones should be immediately turned back on" - over the
+        # pause-below-floor rule, which is for a held floor.
+        return "running", "floor Auto on / delve: right toggle runs"
     try:
         below = max(0, int(_drones(f).get("pause_below_floor") or 0))
     except (TypeError, ValueError):

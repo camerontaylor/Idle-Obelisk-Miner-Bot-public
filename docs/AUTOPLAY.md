@@ -53,7 +53,10 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   every listed device, also a phone attached by wireless debugging. Taps
   from the viewer reach the game while the bot plays.
 - From a Linux machine: scrcpy through an SSH tunnel to saturn's adb server
-  (quaoar: `~/bin/saturn-scrcpy`). Never let a remote client run
+  (quaoar: `~/bin/saturn-scrcpy`; since 2026-12-22 10 fps, the video height
+  of a niri tile, and 4 Mbit/s when saturn answers a ping in under 30 ms,
+  else 1 Mbit/s; `SATURN_MAX_SIZE` and `SATURN_BIT_RATE` override).
+  Never let a remote client run
   `adb kill-server` or use a mismatched adb version against the tunnel: it
   stops saturn's adb server and with it the bot.
 - From neptune (iMac, Retina 5K): `obelisk-screen` (infra `bin/obelisk-screen`,

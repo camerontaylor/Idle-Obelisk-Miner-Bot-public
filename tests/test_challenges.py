@@ -246,9 +246,13 @@ class ChallengeTargetTest(unittest.TestCase):
         self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
 
     def test_workflow_step_is_first_and_valid(self):
+        # Owner 2026-12-21: Super Star 10x Chance, then Unlock Jurassic Zone Veins,
+        # go before every other target; the Demonite challenge comes next.
         steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
-        first = steps[0]
-        self.assertEqual((first["page"], first["costs"], first["min_charges"]), ("challenge", "Demonite", 300))
+        self.assertEqual([st["name"] for st in steps[:2]],
+                         ["Super Star 10x Chance 20", "Unlock Jurassic Zone Veins"])
+        third = steps[2]
+        self.assertEqual((third["page"], third["costs"], third["min_charges"]), ("challenge", "Demonite", 300))
 
     def test_arbiter_mirrors_plenty_for_an_ore_target(self):
         import test_arbiter as ta

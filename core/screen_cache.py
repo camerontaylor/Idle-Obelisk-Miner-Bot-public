@@ -275,8 +275,27 @@ def latest_cached_png(filenames):
     return None, None
 
 
-_exec_out_disabled = False  # set after an exec-out failure: use pull for this process
-_grpc_capture_disabled = False  # set after a gRPC capture failure: use exec_out for this process
+_exec_out_disabled = False  # set after an exec-out failure: use pull until its retry
+_grpc_capture_disabled = False  # set after a gRPC capture failure: adb until gRPC recovers
+# Owner 2026-12-22: both fallbacks are retried instead of lasting until a
+# restart. exec_out: after EXEC_OUT_RETRY_BASE_S, doubling per failure up to
+# EXEC_OUT_RETRY_MAX_S (back to the base once it held EXEC_OUT_RETRY_RESET_S).
+# gRPC: emu_grpc.try_recover (its own back-off), then an adb audit; only that
+# audit confirms it (emu_grpc.confirm), and input follows the confirmation.
+EXEC_OUT_RETRY_BASE_S = 120.0
+EXEC_OUT_RETRY_MAX_S = 1800.0
+EXEC_OUT_RETRY_RESET_S = 1800.0
+_exec_out_retry_at = 0.0
+_exec_out_wait = EXEC_OUT_RETRY_BASE_S
+_exec_out_back_at = None        # monotonic time exec_out was last retried
+_grpc_confirm_pending = {}      # device -> monotonic time of its recovery, until an audit
+                                # started after it passes (an older audit must not confirm)
+# The configured method vs the one in use (owner 2026-12-22: "warn on such
+# regression"): a mismatch lasting BACKEND_WARN_S logs a warning once and
+# shows on the dashboard (backend_status) until it recovers.
+BACKEND_WARN_S = 120.0
+_backend_since = None
+_backend_warned = False
 # gRPC returns the host's last frame even when the guest is frozen (screencap
 # fails then, because it asks the guest for a new composition), and the
 # emulator's status heartbeat does not tick on this image (6 -> 8 in ~4 min,
@@ -626,7 +645,10 @@ def _grpc_audit_finish(device, ok, started):
     start), so slow cleanup does not stretch the interval."""
     with _grpc_audit_lock:
         _grpc_audit_pending.discard(device)
-        if ok:
+        recovered = _grpc_confirm_pending.get(device)
+        if ok and (recovered is None or started >= recovered):
+            # An audit that began before a recovery says nothing about the new
+            # client (CodeRabbit, PR #135): the next capture audits again.
             _grpc_last_audit[device] = started
 
 
@@ -636,9 +658,95 @@ def _capture_method() -> str:
         if not _grpc_capture_disabled:
             return "grpc"
         method = "exec_out"
-    if method == "exec_out" and _exec_out_disabled:
-        return "pull"
-    return method if method in ("exec_out", "pull") else "exec_out"
+    if method == "exec_out":
+        return _exec_out_or_pull()
+    return method if method == "pull" else "exec_out"
+
+
+def _exec_out_or_pull() -> str:
+    """exec_out, or pull while its back-off runs (retried once it passed)."""
+    global _exec_out_disabled, _exec_out_back_at
+    if _exec_out_disabled:
+        if time.monotonic() < _exec_out_retry_at:
+            return "pull"
+        _exec_out_disabled = False
+        _exec_out_back_at = time.monotonic()
+        _log("exec-out capture: retrying after its back-off")
+    return "exec_out"
+
+
+def _exec_out_failed():
+    """exec_out off until its back-off ends (doubling per failure)."""
+    global _exec_out_disabled, _exec_out_retry_at, _exec_out_wait
+    now = time.monotonic()
+    if _exec_out_back_at is not None and now - _exec_out_back_at >= EXEC_OUT_RETRY_RESET_S:
+        _exec_out_wait = EXEC_OUT_RETRY_BASE_S
+    _exec_out_disabled = True
+    _exec_out_retry_at = now + _exec_out_wait
+    wait = _exec_out_wait
+    _exec_out_wait = min(EXEC_OUT_RETRY_MAX_S, _exec_out_wait * 2)
+    return wait
+
+
+def _grpc_try_recover(device):
+    """Configured for gRPC but on adb: once emu_grpc's back-off passed and a
+    fresh client answers its health check, gRPC capture is back on, and the
+    next capture is an adb audit (its success confirms gRPC; input follows)."""
+    global _grpc_capture_disabled
+    if not _grpc_capture_disabled or str(getattr(s, "SCREENSHOT_CAPTURE_METHOD", "")) != "grpc":
+        return
+    if emu_grpc.disabled_reason() is not None and not emu_grpc.try_recover(device):
+        return
+    with _grpc_audit_lock:
+        _grpc_last_audit.pop(device, None)     # the next capture audits over adb first
+        _grpc_confirm_pending[device] = time.monotonic()
+    with _grpc_publish_lock:
+        _grpc_capture_disabled = False
+    _log(f"device={device} gRPC answered its health check again -> an adb audit next, then gRPC capture")
+
+
+def backend_status() -> dict:
+    """Configured vs actual capture and input methods, for the dashboard and
+    the watcher. `degraded_s` counts from the first mismatch (None when none)."""
+    from core import tapper
+    cap_cfg = str(getattr(s, "SCREENSHOT_CAPTURE_METHOD", "exec_out"))
+    inp_cfg = str(getattr(s, "INPUT_METHOD", "adb"))
+    cap_now = ("grpc" if cap_cfg == "grpc" and not _grpc_capture_disabled
+               else "pull" if _exec_out_disabled or cap_cfg == "pull" else "exec_out")
+    inp_now = tapper.input_method()
+    since = _backend_since
+    return {"capture_configured": cap_cfg, "capture_actual": cap_now,
+            "input_configured": inp_cfg, "input_actual": inp_now,
+            "degraded_s": None if since is None else int(time.monotonic() - since),
+            "warn": bool(_backend_warned),
+            "reason": emu_grpc.disabled_reason() or "",
+            "grpc_retry_in_s": int(emu_grpc.retry_in())}
+
+
+def _backend_watch():
+    """Log a warning once a configured/actual mismatch lasts BACKEND_WARN_S,
+    and a line when it clears. Never raises."""
+    global _backend_since, _backend_warned
+    try:
+        st = backend_status()
+        off = (st["capture_configured"] != st["capture_actual"]
+               or st["input_configured"] != st["input_actual"])
+        now = time.monotonic()
+        if off and _backend_since is None:
+            _backend_since = now
+        elif off and not _backend_warned and now - _backend_since >= BACKEND_WARN_S:
+            _backend_warned = True
+            bot_log(f"[BACKEND] WARNING: capture {st['capture_actual']} (configured "
+                    f"{st['capture_configured']}), input {st['input_actual']} (configured "
+                    f"{st['input_configured']}) for {int(now - _backend_since)} s; "
+                    f"reason: {st['reason'] or '-'}; next gRPC try in {st['grpc_retry_in_s']} s", "TXT")
+        elif not off and _backend_since is not None:
+            if _backend_warned:
+                bot_log(f"[BACKEND] recovered: capture {st['capture_actual']}, input "
+                        f"{st['input_actual']} after {int(now - _backend_since)} s", "TXT")
+            _backend_since, _backend_warned = None, False
+    except Exception:
+        pass
 
 
 def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = False):
@@ -665,13 +773,15 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
     request_id = uuid.uuid4().hex
     started = time.monotonic()
     grpc_retry_granted = False
+    _backend_watch()
     with _path_lock(path):
         attempt = 0
         while attempt < attempts:
             attempt += 1
             capture_id = uuid.uuid4().hex
-            attempt_started = time.monotonic()
             device = get_active_device()
+            _grpc_try_recover(device)
+            attempt_started = time.monotonic()      # after a recovery: its own audit counts
             remote_dir = posixpath.dirname(getattr(s, "REMOTE_SCREEN", "/sdcard/__scr.png"))
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
             staging = f"{path}.{capture_id}.part"
@@ -680,7 +790,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
             if method == "grpc":
                 route_adb, audit = _grpc_adb_route(device)
                 if route_adb:
-                    method = "pull" if _exec_out_disabled else "exec_out"
+                    method = _exec_out_or_pull()
             context = (f"slot={slot} request={request_id} capture={capture_id} "
                        f"device={device} attempt={attempt}/{attempts} method={method}"
                        + (" grpc_audit=1" if audit else " grpc_audit=pending" if route_adb else "")
@@ -779,9 +889,9 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 _log(f"{context} phase={phase} failed: {type(exc).__name__}: {exc} "
                      f"elapsed={time.monotonic() - started:.3f}s")
                 if method == "exec_out" and phase in ("capture", "stage", "decode"):
-                    _exec_out_disabled = True
+                    wait = _exec_out_failed()
                     _log(f"{context} exec-out capture failed -> using screencap + pull "
-                         "for the rest of this process")
+                         f"(exec-out again in {int(wait)} s)")
                 # Any failed audit (whatever its phase, pull included) turns
                 # gRPC off; a gRPC capture only for failures of the frame itself.
                 # An audit whose device stopped being the active one is
@@ -801,15 +911,18 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                                                                    "decode", "grpc_check")):
                     with _grpc_publish_lock:
                         _grpc_capture_disabled = True
-                    _log(f"{context} gRPC capture failed"
-                         + (f" (adb {'audit' if audit else 'capture during an audit'} failed at "
-                            f"{phase}: the guest may not compose frames)" if audit_failed else "")
-                         + f" -> using {_capture_method()} for the rest of this process")
+                    with _grpc_audit_lock:
+                        _grpc_confirm_pending.pop(device, None)
                     # Input follows (automator 2026-12-15): whatever broke the
                     # capture (2026-12-15: gRPC's fork handlers) may break
                     # touches too, where a hung call holds the action lock.
                     # core/tapper moves to adb at its next input.
                     emu_grpc.disable(f"gRPC capture gave up ({phase})")
+                    _log(f"{context} gRPC capture failed"
+                         + (f" (adb {'audit' if audit else 'capture during an audit'} failed at "
+                            f"{phase}: the guest may not compose frames)" if audit_failed else "")
+                         + f" -> using {_capture_method()} until gRPC passes a health check "
+                         f"(next try in {int(emu_grpc.retry_in())} s)")
                     if not grpc_retry_granted:
                         grpc_retry_granted = True
                         attempts += 1   # the full adb capture the failed gRPC attempt owes
@@ -829,6 +942,28 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     _log(f"{context} phase=local_cleanup failed: {type(exc).__name__}: {exc}")
                 if audit:
                     _grpc_audit_finish(device, img is not None, attempt_started)
+                    if img is not None:
+                        with _grpc_audit_lock:
+                            recovered = _grpc_confirm_pending.get(device)
+                            moved = (recovered is None and bool(_grpc_confirm_pending)
+                                     and attempt_started >= min(_grpc_confirm_pending.values()))
+                            confirmed = recovered is not None and attempt_started >= recovered
+                            if confirmed or moved:
+                                _grpc_confirm_pending.clear()
+                        if moved:
+                            # The device changed while a recovery waited (crq, PR #135):
+                            # this device's audit passed; its own client must pass the
+                            # health check too (get_client builds and checks it).
+                            try:
+                                emu_grpc.get_client(device)
+                                confirmed = True
+                            except Exception as exc:
+                                _log(f"{context} gRPC recovery moved to this device but its "
+                                     f"health check failed: {type(exc).__name__}: {exc}")
+                        if confirmed:
+                            emu_grpc.confirm()
+                            _log(f"{context} gRPC confirmed back by the adb audit -> gRPC capture; "
+                                 "input follows at its next gesture")
             if img is not None:
                 return img, w, h
             if attempt < attempts:

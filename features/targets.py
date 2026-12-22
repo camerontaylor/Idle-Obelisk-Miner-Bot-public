@@ -81,9 +81,13 @@ TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
          "construct_statues": "workflows/menu/permanent/construct_tpl.png",
          "construct_platinize": "workflows/menu/permanent/construct_tpl.png",
          "construct_monuments": "workflows/menu/permanent/construct_tpl.png",
-         "upgrades": "workflows/menu/this_prestige/upgrades_tpl.png"}
+         "upgrades": "workflows/menu/this_prestige/upgrades_tpl.png",
+         "stargazing_upgrades": "workflows/menu/permanent/stargazing_tpl.png"}
 TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405),
-        "construct_platinize": (450, 1405), "construct_monuments": (666, 1405)}
+        "construct_platinize": (450, 1405), "construct_monuments": (666, 1405),
+        # Stargazing opens on the tab used last (2026-12-21: Upgrades); the tab
+        # bar is Stars / Upgrades / Super Stars / ?????.
+        "stargazing_upgrades": (366, 1400)}
 TILE_ROI = (10, 100, 890, 770)
 TILE_ROIS = {"upgrades": (10, 769, 890, 1400)}
 # The Upgrades page is ready when its Buy All button is shown (the same check
@@ -98,7 +102,7 @@ ROW_ROI = (40, 150, 860, 1460)
 LAYOUTS = {
     "workshop": {"buy": (770, 42), "level": (725, -54, 820, -24),
                  "costs": [(200, 29, 335, 61), (385, 29, 520, 61), (568, 29, 692, 61)],
-                 "crop": (50, -25, 850, 100)},
+                 "crop": (50, -25, 850, 100), "blur_match": True},
     "construct_research": {"buy": (770, 81), "level": None,
                            "costs": [(365, 37, 520, 69), (365, 88, 520, 120), (365, 138, 520, 170)],
                            "crop": (50, -30, 850, 195)},
@@ -128,6 +132,15 @@ LAYOUTS = {
                             "costs": [(560, 33, 760, 65), (560, 75, 760, 107), (560, 117, 760, 149),
                                       (560, 158, 760, 190)],
                             "crop": (460, -30, 850, 310)},
+    # Stargazing -> Upgrades (owner 2026-12-21, tests/data/targets/
+    # stargazing_upgrades_super_star_10x_unmet.png): anchored on the yellow
+    # title ("Super Star 10x Chance" at y 736); "Lvl 9/20" box above the right
+    # end, and the red cost box (683,864) is the button itself, with the cost
+    # on two lines ("740e3/" over "1.00e6", so read_needs gives None). The row
+    # stays after a purchase, so only a level change counts (gone_ok False).
+    "stargazing_upgrades": {"buy": (683, 128), "level": (612, -72, 756, -42), "gone_ok": False,
+                            "costs": [(625, 121, 745, 186)],
+                            "crop": (110, -100, 790, 200)},
 }
 MONUMENT_BUY_MAX_Y = 1330   # the tab bar starts at ~1365
 MONUMENT_SCROLL_AREA = (100, 300, 800, 1300)
@@ -191,6 +204,7 @@ PAGE_OPEN_TRIES = 5    # then the old release and back-off
 # cost met by the data, or a cost the data cannot see), and at least every
 # PAGE_RECHECK_S while armed (a misread amount must not hide a lit Buy for long).
 NEEDS_KEY = "_needs"
+BAR_READ_KEY = "_bar_read"   # {name: {"bar", "level", "ts"}}: the Upgrade Pickaxe cost icon
 PAGE_RECHECK_S = 1800.0
 
 
@@ -235,6 +249,44 @@ def clear_claim():
         state.floor_claim = None
         state.floor_claim_activity = ""
         state.floor_claim_hold = False
+
+
+_level_seen = {}      # {target name: level the bot bought up to} (veins_by_level)
+_veins_logged = {}    # {target name: zone last logged}
+
+
+def parse_level_veins(text):
+    """{next level: vein zone} from "11:Jungle,12:Volcano" ({} when unset or bad)."""
+    out = {}
+    for part in str(text or "").split(","):
+        lvl, _, zone = part.partition(":")
+        try:
+            if zone.strip():
+                out[int(lvl)] = zone.strip().capitalize()
+        except ValueError:
+            continue
+    return out
+
+
+def current_level(cfg):
+    """The row's level for `veins_by_level`: the stats export value of
+    `export_key`, or higher when the bot bought since (_level_seen). None
+    when neither is known."""
+    from features import game_data
+    value = game_data.export_value(cfg.get("export_key")) if cfg.get("export_key") else None
+    known = [int(value)] if value is not None else []
+    if cfg["name"] in _level_seen:
+        known.append(_level_seen[cfg["name"]])
+    return max(known) if known else None
+
+
+def level_veins(cfg):
+    """Owner 2026-12-22 (Super Star 10x Chance, "changes per level"): the vein
+    zone the next level costs, from `veins_by_level`; the step's `veins` when
+    the level or its entry is unknown."""
+    table = parse_level_veins(cfg.get("veins_by_level"))
+    level = current_level(cfg) if table else None
+    return table.get(level + 1, cfg.get("veins") or "") if level is not None else (cfg.get("veins") or "")
 
 
 def vein_zones(cfg):
@@ -572,8 +624,7 @@ def _pays_world3_bar(name):
     st = _target_step(name)
     if st is None:
         return False
-    costs = st.get("costs")
-    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    costs = step_costs(st)
     bar = costs[0] if costs and costs[0] else ""
     floor = ore_map.best_floor([bar]) if bar else None
     return bool(floor) and floor > WORLD2_LAST
@@ -1054,9 +1105,13 @@ def _claims(step):
     (cost_resources order), or the bar and gold of the Upgrades row's next
     level. An amount is None when it was never read (or is stale)."""
     name = _step_name(step)
-    costs = step.get("costs")
-    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
-    norm = {"costs": costs, "veins": step.get("veins") or "", "gems_short_ok": step.get("gems_short_ok") is True}
+    costs = step_costs(step)
+    veins = step.get("veins") or ""
+    if step.get("veins_by_level"):
+        # The zone the next level costs (CodeRabbit, PR #135), as tick farms it.
+        veins = level_veins({"name": name, "veins": veins, "veins_by_level": step.get("veins_by_level"),
+                             "export_key": step.get("export_key")})
+    norm = {"costs": costs, "veins": veins, "gems_short_ok": step.get("gems_short_ok") is True}
     if step.get("page") == UPGRADES_PAGE:
         data = _load()
         entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
@@ -1136,7 +1191,7 @@ def bars_still_needed():
         for st in _walk_target_steps((wf or {}).get("steps")):
             if step_done(st):
                 continue
-            for bar in parse_costs(st.get("costs")):
+            for bar in step_costs(st):
                 if bar and bar not in out:
                     out.append(bar)
     return out
@@ -1146,6 +1201,47 @@ def parse_costs(text):
     """"Beepboopium, Radion-73,Cranium" -> ["Beepboopium", "Radion-73",
     "Cranium"]; "-" (or empty) marks a cost that is not a bar (veins, gems)."""
     return [(c.strip() if c.strip() not in ("", "-") else None) for c in str(text or "").split(",")]
+
+
+def read_bar(name, level=None):
+    """The bar the Upgrade Pickaxe target's row showed at its last page
+    check after the last prestige, or None. With `level`: only a read at that
+    level (the row's resource changes with the level; crq, PR #135)."""
+    data = _load()
+    entry = (data.get(BAR_READ_KEY) or {}).get(name) if isinstance(data.get(BAR_READ_KEY), dict) else None
+    if not isinstance(entry, dict) or not entry.get("bar"):
+        return None
+    if level is not None and entry.get("level") != level:
+        return None
+    from features import game_data
+    return str(entry["bar"]) if game_data.after_prestige(entry.get("ts")) else None
+
+
+def _note_read_bar(name, bar, level):
+    data = _load()
+    stored = data.get(BAR_READ_KEY) if isinstance(data.get(BAR_READ_KEY), dict) else {}
+    old = stored.get(name) if isinstance(stored.get(name), dict) else {}
+    from features import game_data
+    if old.get("bar") == bar and old.get("level") == level and game_data.after_prestige(old.get("ts")):
+        return
+    stored[name] = {"bar": bar, "level": level, "ts": time.time()}
+    data[BAR_READ_KEY] = stored
+    _save(data)
+
+
+def step_costs(step):
+    """A target step's `costs` as a list (parse_costs). Owner 2026-12-21: the
+    Upgrade Pickaxe row's resource "always changes, through every resource",
+    so for that row the bar read off its cost icon replaces the configured
+    one (which only stands until the first read)."""
+    costs = step.get("costs")
+    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
+    from features import upgrade_rows
+    if step.get("page") == UPGRADES_PAGE and step.get("row") == upgrade_rows.PICKAXE_ROW:
+        bar = read_bar(_step_name(step))
+        if bar:
+            return [bar]
+    return costs
 
 
 def cost_met(img_bgr, box):
@@ -1181,15 +1277,46 @@ def buy_armed(img_bgr, cx, cy):
     return r >= 180 and g >= 100 and r > g + 50 and r > b + 100
 
 
+ROW_BLUR = (5, 5)
+
+
+def _blurred_match(gray, tpl, roi, thr):
+    """The row label matched on a 5x5 Gaussian blur of frame and template.
+    The Workshop centres each title with its stat text ("Bomb Damage - 1.45x
+    > 1.60x"), so the label moves sideways as the level changes, and the game's
+    scaled pixel font snaps its glyphs differently at each position: the W3
+    Bomb Damage template cut at level 0 scored 0.999 there but 0.796 at level 3
+    (2026-12-22, "row not found"). Blurred: 0.902, while different labels stay
+    at 0.78 or below."""
+    from core.vision import _load_template_gray
+    t = _load_template_gray(tpl) if isinstance(tpl, str) else tpl
+    miss = {"found": False, "score": 0.0, "cx": 0, "cy": 0}
+    if t is None or gray is None:
+        return miss
+    x1, y1, x2, y2 = roi
+    area = gray[y1:y2, x1:x2]
+    th, tw = t.shape[:2]
+    if area.shape[0] < th or area.shape[1] < tw:
+        return miss
+    res = cv2.matchTemplate(cv2.GaussianBlur(area, ROW_BLUR, 0),
+                            cv2.GaussianBlur(t, ROW_BLUR, 0), cv2.TM_CCOEFF_NORMED)
+    _, val, _, loc = cv2.minMaxLoc(res)
+    return {"found": val >= thr, "score": float(val),
+            "cx": x1 + loc[0] + tw // 2, "cy": y1 + loc[1] + th // 2}
+
+
 def read_row(img_bgr, tpl, page, label_dy=0):
     """Find the target row on an open page: {'cy', 'met': [...], 'lit',
     'buy': (x, y)} or None when the label is not shown. `label_dy` moves the
     anchor from the template to where a one-line label would be (a two-line
     Workshop label: template on its first line, +20)."""
-    m = floors._found(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY), tpl, ROW_ROI, 0.85)
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    m = floors._found(gray, tpl, ROW_ROI, 0.85)
+    lay = LAYOUTS[page]
+    if not m["found"] and lay.get("blur_match"):
+        m = _blurred_match(gray, tpl, ROW_ROI, 0.85)
     if not m["found"]:
         return None
-    lay = LAYOUTS[page]
     cy = int(m["cy"]) + int(label_dy)
     met = [cost_met(img_bgr, (x1, cy + y1, x2, cy + y2)) for x1, y1, x2, y2 in lay["costs"]]
     bx, bdy = lay["buy"]
@@ -1414,6 +1541,10 @@ def check_page(screen, tap, sleep, log, cfg):
         if not changed:
             return "Buy tapped, no visible change", row, False
         count = _add_bought(name)
+        if cfg.get("veins_by_level"):
+            level = current_level(cfg)
+            if level is not None:
+                _level_seen[name] = level + 1
         log(f"[TARGET] bought {name} ({count}/{cfg['purchases']})")
         return "bought", row, True
     finally:
@@ -1590,6 +1721,21 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         # The Upgrade Pickaxe row has no gold cost (gold_need 0).
         gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
         bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
+        if row == upgrade_rows.PICKAXE_ROW:
+            seen = upgrade_rows.pickaxe_cost_bar(frame, top)
+            if seen:
+                if seen != bar:
+                    log(f"[TARGET] {name}: the row costs {seen} now (was {bar or 'unknown'})")
+                bar = seen
+                cfg["costs"] = [seen]        # this run farms the bar on the row
+                _note_read_bar(name, seen, level)
+            else:
+                # An unread icon (crq, PR #135): only a read at this level still
+                # names the cost; otherwise the bar is unknown and nothing is
+                # farmed on an old guess ("bar cost unread" unless already met).
+                bar = (read_bar(name, level) if level is not None else None) or ""
+                if not bar and bar_met is not True:
+                    bar_met = None
         info = {"top": top, "level": level, "cap": cap, "bar": bar,
                 "bar_have": bar_have, "bar_need": bar_need,
                 "gold_have": gold_have, "gold_need": gold_need,
@@ -2074,6 +2220,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
             # A tap whose rise was not seen may still have bought: look again soon.
             _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
+        bar = info.get("bar") or bar         # the Upgrade Pickaxe row's icon read
         _unmet = info.get("unmet", [] if bar == "" else [bar])
     if _unmet is None:
         _unmet = [bar] if bar else []
@@ -2085,6 +2232,13 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         floors._read_max_floor(screen, tap, sleep, log)
         reach = floors._max_floor or 0
     if floor is None or reach < floor:
+        if cfg.get("skip_unreached"):
+            # Owner 2026-12-22 (Upgrade Pickaxe "for any open floor"): its
+            # resource's floor is not open yet, so the next target farms
+            # (waiting_nonbar frees the queue) and it looks again later.
+            release(log, f"{name}: farm floor for {wanted_bars} not open")
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
+            return f"skipped: farm floor for {wanted_bars} not open (deepest floor {floors._max_floor})"
         state.target_floor = None
         state.target_veins = ""
         clear_claim()
@@ -2142,6 +2296,15 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
             release(log, f"{name} done")   # only this target's own hold
         apply_on_done(cfg, log)
         return f"done ({name})"
+    # The next level's vein zone before every dispatch (CodeRabbit, PR #135: the
+    # buy-only and gems-wait looks read the zone too).
+    if cfg.get("veins_by_level"):
+        zone = level_veins(cfg)
+        if zone and zone != cfg.get("veins"):
+            if _veins_logged.get(name) != zone:
+                _veins_logged[name] = zone
+                log(f"[TARGET] {name}: level {current_level(cfg)} -> the next level costs {zone} veins")
+            cfg = dict(cfg, veins=zone)
     if not cfg.get("farm", True):
         return buy_only_tick(screen, tap, sleep, log, cfg)
     if name in _gems_wait and _armed_saved() != name and getattr(state, "target_hold", "") != name:

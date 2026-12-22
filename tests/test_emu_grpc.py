@@ -318,6 +318,59 @@ class NoDeviceTests(unittest.TestCase):
                 eg.get_client("emulator-5554")
         self.assertEqual(eg.disabled_reason(), "gRPC capture gave up (capture)")
 
+    def test_disabled_grpc_is_retried_after_a_doubling_back_off(self):
+        # Owner 2026-12-22: retried with back-off instead of off until a restart.
+        now = [1000.0]
+        healthy = mock.Mock()
+        builds = []
+
+        def build(endpoint, grpc_module):
+            builds.append(endpoint)
+            if len(builds) == 1:
+                bad = mock.Mock()
+                bad.health_check.side_effect = eg.GrpcUnavailable("still down")
+                return bad
+            return healthy
+        old = mock.Mock()
+        eg._clients["emulator-5554"] = old
+        with mock.patch.object(eg, "_blocked", return_value=False), \
+                mock.patch.object(eg.time, "monotonic", side_effect=lambda: now[0]), \
+                mock.patch.object(eg, "_import_grpc", return_value=FakeGrpc({})), \
+                mock.patch.object(eg, "find_endpoint", return_value="ep"), \
+                mock.patch.object(eg, "Client", side_effect=build):
+            gen = eg.generation()
+            eg.disable("gRPC capture gave up (decode)")
+            self.assertEqual(eg.retry_in(), eg.RETRY_BASE_S)
+            self.assertFalse(eg.try_recover("emulator-5554"))          # not due yet
+            self.assertEqual(builds, [])
+            now[0] += eg.RETRY_BASE_S
+            self.assertFalse(eg.try_recover("emulator-5554"))          # health check failed
+            self.assertEqual(eg.retry_in(), 2 * eg.RETRY_BASE_S)       # the wait doubled
+            self.assertIsNotNone(eg.disabled_reason())
+            now[0] += 2 * eg.RETRY_BASE_S
+            self.assertTrue(eg.try_recover("emulator-5554"))
+            self.assertIsNone(eg.disabled_reason())
+            self.assertIs(eg.get_client("emulator-5554"), healthy)      # the old client is dropped
+            old.close.assert_not_called()                              # kept for a pending lift
+            self.assertEqual(eg.generation(), gen)                     # not confirmed yet
+            eg.confirm()
+            self.assertEqual(eg.generation(), gen + 1)
+            eg.disable("again")                                        # soon after: longer wait
+            self.assertEqual(eg.retry_in(), 4 * eg.RETRY_BASE_S)
+            now[0] += eg.RETRY_RESET_S + 4 * eg.RETRY_BASE_S
+            eg.reset()
+            eg.confirm()
+            now[0] += eg.RETRY_RESET_S
+            eg.disable("after a long good spell")
+            self.assertEqual(eg.retry_in(), eg.RETRY_BASE_S)           # starts over
+            # ... once (CodeRabbit, PR #135): an unconfirmed recovery that fails again doubles
+            now[0] += eg.RETRY_BASE_S
+            self.assertTrue(eg.try_recover("emulator-5554"))
+            self.assertTrue(eg.awaiting_confirm())
+            eg.disable("its audit failed")
+            self.assertFalse(eg.awaiting_confirm())
+            self.assertEqual(eg.retry_in(), 2 * eg.RETRY_BASE_S)
+
     def test_the_fork_switch_is_set_before_grpc_is_imported(self):
         seen = []
         real_import = __import__

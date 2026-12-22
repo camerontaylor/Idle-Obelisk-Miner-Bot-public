@@ -169,6 +169,20 @@ function updateStatus(d) {
   const topLevel = document.getElementById('top-level'), topFloor = document.getElementById('top-floor');
   if(topLevel) topLevel.textContent = dl.enabled && dl.current!=null ? dl.current : '\u2014';
   if(topFloor) topFloor.textContent = df.enabled && df.current!=null ? df.current+(df.stale?'?':'') : '\u2014';
+  /* Capture/input fallback (owner 2026-12-22): shown once core/screen_cache warned. */
+  const be = d.backend||{}, topBackend = document.getElementById('top-backend');
+  if(topBackend){
+    const off = [];
+    if(be.capture_configured && be.capture_actual && be.capture_configured!==be.capture_actual) off.push('capture '+be.capture_actual);
+    if(be.input_configured && be.input_actual && be.input_configured!==be.input_actual) off.push('input '+be.input_actual);
+    const show = !!be.warn && off.length>0;
+    topBackend.hidden = !show;
+    if(show){
+      topBackend.textContent = 'Fallback: '+off.join(', ')+(typeof be.degraded_s==='number'?' ('+fmtSec(be.degraded_s)+')':'');
+      topBackend.title = 'Configured capture '+be.capture_configured+', input '+be.input_configured
+        +(be.reason?'. Reason: '+be.reason:'')+(be.grpc_retry_in_s?'. Next gRPC try in '+be.grpc_retry_in_s+' s':'');
+    }
+  }
   const flVal = document.getElementById('s-floor-val');
   if(flVal && document.getElementById('s-floor-next')){
     const age = (typeof df.last_age === 'number') ? df.last_age : null;

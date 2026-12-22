@@ -181,6 +181,33 @@ def _page_open(page):
     return {'kind': 'template_visible', 'template': tpl, 'roi': list(roi), 'threshold': thr}
 
 
+def _workshop_w3_batches():
+    """Owner 2026-12-20: "Add all 3 of the workshop upgrades as targets. In
+    batches of 5" (at most 5 levels of each row, then the next 5 of each).
+    Workshop World 3 rows (tests/data/targets/workshop_w3_pickaxe_damage_0_33.png,
+    all at level 0): Bomb Damage 0/28 (Omeletite/Resinite/Impactium 75e9),
+    Morph Chance 0/33 (Resinite/Impactium/Tricerastone 2.1/3.1/4.1e12),
+    Pickaxe Damage 0/33 (Arcusite/Phalanxite/Guardium 5.1/4.1/3.1e12). Each
+    round runs cheapest first (a step waits while an earlier one is
+    unfinished, and Pickaxe Damage needs Guardium from floor 84). The step
+    name carries the level the batch ends at; Workshop targets count their own
+    purchases per name, so each batch buys `purchases` levels."""
+    rows = [('Bomb Damage', 'workshop_w3_bomb_damage_tpl', 'Omeletite,Resinite,Impactium', 28),
+            ('Morph Chance', 'workshop_w3_morph_chance_tpl', 'Resinite,Impactium,Tricerastone', 33),
+            ('Pickaxe Damage', 'workshop_w3_pickaxe_damage_tpl', 'Arcusite,Phalanxite,Guardium', 33)]
+    steps = []
+    for start in range(0, max(cap for *_, cap in rows), 5):
+        for label, tpl, costs, cap in rows:
+            if start >= cap:
+                continue
+            end = min(start + 5, cap)
+            steps.append({'type': 'target_upgrade', 'name': f'Workshop W3 {label} {end}',
+                          'page': 'workshop', 'row_template': f'workflows/targets/{tpl}',
+                          'costs': costs, 'purchases': end - start, 'min_charges': 1700,
+                          'check_every_s': 300})
+    return steps
+
+
 def _close_menu(note, timeout_s=0.8):
     """Close what is open: the menu pages' shared X, else the HUD panels' own
     X (owner 2026-12-18: the Currencies and Stat Pages panels close wherever a
@@ -900,6 +927,36 @@ WORKFLOWS = {
             # Owner 2026-12-03 20:55: bank a large stockpile before a farming task
             # starts (about 1700 Plenty+Transmuter; cap 1061 per bomb) - the Gild
             # armed at 1456 ran out of charges and farms slowly.
+            # Owner 2026-12-21: "Add this star [Super Star 10x Chance] as target. Front of
+            # queue. Then the jurassic zone unlock." Both are paid in Volcano veins (the red
+            # totem, the same icon as the World 3 Monument's Volcano line), farmed on floor
+            # 70; at the top of the list so they go before every unfinished step.
+            # - Stargazing -> Upgrades row 2 "Super Star 10x Chance" 9/20, Volcano veins
+            #   740e3/1.00e6 (tests/data/targets/stargazing_upgrades_super_star_10x_unmet.png).
+            #   The export lists the Stargazing upgrade levels in stars_regular_upgrades_array
+            #   (index 0 = Telescope 13, index 6 = this row, 9 on 2026-12-21): 10 = bought.
+            # - Construct Research "Unlock Jurassic Zone Veins": Volcano veins 740e3/5.50e6,
+            #   Omeletite and Resinite 750e9 each (tests/data/targets/
+            #   research_jurassic_veins_unmet.png); vein_researched_array 11 -> 12.
+            # Owner 2026-12-22: "continue the super star x10 till done": level 10 was
+            # bought 2026-12-21 12:35; the row's cap is 20, so ten more (the export
+            # stops it at 20 whatever the counted purchases say).
+            {'type': 'target_upgrade', 'name': 'Super Star 10x Chance 20', 'page': 'stargazing_upgrades',
+             'row_template': 'workflows/targets/stars_super_star_10x_tpl', 'veins': 'Volcano',
+             'costs': '-', 'purchases': 10, 'min_charges': 1700, 'check_every_s': 300,
+             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 20,
+             # Owner 2026-12-22: "This is one of the targets that changes per level"
+             # (Lvl 12/20, cost 1.09e6/2.21e6 Jungle veins). Wiki Stargazing table
+             # (read 2026-12-22): levels 11-19 odd cost Jungle Vein, 12-20 even
+             # Volcano Vein (level 13: 2213318, as in the game). The level is the
+             # export's, refreshed when older than 15 min, plus the bot's own buys.
+             'veins_by_level': '11:Jungle,12:Volcano,13:Jungle,14:Volcano,15:Jungle,'
+                               '16:Volcano,17:Jungle,18:Volcano,19:Jungle,20:Volcano',
+             'export_max_age_s': 900},
+            {'type': 'target_upgrade', 'name': 'Unlock Jurassic Zone Veins', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_jurassic_veins_tpl', 'veins': 'Volcano',
+             'costs': '-,Omeletite,Resinite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             'export_key': 'vein_researched_array', 'export_done_at': 12},
             # Owner 2026-12-09: "Stay mining demonite until the challenge completes" (Extreme
             # Challenge 2, Mine 666e6 Demonite Ore). A challenge target: holds prestige, farms
             # Demonite's best floor (18, 50%) with Plenty, done at the yellow menu dot.
@@ -1162,19 +1219,29 @@ WORKFLOWS = {
             # reads the row's own have/need line; the name only picks the farm floor:
             # floor 76 is Resinite/Impactium 50/50 (the next resource is likely
             # Impactium), reached by the climb.
-            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 99',
-             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 99,
-             'costs': 'Resinite', 'farm_floor': 76, 'arm_floor': 73, 'min_charges': 1700,
-             'check_every_s': 300},
+            # 2026-12-21: from 98 the row shows a white horn icon, not the orange
+            # Resinite bar (23.4e9/42.5e9 flat for 2 h while farming 76). The
+            # resource after Resinite is Impactium or (the horn) Tricerastone;
+            # floor 77 drops both (ore_map 77: Impactium / Tricerastone).
+            # Owner 2026-12-21: "That always changes, through every resource":
+            # the bot reads the bar off the row's cost icon (targets.step_costs);
+            # `costs` only stands until the first read, and no farm_floor.
+            # Owner 2026-12-22: "should be done for any open floor" (choice "Both"):
+            # farm it to the row's cap 171, but while the floor for its current
+            # resource is not open the next target farms (skip_unreached).
+            # 'Upgrade Pickaxe 99' was reached on 2026-12-21.
+            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 171',
+             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 171,
+             'costs': 'Tricerastone', 'arm_floor': 73, 'min_charges': 1700,
+             'check_every_s': 300, 'skip_unreached': True},
             # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
             # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
             {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 7',
              'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 7,
              'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Workshop W3 Pickaxe Damage 7', 'page': 'workshop',
-             'row_template': 'workflows/targets/workshop_w3_pickaxe_damage_tpl',
-             'costs': 'Arcusite,Phalanxite,Guardium', 'purchases': 7, 'min_charges': 1700,
-             'check_every_s': 300},
+            # Owner 2026-12-20: all three Workshop World 3 rows in batches of 5
+            # (replaces "Workshop W3 Pickaxe Damage 7", nothing bought on it yet).
+            *_workshop_w3_batches(),
             # Owner 2026-12-19: Platinize 9 moved to the end of the queue (after the
             # Volcano Vein Spawn Rate 2x and World 3 Monument targets).
             {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',

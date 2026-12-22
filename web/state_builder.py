@@ -15,6 +15,15 @@ def _get_gem_statistics():
         return {}
 
 
+def _backend_status():
+    """Configured vs actual capture/input method (core/screen_cache), {} on error."""
+    try:
+        from core import screen_cache
+        return screen_cache.backend_status()
+    except Exception:
+        return {}
+
+
 def _pause_status(now):
     """features.auto_resume.status(); a failure must never break /api/state."""
     try:
@@ -150,6 +159,7 @@ def build_state_dict():
                 "recheck_failures": int(getattr(state, 'floor_recheck_failures', 0) or 0),
                 "recheck_warning": str(getattr(state, 'floor_recheck_warning', "") or ""),
             },
+            "backend": _backend_status(),
             "automation_paused": bool(getattr(state, 'automation_paused', False)),
             "pause": _pause_status(now),
             "action_lock": {
