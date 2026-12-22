@@ -21,8 +21,9 @@
 > farm row keeps Veinseeker. The interim switcher (SUIT_SWITCH, off) has no
 > floor and does not do this.
 >
-> Elixir is now worn in every row, so its random buffs never stop, and any
-> `stars_bars` row change swaps at most one suit. The slot count is read from
+> With three slots, Elixir is now worn in every row, so its random buffs never
+> stop, and any `stars_bars` row change then swaps at most one suit. The slot
+> count is read from
 > "Capped!" (`drone_suits.slots_full`); a two-slot account wears the first two.
 > F1 and the two-slot plan in 3.2 below are the earlier state. No frame of a
 > three-slot Suits tab is saved yet.
