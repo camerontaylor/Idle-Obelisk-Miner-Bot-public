@@ -12,7 +12,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
-### Final frame-loop audit fixes (code `c0612267`; branch `frame-loop/7-audit`, draft PR)
+### Final frame-loop audit fixes (code `c0612267`; branch `frame-loop/7-audit`, PR #142)
 
 - Problem: the final Opus audit found inactive workflows still fired from
   watcher hits, triggered runs that only acted recorded no hit text, two
