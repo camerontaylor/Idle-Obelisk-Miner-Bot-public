@@ -2004,11 +2004,29 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   `test_settings_migration`, `test_autoplay`, `test_stars`, `test_replay`, and
   new `test_bot_app_startup` (feature start hooks arm without removed worker
   threads). All simulated; not run live.
-- To add a watcher: add a check function and a `Watcher` row to
-  `features/watch_list.py` in run order, then add its name to the workflow's
-  `triggers` in `config/config_workflows.py`. There is no observe-only mode;
-  verify with a Frame offline and the watch-list tests. `watch_list.names()`
-  follows the table. The `rainbow` watcher judges `core.frames.recent(3)`:
+- **Add a watcher and its workflow:**
+  1. Add `check(frame)` to the feature module (or a new module). It reads only
+     the `Frame` or state recorded from earlier watchers, never takes the
+     action lock or captures, and returns `None` for a recorded fact or a
+     short hit string. A truthy result calls
+     `workflows.on_watcher_hit(name, hit)`.
+  2. Add one `Watcher` row to `features/watch_list.py` in run order with
+     `every_s`, `needs_mine`, `says` and any `on_gap`. `watch_list.names()`
+     follows the table and `tests/test_watch_list.py` mirrors the table
+     (names, order, cadence and mine flag), so update it too.
+  3. Name the watcher in the workflow's `triggers` in
+     `config/config_workflows.py` (optional `cooldown_s`, `priority` and
+     `expires_s`). Auto is off unless the definition sets
+     `enabled_default: true` or a saved Auto choice turns it on. A saved
+     `config/user_workflows.json` replaces the shipped definitions wholesale
+     and hides a new shipped workflow; only the four converted worker slugs
+     in `WORKER_AUTO_SEEDS` are restored when missing.
+  4. A new step type also needs `config/validation.py` (shape),
+     `features/workflows.py` (handler) and `STEP_TYPES` in
+     `web/static/js/dashboard-workflow-editor-core.js` (editor label).
+  5. Verify with `Frame` objects offline in the watch-list and workflow tests,
+     then reload and dry-run the workflow with mocked screens before live use.
+  The `rainbow` watcher judges `core.frames.recent(3)`:
   fewer than three frames, an off-mine frame or a span over 3 s leaves the
   rainbow time alone; all three rainbow starts or keeps it, otherwise it ends.
   `stars` clears only the catcher's last star set, never the rainbow time.
@@ -3519,7 +3537,7 @@ grouped into tracks: tap on the first detection, retap a track still seen
     switch, interval/variance and retry. Timer-derived worker state, tiles,
     switches, dashboard countdowns and settings API fields were removed. The
     persistent Notices inbox and its More badge remain; Freebie-Gems statistics
-    follow the `freebies` workflow Auto switch (`freebies_workflow_stats_active`).
+    follow the `freebies` workflow Auto switch (`workflows.sync_freebies_statistics`).
     Pitfall: removing the `freebies_toggle` command branch left a leading
     `elif` in `bot_app._dispatch`; `py_compile` caught it and it is now `if`.
     Converted-workflow tests were adapted from worker

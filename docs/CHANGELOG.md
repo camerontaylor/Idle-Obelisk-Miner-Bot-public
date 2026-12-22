@@ -12,6 +12,78 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### Final frame-loop audit fixes (code `c0612267`; branch `frame-loop/7-audit`, draft PR)
+
+- Problem: the final Opus audit found inactive workflows still fired from
+  watcher hits, triggered runs that only acted recorded no hit text, two
+  level misreads could start a false new run, repeated watcher exceptions
+  logged every frame, four new editor step types showed raw names, dead
+  names and old Freebies settings remained, and several specification and
+  how-to passages were stale. Review follow-ups also covered workflow
+  condition fields, keyboard card headers, focus retention, queued inactive
+  helpers and the dashboard preview's single running workflow.
+- Change:
+  - **Item 1, runtime commits:** cherry-picked the owner's three live drone
+    suit commits (`e2a9a8b3`, `04b1a67f`, `3219bb2f`) and kept both sides of
+    the doc conflicts. Behavior is unchanged.
+  - **Item 2, P2-1:** `on_watcher_hit` now skips an `inactive` workflow, as
+    timers do; manual Run still works. Commit `cc1480ba`.
+  - **Item 3, P2-2:** a watcher-started run that ends ok, sent an input and
+    noted no hit records the watcher's hit text in `_run_queue`. Commit
+    `b1654e13`; tests cover `stats_panel_open`, `challenge_claim` and
+    `buff_totem`.
+  - **Item 4, P3-1:** level-drop detection requires all three readings below
+    `best_level - 5`, so two misreads do not reset the run while three real
+    low reads still do. Commit `4ccd6d29`.
+  - **Item 5, P3-9:** watcher exceptions log at most once a minute per
+    watcher, plus once when the error text changes; error counters still
+    count every error. Commit `597ae305`.
+  - **Item 6, P3-6/F6:** the editor's step list includes the four watcher
+    steps with labels, and condition floor, level and bomb fields show only
+    saved values and preserve unset fields. Commit `0ebd8908`.
+  - **Item 7, P3-7:** removed the always-`None` freebies `generation`
+    parameter, `challenges.TRIGGER`, `buff_zone.TOTEM_WORKFLOW` and
+    `PANEL_WORKFLOW`, `screen_cache.slot_time` (and its pending helper),
+    `state.star_catcher_last_check_ts`, and retired the four old
+    `FREEBIES_FULL_TEMPLATE`, `FREEBIES_FULL2_TEMPLATE`,
+    `FREEBIES_CLAIM_TEMPLATE` and `FREEBIES_DETECT_ROI` keys; corrected stale
+    worker and thread wording in code and docs. Commit `c0612267`.
+  - **Item 8, docs:** corrected the `watch_list` docstring, the AGENTS.md
+    watcher-plus-trigger rule, replaced the add-a-watcher bullet with a
+    complete numbered how-to, updated the watch-list row count to 23, and
+    recorded the old-definition/no-timer and restored-worker rules, the 60 s
+    Buy dialog silence, hit-returning rows and the runtime rebase deploy
+    rule. Also merged #141 as `acdccab6` and updated PR 6 to merged.
+  - **Review follow-ups:** keyboard card headers, focus retention and queued
+    inactive helpers (`67974ba7`); preview keeps one running workflow with a
+    token guard (`4d04a64b`).
+- Verified:
+  - Python modules alone: `test_triggers` (55), `test_watchers` (10),
+    `test_autoplay` (182), `test_prestige_safety` (35), `test_freebies` (35),
+    `test_settings_migration` (17), `test_settings_patch_api` (27),
+    `test_config_safety` (22), `test_challenges` (16), `test_screen_cache`
+    (72), `test_stars` (74), `test_buff_zone` (50), `test_dashboard_state`
+    (7), `test_smart_craft` (88), `test_watch_display` (10),
+    `test_drone_suits` (38), `test_game_data` (29), `test_drone_pause`
+    (36), `test_suits_pulse` (17), `test_policy_chain_drones` (57); all
+    passed.
+  - JavaScript: `node --test tests/*.cjs` (109 passed); changed shell (11),
+    connection (9), editors (18) and status (24) files also passed alone.
+  - Audit probes: `audit_probe.py` 32 tests OK, with inactive watcher hit
+    tapping 0; `p_engine.py` shows `stats_panel_open` recording
+    `last_hit='HIT TEXT'` and today 1; `p_misc.py` shows both two-misread
+    sequences leaving the run and best level unchanged; `p_level.py` reads
+    98 mine fixtures with 0 unread. `p_hits.py` is a static step-only check
+    and still lists `stats_panel_open` (now covered by the engine fallback)
+    and `catch_stars` (left open).
+  - Preview probe: two queued `wf_run` commands left only `founders`
+    running with `workflows_running='founders'`; after its timer both
+    cleared.
+- Unverified / open: simulated tests, audit probes and the preview HTTP
+  probe only; no live bot, emulator, device or live dashboard Save. P3-8
+  (`catch_stars`) is left for the owner's decision and P3-10 (the test-only
+  refusal in the production save) is intentionally kept.
+
 ### PR 6 round 2 review fixes and PR 139 merge (code `33cd979f`; merge `a8285b7b`; branch `frame-loop/6-dashboard`)
 
 - Problem: round 2 review found that a workflow slug named `star_catcher` or

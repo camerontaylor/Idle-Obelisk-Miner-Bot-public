@@ -80,9 +80,9 @@ conditions read these values.
   reads "Banked N/2", claims confirmed packs (state, statistics,
   `FREEBIES_DIAMONDS_PER_CLAIM`) and closes the menu; failed or unconfirmed
   frames are saved to `temp/freebies_debug/`. Freebie-Gems statistics follow
-  the workflow Auto switch (`freebies_workflow_stats_active`), so disabling Auto
-  pauses uptime and claim recording. `freebies.py` exposes the claim action and
-  `shop_fill()`.
+  the workflow Auto switch (`workflows.sync_freebies_statistics`), so disabling
+  Auto pauses uptime and claim recording. `freebies.py` exposes the claim
+  action and `shop_fill()`.
 - **Lootbug:** the `lootbug_visible` watcher (2 s, also hits on an open Buy
   dialog or banked counter) and the shipped `lootbug` workflow own the flow.
   After an exhausted Buy search the watcher ignores an open Buy dialog for
@@ -401,10 +401,13 @@ conditions read these values.
   `interval_variance_pct`, `display` and worker-trigger fields are rejected.
   Load and reload check watcher names against `features.watch_list.names()` and
   translate an old saved definition: an active timed workflow's interval
-  becomes a timer, inactive and previously manual-only definitions drop the timer, and
-  the shipped watcher triggers for that slug are restored (adding watchers
-  also takes the shipped `inactive` and `enabled_default`); a saved
-  `temp/workflow_auto.json` choice still wins. Dashboard save also checks
+  becomes a timer (none when the shipped definition has only watchers),
+  inactive and previously manual-only definitions drop the timer, and the
+  shipped watcher triggers for that slug are restored (adding watchers also
+  takes the shipped `inactive` and `enabled_default`). A saved collection
+  missing `founders`, `lootbug`, `freebies` or `notices` restores those shipped
+  worker workflows with one warning, while a saved definition for the slug is
+  kept. A saved `temp/workflow_auto.json` choice still wins. Dashboard save also checks
   watcher names, but requires the current shape and does not translate legacy
   fields. Each workflow's Auto switch
   controls its watcher and timer triggers only; turning Auto off cancels the
@@ -789,12 +792,15 @@ rationale is not documented:
   running; only an emulator restart suppresses captures; it and a
   failed capture are retried every 2 s (`watch_loop.RETRY_S`). `stars.py` keeps the
   rolling three-frame star/rainbow tracker, taps steadily moving gold blobs
-  through `core.tapper.passive_tap` (never the action lock). The PR 3 watch list
-  runs `stars`, `floor_banner`, `sign_rotation`, `prestige_level`,
-  `star_buff_start`, `star_buff_end`, `exp_buff`, `buff_bomb_recharge`,
-  `starburst_buff`, `resource_panel`, `buff_zone_capture`, `drone_pause`,
-  `super_star_log`, `rainbow`, `stats_panel_closed`, `challenge_ready`
-  and `freebie_gauge`; `stars` and `floor_banner` do not require the mine. A
+  through `core.tapper.passive_tap` (never the action lock). The 23-row watch
+  list runs `game_running`, `stars`, `floor_banner`, `sign_rotation`,
+  `floor_look`, `level`, `prestige_level`, `star_buff_start`, `star_buff_end`,
+  `exp_buff`, `buff_bomb_recharge`, `starburst_buff`, `resource_panel`,
+  `buff_zone_capture`, `drone_pause`, `super_star_log`, `rainbow`,
+  `stats_panel_closed`, `challenge_ready`, `freebie_gauge`, `lootbug_visible`,
+  `founders_crate` and `notice_visible`; `game_running`, `stars`,
+  `floor_banner`, `lootbug_visible`, `founders_crate` and `notice_visible` do
+  not require the mine. A
   star tap is dropped when other input
   went out from `stars.TAP_SETTLE_S` (0.1 s) before the triggering frame's
   capture onwards; the triggering frame must show the mine. The Stars switch
