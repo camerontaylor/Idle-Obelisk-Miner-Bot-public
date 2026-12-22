@@ -52,13 +52,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   watcher scans stay lock-free and Smart Craft yields via
   `workflows_waiting`; failed taps never count; the Notices archive must be
   saved before its tap; no local configuration files were changed.
-- Verified (simulated, targeted): Notices/migration/watch list/config safety
-  74 tests OK; Founders/Lootbug/Freebies/Notices/action results/screenshot
-  consumers 89 tests OK; affected workflow engine, triggers, watchers, safety,
-  auto-resume, settings API/migration Python suites and dashboard JavaScript
-  suites (editors, connection, workflow conditions, notices, status) rerun.
-  This branch is based on PR 3 and has not been reconciled with PR 4 or tested
-  in the real game; no live bot or device action was run.
+- Review round 1 (`bac2614d` PR 3 merge; `4031ae61` startup import;
+  `2f9b4d05` watcher real-frame checks and 30 s `notice_visible`; `60b7edb3`
+  Lootbug normal step outcomes; `1284a932` Freebies leave-after-tap and
+  context restore; `a54830e4` restored real-frame Store/Founders/Lootbug
+  tests; `15266daa` diagnostic Gem statistics tests; `cd553f81` legacy
+  Founders settings migration; `cf3eb227` hit accounting; `055dddc0` legacy
+  Founders Auto seeding; `3ec7ec1f` live screenshot slot lists): fixed the bot
+  startup crash, made Lootbug and other watchers read the grey shared Frame
+  with real templates and let errors propagate, stopped Lootbug normal
+  outcomes from being step failures, made Freebies leave the Store only after
+  this run tapped and restored `_ctx` on exceptions, restored the real-frame
+  Store and audited action tests, ported the two Freebies statistics
+  integration tests to the workflow switch, added saved-choice seeding and
+  hit-accounting tests, and replaced dead worker slots in
+  `SCREENSHOT_VIEWER_FILES`, the web fallbacks, the stuck-guard frame list
+  and the dashboard help text.
+- Verified (simulated, targeted): feature/trigger/statistics/screenshot group
+  219 tests OK; config/workflow-engine/strategy group 317 tests OK; remaining
+  feature consumers 533 tests OK and `tests.test_autoplay` 178 tests OK in its
+  own run (a parallel run under CPU load had timing-only Event tests fail);
+  dashboard JavaScript 86 tests OK. This branch is based on PR 3 and has not
+  been reconciled with PR 4 or tested in the real game; no live bot or device
+  action was run.
 
 ### Watch list on the frame loop (PR 3; code `c3f4f3a7`, review fixes `41922baf`, branch `frame-loop/3-watch-list`, draft PR)
 
