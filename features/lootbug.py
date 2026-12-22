@@ -127,6 +127,8 @@ def _close_popup(thr: float, reason: str, cancelled=lambda: False, log=None) -> 
         _log(f"[LOOTBUG] popup closed already ({reason}; close score={close['score']:.3f})",
              "LOOTBUG_LOG_LEVEL_BONUS", log)
         return False
+    if cancelled():
+        return False
     if not _click(close["cx"], close["cy"], f"popup close ({reason})", log=log):
         return False
     _sleep_interruptible(0.8, cancelled)
@@ -288,6 +290,8 @@ def buy(cancelled=lambda: False, log=None) -> str:
     if m.get("bank"):
         _log(f"[LOOTBUG] banked lootbugs (score={m['score']:.3f}) -> loot all",
              "LOOTBUG_LOG_LEVEL_DETECT", log)
+        if cancelled():
+            return "cancelled"
         if not _click(m["cx"], m["cy"], "banked lootbugs (All)", log=log):
             return "tap_failed"
         if not _sleep_interruptible(0.4, cancelled):
@@ -299,10 +303,14 @@ def buy(cancelled=lambda: False, log=None) -> str:
         if not _sleep_interruptible(float(s.LOOTBUG_POST_CLICK_DELAY_S) + 2.0, cancelled):
             return "cancelled"
         result = _buy_when_visible(thr, cancelled, log)
+        if result == "exhausted":
+            _suppress_buy_dialog()
         return "banked" if result in ("bought", "exhausted") else result
 
     _log(f"[LOOTBUG] lootbug detected via {m.get('template')} (score={m['score']:.3f}) -> clicking",
          "LOOTBUG_LOG_LEVEL_DETECT", log)
+    if cancelled():
+        return "cancelled"
     if not _click(m["cx"], m["cy"], "lootbug", log=log):
         return "tap_failed"
     if not _sleep_interruptible(float(s.LOOTBUG_POST_CLICK_DELAY_S), cancelled):

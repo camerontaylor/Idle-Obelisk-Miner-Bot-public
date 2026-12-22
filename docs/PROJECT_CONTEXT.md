@@ -66,10 +66,11 @@ conditions read these values.
   `dismiss(cancelled, log)` step (`dismiss_notices`). Fresh workflow frames come
   from `wf_scr`; each notice is archived under `workflows.take_lock()` before
   its single dismiss tap, then rechecked on a fresh frame after
-  `NOTICES_POST_CLICK_DELAY_S`. The shipped `notices` workflow is off by
-  default. If notices remain after the per-run tap cap, the step queues one
-  follow-up run keeping the run origin (a watcher follow-up stops when Auto is
-  off; a manual run stays manual). The persistent inbox under **More**, manual
+  `NOTICES_POST_CLICK_DELAY_S`. A failed archive can therefore leave the run
+  holding the lock without sending input. The shipped `notices` workflow is
+  off by default. If notices remain after the per-run tap cap, the step queues
+  one follow-up run keeping the run origin (a watcher follow-up stops when
+  Auto is off; a manual run stays manual). The persistent inbox under **More**,
   acknowledgement, preview, archive size limit and cache-first test detection
   remain unchanged. No OCR. Details: [Notices](NOTICES.md).
 - **Freebies:** the `freebie_gauge` watcher reads the shop button every 10 s and
@@ -672,7 +673,10 @@ rationale is not documented:
   postpone if it is busy. A scheduled workflow runs
   its checks without the lock and takes it at its first input (owner
   2026-12-13; `core.tapper.set_lock_hook` -> `workflows._lock_at_input`): a
-  run that sends no input never holds it, a busy lock at that first input
+  run that sends no input never holds it, except `dismiss_notices`, which
+  takes the lock before archiving its first notice, so an archive failure can
+  leave that run holding the lock without sending input; a busy lock at that
+  first input
   postpones the run, and an input from elsewhere during its checks makes the
   run start over under the lock. Dashboard runs and reserved locks
   (`action_hold`) take it at the start; nested calls share the outer run's

@@ -1275,25 +1275,33 @@ def ensure_store(base_dir=None):
     except Exception as exc:
         _warn(f"[STRATEGY] could not mirror the policy switches: {type(exc).__name__}: {exc}")
     # PR 5: seed missing converted-worker Auto choices from the startup
-    # settings before the settings migration hides their old names.
+    # settings before the settings migration hides their old names. A failed
+    # seed keeps the legacy settings for the next start (a failed start must
+    # not lose a saved worker choice).
+    seeded = False
     try:
         from features import workflows
         if raw_readable:
-            workflows.seed_saved_auto(raw)
+            seeded = workflows.seed_saved_auto(raw).persisted
     except Exception as exc:
         _warn(f"[STRATEGY] worker Auto seed failed: {type(exc).__name__}: {exc}")
     # Phase 6: the strategy store above has now read every old Chain / suit /
-    # floor-priority key, so the settings file can lose them. One backup, one
-    # rewrite; a document without old keys is left untouched (idempotent).
-    try:
-        from config import settings_migration
-        backup = settings_migration.migrate_file(store_dir())
-        if backup is not None:
-            _warn(f"[STRATEGY] settings migration: moved and retired keys rewritten "
-                  f"(backup: config/{backup.name})")
-    except Exception as exc:
-        _warn(f"[STRATEGY] settings migration failed ({type(exc).__name__}: {exc}); "
-              f"the old keys stay in config/user_settings.json")
+    # floor-priority key, so the settings file can lose them, but only after
+    # the worker Auto choices are safely persisted. One backup, one rewrite; a
+    # document without old keys is left untouched (idempotent).
+    if not seeded:
+        _warn("[STRATEGY] settings migration postponed until the worker Auto "
+              "choices are saved")
+    else:
+        try:
+            from config import settings_migration
+            backup = settings_migration.migrate_file(store_dir())
+            if backup is not None:
+                _warn(f"[STRATEGY] settings migration: moved and retired keys rewritten "
+                      f"(backup: config/{backup.name})")
+        except Exception as exc:
+            _warn(f"[STRATEGY] settings migration failed ({type(exc).__name__}: {exc}); "
+                  f"the old keys stay in config/user_settings.json")
     return section
 
 

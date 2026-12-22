@@ -16,7 +16,7 @@ import config.settings as s
 from config import config_workflows as cw
 from config import registry
 from features import buff_zone, floors, items, watch_list, watchers, workflows
-from tests.frame_helpers import make_frame
+from tests.frame_helpers import isolate_temp, make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 HUD = ROOT / "tests/data/hud"
@@ -226,6 +226,7 @@ class SuperStarBuffTests(unittest.TestCase):
     icon is "on", both absent is "off" (with the usual debounce)."""
 
     def setUp(self):
+        isolate_temp(self, "super-star-buff-")
         buff_zone.reset()
         self.tele = False
         self.sup = False

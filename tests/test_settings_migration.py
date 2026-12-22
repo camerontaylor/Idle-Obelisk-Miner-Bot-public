@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 import config.settings as s
+from tests.frame_helpers import isolate_temp
 from config import registry, settings_migration
 from config.settings_migration import MOVED, RETIRED, migrate_sections
 from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
@@ -344,6 +345,7 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
     store migrates, so the seeding must read them from the saved document."""
 
     def setUp(self):
+        isolate_temp(self, "settings-seed-")
         import config.app_state  # noqa: F401  (strategy reads state.workflows)
         from features import workflows
         from features.policy import strategy

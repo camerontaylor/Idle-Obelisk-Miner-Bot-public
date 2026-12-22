@@ -3501,7 +3501,7 @@ grouped into tracks: tap on the first detection, retap a track still seen
     (`claim`, `buy`, `_guard`/`claim`, `dismiss`) for workflow steps. Shipped
     workflows `founders` (order 2, `founders_crate`), `lootbug` (order 1,
     `lootbug_visible`), `freebies` (order 3, `freebie_gauge` cooldown 300 s plus
-    fixed `every_s: 10800`) and `notices` (order 4, `notice_visible` every 300 s)
+    fixed `every_s: 10800`) and `notices` (order 4, `notice_visible` every 30 s)
     are disabled by default. The action steps are `buy_lootbug`, `claim_founders`,
     `claim_freebies` and `dismiss_notices`. The steps capture fresh `wf_scr`
     frames and the engine keeps the action lock; Notices calls

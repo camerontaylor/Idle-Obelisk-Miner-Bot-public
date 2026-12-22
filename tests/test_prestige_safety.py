@@ -28,7 +28,7 @@ from config import strategies
 from core import adb_helper
 from features import detect_level, prestige_gate, run_tracker, workflows
 from features.policy import prestige, strategy
-from tests.frame_helpers import make_frame
+from tests.frame_helpers import isolate_temp, make_frame
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
 
@@ -518,6 +518,7 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="strategy-migration-")
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
+        isolate_temp(self, "prestige-migration-")
         (self.root / "config").mkdir()
         self.path = self.root / "config" / "user_settings.json"
         self.data = json.loads(DATA.read_text(encoding="utf-8"))
@@ -604,6 +605,7 @@ class StoreArmingSafetyTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="strategy-arming-")
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
+        isolate_temp(self, "prestige-arming-")
         (self.root / "config").mkdir()
         self.path = self.root / "config" / "user_settings.json"
         self.warnings = []
