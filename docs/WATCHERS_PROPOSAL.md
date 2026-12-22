@@ -296,15 +296,15 @@ Reviewed against the code by Fable on 2026-12-22; both rounds are worked in.
 One pull request into `main` each. **Every pull request removes what it
 replaces**; there is no clean-up stage at the end.
 
-| PR | Content | Needs |
-|---|---|---|
-| 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - |
-| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`, draft PR; simulated tests only).** | 0 |
-| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 |
-| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 |
-| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 |
-| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) |
-| 6 | **Dashboard list** and the Home line | 5 |
+| PR | Content | Needs | State |
+|---|---|---| --- |
+| 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - | merged 2026-12-22 (#135) |
+| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`, draft PR; simulated tests only).** | 0 | in progress |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | in progress |
+| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 | open |
+| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
+| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) | open |
+| 6 | **Dashboard list** and the Home line | 5 | open |
 
 PRs 1 and 2 can be built at the same time, and so can 4 and 5. Until PR 6 the
 dashboard must stay usable: PR 2 removes the master button, PR 5 removes a worker's

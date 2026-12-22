@@ -1729,10 +1729,6 @@ class TargetQuietLogTest(unittest.TestCase):
         workflows._target_quiet_last.clear()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class StargazingAndJurassicTargetsTest(unittest.TestCase):
     """Owner 2026-12-21: "Add this star [Super Star 10x Chance] as target. Front of
     queue. Then the jurassic zone unlock." Frames captured 12:17 on saturn."""
@@ -1840,3 +1836,7 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
             stats = {"stars_regular_upgrades_array": [13.0, 15.0, 20.0, 20.0, 20.0, 20.0, level, 0.0]}
             with mock.patch.object(game_data, "export", return_value={"stats": stats}):
                 self.assertIs(targets.export_done(cfg), done, level)
+
+
+if __name__ == "__main__":
+    unittest.main()

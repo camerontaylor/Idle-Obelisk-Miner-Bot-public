@@ -414,6 +414,7 @@ _retry_at = 0.0           # monotonic time of the next recovery attempt
 _recovering = False       # one recovery attempt at a time
 _confirmed_at = None      # monotonic time gRPC was last confirmed back (confirm())
 _generation = 0           # bumped by confirm(): core/tapper follows it back to gRPC
+_awaiting = False         # recovered by try_recover, not yet confirmed (input stays on adb)
 
 
 def disabled_reason():
@@ -423,6 +424,12 @@ def disabled_reason():
 def generation():
     """Counts confirmed recoveries (input compares it with the one it left at)."""
     return _generation
+
+
+def awaiting_confirm():
+    """True between a successful try_recover and its confirm() (or the next
+    disable): capture runs its adb audit, input must not use gRPC yet."""
+    return _awaiting
 
 
 def retry_in():
@@ -464,13 +471,16 @@ def disable(reason: str):
 
 def _disable_locked(reason):
     """disable() with _lock held: the first reason stays; schedules the retry."""
-    global _disabled, _retry_at, _retry_wait
+    global _disabled, _retry_at, _retry_wait, _confirmed_at, _awaiting
     if _disabled:
         return
     _disabled = str(reason)
+    _awaiting = False
     now = time.monotonic()
     if _confirmed_at is not None and now - _confirmed_at >= RETRY_RESET_S:
         _retry_wait = RETRY_BASE_S      # the last recovery held: start over
+    # Used once (CodeRabbit, PR #135): later unconfirmed failures keep doubling.
+    _confirmed_at = None
     _retry_at = now + _retry_wait
     _retry_wait = min(RETRY_MAX_S, _retry_wait * 2)
 
@@ -483,7 +493,7 @@ def try_recover(device):
     before input follows (confirm()). False when not due, busy or failed
     (a failure waits the next, longer, back-off). Old clients are dropped,
     not closed: a lift of a finger left down may still need one."""
-    global _disabled, _recovering, _retry_at, _retry_wait
+    global _disabled, _recovering, _retry_at, _retry_wait, _awaiting
     if _blocked():
         return False
     with _lock:
@@ -508,6 +518,7 @@ def try_recover(device):
             _clients.clear()
             _clients[device] = candidate
             _disabled = None
+            _awaiting = True
         return True
     finally:
         _recovering = False
@@ -515,10 +526,11 @@ def try_recover(device):
 
 def confirm():
     """gRPC is back for good (a capture audit passed after try_recover)."""
-    global _generation, _confirmed_at
+    global _generation, _confirmed_at, _awaiting
     with _lock:
         _generation += 1
         _confirmed_at = time.monotonic()
+        _awaiting = False
 
 
 def get_client(device) -> Client:
@@ -578,3 +590,4 @@ def reset(device=None):
         if device is None:
             _disabled = None
             _retry_at, _retry_wait, _confirmed_at = 0.0, RETRY_BASE_S, None
+            globals()["_awaiting"] = False

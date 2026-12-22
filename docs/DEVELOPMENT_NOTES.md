@@ -3359,7 +3359,7 @@ grouped into tracks: tap on the first detection, retap a track still seen
   followed by a `trigger ... ran after` or a logged expiry; `[WATCH]` hits
   match what the log shows the three workflows did. The proposal was replaced
   on 2026-12-22 by the design for one frame loop, one watch list and workflows
-  with triggers; its Staging section lists the open work.
+  with triggers; its Build plan section lists the open work.
   Pitfall: `tests/test_lootbug.py` and `tests/test_founders.py` fail with a
   numpy re-import error when run alone with `-p`; run them through the full
   `discover` (passes).

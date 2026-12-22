@@ -12,7 +12,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
-### Frame loop: one thread captures and stars move onto it (branch `frame-loop/1-loop`, PR 1; commit `1c01c462`)
+### Frame loop: one thread captures and stars move onto it (branch `frame-loop/1-loop`, PR 1; commits `1c01c462`, `1fb385b5`)
 
 - Problem / goal: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 1. The Stars
   worker and the star stream both captured frames, and the stream stopped off
@@ -30,6 +30,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tools/shadow_compare.py`. `features/transmute_hold.py` now waits on
   `core.frames` and `watch_loop.PERIOD_S`. `bot_app.py`, settings/validation,
   dashboard settings, `tools/replay.py` and tests are updated.
+- Review fixes (`1fb385b5`): a failed capture, a `get_screen` exception or an
+  emulator restart now calls `stars.on_frame(None)`, which ends any rainbow
+  hold and resets the buffer, tracks and `frame_ts` at once with the old
+  status text. The retired `STAR_STREAM_MODE` and `STAR_CATCHER_SETTLE_S` keys
+  are in `settings_migration.RETIRED`, so saved values load without a warning
+  or `DROPPED` entry.
 - Not changed: watcher tick cadence (`STAR_CATCHER_INTERVAL_S`, fast watchers on
   every frame), the `star_stream_scr` slot, `state.star_catcher_*` fields and
   the `star_catcher_toggle` command. `STAR_CATCH_LEAD_MS` stays live.
@@ -53,6 +59,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner 2026-12-22: consolidate the watchers into the one loop grown from the star worker, without per-worker screenshot caches; then consider unifying workers and workflows in the UI.
 - Change: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) rewritten. The loop, the watch list and the rule "a fresh watcher hit is authoritative, no extra confirming screenshot; mining, pulse and star clicks have their own safety" are accepted, and so are workers as workflows with `triggers`, the single dashboard list and the removal of the Workflows master switch (owner, same day). The document now holds a build plan of seven pull requests. No code changed.
 - Checks: detector costs and workflow run times measured offline and from `bot.log*`. No tests run (docs only).
+
+### PR #135 review fixes: gRPC recovery, veins_by_level, Upgrade Pickaxe icon (runtime)
+
+- CI: `test_challenges.test_workflow_step_is_first_and_valid` expected the Demonite challenge first. The owner moved Super Star 10x Chance and Unlock Jurassic Zone Veins to the front (2026-12-21), so the test now checks those two first and the challenge third.
+- gRPC recovery (CodeRabbit and crq):
+  - `emu_grpc._confirmed_at` is used once, so after a long good spell only the first failure starts at 2 min and later unconfirmed failures double again.
+  - `emu_grpc.awaiting_confirm()` keeps input on adb between a recovery and its audit, also when this process's input never saw the fallback.
+  - The recovery marker carries its time: only an audit that started after the recovery confirms it or counts as the last audit. The capture attempt's start is now stamped after the recovery call.
+  - A pending recovery moves to a new device after the new device's audit and its own client's health check pass.
+  - With INPUT_METHOD grpc and a non-gRPC capture method, input recovers on its own (a fresh client's health check, then confirm), since no capture audit would.
+- `veins_by_level`: `_claims` reserves the zone the next level costs, and `tick` applies that zone before the buy-only and gems-wait dispatches.
+- Upgrade Pickaxe (crq, major): when the cost icon can't be read, a stored read counts only if it was made at the same level. Otherwise the bar is unknown and the check returns "bar cost unread" (no arming) unless the cost already reads met. It no longer farms an old bar.
+- tests/test_targets.py: `unittest.main()` moved to the end of the file.
+- Checks: new tests in test_emu_grpc, test_screen_cache (an older audit; the device move), test_tapper (the unconfirmed recovery; recovery without gRPC capture) and test_upgrade_targets (unread icon). test_tapper, test_emu_grpc, test_emu_grpc_fork, test_screen_cache, test_screenshot_consumers, test_lock_at_input, test_upgrade_targets, test_targets, test_challenges, test_workflow_engine and test_config_safety pass.
 
 ### gRPC capture and input are retried after a fallback; the fallback is warned (owner, runtime)
 
@@ -92,7 +112,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: `features/targets.read_row` falls back to matching on a 5x5 Gaussian blur of the frame and the template, still at 0.85, on pages whose layout sets `blur_match` (only `workshop`). Blurred, the Bomb Damage row scores 0.902 and Morph Chance and Pickaxe Damage 0.975 and 0.961. Templates for different labels stay at 0.78 or below. Other pages keep the strict match, because some of their labels differ only by a digit (Gild Statue N).
 - Checks: new `test_w3_rows_found_after_the_centred_titles_move` on the live frame (tests/data/targets/workshop_w3_bomb_damage_3_29.png). test_upgrade_targets, test_targets and test_workflow_engine pass. The live buy at the new position is not verified yet.
 - Note: the game now shows Bomb Damage capped at 29 (the batches were built for 28).
-||||||| 38f2fa3c
 
 ## 2026-12-21
 
