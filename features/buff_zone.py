@@ -76,7 +76,6 @@ from core.vision import IMG_DIR, find_template
 RECHARGE_TPL = "workflows/hud/bomb_recharge_buff_tpl.png"   # missing until cut from a real frame
 RECHARGE_ROI = (0, 500, 150, 1000)
 RECHARGE_THR = 0.75   # real frames 2026-12-10: buff 0.85 (dimmed under a menu) to 0.999, other HUD frames <= 0.38
-TOTEM_WORKFLOW = "buff_totem"
 FLOOR_WORKFLOW = "floor_manager"
 
 GAP_S = 60.0           # frames further apart than this restart the baseline
@@ -438,7 +437,6 @@ PANEL_TPL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
                               "images", "workflows", PANEL_TEMPLATE + ".png")
 PANEL_ROI = (0, 380, 160, 800)          # x1, y1, x2, y2 on 900 x 1600
 PANEL_THRESHOLD = 0.85
-PANEL_WORKFLOW = "stats_panel_open"
 _panel_tpl = []
 
 

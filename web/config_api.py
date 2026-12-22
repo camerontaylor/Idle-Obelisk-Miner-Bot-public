@@ -85,7 +85,6 @@ def settings_defaults():
         },
         "freebies": {
             "FREEBIES_GAUGE_TRIGGER": s.FREEBIES_GAUGE_TRIGGER,
-            "FREEBIES_DETECT_ROI": list(s.FREEBIES_DETECT_ROI),
             "FREEBIES_CLAIM_ROI": list(s.FREEBIES_CLAIM_ROI),
             "FREEBIES_MATCH_THRESHOLD": s.FREEBIES_MATCH_THRESHOLD,
             "FREEBIES_SCROLL_ATTEMPTS": s.FREEBIES_SCROLL_ATTEMPTS,

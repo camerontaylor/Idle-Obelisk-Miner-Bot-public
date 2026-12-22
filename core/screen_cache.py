@@ -557,12 +557,6 @@ def flush_publications(timeout: float = 5.0) -> bool:
     return True
 
 
-def _pending_wall(path):
-    with _publish_cond:
-        frame = _pending.get(_key(path))
-        return frame.wall if frame is not None else None
-
-
 INCIDENT_FLUSH_S = 1.0   # an incident bundle waits at most this long for queued frames
 
 
@@ -574,19 +568,6 @@ def _flush_for_incident():
 
 
 flight_recorder.set_before_dump(_flush_for_incident)
-
-
-def slot_time(slot: str) -> float:
-    """Capture time (epoch seconds) of the slot's newest frame, pending or
-    published; 0.0 when there is none. Never captures."""
-    path = screen_path(slot)
-    wall = _pending_wall(path)
-    if wall is not None:
-        return wall
-    try:
-        return os.path.getmtime(path)
-    except OSError:
-        return 0.0
 
 
 def _grpc_adb_route(device) -> tuple:

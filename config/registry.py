@@ -111,7 +111,7 @@ _TRANSMUTE_HOLD_NOTE = ('<b>Transmute hold</b> (Tuning, features/transmute_hold.
 _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
                    'Saved changes apply at once where marked live; the rest needs a restart.')
 
-_BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): watchers on the Stars worker / '
+_BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): watchers on the frame loop / '
                    'star stream frames that read the left buff column. "act": the star buff start queues the floor '
                    'manager at once, the star buff end is noticed faster, and a Bomb Recharge buff (Elixir, lootbug) '
                    'queues one Chaos Totem use (works with Items off; needs <code>images/workflows/hud/'

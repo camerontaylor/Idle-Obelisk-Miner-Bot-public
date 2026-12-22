@@ -123,6 +123,11 @@ RETIRED = {
     ("freebies", "FREEBIES_CHECK_INTERVAL_S_FIRST"),
     ("freebies", "FREEBIES_CHECK_INTERVAL_S_SLOW"),
     ("freebies", "FREEBIES_SAFETY_INTERVAL_S"),
+    # P3-7: dead Freebies template constants and the legacy detection ROI.
+    ("freebies", "FREEBIES_FULL_TEMPLATE"),
+    ("freebies", "FREEBIES_FULL2_TEMPLATE"),
+    ("freebies", "FREEBIES_CLAIM_TEMPLATE"),
+    ("freebies", "FREEBIES_DETECT_ROI"),
     ("startup_defaults", "NOTICES_ENABLED"),
     ("notices", "NOTICES_CHECK_INTERVAL_S"),
     ("notices", "NOTICES_INTERVAL_VARIANCE_PCT"),

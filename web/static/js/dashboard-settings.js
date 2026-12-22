@@ -80,7 +80,6 @@ const FIELD_HINTS={
   'RUNNING_LOG_LEVEL':'FULL | TXT | UI',
   /* freebies */
   'FREEBIES_GAUGE_TRIGGER':'0.0-1.0 green share of the bottom-right shop button that requests a Store visit (0.75 of a 13-pack bank is about 10 packs)',
-  'FREEBIES_DETECT_ROI':'legacy, unused: the Store is opened through the main menu',
   'FREEBIES_CLAIM_ROI':'x1,y1,x2,y2 swipe area for scrolling the Store list',
   'FREEBIES_MATCH_THRESHOLD':'0.0-1.0 template match score',
   'FREEBIES_SCROLL_ATTEMPTS':'max slow scrolls searching the Freebie Pack row',

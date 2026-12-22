@@ -331,7 +331,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     freebies = overrides.get("freebies", {})
     _freebies_keys = (
         "FREEBIES_GAUGE_TRIGGER",
-        "FREEBIES_DETECT_ROI",
         "FREEBIES_CLAIM_ROI",
         "FREEBIES_MATCH_THRESHOLD",
         "FREEBIES_SCROLL_ATTEMPTS",
@@ -348,7 +347,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     for k in _freebies_keys:
         if k in freebies:
             v = freebies[k]
-            if k in ("FREEBIES_DETECT_ROI", "FREEBIES_CLAIM_ROI", "FREEBIES_CLOSE_ROI") and isinstance(v, list):
+            if k in ("FREEBIES_CLAIM_ROI", "FREEBIES_CLOSE_ROI") and isinstance(v, list):
                 try:
                     v = tuple(int(x) for x in v)
                 except Exception:

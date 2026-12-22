@@ -9,7 +9,7 @@ Pause mode (the button at drone_pause.BUTTON):
                         pause mode (BOMB_GRAINBOW_PAUSE_MODE)
    last otherwise     - off
 
-A guessed floor leaves the mode as it is (the star worker also leaves an
+A guessed floor leaves the mode as it is (the stars watcher also leaves an
 active pause alone; features/floors._manage_drone_mode keeps that guard).
 Owner 2026-12-12: `grainbow_fire` fires only from this mode button, never
 from the rightmost "all drones paused" toggle; the fixed toggles below do

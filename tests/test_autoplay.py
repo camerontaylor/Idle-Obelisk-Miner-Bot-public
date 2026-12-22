@@ -2225,7 +2225,7 @@ class StarBuffParkTest(unittest.TestCase):
 
     def test_the_watcher_leaves_at_once_when_the_buff_ends(self):
         """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor
-        manager, two misses). The star_buff_end watcher (Stars worker frames)
+        manager, two misses). The star_buff_end watcher (stars watcher frames)
         counts misses while parked for the buff, releases the park and queues
         the floor manager, which then leaves at once."""
         from features import floors
@@ -2682,7 +2682,7 @@ class CatcherTest(unittest.TestCase):
 class RainbowFramesTest(unittest.TestCase):
     """The rainbow watcher judges the three newest published frames: all
     rainbow starts/keeps the lasting time, anything else ends it. The rule
-    does not depend on the stars worker or the loop's cadence."""
+    does not depend on the stars watcher or the loop's cadence."""
 
     def setUp(self):
         from core import frames as frame_store

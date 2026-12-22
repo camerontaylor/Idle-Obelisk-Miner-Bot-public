@@ -1816,7 +1816,7 @@ def _step_grainbow(step: dict, wf: dict) -> bool:
 
 def _step_farm_pulse(step: dict, wf: dict) -> bool:
     """Fire one Transmuter and one Plenty now (features/floors.farm_pulse,
-    force): Grainbow, queued by the star worker when the drones are paused
+    force): Grainbow, queued by the stars watcher when the drones are paused
     on a Golden Rainbow floor or the mine stays rainbow. The auto-fire step
     restores its normal choice on its next run. Never fails."""
     from features import floors
@@ -3785,7 +3785,7 @@ _install_lock_hook()
 def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
                   needs_auto: bool = False, origin: str = None) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
-    entire workflow so freebies/lootbug cannot interleave between steps.
+    entire workflow so another workflow or feature action cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
     Returns: "ok" | "busy" | "no_game" | "cancelled" | "error" | "paused" | "off"
     ("yielded" only from a nested call: a yield_urgent run gave way;
@@ -3829,7 +3829,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     # thread, so we must not try to acquire it again (threading.Lock is not
     # reentrant). Detect nesting via _call_stack.
     # `ignore_action_lock` (per-WF override): bypass acquire entirely so this
-    # WF can run concurrently with feature daemon threads (Freebies/Lootbug).
+    # WF can run concurrently with feature daemon threads (Smart Craft, Floor Auto, items).
     # Intended for tiny defensive WFs only — see WF editor tooltip.
     owns_lock = False
     lazy = None
@@ -4182,7 +4182,7 @@ def _reset_defer():
 # A hit is a run in which a check step found something to do (prestige due,
 # moved to a star floor, switched the auto-fire bomb, armed / moved / bought a
 # target) or an if-step at the top level of the workflow matched a branch.
-# The dashboard Watchers section shows the last hit and the hits of today;
+# The dashboard workflow list shows the last hit and the hits of today;
 # they are kept in temp/watch_hits.json across bot restarts.
 
 def _note_hit(reason: str):

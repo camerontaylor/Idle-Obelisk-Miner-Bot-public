@@ -160,7 +160,7 @@ def classify(img):
 
 
 def watch(img, panel_open, on_active=None):
-    """Star worker hook (every mine check): log mode changes; when the bomb
+    """Stars watcher hook (every mine check): log mode changes; when the bomb
     panel is open but the button matches no mode, call on_active() if a
     pause mode is set (maybe an active pause), and log and save the frame
     (temp/catch_debug/dronepause_*) at most every SAVE_EVERY_S."""

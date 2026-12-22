@@ -12,6 +12,13 @@ policy (`features/arbiter.py` against the legacy rules in
 overrides after the arbiter).
 
 **Conventions.**
+- Historical note (2026-12-22): this inventory records the code before the
+  frame-loop redesign. References to the Stars worker, the star stream and
+  separate feature worker threads below describe that 2026-12-11 snapshot;
+  they are now the `stars` watcher (`features/stars.py`) and the other
+  watchers/workflows in `features/watch_list.py` and
+  `config/config_workflows.py` (see `docs/WATCHERS_PROPOSAL.md` and
+  `docs/PROJECT_CONTEXT.md` for current behavior).
 - File:line references are to fork branch `saturn-autoplay` at `9d1c936`.
 - **[V]**: verified by reading the code.
 - **[L]**: seen in saturn `bot.log` or `temp/decisions.jsonl` on 2026-12-11.
@@ -51,7 +58,7 @@ notes.
 | Prestige timing | `auto_prestige` (`_step_prestige_check`), triggered early by watcher `prestige_level` | `run_tracker.predict_due` (shadow log in the stall rule) | FLOOR_PRIORITY (pets/happybot), PRESTIGE_TARGET/MAX_LEVEL, target hold |
 | Buying | `craft_and_buy`, `exp_gain_rush`, `contracts_buy`, `prestige` (PP rows, drone points), `target_upgrade` | - | CRAFT_BUY_UPGRADES, EXP_GAIN_TARGET, BUY_ALL_PASSES, CONTRACT_PLAN, pets mode |
 | Selling, crafting | `craft_and_buy` (Craft All, SELL_SURPLUS), `prestige` (Sell All) | - | SELL_SURPLUS, pets mode |
-| Stars, buffs | Stars worker / star stream (taps), watchers `star_buff_start`, `star_buff_end`, `buff_bomb_recharge` | - | STAR_STREAM_MODE, BUFF_ZONE_MODE, FLOOR_PRIORITY |
+| Stars, buffs | Stars watcher (`features/stars.py`, taps), watchers `star_buff_start`, `star_buff_end`, `buff_bomb_recharge` | - | BUFF_ZONE_MODE, FLOOR_PRIORITY |
 | Pause, safety | `state.automation_paused`, `auto_resume`, action lock + `action_hold`, `floor_confirm`, stuck guard (observe) | - | AUTO_RESUME_PAUSE_MIN, STUCK_GUARD_MODE |
 
 ---
@@ -182,7 +189,7 @@ choice, never the bomb actually actuated after rows 12-19 [V].
 |---|---|---|
 | Fire All rotation | `bomb_basic_rotation_all` (`config_workflows.py:810`, 600 s, `yield_urgent`) -> `bomb_rotation_fire` (:841) | Battery, Gem, Cherry, Battery, D20 (`bomb_gem_chain`) every pass; Chain, Infinity, Basic and Mega when > BOMB_EXCESS (`bomb_count_gt` value `excess`, ignores BOMB_EXCESS_CLEAR; Basic and Mega back 2026-12-15) |
 | Cherry spend | `bomb_basic_rotation_all`, queued urgent by Founders after a claim (`founders.FOLLOWUP_WORKFLOW`, owner 2026-12-14; was `bomb_spend_cherry`) | the whole rotation |
-| Grainbow run | `grainbow_fire` (:898). Queued urgent by the Stars worker or the star stream (`star_catcher._grainbow` :77), at most every 5 s, while a drone pause mode is set and frames show a rainbow | `floors.grainbow_mark` (:693): Transmuter then Plenty pulses; Infinity plus centre holds until the rainbow is gone; GRAINBOW_CHAIN_SUIT swap on golden samples; the lock is held by `action_hold` |
+| Grainbow run | `grainbow_fire` (:898). Queued urgent by the Stars watcher (`features/stars.py` `_grainbow`), at most every 5 s, while a drone pause mode is set and frames show a rainbow | `floors.grainbow_mark` (:693): Transmuter then Plenty pulses; Infinity plus centre holds until the rainbow is gone; GRAINBOW_CHAIN_SUIT swap on golden samples; the lock is held by `action_hold` |
 | Farm pulse | `farm_pulse` step / `manage_autofire` when BOMB_FARM_PULSE (off) | one Transmuter + one Plenty every 50 s |
 | Chaos Totem | `buff_totem` (:953), queued by watcher `buff_bomb_recharge` (`buff_zone.py:337`, BUFF_ZONE_MODE act) | one totem, ignores ITEMS_ENABLED; inert until `bomb_recharge_buff_tpl.png` exists |
 | Mine holds (taps, not bombs) | `features/mine_holds.py` worker | `blocked()` (:66): on, not paused, exact floor >= MINE_HOLDS_MIN_FLOOR (or past the Grainbow range and the destruct floor when 0), not while Grainbow hunts in range, lock free, no rainbow. Bomb side: `bp.deep_early` in `wanted` (resource bomb instead of Mega / Infinity from the destruct floor while >= MINE_HOLDS_BOMB_MIN) |
@@ -239,7 +246,7 @@ only; it does not act.
 | PP upgrades | `prestige` `tap_lit_buttons` | every lit right-column button, 4 scroll steps | - |
 | Drone points | `prestige` | Max + Exchange before every prestige | - |
 | Workshop / Construct / statue gild / challenge targets | `target_upgrade` (:684) -> `targets.tick` (`targets.py:542`) | steps in order; one armed at a time; arms at `min_charges` Plenty + Transmuter; holds prestige; farms the bar floor; taps a lit Buy; gild statue costs include gems | toggle; per-step `purchases` in `temp/targets.json` |
-| Gems | Lootbug "Buy Checked" (gem speed-up) by the Lootbug worker; statue gild targets | lootbug bank skipped while a gem-cost target is armed (`lootbug.py:292`); everything else is "deliberately not automated" (AUTOPLAY) | `target_saves_gems` |
+| Gems | Lootbug "Buy Checked" (gem speed-up) by the `lootbug` workflow; statue gild targets | lootbug bank skipped while a gem-cost target is armed (`lootbug.py:292`); everything else is "deliberately not automated" (AUTOPLAY) | `target_saves_gems` |
 | Smart Craft buys | `features/smart_craft.py` | off live (startup SMART_CRAFT_ENABLED false) | - |
 
 ### 1.6 Selling and crafting
@@ -265,7 +272,7 @@ only; it does not act.
 
 | Decision | Who | Rule |
 |---|---|---|
-| Tap falling stars / super stars | Stars worker (`star_catcher.py`) or the star stream (`star_stream.py`, STAR_STREAM_MODE on) | lock-free passive taps; not on a paused rainbow floor; Founders crates excluded |
+| Tap falling stars / super stars | Stars watcher (`features/stars.py`) | lock-free passive taps; not on a paused rainbow floor; Founders crates excluded |
 | Star buff present | `floors.star_buff()` (:1751) = telescope or 3x Super Star (the super star template is pending) | - |
 | Buff start -> floor manager now | watcher `star_buff_start` (`buff_zone.py:174`, :334) | BUFF_ZONE_MODE act |
 | Buff end -> leave the park | watcher `star_buff_end` (`floors.star_buff_end_detect` :1790) -> `release_buff_park` | BUFF_ZONE_MODE off: 4 s cadence, 3 misses |
@@ -277,7 +284,7 @@ only; it does not act.
 
 | Mechanism | Code | Rule |
 |---|---|---|
-| Pause after current | `state.automation_paused` (`bot_app.py:134-143`) | read by the scheduler (`workflows._automation_paused` :2899), floor_auto, mine holds, the Stars worker, action_hold, stuck guard; the floor guard is idle |
+| Pause after current | `state.automation_paused` (`bot_app.py:134-143`) | read by the scheduler (`workflows._automation_paused` :2899), floor_auto, mine holds, the `stars` watcher, action_hold, stuck guard; the floor guard is idle |
 | Auto resume | `features/auto_resume.py` (state in `/api/state` `pause`, 12-12) | AUTO_RESUME_PAUSE_MIN 15 (owner 12-11) |
 | Action lock | `state.ingame_action_lock`; `features/action_hold.py` reserves it for Grainbow | workflows are non-blocking; `yield_urgent` lets rotations give way |
 | Guessed floor | `detect_floor.known_floor` (:517) | the owner rule "only safer actions on a guess" (rows 1, 10; arbiter exit) |
@@ -406,7 +413,7 @@ toggle (`temp/workflow_auto.json`). Triggered runs ignore the toggle (2.2,
 | `auto_prestige` (464) | prestige check; **its toggle is the "prestige runs" mode** | 60 s, watch; `prestige_level` trigger | on / **off** (owner 12-11 15:49) | last_step_ok | prestige runs |
 | `prestige` (520) | the prestige sequence | called | inactive | prestige_transmuter_on, pets_mode, sell_surplus_on | - |
 | `challenge_claim` (489) | claim a ready challenge | watcher `challenge_ready` | inactive | - | all |
-| `catch_stars` (795) | manual star catching | 5 s | off | - | superseded by the Stars worker |
+| `catch_stars` (795) | manual star catching | 5 s | off | - | superseded by the `stars` watcher (still off by default) |
 | `rainbow_floor_bombs` (1660), `level_up_early_game` (1436), `change_drone_one/two` (1139/1255), `example_use_item` (1371), `buy_drone_points` (1051) | upstream legacy | - | off / inactive | - | none (dead) [I] |
 
 ### 3.1 Conceptual modes the owner switches between (inferred)
@@ -680,7 +687,7 @@ read.
 - `FREEBIES_CHECK_INTERVAL_S_SLOW` (PROJECT_CONTEXT).
 - Upstream legacy workflows (section 3).
 - `SMART_CRAFT_SELL_SURPLUS_ORE` next to `SELL_SURPLUS`.
-- `catch_stars` next to the Stars worker.
+- `catch_stars` next to the `stars` watcher.
 
 ### 5.15 Settings with no clear owner [V]
 

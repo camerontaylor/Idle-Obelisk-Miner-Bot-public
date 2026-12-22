@@ -238,7 +238,7 @@ def drone_beliefs(r):
     try:
         from features import catcher
         lasting = catcher.rainbow_lasting()
-        out["rainbow_lasting_s"] = Belief(round(lasting, 1), "catcher (star worker frames)",
+        out["rainbow_lasting_s"] = Belief(round(lasting, 1), "catcher (stars watcher frames)",
                                           r.now - lasting if lasting else None)
     except Exception:
         out["rainbow_lasting_s"] = Belief(0.0, "catcher unavailable", None, False)
