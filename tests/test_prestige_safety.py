@@ -291,8 +291,8 @@ class LevelWatcherFactsTests(unittest.TestCase):
         with mock.patch.object(state, "current_level", 137), \
                 mock.patch.object(state, "current_level_ts", 50.0):
             run_tracker.mark_prestige()
-        self.assertIsNone(state.current_level)
-        self.assertEqual(state.current_level_ts, 0.0)
+            self.assertIsNone(state.current_level)
+            self.assertEqual(state.current_level_ts, 0.0)
 
     def test_a_confirmed_level_drop_clears_the_level_at_once(self):
         with mock.patch.object(state, "current_level", 137), \
@@ -303,8 +303,8 @@ class LevelWatcherFactsTests(unittest.TestCase):
             run_tracker.note_level(30, 400.0)
             run_tracker.note_level(45, 500.0)
             run_tracker.note_level(60, 600.0)
-        self.assertIsNone(state.current_level)
-        self.assertEqual(state.current_level_ts, 0.0)
+            self.assertIsNone(state.current_level)
+            self.assertEqual(state.current_level_ts, 0.0)
 
 
 class WatcherInterlockTests(_Engine):
