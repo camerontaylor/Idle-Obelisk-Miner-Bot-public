@@ -54,6 +54,10 @@ const STEP_TYPES = [
   {value:'trigger_workflow', label:'Trigger Workflow (queue, runs later)'},
   {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
   {value:'event_collect',   label:'Event: Collect Ores'},
+  {value:'claim_founders',  label:'Claim Founders (bundle crates)'},
+  {value:'buy_lootbug',     label:'Buy Lootbug (visible or Buy dialog)'},
+  {value:'claim_freebies',  label:'Claim Freebies (Store Freebie Pack)'},
+  {value:'dismiss_notices', label:'Dismiss Notices (save, then dismiss)'},
   {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
   {value:'arch_read',       label:'Archaeology Read (stats, upgrades, cards -> temp/archaeology)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
@@ -319,7 +323,7 @@ const STEP_FIELDS = {
   'star_floor': [
     {k:'prefer_floors',       label:'Preferred Star Floors',          type:'text', hint:'e.g. 19-24 (the Virtual zone): a star floor in this range is chosen first, else the deepest.'},
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
-    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1','buff_only','always','off','setting'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. buff_only: the whole run, park on the deepest World 1 sign floor at least Min Star Floor only while Auto-catch runs; otherwise floor Auto and contract jumps move freely. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there. setting: use FLOOR_PRIORITY. always/off: follow or ignore star floors.'},
+    {k:'mode',                label:'Mode (legacy)',                   type:'select', options:['immediate','after_world1','buff_only','always','off','setting'], hint:'Legacy: the floor claim determines the floor. The field is kept so saved workflows stay valid; its mode values do not control the executor.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'catch_moving': [
@@ -685,6 +689,7 @@ function collectWorkflows(){
         if(k !== 'kind' && !_wfeShouldWrite(condObj, loadedCond, k, el, raw, ft)) return;
         let v = raw;
         if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
+        else if(k === 'bomb' && v === '') v = null;
         else if(ft==='num' && v!=='') v = parseFloat(v);
         else if(ft==='num' && v==='') v = null;
         else if(ft==='bombvalue'){

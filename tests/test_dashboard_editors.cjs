@@ -648,6 +648,75 @@ test('new, copied and kind-changed editor objects write their visible default va
   assert.ok(h.run('_wfeIsForced(wfeData.ifwf.steps[0].branches[1].condition)'));
 });
 
+test('condition floor, level and bomb fields show saved values only and preserve unset fields', () => {
+  const h = workflowEditorHarness();
+  const conditions = [
+    {kind:'floor_gte'},
+    {kind:'level_lte', value:null},
+    {kind:'floor_gte', value:43},
+    {kind:'bomb_count_gt', value:3},
+    {kind:'bomb_count_gt', bomb:null, value:3},
+    {kind:'bomb_count_gt', bomb:'gem', value:'excess'},
+  ];
+  const branches = conditions.map(condition => ({condition, steps:[]}));
+  h.run(`wfeData = {wf: {steps: [{type:'if', branches:${JSON.stringify(branches)}}]}}`);
+  h.run('wfeLoadedData = JSON.parse(JSON.stringify(wfeData))');
+  const field=(tagName, dataset, value='')=>fakeEditorField(tagName, dataset, value);
+  const boxes = conditions.map((condition, i) => {
+    const fields=[];
+    if (['floor_eq','floor_gte','floor_lte','level_eq','level_gte','level_lte'].includes(condition.kind)) {
+      fields.push(field('INPUT', {condField:'value', ftype:'num', wfeDefault:''},
+        condition.value != null ? String(condition.value) : ''));
+    }
+    if (condition.kind === 'bomb_count_gt') {
+      fields.push(field('SELECT', {condField:'bomb', wfeDefault:''},
+        condition.bomb != null ? String(condition.bomb) : ''));
+    }
+    return {dataset:{condPath:`0.branches.${i}.condition`}, fields,
+      querySelectorAll(sel){ return sel === '[data-cond-field]' ? fields : []; }};
+  });
+  h.setBodies([{dataset:{wfkey:'wf'}, querySelector(){ return null; },
+    querySelectorAll(sel){ return sel === '.wfe-cond' ? boxes : []; }}]);
+  const initial = JSON.parse(h.run('JSON.stringify(wfeData)'));
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(collectWorkflows())')), initial);
+  const floorHtml = h.run(`renderConditionEditor(${JSON.stringify(conditions[0])}, 'x')`);
+  assert.match(floorHtml, /data-cond-field="value"[^>]*data-wfe-default=""[^>]*value=""/);
+  const bombHtml = h.run(`renderConditionEditor(${JSON.stringify(conditions[3])}, 'x')`);
+  assert.match(bombHtml, /<option value="" selected>\(unset\)<\/option>/);
+  assert.doesNotMatch(bombHtml, /data-wfe-default="gem"/);
+  const savedBombHtml = h.run(`renderConditionEditor(${JSON.stringify(conditions[5])}, 'x')`);
+  assert.match(savedBombHtml, /<option value="gem" selected>gem<\/option>/);
+
+  boxes[0].fields[0].value='42'; boxes[0].fields[0].dataset.wfeTouched='1';
+  boxes[1].fields[0].value='5'; boxes[1].fields[0].dataset.wfeTouched='1';
+  boxes[3].fields[0].value='gem'; boxes[3].fields[0].dataset.wfeTouched='1';
+  const changed = JSON.parse(h.run('JSON.stringify(collectWorkflows())'));
+  const saved = changed.wf.steps[0].branches.map(b => b.condition);
+  assert.equal(saved[0].value, 42);
+  assert.equal(saved[1].value, 5);
+  assert.equal(saved[3].bomb, 'gem');
+  assert.equal(saved[4].bomb, null);
+  assert.equal(saved[5].bomb, 'gem');
+});
+
+test('changing a condition kind to bomb_count_gt seeds and shows the Bomb', () => {
+  const h = workflowEditorHarness();
+  h.run(`wfeData = {wf: {steps: [{type:'if', branches: [{condition: {kind:'floor_free'}, steps: []}]}]}}`);
+  h.run('wfeLoadedData = JSON.parse(JSON.stringify(wfeData))');
+  const box = {dataset:{condPath:'0.branches.0.condition'},
+    closest(sel){ return sel === '.wfe-wf-body' ? {dataset:{wfkey:'wf'}} : null; }};
+  const sel = {value:'bomb_count_gt', dataset:{prevKind:'floor_free'},
+    closest(where){ return where === '.wfe-cond' ? box : null; }};
+  h.context.__sel = sel;
+  h.run('onConditionKindChange(__sel)');
+  const cond = h.run('wfeData.wf.steps[0].branches[0].condition');
+  assert.equal(cond.kind, 'bomb_count_gt');
+  assert.equal(cond.bomb, 'gem');
+  assert.ok(h.run('_wfeIsForced(wfeData.wf.steps[0].branches[0].condition)'));
+  h.run('renderWorkflowEditor()');
+  assert.match(h.elements.get('wfe-container').innerHTML, /<option value="gem" selected>gem<\/option>/);
+});
+
 test('restored worker workflows show a hint and cannot be deleted in the editor', () => {
   const h = workflowEditorHarness();
   const seeds = JSON.parse(runPython(pythonRunner(),
