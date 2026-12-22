@@ -3,6 +3,7 @@
 Builds the state dict pushed to dashboard clients every second.
 """
 import datetime
+import math
 import time
 
 
@@ -33,6 +34,78 @@ def _pause_status(now):
         return None
 
 
+def _fmt_trigger_interval(seconds):
+    """Human duration for a workflow timer trigger, e.g. '30 s', '15 min', '3 h'."""
+    value = float(seconds)
+    if value >= 3600 and value % 3600 == 0:
+        return f"{int(value // 3600)} h"
+    if value >= 60 and value % 60 == 0:
+        return f"{int(value // 60)} min"
+    if value == int(value):
+        return f"{int(value)} s"
+    return f"{value:g} s"
+
+
+def _trigger_text(triggers, watcher_says):
+    """The Workflows tab trigger line, built once on the server.
+
+    Watchers read their human text from features/watch_list.py (`says`), so the
+    line cannot disagree with what the bot runs. An empty trigger list means
+    only on demand.
+    """
+    parts = []
+    timer = None
+    for trigger in triggers or []:
+        if not isinstance(trigger, dict):
+            continue
+        if trigger.get("every_s") is not None:
+            if timer is None:
+                timer = float(trigger.get("every_s") or 0.0)
+        elif trigger.get("watcher"):
+            name = str(trigger["watcher"])
+            says = str((watcher_says or {}).get(name) or name)
+            parts.append(f"when {says}")
+    if timer is not None:
+        parts.append("every " + _fmt_trigger_interval(timer))
+    if not parts:
+        return "on demand"
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return parts[0] + (", or " if timer is not None else " or ") + parts[1]
+    return ", ".join(parts[:-1]) + ", or " + parts[-1]
+
+
+def _watcher_says():
+    """Watcher name -> `says` text (features/watch_list.py), {} on error."""
+    try:
+        from features import watch_list
+        return {w.name: w.says for w in watch_list.watchers()}
+    except Exception:
+        return {}
+
+
+def _frame_age():
+    """Seconds since the frame loop published a frame; None before the first."""
+    try:
+        from core import frames
+        age = frames.age()
+        return round(max(0.0, age), 1) if math.isfinite(age) else None
+    except Exception:
+        return None
+
+
+def _hit_fields(entry, today):
+    """Shared hit-record fields for a non-workflow row (Stars, Smart Craft)."""
+    entry = entry if isinstance(entry, dict) else {}
+    return {
+        "last_hit_ts": float(entry.get("last_hit_ts", 0.0) or 0.0),
+        "last_hit": entry.get("last_hit", ""),
+        "hits_today": (int(entry.get("hits_today", 0) or 0)
+                       if entry.get("hits_day") == today else 0),
+    }
+
+
 def build_state_dict():
     """Build state dict for the web UI."""
     try:
@@ -51,6 +124,9 @@ def build_state_dict():
         with state.workflows_lock:
             items = [(slug, wf) for slug, wf in workflow_config.WORKFLOWS.items() if isinstance(wf, dict)]
             runtime = {slug: dict(rt) for slug, rt in state.workflows.items()}
+            watch_hits = {name: dict(entry)
+                          for name, entry in (getattr(state, "watch_hits", None) or {}).items()
+                          if isinstance(entry, dict)}
             running = state.workflows_running
             reload_status = state.workflows_reload_status
             reload_error = state.workflows_reload_error
@@ -60,6 +136,7 @@ def build_state_dict():
             pending = trigger_snapshot()
         except Exception:
             pending = {}
+        watcher_says = _watcher_says()
         for slug, wf in items:
             rt = runtime.get(slug, {})
             next_due = float(rt.get("next_due_ts", 0.0))
@@ -72,6 +149,7 @@ def build_state_dict():
                 "order": int(wf.get("order", 999)),
                 "inactive": bool(wf.get("inactive", False)),
                 "triggers": triggers,
+                "trigger_text": _trigger_text(triggers, watcher_says),
                 "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
                 "enabled": bool(rt.get("enabled", False)),
                 "next_due_ts": next_due,
@@ -149,6 +227,7 @@ def build_state_dict():
                 "recheck_warning": str(getattr(state, 'floor_recheck_warning', "") or ""),
             },
             "backend": _backend_status(),
+            "frame_age_s": _frame_age(),
             "automation_paused": bool(getattr(state, 'automation_paused', False)),
             "pause": _pause_status(now),
             "action_lock": {
@@ -158,20 +237,21 @@ def build_state_dict():
                 "enabled": getattr(state, "star_catcher_enabled", False),
                 "taps": getattr(state, "star_catcher_taps", 0),
                 "skipped": getattr(state, "star_catcher_skipped", 0),
-                "last_tap_ts": getattr(state, "star_catcher_last_tap_ts", 0.0),
                 "status": getattr(state, "star_catcher_status", ""),
                 "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
+                **_hit_fields(watch_hits.get("@stars"), today),
             },
             "smart_craft": {
                 "enabled": state.smart_craft_enabled,
                 "crafted": state.smart_craft_bars_crafted,
                 "bought": state.smart_craft_upgrades_bought,
-                "last_run_ts": state.smart_craft_last_run_ts,
                 "next_check_ts": state.smart_craft_next_check_ts,
                 "next_check_remaining": max(0, int(state.smart_craft_next_check_ts - now)),
                 "status": state.smart_craft_last_status,
                 "trip": state.smart_craft_trip,
+                "interval_s": float(getattr(s, "SMART_CRAFT_INTERVAL_S", 600.0)),
+                **_hit_fields(watch_hits.get("@smart_craft"), today),
             },
             "items": {
                 "status": getattr(state, "items_last_status", ""),

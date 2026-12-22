@@ -29,6 +29,10 @@ function toggleHideInactive(){
 }
 
 function delWorkflow(slug){
+  if(WFE_RESTORED_WORKFLOWS.has(slug)){
+    showToast('This workflow is restored on load and cannot be deleted', true);
+    return;
+  }
   if(!confirm(`Delete workflow "${slug}"?`)) return;
   collectWorkflows();
   delete wfeData[slug];
@@ -55,6 +59,7 @@ function addWorkflow(){
     log_level_busy: null,
     steps: [],
   };
+  _wfeMarkForcedDeep(wfeData[slug]);
   inp.value = '';
   renderWorkflowEditor({[slug]:true});
 }
@@ -146,7 +151,7 @@ function confirmCopyWorkflow(sourceSlug){
   const maxOrder = Math.max(0, ...Object.values(wfeData).map(w=>parseInt(w?.order??0)));
   clone.order = maxOrder + 10;
   clone.enabled_default = false;
-  wfeData[newSlug] = clone;
+  wfeData[newSlug] = _wfeMarkForcedDeep(clone);
   showToast(`Workflow "${rawName}" created`);
   renderWorkflowEditor({[newSlug]:true, [sourceSlug]:true});
 }
@@ -184,6 +189,7 @@ function copyStep(slug, path){
   const [container, idx] = _walkParent(wfeData[slug], path);
   if(!Array.isArray(container) || idx < 0) return;
   const clone = JSON.parse(JSON.stringify(container[idx]));
+  _wfeMarkForcedDeep(clone);
   container.splice(idx+1, 0, clone);
   renderWorkflowEditor();
 }
@@ -210,7 +216,7 @@ function addStep(slug, containerPath, selId){
   const selEl = document.getElementById(selId);
   if(!selEl) return;
   const type = selEl.value;
-  const step = _defaultStep(type);
+  const step = _wfeMarkForcedDeep(_defaultStep(type));
   const container = _getContainerByPath(wfeData[slug], containerPath);
   if(!Array.isArray(container)) return;
   container.push(step);

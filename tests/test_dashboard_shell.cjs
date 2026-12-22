@@ -32,6 +32,14 @@ test('template: balanced markup, five views with tabs, both pause buttons and ev
   const more = html.slice(html.indexOf('data-view="more"'));
   assert.match(more, /id="card-why"[\s\S]*class="card-body collapsed" id="body-why"/);
   assert.ok(more.indexOf('id="card-notices"') < more.indexOf('id="card-why"'));
+  const home = html.slice(html.indexOf('<section class="view view-home"'), html.indexOf('<section class="view view-workflows"'));
+  assert.match(home, /id="home-runtime"/);
+  assert.ok(!home.includes('id="card-features"'));                // features moved to the Workflows list
+  const workflows = html.slice(html.indexOf('<section class="view view-workflows"'), html.indexOf('<section class="view view-log"'));
+  assert.match(workflows, /id="wf-rows"[\s\S]*<details class="wf-demand" id="wf-demand"/);
+  assert.match(workflows, /<summary><span id="wf-demand-count">On demand<\/span><span class="card-toggle" id="tog-wf-demand">\+<\/span><\/summary>/);
+  assert.ok(!workflows.includes('id="card-watch"'));
+  assert.match(more, /id="card-watchers"[\s\S]*id="watcher-rows"/);
 });
 
 test('template has every element the status, run-state and settings scripts look up', () => {
@@ -52,6 +60,10 @@ test('stylesheet: phone dock with safe-area inset, wide layout shows Home, Workf
   assert.match(css, /@media\(min-width:1100px\)\{[\s\S]*\.dock\{display:none\}[\s\S]*\.pause-top\{[^}]*display:flex/);
   assert.match(css, /body\[data-view="home"\] \.view-workflows,body\[data-view="home"\] \.view-log/);
   assert.match(css, /\.cfg-val:not\(\.bool\)\{font-size:16px\}/);              // no focus zoom on iOS
+  assert.match(css, /\.wf-demand summary\{[^}]*justify-content:space-between/);
+  assert.match(css, /\.wf-demand summary::-webkit-details-marker\{display:none\}/);
+  assert.match(css, /\.top-chips\{[^}]*flex-wrap:wrap[^}]*max-width:100%/);
+  assert.match(css, /\.chip-warn\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/);
   assert.doesNotMatch(css, /[äöüß]/i);                                          // language policy
 });
 

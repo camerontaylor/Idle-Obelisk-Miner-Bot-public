@@ -20,7 +20,22 @@ socket.on('disconnect',()=>updateConnectionStatus(false));
 socket.on('connect_error',()=>updateConnectionStatus(false));
 socket.on('toast',(d)=>{if(d&&d.msg)showToast(d.msg,!!d.error);});
 
-function cmd(c){socket.emit('command',{cmd:c})}
+function cmd(c,toggle){
+  const command=String(c||'');
+  if(command==='wf_run:prestige' || command==='wf_run:auto_prestige'){
+    const name=command==='wf_run:prestige'?'Prestige':'Auto Prestige';
+    if(!confirm('Run the '+name+' workflow now? It can prestige and reset the run.')) return false;
+  }else if(command==='wf_auto:auto_prestige'){
+    const wf=(Array.isArray(botState.workflows)?botState.workflows:[])
+      .find(row=>row && row.slug==='auto_prestige');
+    if(!wf || !wf.enabled){
+      if(!confirm('Turn Auto Prestige on? It can prestige automatically and reset the run.')) return false;
+    }
+  }
+  socket.emit('command',{cmd:c});
+  if(toggle) _debounceSwitch(toggle);
+  return true;
+}
 
 /* ============ VIEWS ============
    One view at a time on phones (tabs in the top bar); from 1100 px the
@@ -64,6 +79,15 @@ function loadCardStates() {
       const parsed = JSON.parse(saved);
       Object.assign(cardStates, parsed);
       for (const [id, collapsed] of Object.entries(cardStates)) {
+        if (id === 'wf-demand') {
+          const details = document.getElementById('wf-demand');
+          const tog = document.getElementById('tog-wf-demand');
+          if (details && tog) {
+            details.open = !collapsed;
+            tog.textContent = collapsed ? '+' : '−';
+          }
+          continue;
+        }
         const body = document.getElementById('body-'+id);
         const tog = document.getElementById('tog-'+id);
         if (body && tog) {
@@ -92,10 +116,49 @@ function toggleCard(id) {
 /* Touch screens have no hover: tapping a status tile or row shows its tooltip.
    Feature switches send toggle commands and the new state arrives about a second
    later, so a switch ignores further taps for that long (a double tap would undo itself). */
+const SWITCH_DEBOUNCE_MS=1500;
+const switchCooldown=new Map();
+function _switchKey(toggle){
+  if(!toggle) return '';
+  return (toggle.dataset&&toggle.dataset.command) || toggle.id
+    || (toggle.getAttribute?toggle.getAttribute('onclick'):'') || '';
+}
+function _debounceSwitch(toggle){
+  const key=_switchKey(toggle), now=Date.now();
+  if(!key) return;
+  switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
+  if(!toggle.disabled){
+    toggle.disabled=true;
+    setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+  }
+}
 function initTips(){
   document.addEventListener('click',event=>{
-    const toggle=event.target.closest&&event.target.closest('.feat .switch');
-    if(toggle){toggle.disabled=true;setTimeout(()=>{toggle.disabled=false;},1500);}
+    const toggle=event.target.closest&&event.target.closest('.switch');
+    if(!toggle) return;
+    const key=_switchKey(toggle), now=Date.now();
+    if(!key) return;
+    const until=switchCooldown.get(key)||0;
+    if(until>now){
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if(!toggle.disabled){
+        toggle.disabled=true;
+        setTimeout(()=>{toggle.disabled=false;},until-now);
+      }
+      return;
+    }
+    /* Switches rendered with data-command call cmd(..., this), which starts
+       the debounce only after a confirmation accepts and the command sends. */
+    if(toggle.dataset&&toggle.dataset.command) return;
+    switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
+  },true);
+  document.addEventListener('click',event=>{
+    const toggle=event.target.closest&&event.target.closest('.switch');
+    if(toggle&&!(toggle.dataset&&toggle.dataset.command)){
+      toggle.disabled=true;
+      setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+    }
   });
   document.addEventListener('click',event=>{
     const host=event.target.closest&&event.target.closest('[data-tip]');
@@ -112,6 +175,16 @@ function initTips(){
 /* Restore card states on page load */
 document.addEventListener('DOMContentLoaded', function(){
   loadCardStates();
+  const demand = document.getElementById('wf-demand');
+  if (demand && demand.addEventListener) {
+    demand.addEventListener('toggle', function(){
+      const collapsed = !demand.open;
+      cardStates['wf-demand'] = collapsed;
+      saveCardStates();
+      const tog = document.getElementById('tog-wf-demand');
+      if (tog) tog.textContent = collapsed ? '+' : '−';
+    });
+  }
   /* Apply initial visibility for gs-info-btn and vis toggles */
   if(cardStates['gem-stats']){
     var ib=document.getElementById('gs-info-btn');if(ib)ib.style.display='none';
@@ -129,8 +202,8 @@ socket.on('bot_state', (data) => {
   if(typeof updateRunState==='function') updateRunState(data);
   if (!data.started) return;
   updateStatus(data);
-  updateButtons(data);
   updateWorkflows(data);
+  if(typeof updateWatcherList==='function') updateWatcherList(data);
   if(typeof updateGemStatsCard==='function') updateGemStatsCard(data);
   /* Hide/show cards based on startup_defaults visibility flags */
   var gsCard = document.getElementById('card-gem-stats');

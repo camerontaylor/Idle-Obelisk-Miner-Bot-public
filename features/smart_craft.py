@@ -1897,7 +1897,11 @@ def _try_run_with_lock() -> str:
         return "busy"
     _lock_owned, _paused = True, False
     try:
-        state.smart_craft_last_run_ts = time.time()
+        try:
+            from features import workflows as wf_mod
+            wf_mod.record_watch_hit("smart_craft", reason="cycle started")
+        except Exception as exc:
+            _log(f"[SMART_CRAFT] hit record failed: {type(exc).__name__}: {exc}")
         return run_cycle()
     finally:
         if _lock_owned:  # a pause may have ended without taking the lock back

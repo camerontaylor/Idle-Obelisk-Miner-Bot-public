@@ -1480,12 +1480,33 @@ Pitfalls:
   snapshot (pause takes 4 s of "Pausing..."), settings are saved to a temporary
   copy, live settings change only the preview process. Templates reload on
   each request.
+- Preview's built-in `MINIMAL` state (2026-12-22, PR 6) builds the full shipped
+  workflow list (`_preview_workflows`) and watcher diagnostics
+  (`_preview_watchers`) with replayed runtime for several rows, including
+  Stars/Smart Craft daily counts and frame age; its mock consumes `wf_run:` by
+  marking the row running for 3 s. `wf_auto:` and feature switches toggle their
+  snapshot fields. Workflow editor Save preserves every shipped definition
+  unchanged through validation, including all condition kinds, `star_floor`
+  modes and `bomb_count_gt.value` as a number or `"excess"`.
+- On demand fold state lives in the shared `cardStates['wf-demand']`; the
+  `<details>` uses a closed or open boolean while the button text is `+` or
+  `−` (the same persisted toggle as the other cards). `loadCardStates`
+  restores it on load and the `toggle` listener saves it.
+- Queue/scheduler start logs take an explicit `origin` (`watcher`, `timer`,
+  `feature` or `manual`) without changing run semantics; timer runs call
+  `_run_workflow(..., origin="timer")` directly and queue runs pass the entry's
+  `origin`.
 - Phone screenshots: `node tools/dashboard_shots.mjs <dir> '<steps>'` (Chrome
   DevTools protocol, no packages). Pitfall (2026-12-10): headless Chrome's
   `--window-size` has a 500 px minimum on macOS, so `--screenshot` at 390 px
   crops a 500 px layout and shows overflow that does not exist. A step can
   print `document.documentElement.scrollWidth` per view; it must equal the
   viewport width. A URL that differs only in its hash does not reload the page.
+- Phone warning layout (2026-12-22): the top-bar chips wrap inside the row and
+  the connection badge keeps order 1 beside the run state; `chip-warn` wraps
+  with `overflow-wrap:anywhere`. Verified at 360, 390 and 1440 px with the
+  fallback chip and on the Home runtime warning; all had
+  `scrollWidth == innerWidth`.
 - Pitfall: Flask's `jsonify` sorts keys, so `/api/config/settings` is in
   alphabetical order; the form restores the registry order itself.
 - Pitfall: test objects created inside `vm.runInContext` fail

@@ -7,6 +7,7 @@
 */
 
 function renderWorkflowEditor(preserveOpen){
+  _wfeLoaded();
   const openState = preserveOpen || _wfeGetOpenState();
   const c = document.getElementById('wfe-container');
   const slugs = Object.keys(wfeData).sort((a,b)=>{
@@ -58,7 +59,11 @@ function renderWorkflowEditor(preserveOpen){
     h += `<div style="flex:1"></div>`;
     h += `<label style="font-size:.6rem;display:flex;align-items:center;gap:4px">`;
     h += `<input type="checkbox" data-wfmeta="inactive" ${inactive?'checked':''} onchange="onInactiveToggle(${jsArg(slug)},this)"> inactive</label>`;
-    h += `<button class="wfe-step-btn del" onclick="delWorkflow(${jsArg(slug)})" title="Delete workflow">\u2715</button>`;
+    if(WFE_RESTORED_WORKFLOWS.has(slug)){
+      h += `<span style="font-size:.55rem;color:var(--text-dim)" title="This shipped workflow is added back whenever user_workflows.json lacks it">restored if deleted</span>`;
+    } else {
+      h += `<button class="wfe-step-btn del" onclick="delWorkflow(${jsArg(slug)})" title="Delete workflow">\u2715</button>`;
+    }
     h += `</div>`;
 
     h += `<div id="wfe-copy-${esc(slug)}" class="wfe-copy-row" style="display:none"></div>`;
@@ -231,20 +236,24 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
   if(f.type==='tpl'){
     h += _renderTplPicker(val, `id="${id}" ${dataAttr} ${dis}`);
   } else if(f.type==='bool'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    const dflt = f.default===true?'true':'false';
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="${dflt}" ${dis}>`;
     const on = val==null ? f.default===true : val===true;   /* absent: the field's runtime default (off unless declared) */
     h += `<option value="true" ${on?'selected':''}>Yes</option>`;
     h += `<option value="false" ${on?'':'selected'}>No</option>`;
     h += `</select>`;
   } else if(f.type==='select'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    const dflt = f.default !== undefined ? String(f.default)
+      : ((f.options||[]).length ? String(f.options[0]) : '');
+    const chosen = val==null ? dflt : String(val);
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="${esc(dflt)}" ${dis}>`;
     (f.options||[]).forEach(o=>{
-      const sel = (val===o || (o==='' && val==null))?'selected':'';
+      const sel = chosen===String(o) ? 'selected' : '';
       h += `<option value="${esc(o)}" ${sel}>${esc(o===''?(f.blankLabel||'(default)'):o)}</option>`;
     });
     h += `</select>`;
   } else if(f.type==='loglevel'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="" ${dis}>`;
     LOG_LEVELS.forEach(o=>{
       const lbl = o===''?'(use global)':o;
       const sel = ((val||'')===o)?'selected':'';
@@ -252,7 +261,7 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
     });
     h += `</select>`;
   } else if(f.type==='wf'){
-    h += `<select id="${id}" ${dataAttr} ${dis}>`;
+    h += `<select id="${id}" ${dataAttr} data-wfe-default="" ${dis}>`;
     h += `<option value="">\u2014 select workflow \u2014</option>`;
     const targets = Object.keys(wfeData).sort((a,b)=>{
       const oa = parseInt(wfeData[a]?.order ?? 999);

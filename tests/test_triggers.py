@@ -236,6 +236,12 @@ class ManualRunQueueTests(unittest.TestCase):
         self.assertEqual(self.w.state.workflows["second"]["run_count"], 1)
         self.assertTrue(any("manual 'second' ran after" in m for m in self.logs), self.logs)
 
+    def test_the_start_log_names_a_manual_origin(self):
+        self.helper("t")
+        self.assertTrue(self.w.manual_trigger("t"))
+        self.w._scheduler_tick()
+        self.assertIn("[WF:t] starting (1 step(s), manual)", self.logs)
+
     def test_a_click_while_a_feature_holds_the_lock_is_retried_not_lost(self):
         self.helper("arch_read")
         self.assertTrue(self.w.manual_trigger("arch_read"))
@@ -287,7 +293,7 @@ class ManualRunQueueTests(unittest.TestCase):
         seen = {}
         real = self.w._run_workflow
 
-        def spy(slug, wf, manual=False, triggered=False):
+        def spy(slug, wf, manual=False, triggered=False, origin=None):
             seen.update(manual=manual, triggered=triggered)
             return real(slug, wf, manual=manual, triggered=triggered)
 
@@ -477,7 +483,7 @@ class ManualRunQueueTests(unittest.TestCase):
         seen = {}
         real = self.w._run_workflow
 
-        def spy(slug, wf, manual=False, triggered=False):
+        def spy(slug, wf, manual=False, triggered=False, origin=None):
             seen.update(slug=slug, manual=manual, triggered=triggered)
             return real(slug, wf, manual=manual, triggered=triggered)
 
@@ -569,6 +575,20 @@ class WatcherTriggerTests(unittest.TestCase):
                           self.w._triggers["other"]["expires_s"],
                           self.w._triggers["other"]["source"]),
                          ("normal", self.w.TRIGGER_EXPIRES_S, "watcher star_buff_start"))
+
+    def test_the_start_log_names_a_watcher_origin_instead_of_manual(self):
+        self.add("floor_manager", [{"watcher": "buff_bomb_recharge", "cooldown_s": 0.0}])
+        self.w.on_watcher_hit("buff_bomb_recharge", "hit")
+        self.w._scheduler_tick()
+        self.assertIn("[WF:floor_manager] starting (1 step(s), watcher)", self.logs)
+        self.assertFalse(any("starting (1 step(s), manual)" in m for m in self.logs), self.logs)
+
+    def test_the_start_log_names_a_timer_origin(self):
+        _, rt = self.add("timer_wf", [{"every_s": 60}])
+        rt["next_due_ts"] = time.time() - 1
+        self.w._scheduler_tick()
+        self.assertIn("[WF:timer_wf] starting (1 step(s), timer)", self.logs)
+        self.assertNotIn("[WF:timer_wf] starting (1 step(s), manual)", self.logs)
 
     def test_restored_worker_workflow_starts_on_its_watcher_hit(self):
         from config import config_workflows
@@ -701,6 +721,13 @@ class WatcherTriggerTests(unittest.TestCase):
         self.w._scheduler_tick()
         self.assert_not_waiting("t")
         self.assertEqual(self.w.state.workflows["t"]["run_count"], 1)
+
+    def test_the_start_log_names_a_feature_origin_instead_of_manual(self):
+        self.helper("t")
+        self.assertTrue(self.w.queue_run("t", source="a feature"))
+        self.w._scheduler_tick()
+        self.assertIn("[WF:t] starting (1 step(s), feature)", self.logs)
+        self.assertFalse(any("starting (1 step(s), manual)" in m for m in self.logs), self.logs)
 
     def test_switch_off_cancels_then_drops_a_watcher_triggered_run(self):
         self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}],

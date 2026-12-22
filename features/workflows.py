@@ -873,9 +873,9 @@ def _step_claim_freebies(step: dict, wf: dict) -> bool:
     return outcome in ("claimed", "claimed_not_closed", "visited", "full_not_claimed")
 
 
-def _current_run_origin(slug: str) -> str:
-    """Origin of the top-level trigger run for `slug`, or "feature" for an
-    auto run that did not come from the trigger queue."""
+def _current_run_origin(slug: str, fallback: str = "feature") -> str:
+    """Origin of the running top-level trigger entry for `slug`, or `fallback`
+    when the run did not come from the trigger queue (a timer or direct call)."""
     with _manual_lock:
         entry = _triggers.get(slug)
         if (entry is not None and entry.get("state") == "running"
@@ -883,7 +883,7 @@ def _current_run_origin(slug: str) -> str:
             if entry.get("manual") or entry.get("origin") == "manual":
                 return "manual"
             return entry.get("origin") or "feature"
-    return "feature"
+    return fallback
 
 
 def _step_dismiss_notices(step: dict, wf: dict) -> bool:
@@ -3778,7 +3778,7 @@ _install_lock_hook()
 
 
 def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
-                  needs_auto: bool = False) -> str:
+                  needs_auto: bool = False, origin: str = None) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so freebies/lootbug cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
@@ -3789,7 +3789,9 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     lock-free like a scheduled one. Only a dashboard click takes the lock at
     the start. `needs_auto`: a timer or watcher run: the Auto switch is
     checked again once `_run_top` is set, so an off just before the start
-    drops the run ("off").
+    drops the run ("off"). `origin`: the fallback origin for the start log
+    when no trigger-queue entry is running ("timer" for scheduler runs); the
+    log and continuation origin both come from `_current_run_origin`.
     """
     # Phase 0 interlock (plan 2.2 item 2): no path runs the prestige workflow
     # while prestige_gate refuses, "Run now" included.
@@ -3872,7 +3874,12 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
                 _log(f"[WF:{slug}] Auto is off -> dropped", wf)
                 result = "off"
                 return result
-        _log(f"[WF:{slug}] starting ({len(top_steps)} step(s){', manual' if manual else ''})", wf)
+        origin_label = None
+        if not _call_stack:
+            origin_label = _current_run_origin(
+                slug, origin or ("manual" if manual else "feature"))
+        _log(f"[WF:{slug}] starting ({len(top_steps)} step(s)"
+             f"{', ' + origin_label if origin_label else ''})", wf)
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
         try:
             result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
@@ -4186,22 +4193,69 @@ def _hits_path():
     return None if temp is None else temp / "watch_hits.json"
 
 
+_HIT_KEYS = ("last_hit_ts", "last_hit", "hits_day", "hits_today")
+# Reserved hit-record keys that no workflow slug can produce.
+_FEATURE_HIT_KEYS = {"star_catcher": "@stars", "smart_craft": "@smart_craft"}
+_FEATURE_HITS = frozenset(_FEATURE_HIT_KEYS.values())
+STAR_HIT_SAVE_INTERVAL_S = 5.0
+_hits_last_save_ts = 0.0
+_HITS_SAVE_LOCK = threading.Lock()
+
+
+def _entry_hit(entry: dict, reason: str, count: int = 1):
+    """Add hits to one runtime entry (caller holds workflows_lock)."""
+    today = _today()
+    if entry.get("hits_day") != today:
+        entry["hits_day"], entry["hits_today"] = today, 0
+    entry["hits_today"] = int(entry.get("hits_today", 0) or 0) + int(count)
+    entry["last_hit_ts"] = time.time()
+    entry["last_hit"] = str(reason)
+
+
+def _hit_snapshot(entry: dict) -> dict:
+    return {key: entry[key] for key in _HIT_KEYS if key in entry}
+
+
+def _hits_snapshot_locked() -> dict:
+    snapshot = {}
+    for name, entry in state.workflows.items():
+        if isinstance(entry, dict) and entry.get("last_hit_ts"):
+            snapshot[name] = _hit_snapshot(entry)
+    extra = getattr(state, "watch_hits", None)
+    if isinstance(extra, dict):
+        for name, entry in extra.items():
+            if isinstance(entry, dict) and entry.get("last_hit_ts"):
+                snapshot[name] = _hit_snapshot(entry)
+    return snapshot
+
+
 def _record_hits(slug: str, wf: dict, rt: dict):
     """After a top-level run (caller holds workflows_lock): count a hit of a
     workflow (every workflow records hits). Returns a snapshot to persist, or
     None."""
     if not _run_hits or not isinstance(wf, dict):
         return None
-    today = _today()
-    if rt.get("hits_day") != today:
-        rt["hits_day"], rt["hits_today"] = today, 0
-    rt["hits_today"] = int(rt.get("hits_today", 0)) + 1
-    rt["last_hit_ts"] = time.time()
-    rt["last_hit"] = _run_hits[0]
+    _entry_hit(rt, _run_hits[0], 1)
     _log(f"[WATCH] {slug}: hit ({'; '.join(_run_hits)}); {rt['hits_today']} today", wf)
-    return {name: {key: entry[key] for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today")
-                   if key in entry}
-            for name, entry in state.workflows.items() if entry.get("last_hit_ts")}
+    return _hits_snapshot_locked()
+
+
+def record_watch_hit(name: str, count: int = 1, reason: str = "", min_interval_s: float = 0.0) -> bool:
+    """Record a hit for a non-workflow row (Stars, Smart Craft) in the same
+    persistent record as workflow hits. Returns True when the file was written."""
+    n = int(count)
+    if n <= 0:
+        return False
+    key = _FEATURE_HIT_KEYS.get(name, name)
+    with state.workflows_lock:
+        extra = getattr(state, "watch_hits", None)
+        if not isinstance(extra, dict):
+            extra = {}
+            state.watch_hits = extra
+        entry = extra.setdefault(key, {})
+        _entry_hit(entry, reason or f"{name} x{n}", n)
+        snapshot = _hits_snapshot_locked()
+    return _save_hits(snapshot, min_interval_s=min_interval_s)
 
 
 WATCH_LATE_LOG_S = 30.0
@@ -4230,16 +4284,26 @@ def _note_lateness(slug: str, wf: dict, rt: dict, due_ts: float, started_ts: flo
         _log(f"[WATCH] {slug}: started {late:.0f}s late", wf)
 
 
-def _save_hits(snapshot):
+def _save_hits(snapshot, min_interval_s: float = 0.0):
+    global _hits_last_save_ts
     path = _hits_path()
     if snapshot is None or path is None:
-        return
-    try:
-        from config.json_store import atomic_write_json
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(path, snapshot)
-    except Exception as exc:
-        _log(f"[WATCH] could not save {path.name}: {type(exc).__name__}: {exc}")
+        return False
+    with _HITS_SAVE_LOCK:
+        with state.workflows_lock:
+            snapshot = _hits_snapshot_locked()
+        now = time.monotonic()
+        if min_interval_s and _hits_last_save_ts and now - _hits_last_save_ts < float(min_interval_s):
+            return False
+        try:
+            from config.json_store import atomic_write_json
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(path, snapshot)
+            _hits_last_save_ts = now
+            return True
+        except Exception as exc:
+            _log(f"[WATCH] could not save {path.name}: {type(exc).__name__}: {exc}")
+            return False
 
 
 def _load_hits():
@@ -4254,11 +4318,20 @@ def _load_hits():
         _log(f"[WATCH] could not read {path.name}: {type(exc).__name__}: {exc}")
         return
     with state.workflows_lock:
-        for slug, saved in (data or {}).items():
-            rt = state.workflows.get(slug)
-            if rt is not None and isinstance(saved, dict):
-                rt.update({key: saved[key] for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today")
-                           if key in saved})
+        extra = getattr(state, "watch_hits", None)
+        if not isinstance(extra, dict):
+            extra = {}
+            state.watch_hits = extra
+        for name, saved in (data or {}).items():
+            if not isinstance(saved, dict):
+                continue
+            if name in _FEATURE_HITS:
+                entry = extra.setdefault(name, {})
+                entry.update({key: saved[key] for key in _HIT_KEYS if key in saved})
+                continue
+            rt = state.workflows.get(name)
+            if rt is not None:
+                rt.update({key: saved[key] for key in _HIT_KEYS if key in saved})
 
 
 def _apply_defer(rt):
@@ -4678,7 +4751,7 @@ def _scheduler_tick():
                 continue
         _reset_defer()
         started = time.time()
-        result = _run_workflow(slug, wf, manual=False, needs_auto=True)
+        result = _run_workflow(slug, wf, manual=False, needs_auto=True, origin="timer")
         if result == "off":
             with state.workflows_lock:
                 rt["last_status"] = result

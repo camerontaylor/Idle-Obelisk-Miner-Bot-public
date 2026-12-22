@@ -41,7 +41,6 @@ class SmartCraftBase(unittest.TestCase):
         self.state.smart_craft_enabled = True
         self.state.smart_craft_bars_crafted = 0
         self.state.smart_craft_upgrades_bought = 0
-        self.state.smart_craft_last_run_ts = 0.0
         self.state.smart_craft_next_check_ts = 0.0
         self.state.smart_craft_last_status = ""
         self.state.ingame_action_lock = threading.Lock()
@@ -807,6 +806,20 @@ class GoldUpgradeTests(SmartCraftBase):
 
 
 class LockTests(SmartCraftBase):
+    def test_started_cycles_are_recorded_in_the_shared_hit_record(self):
+        self.feature.run_cycle = Mock(return_value="ok")
+        import features
+        fake = types.ModuleType("features.workflows")
+        calls = []
+        fake.record_watch_hit = lambda name, **kw: calls.append((name, kw)) or True
+        with patch.dict(sys.modules, {"features.workflows": fake}), \
+                patch.object(features, "workflows", fake, create=True):
+            self.assertEqual(self.feature._try_run_with_lock(), "ok")
+            self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        self.assertEqual(calls, [("smart_craft", {"reason": "cycle started"}),
+                                 ("smart_craft", {"reason": "cycle started"})])
+        self.assertEqual(self.feature.run_cycle.call_count, 2)
+
     def test_busy_lock_absent_game_and_missing_templates_do_nothing(self):
         self.feature.run_cycle = Mock(return_value="ok")
         with self.state.ingame_action_lock:

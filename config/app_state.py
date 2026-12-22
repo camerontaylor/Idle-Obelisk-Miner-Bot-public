@@ -219,7 +219,6 @@ floor_banner_unusual = None          # {"floor", "ts", "diff", "file"}: a banner
 smart_craft_enabled = False
 smart_craft_bars_crafted = 0         # verified bar-count increases only
 smart_craft_upgrades_bought = 0      # purchases verified on a fresh frame
-smart_craft_last_run_ts = 0.0
 smart_craft_next_check_ts = 0.0
 smart_craft_last_status = ""
 items_last_status = ""               # features/items.py: last cycle result
@@ -232,10 +231,10 @@ floor_auto_restored = 0               # floor Auto switched back on by features/
 star_catcher_enabled = False
 star_catcher_taps = 0                # passive taps sent on moving stars
 star_catcher_skipped = 0             # taps dropped because other input may have changed the screen
-star_catcher_last_tap_ts = 0.0
 star_catcher_status = ""             # last check: watching / not on the mine / paused / ...
 star_catcher_last_check_ts = 0.0
 watcher_status = []                  # features/watchers.py: per watcher runs, hits, last hit, last error
+watch_hits = {}                      # features/workflows.py: Stars/Smart Craft hits in the shared record
 # Left buff column (features/floors.note_buffs, owner 2026-12-11): fed by the star
 # stream frames (buff_zone watcher) and the floor manager's own frame.
 buff_frame_ts = 0.0                  # last mine frame whose buff column was looked at

@@ -12,6 +12,231 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-22
 
+### PR 6 round 2 review fixes and PR 139 merge (code `33cd979f`; merge `a8285b7b`; branch `frame-loop/6-dashboard`)
+
+- Problem: round 2 review found that a workflow slug named `star_catcher` or
+  `smart_craft` collided with the reserved feature hit keys, any touch end on
+  the page cleared the workflow-list hold, and a cancelled Auto Prestige
+  confirmation still disabled its switch for 1.5 s. PR 5 (#139) was also
+  merged and available.
+- Change:
+  - Feature hits now use reserved `@stars` and `@smart_craft` keys
+    (`_FEATURE_HIT_KEYS` / `_FEATURE_HITS` in `features/workflows.py`), and
+    `web/state_builder.py` reads those keys. Workflow validation requires
+    slugs not to start with `@`, so those keys cannot collide with workflow
+    slugs; tests cover both the reserved keys and slug rejection.
+  - The Workflows list hold now uses pointer events only and tracks pointer
+    ids that started on `#wf-rows`. Unrelated pointers are ignored; the hold
+    ends 400 ms after the last list pointer is lifted or cancelled. Hidden
+    pages, window blur, tab changes and a 10 s event-free watchdog clear stuck
+    pointers.
+  - `cmd()` confirms before changing switch state: a cancelled confirmation
+    sends nothing and does not debounce, while a sent command with a toggle
+    starts the per-command 1.5 s debounce. Switch markup routes through
+    `cmd(command, this)`, and cancelled confirmations leave the switch
+    enabled.
+  - Merged `fork/main` (`e0b8cc93`, PR #139 including `08b68256` and
+    `3ca3f28e`) into the branch as `a8285b7b` without rebasing; the PR #6
+    diff against `fork/main` contains only PR 6 changes.
+  - Updated `docs/WATCHERS_PROPOSAL.md` and `docs/PROJECT_CONTEXT.md` for the
+    on-then-off order, hold reset rules and send-only debounce.
+- Verified: changed and neighboring Python modules run alone in independent
+  groups all passed, including `test_config_safety` (22),
+  `test_watch_display` (10), `test_dashboard_state` (7), `test_triggers`
+  (51), `test_stars` (74), `test_smart_craft` (88), `test_autoplay` (179),
+  `test_workflow_hit_accounting` (6), `test_arbiter` (20),
+  `test_arbiter_cutover` (31), `test_buff_zone` (50), `test_econ` (56),
+  `test_lootbug` (29), `test_prestige_safety` (35),
+  `test_settings_migration` (17) and `test_star_parity` (23). After the
+  commit, `test_dashboard_state`, `test_watch_display` and `test_config_safety`
+  ran again (39 tests). JavaScript: `node --test tests/*.cjs` (104 passed);
+  the four changed dashboard files together passed 57 tests. Preview probes:
+  a cancelled confirmation left the switch enabled with no command or
+  debounce; a proper multi-touch sequence kept the hold while finger 1 stayed
+  down after finger 2 lifted; a long hold and pointercancel recovered as
+  expected.
+- Unverified / open: simulated tests and preview probes only; no live bot,
+  emulator or device check.
+
+### Merge PR 5 workers into PR 6 dashboard (merge `d8cc68d7`; cleanup `883dad59`; branch `frame-loop/6-dashboard`)
+
+- Problem: PR 6 was stacked on PR 5 and had to absorb its worker-to-workflow
+  conversion before review, keeping both branches' intents and the reviewed
+  PR 4 facts.
+- Change:
+  - Merged `fork/frame-loop/5-workers` (`350d8239`) without rebasing or
+    rewriting branch history. Conflict resolutions: `README.md` combines the
+    workflow restore wording with the runtime line, floor progress/countdown
+    and the Level tile having no countdown; `features/watch_list.py` keeps
+    the star-sign wording; `tests/test_triggers.py` keeps both the origin
+    start-log tests and the restored-worker workflow test.
+  - Reconciled queue origin handling in `features/workflows.py` around
+    `_current_run_origin(slug, fallback=...)`: start logs and Notices
+    continuations use one source, while timer and queue calls keep their
+    explicit fallback origin.
+  - Removed the now-unused `_referenced_workflows` helper from
+    `web/state_builder.py`.
+  - Protected the four restored workflows (`founders`, `lootbug`, `freebies`,
+    `notices`) in the workflow editor: no delete button, a `restored if
+    deleted` hint, and `delWorkflow` refuses with a toast. The editor test
+    checks the JS set against Python `WORKER_AUTO_SEEDS`, the hint, the
+    missing delete controls and refused deletion, while a custom workflow
+    remains deletable.
+  - Updated the merged Level-tile status test to expect the shared
+    `last detection ... ago` text without a countdown, and documented the
+    merged state in `README.md`, `docs/PROJECT_CONTEXT.md` and
+    `docs/WATCHERS_PROPOSAL.md`.
+- Timing: `record_watch_hit("star_catcher", ...)` was measured on saturn
+  with 80 writes to a scratch `TEMP_DIR`: p50 0.264 ms, p95 0.399 ms, min
+  0.221 ms, max 0.542 ms. Since p95 is well below 5 ms, the write stays on
+  its existing path without moving work off the tap path.
+- Verified: all 26 runnable changed Python test modules, plus
+  `test_dashboard_state`, run individually (27 modules; `test_bot_startup.py`
+  was deleted), 894 tests passed; all JavaScript tests (`node --test
+  tests/*.cjs`, 99 passed), with changed `test_dashboard_editors.cjs` (16)
+  and `test_dashboard_status.cjs` (18) also run alone. Dashboard preview at
+  360x800 and 1440x900: Home and Workflows screenshots captured, Level tile
+  has no `.scan-countdown`/`.scan-time` and no tile overflow, and
+  `document.documentElement.scrollWidth - window.innerWidth` is 0 on both
+  views and widths. Screenshots are under
+  `/Users/ctaylor/.jcode/scratch/frame-loop-6-screens/merged/`.
+- Unverified / open: simulated tests and dashboard preview only; no live bot
+  or emulator check.
+
+### PR 6 dashboard review fixes (code `95e1cd3f71a2`; branch `frame-loop/6-dashboard`, draft PR)
+
+- Problem: the independent review on PR #141 found eight issues (F1-F8):
+  state updates reordered rows under a finger; new or morphed workflow editor
+  fields omitted shown defaults; bool/select editor defaults disagreed with
+  engine missing-key defaults; switch debounce lived on replaced nodes;
+  destructive runs had no confirmation; Home showed a due timer as "now"
+  while paused; Stars/Smart Craft "today" counters reset on restart; and the
+  `helper` state field had no reader.
+- Change:
+  - **F1:** the Workflows list snapshots its order at page load, when the
+    Workflows view opens, or when row membership changes (on rows then off
+    rows, saved order within each group). Running/queued only changes the
+    badge and border. While a pointer is down on the list and for 400 ms after
+    release, state updates are held and the newest state renders afterwards.
+  - **F2/F3:** the editor distinguishes untouched loaded fields from new,
+    copied, kind-changed or added objects; the latter write their visible
+    defaults, including `bomb` on `bomb_count_gt`, Plenty/Transmuter and
+    event-snowflakes true. A parity test compares every editor bool/select
+    default with the engine's missing-key default.
+  - **F4:** switch debounce is keyed per command (1.5 s) and survives row
+    re-renders, with id/legacy `onclick` fallbacks.
+  - **F5:** `wf_run:prestige`, `wf_run:auto_prestige` and enabling
+    `auto_prestige` ask for confirmation before sending the command.
+  - **F6:** while paused, Home says the bot is paused (or finishing the named
+    current action) and that runs continue after resume, without a `Next`
+    timer shown as "now".
+  - **F7:** Stars taps and Smart Craft cycles record into one shared
+    `state.watch_hits` map, persisted with workflow hits in
+    `temp/watch_hits.json` (same day/count rules, star saves throttled to
+    5 s, writes serialized and always taking the latest snapshot). The old
+    in-memory daily counters are removed from `app_state`, Stars and Smart
+    Craft; the dashboard rows read the shared hit fields.
+  - **F8:** removed `_helper_slugs` and the unused `helper` field from
+    `state_builder` and the preview fixture.
+- Verified: targeted Python tests
+  (`tools/run_tests.sh tests.test_dashboard_state tests.test_watch_display
+  tests.test_stars tests.test_smart_craft`, 176 passed); touched and adjacent
+  JavaScript tests (`test_dashboard_connection`, `test_dashboard_editors`,
+  `test_dashboard_status`, `test_dashboard_workflow_conditions`,
+  `test_dashboard_shell`, `test_dashboard_gem_stats`, `test_dashboard_notices`,
+  `test_dashboard_escaping`; all passed); a CDP touch probe against
+  `tools/dashboard_preview.py` held a finger on Lootbug's switch while an
+  `auto_prestige` update arrived and confirmed the rendered list and row
+  order stayed unchanged, then released; preview screenshots at 390x844 and
+  1440x900 reported `scrollWidth == innerWidth` (`shots141-review/`).
+- Unverified / open: CI on the pushed head; no live bot or emulator check;
+  no live dashboard Save. Screenshots cover Home and Workflows at phone and
+  wide sizes only.
+
+### PR 6 dashboard review fixes (code `49a31d9f`; branch `frame-loop/6-dashboard`, draft PR)
+
+- Problem: review feedback on PR #141 covered the unified Workflows list
+  ordering/folding, trigger wording, Home's single runtime line and warning
+  layout, the workflow editor Save round-trip, the preview state, and queue
+  start logs always saying `manual`.
+- Change:
+  - **Unified list:** workflows with triggers, Stars and Smart Craft sort
+    together running, queued, enabled and off (saved order keeps ties). Only
+    rows without triggers or inactive workflows fold under **On demand**;
+    helpers with triggers stay in the main list, and folded rows keep no Auto
+    switch. **On demand** uses the shared card toggle, starts closed and
+    remembers its state (`cardStates['wf-demand']`). Its count reflects rows
+    still in the fold.
+  - **Trigger text:** shortened watcher `says` phrases and joined trigger
+    parts with commas and one final "or".
+  - **Home and phone layout:** removed the hero subtitle and made
+    `updateRunState` refresh the one runtime line from state and connection,
+    including offline (`No connection to the bot`), waiting/error and warning
+    states (`has-warning`). Top-bar chips wrap on phones, the warning chip
+    wraps its text, and the connection dot stays beside the run state; no
+    horizontal overflow at 360, 390 or 1440 px.
+  - **Workflow editor:** Save preserves every shipped definition unchanged
+    through validation. Untouched default-valued fields are omitted from the
+    patch, every validation condition kind and `star_floor.mode` value
+    renders, and `bomb_count_gt.value` is a text field accepting a number or
+    `"excess"`.
+  - **Preview:** the built-in state now builds the full shipped workflow list
+    and watcher diagnostics with replayed runtime instead of five example
+    rows; JS tests round-trip all shipped definitions through the editor Save.
+  - **Queue origin logs (item 8):** `_run_workflow` takes `origin`, queue runs
+    pass their entry's origin and timer runs pass `"timer"`, so the `starting`
+    line names `watcher`, `timer`, `feature` or `manual` without changing run
+    semantics. Tests cover each origin.
+- Verified: full Python suite (`OBELISK_NO_DEVICE=1 uv run python -B -m
+  unittest discover -s tests -v`, 3063 tests passed), all JavaScript tests
+  (`node --test tests/*.cjs`, 89 passed), and dashboard preview at 360x800,
+  390x844 and 1440x900 with replayed runtime; every captured view reported
+  `scrollWidth == innerWidth`. Screenshots are under
+  `~/.jcode/scratch/shots141-fix`.
+- Unverified / open: no live bot or emulator check (preview and simulated
+  tests only); editor Save is covered by the JS fixture, not a live dashboard
+  save.
+
+### Dashboard list and Home line (PR 6; code `ca14fb2a`; branch `frame-loop/6-dashboard`, draft PR)
+
+- Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 6. The dashboard
+  still had a Home **Features** card, a separate Workflows-tab **Watchers**
+  card and old workflow rows, with no one place showing what runs now and what
+  is next on Home.
+- Change: the Workflows view now has one list: triggered workflows, then
+  Stars and Smart Craft rows, sorted running, queued, enabled and disabled;
+  workflows without triggers, helpers (`call_workflow` / `trigger_workflow`,
+  including nested `if` branches, skipping disabled steps) and inactive
+  workflows fold under **On demand**. Each row shows server-built
+  `trigger_text` from `watch_list.watchers().says` and the timer interval,
+  the next timer, and the last hit with today's count from the existing hit
+  record; Stars taps and Smart Craft started cycles have new in-memory daily
+  counters. Home gains one runtime line: what runs now, the next scheduled
+  work (or that it waits for a trigger), and capture/input fallback or
+  stale-frame warnings. The old Home Features card and Workflows-tab
+  Watchers card are removed; watcher diagnostics are one folded card under
+  More (last hit age, rate, cost, errors). `state_builder` adds
+  `trigger_text`, `helper`, `frame_age_s` and the daily counters.
+- Removed tests: the old feature-switch, Watchers-card and old workflow-row
+  assertions in `tests/test_dashboard_status.cjs`; replaced by tests for the
+  unified list, sorting/folding, Home warnings, daily counts, escaping and
+  More diagnostics. `tests/test_dashboard_state.py` covers trigger text,
+  helper detection, frame age and state fields; Stars/Smart Craft daily
+  counters have regression tests. `tools/dashboard_preview.py` fixture and
+  mock `wf_run:` updated.
+- Verified: `tools/run_tests.sh tests.test_dashboard_state
+  tests.test_smart_craft tests.test_stars tests.test_auto_resume` (178 tests
+  passed); `node --test tests/*.cjs` (86 tests passed); dashboard preview at
+  390x844 and 1440x900, with real mouse clicks verifying Auto/Stars switches,
+  Run, On demand fold, Home line and workflow editor field edit.
+- Unverified / open: no live bot or emulator check (preview and simulated
+  tests only). Stars/Smart Craft daily counters reset on process restart
+  (they are in memory only). Workflow editor Save in the preview still fails
+  on the shipped `arch_read` definition (`sleep_after: expected finite number
+  >= 0`), an existing editor/default validation mismatch; editing a field
+  itself was verified without saving. Warning text can wrap the Home runtime
+  line; no live layout check beyond the preview screenshots.
+
 ### Workers to workflows (PR 5; code `27d4f1e9` Founders, `bb85cbd2` Lootbug, `0236d0ca` Freebies, `279f8fef` Notices; branch `frame-loop/5-workers`, draft PR)
 
 - Problem: [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) PR 5. Founders,

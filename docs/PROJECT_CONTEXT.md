@@ -47,7 +47,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/w2_upgrade_report.py` | World 2 upgrade levels per prestige run time from `temp/upgrade_rows.jsonl` (runs split at level drops in `temp/metrics.csv`), hidden maxed rows rebuilt at their cap, the live run counted up to now. Read-only. |
-| `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
+| `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; built-in state replays the shipped workflow and watcher lists; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
 
 **Data flow:** Browser -> HTTP/Socket.IO command -> `command_queue` ->
 `bot_app.py` -> feature control. Feature -> screenshot/image detection ->
@@ -424,17 +424,58 @@ conditions read these values.
   unchanged-state return); `/api/state` reports no countdown during the hold
   (saved definitions and the key stay readable; there is no dashboard master
   switch). Normal triggered runs are listed in `workflows_waiting` only after
-  an attempt returned busy, like timer runs.
-  **Watchers section** (stage 2): a workflow with a watcher trigger is listed
-  under Watchers as "watching every 60 s · last hit 12 min ago · N today"
-  without a countdown; scheduling and locking are unchanged. A hit is a run in
-  which a check step found something to do (`prestige_check` due, `star_floor`
-  moved, `exp_autofire` switched, `target_upgrade` armed / moved / bought) or a
-  top-level `if` matched a branch (not inside a called helper). Logged as
-  `[WATCH] <slug>: hit (...)` and kept in `temp/watch_hits.json` across
-  restarts.
+  an attempt returned busy, like timer runs. Queue runs and notices
+  continuations take their origin from `_current_run_origin` (the running
+  trigger entry's `manual`, `watcher` or `feature` origin); timer runs use its
+  `"timer"` fallback. The `starting` line and the notices `queue_run` call use
+  that one helper, and the value changes no run semantics.
+  **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
+  from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
+  phrases with commas and one final "or") and `frame_age_s` from
+  `core.frames.age()`. The Workflows view joins workflows with triggers,
+  Stars and Smart Craft rows. The order is snapshotted on page load, when the
+  Workflows tab opens, or when row membership changes: on rows first, then off
+  rows, saved order within each group. Running/queued only changes the badge
+  and border, and state updates do not reorder or replace the list while a
+  pointer that went down on the list is held or for 400 ms after the last one
+  lifts or is cancelled; page hidden, window blur, tab changes and a 10 s
+  event-free watchdog clear stuck pointers, and the newest state renders
+  afterwards. Rows without triggers and inactive workflows fold under **On
+  demand**, while a helper with triggers stays in the main list. The fold uses
+  the shared card toggle, starts closed and remembers its state as
+  `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
+  and the shared hit record's last hit and today's count. Stars taps and Smart
+  Craft started cycles record into that same `state.watch_hits` map under
+  reserved keys `@stars` and `@smart_craft` (workflow validation rejects a
+  slug that starts with `@`), and persist in
+  `temp/watch_hits.json` with the workflow hits (same day and count reset
+  rules, star saves throttled to 5 s), so today's numbers survive restarts.
+  Home gains one line with what runs now, the next scheduled work and
+  capture/input fallback or stale-frame warnings; while paused it says the
+  bot is paused and runs continue after resume instead of showing a due timer
+  as "now". The old hero subtitle is removed and `updateRunState` keeps that
+  line current, including offline (`No connection to the bot`) and
+  waiting/error states. Watcher diagnostics move to one folded card under More
+  (name, description, last hit age, rate, cost, errors). Scheduling and
+  locking are unchanged. A hit is a run in which a check step found something
+  to do (`prestige_check` due, `star_floor` moved, `exp_autofire` switched,
+  `target_upgrade` armed / moved / bought) or a top-level `if` matched a
+  branch (not inside a called helper), and a Stars tap or Smart Craft cycle
+  hit; logged as `[WATCH] <slug>: hit (...)` and kept in
+  `temp/watch_hits.json` across restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
-  step comments, disabled steps and hierarchical template selection.
+  step comments, disabled steps and hierarchical template selection. Save
+  preserves every shipped definition unchanged through validation: untouched
+  loaded fields keep their loaded value/absence, while new, copied or
+  kind-changed objects write their visible defaults (including Plenty/
+  Transmuter and event snowflakes true, and a condition's shown `bomb`), and
+  every editor bool/select default matches the engine missing-key default. All
+  validation condition kinds and `star_floor.mode` choices render, and
+  `bomb_count_gt.value` accepts a number or `"excess"` in a text input.
+  The shipped `founders`, `lootbug`, `freebies` and `notices` workflows are
+  restored by `load_workflow_definitions` when a saved collection lacks them,
+  so the editor shows a `restored if deleted` hint instead of a delete button
+  for those four and `delWorkflow` refuses them. Other workflows keep Delete.
   `dashboard-workflow-editor.js` is an intentionally retained placeholder;
   `web/templates/index.html` lists the scripts actually loaded.
 - **Gem statistics:** Freebie yields, hourly buckets, session/all-time counters,
@@ -463,11 +504,12 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
-  Views: **Home** (status tiles, Run settings, Features, Game screen),
-  **Workflows** (Watchers, Workflows, Reload), **Log**, **Settings** (settings
-  form with search, workflow editor), **More** (Notices, Statistics, Morning
-  report, Why?, Incident viewer, Recognition inspector, Restart bot, Save
-  incident). Touch screens have no hover: tapping an element marked
+  Views: **Home** (status tiles and runtime line, Strategy, Run settings,
+  Game screen), **Workflows** (one unified list and Reload), **Log**,
+  **Settings** (settings form with search, workflow editor), **More**
+  (Notices, Statistics, Morning report, Why?, Watchers diagnostics, Incident
+  viewer, Recognition inspector, Restart bot, Save incident). Touch screens
+  have no hover: tapping an element marked
   `data-tip` shows its `title` texts as a toast.
 - **Pause** (`dashboard-status.js` `runState`, `pauseView`, `updateRunState`,
   `pauseTap`): one button docked at the bottom on phones (`#btn-pause`) and one
@@ -475,9 +517,15 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   pausing (an action still holds the lock), paused (Resume), offline. It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
-- **Features**: one row per feature with value, countdown and a switch
-  (`#btn-*`, class `switch`; `setBtn` sets on/off and `aria-checked`). A
-  switch ignores taps for 1.5 s after one, because feature commands are toggles.
+- **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
+  and Smart Craft use one fixed on-then-off order computed at page load, when
+  the Workflows tab opens, or when row membership changes; running and queued
+  only change the badge and border. State updates wait while a pointer that
+  went down on the list is held and for 400 ms after the last one lifts or
+  cancels; hidden, blur, tab changes and a 10 s event-free watchdog clear
+  stuck pointers. Switches (class `switch`; `_switchHtml` sets on/off and
+  `aria-checked`) ignore taps for 1.5 s after a command is sent, not after a
+  cancelled confirmation.
 - **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
   `QUICK` settings with the value in use. Selects and switches apply on
   change, steppers 0.7 s after the last tap, through
@@ -512,16 +560,22 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
-`tests/test_dashboard_status.cjs` (run state, pause, switches),
-`tests/test_dashboard_editors.cjs` (patch save, live badges),
-`tests/test_settings_patch_api.py` (patch, live, pending routes; live keys are
-never read at import time).
+`tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
+Home line, shared hit fields, escaping, watcher diagnostics),
+`tests/test_dashboard_state.py` (trigger text, frame age, shared feature
+hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, live
+badges, forced defaults and engine-default parity),
+`tests/test_dashboard_connection.cjs` (On demand fold, per-command switch
+debounce, destructive-run confirms), `tests/test_watch_display.py` (shared
+hit persistence and throttle), `tests/test_settings_patch_api.py` (patch,
+live, pending routes; live keys are never read at import time).
 
 ## Dashboard Scan Countdowns
 
-The Level, floor, Smart Craft and Emulator status tiles use a fixed,
+The floor, Smart Craft and Emulator status tiles use a fixed,
 single-line footer: a slim progress track and compact `m:ss` / `h:mm:ss`
-countdown. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
+countdown. The Level tile is a passive watcher (every 5 s) with no countdown;
+it shows the last detection age and errors in a plain line. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
 Level setup issues use `Setup`. Last-detection/scan ages and errors remain in
 the footer tooltip and accessible label instead of extending the tile height.
 All visible countdown text stays dim grey, including Ready; status colors apply

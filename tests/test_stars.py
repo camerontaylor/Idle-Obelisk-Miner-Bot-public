@@ -739,6 +739,30 @@ class SettingTest(unittest.TestCase):
         self.assertEqual(runtime, {"STAR_CATCHER_ENABLED": False})
 
 
+class SharedHitRecordTest(unittest.TestCase):
+    def test_taps_are_recorded_in_the_shared_hit_record(self):
+        fake = types.ModuleType("features.workflows")
+        fake.STAR_HIT_SAVE_INTERVAL_S = 5.0
+        calls = []
+        fake.record_watch_hit = lambda name, **kw: calls.append((name, kw)) or True
+        import features
+        with patch.dict(sys.modules, {"features.workflows": fake}), \
+                patch.object(features, "workflows", fake, create=True), \
+                patch.object(state, "star_catcher_taps", 5), \
+                patch.object(state, "star_catcher_skipped", 0), \
+                patch.object(stars, "passive_tap", return_value="tapped"), \
+                patch.object(stars, "_log"):
+            self.assertEqual(stars._tap([(1, 2), (3, 4)], 1.0, 0.1), (2, 0))
+            self.assertEqual(stars._tap([(1, 2)], 1.0, 0.1), (1, 0))
+            self.assertEqual(stars._tap([(1, 2)], 1.0, 0.1), (1, 0))
+            self.assertEqual(state.star_catcher_taps, 9)
+        self.assertEqual(calls, [
+            ("star_catcher", {"count": 2, "reason": "tapped 2 stars", "min_interval_s": 5.0}),
+            ("star_catcher", {"count": 1, "reason": "tapped 1 star", "min_interval_s": 5.0}),
+            ("star_catcher", {"count": 1, "reason": "tapped 1 star", "min_interval_s": 5.0}),
+        ])
+
+
 class CatchOutcomeTest(unittest.TestCase):
     """Automator 2026-12-13: a real catch metric for re-fitting the lead."""
 

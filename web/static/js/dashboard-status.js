@@ -79,21 +79,6 @@ function setStatusMarkup(element, html){
   statusMarkup.set(element,html);
 }
 
-/* Watchers run by the frame loop's watch list (features/watchers.py): one tooltip line each (plain text) */
-function watcherLines(list){
-  if(!Array.isArray(list)||!list.length)return '';
-  const now=Date.now()/1000;
-  return '\nWatchers:'+list.map(w=>{
-    const last=Number(w.last_hit_ts)||0;
-    let line=`\n${w.name}: `
-      +(last?'last hit '+fmtSec(Math.round(now-last))+' ago':'no hit yet')
-      +` · ${Number(w.hits_per_hour)||0}/h`;
-    const errTs=Number(w.last_error_ts)||0;
-    if(w.last_error) line+=` · error ${errTs?fmtSec(Math.round(now-errTs))+' ago':''}: ${w.last_error}`;
-    return line;
-  }).join('');
-}
-
 function updateStatus(d) {
   const reloadEl = document.getElementById('workflow-reload-status');
   if(reloadEl){
@@ -107,14 +92,6 @@ function updateStatus(d) {
   const gameEl = document.getElementById('s-game');
   if(d.game_running){gameEl.textContent='ACTIVE';gameEl.className='stat-value green'}
   else{gameEl.textContent='STOPPED';gameEl.className='stat-value red'}
-
-  /* Workflows row: the running workflow, or the scheduler state */
-  const wfVal = document.getElementById('s-wf-val');
-  if(wfVal){
-    const running = runningWorkflowName(d);
-    setStatusMarkup(wfVal, running ? `<span style="color:var(--orange)">${escText(running)}</span>`
-      : `<span style="color:var(--green)">Active</span>`);
-  }
 
   /* Action lock indicator under Game tile (small, dim) */
   const al = d.action_lock||{};
@@ -164,17 +141,13 @@ function updateStatus(d) {
   if(topLevel) topLevel.textContent = dl.enabled && dl.current!=null ? dl.current : '\u2014';
   if(topFloor) topFloor.textContent = df.enabled && df.current!=null ? df.current+(df.stale?'?':'') : '\u2014';
   /* Capture/input fallback (owner 2026-12-22): shown once core/screen_cache warned. */
-  const be = d.backend||{}, topBackend = document.getElementById('top-backend');
+  const topBackend = document.getElementById('top-backend');
   if(topBackend){
-    const off = [];
-    if(be.capture_configured && be.capture_actual && be.capture_configured!==be.capture_actual) off.push('capture '+be.capture_actual);
-    if(be.input_configured && be.input_actual && be.input_configured!==be.input_actual) off.push('input '+be.input_actual);
-    const show = !!be.warn && off.length>0;
-    topBackend.hidden = !show;
-    if(show){
-      topBackend.textContent = 'Fallback: '+off.join(', ')+(typeof be.degraded_s==='number'?' ('+fmtSec(be.degraded_s)+')':'');
-      topBackend.title = 'Configured capture '+be.capture_configured+', input '+be.input_configured
-        +(be.reason?'. Reason: '+be.reason:'')+(be.grpc_retry_in_s?'. Next gRPC try in '+be.grpc_retry_in_s+' s':'');
+    const info = backendInfo(d);
+    topBackend.hidden = !info.show;
+    if(info.show){
+      topBackend.textContent = info.text;
+      topBackend.title = info.title;
     }
   }
   const flVal = document.getElementById('s-floor-val');
@@ -201,37 +174,6 @@ function updateStatus(d) {
   }
 
 
-  /* Star catcher tile: a watcher, so it shows its schedule and last catch, no countdown */
-  const st = d.star_catcher||{};
-  const stVal = document.getElementById('s-stars-val');
-  const stNext = document.getElementById('s-stars-next');
-  if(stVal && stNext){
-    setStatusMarkup(stVal, st.enabled
-      ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(st.taps)||0}x)</span>`
-      : `<span style="color:var(--text-dim)">Off</span>`);
-    const lastTap = Number(st.last_tap_ts)||0;
-    const caught = lastTap ? 'last catch '+fmtSec(Date.now()/1000-lastTap)+' ago' : 'no catch yet';
-    stNext.textContent = st.enabled ? `every ${Number(st.interval_s)||0} s \u00B7 ${caught}` : '';
-    const tile = document.getElementById('s-stars');
-    if(tile) tile.title = (st.status ? 'Last check: '+st.status : 'No check yet')
-      + `\nTaps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`
-      + watcherLines(st.watchers);
-  }
-
-
-  /* Smart Craft tile: verified crafted bars; last cycle result as tooltip */
-  const sc = d.smart_craft||{};
-  const scVal = document.getElementById('s-smart-craft-val');
-  if(scVal && document.getElementById('s-smart-craft-next')){
-    setStatusMarkup(scVal, sc.enabled
-      ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(sc.crafted)||0} bars, ${Number(sc.bought)||0} buys)</span>`
-      : `<span style="color:var(--text-dim)">Off</span>`);
-    const tile = document.getElementById('s-smart-craft');
-    const trip = sc.trip ? ' · floor trip '+sc.trip.origin+' → '+sc.trip.floor : '';
-    if(tile) tile.title = (sc.status ? 'Last cycle: '+sc.status : 'No cycle yet')+trip;
-    updateScanCountdown('s-smart-craft-next',sc);
-  }
-
   /* Emulator restart tile: uptime / private memory against the limits */
   const emu = d.emulator||{};
   const emuVal = document.getElementById('s-emulator-val');
@@ -248,25 +190,112 @@ function updateStatus(d) {
       + (emu.last_result ? '\nLast restart: '+emu.last_result : '\nNo restart yet');
     updateScanCountdown('s-emulator-next',emu);
   }
+  updateHomeRuntime(d);
 }
 
 
-function updateButtons(d) {
-  setBtn('btn-stars',(d.star_catcher||{}).enabled,'Stars');
-  setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'Smart Craft');
-}
-
-/* Feature switches: the label is the accessible name (the stylesheet draws the switch). */
-function setBtn(id,isOn,label){
-  const el=document.getElementById(id);if(!el)return;
-  el.textContent=label;el.classList.toggle('on',!!isOn);el.classList.toggle('off',!isOn);
-  if(el.setAttribute)el.setAttribute('aria-checked',isOn?'true':'false');
-}
-
-function escText(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function runningWorkflowName(d){
   const wf=(d.workflows||[]).find(w=>w.running);
   return wf ? (wf.name||wf.slug) : (d.workflows_running||'');
+}
+
+/* ============ BACKEND FALLBACK (top chip + Home line) ============ */
+function backendInfo(d){
+  const be=d.backend||{};
+  const off=[];
+  if(be.capture_configured && be.capture_actual && be.capture_configured!==be.capture_actual) off.push('capture '+be.capture_actual);
+  if(be.input_configured && be.input_actual && be.input_configured!==be.input_actual) off.push('input '+be.input_actual);
+  const show=!!be.warn && off.length>0;
+  const text='Fallback: '+off.join(', ')+(typeof be.degraded_s==='number'?' ('+fmtSec(be.degraded_s)+')':'');
+  const title='Configured capture '+be.capture_configured+', input '+be.input_configured
+    +(be.reason?'. Reason: '+be.reason:'')+(be.grpc_retry_in_s?'. Next gRPC try in '+be.grpc_retry_in_s+' s':'');
+  return {show,off,text,title};
+}
+
+const FRAME_STALE_S=5;
+function fmtAgo(seconds){
+  let s=Math.max(0,Math.round(Number(seconds)||0));
+  if(s<60) return s+' s';
+  if(s<3600) return Math.floor(s/60)+' min';
+  if(s<86400){
+    const h=Math.floor(s/3600), m=Math.floor((s%3600)/60);
+    return m?h+' h '+m+' min':h+' h';
+  }
+  const d=Math.floor(s/86400), h=Math.floor((s%86400)/3600);
+  return h?d+' d '+h+' h':d+' d';
+}
+function fmtInterval(seconds){
+  const s=Number(seconds)||0;
+  if(s>=3600 && s%3600===0) return (s/3600)+' h';
+  if(s>=60 && s%60===0) return (s/60)+' min';
+  return (Math.round(s*10)/10)+' s';
+}
+
+function nextScheduled(d){
+  let next=null;
+  for(const wf of d.workflows||[]){
+    if(!wf || wf.inactive || wf.running) continue;
+    if(wf.trigger_pending) return {name:wf.name||wf.slug||'workflow',queued:true};
+    if(!wf.enabled) continue;
+    const hasTimer=Array.isArray(wf.triggers)&&wf.triggers.some(t=>t && t.every_s!=null);
+    if(!hasTimer) continue;
+    const rem=Math.max(0,Number(wf.next_remaining)||0);
+    if(!next || rem<next.rem) next={name:wf.name||wf.slug||'workflow',rem,queued:false};
+  }
+  const sc=d.smart_craft||{};
+  if(sc.enabled){
+    const rem=Math.max(0,Number(sc.next_check_remaining)||0);
+    if(!next || rem<next.rem) next={name:'Smart Craft',rem,queued:false};
+  }
+  return next;
+}
+
+function hasEnabledWatcher(d){
+  return (d.workflows||[]).some(wf=>wf && !wf.inactive && wf.enabled
+    && Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.watcher));
+}
+
+function updateHomeRuntime(d, isConnected){
+  const el=document.getElementById('home-runtime');
+  if(!el) return;
+  const online=typeof isConnected==='undefined'
+    ? (typeof connected==='undefined'?true:connected) : isConnected;
+  if(!online || !d || !d.started){
+    const text=!online ? 'No connection to the bot' : ((d&&d.error)||'Waiting for the bot');
+    if(el.textContent!==text) el.textContent=text;
+    if(el.title) el.title='';
+    if(el.classList) el.classList.toggle('has-warning',false);
+    return;
+  }
+  const busy=!!(d.action_lock||{}).locked;
+  const wf=runningWorkflowName(d);
+  const parts=[];
+  if(d.automation_paused){
+    const stateText=busy
+      ? 'Now: Paused (finishing '+(wf||'the current action')+')'
+      : 'Now: Paused';
+    parts.push(stateText,'runs continue after resume');
+  }else{
+    let nowText;
+    if(!d.game_running) nowText='game not running';
+    else if(wf) nowText=wf;
+    else nowText=busy?'an action':'idle';
+    parts.push('Now: '+nowText);
+    const next=nextScheduled(d);
+    if(next) parts.push('Next: '+next.name+(next.queued?' (queued)':(next.rem>0?' in '+fmtSec(next.rem):' now')));
+    else parts.push('Next: '+(hasEnabledWatcher(d)?'waits for a trigger':'nothing scheduled'));
+  }
+  const warns=[];
+  const be=backendInfo(d);
+  if(be.show) warns.push('fallback '+be.off.join(', '));
+  if(d.frame_age_s==null) warns.push('no new frame yet');
+  else if(Number(d.frame_age_s)>FRAME_STALE_S) warns.push('no new frame for '+Math.round(Number(d.frame_age_s))+' s');
+  if(warns.length) parts.push('Warning: '+warns.join('; '));
+  const text=parts.join(' \u00B7 ');
+  if(el.textContent!==text) el.textContent=text;
+  const title=warns.length?text+'\n'+be.title:'';
+  if(el.title!==title) el.title=title;
+  if(el.classList) el.classList.toggle('has-warning',warns.length>0);
 }
 
 /* ============ RUN STATE + PAUSE ============
@@ -301,9 +330,9 @@ function updateRunState(d){
   const badge=document.getElementById('run-state'), text=document.getElementById('run-state-text');
   if(badge&&badge.dataset) badge.dataset.state=run.state;
   if(text&&text.textContent!==run.title) text.textContent=run.title;
-  const title=document.getElementById('hero-title'), sub=document.getElementById('hero-sub');
+  const title=document.getElementById('hero-title');
   if(title&&title.textContent!==run.title) title.textContent=run.title;
-  if(sub&&sub.textContent!==run.sub) sub.textContent=run.sub;
+  updateHomeRuntime(d,typeof connected==='undefined'?true:connected);
   if(document.body&&document.body.dataset) document.body.dataset.run=run.state;
   let view=pauseView(run);
   if(pausePending) view={state:view.state,label:pausePending.want?'Pausing\u2026':'Resuming\u2026',sub:'Sent to the bot'};
@@ -331,102 +360,386 @@ function pauseTap(){
   updateRunState(botState);
 }
 
-/* Trigger queue (stage 1): "on trigger: <source>" in place of the interval,
-   with the last wait for the lock and the last outcome. A manual Run click
-   lives on the same queue and reads "manual run". Null when the workflow
-   was never triggered or run from the dashboard since the bot started. */
-function triggerInfo(wf){
-  const p=wf.trigger_pending;
-  if(!wf.trigger_source && !p) return null;
-  const manual=p ? !!p.manual : wf.trigger_source==='dashboard';
-  const source=(p&&p.source)||wf.trigger_source;
-  const parts=[manual ? 'manual run' : 'on trigger: '+source];
-  if(p) parts.push(`waiting ${fmtSec(Math.round(Number(p.age_s)||0))}`+(p.attempts?` (${p.attempts}x ${p.last||'tried'})`:''));
-  else if(wf.trigger_last_wait_s!=null) parts.push('waited '+fmtSec(Math.round(Number(wf.trigger_last_wait_s)||0)));
-  const ts=Number(wf.trigger_last_ts)||0;
-  const last=wf.trigger_last_outcome ? `Last: ${wf.trigger_last_outcome}`+(ts?' '+fmtSec(Math.round(Date.now()/1000-ts))+' ago':'')
-    : (manual ? 'No manual run finished yet' : 'No triggered run finished yet');
-  return {sub:parts.join(' \u00B7 '), title:last+(p?(manual?'\nPending: manual click':`\nPending: ${p.priority}, queued by ${p.source}`):''), manual};
+/* ============ WORKFLOWS: one unified list ============
+   Rows with triggers, joined by Stars and Smart Craft; rows without triggers
+   or inactive workflows fold under On demand. Row order is snapshotted at
+   page load, when the Workflows tab is opened, or when the set of rows
+   changes: on rows first, then off rows, saved order within each group (On
+   demand keeps saved order). Running/queued only change the badge and
+   border, never the order. While a pointer is down on the list, and for
+   400 ms after it lifts, state updates do not touch the list; the newest
+   state is rendered once afterwards, so a command stays on the row where
+   the touch started. */
+function _wfHasTimer(wf){
+  return Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.every_s!=null);
 }
+function _wfHasTriggers(wf){
+  return Array.isArray(wf.triggers) && wf.triggers.length>0;
+}
+function _wfTriggerText(wf){
+  if(typeof wf.trigger_text==='string' && wf.trigger_text) return wf.trigger_text;
+  return _wfHasTriggers(wf)?'on trigger':'on demand';
+}
+function _wfStatus(wf){
+  if(wf.running) return 'running';
+  if(wf.trigger_pending) return 'queued';
+  return '';
+}
+const WF_LIST_HOLD_MS=400;
+const WF_LIST_POINTER_TIMEOUT_MS=10000;
+let wfListOrderReady=false, wfListOrderKey='';
+let wfListMainOrder=[], wfListDemandOrder=[];
+let wfListLastData=null, wfListPendingData=null;
+let wfListPointers=new Set();
+let wfListPointerSeenAt=0, wfListPointerWatchdog=null;
+let wfListPointerDown=false, wfListPointerUpAt=0, wfListRenderTimer=null;
 
-/* ============ WATCHERS (stage 2) ============
-   Workflows with a watcher trigger show a schedule instead of a countdown:
-   "watching every 60 s · last hit 12 min ago · 3 hits today". */
-function _wfWatcherTrigger(wf){
-  return Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.watcher);
+function _wfIsListTarget(target){
+  try{
+    return !!(target && target.closest
+      && (target.closest('#wf-rows') || target.closest('#wf-demand-rows') || target.closest('#wf-demand')));
+  }catch(e){ return false; }
 }
-function _wfTimerTrigger(wf){
-  return Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.every_s != null);
-}
-function updateWatchers(list){
-  const container = document.getElementById('watch-rows');
-  const card = document.getElementById('card-watch');
-  if(!container)return;
-  const rows = list.filter(wf=>_wfWatcherTrigger(wf) && !wf.inactive);
-  if(card) card.style.display = rows.length ? '' : 'none';
-  let html='';
-  for(const wf of rows){
-    const on=!!wf.enabled;
-    const lastHit=Number(wf.last_hit_ts)||0;
-    const hit=lastHit ? 'last hit '+fmtSec(Math.round(Date.now()/1000-lastHit))+' ago' : 'no hit yet';
-    const interval=Math.round(Number(wf.interval_s)||0);
-    const sub=on ? `watching${interval?` every ${interval} s`:''} \u00B7 ${hit} \u00B7 ${Number(wf.hits_today)||0} today` : 'off';
-    const title=(wf.last_hit?'Last hit: '+wf.last_hit:'No hit recorded')
-      +(wf.last_status?'\nLast check: '+wf.last_status:'')+`\nChecks: ${Number(wf.run_count)||0}`
-      +(wf.last_late_s!=null?`\nStarted ${Math.round(Number(wf.last_late_s)||0)} s late (max today ${Math.round(Number(wf.late_max_today_s)||0)} s)`:'');
-    let rowCls='wf-row';
-    if(wf.running)rowCls+=' src-pilot';
-    else if(on)rowCls+=' src-manual';
-    else rowCls+=' inactive';
-    html+=`<div class="${rowCls}">
-      <div class="wf-info"${wf.description?` data-tip title="${esc(wf.description)}"`:''}><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
-      <div class="wf-eta-box" data-tip title="${esc(title)}"><div class="wf-eta-sub">${esc(sub)}</div></div>
-      <button class="btn warn wf-run" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Check now" aria-label="Check now">&#x25B6;&#xFE0E;</button>
-      <button class="btn wf-auto ${on?'on':'off'}" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" aria-pressed="${on?'true':'false'}">Auto</button>
-    </div>`;
+function _wfMembershipKey(d){
+  const list=Array.isArray(d&&d.workflows)?d.workflows:[];
+  const active=[], demand=[];
+  for(const wf of list){
+    if(!wf || typeof wf!=='object') continue;
+    const key='wf:'+String(wf.slug);
+    if(_wfHasTriggers(wf) && !wf.inactive) active.push(key); else demand.push(key);
   }
-  container.innerHTML = html;
+  return active.join('|')+'||'+demand.join('|');
 }
-
-/* ============ WORKFLOWS (dynamic) ============ */
-function updateWorkflows(d) {
-  const container = document.getElementById('wf-rows');
+function _wfComputeOrder(d){
+  const list=Array.isArray(d&&d.workflows)?d.workflows:[];
+  const base=new Map();
+  let index=0;
+  for(const wf of list){
+    if(wf && typeof wf==='object') base.set('wf:'+String(wf.slug), index++);
+  }
+  base.set('stars', index++);
+  base.set('smart', index++);
+  const active=[], demand=[];
+  for(const wf of list){
+    if(!wf || typeof wf!=='object') continue;
+    const item={key:'wf:'+String(wf.slug), on:!!wf.enabled};
+    if(_wfHasTriggers(wf) && !wf.inactive) active.push(item); else demand.push(item);
+  }
+  active.push({key:'stars', on:!!((d&&d.star_catcher)||{}).enabled});
+  active.push({key:'smart', on:!!((d&&d.smart_craft)||{}).enabled});
+  wfListMainOrder=active.map((item,order)=>({item,order}))
+    .sort((a,b)=>(a.item.on===b.item.on?0:(a.item.on?-1:1))
+      || (base.get(a.item.key)-base.get(b.item.key)) || (a.order-b.order))
+    .map(entry=>entry.item.key);
+  wfListDemandOrder=demand.map(item=>item.key);
+  wfListOrderKey=_wfMembershipKey(d);
+  wfListOrderReady=true;
+}
+function _wfSyncOrder(d){
+  const key=_wfMembershipKey(d);
+  if(!wfListOrderReady || key!==wfListOrderKey) _wfComputeOrder(d);
+}
+function _wfRenderWorkflows(d){
+  const container=document.getElementById('wf-rows');
   if(!container)return;
-  const list = d.workflows||[];
-  updateWatchers(list);
+  const list=Array.isArray(d&&d.workflows)?d.workflows:[];
+  const now=Date.now()/1000;
+  const activeMap=new Map(), demandMap=new Map();
+  for(const wf of list){
+    if(!wf || typeof wf!=='object') continue;
+    const slug=String(wf.slug);
+    if(_wfHasTriggers(wf) && !wf.inactive) activeMap.set(slug,wf); else demandMap.set(slug,wf);
+  }
+  const activeParts=[];
+  if(list.length===0) activeParts.push('<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>');
+  const activeSeen=new Set();
+  for(const key of wfListMainOrder){
+    if(key==='stars') activeParts.push(_starsRowHtml(d,now));
+    else if(key==='smart') activeParts.push(_smartCraftRowHtml(d,now));
+    else if(key.startsWith('wf:')){
+      const slug=key.slice(3), wf=activeMap.get(slug);
+      if(wf){ activeParts.push(_workflowRowHtml(wf,{now,toggle:true,run:true,demand:false})); activeSeen.add(slug); }
+    }
+  }
+  // Safety net for a row whose membership arrived with a deferred layout.
+  for(const [slug,wf] of activeMap){
+    if(!activeSeen.has(slug)) activeParts.push(_workflowRowHtml(wf,{now,toggle:true,run:true,demand:false}));
+  }
+  setStatusMarkup(container,activeParts.join(''));
 
-  if(list.length===0){
-    container.innerHTML = `<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>`;
+  const demand=document.getElementById('wf-demand');
+  const demandCount=document.getElementById('wf-demand-count');
+  const demandContainer=document.getElementById('wf-demand-rows');
+  if(!demand)return;
+  demand.hidden=demandMap.size===0;
+  if(demandCount) demandCount.textContent='On demand ('+demandMap.size+')';
+  if(demandContainer){
+    const demandParts=[], demandSeen=new Set();
+    for(const key of wfListDemandOrder){
+      if(!key.startsWith('wf:')) continue;
+      const slug=key.slice(3), wf=demandMap.get(slug);
+      if(wf){
+        demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,run:true,demand:true}));
+        demandSeen.add(slug);
+      }
+    }
+    for(const [slug,wf] of demandMap){
+      if(!demandSeen.has(slug)) demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,run:true,demand:true}));
+    }
+    setStatusMarkup(demandContainer,demandParts.join(''));
+  }
+}
+function _wfFlushRender(){
+  wfListRenderTimer=null;
+  if(wfListPointerDown || wfListPendingData===null) return;
+  const wait=wfListPointerUpAt+WF_LIST_HOLD_MS-Date.now();
+  if(wait>0){ _wfScheduleRender(wait); return; }
+  const latest=wfListPendingData;
+  wfListPendingData=null;
+  _wfRenderWorkflows(latest);
+}
+function _wfScheduleRender(delay){
+  if(wfListRenderTimer) clearTimeout(wfListRenderTimer);
+  wfListRenderTimer=setTimeout(_wfFlushRender,Math.max(0,delay));
+}
+function _wfRequestRender(d){
+  wfListPendingData=d;
+  if(wfListPointerDown) return;
+  const wait=wfListPointerUpAt+WF_LIST_HOLD_MS-Date.now();
+  if(wait>0){
+    if(!wfListRenderTimer) _wfScheduleRender(wait);
     return;
   }
+  if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
+  const latest=wfListPendingData;
+  wfListPendingData=null;
+  _wfRenderWorkflows(latest);
+}
+function _wfPointerId(event){
+  return event&&event.pointerId!=null?event.pointerId:0;
+}
+function _wfListStopWatchdog(){
+  if(wfListPointerWatchdog!==null){
+    clearTimeout(wfListPointerWatchdog);
+    wfListPointerWatchdog=null;
+  }
+}
+function _wfListScheduleWatchdog(){
+  if(wfListPointerWatchdog!==null||!wfListPointers.size) return;
+  const wait=Math.max(0,WF_LIST_POINTER_TIMEOUT_MS-(Date.now()-wfListPointerSeenAt));
+  wfListPointerWatchdog=setTimeout(_wfListWatchdogFire,wait);
+}
+function _wfListWatchdogFire(){
+  wfListPointerWatchdog=null;
+  if(!wfListPointers.size) return;
+  if(Date.now()-wfListPointerSeenAt<WF_LIST_POINTER_TIMEOUT_MS){
+    _wfListScheduleWatchdog();
+    return;
+  }
+  _wfListClearPointers(true);
+}
+function _wfListNotePointerActivity(){
+  wfListPointerSeenAt=Date.now();
+  if(wfListPointers.size) _wfListScheduleWatchdog();
+}
+function _wfListClearPointers(immediate){
+  wfListPointers.clear();
+  _wfListStopWatchdog();
+  if(!wfListPointerDown) return;
+  wfListPointerDown=false;
+  wfListPointerUpAt=immediate?0:Date.now();
+  if(wfListPendingData===null) return;
+  if(immediate){
+    if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
+    _wfFlushRender();
+  }else{
+    _wfScheduleRender(WF_LIST_HOLD_MS);
+  }
+}
+function _wfListPointerActivity(event){
+  _wfListNotePointerActivity();
+}
+function _wfListPointerDown(event){
+  _wfListNotePointerActivity();
+  if(!_wfIsListTarget(event&&event.target)) return;
+  wfListPointers.add(_wfPointerId(event));
+  wfListPointerDown=true;
+  _wfListScheduleWatchdog();
+  if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
+}
+function _wfListPointerUp(event){
+  _wfListNotePointerActivity();
+  const id=_wfPointerId(event);
+  if(!wfListPointers.has(id)) return;
+  wfListPointers.delete(id);
+  if(wfListPointers.size) return;
+  _wfListStopWatchdog();
+  if(!wfListPointerDown) return;
+  wfListPointerDown=false;
+  wfListPointerUpAt=Date.now();
+  if(wfListPendingData!==null) _wfScheduleRender(WF_LIST_HOLD_MS);
+}
+function _wfRecomputeOnView(){
+  if(!wfListLastData) return;
+  _wfComputeOrder(wfListLastData);
+  _wfRequestRender(wfListLastData);
+}
+function _wfLastText(wf, now){
+  const hits=Number(wf.hits_today)||0;
+  const ts=Number(wf.last_hit_ts)||0;
+  if(ts) return `last: ${wf.last_hit||'hit'}, ${fmtAgo(now-ts)} ago \u00B7 ${hits} today`;
+  return `no hit yet \u00B7 ${hits} today`;
+}
+function _wfTitle(wf){
+  const lines=[];
+  if(wf.description) lines.push(wf.description);
+  if(wf.last_status) lines.push('Last check: '+wf.last_status);
+  if(Number(wf.run_count)) lines.push('Runs: '+(Number(wf.run_count)||0));
+  const p=wf.trigger_pending;
+  if(p){
+    const src=p.manual?'manual run':(p.source||'trigger');
+    lines.push('Queued: '+src+(p.age_s!=null?' for '+fmtAgo(p.age_s):'')
+      +(p.attempts?' ('+p.attempts+'x '+(p.last||'tried')+')':''));
+  }
+  if(wf.last_late_s!=null) lines.push('Started '+Math.round(Number(wf.last_late_s)||0)+' s late (max today '+Math.round(Number(wf.late_max_today_s)||0)+' s)');
+  if(wf.last_hit_ts && wf.last_hit) lines.push('Last hit: '+wf.last_hit);
+  return lines.join('\n');
+}
+function _switchHtml(on, command, label, title){
+  return `<button class="switch wf-switch${on?' on':''}" type="button" role="switch" aria-checked="${on?'true':'false'}" data-command="${esc(command)}" aria-label="${esc(label)}" title="${esc(title)}" onclick="cmd(${jsArg(command)},this)"></button>`;
+}
+function _workflowRowHtml(wf, opts){
+  const now=opts.now, on=!!wf.enabled, status=_wfStatus(wf);
+  let trigger=_wfTriggerText(wf);
+  if(opts.demand && wf.inactive) trigger='inactive \u00B7 '+trigger;
+  if(!opts.demand && on && _wfHasTimer(wf)){
+    const rem=Math.max(0,Number(wf.next_remaining)||0);
+    trigger+=' \u00B7 next in '+(rem>0?fmtSec(rem):'now');
+  }
+  const last=_wfLastText(wf,now);
+  const title=_wfTitle(wf);
+  const classes=['wf-row'];
+  if(status) classes.push(status);
+  if(!on) classes.push('off');
+  if(wf.inactive) classes.push('inactive');
+  const name=esc(wf.name||wf.slug||'workflow');
+  const controls=[];
+  if(opts.toggle) controls.push(_switchHtml(on,'wf_auto:'+wf.slug,'Auto for '+(wf.name||wf.slug),
+    'Auto for '+(wf.name||wf.slug)+': '+(on?'on (tap to switch off)':'off (tap to switch on)')));
+  if(opts.run) controls.push(`<button class="btn warn wf-run" type="button" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Run once" aria-label="Run ${name} once">&#x25B6;&#xFE0E;</button>`);
+  return `<div class="${classes.join(' ')}">
+    <div class="wf-info"${title?` data-tip title="${esc(title)}"`:''}>
+      <div class="wf-name">${name}${status?` <span class="wf-state ${status}">${status}</span>`:''}</div>
+      <div class="wf-trigger">${esc(trigger)}</div>
+    </div>
+    <div class="wf-actions">${controls.join('')}</div>
+    <div class="wf-last">${esc(last)}</div>
+  </div>`;
+}
+function _featureRowHtml(opts){
+  const classes='wf-row wf-feature'+(opts.on?'':' off');
+  return `<div class="${classes}">
+    <div class="wf-info"${opts.description?` data-tip title="${esc(opts.description)}"`:''}>
+      <div class="wf-name">${esc(opts.name)}</div>
+      <div class="wf-trigger">${esc(opts.trigger)}</div>
+    </div>
+    <div class="wf-actions">${_switchHtml(!!opts.on,opts.command,opts.name+': '+(opts.on?'on':'off'),
+      opts.name+': '+(opts.on?'on (tap to switch off)':'off (tap to switch on)'))}</div>
+    <div class="wf-last">${esc(opts.last)}</div>
+  </div>`;
+}
+function _starsRowHtml(d, now){
+  const st=d.star_catcher||{}, on=!!st.enabled;
+  const ts=Number(st.last_hit_ts)||0;
+  const last=(ts?'last tap '+fmtAgo(now-ts)+' ago':'no tap yet')+` \u00B7 ${Number(st.hits_today)||0} today`;
+  const desc=(st.status?'Last check: '+st.status+'\n':'')
+    +`Taps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`;
+  return _featureRowHtml({name:'Stars',on,command:'star_catcher_toggle',
+    trigger:'on every frame',last,description:desc});
+}
+function _smartCraftRowHtml(d, now){
+  const sc=d.smart_craft||{}, on=!!sc.enabled;
+  let trigger='every '+fmtInterval(sc.interval_s==null?600:sc.interval_s);
+  if(on){
+    const rem=Math.max(0,Number(sc.next_check_remaining)||0);
+    trigger+=' \u00B7 next in '+(rem>0?fmtSec(rem):'now');
+  }
+  const ts=Number(sc.last_hit_ts)||0;
+  const hits=Number(sc.hits_today)||0;
+  const last=ts
+    ? `last: ${sc.status||'ran'}, ${fmtAgo(now-ts)} ago \u00B7 ${hits} today`
+    : `no cycle yet \u00B7 ${hits} today`;
+  const trip=sc.trip?'\nFloor trip '+sc.trip.origin+' \u2192 '+sc.trip.floor:'';
+  const desc=(sc.status?'Last cycle: '+sc.status:'No cycle yet')+trip
+    +`\nCrafted: ${Number(sc.crafted)||0} bars \u00B7 bought: ${Number(sc.bought)||0} upgrades`;
+  return _featureRowHtml({name:'Smart Craft',on,command:'smart_craft_toggle',
+    trigger,last,description:desc});
+}
+function updateWorkflows(d){
+  const container=document.getElementById('wf-rows');
+  if(!container)return;
+  wfListLastData=d;
+  _wfSyncOrder(d);
+  _wfRequestRender(d);
+}
+
+/* ============ WATCHERS (More diagnostics) ============
+   One folded list from features/watch_list.py: last hit, age, cost, errors. */
+function updateWatcherList(d){
+  const container=document.getElementById('watcher-rows');
+  if(!container)return;
+  const list=((d.star_catcher||{}).watchers)||[];
+  if(!list.length){
+    setStatusMarkup(container,'<div class="scr-placeholder">No watcher checks yet</div>');
+    return;
+  }
+  const now=Date.now()/1000;
   let html='';
-  for(const wf of list){
-    if(_wfWatcherTrigger(wf) && !wf.inactive)continue;   /* shown in the Watchers section */
-    /* Helpers stay hidden unless something triggers them (trigger queue) */
-    if(wf.inactive && !wf.trigger_source && !wf.trigger_pending)continue;
-    const on=wf.enabled, active=on&&!wf.inactive;
-    const trig=triggerInfo(wf);
-    const hasTimer=_wfTimerTrigger(wf), hasTriggers=Array.isArray(wf.triggers)&&wf.triggers.length>0;
-    const eta=wf.trigger_pending?'queued':(active
-      ? (hasTimer ? (wf.next_remaining>0?fmtSec(wf.next_remaining):'now') : (hasTriggers?'on trigger':'on demand'))
-      : (trig&&!trig.manual?'on trigger':(hasTimer?'--':'on demand')));
-    let rowCls='wf-row';
-    if(wf.running)rowCls+=' src-pilot';
-    else if(active||wf.trigger_pending)rowCls+=' src-manual';
-    else rowCls+=' inactive';
-    const sub = trig ? trig.sub : (hasTimer
-      ? `${wf.step_count} step(s) \u00B7 ${Math.round(wf.interval_s)}s`
-      : (hasTriggers ? `${wf.step_count} step(s) \u00B7 on trigger` : `${wf.step_count} step(s) \u00B7 on demand`));
-    const auto = wf.inactive ? '' : `<button class="btn wf-auto ${on?'on':'off'}" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" aria-pressed="${on?'true':'false'}">Auto</button>`;
-    html+=`<div class="${rowCls}">
-      <div class="wf-info"${wf.description?` data-tip title="${esc(wf.description)}"`:''}><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
-      <div class="wf-eta-box"${trig?` data-tip title="${esc(trig.title)}"`:''}><div class="wf-eta">${eta}</div><div class="wf-eta-sub">${esc(sub)}</div></div>
-      <button class="btn warn wf-run" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Run once" aria-label="Run once">&#x25B6;&#xFE0E;</button>
-      ${auto}
+  for(const w of list){
+    if(!w) continue;
+    const every=Number(w.every_s)||0;
+    const sched=every>0?'every '+fmtInterval(every):'every frame';
+    const last=Number(w.last_hit_ts)||0;
+    const hit=(last?'last hit '+fmtAgo(now-last)+' ago':'no hit yet')
+      +(w.last_hit?' \u00B7 last: '+w.last_hit:'')
+      +' \u00B7 '+(Number(w.hits_per_hour)||0)+'/h';
+    const lastCost=Number(w.last_cost_ms), maxCost=Number(w.max_cost_ms);
+    let cost=(Number.isFinite(lastCost)?lastCost.toFixed(1):'0.0')+' ms';
+    if(Number.isFinite(maxCost)&&maxCost>lastCost) cost+=' (max '+maxCost.toFixed(1)+' ms)';
+    const errors=Number(w.errors)||0;
+    const errTs=Number(w.last_error_ts)||0;
+    const lastErr=w.last_error
+      ? `<div class="watcher-error">error${errTs?' '+fmtAgo(now-errTs)+' ago':''}: ${esc(w.last_error)}</div>`
+      : '';
+    html+=`<div class="watcher-row">
+      <div class="watcher-hdr"><span class="watcher-name">${esc(w.name)}</span><span class="watcher-sched">${esc(sched)}</span></div>
+      ${w.says?`<div class="watcher-says">${esc(w.says)}</div>`:''}
+      <div class="watcher-last">${esc(hit)}</div>
+      <div class="watcher-meta">cost: ${esc(cost)} \u00B7 errors: ${errors} \u00B7 runs: ${Number(w.runs)||0} \u00B7 hits: ${Number(w.hits)||0}${Number(w.slow)||0?' \u00B7 slow: '+Number(w.slow):''}</div>
+      ${lastErr}
     </div>`;
   }
-  if(!html){
-    html = `<div class="wf-empty">All workflows are marked inactive.</div>`;
-  }
-  container.innerHTML = html;
+  setStatusMarkup(container,html);
 }
+
+
+/* Pointer safety for the Workflows list. Only pointers that went down on the
+   list hold it; the hold ends 400 ms after the last one lifts or cancels.
+   Visibility, blur, tab changes and a 10 s event-free watchdog clear stuck
+   pointers so a lost pointerup cannot freeze the list. */
+if(typeof document!=='undefined' && document.addEventListener){
+  document.addEventListener('pointerdown',_wfListPointerDown,true);
+  document.addEventListener('pointermove',_wfListPointerActivity,true);
+  document.addEventListener('pointerup',_wfListPointerUp,true);
+  document.addEventListener('pointercancel',_wfListPointerUp,true);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden||document.visibilityState==='hidden') _wfListClearPointers(true);
+  });
+}
+if(typeof window!=='undefined' && window.addEventListener){
+  window.addEventListener('blur',()=>_wfListClearPointers(true));
+}
+if(typeof onViewChange==='function') onViewChange(view=>{
+  _wfListClearPointers(true);
+  if(view==='workflows') _wfRecomputeOnView();
+});
