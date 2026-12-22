@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import warnings
 from unittest.mock import patch
 
 from flask import Flask
@@ -67,6 +68,25 @@ class SettingsValidationTests(unittest.TestCase):
             with self.assertWarns(RuntimeWarning):
                 self.assertEqual(load_user_settings(root), {})
             self.assertEqual(path.read_bytes(), original)
+
+    def test_saved_workflows_enabled_is_kept_and_silent(self):
+        from config.user_overrides import startup_workflows_enabled
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            path = root / "config/user_settings.json"
+            for saved in (True, False):
+                path.write_text(json.dumps(
+                    {"startup_defaults": {"workflows_enabled": saved}}), encoding="utf-8")
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    loaded = load_user_settings(root)
+                self.assertEqual(caught, [])
+                self.assertIs(loaded["startup_defaults"]["workflows_enabled"], saved)
+                self.assertIs(startup_workflows_enabled(root), saved)
+                settings = {}
+                apply_overrides_to_settings(settings, loaded)
+                self.assertNotIn("WORKFLOWS_ENABLED_DEFAULT", settings)
 
 
 class SalvageTests(unittest.TestCase):
@@ -135,18 +155,19 @@ class WorkflowValidationTests(unittest.TestCase):
         for step in bad_steps:
             with self.subTest(step=step), self.assertRaises(ValueError):
                 validate_workflows({"wf": {"steps": [step]}})
-        for data in (None, [], {"wf": []}, {"wf": {"interval_s": -1}},
+        for data in (None, [], {"wf": []}, {"wf": {"triggers": "bad"}},
                      {"wf": {"ignore_action_lock": "false"}}, {"wf": {"steps": None}}):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 validate_workflows(data)
 
     def test_preserves_optional_semantics_drafts_and_legacy_default_scroll(self):
-        data = {"wf": {"interval_variance_pct": None, "log_level": "", "steps": [
+        data = {"wf": {"triggers": [{"every_s": 60}], "log_level": "", "steps": [
             {"type": "swipe", "area": [0], "count": None, "duration_ms": None},
             {"type": "click_template", "template": "x", "optional": True, "roi": [], "hold_ms": None},
             {"type": "call_workflow", "target": "", "_disabled": True}]}}
         original = copy.deepcopy(data)
         result = validate_workflows(data)
+        self.assertEqual(result["wf"]["triggers"], [{"every_s": 60}])
         self.assertIsNone(result["wf"]["steps"][0]["area"])
         self.assertEqual(data, original)
         self.assertEqual(validate_workflows({}), {})  # deleting the last WF stays deleted
@@ -172,6 +193,77 @@ class WorkflowValidationTests(unittest.TestCase):
                         module.load_workflow_definitions()
                     self.assertIs(module.WORKFLOWS, active)
                     self.assertEqual(path.read_text(), content)
+
+    def test_old_user_definitions_translate_to_triggers_and_shipped_watchers(self):
+        module = helpers.load_module("workflow_loader_translation", "config/config_workflows.py")
+        old = {
+            "buff_totem": {"inactive": False, "enabled_default": False, "interval_s": 600,
+                           "interval_variance_pct": 0, "display": "watch", "steps": []},
+            "stats_panel_open": {"inactive": True, "interval_s": 600, "display": "watch", "steps": []},
+            "active": {"inactive": False, "manual_only": False, "interval_s": 90,
+                       "interval_variance_pct": 12, "display": "watch", "steps": []},
+            "manual": {"manual_only": True, "interval_s": 30, "steps": []},
+            "inactive_only": {"inactive": True, "interval_s": 30, "steps": []},
+            "prestige": {"inactive": True, "interval_s": 60, "steps": []},
+        }
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_workflows.json").write_text(json.dumps(old), encoding="utf-8")
+            with patch.object(module, "BASE_DIR", root):
+                result = module.load_workflow_definitions()
+        totem = result["buff_totem"]
+        self.assertEqual(totem["triggers"], [
+            {"watcher": "buff_bomb_recharge", "priority": "urgent", "expires_s": 45.0, "cooldown_s": 30.0}])
+        self.assertFalse(totem["inactive"])
+        self.assertTrue(totem["enabled_default"])
+        panel = result["stats_panel_open"]
+        self.assertEqual(panel["triggers"], [{"watcher": "stats_panel_closed", "cooldown_s": 120.0}])
+        self.assertFalse(panel["inactive"])
+        self.assertTrue(panel["enabled_default"])
+        self.assertEqual(result["active"]["triggers"], [{"every_s": 90, "variance_pct": 12}])
+        self.assertEqual(result["manual"]["triggers"], [])
+        self.assertEqual(result["inactive_only"]["triggers"], [])
+        self.assertEqual(result["prestige"]["triggers"], [])
+        self.assertTrue(result["prestige"]["inactive"])
+        for slug in old:
+            for removed in ("interval_s", "interval_variance_pct", "display"):
+                self.assertNotIn(removed, result[slug], (slug, removed))
+
+    def test_saved_workflow_auto_wins_over_a_translated_default(self):
+        module = helpers.load_module("workflow_loader_saved_auto", "config/config_workflows.py")
+        from features import workflows as wfmod
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_workflows.json").write_text(json.dumps({
+                "buff_totem": {"inactive": True, "enabled_default": False, "interval_s": 600, "steps": []},
+                "active": {"interval_s": 90, "steps": []},
+            }), encoding="utf-8")
+            with patch.object(module, "BASE_DIR", root):
+                loaded = module.load_workflow_definitions()
+            (root / "workflow_auto.json").write_text(
+                json.dumps({"buff_totem": False, "active": True}), encoding="utf-8")
+            with patch.object(wfmod.s, "TEMP_DIR", root):
+                self.assertFalse(wfmod._new_runtime_entry(loaded["buff_totem"], "buff_totem")["enabled"])
+                self.assertTrue(wfmod._new_runtime_entry(loaded["active"], "active")["enabled"])
+
+    def test_loader_rejects_a_trigger_with_an_unknown_watcher(self):
+        module = helpers.load_module("workflow_loader_watchers", "config/config_workflows.py")
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            path = root / "config/user_workflows.json"
+            path.write_text(json.dumps({"a": {"triggers": [{"watcher": "no_such_watcher"}], "steps": []}}),
+                            encoding="utf-8")
+            with patch.object(module, "BASE_DIR", root), \
+                    self.assertRaisesRegex(ValueError, "unknown watcher"):
+                module.load_workflow_definitions()
+            path.write_text(json.dumps({"a": {"triggers": [{"watcher": "exp_buff"}], "steps": []}}),
+                            encoding="utf-8")
+            with patch.object(module, "BASE_DIR", root):
+                self.assertEqual(module.load_workflow_definitions()["a"]["triggers"],
+                                 [{"watcher": "exp_buff"}])
 
 
 class AtomicStorageTests(unittest.TestCase):
@@ -229,6 +321,25 @@ class AtomicStorageTests(unittest.TestCase):
 
 
 class ConfigApiSafetyTests(unittest.TestCase):
+    def test_save_rejects_an_unknown_watcher_without_writing(self):
+        api = helpers.load_module("safe_watcher_config_api", "web/config_api.py")
+        app = Flask(__name__)
+        app.register_blueprint(api.config_bp)
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
+                client = app.test_client()
+                bad = {"a": {"triggers": [{"watcher": "buff_bomb_rechage"}], "steps": []}}
+                response = client.post("/api/config/workflows/full", json=bad)
+                self.assertEqual(response.status_code, 400, response.get_json())
+                self.assertIn("unknown watcher", response.get_json()["error"])
+                self.assertFalse((root / "config" / "user_workflows.json").exists())
+                good = {"a": {"triggers": [{"watcher": "exp_buff"}], "steps": []}}
+                response = client.post("/api/config/workflows/full", json=good)
+                self.assertEqual(response.status_code, 200, response.get_json())
+                self.assertTrue((root / "config" / "user_workflows.json").exists())
+
     def test_invalid_payloads_and_disk_failures_never_overwrite_and_return_json(self):
         api = helpers.load_module("safe_config_api", "web/config_api.py")
         app = Flask(__name__)

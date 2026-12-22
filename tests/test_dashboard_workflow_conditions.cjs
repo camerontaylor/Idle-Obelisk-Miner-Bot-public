@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[e]));
 
-function editor(bodies){
+function editor(bodies, withMutations){
   const toasts = [], posts = [];
   const context = vm.createContext({esc, jsArg: v=>JSON.stringify(v),
     localStorage:{getItem(){return null;}, setItem(){}},
@@ -20,6 +20,11 @@ function editor(bodies){
   });
   for(const file of ['core', 'render', 'if']){
     const source = readFileSync(join(__dirname, `../web/static/js/dashboard-workflow-editor-${file}.js`), 'utf8');
+    vm.runInContext(source, context);
+  }
+  if(withMutations){
+    const source = readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-mutations.js'), 'utf8')
+      .replace(/loadWorkflows\(\);\s*$/, '');
     vm.runInContext(source, context);
   }
   return {context, toasts, posts, run: code => vm.runInContext(code, context)};
@@ -217,4 +222,87 @@ test('settle fields: a read-only wait renders as JSON, round-trips, and bad JSON
   for(const kind of ['tap_roi', 'tap_xy', 'swipe', 'click_template', 'click_rotating'])
     assert.ok(ed.run(`STEP_FIELDS[${JSON.stringify(kind)}].some(f=>f.k==='settle')`), kind);
   assert.equal(ed.run(`Object.keys(STEP_FIELDS).filter(k=>STEP_FIELDS[k].some(f=>f.k==='settle')).length`), 5);
+});
+
+test('trigger editor renders watcher and timer rows and collects every trigger field', () => {
+  const rows = [
+    {kind:'timer', every_s:'60', variance_pct:''},
+    {kind:'watcher', watcher:'exp_buff', priority:'urgent', expires_s:'60', cooldown_s:''},
+    {kind:'watcher', watcher:'star_buff_end', priority:'', expires_s:'', cooldown_s:'30.0'},
+  ].map(fields=>({querySelector(sel){
+    const m = sel.match(/data-wf-trigger="([^"]+)"/);
+    return m && (m[1] in fields) ? {value: fields[m[1]]} : null;
+  }}));
+  const host = {querySelectorAll(sel){ return sel === '.wfe-trigger' ? rows : []; }};
+  const body = {dataset:{wfkey:'wf'},
+    querySelector(sel){ return sel === '.wfe-triggers' ? host : null; },
+    querySelectorAll(){ return []; }};
+  const ed = editor([body]);
+  ed.run('wfeWatchers=["exp_buff","star_buff_end","star_buff_start"]');
+  ed.run(`wfeData={wf:{steps:[],triggers:[{every_s:60},
+    {watcher:'exp_buff',priority:'urgent',expires_s:60},
+    {watcher:'star_buff_end',cooldown_s:30}]}}`);
+  const html = ed.run("renderTriggers(wfeData.wf.triggers,'wf')");
+  assert.match(html, /data-wf-trigger="kind"/);
+  assert.match(html, /data-wf-trigger="every_s"/);
+  assert.match(html, /data-wf-trigger="watcher"/);
+  assert.match(html, /<option value="exp_buff" selected>exp_buff<\/option>/);
+  assert.match(html, /disabled title="One timer per workflow"[^>]*>\+ Timer trigger/);
+  const collected = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.triggers)'));
+  assert.deepEqual(collected, [
+    {every_s: 60},
+    {watcher: 'exp_buff', priority: 'urgent', expires_s: 60},
+    {watcher: 'star_buff_end', cooldown_s: 30},
+  ]);
+});
+
+test('a rejected second timer keeps the watcher edits and restores its selector', () => {
+  const ed = editor([], true);
+  ed.run(`wfeData={wf:{steps:[],triggers:[
+    {every_s:60},
+    {watcher:'exp_buff',priority:'urgent',expires_s:60,cooldown_s:30}]}}`);
+  const sel = {value:'timer'};
+  ed.context.sel = sel;
+  let collected = 0;
+  const original = ed.context.collectWorkflows;
+  ed.context.collectWorkflows = function(){ collected++; return original.apply(this, arguments); };
+  ed.run('onTriggerKindChange("wf", 1, "timer", sel)');
+  assert.equal(collected, 0);
+  assert.equal(sel.value, 'watcher');
+  assert.match(ed.toasts[0][0], /Only one timer/);
+  assert.deepEqual(JSON.parse(ed.run('JSON.stringify(wfeData.wf.triggers)')), [
+    {every_s: 60},
+    {watcher: 'exp_buff', priority: 'urgent', expires_s: 60, cooldown_s: 30},
+  ]);
+});
+
+test('an empty every_s still identifies a timer row', () => {
+  const ed = editor([], true);
+  ed.run('wfeWatchers=["exp_buff"]');
+  ed.run('wfeData={wf:{steps:[],triggers:[{every_s:null}]}}');
+  const html = ed.run("renderTriggers(wfeData.wf.triggers,'wf')");
+  assert.match(html, /<option value="timer" selected>Timer<\/option>/);
+  assert.match(html, /data-wf-trigger="every_s"/);
+  assert.match(html, /data-wf-trigger="variance_pct"/);
+  assert.match(html, /disabled title="One timer per workflow"[^>]*>\+ Timer trigger/);
+  ed.run("addTrigger('wf','timer')");
+  assert.match(ed.toasts.at(-1)[0], /Only one timer/);
+  assert.equal(ed.run('wfeData.wf.triggers.length'), 1);
+  ed.run('wfeData={wf:{steps:[],triggers:[{every_s:null},{watcher:"exp_buff"}]}}');
+  const sel = {value:'timer'};
+  ed.context.sel = sel;
+  let collected = 0;
+  const original = ed.context.collectWorkflows;
+  ed.context.collectWorkflows = function(){ collected++; return original.apply(this, arguments); };
+  ed.run('onTriggerKindChange("wf", 1, "timer", sel)');
+  assert.equal(collected, 0);
+  assert.equal(sel.value, 'watcher');
+  assert.deepEqual(JSON.parse(ed.run('JSON.stringify(wfeData.wf.triggers)')), [
+    {every_s: null},
+    {watcher: 'exp_buff'},
+  ]);
+  ed.run('wfeData={wf:{steps:[],triggers:[{every_s:null},{every_s:60}]}}');
+  sel.value = 'watcher';
+  ed.run('onTriggerKindChange("wf", 0, "timer", sel)');
+  assert.equal(sel.value, 'timer');
 });

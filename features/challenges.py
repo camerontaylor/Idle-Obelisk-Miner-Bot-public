@@ -47,6 +47,4 @@ def register_watcher():
         "challenge_ready", detect,
         every_s=30.0,
         needs_mine=True,
-        trigger=TRIGGER,
-        cooldown_s=600.0,           # a hint the workflow could not act on retries in 10 min
         error_log="[CHALLENGE] watcher error"))

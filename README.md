@@ -46,7 +46,7 @@ The bot uses Android screenshots, fixed screen regions and OpenCV template match
 | **Core loop (default workflows)** | *Craft All + Buy All* every 5 minutes; *Contracts* unlocks and buys Exp Gain, Prestige Point Gain, vein and game-speed contract upgrades every 5 minutes; *Bomb-Rotation* fires all Gem, Cherry, Battery and D20 bombs (three passes), then Basic, Infinity and Chain every 10 minutes; *Auto-Prestige* prestiges when levelling slows (time since the last level-up above 8% of the run time, which maximises Prestige Points per hour) and then buys the affordable PP upgrades; *Event: Collect Ores* taps the seasonal event's ores (and falling snowflakes) every 2.5 minutes; *Floors* moves to a zodiac floor while Auto-catch runs and keeps the Exp Bomb on auto-fire only on the deepest floor; *Catch moving stars* taps falling stars every 5 seconds; numbers (gems, bomb charges, pickaxe and contract levels) are logged as `[METRIC]` lines. See [docs/AUTOPLAY.md](docs/AUTOPLAY.md). |
 | **Notices** | Saves an image of a supported game notice before dismissal, with a persistent inbox for review and acknowledgement. |
 | **Level detection** | Recognizes levels 1–999 from digit templates and supplies level-based workflow conditions. |
-| **Workflows** | Runs custom sequences automatically or on demand, with intervals, variance, image checks, branches and reusable subworkflows. |
+| **Workflows** | Runs custom sequences on watcher hits, a timer (with optional variance) or on demand, with image checks, branches and reusable subworkflows. |
 | **Workflow editor** | Creates, duplicates, sorts and edits workflows in the browser, with comments, disabled steps, drag-and-drop and searchable template selection. |
 | **Gem statistics** | Tracks estimated Freebie-Gems and active time for the session, rolling 24 hours, rolling seven days and all time. |
 | **Live dashboard** | Provides feature switches, scan countdowns, workflow controls, log filtering and a last-screenshot viewer, including access from trusted LAN devices. |
@@ -72,7 +72,6 @@ The status tiles show game detection, the current action-lock state, the detecte
 
 | Control | Effect |
 | --- | --- |
-| **Workflows** | Master scheduler switch. OFF blocks manual requests, clears queued manual runs and cooperatively cancels a running workflow at execution boundaries. |
 | **Freebies** | Enables or pauses collection and its statistics tracking. |
 | **Lootbug** | Enables or pauses detection and the bounded Buy-box flow. Scans (every `LOOTBUG_CHECK_INTERVAL_S`, default 15 s) only read a screenshot; the game is taken only when a lootbug is visible, waiting up to `LOOTBUG_LOCK_WAIT_S` (45 s) for another feature to finish (Smart Craft pauses for it). |
 | **FOUNDERS BUNDLE** | Enables or pauses the independent Founders worker. |
@@ -89,7 +88,7 @@ The pause button sends an explicit pause or resume, so a double tap or a second 
 
 ### Workflow panel
 
-Each visible workflow shows its name, description, step count, interval and next-run information. **Auto** controls its scheduling; **▶** requests one execution. The master **Workflows** switch must be ON for manual requests too. Requests are rejected while another workflow is running.
+Each visible workflow shows its name, description, step count and next-trigger information. **Auto** controls its watcher and timer triggers; turning a running workflow's Auto off cancels it. **▶** requests one execution at once, whatever Auto says; it is queued while another workflow runs. A workflow with a watcher trigger is also listed under Watchers.
 
 An **inactive** workflow is excluded from the dashboard's scheduling list but remains in the editor and can be called by another workflow as a helper.
 
@@ -147,14 +146,14 @@ Select **Workflows** inside Configuration to manage definitions, including inact
 ### Create and edit
 
 1. Enter a name in **new workflow name** and select **+ New Workflow**, or duplicate an existing workflow with **⧉**.
-2. Expand its header. Set name, description, interval, optional variance and **Enabled on Startup**.
+2. Expand its header. Set name, description, **Enabled on Startup** and its triggers: one or more watchers (with optional priority, expiry and cooldown) and at most one timer (every N seconds, optional variance).
 3. Add steps, choose templates and enter coordinates, thresholds and waits.
 4. Reorder with drag-and-drop or arrows. Add comments and temporarily disable steps with **◎**.
 5. Select **Save Workflows**, then **Reload**. Check the reload status before relying on the new definition.
 
 <img src="images/assets/readme-workflow-editor.jpg" width="680" alt="Expanded workflow with metadata, template-click steps and an If branch">
 
-Blank per-workflow variance uses the global setting. **Inactive** excludes a definition from regular scheduling; **Hide Inactive** only filters the editor list. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
+Blank timer variance uses the global setting. A workflow with no triggers runs only on demand (Run click or an explicit feature or workflow request). **Inactive** excludes a definition from the dashboard's scheduled list; **Hide Inactive** only filters the editor list. Older saved definitions are translated when loaded: their interval becomes a timer, inactive or previously manual-only definitions drop it, and shipped watcher triggers are restored. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
 
 ### Available step types
 
@@ -353,9 +352,9 @@ Template matching searches fixed ROIs, level detection assembles digit templates
 | Game not detected | Selected device, foreground screen, English language, resolution, detection ROI/template and capture errors. A capture failure can report the game as absent. |
 | Feature ON but waiting | Countdown and logs: action-lock waits, game-detection retries or the long-term interval may explain it. |
 | Lootbug dialog stays open | Remembered selection, confirmation setting, Buy ROI/template and bounded retry logs. By default the bot does not close it; enable *LOOTBUG_CLOSE_POPUP* to tap its X. |
-| Manual workflow rejected | Enable the master switch and wait for the current workflow. Check rejection messages and lock waits. |
+| Manual workflow rejected | Check the rejection toast: an unknown workflow name is refused; a valid click is queued while another workflow or feature holds the action lock. |
 | Saved settings unchanged | Save settings; fields not marked **live** also need **Restart bot** (the Settings view lists what is saved but not applied yet). Reload applies workflows only. |
-| Workflow edits have no effect | Save Workflows, Reload and check completion/errors. Enabled on Startup is separate from current Auto state. |
+| Workflow edits have no effect | Save Workflows, Reload and check completion/errors. Enabled on Startup is separate from current Auto state; only Auto lets a workflow's triggers fire. |
 | Level conditions unavailable | Enable/configure level detection, save and restart; check digit ROI/templates. |
 | Statistics grey or unavailable | Enable Freebies for tracking; averages/windows need sufficient time. Legacy uptime cannot be reconstructed. |
 | Old or unavailable screenshot | Enable the viewer; check configured filenames and capture logs. The viewer does not capture a new frame. |

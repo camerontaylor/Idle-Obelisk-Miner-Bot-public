@@ -833,10 +833,9 @@ demand." Built in `features/archaeology.py` (text: `core/mono_text.py`), PR
 `arch-read`.
 
 **How to run it.** Dashboard -> Workflows -> "Archaeology: read stats" -> the
-Run button (or `/api/command` `wf_run:arch_read`). It has no Auto switch: the
-workflow is `manual_only` (never runs on its interval, even if enabled) and
-`enabled_default` false. The Auto WF master switch must be on (any manual run
-needs it). It takes the action lock like every workflow and waits while
+Run button (or `/api/command` `wf_run:arch_read`). Its `triggers` list is empty
+(run only on demand, whatever its Auto switch says) and `enabled_default`
+false. It takes the action lock like every workflow and waits while
 "Pause after current" is on. Expected 10-20 s (not timed live yet).
 
 **What it does** (every tap after a template check of the current frame; an

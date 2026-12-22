@@ -40,24 +40,24 @@ class WatcherHostTests(unittest.TestCase):
     def test_observe_only_logs_and_counts_without_acting(self):
         act = Mock()
         self.w.register(self.w.Watcher("new", lambda f, g, n: "seen it", needs_mine=False,
-                                       act=act, trigger="x", observe_only=True))
+                                       act=act, observe_only=True))
         self.w.tick(None, None, now=1.0)
         act.assert_not_called()
         self.log.assert_called_once_with("[WATCH] new: hit (observe only): seen it", "TXT")
         st = self.state.watcher_status[0]
         self.assertEqual((st["hits"], st["fired"], st["last_hit"]), (1, 0, "seen it"))
 
-    def test_trigger_queues_once_per_cooldown(self):
-        workflows = types.SimpleNamespace(queue_run=Mock(return_value=True))
-        self.w.register(self.w.Watcher("banner", lambda f, g, n: True, needs_mine=False, trigger="wf",
-                                       priority="urgent", expires_s=60, cooldown_s=30))
+    def test_a_hit_reaches_the_workflow_trigger_host(self):
+        workflows = types.SimpleNamespace(on_watcher_hit=Mock())
+        self.w.register(self.w.Watcher("banner", lambda f, g, n: True, needs_mine=False))
         with patch.dict(sys.modules, {"features.workflows": workflows}), \
                 patch("features.workflows", workflows, create=True):
             for _ in range(3):
                 self.w.tick(None, None)
-        workflows.queue_run.assert_called_once_with("wf", priority="urgent", expires_s=60, source="watcher banner")
+        self.assertEqual([c.args for c in workflows.on_watcher_hit.call_args_list],
+                         [("banner", True)] * 3)
         st = self.state.watcher_status[0]
-        self.assertEqual((st["hits"], st["fired"], st["hits_per_hour"]), (3, 1, 3))
+        self.assertEqual((st["hits"], st["fired"], st["hits_per_hour"]), (3, 3, 3))
 
     def test_a_failing_detector_is_recorded_and_the_rest_still_run(self):
         after = Mock(return_value=None)

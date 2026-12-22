@@ -14,9 +14,9 @@ hit is a hint, never a fact. What happens next:
                 starts here: live checks on saturn are limited to logs);
   act           a lock-free callable, act(hit) - for example a passive tap
                 through core.tapper.passive_tap, or a logger;
-  trigger       workflows.queue_run(trigger, priority, expires_s) at most
-                once per cooldown_s; the triggered workflow re-checks the
-                screen under the action lock before acting.
+  hit           workflows.on_watcher_hit(name, hit) starts the workflows whose
+                triggers name this watcher; they re-check the screen under
+                the action lock before acting.
 
 A detector that raises is logged (error_log text, level FULL), its error is
 kept for the dashboard, and the other watchers of the tick still run.
@@ -34,6 +34,14 @@ from core.file_logger import bot_log
 
 HOUR_S = 3600.0
 
+# Every watcher name, for workflow trigger validation (config/config_workflows.py).
+NAMES = (
+    "star_buff_start", "star_buff_end", "exp_buff", "starburst_buff",
+    "buff_bomb_recharge", "buff_zone_capture", "stats_panel_closed",
+    "challenge_ready", "prestige_level", "freebie_gauge", "super_star_log",
+    "rainbow_burst_log", "drone_pause", "resource_panel",
+)
+
 
 @dataclass
 class Watcher:
@@ -42,17 +50,12 @@ class Watcher:
     every_s: float = 0.0              # 0: every host tick
     needs_mine: bool = True           # skip unless the mine HUD is visible
     act: Optional[Callable[[Any], Any]] = None
-    trigger: Optional[str] = None     # workflow slug for workflows.queue_run
-    priority: str = "normal"
-    expires_s: Optional[float] = None
-    cooldown_s: float = 0.0           # minimum time between two acts/triggers
     observe_only: bool = False
     fast: bool = False                # also runs on the star stream's in-between frames (tick fast_only)
     error_log: str = ""               # log text before ": <error>"; default "[WATCH] <name> error"
     # runtime
     last_run_ts: float = 0.0
     last_hit_ts: float = 0.0
-    last_fire_ts: float = 0.0
     last_hit: str = ""
     last_error: str = ""
     last_error_ts: float = 0.0
@@ -105,20 +108,12 @@ def _fire(w: Watcher, hit, now: float) -> None:
     if w.observe_only:
         bot_log(f"[WATCH] {w.name}: hit (observe only): {_short(hit)}", "TXT")
         return
-    if w.act is None and not w.trigger:
+    acted = w.act(hit) if w.act is not None else True
+    if acted is False:
         return
-    if w.cooldown_s > 0 and now - w.last_fire_ts < w.cooldown_s:
-        return
-    w.last_fire_ts = now
     w.fired += 1
-    if w.act is not None:
-        w.act(hit)
-    if w.trigger:
-        from features import workflows
-        queued = workflows.queue_run(w.trigger, priority=w.priority, expires_s=w.expires_s,
-                                     source=f"watcher {w.name}")
-        bot_log(f"[WATCH] {w.name}: hit ({_short(hit)}) -> {w.trigger} "
-                f"{'queued' if queued else 'not queued'}", "TXT")
+    from features import workflows
+    workflows.on_watcher_hit(w.name, hit)
 
 
 def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None,
@@ -174,7 +169,7 @@ def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None
 def status(now: Optional[float] = None) -> list:
     now = time.time() if now is None else now
     return [{"name": w.name, "every_s": w.every_s, "needs_mine": w.needs_mine,
-             "observe_only": w.observe_only, "trigger": w.trigger or "",
+             "observe_only": w.observe_only,
              "runs": w.runs, "hits": w.hit_count, "hits_per_hour": w.hits_per_hour(now),
              "fired": w.fired, "last_run_ts": w.last_run_ts, "last_hit_ts": w.last_hit_ts,
              "last_hit": w.last_hit, "last_error": w.last_error, "last_error_ts": w.last_error_ts}

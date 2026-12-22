@@ -69,6 +69,7 @@ function renderWorkflowEditor(preserveOpen){
       h += renderField(f, wf[f.k], slug, f.k, false, /*isMeta*/true);
     }
     h += `</div>`;
+    h += renderTriggers(wf.triggers, slug);
 
     /* Steps container (drop-target) */
     h += `<div class="wfe-steps-list" data-container-path="" data-slug="${esc(slug)}">`;
@@ -89,6 +90,62 @@ function renderWorkflowEditor(preserveOpen){
   h += `</div>`;
 
   c.innerHTML = h;
+}
+
+function renderTriggers(triggers, slug){
+  const list = Array.isArray(triggers) ? triggers : [];
+  const hasTimer = list.some(t=>t && 'every_s' in t);
+  let h = `<div class="wfe-triggers" style="margin:6px 0;padding:6px 8px;border:1px dashed var(--border);border-radius:4px">`;
+  h += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">`
+    + `<span style="font-size:.62rem;font-weight:600">Triggers</span>`
+    + `<span style="font-size:.55rem;color:var(--text-dim)">a watcher hit or one timer; none = Run button only</span></div>`;
+  if(!list.length){
+    h += `<div style="font-size:.58rem;color:var(--text-dim);padding:2px 0">On demand only (Run button or a triggered feature).</div>`;
+  }
+  list.forEach((t,idx)=>{
+    const timer = !!t && 'every_s' in t;
+    h += `<div class="wfe-trigger" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px 0">`;
+    h += `<select data-wf-trigger="kind" onchange="onTriggerKindChange(${jsArg(slug)},${idx},this.value,this)">`
+      + `<option value="watcher" ${timer?'':'selected'}>Watcher</option>`
+      + `<option value="timer" ${timer?'selected':''}>Timer</option></select>`;
+    if(timer){
+      const every = t.every_s == null ? '' : String(t.every_s);
+      const variance = t.variance_pct == null ? '' : String(t.variance_pct);
+      h += `<label style="font-size:.58rem">Every (s) `
+        + `<input type="number" step="0.1" min="0.001" data-wf-trigger="every_s" value="${esc(every)}" style="width:66px"></label>`;
+      h += `<label style="font-size:.58rem">Variance % `
+        + `<input type="number" step="1" data-wf-trigger="variance_pct" value="${esc(variance)}" placeholder="global" style="width:66px"></label>`;
+    } else {
+      const cur = (t && t.watcher) || '';
+      const names = wfeWatchers.slice();
+      if(cur && !names.includes(cur)) names.push(cur);
+      h += `<label style="font-size:.58rem">Watcher <select data-wf-trigger="watcher">`;
+      h += `<option value="" ${cur===''?'selected':''}>\u2014 select watcher \u2014</option>`;
+      for(const n of names){
+        h += `<option value="${esc(n)}" ${n===cur?'selected':''}>${esc(n)}</option>`;
+      }
+      h += `</select></label>`;
+      const pr = (t && t.priority) || '';
+      h += `<label style="font-size:.58rem">Priority <select data-wf-trigger="priority">`
+        + `<option value="" ${pr===''?'selected':''}>(normal)</option>`
+        + `<option value="normal" ${pr==='normal'?'selected':''}>normal</option>`
+        + `<option value="urgent" ${pr==='urgent'?'selected':''}>urgent</option></select></label>`;
+      const expires = t && t.expires_s != null ? String(t.expires_s) : '';
+      const cooldown = t && t.cooldown_s != null ? String(t.cooldown_s) : '';
+      h += `<label style="font-size:.58rem">Expires (s) `
+        + `<input type="number" step="1" min="0.001" data-wf-trigger="expires_s" value="${esc(expires)}" placeholder="default" style="width:70px"></label>`;
+      h += `<label style="font-size:.58rem">Cooldown (s) `
+        + `<input type="number" step="1" min="0" data-wf-trigger="cooldown_s" value="${esc(cooldown)}" placeholder="15" style="width:60px"></label>`;
+    }
+    h += `<button class="btn wfe-mini" onclick="removeTrigger(${jsArg(slug)},${idx})" title="Remove trigger">Remove</button>`;
+    h += `</div>`;
+  });
+  h += `<div style="display:flex;gap:6px;margin-top:4px">`
+    + `<button class="btn wfe-mini" onclick="addTrigger(${jsArg(slug)},'watcher')">+ Watcher trigger</button>`
+    + `<button class="btn wfe-mini" onclick="addTrigger(${jsArg(slug)},'timer')" ${hasTimer?'disabled title="One timer per workflow"':''}>+ Timer trigger</button>`
+    + `</div>`;
+  h += `</div>`;
+  return h;
 }
 
 function renderAddStepRow(slug, containerPath, depth){

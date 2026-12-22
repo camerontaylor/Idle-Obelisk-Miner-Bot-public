@@ -1939,6 +1939,15 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   give it `act` (lock-free only, for example `core.tapper.passive_tap`) or
   `trigger` (a workflow that re-checks under the lock). `every_s` counts in
   host ticks (2 s by default), so a smaller value means every tick.
+  **Changed 2026-12-22 (PR 2, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md))**:
+  `Watcher` has no `trigger`, `priority`, `expires_s` or `cooldown_s`; those
+  values live in the workflow's `triggers`, and a hit calls
+  `workflows.on_watcher_hit(name, hit)` (switch, pause, cooldown, `queue_run`).
+  A new watcher name must be added to `features.watchers.NAMES` (the engine
+  validates trigger names against it on load, reload and dashboard save) and
+  to the workflow's `triggers` in `config/config_workflows.py`. The `grainbow`
+  name was removed with its watcher. The current `features/watchers.py` is
+  still the old host; the watch list is PR 3.
 - **Pitfall in tests**: `tests/test_stars.py` drives `stars._on_frame` with
   `core.frames.Frame` objects; `tests/test_watch_loop.py` covers the loop and
   `tests/test_frames.py` the store. There is no `star_catcher` host left, so
@@ -3363,6 +3372,40 @@ grouped into tracks: tap on the first detection, retap a track still seen
   Pitfall: `tests/test_lootbug.py` and `tests/test_founders.py` fail with a
   numpy re-import error when run alone with `-p`; run them through the full
   `discover` (passes).
+  - PR 2 (2026-12-22, branch `frame-loop/2-triggers`): workflow `triggers`
+    replace `interval_s`, `interval_variance_pct` and worker-trigger fields.
+    Saved old definitions translate at load (`inactive`/old `manual_only` drop
+    the timer, active ones keep it; shipped watcher triggers are restored and
+    overwrite `inactive`/`enabled_default` when watchers are added). Watcher
+    names are validated when loading, reloading and saving through
+    `/api/config/workflows/full`. `_scheduler_tick` clears `_cancel_evt` at
+    the tick boundary; Auto off cancels the running top-level slug, and a
+    queued timer or watcher run is re-checked after `_run_top` is set and
+    dropped while Auto is off. Queue entries carry an explicit `origin`
+    (`watcher`/`feature`/`manual`): a dashboard click or feature `queue_run`
+    merged into a watcher entry turns it explicit and still runs. Empty
+    `triggers` means no timer; `manual_only` was removed from validation,
+    definitions, engine, state, dashboard and editor. `take_lock()` was added
+    for steps that persist state before their first tap (no current caller;
+    later workers use it). Saved `startup_defaults.workflows_enabled: false`
+    still starts paused and holds auto-resume until any resume command
+    (`automation_resume` or a pause toggle to running, cleared before the
+    unchanged-state return); `/api/state` reports no countdown during the
+    hold. The dashboard master switch and all its command handling are gone.
+    `freebie_gauge` keeps `freebies.request_visit` until PR 5; its old watcher
+    cooldown moved into `request_visit` (`FREEBIES_CHECK_INTERVAL_S_FIRST`).
+    Normal triggered runs are listed in `workflows_waiting` only after an
+    attempt returned busy (removed on run/expiry/drop). A watcher cooldown
+    stamps only when `queue_run` returned True. Pitfall found while migrating
+    tests: `test_econ` left `floors._last_vein` set, which made a later
+    autoplay test pick veinmorph; autoplay's cleanup now clears it. When
+    testing watcher triggers, stub `workflows._wf_auto_enabled`,
+    `workflows._automation_paused` and `state.workflows`; a paused hit must
+    not set the cooldown and an Auto-off hit must not queue, while a direct
+    `queue_run` still does.
+    Open at deploy: existing saved `config/user_workflows.json` files translate
+    only after the new code loads them; back them up before deploying and keep
+    `temp/workflow_auto.json` choices in mind (they still win over defaults).
 - Manual dashboard clicks (2026-12-21) are entries in `_triggers` with
   `manual=True` and `source="dashboard"`; `_manual_queue` no longer exists.
   They keep `manual=True, triggered=False` on `_run_workflow` (lock at the

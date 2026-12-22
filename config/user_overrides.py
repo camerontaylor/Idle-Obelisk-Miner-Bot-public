@@ -224,6 +224,22 @@ def dropped_settings() -> dict:
     return dict(DROPPED)
 
 
+def startup_workflows_enabled(base_dir: Path) -> bool:
+    """Whether a saved startup_defaults.workflows_enabled lets the bot start
+    running. The setting no longer has a default or applies to a feature, but
+    its saved boolean stays valid and is not dropped by normalization; a saved
+    false starts the bot paused (docs/WATCHERS_PROPOSAL.md). Missing or invalid
+    is True."""
+    try:
+        data = read_json(Path(base_dir) / "config" / "user_settings.json")
+    except (OSError, ValueError, TypeError):
+        return True
+    startup = data.get("startup_defaults") if isinstance(data, dict) else None
+    if not isinstance(startup, dict):
+        return True
+    return startup.get("workflows_enabled") is not False
+
+
 def load_user_settings(base_dir: Path) -> dict:
     p = base_dir / "config" / "user_settings.json"
     if not p.exists():
@@ -436,8 +452,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         settings_globals["FREEBIES_ENABLED_DEFAULT"] = bool(sd["freebies_enabled"])
     if "lootbug_enabled" in sd:
         settings_globals["LOOTBUG_ENABLED_DEFAULT"] = bool(sd["lootbug_enabled"])
-    if "workflows_enabled" in sd:
-        settings_globals["WORKFLOWS_ENABLED_DEFAULT"] = bool(sd["workflows_enabled"])
     if "detect_level_enabled" in sd:
         settings_globals["DETECT_LEVEL_ENABLED"] = bool(sd["detect_level_enabled"])
     if "detect_floor_enabled" in sd:

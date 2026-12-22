@@ -54,14 +54,14 @@ def run():
 
     # Apply startup defaults to runtime state
     _settings_mod = __import__("config.settings",
-                               fromlist=["FREEBIES_ENABLED_DEFAULT", "LOOTBUG_ENABLED_DEFAULT",
-                                         "WORKFLOWS_ENABLED_DEFAULT"])
+                               fromlist=["FREEBIES_ENABLED_DEFAULT", "LOOTBUG_ENABLED_DEFAULT"])
     state.freebies_enabled = bool(getattr(_settings_mod, "FREEBIES_ENABLED_DEFAULT", True))
     state.lootbug_enabled = bool(getattr(_settings_mod, "LOOTBUG_ENABLED_DEFAULT", False))
     state.founders_enabled = bool(getattr(_settings_mod, "FOUNDERS_ENABLED", False))
     state.notices_enabled = bool(getattr(_settings_mod, "NOTICES_ENABLED", False))
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
-    state.workflows_master_enabled = bool(getattr(_settings_mod, "WORKFLOWS_ENABLED_DEFAULT", False))
+    from features import auto_resume
+    start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
     state.detect_floor_enabled = bool(getattr(_settings_mod, "DETECT_FLOOR_ENABLED", True))
     state.star_catcher_enabled = bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True))
@@ -106,7 +106,7 @@ def run():
     bot_log(f"[STARTUP] Lootbug feature armed (enabled={state.lootbug_enabled})")
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")
     bot_log(f"[STARTUP] Star catcher armed (enabled={state.star_catcher_enabled})")
-    bot_log(f"[STARTUP] Workflows feature armed (master={state.workflows_master_enabled})")
+    bot_log(f"[STARTUP] Workflows feature armed (start_paused={start_paused})")
     from core import flight_recorder, stuck_guard
     flight_recorder.log_startup()
     stuck_guard.start()
@@ -139,17 +139,14 @@ def run():
             detect_floor_feature.toggle()
         elif c == "detect_floor_now":
             detect_floor_feature.trigger_now()
-        elif c == "auto_global":
-            workflows_feature.toggle_master()
         elif c in ("automation_pause_toggle", "automation_pause", "automation_resume"):
             # The dashboard sends the explicit commands: a toggle sent twice (double tap,
             # two browsers, a buffered resend after a reconnect) would undo itself.
-            want = (not state.automation_paused) if c == "automation_pause_toggle" else c == "automation_pause"
+            want = auto_resume.pause_command_wants_paused(c, state.automation_paused)
             if want == state.automation_paused:
                 bot_log("[PAUSE] already " + ("paused" if want else "running"))
                 return
             state.automation_paused = want
-            from features import auto_resume
             auto_resume.note_pause(want)
             workflows_feature.note_pause_change()
             bot_log("[PAUSE] " + ("automation paused after the current action"
@@ -170,6 +167,9 @@ def run():
         elif c.startswith("wf_run:"):
             workflows_feature.manual_trigger(c.split(":", 1)[1])
         # Unknown commands are logged only — no-op.
+
+    if start_paused:
+        auto_resume.apply_startup_pause(start_paused, _dispatch)
 
     while True:
         try:

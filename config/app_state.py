@@ -139,8 +139,6 @@ mine_holds_floor = None
 workflows_lock = threading.RLock()
 workflows_reload_status = "idle"  # idle | pending | applied | error
 workflows_reload_error = ""
-# Master switch for the workflow scheduler ("Auto WF" button).
-workflows_master_enabled = False
 # "Pause after current" (WebUI): no feature takes the action lock for new
 # work while set; whatever holds it finishes. Runtime only, not persisted.
 automation_paused = False

@@ -472,18 +472,15 @@ def register_watchers() -> None:
     """Register the watchers (idempotent; replaces by name)."""
     from features import watchers
     W = watchers.Watcher
-    watchers.register(W("star_buff_start", star_buff_start_detect, trigger=FLOOR_WORKFLOW,
-                        priority="urgent", expires_s=60.0, cooldown_s=30.0, fast=True,
+    watchers.register(W("star_buff_start", star_buff_start_detect, fast=True,
                         error_log="[BUFFZONE] star buff watcher error"))
-    watchers.register(W("exp_buff", exp_buff_detect, trigger=FLOOR_WORKFLOW,
-                        priority="urgent", expires_s=60.0, cooldown_s=60.0, fast=True,
+    watchers.register(W("exp_buff", exp_buff_detect, fast=True,
                         error_log="[BUFFZONE] 3x Experience buff watcher error"))
     watchers.register(W("starburst_buff", starburst_detect, fast=True,
                         error_log="[BUFFZONE] Starburst buff watcher error"))
-    watchers.register(W("buff_bomb_recharge", recharge_detect, trigger=TOTEM_WORKFLOW,
-                        priority="urgent", expires_s=45.0, cooldown_s=30.0, fast=True,
+    watchers.register(W("buff_bomb_recharge", recharge_detect, fast=True,
                         error_log="[BUFFZONE] recharge watcher error"))
     watchers.register(W("buff_zone_capture", capture_detect, every_s=1.0, fast=True,
                         error_log="[BUFFZONE] capture error"))
-    watchers.register(W("stats_panel_closed", panel_closed_detect, every_s=30.0, trigger=PANEL_WORKFLOW,
-                        cooldown_s=120.0, error_log="[BUFFZONE] stats panel watcher error"))
+    watchers.register(W("stats_panel_closed", panel_closed_detect, every_s=30.0,
+                        error_log="[BUFFZONE] stats panel watcher error"))

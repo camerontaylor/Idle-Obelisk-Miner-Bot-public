@@ -311,10 +311,16 @@ class WatcherWiringTests(unittest.TestCase):
     def test_registration_and_flags(self):
         buff_zone.register_watchers()
         start = watchers.get("star_buff_start")
-        self.assertEqual((start.trigger, start.priority, start.cooldown_s, start.fast),
-                         ("floor_manager", "urgent", 30.0, True))
+        self.assertEqual((start.needs_mine, start.fast), (True, True))
+        start_trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
+                             if t.get("watcher") == "star_buff_start")
+        self.assertEqual((start_trigger["priority"], start_trigger["expires_s"], start_trigger["cooldown_s"]),
+                         ("urgent", 60.0, 30.0))
         rech = watchers.get("buff_bomb_recharge")
-        self.assertEqual((rech.trigger, rech.priority, rech.fast), ("buff_totem", "urgent", True))
+        self.assertEqual((rech.needs_mine, rech.fast), (True, True))
+        self.assertEqual(cw.WORKFLOWS["buff_totem"]["triggers"],
+                         [{"watcher": "buff_bomb_recharge", "priority": "urgent",
+                           "expires_s": 45.0, "cooldown_s": 30.0}])
         self.assertTrue(watchers.get("buff_zone_capture").fast)
 
     def test_fast_only_runs_only_fast_watchers(self):
@@ -327,18 +333,19 @@ class WatcherWiringTests(unittest.TestCase):
         watchers.tick(None, None, now=2.0, on_mine=True)
         self.assertEqual(seen, ["quick", "slow", "quick"])
 
-    def test_rising_edge_queues_the_floor_manager(self):
+    def test_rising_edge_reports_the_watcher_hit(self):
         buff_zone.reset()
         buff_zone.register_watchers()
         on, off = frame("star_gen_buff_active.png"), frame("no_star_gen_buff.png")
-        queued = []
+        hits = []
         with mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True), \
                 mock.patch.object(floors, "buff_parked", return_value=False), \
                 mock.patch.object(buff_zone, "bot_log"), mock.patch("features.watchers.bot_log"), \
-                mock.patch.object(workflows, "queue_run", side_effect=lambda *a, **k: queued.append((a, k)) or True):
+                mock.patch.object(workflows, "on_watcher_hit",
+                                  side_effect=lambda name, hit: hits.append(name)):
             for k, img in enumerate([off, on, on, on, on]):
                 watchers.tick(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), now=500.0 + k, on_mine=True, fast_only=True)
-        self.assertEqual([a[0] for a, _ in queued], ["floor_manager"])   # cooldown: once
+        self.assertEqual(hits.count("star_buff_start"), 1)   # the detector reports a rising edge once
 
 
 class CaptureTests(unittest.TestCase):
@@ -411,7 +418,10 @@ class DefinitionTests(unittest.TestCase):
     def test_buff_totem_workflow_validates_and_uses_one_totem(self):
         defs = cw.load_workflow_definitions()
         wf = defs["buff_totem"] if "buff_totem" in defs else cw.WORKFLOWS["buff_totem"]
-        self.assertTrue(wf["inactive"])
+        self.assertNotIn("inactive", wf)
+        self.assertTrue(wf["enabled_default"])
+        self.assertEqual(wf["triggers"], [{"watcher": "buff_bomb_recharge", "priority": "urgent",
+                                           "expires_s": 45.0, "cooldown_s": 30.0}])
         use = [st for st in wf["steps"] if st["type"] == "use_items"]
         self.assertEqual(len(use), 1)
         self.assertEqual(use[0]["items"], "chaos_totem")
@@ -543,7 +553,11 @@ class ExpBuffDetectorTests(unittest.TestCase):
         self.addCleanup(restore)
         buff_zone.register_watchers()
         w = watchers.get("exp_buff")
-        self.assertEqual((w.trigger, w.priority, w.fast), ("floor_manager", "urgent", True))
+        self.assertEqual((w.needs_mine, w.fast), (True, True))
+        trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
+                       if t.get("watcher") == "exp_buff")
+        self.assertEqual((trigger["priority"], trigger["expires_s"], trigger["cooldown_s"]),
+                         ("urgent", 60.0, 60.0))
 
 
 class StarburstTests(unittest.TestCase):
@@ -619,7 +633,9 @@ class StarburstTests(unittest.TestCase):
         self.addCleanup(restore)
         buff_zone.register_watchers()
         w = watchers.get("starburst_buff")
-        self.assertEqual((w.fast, w.needs_mine, w.trigger), (True, True, None))
+        self.assertEqual((w.fast, w.needs_mine), (True, True))
+        self.assertFalse(any(t.get("watcher") == "starburst_buff"
+                             for wf in cw.WORKFLOWS.values() for t in wf.get("triggers", [])))
 
 
 if __name__ == "__main__":

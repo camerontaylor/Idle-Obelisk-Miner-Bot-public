@@ -63,7 +63,6 @@ class _Engine(unittest.TestCase):
         self.logs = []
         self._patches = []
         self.patch(state, "workflows", {"auto_prestige": {"enabled": False}})
-        self.patch(state, "workflows_master_enabled", True)
         self.patch(state, "workflows_running", None)
         self.patch(state, "workflows_waiting", {})
         self.patch(state, "workflows_waiting_since", {})
@@ -229,11 +228,16 @@ class WatcherInterlockTests(_Engine):
         `prestige` at all, so the old path is unchanged and can only be
         shortened, not extended."""
         from features import watchers
+        from config import config_workflows as cw
         detect_level.register_watcher()
         self.addCleanup(watchers.unregister, "prestige_level")
         w = watchers.get("prestige_level")
-        self.assertEqual(w.trigger, "auto_prestige")
-        self.assertNotIn("prestige", {ww.trigger for ww in watchers.registered() if ww.trigger})
+        self.assertFalse(hasattr(w, "trigger"))
+        self.assertEqual(cw.WORKFLOWS["prestige"]["triggers"], [])
+        auto = next(t for t in cw.WORKFLOWS["auto_prestige"]["triggers"]
+                    if t.get("watcher") == "prestige_level")
+        self.assertEqual((auto["priority"], auto["expires_s"], auto["cooldown_s"]),
+                         ("urgent", 60.0, 45.0))
         img = np.zeros((1600, 900), dtype=np.uint8)
         with mock.patch.object(s, "FLOOR_PRIORITY", "happybot", create=True), \
                 mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
@@ -247,6 +251,9 @@ class WatcherInterlockTests(_Engine):
         self.assertIsNotNone(hint)
         queued.assert_not_called()
         with mock.patch.object(workflows, "queue_run", return_value=True) as queued, \
+                mock.patch.object(workflows, "_wf_auto_enabled", return_value=True), \
+                mock.patch.object(workflows, "_automation_paused", return_value=False), \
+                mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \
                 mock.patch.object(watchers, "bot_log", lambda *a, **k: None):
             watchers._fire(w, hint, 10_000.0)
         queued.assert_called_once()

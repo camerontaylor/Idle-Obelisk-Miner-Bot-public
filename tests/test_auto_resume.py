@@ -1,5 +1,8 @@
 """features/auto_resume: a pause ends by itself after AUTO_RESUME_PAUSE_MIN."""
 import unittest
+import json
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import config.app_state as state
@@ -13,6 +16,53 @@ class AutoResumeTests(unittest.TestCase):
 
     def tearDown(self):
         state.automation_paused, state.automation_paused_since = self.saved
+        auto_resume.clear_startup_pause()
+
+    def test_a_saved_startup_pause_holds_auto_resume_until_a_manual_resume(self):
+        """A saved workflows_enabled: false pauses at start and stays paused."""
+        with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):
+            auto_resume.hold_startup_pause()
+            state.automation_paused = True
+            auto_resume.note_pause(True, now=1000.0)
+            self.assertIsNone(auto_resume.due(now=1000.0 + 60 * 60))
+            self.assertFalse(auto_resume.pause_command_wants_paused("automation_resume", True))
+            self.assertAlmostEqual(auto_resume.due(now=1000.0 + 60 * 60), 60.0)
+
+    def test_startup_pause_setting_wiring(self):
+        """bot_app's saved startup pause helper drives the normal pause dispatch."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            path = root / "config/user_settings.json"
+            for saved in (False, True):
+                path.write_text(json.dumps({"startup_defaults": {"workflows_enabled": saved}}))
+                self.assertIs(auto_resume.startup_pause_requested(root), not saved)
+        calls = []
+        state.automation_paused = False
+        auto_resume.note_pause(False)
+        def dispatch(cmd):
+            calls.append(cmd)
+            if cmd == "automation_pause":
+                state.automation_paused = True
+                auto_resume.note_pause(True, now=1000.0)
+        self.assertTrue(auto_resume.apply_startup_pause(True, dispatch))
+        self.assertEqual(calls, ["automation_pause"])
+        self.assertTrue(state.automation_paused)
+        with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):
+            self.assertIsNone(auto_resume.due(now=1000.0 + 60 * 60))
+        calls.clear()
+        auto_resume.clear_startup_pause()
+        self.assertFalse(auto_resume.apply_startup_pause(False, dispatch))
+        self.assertEqual(calls, [])
+
+    def test_toggle_resume_clears_the_startup_hold(self):
+        with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):
+            auto_resume.hold_startup_pause()
+            state.automation_paused = True
+            auto_resume.note_pause(True, now=1000.0)
+            self.assertIsNone(auto_resume.due(now=1000.0 + 60 * 60))
+            self.assertFalse(auto_resume.pause_command_wants_paused("automation_pause_toggle", True))
+            self.assertAlmostEqual(auto_resume.due(now=1000.0 + 60 * 60), 60.0)
 
     def test_due_after_the_limit_only_while_paused(self):
         with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):
@@ -80,6 +130,16 @@ class PauseStatusTests(unittest.TestCase):
         d = state_builder.build_state_dict()
         self.assertTrue(d["automation_paused"])
         self.assertEqual(d["pause"]["since_ts"], 1000.0)
+
+    def test_status_has_no_countdown_during_the_startup_hold(self):
+        auto_resume.hold_startup_pause()
+        state.automation_paused, state.automation_paused_since = True, 1000.0
+        with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):
+            st = auto_resume.status(now=4600.0)
+            self.assertEqual((st["auto_resume_at_ts"], st["auto_resume_in_s"]), (None, None))
+            auto_resume.clear_startup_pause()
+            st = auto_resume.status(now=4600.0)
+        self.assertEqual((st["auto_resume_at_ts"], st["auto_resume_in_s"]), (1900.0, 0))
 
 
 if __name__ == "__main__":

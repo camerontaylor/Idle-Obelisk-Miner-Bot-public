@@ -11,6 +11,45 @@ import config.app_state as state
 import config.settings as s
 
 
+_startup_hold = False
+
+
+def hold_startup_pause():
+    """A saved workflows_enabled: false paused the bot at startup."""
+    global _startup_hold
+    _startup_hold = True
+
+
+def clear_startup_pause():
+    """A manual resume ends the startup hold (bot_app automation_resume)."""
+    global _startup_hold
+    _startup_hold = False
+
+
+def startup_pause_requested(base_dir=None) -> bool:
+    """A saved startup_defaults.workflows_enabled: false pauses the bot at startup."""
+    from config import user_overrides
+    return not user_overrides.startup_workflows_enabled(base_dir or s.BASE_DIR)
+
+
+def apply_startup_pause(start_paused: bool, dispatch) -> bool:
+    """Bot startup: hold auto-resume, then pause through the normal command path."""
+    if not start_paused:
+        return False
+    hold_startup_pause()
+    dispatch("automation_pause")
+    return True
+
+
+def pause_command_wants_paused(command: str, paused: bool) -> bool:
+    """The pause state a dashboard command asks for. Every resume clears the
+    startup hold, including a toggle to running and a repeated resume."""
+    want = (not paused) if command == "automation_pause_toggle" else command == "automation_pause"
+    if not want:
+        clear_startup_pause()
+    return want
+
+
 def note_pause(paused, now=None):
     """Record when the pause began (bot_app's pause command)."""
     state.automation_paused_since = (time.time() if now is None else now) if paused else 0.0
@@ -18,6 +57,8 @@ def note_pause(paused, now=None):
 
 def due(now=None):
     """Minutes paused when the pause should end now, else None."""
+    if _startup_hold:
+        return None
     if not getattr(state, "automation_paused", False):
         return None
     try:
@@ -47,7 +88,7 @@ def status(now=None):
     except (TypeError, ValueError):
         limit = 0.0
     since = float(getattr(state, "automation_paused_since", 0.0) or 0.0) if paused else 0.0
-    at = since + limit * 60.0 if (paused and since and limit > 0) else None
+    at = since + limit * 60.0 if (paused and not _startup_hold and since and limit > 0) else None
     return {
         "paused": paused,
         "since_ts": since or None,
@@ -56,4 +97,3 @@ def status(now=None):
         "auto_resume_at_ts": at,
         "auto_resume_in_s": max(0, int(at - now)) if at else None,
     }
-

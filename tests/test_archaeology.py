@@ -463,20 +463,21 @@ class OptimizerProfileTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_workflow_is_manual_only_and_valid(self):
+    def test_workflow_is_on_demand_and_valid(self):
         import config.config_workflows as cfg_wf
         from config.validation import validate_workflows
         wf = cfg_wf._DEFAULT_WORKFLOWS["arch_read"]
         self.assertFalse(wf["enabled_default"])
-        self.assertTrue(wf["manual_only"])
+        self.assertEqual(wf["triggers"], [])
+        self.assertNotIn("manual_only", wf)
         validate_workflows({"arch_read": wf})
 
-    def test_manual_only_is_never_eligible(self):
+    def test_empty_triggers_are_never_eligible(self):
         import config.app_state as state
         from features import workflows
         self.assertIn("arch_read", workflows._STEP_EXECUTORS)
-        fake = {"arch_read": {"name": "a", "manual_only": True, "steps": []},
-                "other": {"name": "b", "steps": []}}
+        fake = {"arch_read": {"name": "a", "triggers": [], "steps": []},
+                "other": {"name": "b", "triggers": [{"every_s": 60}], "steps": []}}
         with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", fake), \
                 mock.patch.dict(state.workflows, {"arch_read": {"enabled": True}, "other": {"enabled": True}}), \
                 mock.patch.object(workflows, "_wf_auto_enabled", return_value=True):

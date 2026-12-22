@@ -376,8 +376,8 @@ class IntegrationTests(unittest.TestCase):
         lock = threading.Lock()
         self.guard.progress_ts = 0.0
         with mock.patch.object(sg, "s", settings(STUCK_GUARD_MODE="act")), \
-                mock.patch.multiple(state, game_running=True, workflows_master_enabled=True,
-                                    automation_paused=False, emulator_restarting=False, workflows_running=None,
+                mock.patch.multiple(state, game_running=True, automation_paused=False,
+                                    emulator_restarting=False, workflows_running=None,
                                     ingame_action_lock=lock), \
                 mock.patch("core.screen_cache.get_latest_cached_screen", return_value=(None, 0, 0, None, None)), \
                 mock.patch("core.screen_cache.get_screen", return_value=(None, 0, 0)), \

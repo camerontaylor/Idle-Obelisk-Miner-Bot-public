@@ -2,8 +2,8 @@
 """
 Default workflow definitions shipped with the bot.
 
-Workflows are sequences of steps the scheduler runs on an interval (or on
-manual trigger). Users can edit / add / remove workflows via the WebUI;
+Workflows are sequences of steps the scheduler runs on a watcher or timer
+trigger (or on manual trigger). Users can edit / add / remove workflows via the WebUI;
 overrides land in config/user_workflows.json and replace the in-code
 defaults completely on next reload.
 
@@ -14,11 +14,9 @@ WF dict shape:
         "order":                 sort key for UI list (int, low = top)
         "enabled_default":       auto-enable on bot startup (bool)
         "inactive":              hide from scheduler entirely (bool, user toggle)
-        "manual_only":           never auto-run on the interval, even with its Auto
-                                 switch on; only the dashboard's Run button or a
-                                 trigger starts it (bool, default False)
-        "interval_s":            seconds between auto runs
-        "interval_variance_pct": +/- random variance on interval (None = use global)
+        "triggers":              list of {"watcher": name, "priority", "expires_s",
+                                 "cooldown_s"} and at most one {"every_s": n,
+                                 "variance_pct": p}; an empty list means only on demand
         "log_level":             "FULL"|"TXT"|"UI" or None = use global
         "log_level_step":        per-step exec log level    or None = use global
         "log_level_busy":        postponed/busy log level    or None = use global
@@ -32,10 +30,6 @@ WF dict shape:
                                  remaining steps may be skipped (owner
                                  2026-12-05: the bomb rotation gives way to
                                  Grainbow; the next run does the rest).
-        "display":               None (countdown in the Workflows list) or
-                                 "watch": a check-first workflow shown in the
-                                 Watchers section ("watching every 60 s, last
-                                 hit ..., hits today"), no countdown
         "steps":                 list[step-dict]
     }
 
@@ -317,8 +311,7 @@ WORKFLOWS = {
         'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps); the Buy part only with settings CRAFT_BUY_UPGRADES on',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 300,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 300}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -407,8 +400,7 @@ WORKFLOWS = {
         'description': 'From floor 49 (Sandcasium) until Experience Gain reaches EXP_GAIN_TARGET, run Craft + Buy every 2 minutes (owner 2026-12-09: Exp Gain drives the run speed)',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 120,
-        'interval_variance_pct': 0,
+        'triggers': [{'every_s': 120, 'variance_pct': 0}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -426,8 +418,7 @@ WORKFLOWS = {
         'description': 'On World 2 floors (43 and deeper), run Craft + Buy every 2 minutes instead of every 5 (owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 120,
-        'interval_variance_pct': 0,
+        'triggers': [{'every_s': 120, 'variance_pct': 0}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -445,8 +436,8 @@ WORKFLOWS = {
         'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them (settings CONTRACT_PLAN prestige); CONTRACT_PLAN deep: the deep-farm build, fight: damage first, then deep (docs/CONTRACTS.md)',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 600,  # owner 2026-12-06: doubled (was 300)
-        'interval_variance_pct': None,
+        # owner 2026-12-06: doubled (was 300)
+        'triggers': [{'every_s': 600}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -530,8 +521,8 @@ WORKFLOWS = {
         'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (starting again only from BOMB_EXCESS_RANGE charges; features/floors.delve_on)',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 30,  # owner 2026-12-05: a contract can finish in ~30 s; the hold is 45 s
-        'interval_variance_pct': None,
+        # owner 2026-12-05: a contract can finish in ~30 s; the hold is 45 s
+        'triggers': [{'every_s': 30}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -570,8 +561,7 @@ WORKFLOWS = {
         'inactive': False,
         # owner 2026-12-14: 150 (Auto Mine 78.5 %: hand-collected spawns slowed right down; was 60
         # from 2026-12-06, when 18-20 of ~22 slots were full after ~130 s); a full field on arrival logs an error
-        'interval_s': 150,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 150}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -597,11 +587,12 @@ WORKFLOWS = {
     },
     'auto_prestige': {
         'description': 'Prestige once the next level is further away than 8% of the run time at the current XP rate (HUD XP bar, rate measured under one auto-fire bomb; logs the projected prestige level); without a rate the stall rule decides (no level-up for 8% of the run, 2 min minimum); 30 min without a level-up always (features/run_tracker.py)',
-        'display': 'watch',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 60,
-        'interval_variance_pct': 0,
+        'triggers': [
+            {'every_s': 60, 'variance_pct': 0},
+            {'watcher': 'prestige_level', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 45.0},
+        ],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -620,10 +611,8 @@ WORKFLOWS = {
     # Triggered by the stats_panel_closed watcher (features/buff_zone.py).
     'stats_panel_open': {
         'description': 'Stats panel collapsed (arrow ">" on the left of the mine): tap the arrow once to open it. Triggered by the stats_panel_closed watcher (owner 2026-12-14)',
-        'enabled_default': False,
-        'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'enabled_default': True,
+        'triggers': [{'watcher': 'stats_panel_closed', 'cooldown_s': 120.0}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -642,8 +631,7 @@ WORKFLOWS = {
         'description': 'Main menu -> Stats -> "Export Stats To JSON", read the JSON from the emulator clipboard (gRPC) and save it to temp/stats_export/ (latest.json + a timestamped copy). Upgrade, contract, gem and pet levels, multipliers, game speed, floor and obelisk level; no ore, bar, gold or gem balances',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 3600,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 3600}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -655,17 +643,15 @@ WORKFLOWS = {
         ],
     },
     # Owner 2026-12-20: read the Archaeology screens on demand (features/archaeology.py):
-    # "Don't have it scheduled. Have it run on demand." manual_only keeps it off
-    # the timer even if its Auto switch is turned on; run it with the dashboard's
-    # Run button (wf_run:arch_read). tools/arch_optimizer.py --from-game reads
-    # the result.
+    # "Don't have it scheduled. Have it run on demand." An empty triggers list
+    # keeps it off the timer whatever its Auto switch says; run it with the
+    # dashboard's Run button (wf_run:arch_read). tools/arch_optimizer.py
+    # --from-game reads the result.
     'arch_read': {
         'description': 'Main menu -> Archaeology: read the stats popup (level, highest stage, damage, stamina, chances), the stat split, every upgrade row level and the fragment balances; then main menu -> Cards: the four Archaeology cards. Saved to temp/archaeology/latest.json (+ a timestamped copy) for tools/arch_optimizer.py --from-game. On demand only; never taps a buy, stat or card button',
         'enabled_default': False,
         'inactive': False,
-        'manual_only': True,
-        'interval_s': 86400,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -684,8 +670,7 @@ WORKFLOWS = {
         'description': 'Read the "Currencies" panel (cart button, top right): the chests and vein counts, the World 1 and World 2 ores (ore and bars each) and the stars, into state.currency_panel (/api/state "currency_panel"). Opens the panel, taps only the tabs asked for and closes it again',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 900,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 900}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -702,10 +687,8 @@ WORKFLOWS = {
     # Complete Challenge button is on the page.
     'challenge_claim': {
         'description': 'Challenge ready (yellow dot on the menu button): menu -> Challenges -> Complete Challenge -> close. Triggered by the challenge_ready watcher',
-        'enabled_default': False,
-        'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'enabled_default': True,
+        'triggers': [{'watcher': 'challenge_ready', 'cooldown_s': 600.0}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -733,8 +716,7 @@ WORKFLOWS = {
         'description': 'Floor mode pets only: Craft All + Buy All first. Sell All, gold -> drone points (Drones, Max, Exchange), then the Prestige page: scroll to the top, Prestige + Confirm, buy every affordable PP upgrade; floor Auto on at the end (owner 2026-12-09)',
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 60,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -880,11 +862,15 @@ WORKFLOWS = {
     },
     'floor_manager': {
         'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/DEEP_HOLD_FLOOR, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
-        'display': 'watch',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 30,  # owner 2026-12-09: auto-fire checked every 30 s (was 60)
-        'interval_variance_pct': 0,
+        # owner 2026-12-09: auto-fire checked every 30 s (was 60)
+        'triggers': [
+            {'every_s': 30, 'variance_pct': 0},
+            {'watcher': 'star_buff_start', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
+            {'watcher': 'star_buff_end', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
+            {'watcher': 'exp_buff', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 60.0},
+        ],
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',
@@ -909,11 +895,9 @@ WORKFLOWS = {
     },
     'target_upgrade': {
         'description': 'Targeted upgrade: once Plenty+Transmuter charges are banked, hold prestige, farm the bars of one Workshop / Construct Research row on the best floor (Transmuter on auto-fire, pickaxe-only buying) and buy it (features/targets.py, features/ore_map.py)',
-        'display': 'watch',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 60,
-        'interval_variance_pct': 0,
+        'triggers': [{'every_s': 60, 'variance_pct': 0}],
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',
@@ -1254,8 +1238,7 @@ WORKFLOWS = {
         'description': 'Off by default: features/stars.py catches stars without the action lock. Kept for manual runs: three frames 0.25 s apart on the mine, tap moving gold pickups',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 5,
-        'interval_variance_pct': 0,
+        'triggers': [{'every_s': 5, 'variance_pct': 0}],
         'log_level': 'UI',
         'log_level_busy': 'UI',
         'log_level_step': 'UI',
@@ -1270,8 +1253,7 @@ WORKFLOWS = {
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 600}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1299,8 +1281,7 @@ WORKFLOWS = {
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1355,8 +1336,7 @@ WORKFLOWS = {
         'description': 'Grainbow hunting on cheap floors (owner 2026-12-04; switch on to hunt): up to BOMB_GRAINBOW_MAX_FLOOR the floor manager keeps auto-fire off and the drone pause mode on (BOMB_GRAINBOW_PAUSE_MODE). The Stars worker queues this run when a rainbow floor stays frozen (drones paused): Transmuter 0.6 s, Plenty 0.6 s (auto-fire, never Fire All), then only while the rainbow stays: Infinity on auto-fire + alternating centre holds until it is gone; after 60 s the pause mode goes off for 3 min. Every instance is logged ([GRAINBOW], metric grainbow). Game option "Make Transmuter Bomb Do No Damage" should be on.',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 600}],
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',
@@ -1372,8 +1352,7 @@ WORKFLOWS = {
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1405,10 +1384,10 @@ WORKFLOWS = {
     'buff_totem': {
         'description': 'Chaos Totem reaction (owner 2026-12-10): the buff zone watcher (features/buff_zone.py) queues this when a Bomb Recharge buff (Elixir 10x, lootbug) shows in the left buff column. Uses exactly one Chaos Totem first (works with ITEMS_ENABLED off, ignores the item throttle; a running Chaos Totem is never reused), then reads the bomb charge counts right after it (buffzone_before = t0) and 20 s later (buffzone_after); the difference is the recharge during the buff. Every step logs [BUFFZONE] / metrics bombs_buffzone_before.* and bombs_buffzone_after.*; this is the in-game test that item and Elixir recharge multiply.',
         'yield_urgent': True,
-        'enabled_default': False,
-        'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'enabled_default': True,
+        'triggers': [
+            {'watcher': 'buff_bomb_recharge', 'priority': 'urgent', 'expires_s': 45.0, 'cooldown_s': 30.0},
+        ],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1439,8 +1418,7 @@ WORKFLOWS = {
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1459,8 +1437,7 @@ WORKFLOWS = {
         'description': 'Helper: the rotation needs the bomb panel in Fire All mode. The mode button at about (658,1328) cycles Fire All / rapid / slow and can be left elsewhere by a manual session or a game restart, which makes fire_all_bomb_tpl miss and aborts the rotation. Clicks a visible slow or rapid mode icon, twice at most; a no-op in Fire All. The two rounds end in Fire All for either cycle direction.',
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 600,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1502,8 +1479,7 @@ WORKFLOWS = {
         'description': '',
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 60,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1590,8 +1566,7 @@ WORKFLOWS = {
         'description': 'Switch Drone to chain bomber, drop bomb bear (maybe a step for rainbow-floor?)',
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 60,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1706,8 +1681,7 @@ WORKFLOWS = {
         'description': 'Switch Drone back to BombBear, drop Chainbomber (maybe a step for rainbow-floor?)',
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 60,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1822,8 +1796,7 @@ WORKFLOWS = {
         'description': 'uses Apple 1x (demo) can be deleted/deactivated',
         'enabled_default': False,
         'inactive': True,
-        'interval_s': 60,
-        'interval_variance_pct': None,
+        'triggers': [],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -1887,8 +1860,7 @@ WORKFLOWS = {
         'description': 'early craft bars → upgrade → contracts',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 60,
-        'interval_variance_pct': None,
+        'triggers': [{'every_s': 60}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -2111,8 +2083,7 @@ WORKFLOWS = {
         'description': 'Rainbow Floor? → fire transmute + plenty bomb + basic bomb → swipe (req. drones paused). Want to change drones for $$? →enable substeps!',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 30,
-        'interval_variance_pct': 0,
+        'triggers': [{'every_s': 30, 'variance_pct': 0}],
         'log_level': 'TXT',
         'log_level_busy': 'TXT',
         'log_level_step': 'TXT',
@@ -2439,11 +2410,61 @@ def max_if_depth():
         return 3
 
 
+def _translate_old_workflow(slug, workflow):
+    """Translate one pre-triggers definition in place (docs/WATCHERS_PROPOSAL.md).
+
+    `inactive` or an old `manual_only` field gives no timer; otherwise the old
+    interval fields become the timer trigger, except when the shipped workflow
+    has watcher triggers and no timer. The shipped definition's watcher
+    triggers are then added: the old form had no place for them, and when there
+    are any its `inactive` and `enabled_default` are the ones the watchers
+    already ignored today."""
+    inactive = bool(workflow.get("inactive", False))
+    manual_only = bool(workflow.pop("manual_only", False))
+    interval = workflow.pop("interval_s", 60.0)
+    variance = workflow.pop("interval_variance_pct", None)
+    workflow.pop("display", None)
+    shipped = _DEFAULT_WORKFLOWS.get(slug, {})
+    shipped_triggers = [t for t in (shipped.get("triggers") or []) if isinstance(t, dict)]
+    watcher_triggers = [copy.deepcopy(t) for t in shipped_triggers if "watcher" in t]
+    watcher_only = bool(watcher_triggers) and not any("every_s" in t for t in shipped_triggers)
+    triggers = []
+    if not inactive and not manual_only and not watcher_only:
+        timer = {"every_s": interval}
+        if variance not in (None, ""):
+            timer["variance_pct"] = variance
+        triggers.append(timer)
+    if watcher_triggers:
+        triggers.extend(watcher_triggers)
+        workflow["inactive"] = bool(shipped.get("inactive", False))
+        workflow["enabled_default"] = bool(shipped.get("enabled_default", False))
+    workflow["triggers"] = triggers
+
+
+def check_watcher_names(data):
+    """The engine checks watcher trigger names against features.watchers.NAMES."""
+    from features.watchers import NAMES
+    known = set(NAMES)
+    for slug, workflow in data.items():
+        if not isinstance(workflow, dict):
+            continue
+        for index, trigger in enumerate(workflow.get("triggers") or []):
+            if isinstance(trigger, dict) and "watcher" in trigger and trigger["watcher"] not in known:
+                raise ValueError(f"workflows.{slug}.triggers[{index}].watcher: "
+                                 f"unknown watcher {trigger['watcher']!r}")
+
+
 def load_workflow_definitions():
     """Load and validate a candidate without mutating active definitions."""
     p = BASE_DIR / "config" / "user_workflows.json"
     data = read_json(p) if p.exists() else copy.deepcopy(_DEFAULT_WORKFLOWS)
-    return validate_workflows(data, max_if_depth=max_if_depth())
+    if isinstance(data, dict):
+        for slug, workflow in data.items():
+            if isinstance(workflow, dict) and "triggers" not in workflow:
+                _translate_old_workflow(slug, workflow)
+    result = validate_workflows(data, max_if_depth=max_if_depth())
+    check_watcher_names(result)
+    return result
 
 
 def _apply_workflow_overrides():

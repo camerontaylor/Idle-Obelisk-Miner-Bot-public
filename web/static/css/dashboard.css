@@ -413,8 +413,6 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .feat-list,body[d
 .wfe-wf-controls{display:flex;align-items:center;gap:6px;padding:9px 10px 10px;background:var(--bg-card2);border-bottom:1px solid var(--border);font-family:var(--font);min-height:26px}
 .wfe-wf-controls code{font-family:ui-monospace,monospace;font-size:.6rem;color:var(--text-dim)}
 .wfe-add-wf input{padding:4px 6px;border:1px solid var(--border);background:var(--bg-card2);color:var(--text-hi);border-radius:4px;font-family:ui-monospace,monospace}
-#card-wf.master-off .wf-row{opacity:.55}
-#card-wf.master-off .wf-row::after{content:"(Auto WF off)";font-size:.55rem;color:var(--text-dim);margin-left:6px}
 
 /* ============ Workflow Editor: If-blocks, DnD, Copy, Info ============ */
 

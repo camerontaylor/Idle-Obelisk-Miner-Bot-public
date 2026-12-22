@@ -54,7 +54,6 @@ def settings_defaults():
             "FOUNDERS_ENABLED": s.FOUNDERS_ENABLED,
             "NOTICES_ENABLED": s.NOTICES_ENABLED,
             "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
-            "workflows_enabled": getattr(s, "WORKFLOWS_ENABLED_DEFAULT", False),
             "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
             "detect_floor_enabled": getattr(s, "DETECT_FLOOR_ENABLED", True),
             "STAR_CATCHER_ENABLED": s.STAR_CATCHER_ENABLED,
@@ -691,8 +690,9 @@ def workflows_get():
 def workflows_save():
     """Save workflow definitions to user_workflows.json."""
     try:
-        from config.config_workflows import max_if_depth
+        from config.config_workflows import max_if_depth, check_watcher_names
         data = validate_workflows(request.json, max_if_depth=max_if_depth())
+        check_watcher_names(data)
         override_path = BASE_DIR / "config" / "user_workflows.json"
         atomic_write_json(override_path, data)
         _push_log("[CONFIG] Workflows saved - Use Reload to apply")
@@ -718,6 +718,16 @@ def templates_list():
                     rel = f.relative_to(WORKFLOW_IMG_DIR).with_suffix("").as_posix()
                     tpls.append(rel)
         return jsonify(tpls)
+    except Exception:
+        return jsonify([])
+
+
+@config_bp.route("/api/config/watchers", methods=["GET"])
+def watchers_list():
+    """Watcher names the engine accepts in workflow triggers."""
+    try:
+        from features.watchers import NAMES
+        return jsonify(list(NAMES))
     except Exception:
         return jsonify([])
 

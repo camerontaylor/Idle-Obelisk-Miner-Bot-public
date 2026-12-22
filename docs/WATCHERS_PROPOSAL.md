@@ -198,7 +198,7 @@ toggle command and tile go.
 - **The switch means: its triggers fire.** Off, neither the watcher nor the timer
   starts it. Run now, a `trigger_workflow` / `call_workflow` step and a feature's
   own `queue_run` (Grainbow, a delve claim, the Founders follow-up) still do.
-- **Every run restarts the `every_s` clock,** whatever started it, so the Freebies
+- **Every top-level run restarts the `every_s` clock,** whatever started it, so the Freebies
   safety net is 3 h after the last visit, as today.
 - **While paused, a hit starts nothing** and starts no cooldown; watchers only
   record. A condition that still holds is seen again within `every_s` of the
@@ -232,7 +232,7 @@ toggle command and tile go.
 - **`floor_manager` switched off** also stops its watchers. This replaces the rule of
   2026-12-12 that a watcher starts it whatever its switch says. (It is on.)
 - **Old definitions** are translated when loaded, for `config/user_workflows.json`:
-  `inactive` or `manual_only` gives no timer whatever `interval_s` says, otherwise
+  `inactive` or the old `manual_only` gives no timer whatever `interval_s` says, otherwise
   `interval_s` and `interval_variance_pct` become an `every_s` entry; `display` is
   dropped. Then the watcher triggers of the shipped definition with the same slug
   are added. If there are any, `inactive` and `enabled_default` are taken from the
@@ -302,7 +302,7 @@ replaces**; there is no clean-up stage at the end.
 |---|---|---| --- |
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - | merged 2026-12-22 (#135) |
 | 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`, draft PR; simulated tests only).** | 0 | in progress |
-| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | in progress |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | PR #137 ready for review |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 | open |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
 | 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) | open |
@@ -359,6 +359,8 @@ cannot be confused.
 
 - The sign rotation keeps its own `queue_run` until PR 3 (then `floor_manager`,
   urgent, 60 s), and `freebie_gauge` keeps `freebies.request_visit` until PR 5.
+  Its old watcher cooldown is now checked inside `request_visit`
+  (`FREEBIES_CHECK_INTERVAL_S_FIRST`).
 - The switch is `_wf_auto_enabled`: the strategy for the six policy workflows, fail
   closed. Both prestige gates stay as they are, the one in `queue_run` for
   `auto_prestige` and the one in `_run_workflow` for `prestige`. Removing the master
@@ -366,12 +368,19 @@ cannot be confused.
 - Why a translated old definition takes the shipped watcher triggers: the old form had
   no place for them, and a user file replaces the shipped definitions whole.
 - `config/validation.py` checks only the shape of `triggers`. The engine checks the
-  watcher names when it loads or reloads, against a plain tuple of names in
-  `features/watchers.py` (from PR 3: the watch list). The editor gets its list from
-  the engine.
-- A run that started (not `busy`, `no_game` or `paused`) sets the next timer time.
+  watcher names when it loads, reloads or saves through `/api/config/workflows/full`,
+  against a plain tuple of names in `features/watchers.py` (from PR 3: the watch
+  list). The editor gets its list from the engine.
+- A run that started (not `busy`, `no_game`, `paused` or `off`) sets the next timer
+  time; an `off` run clears it.
 - Start paused: `bot_app` dispatches `automation_pause` and sets a hold flag;
-  `auto_resume.due()` returns nothing while it is set, `automation_resume` clears it.
+  `auto_resume.due()` returns nothing while it is set and `status()` reports no
+  countdown; any resume command clears it, including a pause toggle to running.
+- Queue entries carry an explicit `origin` (`watcher`/`feature`/`manual`). Auto is
+  checked again once `_run_top` is set for timer and watcher runs; an off run is
+  dropped with one log line. A click or feature `queue_run` merged into a watcher
+  entry becomes explicit and still runs. Normal triggered runs enter
+  `workflows_waiting` only after an attempt returned busy.
 - The lateness record applies to every timer run (it was tied to `display`).
 - `trigger_text` comes with PR 6, its only user.
 

@@ -409,7 +409,6 @@ def register_watchers():
     # (the floor manager alone noticed it 1-2 min late).
     from features import floors
     watchers.register(W("star_buff_end", floors.star_buff_end_detect,
-                        trigger="floor_manager", priority="urgent", expires_s=60.0, cooldown_s=30.0,
                         fast=True, error_log="[FLOORS] star buff watcher error"))
     # Owner 2026-12-09: yellow dot on the menu button = challenge ready -> claim it.
     from features import challenges

@@ -4,6 +4,7 @@ import time
 import types
 import unittest
 from unittest.mock import Mock
+from unittest.mock import patch
 
 import test_screenshot_consumers as consumers
 from config.validation import validate_workflows
@@ -17,7 +18,7 @@ class TriggerQueueTests(unittest.TestCase):
         self.w = self.workflow
         self.w.state = types.SimpleNamespace(
             workflows_lock=threading.RLock(), workflows={}, workflows_running=None,
-            workflows_master_enabled=True, ingame_action_lock=threading.Lock(),
+            ingame_action_lock=threading.Lock(),
             workflows_reload_status="idle", workflows_reload_error="", workflows_waiting={},
             workflows_waiting_since={}, workflows_waiting_urgent=frozenset(), automation_paused=False)
         self.w.cfg_wf = types.SimpleNamespace(WORKFLOWS={}, load_workflow_definitions=Mock())
@@ -92,16 +93,8 @@ class TriggerQueueTests(unittest.TestCase):
             self.w._scheduler_tick()
         self.assertNotIn("urgent_one", self.w._triggers)
         self.assert_not_waiting("urgent_one")
-        # 4) the master switch goes off
-        self.helper("urgent_one")
-        queue_urgent()
-        self.w.toggle_master()
-        self.assertEqual(self.w._triggers, {})
-        self.assert_not_waiting("urgent_one")
-        self.assertFalse(self.w.queue_run("urgent_one", priority="urgent"))  # refused while off
-        self.assert_not_waiting("urgent_one")
-        # 5) a coalesced duplicate leaves exactly one entry, removed with the run
-        self.w.toggle_master()
+        # 4) a coalesced duplicate leaves exactly one entry, removed with the run
+        self.helper("urgent_one", "keep")
         queue_urgent()
         self.assertTrue(self.w.queue_run("urgent_one", priority="urgent"))
         self.w._scheduler_tick()
@@ -158,9 +151,9 @@ class TriggerQueueTests(unittest.TestCase):
     def test_queue_is_checked_between_due_workflows(self):
         self.helper("c")
         self.w.cfg_wf.WORKFLOWS.update({
-            "a": {"enabled_default": True, "interval_s": 300, "order": 1,
+            "a": {"enabled_default": True, "triggers": [{"every_s": 300}], "order": 1,
                   "steps": [dict(TAP, x=10), {"type": "trigger_workflow", "target": "c"}]},
-            "b": {"enabled_default": True, "interval_s": 300, "order": 2, "steps": [dict(TAP, x=20)]},
+            "b": {"enabled_default": True, "triggers": [{"every_s": 300}], "order": 2, "steps": [dict(TAP, x=20)]},
         })
         for slug, offset in (("a", 2), ("b", 1)):
             self.w._ensure_runtime_entry(slug, self.w.cfg_wf.WORKFLOWS[slug])
@@ -183,10 +176,9 @@ class TriggerQueueTests(unittest.TestCase):
         self.assertFalse(self.w._step_trigger_workflow({"target": "nope"}, {}))
         self.assertTrue(self.w._step_trigger_workflow({"target": "t", "priority": "urgent"}, {}))
         self.assertEqual(self.w._triggers["t"]["priority"], "urgent")
-        self.w.state.workflows_master_enabled = False
         self.w._triggers.clear()
         self.assertTrue(self.w._step_trigger_workflow({"target": "t"}, {}))
-        self.assertEqual(self.w._triggers, {})
+        self.assertIn("t", self.w._triggers)
 
 
 class ManualRunQueueTests(unittest.TestCase):
@@ -209,7 +201,7 @@ class ManualRunQueueTests(unittest.TestCase):
 
     def test_a_click_while_another_workflow_runs_queues_and_runs_after_it(self):
         self.helper("first", "second")
-        self.w.cfg_wf.WORKFLOWS["first"]["enabled_default"] = True
+        self.w.cfg_wf.WORKFLOWS["first"].update(enabled_default=True, triggers=[{"every_s": 60}])
         self.w._ensure_runtime_entry("first", self.w.cfg_wf.WORKFLOWS["first"])
         rt = self.w.state.workflows["first"]
         rt["enabled"] = True
@@ -407,19 +399,14 @@ class ManualRunQueueTests(unittest.TestCase):
                             for m in self.logs), self.logs)
         self.assertNotIn("t", self.w.state.workflows_waiting)
 
-    def test_master_off_rejects_and_clears_queued_manual_runs(self):
+    def test_a_manual_run_queues_even_with_auto_off(self):
         self.helper("t")
-        self.w._log_busy = lambda msg, wf=None: self.logs.append(msg)
+        self.w.cfg_wf.WORKFLOWS["t"].update(enabled_default=False, triggers=[{"every_s": 60}])
+        self.w._ensure_runtime_entry("t", self.w.cfg_wf.WORKFLOWS["t"])
+        self.assertFalse(self.w.state.workflows["t"]["enabled"])
         self.assertTrue(self.w.manual_trigger("t"))
-        self.w.toggle_master()                       # -> OFF clears every queued run
-        self.assertFalse(self.w.state.workflows_master_enabled)
-        self.assertEqual(self.w._triggers, {})
-        self.assertNotIn("t", self.w.state.workflows_waiting)
-        self.w._push_toast.reset_mock()
-        self.logs.clear()
-        self.assertFalse(self.w.manual_trigger("t"))
-        self.assertTrue(any("rejected" in m and "master OFF" in m for m in self.logs), self.logs)
-        self.assertTrue(any("OFF" in t for t in self.toasts()), self.toasts())
+        self.w._scheduler_tick()
+        self.assertEqual(self.w.state.workflows["t"]["run_count"], 1)
         self.assertEqual(self.w._triggers, {})
 
     def test_pause_postpones_a_queued_click_and_stops_its_expiry_clock(self):
@@ -481,7 +468,7 @@ class ManualRunQueueTests(unittest.TestCase):
 
     def test_a_manual_click_keeps_manual_semantics(self):
         self.w.cfg_wf.WORKFLOWS["manual_wf"] = {
-            "name": "Manual", "manual_only": True, "enabled_default": False,
+            "name": "Manual", "triggers": [], "enabled_default": False,
             "steps": [dict(TAP, x=7)]}
         seen = {}
         real = self.w._run_workflow
@@ -548,6 +535,231 @@ class TriggerValidationTests(unittest.TestCase):
         validate_workflows({"a": self.wf(self.trig("b"), self.trig("c")),
                             "b": self.wf(self.trig("c"), dict(self.trig("a"), _disabled=True)),
                             "c": self.wf(TAP)})
+
+
+class WatcherTriggerTests(unittest.TestCase):
+    setUp = TriggerQueueTests.setUp
+    helper = TriggerQueueTests.helper
+    make_ready = TriggerQueueTests.make_ready
+    assert_not_waiting = TriggerQueueTests.assert_not_waiting
+
+    def add(self, slug, triggers, enabled=True, **extra):
+        wf = {"enabled_default": enabled, "triggers": triggers, "steps": [dict(TAP, x=3)], **extra}
+        self.w.cfg_wf.WORKFLOWS[slug] = wf
+        rt = self.w._new_runtime_entry(wf)
+        self.w.state.workflows[slug] = rt
+        return wf, rt
+
+    def test_a_hit_queues_each_matching_workflow_with_its_trigger_fields(self):
+        self.add("floor_manager", [{"every_s": 30},
+                                   {"watcher": "star_buff_start", "priority": "urgent",
+                                    "expires_s": 60.0, "cooldown_s": 30.0}])
+        self.add("other", [{"watcher": "star_buff_start"}])
+        self.add("unrelated", [{"watcher": "exp_buff"}])
+        self.w.on_watcher_hit("star_buff_start", "started")
+        self.assertEqual(set(self.w._triggers), {"floor_manager", "other"})
+        entry = self.w._triggers["floor_manager"]
+        self.assertEqual((entry["priority"], entry["expires_s"], entry["source"]),
+                         ("urgent", 60.0, "watcher star_buff_start"))
+        self.assertEqual((self.w._triggers["other"]["priority"],
+                          self.w._triggers["other"]["expires_s"],
+                          self.w._triggers["other"]["source"]),
+                         ("normal", self.w.TRIGGER_EXPIRES_S, "watcher star_buff_start"))
+
+    def test_off_blocks_a_watcher_hit_but_a_direct_queue_still_runs(self):
+        wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}], enabled=False)
+        self.w.on_watcher_hit("x", "hit")
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("watcher_fired_ts", rt)
+        self.assertTrue(self.w.queue_run("w", source="feature"))
+        self.assertIn("w", self.w._triggers)
+
+    def test_pause_blocks_a_hit_without_starting_its_cooldown(self):
+        wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}])
+        self.w.state.automation_paused = True
+        self.w.on_watcher_hit("x", "hit")
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("watcher_fired_ts", rt)
+        self.w.state.automation_paused = False
+        self.w.on_watcher_hit("x", "hit")
+        self.assertIn("w", self.w._triggers)
+        self.assertIn("x", rt["watcher_fired_ts"])
+
+    def test_cooldown_defaults_to_15_s_and_rearms_after_it(self):
+        wf, rt = self.add("w", [{"watcher": "x"}])
+        with patch.object(self.w, "queue_run", return_value=True) as queued:
+            self.w.on_watcher_hit("x", "one")
+            self.w.on_watcher_hit("x", "two")
+            queued.assert_called_once_with("w", priority="normal", expires_s=None,
+                                           source="watcher x", origin="watcher")
+            rt["watcher_fired_ts"]["x"] -= 16
+            self.w.on_watcher_hit("x", "three")
+            self.assertEqual(queued.call_count, 2)
+
+    def test_refused_queue_does_not_start_the_cooldown(self):
+        wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}])
+        with patch.object(self.w, "queue_run", return_value=False):
+            self.w.on_watcher_hit("x", "hit")
+        self.assertNotIn("x", rt.get("watcher_fired_ts", {}))
+
+    def test_a_normal_trigger_is_listed_as_waiting_only_after_a_busy_attempt(self):
+        self.helper("t")
+        self.w.queue_run("t")
+        self.assert_not_waiting("t")
+        with self.w.state.ingame_action_lock:
+            self.w._scheduler_tick()
+        self.assertEqual(self.w.state.workflows["t"]["last_status"], "busy")
+        self.assertIn("t", self.w.state.workflows_waiting)
+        self.assertIn("t", self.w.state.workflows_waiting_since)
+        self.assertNotIn("t", self.w.state.workflows_waiting_urgent)
+        self.make_ready("t")
+        self.w._scheduler_tick()
+        self.assert_not_waiting("t")
+        self.assertEqual(self.w.state.workflows["t"]["run_count"], 1)
+
+    def test_switch_off_cancels_then_drops_a_watcher_triggered_run(self):
+        self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}],
+                 steps=[dict(TAP, x=3), dict(TAP, x=4)])
+        rt = self.w.state.workflows["floor_manager"]
+        switched = [False]
+
+        def tap(*args, **kwargs):
+            if not switched[0]:
+                switched[0] = True
+                self.w.on_watcher_hit("x", "second")
+                self.assertIn("floor_manager", self.w._triggers)
+                self.w.toggle_wf("floor_manager")
+            return True
+
+        self.w.tap.side_effect = tap
+        with patch.object(self.w, "_save_auto"):
+            self.w.on_watcher_hit("x", "first")
+            self.w._scheduler_tick()
+            self.assertEqual(self.w.tap.call_count, 1)
+            self.assertEqual(rt["last_status"], "cancelled")
+            self.assertFalse(rt["enabled"])
+            self.assertIn("floor_manager", self.w._triggers)
+            self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+        self.assertTrue(any("Auto is off -> dropped" in m for m in self.logs), self.logs)
+
+    def test_switch_off_cancels_then_drops_a_watcher_queued_during_a_timer_run(self):
+        self.add("timer_wf", [{"every_s": 60}, {"watcher": "x", "cooldown_s": 0.0}],
+                 steps=[dict(TAP, x=3), dict(TAP, x=4)])
+        rt = self.w.state.workflows["timer_wf"]
+        rt["next_due_ts"] = time.time() - 1
+        switched = [False]
+
+        def tap(*args, **kwargs):
+            if not switched[0]:
+                switched[0] = True
+                self.w.on_watcher_hit("x", "hit")
+                self.assertIn("timer_wf", self.w._triggers)
+                self.w.toggle_wf("timer_wf")
+            return True
+
+        self.w.tap.side_effect = tap
+        with patch.object(self.w, "_save_auto"):
+            self.w._scheduler_tick()
+            self.assertEqual(self.w.tap.call_count, 1)
+            self.assertEqual(rt["last_status"], "cancelled")
+            self.assertFalse(rt["enabled"])
+            self.assertIn("timer_wf", self.w._triggers)
+            self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+
+    def test_switch_off_drops_a_busy_watcher_run_when_the_lock_frees(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "priority": "urgent", "cooldown_s": 0.0}])
+        with self.w.state.ingame_action_lock:
+            self.w.on_watcher_hit("x", "hit")
+            self.w._scheduler_tick()
+            self.assertEqual(rt["last_status"], "busy")
+            self.assertIn("floor_manager", self.w.state.workflows_waiting_urgent)
+            with patch.object(self.w, "_save_auto"):
+                self.w.toggle_wf("floor_manager")
+            self.w._scheduler_tick()
+            self.assertIn("floor_manager", self.w._triggers)
+            self.assert_not_waiting("floor_manager")
+        self.make_ready("floor_manager")
+        self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+        self.assert_not_waiting("floor_manager")
+
+    def test_switch_off_while_paused_drops_the_watcher_run_after_resume(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        self.w.on_watcher_hit("x", "hit")
+        self.w.state.automation_paused = True
+        self.w._scheduler_tick()
+        with patch.object(self.w, "_save_auto"):
+            self.w.toggle_wf("floor_manager")
+        self.w.state.automation_paused = False
+        self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+
+    def test_explicit_queue_run_merged_into_a_watcher_entry_still_runs_with_auto_off(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        with self.w.state.ingame_action_lock:
+            self.w.on_watcher_hit("x", "hit")
+            self.assertTrue(self.w.queue_run("floor_manager", source="a feature"))
+            self.assertEqual(self.w._triggers["floor_manager"]["origin"], "feature")
+            with patch.object(self.w, "_save_auto"):
+                self.w.toggle_wf("floor_manager")
+        self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(rt["last_status"], "ok")
+
+    def test_manual_click_merged_into_a_watcher_entry_still_runs_with_auto_off(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        self.w.on_watcher_hit("x", "hit")
+        self.assertTrue(self.w.manual_trigger("floor_manager"))
+        self.assertEqual(self.w._triggers["floor_manager"]["origin"], "manual")
+        with patch.object(self.w, "_save_auto"):
+            self.w.toggle_wf("floor_manager")
+        self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(rt["last_status"], "ok")
+
+    def test_an_explicit_again_survives_an_off_result(self):
+        self.helper("t")
+        now = time.time()
+        for origin, manual in (("feature", False), ("manual", True)):
+            with self.subTest(origin=origin):
+                entry = self.w._new_trigger("watcher x", "normal", 60, now, origin="watcher")
+                entry["state"] = "running"
+                entry["again"] = self.w._new_trigger(
+                    "dashboard" if manual else "a feature", "normal", 60, now,
+                    manual=manual, origin=origin)
+                self.w._triggers["t"] = entry
+                self.w._trigger_result("t", "off")
+                self.assertIn("t", self.w._triggers)
+                self.assertEqual(self.w._triggers["t"]["state"], "queued")
+                self.assertEqual(self.w._triggers["t"]["origin"], origin)
+
+    def test_auto_off_between_the_due_check_and_the_start_drops_the_timer_run(self):
+        wf, rt = self.add("w", [{"every_s": 60}], enabled=True)
+        rt["next_due_ts"] = time.time() - 1
+        with patch.object(self.w, "_wf_auto_enabled", side_effect=[True, True, True, False]):
+            self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(rt["last_status"], "off")
+        self.assertTrue(any("Auto is off -> dropped" in m for m in self.logs), self.logs)
+
+    def test_a_triggered_run_restarts_the_timer_clock(self):
+        wf, rt = self.add("mixed", [{"every_s": 60}, {"watcher": "x"}])
+        rt["next_due_ts"] = time.time() + 1000
+        self.w.on_watcher_hit("x", "hit")
+        self.w._scheduler_tick()
+        self.assertEqual(rt["run_count"], 1)
+        self.assertLess(rt["next_due_ts"], time.time() + 70)
+        self.assertGreater(rt["next_due_ts"], time.time() + 50)
 
 
 if __name__ == "__main__":

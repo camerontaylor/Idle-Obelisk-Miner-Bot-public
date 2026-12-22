@@ -50,7 +50,6 @@ def build_state_dict():
             items = [(slug, wf) for slug, wf in workflow_config.WORKFLOWS.items() if isinstance(wf, dict)]
             runtime = {slug: dict(rt) for slug, rt in state.workflows.items()}
             running = state.workflows_running
-            master_enabled = state.workflows_master_enabled
             reload_status = state.workflows_reload_status
             reload_error = state.workflows_reload_error
         items.sort(key=lambda kv: (int(kv[1].get("order", 999)), kv[0]))
@@ -62,14 +61,16 @@ def build_state_dict():
         for slug, wf in items:
             rt = runtime.get(slug, {})
             next_due = float(rt.get("next_due_ts", 0.0))
+            triggers = [dict(t) for t in (wf.get("triggers") or []) if isinstance(t, dict)]
+            timer = next((t for t in triggers if "every_s" in t), None)
             wf_list.append({
                 "slug": slug,
                 "name": wf.get("name", slug),
                 "description": wf.get("description", ""),
                 "order": int(wf.get("order", 999)),
                 "inactive": bool(wf.get("inactive", False)),
-                "manual_only": bool(wf.get("manual_only", False)),
-                "interval_s": float(wf.get("interval_s", 60.0)),
+                "triggers": triggers,
+                "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
                 "enabled": bool(rt.get("enabled", False)),
                 "next_due_ts": next_due,
                 "next_remaining": max(0, int(next_due - now)) if next_due > 0 else 0,
@@ -84,8 +85,6 @@ def build_state_dict():
                 "trigger_last_outcome": rt.get("trigger_last_outcome", ""),
                 "trigger_last_ts": float(rt.get("trigger_last_ts", 0.0) or 0.0),
                 "trigger_pending": pending.get(slug),
-                # Check-first workflows shown as a schedule (stage 2)
-                "display": wf.get("display") or "",
                 "last_hit_ts": float(rt.get("last_hit_ts", 0.0) or 0.0),
                 "last_hit": rt.get("last_hit", ""),
                 "hits_today": int(rt.get("hits_today", 0) or 0) if rt.get("hits_day") == today else 0,
@@ -104,7 +103,6 @@ def build_state_dict():
             "cooldowns": {
                 "normal_remaining": max(0, int(state.gem_cooldown_until - now)),
             },
-            "workflows_master_enabled": bool(master_enabled),
             "workflows": wf_list,
             "workflows_running": running,
             "workflows_reload_status": reload_status,

@@ -580,10 +580,36 @@ STEPS = {
     "if": {"on_missing_template": choice("false", "fail_wf"),
            "branches": lambda v, p: None, "else_steps": lambda v, p: None},
 }
+def _validate_triggers(value, path):
+    """Shape of a workflow's triggers list. Watcher names are checked by the
+    engine against features.watchers.NAMES when definitions load."""
+    if not isinstance(value, list):
+        _error(path, "expected a list")
+    seen_timer = False
+    for i, trigger in enumerate(value):
+        p = f"{path}[{i}]"
+        if not isinstance(trigger, dict):
+            _error(p, "expected object")
+        has_watcher = "watcher" in trigger
+        has_timer = "every_s" in trigger
+        if has_watcher == has_timer:
+            _error(p, "expected exactly one of watcher or every_s")
+        if has_watcher:
+            fields(trigger, {"watcher": text, "priority": optional(choice("normal", "urgent")),
+                             "expires_s": optional(POS), "cooldown_s": optional(number(0))}, p)
+            if not trigger["watcher"].strip():
+                _error(f"{p}.watcher", "expected a watcher name")
+        else:
+            if seen_timer:
+                _error(p, "at most one every_s trigger per workflow")
+            seen_timer = True
+            fields(trigger, {"every_s": POS, "variance_pct": optional(PERCENT)}, p)
+
+
 WF = {"name": text, "description": text, "order": number(-100000, integer=True),
-      "enabled_default": boolean, "inactive": boolean, "manual_only": boolean,
+      "enabled_default": boolean, "inactive": boolean,
       "ignore_action_lock": boolean, "yield_urgent": boolean,
-      "interval_s": POS, "interval_variance_pct": optional(PERCENT), "display": optional(choice("watch")),
+      "triggers": _validate_triggers,
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}
 # Leaf condition kinds of features/workflows.py (@condition registry; kept here
@@ -816,8 +842,10 @@ def validate_workflows(data, max_if_depth=MAX_IF_DEPTH):
             _error("workflows", "workflow slug must be a nonempty string")
         path = f"workflows.{slug}"
         fields(workflow, WF, path)
-        if workflow.get("interval_variance_pct") == "":
-            workflow["interval_variance_pct"] = None
+        for trigger in workflow.get("triggers") or []:
+            for key in ("priority", "expires_s", "cooldown_s", "variance_pct"):
+                if trigger.get(key) == "":
+                    trigger[key] = None
         _validate_steps(workflow.get("steps", []), f"{path}.steps", data,
                         inactive=workflow.get("inactive", False), max_if_depth=max_if_depth)
     _check_trigger_cycles(data)

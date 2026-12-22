@@ -152,9 +152,7 @@ test('a pause tap sends the explicit command once, shows it as pending and clear
 
 test('feature switches carry on/off classes, the label as accessible name and aria-checked',()=>{
   const h=pauseHarness();
-  h.context.updateButtons({workflows_master_enabled:true,lootbug:{enabled:false},freebies:{enabled:true}});
-  assert.equal(h.elements.get('btn-auto').classList.contains('on'),true);
-  assert.equal(h.elements.get('btn-auto')['aria-checked'],'true');
+  h.context.updateButtons({lootbug:{enabled:false},freebies:{enabled:true}});
   assert.equal(h.elements.get('btn-lootbug').classList.contains('off'),true);
   assert.equal(h.elements.get('btn-lootbug')['aria-checked'],'false');
   assert.equal(h.elements.get('btn-freebies').textContent,'Freebies');
@@ -188,7 +186,7 @@ function workflowHarness(){
 test('a triggered helper shows its source, wait and outcome in place of an interval',()=>{
   const {elements,context}=workflowHarness();
   const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
-  context.updateWorkflows({workflows_master_enabled:true,workflows:[
+  context.updateWorkflows({workflows:[
     {...base,slug:'hidden',name:'Hidden helper'},
     {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'a feature',
      trigger_last_wait_s:12.4,trigger_last_outcome:'ran (ok)',trigger_last_ts:Date.now()/1000-5},
@@ -206,8 +204,8 @@ test('a triggered helper shows its source, wait and outcome in place of an inter
 test('a manual Run click on the queue reads "manual run" and keeps the row queued',()=>{
   const {elements,context}=workflowHarness();
   const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
-  context.updateWorkflows({workflows_master_enabled:true,workflows:[
-    {...base,slug:'arch_read',name:'Archaeology: read stats',manual_only:true,
+  context.updateWorkflows({workflows:[
+    {...base,slug:'arch_read',name:'Archaeology: read stats',
      trigger_source:'dashboard',
      trigger_pending:{source:'dashboard',priority:'normal',manual:true,age_s:5,attempts:1,last:'busy'}},
     {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'dashboard',
@@ -225,12 +223,14 @@ test('watch workflows show a schedule in the Watchers section, not a countdown',
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;
   const list=[
-    {slug:'auto_prestige',name:'Auto-Prestige',display:'watch',enabled:true,interval_s:60,next_remaining:42,
+    {slug:'auto_prestige',name:'Auto-Prestige',triggers:[{every_s:60},{watcher:'prestige_level'}],enabled:true,interval_s:60,next_remaining:42,
      last_hit_ts:now-720,last_hit:'prestige due',hits_today:3,run_count:50,last_status:'ok',step_count:2},
-    {slug:'floor_manager',name:'Floors',display:'watch',enabled:false,interval_s:60,step_count:2},
-    {slug:'craft_and_buy',name:'Craft and Buy',enabled:true,interval_s:300,next_remaining:42,step_count:9},
+    {slug:'floor_manager',name:'Floors',triggers:[{watcher:'exp_buff'}],enabled:false,interval_s:0,step_count:2},
+    {slug:'craft_and_buy',name:'Craft and Buy',triggers:[{every_s:300}],enabled:true,interval_s:300,next_remaining:42,step_count:9},
+    {slug:'arch_read',name:'Archaeology',triggers:[],enabled:true,inactive:true,interval_s:0,step_count:3},
+    {slug:'helper',name:'Helper on demand',triggers:[],enabled:true,interval_s:0,step_count:2},
   ];
-  context.updateWorkflows({workflows_master_enabled:true,workflows:list});
+  context.updateWorkflows({workflows:list});
   const watch=elements.get('watch-rows').innerHTML, wf=elements.get('wf-rows').innerHTML;
   assert.equal(elements.get('card-watch').style.display,'');
   assert.match(watch,/watching every 60 s · last hit 72[01]s ago · 3 today/);   // Date.now may tick a second
@@ -238,10 +238,13 @@ test('watch workflows show a schedule in the Watchers section, not a countdown',
   assert.match(watch,/Floors[\s\S]*>off</);
   assert.ok(!watch.includes('wf-eta"'));               // no countdown in the Watchers section
   assert.ok(!wf.includes('Auto-Prestige'));
+  assert.ok(!wf.includes('Archaeology'));
+  assert.match(wf,/Helper on demand[\s\S]*on demand/);
   assert.match(wf,/Craft and Buy[\s\S]*42s/);
-  context.updateWorkflows({workflows_master_enabled:false,workflows:list});
+  context.updateWorkflows({workflows:list.map(w=>w.slug==='auto_prestige'||w.slug==='floor_manager'?{...w,inactive:true}:w)});
   assert.equal(elements.get('card-watch').style.display,'none');
-  assert.match(elements.get('wf-rows').innerHTML,/scheduler is off/);   // says why the list is empty
+  assert.ok(!elements.get('wf-rows').innerHTML.includes('Auto-Prestige'));
+  assert.match(elements.get('wf-rows').innerHTML,/on demand/);
 });
 
 test('stars tile tooltip lists each watcher with last hit, hits per hour and last error',()=>{

@@ -453,10 +453,11 @@ class PauseCommandTest(unittest.TestCase):
     def test_dispatch_handles_explicit_pause_and_resume(self):
         source = (ROOT / "bot_app.py").read_text(encoding="utf-8")
         self.assertIn('c in ("automation_pause_toggle", "automation_pause", "automation_resume")', source)
-        self.assertIn('want = (not state.automation_paused) if c == "automation_pause_toggle" else c == "automation_pause"',
-                      source)
+        self.assertIn("want = auto_resume.pause_command_wants_paused(c, state.automation_paused)", source)
         self.assertIn("auto_resume.note_pause(want)", source)
         self.assertIn("workflows_feature.note_pause_change()", source)
+        self.assertIn("start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)", source)
+        self.assertIn("if start_paused:\n        auto_resume.apply_startup_pause(start_paused, _dispatch)", source)
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ const WFE_IF_COLLAPSED_KEY = 'wfe.ifCollapsed';
 let wfeMaxIfDepth = 3;
 /* Set by collectWorkflows when a combinator's JSON does not parse; Save refuses. */
 let wfeCondJsonError = '';
-let wfeData = {}, wfeTpls = [], wfeHideInactive = (()=>{
+let wfeData = {}, wfeTpls = [], wfeWatchers = [], wfeHideInactive = (()=>{
   try { return localStorage.getItem(WFE_HIDE_INACTIVE_KEY) === '1'; } catch(e) { return false; }
 })();
 
@@ -370,11 +370,7 @@ const STEP_FIELDS = {
 const WF_META_FIELDS = [
   {k:'name',                  label:'Name',                  type:'text'},
   {k:'description',           label:'Description',           type:'text'},
-  {k:'interval_s',            label:'Interval (s)',          type:'num', step:1},
-  {k:'interval_variance_pct', label:'Variance % (blank=use global)', type:'num', step:1},
   {k:'enabled_default',       label:'Enabled on Startup',    type:'bool'},
-  {k:'manual_only',           label:'Manual Only',           type:'bool', hint:'Never run on the interval, even with Auto on: only the Run button or a trigger starts it (e.g. the Archaeology read).'},
-  {k:'display',               label:'Dashboard Display',     type:'select', options:['','watch'], blankLabel:'(countdown)', hint:'blank: a countdown row in the Workflows list. watch: a check-first workflow (its first step decides whether there is anything to do) shown in the Watchers section as "watching every N s, last hit, hits today" without a countdown. Scheduling and locking are the same.'},
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
@@ -429,12 +425,15 @@ function loadWorkflows(){
   Promise.all([
     fetch('/api/config/workflows/full').then(r=>r.json()),
     fetch('/api/config/templates').then(r=>r.json()),
+    fetch('/api/config/watchers').then(r=>r.json()).catch(()=>[]),
     fetch('/api/config/settings').then(r=>r.json()).catch(()=>null),
-  ]).then(([wf,tpls,cfg])=>{
+  ]).then(([wf,tpls,watchers,cfg])=>{
     const depth = parseInt(cfg && cfg.workflows && cfg.workflows.WORKFLOWS_MAX_IF_DEPTH);
     if(depth >= 1 && depth <= 6) wfeMaxIfDepth = depth;
     wfeData = (wf && typeof wf === 'object' && !wf.error) ? wf : {};
     wfeTpls = Array.isArray(tpls) ? tpls : [];
+    wfeWatchers = Array.isArray(watchers) ? watchers
+      : (watchers && Array.isArray(watchers.watchers) ? watchers.watchers : []);
     renderWorkflowEditor();
   }).catch(e=>{
     document.getElementById('wfe-container').innerHTML =
@@ -545,9 +544,37 @@ function collectWorkflows(){
       const ft = el.dataset.ftype;
       if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
       else if(ft==='num'){ v = (v===''?null:parseFloat(v)); }
-      else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy'||k==='interval_variance_pct'||k==='display') ? null : '';
+      else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy') ? null : '';
       wf[k] = v;
     });
+    /* Triggers: each rendered row is one watcher or the single timer. */
+    const triggerHost = body.querySelector ? body.querySelector('.wfe-triggers') : null;
+    if(triggerHost){
+      const triggers = [];
+      triggerHost.querySelectorAll('.wfe-trigger').forEach(row=>{
+        const field = k => {
+          const el = row.querySelector(`[data-wf-trigger="${k}"]`);
+          return el ? el.value : '';
+        };
+        if(field('kind') === 'timer'){
+          const every = field('every_s');
+          const trigger = {every_s: every === '' ? null : parseFloat(every)};
+          const variance = field('variance_pct');
+          if(variance !== '') trigger.variance_pct = parseFloat(variance);
+          triggers.push(trigger);
+        } else {
+          const trigger = {watcher: field('watcher').trim()};
+          const priority = field('priority');
+          if(priority) trigger.priority = priority;
+          const expires = field('expires_s');
+          if(expires !== '') trigger.expires_s = parseFloat(expires);
+          const cooldown = field('cooldown_s');
+          if(cooldown !== '') trigger.cooldown_s = parseFloat(cooldown);
+          triggers.push(trigger);
+        }
+      });
+      wf.triggers = triggers;
+    }
     /* All step field inputs have data-path = absolute dot-path like "3.jitter"
        or "3.branches.0.steps.1.roi". Parse path: last segment is the field key. */
     body.querySelectorAll('input[data-path], select[data-path], textarea[data-path]').forEach(el=>{
