@@ -57,7 +57,7 @@ class WatchLoopTest(unittest.TestCase):
             wait = watch_loop.tick()
         self.assertEqual(wait, 2.0)
         self.get_screen_mock.assert_not_called()
-        self.on_frame_mock.assert_not_called()
+        self.on_frame_mock.assert_called_once_with(None)
         self.assertIsNone(frames.latest())
         self.expire_mock.assert_called_once_with()
 
@@ -65,7 +65,7 @@ class WatchLoopTest(unittest.TestCase):
         self.get_screen_mock.return_value = (None, 0, 0)
         wait = watch_loop.tick()
         self.assertEqual(wait, 2.0)
-        self.on_frame_mock.assert_not_called()
+        self.on_frame_mock.assert_called_once_with(None)
         self.assertIsNone(frames.latest())
         self.expire_mock.assert_called_once_with()
 
