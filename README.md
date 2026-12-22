@@ -146,14 +146,14 @@ Select **Workflows** inside Configuration to manage definitions, including inact
 ### Create and edit
 
 1. Enter a name in **new workflow name** and select **+ New Workflow**, or duplicate an existing workflow with **⧉**.
-2. Expand its header. Set name, description, **Enabled on Startup**, **Manual Only** and its triggers: one or more watchers (with optional priority, expiry and cooldown) and at most one timer (every N seconds, optional variance).
+2. Expand its header. Set name, description, **Enabled on Startup** and its triggers: one or more watchers (with optional priority, expiry and cooldown) and at most one timer (every N seconds, optional variance).
 3. Add steps, choose templates and enter coordinates, thresholds and waits.
 4. Reorder with drag-and-drop or arrows. Add comments and temporarily disable steps with **◎**.
 5. Select **Save Workflows**, then **Reload**. Check the reload status before relying on the new definition.
 
 <img src="images/assets/readme-workflow-editor.jpg" width="680" alt="Expanded workflow with metadata, template-click steps and an If branch">
 
-Blank timer variance uses the global setting. **Manual Only** gives the workflow no timer (a Run click, watcher or feature trigger still starts it). **Inactive** excludes a definition from the dashboard's scheduled list; **Hide Inactive** only filters the editor list. Older saved definitions are translated when loaded: their interval becomes a timer, inactive or manual-only definitions drop it, and shipped watcher triggers are restored. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
+Blank timer variance uses the global setting. A workflow with no triggers runs only on demand (Run click, watcher or feature trigger). **Inactive** excludes a definition from the dashboard's scheduled list; **Hide Inactive** only filters the editor list. Older saved definitions are translated when loaded: their interval becomes a timer, inactive or previously manual-only definitions drop it, and shipped watcher triggers are restored. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
 
 ### Available step types
 

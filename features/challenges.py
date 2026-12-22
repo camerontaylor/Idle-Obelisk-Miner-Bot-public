@@ -1,7 +1,7 @@
 # features/challenges.py - passive "challenge ready" check on the mine frames
 """Owner 2026-12-09: a yellow dot on the main-menu button (and on the menu's
 Challenges tile) means the current challenge can be collected. The watcher
-reads the dot from the frame the Stars worker already took (no taps, no
+reads the dot from a frame the frame loop already captured (no taps, no
 lock) and triggers the helper workflow `challenge_claim`, which re-checks
 under the action lock: menu -> Challenges -> Complete Challenge -> close.
 

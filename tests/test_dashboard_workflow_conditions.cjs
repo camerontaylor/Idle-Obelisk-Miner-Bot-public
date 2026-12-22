@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[e]));
 
-function editor(bodies){
+function editor(bodies, withMutations){
   const toasts = [], posts = [];
   const context = vm.createContext({esc, jsArg: v=>JSON.stringify(v),
     localStorage:{getItem(){return null;}, setItem(){}},
@@ -20,6 +20,11 @@ function editor(bodies){
   });
   for(const file of ['core', 'render', 'if']){
     const source = readFileSync(join(__dirname, `../web/static/js/dashboard-workflow-editor-${file}.js`), 'utf8');
+    vm.runInContext(source, context);
+  }
+  if(withMutations){
+    const source = readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-mutations.js'), 'utf8')
+      .replace(/loadWorkflows\(\);\s*$/, '');
     vm.runInContext(source, context);
   }
   return {context, toasts, posts, run: code => vm.runInContext(code, context)};
@@ -248,5 +253,25 @@ test('trigger editor renders watcher and timer rows and collects every trigger f
     {every_s: 60},
     {watcher: 'exp_buff', priority: 'urgent', expires_s: 60},
     {watcher: 'star_buff_end', cooldown_s: 30},
+  ]);
+});
+
+test('a rejected second timer keeps the watcher edits and restores its selector', () => {
+  const ed = editor([], true);
+  ed.run(`wfeData={wf:{steps:[],triggers:[
+    {every_s:60},
+    {watcher:'exp_buff',priority:'urgent',expires_s:60,cooldown_s:30}]}}`);
+  const sel = {value:'timer'};
+  ed.context.sel = sel;
+  let collected = 0;
+  const original = ed.context.collectWorkflows;
+  ed.context.collectWorkflows = function(){ collected++; return original.apply(this, arguments); };
+  ed.run('onTriggerKindChange("wf", 1, "timer", sel)');
+  assert.equal(collected, 0);
+  assert.equal(sel.value, 'watcher');
+  assert.match(ed.toasts[0][0], /Only one timer/);
+  assert.deepEqual(JSON.parse(ed.run('JSON.stringify(wfeData.wf.triggers)')), [
+    {every_s: 60},
+    {watcher: 'exp_buff', priority: 'urgent', expires_s: 60, cooldown_s: 30},
   ]);
 });

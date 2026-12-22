@@ -86,19 +86,20 @@ function removeTrigger(slug, idx){
   renderWorkflowEditor(openState);
 }
 
-function onTriggerKindChange(slug, idx, wanted){
+function onTriggerKindChange(slug, idx, wanted, sel){
   const openState = _wfeGetOpenState();
-  const previous = JSON.parse(JSON.stringify((wfeData[slug]?.triggers || [])[idx] || {}));
+  const data = wfeData[slug];
+  if(wanted === 'timer' && Array.isArray(data?.triggers)
+     && data.triggers.some((t,i)=>i !== idx && t && t.every_s != null)){
+    const previous = data.triggers[idx];
+    if(sel) sel.value = previous && previous.every_s != null ? 'timer' : 'watcher';
+    showToast('Only one timer trigger per workflow', true);
+    return;
+  }
   collectWorkflows();
   const wf = wfeData[slug];
   if(!wf || !Array.isArray(wf.triggers)) return;
   if(wanted === 'timer'){
-    if(wf.triggers.some((t,i)=>i !== idx && t && t.every_s != null)){
-      wf.triggers[idx] = previous;
-      showToast('Only one timer trigger per workflow', true);
-      renderWorkflowEditor(openState);
-      return;
-    }
     wf.triggers[idx] = {every_s: 60};
   } else {
     wf.triggers[idx] = {watcher: wfeWatchers[0] || ''};

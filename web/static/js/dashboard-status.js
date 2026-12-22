@@ -440,7 +440,7 @@ function updateWorkflows(d) {
     if(_wfWatcherTrigger(wf) && !wf.inactive)continue;   /* shown in the Watchers section */
     /* Helpers stay hidden unless something triggers them (trigger queue) */
     if(wf.inactive && !wf.trigger_source && !wf.trigger_pending)continue;
-    const on=wf.enabled, active=on&&!wf.inactive&&!wf.manual_only;
+    const on=wf.enabled, active=on&&!wf.inactive;
     const trig=triggerInfo(wf);
     const hasTimer=_wfTimerTrigger(wf), hasTriggers=Array.isArray(wf.triggers)&&wf.triggers.length>0;
     const eta=wf.trigger_pending?'queued':(active
@@ -452,8 +452,8 @@ function updateWorkflows(d) {
     else rowCls+=' inactive';
     const sub = trig ? trig.sub : (hasTimer
       ? `${wf.step_count} step(s) \u00B7 ${Math.round(wf.interval_s)}s`
-      : (hasTriggers ? `${wf.step_count} step(s) \u00B7 on trigger` : (wf.manual_only ? `${wf.step_count} step(s) \u00B7 Run button only` : `${wf.step_count} step(s) \u00B7 on demand`)));
-    const auto = (wf.inactive || wf.manual_only) ? '' : `<button class="btn wf-auto ${on?'on':'off'}" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" aria-pressed="${on?'true':'false'}">Auto</button>`;
+      : (hasTriggers ? `${wf.step_count} step(s) \u00B7 on trigger` : `${wf.step_count} step(s) \u00B7 on demand`));
+    const auto = wf.inactive ? '' : `<button class="btn wf-auto ${on?'on':'off'}" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" aria-pressed="${on?'true':'false'}">Auto</button>`;
     html+=`<div class="${rowCls}">
       <div class="wf-info"${wf.description?` data-tip title="${esc(wf.description)}"`:''}><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
       <div class="wf-eta-box"${trig?` data-tip title="${esc(trig.title)}"`:''}><div class="wf-eta">${eta}</div><div class="wf-eta-sub">${esc(sub)}</div></div>

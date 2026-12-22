@@ -105,7 +105,7 @@ function renderTriggers(triggers, slug){
   list.forEach((t,idx)=>{
     const timer = !!t && t.every_s != null;
     h += `<div class="wfe-trigger" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px 0">`;
-    h += `<select data-wf-trigger="kind" onchange="onTriggerKindChange(${jsArg(slug)},${idx},this.value)">`
+    h += `<select data-wf-trigger="kind" onchange="onTriggerKindChange(${jsArg(slug)},${idx},this.value,this)">`
       + `<option value="watcher" ${timer?'':'selected'}>Watcher</option>`
       + `<option value="timer" ${timer?'selected':''}>Timer</option></select>`;
     if(timer){

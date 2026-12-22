@@ -69,7 +69,6 @@ def build_state_dict():
                 "description": wf.get("description", ""),
                 "order": int(wf.get("order", 999)),
                 "inactive": bool(wf.get("inactive", False)),
-                "manual_only": bool(wf.get("manual_only", False)),
                 "triggers": triggers,
                 "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
                 "enabled": bool(rt.get("enabled", False)),

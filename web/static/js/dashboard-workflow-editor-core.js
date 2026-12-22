@@ -371,7 +371,6 @@ const WF_META_FIELDS = [
   {k:'name',                  label:'Name',                  type:'text'},
   {k:'description',           label:'Description',           type:'text'},
   {k:'enabled_default',       label:'Enabled on Startup',    type:'bool'},
-  {k:'manual_only',           label:'Manual Only',           type:'bool', hint:'Never run on its timer, even with Auto on: only the Run button or a watcher/feature trigger starts it (e.g. the Archaeology read).'},
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},

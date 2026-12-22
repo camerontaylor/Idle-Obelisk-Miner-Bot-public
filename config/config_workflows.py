@@ -14,9 +14,6 @@ WF dict shape:
         "order":                 sort key for UI list (int, low = top)
         "enabled_default":       auto-enable on bot startup (bool)
         "inactive":              hide from scheduler entirely (bool, user toggle)
-        "manual_only":           never run on its timer, even with its Auto
-                                 switch on; only the dashboard's Run button or a
-                                 watcher/feature trigger starts it (bool, default False)
         "triggers":              list of {"watcher": name, "priority", "expires_s",
                                  "cooldown_s"} and at most one {"every_s": n,
                                  "variance_pct": p}; an empty list means only on demand
@@ -646,15 +643,14 @@ WORKFLOWS = {
         ],
     },
     # Owner 2026-12-20: read the Archaeology screens on demand (features/archaeology.py):
-    # "Don't have it scheduled. Have it run on demand." manual_only keeps it off
-    # the timer even if its Auto switch is turned on; run it with the dashboard's
-    # Run button (wf_run:arch_read). tools/arch_optimizer.py --from-game reads
-    # the result.
+    # "Don't have it scheduled. Have it run on demand." An empty triggers list
+    # keeps it off the timer whatever its Auto switch says; run it with the
+    # dashboard's Run button (wf_run:arch_read). tools/arch_optimizer.py
+    # --from-game reads the result.
     'arch_read': {
         'description': 'Main menu -> Archaeology: read the stats popup (level, highest stage, damage, stamina, chances), the stat split, every upgrade row level and the fragment balances; then main menu -> Cards: the four Archaeology cards. Saved to temp/archaeology/latest.json (+ a timestamped copy) for tools/arch_optimizer.py --from-game. On demand only; never taps a buy, stat or card button',
         'enabled_default': False,
         'inactive': False,
-        'manual_only': True,
         'triggers': [],
         'log_level': None,
         'log_level_busy': None,
@@ -1239,7 +1235,7 @@ WORKFLOWS = {
         ],
     },
     'catch_stars': {
-        'description': 'Off by default: the Stars worker (features/star_catcher.py) catches stars without the action lock. Kept for manual runs: three frames 0.25 s apart on the mine, tap moving gold pickups',
+        'description': 'Off by default: features/stars.py catches stars without the action lock. Kept for manual runs: three frames 0.25 s apart on the mine, tap moving gold pickups',
         'enabled_default': False,
         'inactive': False,
         'triggers': [{'every_s': 5, 'variance_pct': 0}],
@@ -2417,13 +2413,13 @@ def max_if_depth():
 def _translate_old_workflow(slug, workflow):
     """Translate one pre-triggers definition in place (docs/WATCHERS_PROPOSAL.md).
 
-    `inactive` or `manual_only` gives no timer; otherwise the old interval
-    fields become the timer trigger. The shipped definition's watcher triggers
-    are then added: the old form had no place for them, and when there are any
-    its `inactive` and `enabled_default` are the ones the watchers already
-    ignored today."""
+    `inactive` or an old `manual_only` field gives no timer; otherwise the old
+    interval fields become the timer trigger. The shipped definition's watcher
+    triggers are then added: the old form had no place for them, and when there
+    are any its `inactive` and `enabled_default` are the ones the watchers
+    already ignored today."""
     inactive = bool(workflow.get("inactive", False))
-    manual_only = bool(workflow.get("manual_only", False))
+    manual_only = bool(workflow.pop("manual_only", False))
     interval = workflow.pop("interval_s", 60.0)
     variance = workflow.pop("interval_variance_pct", None)
     workflow.pop("display", None)
@@ -2443,7 +2439,7 @@ def _translate_old_workflow(slug, workflow):
     workflow["triggers"] = triggers
 
 
-def _check_watcher_names(data):
+def check_watcher_names(data):
     """The engine checks watcher trigger names against features.watchers.NAMES."""
     from features.watchers import NAMES
     known = set(NAMES)
@@ -2465,7 +2461,7 @@ def load_workflow_definitions():
             if isinstance(workflow, dict) and "triggers" not in workflow:
                 _translate_old_workflow(slug, workflow)
     result = validate_workflows(data, max_if_depth=max_if_depth())
-    _check_watcher_names(result)
+    check_watcher_names(result)
     return result
 
 

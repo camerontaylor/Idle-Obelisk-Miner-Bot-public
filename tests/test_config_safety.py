@@ -108,6 +108,23 @@ class SalvageTests(unittest.TestCase):
             self.assertIn("freebies.FREEBIES_CHECK_INTERVAL_S", user_overrides.DROPPED)
             self.assertIn("no_such_section.X", user_overrides.DROPPED)
 
+    def test_retired_star_settings_load_silently_and_keep_other_overrides(self):
+        import warnings
+        from config import user_overrides
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_settings.json").write_text(
+                '{"star_stream":{"STAR_STREAM_MODE":"on"},'
+                '"star_catcher":{"STAR_CATCHER_SETTLE_S":0.6},'
+                '"stars":{"STAR_PREFER_ZONE":"deepest"}}')
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                loaded = load_user_settings(root)
+            self.assertEqual(caught, [])
+            self.assertEqual(user_overrides.DROPPED, {})
+            self.assertEqual(loaded["stars"]["STAR_PREFER_ZONE"], "deepest")
+
     def test_live_file_loads_without_drops(self):
         from config import user_overrides
         live = Path.home() / "repos/Idle-Obelisk-Miner-Bot/config/user_settings.json"
@@ -304,6 +321,25 @@ class AtomicStorageTests(unittest.TestCase):
 
 
 class ConfigApiSafetyTests(unittest.TestCase):
+    def test_save_rejects_an_unknown_watcher_without_writing(self):
+        api = helpers.load_module("safe_watcher_config_api", "web/config_api.py")
+        app = Flask(__name__)
+        app.register_blueprint(api.config_bp)
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
+                client = app.test_client()
+                bad = {"a": {"triggers": [{"watcher": "buff_bomb_rechage"}], "steps": []}}
+                response = client.post("/api/config/workflows/full", json=bad)
+                self.assertEqual(response.status_code, 400, response.get_json())
+                self.assertIn("unknown watcher", response.get_json()["error"])
+                self.assertFalse((root / "config" / "user_workflows.json").exists())
+                good = {"a": {"triggers": [{"watcher": "exp_buff"}], "steps": []}}
+                response = client.post("/api/config/workflows/full", json=good)
+                self.assertEqual(response.status_code, 200, response.get_json())
+                self.assertTrue((root / "config" / "user_workflows.json").exists())
+
     def test_invalid_payloads_and_disk_failures_never_overwrite_and_return_json(self):
         api = helpers.load_module("safe_config_api", "web/config_api.py")
         app = Flask(__name__)

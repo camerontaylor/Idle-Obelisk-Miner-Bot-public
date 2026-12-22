@@ -1533,7 +1533,8 @@ class PhaseSim:
             if self.stream_period is None:
                 return None
             img, before = self.frame                 # the frame arriving now (fresh by construction)
-            return img, before, self.clock["t"]
+            from core.frames import Frame
+            return Frame(img, None, True, before, self.clock["t"])
 
         def ptap(x, y, since, ms):
             io.sent.append(("ptap", x, y, ms))
@@ -1625,8 +1626,8 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(all(0.0 <= o <= 0.133 for o in offs), offs)
         self.assertEqual(sim.io.io["sleep"].__name__, "<lambda>")
 
-    def test_star_stream_frames_drive_the_sync(self):
-        """With the star stream running (a frame every 0.43 s) the worker
+    def test_frame_loop_frames_drive_the_sync(self):
+        """With the frame loop running (a frame every 0.43 s) the worker
         takes no capture of its own and still presses every tick."""
         sim = PhaseSim(capture=lambda rnd: rnd.uniform(0.20, 0.32), stream_period=0.43)
         with self.env() as env:
@@ -1642,7 +1643,7 @@ class PhaseTimingTest(unittest.TestCase):
         due; after a miss the worker captures itself and only probes the
         stream without waiting (review PR #12: a fixed wait lapsed the gates
         on every retry)."""
-        from features import star_stream
+        from features import watch_loop
         host = th._Host()
         calls = []
 
@@ -1653,25 +1654,28 @@ class PhaseTimingTest(unittest.TestCase):
         host.stream_live, host.stream_ts = True, time.time()
         self.assertIsNone(th._stream_frame(host, io))
         timeout, max_age = calls[0]
-        self.assertAlmostEqual(timeout, star_stream.PERIOD_S + th.STREAM_SLACK_S, delta=0.05)
+        self.assertAlmostEqual(timeout, watch_loop.PERIOD_S + th.STREAM_SLACK_S, delta=0.05)
         self.assertEqual(max_age, th.GATE_VALID_S)
         self.assertFalse(host.stream_live)
         self.assertIsNone(th._stream_frame(host, io))           # probing: no wait at all
         self.assertEqual(calls[1][0], 0.0)
-        frame = (np.zeros((4, 4, 3), np.uint8), 10.0, 10.2)
+        from core.frames import Frame
+        frame = Frame(np.zeros((4, 4, 3), np.uint8), None, True, 10.0, 10.2)
         self.assertEqual(th._stream_frame(host, {"stream": lambda a, t, m: frame})[1:], (10.0, 10.2))
         self.assertEqual((host.stream_ts, host.stream_live), (10.2, True))
 
     def test_a_stale_stream_frame_is_never_a_sync_frame(self):
-        """Review PR #12: after a pause or a long workflow the stream's last
-        frame can be minutes old; it must not run the gate chain, mark the
-        worker ready or re-anchor the clock. The real wait_frame with
+        """Review PR #12: after a pause or a long workflow the frame loop's
+        last frame can be minutes old; it must not run the gate chain, mark
+        the worker ready or re-anchor the clock. core.frames.wait_after with
         max_age GATE_VALID_S drops it and the worker captures itself."""
-        from features import star_stream
+        from core import frames
+        from core.frames import Frame
         now = time.time()
-        with mock.patch.object(star_stream, "_latest", (np.zeros((1600, 900, 3), np.uint8), now - 100.2, now - 100.0)):
+        stale = Frame(np.zeros((1600, 900, 3), np.uint8), None, True, now - 100.2, now - 100.0)
+        with mock.patch.object(frames, "_latest", stale):
             host = th._Host()
-            io = {"stream": star_stream.wait_frame, "screen": lambda: None}
+            io = {"stream": frames.wait_after, "screen": lambda: None}
             self.assertIsNone(th._stream_frame(host, io))
             host.stream_live, host.stream_ts = True, 0.0
             self.assertIsNone(th._stream_frame(host, io))
@@ -1685,14 +1689,14 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertEqual(host.phase_gate_until, 0.0)
 
     def test_a_stream_frame_off_the_mine_blocks_the_press(self):
-        """Reviewer's check: a star stream frame captured after the arming
+        """Reviewer's check: a frame captured after the arming
         frame and off the mine (a menu, a popup) blocks the press, lock-free."""
-        from features import star_stream
+        from core import frames
         sim = PhaseSim(capture=lambda rnd: 0.25)
         with self.env() as env:
             host = sim.run(4.0, env=env)
             self.assertTrue(sim.taps)
-            with mock.patch.object(star_stream, "_off_mine_ts", host.phase_gate_since + 0.01):
+            with mock.patch.object(frames, "_off_mine_ts", host.phase_gate_since + 0.01):
                 n = len(sim.taps)
                 for _ in range(20):                          # 0.2 s: the arming is still valid
                     sim.clock["t"] += 0.01

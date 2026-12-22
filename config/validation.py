@@ -299,8 +299,7 @@ SETTINGS = {
     "resource_panel": registry_rules("resource_panel"),
     "selling": registry_rules("selling"),
     "tuning": registry_rules("tuning"),
-    "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
-                     "STAR_CATCHER_SETTLE_S": number(0, 5)},
+    "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600)},
     "flight_recorder": {"FLIGHT_RECORDER_ENABLED": boolean,
                         "FLIGHT_RECORDER_SECONDS": number(5, 900),
                         "FLIGHT_RECORDER_MAX_FRAMES": number(1, 1000, integer=True),
@@ -608,7 +607,7 @@ def _validate_triggers(value, path):
 
 
 WF = {"name": text, "description": text, "order": number(-100000, integer=True),
-      "enabled_default": boolean, "inactive": boolean, "manual_only": boolean,
+      "enabled_default": boolean, "inactive": boolean,
       "ignore_action_lock": boolean, "yield_urgent": boolean,
       "triggers": _validate_triggers,
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),

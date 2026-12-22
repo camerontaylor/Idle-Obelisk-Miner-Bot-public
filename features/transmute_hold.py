@@ -1486,31 +1486,32 @@ def _shadow_close(host, clk, o, outcome, lo, hi, out):
 
 
 def _stream_frame(host, io):
-    """The next star stream frame for the phase sync, newer than the last
-    one used and at most GATE_VALID_S old: (img, before, arrived) on the
-    wall clock, or None (the worker captures itself). While the stream
-    delivers, the wait ends when its next frame is due (the last one's
-    arrival + star_stream.PERIOD_S + STREAM_SLACK_S); once it missed, the
-    worker captures itself and only probes the stream, without waiting, on
+    """The next frame-loop frame for the phase sync, newer than the last one
+    used and at most GATE_VALID_S old: (img, before, arrived) on the wall
+    clock, or None (the worker captures itself). While the loop delivers,
+    the wait ends when its next frame is due (the last one's arrival +
+    features.watch_loop.PERIOD_S + STREAM_SLACK_S); once it missed, the
+    worker captures itself and only probes the loop, without waiting, on
     every step until a fresh frame is there again (review PR #12: a fixed
     0.6 s wait lapsed the gates on every retry). io "stream" (tests) or
-    features/star_stream.wait_frame."""
-    from features import star_stream
+    core.frames.wait_after."""
+    from core import frames
+    from features import watch_loop
     wait = io.get("stream")
     if wait is None:
         if io.get("screen") is not None and io.get("default") is not True:
             return None                    # a test io without a stream: its own screen
-        wait = star_stream.wait_frame
+        wait = frames.wait_after
     now = time.time()
     if host.stream_live:
-        timeout = max(0.0, host.stream_ts + star_stream.PERIOD_S + STREAM_SLACK_S - now)
+        timeout = max(0.0, host.stream_ts + watch_loop.PERIOD_S + STREAM_SLACK_S - now)
     else:
         timeout = 0.0
     got = wait(host.stream_ts, timeout, GATE_VALID_S)
     if got is None:
         host.stream_live = False
         return None
-    img, before, ts = got
+    img, before, ts = got.img, got.before, got.ts
     host.stream_ts = ts
     host.stream_live = True
     return img, before, ts
@@ -1589,8 +1590,8 @@ def _sched_block(host, now):
     TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
     action lock and a waiting workflow (busy, rainbows ignored), the
     decision's hand still the pressed bomb on phase timing, the gates armed
-    by a frame no older than GATE_VALID_S, no star stream frame off the mine
-    since the arming frame (star_stream.off_mine_since, lock-free), and the
+    by a frame no older than GATE_VALID_S, no frame off the mine since the
+    arming frame (core.frames.off_mine_since, lock-free), and the
     readiness the acquire hook clears. The hard guarantee behind all of
     them is core/tapper.passive_tap's since rule: the press is dropped if any
     bot input went out after the arming frame's capture."""
@@ -1611,10 +1612,10 @@ def _sched_block(host, now):
     if now > getattr(host, "phase_gate_until", 0.0):
         return "gates not armed (no frame passed them within GATE_VALID_S)"
     try:
-        from features import star_stream
-        if star_stream.off_mine_since(host.phase_gate_since):
-            # a star stream frame captured after the arming frame was off the
-            # mine (a menu, a popup): no press until a frame passes the gates
+        from core import frames
+        if frames.off_mine_since(host.phase_gate_since):
+            # a frame captured after the arming frame was off the mine (a menu,
+            # a popup): no press until a frame passes the gates
             return "a stream frame was off the mine after the arming frame"
     except Exception:
         pass

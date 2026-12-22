@@ -129,7 +129,6 @@ def settings_defaults():
         "bombs": {},   # generated from config/registry.py below (keeps the section position)
         "star_catcher": {
             "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,
-            "STAR_CATCHER_SETTLE_S": s.STAR_CATCHER_SETTLE_S,
         },
         "flight_recorder": {
             "FLIGHT_RECORDER_ENABLED": s.FLIGHT_RECORDER_ENABLED,
@@ -691,8 +690,9 @@ def workflows_get():
 def workflows_save():
     """Save workflow definitions to user_workflows.json."""
     try:
-        from config.config_workflows import max_if_depth
+        from config.config_workflows import max_if_depth, check_watcher_names
         data = validate_workflows(request.json, max_if_depth=max_if_depth())
+        check_watcher_names(data)
         override_path = BASE_DIR / "config" / "user_workflows.json"
         atomic_write_json(override_path, data)
         _push_log("[CONFIG] Workflows saved - Use Reload to apply")

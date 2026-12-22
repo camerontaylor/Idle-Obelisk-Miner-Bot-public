@@ -203,14 +203,14 @@ test('live registry fields carry a live badge; sections with live fields come fi
   context.schema={floors:{label:'Floor priority',note:'',fields:[
     {key:'FLOOR_PRIORITY',kind:'choice',choices:['stars','contracts'],hint:'who decides',restart_required:false},
     {key:'BUY_ALL_PASSES',kind:'int',min:0,max:1000,hint:'passes',restart_required:false}]},
-    star_stream:{label:'Star stream',note:'',fields:[{key:'STAR_STREAM_MODE',kind:'choice',choices:['off','on'],hint:'mode',restart_required:true}]}};
-  vm.runInContext(`settingsSchema=schema;renderSettings({adb:{DEVICE:'x'},star_stream:{STAR_STREAM_MODE:'off'},
+    star_catcher:{label:'Stars',note:'',fields:[{key:'STAR_CATCHER_INTERVAL_S',kind:'int',min:0.5,max:600,hint:'mode',restart_required:true}]}};
+  vm.runInContext(`settingsSchema=schema;renderSettings({adb:{DEVICE:'x'},star_catcher:{STAR_CATCHER_INTERVAL_S:2},
     floors:{BUY_ALL_PASSES:2,FLOOR_PRIORITY:'stars'}})`,context);
   const html=container.innerHTML;
   assert.ok(html.indexOf('Floor priority')<html.indexOf('>adb<'));
   assert.ok(html.indexOf('cfg-floors-FLOOR_PRIORITY')<html.indexOf('cfg-floors-BUY_ALL_PASSES'));
   assert.match(html,/FLOOR_PRIORITY<\/span><span class="cfg-badge live"/);
-  assert.doesNotMatch(html,/STAR_STREAM_MODE<\/span><span class="cfg-badge live"/);
+  assert.doesNotMatch(html,/STAR_CATCHER_INTERVAL_S<\/span><span class="cfg-badge live"/);
   assert.match(html,/id="cfg-floors-BUY_ALL_PASSES"/);
 });
 

@@ -57,8 +57,7 @@ frames.off_mine_since(ts)                     # a frame captured after ts was of
 
 `before` is the time just before the capture; `core.tapper.passive_tap` needs it
 as `since`. `gray` and `on_mine` (0.6 ms together) are computed once by the loop,
-because almost every watcher needs them. `wait_after` and `off_mine_since` keep
-the exact semantics of `star_stream.wait_frame` and `off_mine_since`, which
+because almost every watcher needs them. `wait_after` and `off_mine_since` are the ones
 `features/transmute_hold.py` uses.
 
 `features/watch_loop.py` is one thread: capture, publish, run the due watchers,
@@ -199,7 +198,7 @@ toggle command and tile go.
 - **The switch means: its triggers fire.** Off, neither the watcher nor the timer
   starts it. Run now, a `trigger_workflow` / `call_workflow` step and a feature's
   own `queue_run` (Grainbow, a delve claim, the Founders follow-up) still do.
-- **Every run restarts the `every_s` clock,** whatever started it, so the Freebies
+- **Every top-level run restarts the `every_s` clock,** whatever started it, so the Freebies
   safety net is 3 h after the last visit, as today.
 - **While paused, a hit starts nothing** and starts no cooldown; watchers only
   record. A condition that still holds is seen again within `every_s` of the
@@ -233,7 +232,7 @@ toggle command and tile go.
 - **`floor_manager` switched off** also stops its watchers. This replaces the rule of
   2026-12-12 that a watcher starts it whatever its switch says. (It is on.)
 - **Old definitions** are translated when loaded, for `config/user_workflows.json`:
-  `inactive` or `manual_only` gives no timer whatever `interval_s` says, otherwise
+  `inactive` or the old `manual_only` gives no timer whatever `interval_s` says, otherwise
   `interval_s` and `interval_variance_pct` become an `every_s` entry; `display` is
   dropped. Then the watcher triggers of the shipped definition with the same slug
   are added. If there are any, `inactive` and `enabled_default` are taken from the
@@ -302,7 +301,7 @@ replaces**; there is no clean-up stage at the end.
 | PR | Content | Needs | State |
 |---|---|---| --- |
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - | merged 2026-12-22 (#135) |
-| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates | 0 | in progress |
+| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`, draft PR; simulated tests only).** | 0 | in progress |
 | 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | PR #137 open (draft) |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 | open |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
@@ -324,15 +323,24 @@ cannot be confused.
   capture (push, floor offers, tap checks, hold, `watchers.tick`, taps). PR 3
   replaces that call with the watch list.
 - The loop calls `action_hold.expire()` on every pass, also after a failed capture.
-  `stars` resets its buffer and tracks, and ends a hold, when the previous frame is
-  more than 1 s older than this one, and on an error. Otherwise a rainbow hold could
-  keep the action lock.
+  On a failed capture (any error up to the finished frame) or an emulator restart it
+  calls `stars.on_frame(None)`: `stars` ends a hold and resets its buffer, tracks
+  and `frame_ts` at once, with status "no screenshot" / "emulator restarting".
+  `stars` also resets when the previous frame is more than 1 s older than this
+  one, and on an error. Otherwise a rainbow hold could keep the action lock.
 - After a failed capture the next one starts 2 s later, as today.
 - Kept: the slot name `star_stream_scr`, the `state.star_catcher_*` fields, the
   `star_catcher_toggle` command and the `star_catcher` state block. Removed:
   `STAR_STREAM_MODE`, `STAR_CATCHER_SETTLE_S` and the old `grainbow` watcher.
   `STAR_CATCHER_INTERVAL_S` stays as the watcher tick until PR 3.
 - `SCREENSHOT_VIEWER_FILES` changes in PR 5, when the last worker slot goes.
+- Built 2026-12-22 on branch `frame-loop/1-loop`: all notes above hold. The
+  rainbow hold asks for the faster frame with `watch_loop.hurry()`; the
+  `grainbow` watcher was removed. Tests: `tests/test_frames.py`,
+  `tests/test_watch_loop.py`, `tests/test_stars.py` replace
+  `tests/test_star_stream.py` and `tests/test_star_catcher.py`; the grainbow
+  watcher test in `tests/test_drone_pause.py` went with the watcher. No live
+  run yet.
 
 ### Notes for PR 2
 

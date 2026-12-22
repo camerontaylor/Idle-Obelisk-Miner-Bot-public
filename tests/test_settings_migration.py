@@ -77,6 +77,8 @@ EXPECTED_RETIRED = {
     ('tuning', 'SUIT_SWAP_MIN_INTERVAL_S'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
     ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
+    ('star_stream', 'STAR_STREAM_MODE'),
+    ('star_catcher', 'STAR_CATCHER_SETTLE_S'),
 }
 
 
@@ -117,7 +119,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 17)
+        self.assertEqual(len(EXPECTED_RETIRED), 19)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 

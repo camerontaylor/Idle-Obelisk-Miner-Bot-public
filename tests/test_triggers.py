@@ -468,7 +468,7 @@ class ManualRunQueueTests(unittest.TestCase):
 
     def test_a_manual_click_keeps_manual_semantics(self):
         self.w.cfg_wf.WORKFLOWS["manual_wf"] = {
-            "name": "Manual", "manual_only": True, "enabled_default": False,
+            "name": "Manual", "triggers": [], "enabled_default": False,
             "steps": [dict(TAP, x=7)]}
         seen = {}
         real = self.w._run_workflow
@@ -539,6 +539,9 @@ class TriggerValidationTests(unittest.TestCase):
 
 class WatcherTriggerTests(unittest.TestCase):
     setUp = TriggerQueueTests.setUp
+    helper = TriggerQueueTests.helper
+    make_ready = TriggerQueueTests.make_ready
+    assert_not_waiting = TriggerQueueTests.assert_not_waiting
 
     def add(self, slug, triggers, enabled=True, **extra):
         wf = {"enabled_default": enabled, "triggers": triggers, "steps": [dict(TAP, x=3)], **extra}
@@ -587,10 +590,147 @@ class WatcherTriggerTests(unittest.TestCase):
         with patch.object(self.w, "queue_run", return_value=True) as queued:
             self.w.on_watcher_hit("x", "one")
             self.w.on_watcher_hit("x", "two")
-            queued.assert_called_once_with("w", priority="normal", expires_s=None, source="watcher x")
+            queued.assert_called_once_with("w", priority="normal", expires_s=None,
+                                           source="watcher x", origin="watcher")
             rt["watcher_fired_ts"]["x"] -= 16
             self.w.on_watcher_hit("x", "three")
             self.assertEqual(queued.call_count, 2)
+
+    def test_refused_queue_does_not_start_the_cooldown(self):
+        wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}])
+        with patch.object(self.w, "queue_run", return_value=False):
+            self.w.on_watcher_hit("x", "hit")
+        self.assertNotIn("x", rt.get("watcher_fired_ts", {}))
+
+    def test_a_normal_trigger_is_listed_as_waiting_only_after_a_busy_attempt(self):
+        self.helper("t")
+        self.w.queue_run("t")
+        self.assert_not_waiting("t")
+        with self.w.state.ingame_action_lock:
+            self.w._scheduler_tick()
+        self.assertEqual(self.w.state.workflows["t"]["last_status"], "busy")
+        self.assertIn("t", self.w.state.workflows_waiting)
+        self.assertIn("t", self.w.state.workflows_waiting_since)
+        self.assertNotIn("t", self.w.state.workflows_waiting_urgent)
+        self.make_ready("t")
+        self.w._scheduler_tick()
+        self.assert_not_waiting("t")
+        self.assertEqual(self.w.state.workflows["t"]["run_count"], 1)
+
+    def test_switch_off_cancels_then_drops_a_watcher_triggered_run(self):
+        self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}],
+                 steps=[dict(TAP, x=3), dict(TAP, x=4)])
+        rt = self.w.state.workflows["floor_manager"]
+        switched = [False]
+
+        def tap(*args, **kwargs):
+            if not switched[0]:
+                switched[0] = True
+                self.w.on_watcher_hit("x", "second")
+                self.assertIn("floor_manager", self.w._triggers)
+                self.w.toggle_wf("floor_manager")
+            return True
+
+        self.w.tap.side_effect = tap
+        with patch.object(self.w, "_save_auto"):
+            self.w.on_watcher_hit("x", "first")
+            self.w._scheduler_tick()
+            self.assertEqual(self.w.tap.call_count, 1)
+            self.assertEqual(rt["last_status"], "cancelled")
+            self.assertFalse(rt["enabled"])
+            self.assertIn("floor_manager", self.w._triggers)
+            self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+        self.assertTrue(any("Auto is off -> dropped" in m for m in self.logs), self.logs)
+
+    def test_switch_off_cancels_then_drops_a_watcher_queued_during_a_timer_run(self):
+        self.add("timer_wf", [{"every_s": 60}, {"watcher": "x", "cooldown_s": 0.0}],
+                 steps=[dict(TAP, x=3), dict(TAP, x=4)])
+        rt = self.w.state.workflows["timer_wf"]
+        rt["next_due_ts"] = time.time() - 1
+        switched = [False]
+
+        def tap(*args, **kwargs):
+            if not switched[0]:
+                switched[0] = True
+                self.w.on_watcher_hit("x", "hit")
+                self.assertIn("timer_wf", self.w._triggers)
+                self.w.toggle_wf("timer_wf")
+            return True
+
+        self.w.tap.side_effect = tap
+        with patch.object(self.w, "_save_auto"):
+            self.w._scheduler_tick()
+            self.assertEqual(self.w.tap.call_count, 1)
+            self.assertEqual(rt["last_status"], "cancelled")
+            self.assertFalse(rt["enabled"])
+            self.assertIn("timer_wf", self.w._triggers)
+            self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+
+    def test_switch_off_drops_a_busy_watcher_run_when_the_lock_frees(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        with self.w.state.ingame_action_lock:
+            self.w.on_watcher_hit("x", "hit")
+            self.w._scheduler_tick()
+            self.assertEqual(rt["last_status"], "busy")
+            with patch.object(self.w, "_save_auto"):
+                self.w.toggle_wf("floor_manager")
+        self.make_ready("floor_manager")
+        self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+        self.assert_not_waiting("floor_manager")
+
+    def test_switch_off_while_paused_drops_the_watcher_run_after_resume(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        self.w.on_watcher_hit("x", "hit")
+        self.w.state.automation_paused = True
+        self.w._scheduler_tick()
+        with patch.object(self.w, "_save_auto"):
+            self.w.toggle_wf("floor_manager")
+        self.w.state.automation_paused = False
+        self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(self.w._triggers, {})
+        self.assertEqual(rt["last_status"], "off")
+
+    def test_explicit_queue_run_merged_into_a_watcher_entry_still_runs_with_auto_off(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        with self.w.state.ingame_action_lock:
+            self.w.on_watcher_hit("x", "hit")
+            self.assertTrue(self.w.queue_run("floor_manager", source="a feature"))
+            self.assertEqual(self.w._triggers["floor_manager"]["origin"], "feature")
+            with patch.object(self.w, "_save_auto"):
+                self.w.toggle_wf("floor_manager")
+        self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(rt["last_status"], "ok")
+
+    def test_manual_click_merged_into_a_watcher_entry_still_runs_with_auto_off(self):
+        wf, rt = self.add("floor_manager", [{"watcher": "x", "cooldown_s": 0.0}])
+        self.w.on_watcher_hit("x", "hit")
+        self.assertTrue(self.w.manual_trigger("floor_manager"))
+        self.assertEqual(self.w._triggers["floor_manager"]["origin"], "manual")
+        with patch.object(self.w, "_save_auto"):
+            self.w.toggle_wf("floor_manager")
+        self.w._scheduler_tick()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertEqual(rt["last_status"], "ok")
+
+    def test_auto_off_between_the_due_check_and_the_start_drops_the_timer_run(self):
+        wf, rt = self.add("w", [{"every_s": 60}], enabled=True)
+        rt["next_due_ts"] = time.time() - 1
+        with patch.object(self.w, "_wf_auto_enabled", side_effect=[True, True, False]):
+            self.w._scheduler_tick()
+        self.w.tap.assert_not_called()
+        self.assertEqual(rt["last_status"], "off")
+        self.assertTrue(any("Auto is off -> dropped" in m for m in self.logs), self.logs)
 
     def test_a_triggered_run_restarts_the_timer_clock(self):
         wf, rt = self.add("mixed", [{"every_s": 60}, {"watcher": "x"}])

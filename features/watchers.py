@@ -1,9 +1,9 @@
 # features/watchers.py - one host loop for passive screen checks (experiment)
 """Watchers: detection separated from action (docs/WATCHERS_PROPOSAL.md).
 
-A Watcher is a named detector that runs on a shared frame. The host (today
-the Stars worker, features/star_catcher.py, every STAR_CATCHER_INTERVAL_S)
-calls tick() once per check with the frame it already took; tick() works out
+`features/stars.py` calls tick() on frames from `features/watch_loop.py`:
+every STAR_CATCHER_INTERVAL_S for all watchers, every mine frame for the
+fast ones. tick() works out
 which watchers are due, computes `on_mine` once if any due watcher needs it,
 and runs their detect() in registration order. A watcher never holds the
 action lock.
@@ -39,7 +39,7 @@ NAMES = (
     "star_buff_start", "star_buff_end", "exp_buff", "starburst_buff",
     "buff_bomb_recharge", "buff_zone_capture", "stats_panel_closed",
     "challenge_ready", "prestige_level", "freebie_gauge", "super_star_log",
-    "rainbow_burst_log", "drone_pause", "grainbow", "resource_panel",
+    "rainbow_burst_log", "drone_pause", "resource_panel",
 )
 
 

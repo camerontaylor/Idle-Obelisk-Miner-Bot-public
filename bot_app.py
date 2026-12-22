@@ -60,8 +60,8 @@ def run():
     state.founders_enabled = bool(getattr(_settings_mod, "FOUNDERS_ENABLED", False))
     state.notices_enabled = bool(getattr(_settings_mod, "NOTICES_ENABLED", False))
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
-    from config import user_overrides
-    start_paused = not user_overrides.startup_workflows_enabled(_settings_mod.BASE_DIR)
+    from features import auto_resume
+    start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
     state.detect_floor_enabled = bool(getattr(_settings_mod, "DETECT_FLOOR_ENABLED", True))
     state.star_catcher_enabled = bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True))
@@ -80,7 +80,8 @@ def run():
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
     from features import emulator_restart as emulator_restart_feature
-    from features import star_catcher as star_catcher_feature
+    from features import watch_loop as watch_loop_feature
+    from features import stars as stars_feature
     from features import mine_holds as mine_holds_feature
     from features import transmute_hold as transmute_hold_feature
     from features import overlay_guard as overlay_guard_feature
@@ -95,7 +96,7 @@ def run():
     floor_auto_feature.start()
     items_feature.start()
     emulator_restart_feature.start()
-    star_catcher_feature.start()
+    watch_loop_feature.start()
     mine_holds_feature.start()
     transmute_hold_feature.start()
     overlay_guard_feature.start()
@@ -127,7 +128,7 @@ def run():
         elif c == "notices_toggle":
             notices_feature.toggle()
         elif c == "star_catcher_toggle":
-            star_catcher_feature.toggle()
+            stars_feature.toggle()
         elif c == "smart_craft_toggle":
             smart_craft_feature.toggle()
         elif c == "detect_level_toggle":
@@ -141,10 +142,7 @@ def run():
         elif c in ("automation_pause_toggle", "automation_pause", "automation_resume"):
             # The dashboard sends the explicit commands: a toggle sent twice (double tap,
             # two browsers, a buffered resend after a reconnect) would undo itself.
-            want = (not state.automation_paused) if c == "automation_pause_toggle" else c == "automation_pause"
-            from features import auto_resume
-            if c == "automation_resume":
-                auto_resume.clear_startup_pause()
+            want = auto_resume.pause_command_wants_paused(c, state.automation_paused)
             if want == state.automation_paused:
                 bot_log("[PAUSE] already " + ("paused" if want else "running"))
                 return
@@ -171,9 +169,7 @@ def run():
         # Unknown commands are logged only — no-op.
 
     if start_paused:
-        from features import auto_resume
-        auto_resume.hold_startup_pause()
-        _dispatch("automation_pause")
+        auto_resume.apply_startup_pause(start_paused, _dispatch)
 
     while True:
         try:

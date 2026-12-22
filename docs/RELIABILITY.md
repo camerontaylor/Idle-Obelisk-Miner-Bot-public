@@ -183,7 +183,7 @@ each step failure and each completed run.
 | `click_loop` | 12 / last 15 taps, 180 s | ALAS's rule: one name 12 times, or two names 6 each. A workflow that completes removes its taps from the history (ALAS clears its record once a page is reached). |
 | `step_loop` | 30 entries / 60 s | one workflow step (slug, depth, index, type) entered that often. |
 | `step_abort_loop` | 3 aborts / 15 min | one workflow step aborted its workflow that often. |
-| `no_progress` | 5 min | Auto WF on, not paused, game running, and the monitor (every 15 s, newest cached frame, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. |
+| `no_progress` | 5 min | the workflow's Auto on, not paused, game running, and the monitor (every 15 s, newest cached frame, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. |
 
 Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
 the star catcher's passive taps, `catch_moving`, Grainbow holds and auto-fire

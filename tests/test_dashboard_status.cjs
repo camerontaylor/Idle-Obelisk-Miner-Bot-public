@@ -205,7 +205,7 @@ test('a manual Run click on the queue reads "manual run" and keeps the row queue
   const {elements,context}=workflowHarness();
   const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
   context.updateWorkflows({workflows:[
-    {...base,slug:'arch_read',name:'Archaeology: read stats',manual_only:true,
+    {...base,slug:'arch_read',name:'Archaeology: read stats',
      trigger_source:'dashboard',
      trigger_pending:{source:'dashboard',priority:'normal',manual:true,age_s:5,attempts:1,last:'busy'}},
     {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'dashboard',
