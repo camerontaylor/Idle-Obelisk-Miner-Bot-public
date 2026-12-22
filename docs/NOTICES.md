@@ -9,7 +9,7 @@ startup is under Startup Defaults. Save settings and restart to apply them.
 The **Notices** row under Home → Features shows the unacknowledged inbox count
 (also as a badge on the **More** tab, where the inbox card is),
 last successful detection scan age (including checks without a match), and next
-scan countdown. Timing uses one muted gray line, matching the Level tile:
+scan countdown. Timing uses one muted gray line, as the feature rows do:
 `next 38m22s · 1m22s ago`. A timestamp tooltip gives the last scan's local date/time.
 Busy locks, unavailable frames and failed detection do not advance the last-scan
 timestamp. The count shares the inbox refresh and updates immediately on local

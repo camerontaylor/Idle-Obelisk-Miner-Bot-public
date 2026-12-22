@@ -628,12 +628,14 @@ never read at import time).
 
 ## Dashboard Scan Countdowns
 
-The Freebie, Lootbug, Founders, Level and Notices status tiles use a fixed,
+The Freebie, Lootbug, Founders and Notices status tiles use a fixed,
 single-line footer: a slim progress track and compact `m:ss` / `h:mm:ss`
 countdown. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
+The Level tile has no countdown: its watcher runs every 5 s and the tile shows the
+reading with its last-detection age (or `Setup` / the last error) in a plain muted line.
 The Notices tile shows red `OFF` while disabled and the saved notice count while
 enabled. The inbox count and saved notices remain available while disabled.
-Level setup issues use `Setup`. Last-detection/scan ages and errors remain in
+Level setup issues use `Setup` in that plain footer. Last-detection/scan ages and errors remain in
 the footer tooltip and accessible label instead of extending the tile height.
 All visible countdown text stays dim grey, including Ready; status colors apply
 to the bar. Countdown initialization replaces the entire footer even when a

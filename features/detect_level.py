@@ -247,7 +247,6 @@ def level_detect(frame):
     still runs once per 60 s. Returns None: this watcher records a fact."""
     if not getattr(state, "detect_level_enabled", True):
         state.current_level = None
-        state.detect_level_next_check_ts = 0.0
         return None
     if frame is None or getattr(frame, "img", None) is None:
         return None
@@ -331,7 +330,6 @@ def toggle() -> bool:
     new = not bool(getattr(state, "detect_level_enabled", True))
     state.detect_level_enabled = new
     if new:
-        state.detect_level_next_check_ts = 0.0
         _reset_watchers()
     else:
         state.current_level = None

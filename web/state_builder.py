@@ -129,8 +129,6 @@ def build_state_dict():
                 "last_ts": float(getattr(state, 'current_level_ts', 0.0)),
                 "last_age": (int(now - getattr(state, 'current_level_ts', 0.0))
                              if getattr(state, 'current_level_ts', 0.0) > 0 else None),
-                "next_check_ts": float(getattr(state, 'detect_level_next_check_ts', 0.0)),
-                "next_check_remaining": max(0, int(getattr(state, 'detect_level_next_check_ts', 0.0) - now)),
                 "last_error": getattr(state, 'detect_level_last_error', ""),
             },
             # The mine HUD's "Currencies" panel (features/currency_panel.py): the
