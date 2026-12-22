@@ -3224,6 +3224,18 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Sign rotation false hits after Founders crate claims (live saturn, 2026-12-23):
+  six `[FLOORS] the sign on floor F changed` hits occurred within 4 s of
+  `[FOUNDERS] tap sent` or `claimed` in the rotated live logs: 01:56:42 floor
+  59, 02:49:42 floor 42, 04:38:23 floor 58, 06:25:02 floor 41, 06:25:24 floor
+  47 and 07:19:09 floor 41. In every case the star-panel reads before and after
+  show the same sign (e.g. floor 41 virgo at 06:21:20, 06:25:04 and 06:25:56;
+  floor 47 cancer maxed at 06:21:20 and 06:25:56). The saved 04:38:20 and
+  04:38:25 screenshots both show floor 58 Virgo in the HUD glyph crop (x48-82,
+  y526-552), while the 04:38:23 hit fell during the 3x Experience buff/crate
+  reward animation. The detector is unchanged; a future fix should ignore HUD
+  sign frames during Founders claim/reward effects or require the sign to stay
+  different after the animation.
 - Sell page row templates (2026-12-18): `images/workflows/menu/this_prestige/sell/`
   has `row_<ore>_tpl.png` only for Lapis through Frostbite. Icebloom, Pinguinus
   and Macawrock..Pinnaclite need templates cut from a live Sell page frame

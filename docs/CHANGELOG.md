@@ -10,6 +10,65 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-23
+
+### PR #142 review round 2 (code through `24617d25`; branch `frame-loop/7-audit`)
+
+- Problem: a second review round found watcher error limits still spammed when
+  the error text varied, input-sent accounting counted a pass abandoned for a
+  rerun, self-recording steps lost their hit decisions, a yielded feature or
+  manual run ended as `ok` after only part of its work, the drone-suit doc
+  overstated the two-slot rules, the watch-list how-to missed a test table,
+  switches lost keyboard focus when disabled, and the Statistics card header
+  wrapped its buttons inside the card toggle. A live regression also showed a
+  Founders-queued `bomb_basic_rotation_all` yielding to an overlapping
+  `floor_manager` and reporting `ok` without finishing. Separately, live
+  `sign_rotation` hits immediately after crate claims were investigated.
+- Change:
+  - **Watcher error logs:** log one error line per watcher per minute
+    regardless of message text, naming the latest error and how many were
+    skipped; error counters still count every failure. `16c87ead`; docs updated.
+  - **Input accounting:** count an input only after pause, lock and rerun
+    checks pass; clear abandoned-pass input state before rerunning. `fdb1350c`.
+  - **Self-recording hits:** keep a self-recording step's own hit decision
+    instead of overwriting it with the watcher or fallback text. `576b7318`.
+  - **Yielded feature/manual runs:** a queued feature or manual run that yields
+    to urgent workflow work stays queued and retries after it, at most twice
+    and never past expiry; its origin, priority, claim token, expiry and hit
+    decisions are preserved and hits are recorded once on the final pass.
+    Timer/watcher runs keep their existing `ok` behavior. `39d5c484`; tests and
+    docs updated.
+  - **Drone suit docs:** limit the Elixir-every-row and one-suit-swap claims to
+    three slots; two-slot runs wear the first two suits. `8deffa4c`.
+  - **Watch-list how-to:** consolidate `ORDER`, `EVERY_S`, `NEEDS_MINE`,
+    `CHECKS` and `SPEC` into one `TABLE` and update the how-to accordingly.
+    `15cbb46c`; throwaway add-a-watcher copy passes 18 tests.
+  - **Statistics card header:** make only the title (with its collapse marker)
+    the toggle button; Gem, Actions and the info control sit beside it, not
+    inside it. Native buttons handle Enter/Space without a duplicate key
+    handler. `b538d8b6`; checked at 360 px.
+  - **Switch debounce:** use `aria-disabled` instead of the native `disabled`
+    property, keeping keyboard focus while the existing per-command 1.5 s
+    debounce suppresses repeated taps. `24617d25`.
+  - **Sign-rotation investigation (no detector change):** six live
+    `sign_rotation` hits fell within 4 s of Founders taps/claims, and before
+    and after star-panel reads show unchanged signs; recorded in
+    `docs/DEVELOPMENT_NOTES.md` as false hits from the crate reward animation.
+- Verified:
+  - Python modules alone: `test_watchers` (11), `test_watch_list` (18),
+    `test_triggers` (65), `test_workflow_engine` + `test_workflow_safety`
+    (74), `test_autoplay` (182); how-to throwaway copy `test_watch_list`
+    (18).
+  - JavaScript: `node --test tests/*.cjs` (111 passed), including new card and
+    title-button tests.
+  - Dashboard preview: 360 px layout has no horizontal overflow, title and
+    controls are separate; a visited workflow switch keeps focus through the
+    debounce and row re-render (`aria-disabled` true, native `disabled` false).
+- Unverified / open: simulated tests, probes and preview only; no live bot,
+  device or live dashboard check. P3-8 (`catch_stars`) awaits the owner;
+  P3-10 (test-only refusal in production save) is intentionally kept. The
+  `sign_rotation` detector is left unchanged until the owner chooses a fix.
+
 ## 2026-12-22
 
 ### Final frame-loop audit fixes (code `c0612267`; branch `frame-loop/7-audit`, PR #142)
