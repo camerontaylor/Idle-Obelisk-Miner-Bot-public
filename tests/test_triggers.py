@@ -623,6 +623,18 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertTrue(self.w.queue_run("w", source="feature"))
         self.assertIn("w", self.w._triggers)
 
+    def test_inactive_workflow_skips_a_watcher_hit_but_still_runs_manually(self):
+        wf, rt = self.add("inactive_wf", [{"watcher": "x", "cooldown_s": 0.0}],
+                          inactive=True)
+        self.w.on_watcher_hit("x", "hit")
+        self.assertEqual(self.w._triggers, {})
+        self.assertNotIn("watcher_fired_ts", rt)
+        self.w.tap.assert_not_called()
+        self.assertTrue(self.w.manual_trigger("inactive_wf"))
+        self.w._scheduler_tick()
+        self.w.tap.assert_called_once()
+        self.assertEqual((rt["run_count"], rt["last_status"]), (1, "ok"))
+
     def test_notices_more_continuation_keeps_watcher_origin_and_auto_off_stops_it(self):
         self.add("notices", [{"watcher": "notice_visible", "cooldown_s": 0.0}],
                  steps=[{"type": "dismiss_notices"}])

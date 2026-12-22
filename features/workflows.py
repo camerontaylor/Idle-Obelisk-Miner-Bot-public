@@ -4850,6 +4850,8 @@ def on_watcher_hit(name: str, hit=None):
     for slug, wf in list(known.items()):
         if not isinstance(wf, dict):
             continue
+        if wf.get("inactive"):
+            continue
         matching = [t for t in (wf.get("triggers") or [])
                     if isinstance(t, dict) and t.get("watcher") == name]
         if not matching:
