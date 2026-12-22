@@ -303,7 +303,7 @@ replaces**; there is no clean-up stage at the end.
 |---|---|---| --- |
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - | merged 2026-12-22 (#135) |
 | 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates | 0 | in progress |
-| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | in progress |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | PR #137 open (draft) |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 | open |
 | 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
 | 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) | open |
@@ -351,6 +351,8 @@ cannot be confused.
 
 - The sign rotation keeps its own `queue_run` until PR 3 (then `floor_manager`,
   urgent, 60 s), and `freebie_gauge` keeps `freebies.request_visit` until PR 5.
+  Its old watcher cooldown is now checked inside `request_visit`
+  (`FREEBIES_CHECK_INTERVAL_S_FIRST`).
 - The switch is `_wf_auto_enabled`: the strategy for the six policy workflows, fail
   closed. Both prestige gates stay as they are, the one in `queue_run` for
   `auto_prestige` and the one in `_run_workflow` for `prestige`. Removing the master

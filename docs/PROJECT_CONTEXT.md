@@ -437,8 +437,9 @@ conditions read these values.
   settings section `detect_floor`; startup switch `detect_floor_enabled`.
   The older floor helpers (`floors._max_floor`, `floors.current_floor()`,
   `targets._farm_floor`) are unchanged and do not read it yet.
-- **Workflows:** individual intervals and random variance, automatic/manual
-  execution, master switch, per-workflow activation, status and counters.
+- **Workflows:** per-workflow `triggers` (watcher hits and at most one timer
+  with optional random variance), automatic/manual execution, per-workflow
+  Auto and activation, status and counters. There is no master switch.
   Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `click_rotating`, `wait`,
   `rainbow_check`, `call_workflow`, `trigger_workflow`, `hold_and_wiggle` and
   `if` (plus the game-specific steps of this fork).
@@ -481,12 +482,12 @@ conditions read these values.
   workflows. `urgent` triggers are listed in `state.workflows_waiting` /
   `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft
   yields at once); queued manual clicks are listed in `state.workflows_waiting`
-  / `_since` only, and every listed run is removed on run, expiry, drop,
-  reload or master off. The Smart Craft `retry_waiting_now()` also wakes busy
+  / `_since` only, and every listed run is removed on run, expiry, drop or
+  reload. The Smart Craft `retry_waiting_now()` also wakes busy
   triggers and clicks. A manual click keeps manual semantics (takes the action
   lock at its start, runs regardless of the Auto switch or `manual_only`) and
-  is only rejected (toast) for master OFF or an unknown slug; master OFF also
-  drops every queued run. No payload: the target checks the screen itself.
+  is only rejected (toast) for an unknown slug. No payload: the target checks
+  the screen itself.
   Load-time validation rejects every
   `trigger_workflow` cycle (through `call_workflow` and `if` branches; disabled
   steps ignored). Log lines: `'<slug>' queued by <source> (<priority>; N in the
@@ -497,14 +498,37 @@ conditions read these values.
   expired ...`, `manual '<slug>' dropped (...)`. The dashboard shows a
   triggered helper with "on trigger: <source>" or a manual run as "manual
   run", its last wait and outcome (runtime only, reset by a bot restart).
-  **Watchers section** (stage 2): a workflow with `"display": "watch"` (a
-  check-first workflow) is listed under Watchers as "watching every 60 s · last
-  hit 12 min ago · N today" without a countdown; scheduling and locking are
-  unchanged. A hit is a run in which a check step found something to do
-  (`prestige_check` due, `star_floor` moved, `exp_autofire` switched,
-  `target_upgrade` armed / moved / bought) or a top-level `if` matched a
-  branch (not inside a called helper). Logged as `[WATCH] <slug>: hit (...)`
-  and kept in `temp/watch_hits.json` across restarts.
+  **Workflow triggers** (2026-12-22, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)
+  PR 2): each definition has `triggers`, a list of watcher triggers (`watcher`,
+  optional `priority`, `expires_s`, `cooldown_s` default 15) and at most one
+  timer (`every_s`, optional `variance_pct`); the old `interval_s`,
+  `interval_variance_pct`, `display` and worker-trigger fields are rejected.
+  Load and reload check watcher names against `features.watchers.NAMES` and
+  translate an old saved definition: an active timed workflow's interval
+  becomes a timer, inactive and `manual_only` definitions drop the timer, and
+  the shipped watcher triggers for that slug are restored (adding watchers
+  also takes the shipped `inactive` and `enabled_default`); a saved
+  `temp/workflow_auto.json` choice still wins. Each workflow's Auto switch
+  controls its watcher and timer triggers only; turning Auto off cancels the
+  workflow only if it is the running top-level workflow. A Run click, a
+  feature `queue_run` and `trigger_workflow` still start it. `manual_only`
+  blocks the timer, not watcher or feature triggers. A watcher calls
+  `workflows.on_watcher_hit(watcher, hit)`, which checks the Auto switch and
+  pause, applies the trigger cooldown (a paused hit sets no cooldown), then
+  calls `queue_run(..., source="watcher <name>")`. Auto-off blocks hits; a
+  direct `queue_run` still works. Watcher hits and timer runs record hits and
+  lateness; `temp/watch_hits.json` holds `[WATCH]` hit records and `_note_hit`
+  records across restarts. The saved startup default `workflows_enabled: false` starts
+  the bot paused and auto-resume stays off until a manual Resume (saved
+  definitions and the key stay readable; there is no dashboard master switch).
+  **Watchers section** (stage 2): a workflow with a watcher trigger is listed
+  under Watchers as "watching every 60 s · last hit 12 min ago · N today"
+  without a countdown; scheduling and locking are unchanged. A hit is a run in
+  which a check step found something to do (`prestige_check` due, `star_floor`
+  moved, `exp_autofire` switched, `target_upgrade` armed / moved / bought) or a
+  top-level `if` matched a branch (not inside a called helper). Logged as
+  `[WATCH] <slug>: hit (...)` and kept in `temp/watch_hits.json` across
+  restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
   step comments, disabled steps and hierarchical template selection.
   `dashboard-workflow-editor.js` is an intentionally retained placeholder;
@@ -1023,9 +1047,10 @@ rationale is not documented:
   the bomb rotation workflows (Bomb-Rotation, its fire and gem-chain helpers,
   Cherry spend). Not for workflows that must close a page they opened
   (`event_collect` ends its visit inside its step instead).
-- Turning the workflow master switch OFF rejects manual clicks (toast), clears
-  every queued run (manual clicks and triggers) and cooperatively cancels
-  running flows. An in-flight ADB call is not interrupted immediately.
+- Turning a running workflow's Auto switch OFF cooperatively cancels only that
+  top-level workflow; a different workflow, a queued click or a feature trigger
+  is not cancelled, and a direct Run click still starts an Auto-off workflow.
+  An in-flight ADB call is not interrupted immediately.
   Subworkflow calls have recursion protection and a configurable depth limit
   (default 5); If blocks are limited to one level.
 - Logging routes: `FULL` = file and UI, `TXT` = file, `UI` = UI only.
