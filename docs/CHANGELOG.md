@@ -114,6 +114,41 @@ Local, unversioned changes (`config/user_workflows.json`,
   tests OK. The reviewer's 30-minute `buybox` simulation improved from 106
   runs / 530 taps / 87% lock held to 40 runs / 200 taps / 31% lock held.
   Simulated only; no live device, game or bot run.
+- Review round 3 (`08b68256`): Problem: 46 tests in 13 modules wrote into
+  the worktree's `temp/` files; a failed worker Auto write still migrated
+  `startup_defaults` out of `user_settings.json` and could lose a saved
+  worker choice; Lootbug could tap after cancellation during detection,
+  before popup close, before a banked `All` tap and before the normal
+  Lootbug tap; an exhausted banked run left the Buy dialog visible to the
+  watcher; a Notices failure after some dismissals lost their hit record;
+  and the Notices cadence and first-input lock exception were documented
+  wrongly or incompletely.
+- Change: `tests/frame_helpers.isolate_temp` points `settings.TEMP_DIR` at
+  a scratch directory for the affected test classes, `_store` tests redirect
+  the Auto file, and `_write_auto_data` refuses the repository's
+  `temp/workflow_auto.json` under `OBELISK_NO_DEVICE=1` while redirected
+  test paths still write. `seed_saved_auto` returns an `AutoSeedResult`
+  with `persisted`; `strategy.ensure_store` postpones
+  `settings_migration.migrate_file` until the seed is persisted and logs
+  the postponement. Lootbug checks cancellation at the four new points
+  and suppresses an open Buy dialog after a banked exhausted search;
+  `_step_dismiss_notices` records completed dismissals in a `finally`
+  block with `outcome` defaulting to `failed`. Corrected
+  [AUTOPLAY.md](AUTOPLAY.md) and [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)
+  to the 30 s `notice_visible` watcher, documented the failed-archive lock
+  exception in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), and noted that a
+  missing or invalid workflow file at startup selects built-in definitions
+  in [RELIABILITY.md](RELIABILITY.md). `WATCHERS_PROPOSAL.md`'s row (`300 s`
+  now, `30` new) is accurate and was left as the design record.
+- Tests: 107 tests in `test_workflow_auto_seed`, `test_lootbug`,
+  `test_strategy_store` and `test_workflow_hit_accounting` OK; a grouped
+  run of the 17 affected modules 2368 tests OK; the 69-module write audit
+  2357 tests OK with no `WRITE` line and identical `temp/` and `config/`
+  snapshots; all 87 dashboard JavaScript tests OK. Named isolated module
+  runs all passed; `test_autoplay` hit the existing timing-only
+  `EventSlotsTest.test_next_frame_is_taken_during_the_hold` on one loaded
+  run and passed in the broad run and a lone rerun. Simulated only; no
+  live device, game or bot run.
 
 ### Frame-loop facts review fixes (PR #140 review; code `fd4c7a96`, `365aff6f`, `0edd98a5`, `e3f85f7a`, `4d0a9034`, `7e389294`)
 
