@@ -1923,7 +1923,7 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   worker now looks again once with fresh frames after one settle period
   (branch `exp/star-eval`).
 
-### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05; watch list since PR 3, 2026-12-22)
+### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05; watch list since PR 3 and frame-loop facts since PR 4, 2026-12-22)
 - **Watch list** (`features/watch_list.py`, `features/watchers.py`). The frame
   loop calls `watch_list.run(frame)` once per captured Frame. `watchers.run`
   calls each due watcher's `check(frame)` in list order; a `Watcher` has
@@ -1932,17 +1932,55 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   cooldown, `queue_run`). `register`, `unregister`, `registered`, `get`, `tick`,
   `act`, `fast`, `observe_only` and the old trigger fields are gone.
   `watch_list.names()` is the caller API for trigger validation; the old
-  `watchers.NAMES` shim is gone. PR 3 order: `stars`,
-  `floor_banner`, `sign_rotation`, `prestige_level`, `star_buff_start`,
+  `watchers.NAMES` shim is gone. PR 4 order: `game_running`, `stars`,
+  `floor_banner`, `sign_rotation`, `floor_look`, `level`, `prestige_level`,
+  `star_buff_start`,
   `star_buff_end`, `exp_buff`, `buff_bomb_recharge`, `starburst_buff`,
   `resource_panel`, `buff_zone_capture`, `drone_pause`, `super_star_log`,
   `rainbow`, `stats_panel_closed`, `challenge_ready`, `freebie_gauge`.
-  `stars` and `floor_banner` have `needs_mine=False`.
+  `game_running`, `stars` and `floor_banner` have `needs_mine=False`.
+  `game_running` (every 1.5 s) is the only row checked while the game is
+  recorded as not running; the others get their `on_gap` hook. It tolerates
+  a template miss for 45 s; `is_game_running()` reads the recorded fact
+  (False when no Frame is within 15 s) and only `force=True` captures.
+  `level` runs every 5 s and is the only HUD digit reader; it feeds
+  `run_tracker.note_level` once and keeps the 60 s XP sample and 120 s stale
+  limit. `floor_look` checks every second and keeps the 10 s picture
+  comparison internally. `detect_level` and `detect_floor` have no worker
+  threads now; `start()` loads templates/profiles only.
 - A `Frame` of `None` or a pass while the game is not running calls each
   watcher's optional `on_gap` hook instead of its check. `stars.on_gap()`
   resets the stream and releases a rainbow hold (the old `stars.on_frame(None)`
   call). A raising check is logged and counted while the other watchers run; a
   check over 150 ms logs with the watcher name at most once a minute.
+  `stars.check` logs, resets and re-raises an error so the watch-list error
+  counter sees it.
+- Frame-loop snapshot consumers:
+  - Floor Auto reads `frames.latest(max_age=FLOOR_AUTO_CHECK_INTERVAL_S)` every
+    5 s; after `wake()` it waits with `frames.wait_after(wake_ts, timeout=WAKE_RETRY_S,
+    max_age=5.0)` so a pre-wake frame cannot confirm the old floor. No frame is
+    `unknown (no frame)`; the confirm/tap still captures `floor_auto_scr`.
+  - The stuck guard monitor reads `frames.latest(max_age=CHECK_S * 2)` and logs
+    one `[STUCK] no new frame for 60 s` warning when `frames.age() >= 60`;
+    emulator restart or a fresh frame re-arms it.
+  - Items `_level_capped()` reads `frames.latest(max_age=120.0)` and treats no
+    frame as capped (no Strawberries).
+  - The notices Test detection endpoint reads
+    `frames.latest(max_age=NOTICES_SCREEN_REUSE_AGE_S)`; no frame returns
+    503 and there is no capture fallback.
+- PR 4 removed `core.screen_cache.get_latest_cached_screen` and its slot
+  ranking; `latest_cached_png` finds the newest published slot file itself.
+  Retired settings: `RUNNING_CHECK_CACHE_AGE_S`, `RUNNING_ACCEPT_SLOTS`,
+  `DETECT_LEVEL_INTERVAL_S`, `DETECT_LEVEL_CACHE_MAX_AGE_S`,
+  `DETECT_LEVEL_OWN_SCREEN_SLOT`, `DETECT_LEVEL_ACCEPT_SLOTS`,
+  `DETECT_FLOOR_CACHE_MAX_AGE_S`, `DETECT_FLOOR_ACCEPT_SLOTS`.
+  `NOTICES_SCREEN_REUSE_AGE_S` remains for the notices test frame limit.
+- PR 4 tests: `test_detect_level`, `test_detect_floor`, `test_game_state`,
+  `test_watch_list`, `test_floor_auto`, `test_stuck_guard`, `test_items`,
+  `test_notices`, `test_screen_cache`, `test_screenshot_consumers`,
+  `test_settings_migration`, `test_autoplay`, `test_stars`, `test_replay`, and
+  new `test_bot_app_startup` (feature start hooks arm without removed worker
+  threads). All simulated; not run live.
 - To add a watcher: add a check function and a `Watcher` row to
   `features/watch_list.py` in run order, then add its name to the workflow's
   `triggers` in `config/config_workflows.py`. There is no observe-only mode;
@@ -2029,7 +2067,7 @@ ok-script (frame-source testing); written from scratch.
   frames in order (bundle manifest order with an optional `--slot` filter, a
   PNG directory in name order, or a file list). `Replay` installs it in
   `core/screen_cache` (`get_screen`/`capture_screen` advance,
-  `get_cached_screen`/`get_latest_cached_screen` return the current frame) and
+  `get_cached_screen` returns the current frame) and
   an input sink in `core/tapper`, so neither ADB nor `temp/` is touched;
   `settings.TEMP_DIR` points at a scratch directory meanwhile (Targets'
   `targets.json` and crops follow it). `time.time` is replaced by a virtual

@@ -280,21 +280,22 @@ class RunTrackerTest(unittest.TestCase):
                 self.assertFalse(floors.veinmorph_wanted(25, applied="transmuter", count=500))   # star preference only
 
     def test_prestige_level_watcher_hits_at_the_mode_level(self):
-        """Owner 2026-12-11: the passive level read on stream frames queues
-        auto_prestige once the mode's prestige level is reached (after min run).
-        Since phase 0 a hit also needs the prestige interlock (auto_prestige
-        on): the watcher must never start a prestige by itself."""
+        """Owner 2026-12-11: the passive check on frame-loop frames queues
+        auto_prestige once the mode's prestige level is reached (after min
+        run). The separate `level` watcher reads the digits and feeds the run
+        tracker; this check only compares the snapshot with the target. A hit
+        also needs the prestige interlock (auto_prestige on): the watcher must
+        never start a prestige by itself."""
         from features import detect_level, floors
         snap = {"best_level": 137, "run_s": 700.0}
-        with patch.object(detect_level, "parse_level", return_value=(137, "")), \
-                patch.object(run_tracker, "note_level") as noted, \
+        with patch.object(state, "current_level", 137), \
+                patch.object(state, "current_level_ts", 100.0), \
                 patch.object(run_tracker, "snapshot", side_effect=lambda: dict(snap)), \
                 patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": True}}, create=True):
             with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
                 self.assertIn("137", detect_level.prestige_level_detect(
                     make_frame(np.zeros((1600, 900), np.uint8))))
-                noted.assert_called()
                 snap["run_s"] = 300.0
                 self.assertIsNone(detect_level.prestige_level_detect(
                     make_frame(np.zeros((1600, 900), np.uint8))))
@@ -310,8 +311,8 @@ class RunTrackerTest(unittest.TestCase):
         """Phase 0 (inv. 5.7): off means no hit, even in happybot above the
         mode's prestige level after the minimum run."""
         from features import detect_level, floors
-        with patch.object(detect_level, "parse_level", return_value=(200, "")), \
-                patch.object(run_tracker, "note_level"), \
+        with patch.object(state, "current_level", 200), \
+                patch.object(state, "current_level_ts", 100.0), \
                 patch.object(run_tracker, "snapshot", return_value={"best_level": 200, "run_s": 900.0}), \
                 patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True), \
@@ -339,6 +340,7 @@ class RunTrackerTest(unittest.TestCase):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
         run_tracker._run.update(best_level=130, last_levelup_ts=start + 1500)
+        state.current_level = 130
         state.current_level_ts = start + 1600
         due, why = run_tracker.prestige_due(now=start + 1600)       # stall 100 s < 120 s minimum
         self.assertFalse(due, why)
@@ -350,6 +352,7 @@ class RunTrackerTest(unittest.TestCase):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
         run_tracker._run.update(best_level=40, last_levelup_ts=start)
+        state.current_level = 40
         state.current_level_ts = start + 3000
         self.assertFalse(run_tracker.prestige_due(now=start + 3000)[0])
         run_tracker._run.update(best_level=130)
@@ -360,8 +363,11 @@ class RunTrackerTest(unittest.TestCase):
 
     def test_mark_prestige_resets_best_level(self):
         self.feed([140, 141, 142])
+        state.current_level, state.current_level_ts = 142, 2000.0
         run_tracker.mark_prestige()
         self.assertEqual(run_tracker._run["best_level"], 0)
+        self.assertIsNone(state.current_level)
+        self.assertEqual(state.current_level_ts, 0.0)
 
 
 class EventSlotsTest(unittest.TestCase):
@@ -2125,17 +2131,19 @@ class StarBuffParkTest(unittest.TestCase):
     def test_floor_auto_wake_retries_with_fresh_frames(self):
         from features import floor_auto
         floor_auto._urgent_until = 0.0
+        floor_auto._wake_ts = 0.0
         floor_auto._wake_evt.clear()
         floor_auto.wake()
         self.assertTrue(floor_auto._wake_evt.is_set())
         self.assertGreater(floor_auto._urgent_until, time.time())
         with mock.patch.object(floor_auto, "is_game_running", return_value=True), \
                 mock.patch.object(floor_auto, "_blocked", return_value=""), \
-                mock.patch.object(floor_auto, "get_cached_screen") as cached, \
-                mock.patch.object(floor_auto, "get_screen", return_value=(None, 0, 0)):
+                mock.patch.object(floor_auto.frames, "wait_after", return_value=None) as wait:
             self.assertEqual(floor_auto.check_once(), "unknown (no frame)")
-            cached.assert_not_called()                            # no frame from before the park
+            wait.assert_called_once_with(floor_auto._wake_ts, timeout=floor_auto.WAKE_RETRY_S,
+                                         max_age=5.0)                 # ignores a frame from before the wake
         floor_auto._urgent_until = 0.0
+        floor_auto._wake_ts = 0.0
         floor_auto._wake_evt.clear()
 
     def test_star_buff_template_on_real_frames(self):
@@ -2706,6 +2714,17 @@ class RainbowFramesTest(unittest.TestCase):
         self.publish(["plain"] * 3, start=102.0)
         self.assertEqual(self.check("plain", 103.0), (None, 0.0))
         self.assertIsNone(self.catcher._rainbow_since)
+
+    def test_a_partly_rainbow_set_ends_the_time_but_still_hits(self):
+        for mixed in (["rainbow", "rainbow", "plain"], ["plain", "rainbow", "rainbow"],
+                      ["rainbow", "plain", "rainbow"], ["rainbow", "plain", "plain"],
+                      ["plain", "rainbow", "plain"]):
+            with self.subTest(mixed=mixed):
+                self.publish(["rainbow"] * 3, start=100.0)
+                self.assertEqual(self.check("rainbow", 101.0), ("rainbow start", 1.0))
+                self.publish(mixed, start=102.0)
+                self.assertEqual(self.check(mixed[-1], 103.0), ("rainbow burst", 0.0))
+                self.assertIsNone(self.catcher._rainbow_since)
 
     def test_few_off_mine_or_slow_frames_leave_the_rainbow_state_unchanged(self):
         self.publish(["rainbow"] * 3, start=100.0)

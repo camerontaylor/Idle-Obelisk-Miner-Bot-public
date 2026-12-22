@@ -9,10 +9,11 @@ switch, pause and cooldown rules and queues the workflows that name it.
 
 A watcher never holds the action lock. One that raises is logged and counted,
 and the other watchers still run. A check longer than SLOW_S is logged with
-its name, at most once a minute per watcher. A frame of None (no capture) or
-a pass while the game is not running calls each watcher's optional `on_gap`
-instead of its check; the star watcher uses that to reset at once and release
-a rainbow hold.
+its name, at most once a minute per watcher. A frame of None (no capture)
+calls each watcher's optional `on_gap`. While the game is not running only
+the `game_running` check runs (so it can turn tracking back on); the other
+watchers get their `on_gap` hooks, and the star watcher uses that to reset
+at once and release a rainbow hold.
 """
 import collections
 import time
@@ -72,29 +73,38 @@ def _error(w: Watcher, exc: Exception, now: float) -> None:
 
 
 def _gap(watchers, now: float) -> dict:
-    """No frame or the game is not running: call the optional on_gap hooks."""
+    """No frame: call the optional on_gap hooks."""
     for w in watchers:
-        if w.on_gap is None:
-            continue
-        try:
-            w.on_gap()
-        except Exception as exc:
-            _error(w, exc, now)
+        _gap_hook(w, now)
     publish(watchers, now)
     return {}
+
+
+def _gap_hook(w, now: float) -> None:
+    if w.on_gap is None:
+        return
+    try:
+        w.on_gap()
+    except Exception as exc:
+        _error(w, exc, now)
 
 
 def run(watchers, frame, now: Optional[float] = None) -> dict:
     """Run the due watchers of `watchers` on one Frame in list order.
 
-    Returns {name: hit} for the watchers that hit. Frame None or game not
-    running calls only on_gap hooks (star state still resets, handles release).
+    Returns {name: hit} for the watchers that hit. Frame None calls only
+    on_gap hooks. While the game is not running only game_running runs; the
+    other watchers get on_gap (star state still resets, handles release).
     """
     now = time.time() if now is None else now
-    if frame is None or not bool(getattr(state, "game_running", False)):
+    if frame is None:
         return _gap(watchers, now)
+    was_running = bool(getattr(state, "game_running", False))
     hits = {}
     for w in watchers:
+        if not was_running and w.name != "game_running":
+            _gap_hook(w, now)
+            continue
         if not w.due(now):
             continue
         if w.needs_mine and not frame.on_mine:

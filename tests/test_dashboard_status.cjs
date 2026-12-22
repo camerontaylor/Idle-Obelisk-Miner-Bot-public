@@ -55,16 +55,31 @@ test('long countdowns stay compact and error details remain accessible as plain 
 test('status updates retain unchanged value markup and countdown nodes across all scan tiles',()=>{
   const h=harness(),scan={enabled:true,next_check_ts:500,next_check_remaining:60};
   const state={game_running:true,
-    detect_level:{...scan,armed:true,current:226,last_age:8},
+    detect_level:{enabled:true,armed:true,current:226,last_age:8},
     detect_floor:{...scan,current:60,last_age:3,source:'move',profiles:2}};
   h.status(state);
-  const value=h.elements.get('s-level-val'),countdown=h.elements.get('s-level-next');
+  const value=h.elements.get('s-level-val'),countdown=h.elements.get('s-floor-next');
   assert.equal(value.writes,1);assert.equal(countdown.writes,1);
-  state.detect_level.next_check_remaining=30;h.status(state);
+  const floorTime=countdown.querySelector('.scan-time');
+  state.detect_floor.next_check_remaining=30;h.status(state);
   assert.equal(value.writes,1);assert.equal(countdown.writes,1);
-  assert.equal(countdown.querySelector('.scan-time').textContent,'0:30');
+  assert.equal(floorTime.textContent,'0:30');
+  const level=h.elements.get('s-level-next');
+  assert.equal(level.textContent,'last detection 8s ago');             // no countdown
+  assert.equal(level.querySelector('.scan-time'),null);
   state.detect_level.armed=false;h.status(state);
-  assert.equal(h.elements.get('s-level-next').querySelector('.scan-time').textContent,'Setup');
+  assert.equal(level.textContent,'Setup');
+  assert.equal(level.querySelector('.scan-time'),null);
+});
+
+test('the floor tile keeps its countdown',()=>{
+  const h=harness(),scan={enabled:true,next_check_ts:500,next_check_remaining:60};
+  h.status({detect_level:{enabled:true,armed:true,current:226,last_age:8},
+    detect_floor:{...scan,current:42,stale:false,source:'preview',profiles:2,checks:{}}});
+  const floor=h.elements.get('s-floor-next');
+  assert.equal(floor.querySelector('.scan-time').textContent,'1:00');
+  assert.equal(floor.querySelector('.scan-fill').style.transform,'scaleX(0.0000)');
+  assert.equal(h.elements.get('s-level-next').querySelector('.scan-time'),null);
 });
 
 test('a stuck post-resume floor read appears in the floor tile tooltip',()=>{

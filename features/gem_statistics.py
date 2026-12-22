@@ -39,7 +39,7 @@ def _empty_data(start=0, reset=0):
 class GemStatistics:
     def __init__(self):
         self._lock = threading.Lock()
-        self._active = False  # Explicitly enabled by the Freebies worker lifecycle.
+        self._active = False  # Explicitly enabled by the Freebies workflow switch.
         self._session_uptime = 0
         self._session_gems = 0
         self._last_monotonic = time.monotonic()

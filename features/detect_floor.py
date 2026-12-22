@@ -8,9 +8,9 @@ tracked from three kinds of evidence:
 Banner (exact)
     Every floor change - floor Auto descending, a contract floor jump, a
     floor tap - shows a banner for about a second: zone name, "Floor NN"
-    and the ore split. The worker checks every fresh cached frame (about
-    twice a second, no capture) for the "Floor" word and reads the number
-    with the "floor" digit font (core/digit_reader.py). Over the main menu,
+    and the ore split. The `floor_banner` watcher checks every frame the
+    frame loop publishes for the "Floor" word and reads the number with
+    the "floor" digit font (core/digit_reader.py). Over the main menu,
     the Event screen and other menu pages the same banner sits in the
     top-left corner (2026-12-15, BANNER_SITES), also for about a second.
 
@@ -21,8 +21,9 @@ Events (exact)
     prestige. Nothing here opens the panel itself.
 
 Looks (ore pair, between banners)
-    A banner can fall between two frames, so every DETECT_FLOOR_INTERVAL_S a
-    hue/saturation histogram of the play area (ROI) is compared with
+    A banner can fall between two frames, so the `floor_look` watcher runs
+    every second and every DETECT_FLOOR_INTERVAL_S compares a
+    hue/saturation histogram of the play area (ROI) with
     per-floor profiles. It tells the zone and the ore pair apart reliably
     (119 of 122 sweep frames; Space floors, whose background scrolls, are
     the weak spot) but not the odd and even floor of one pair (80/20 vs
@@ -43,8 +44,8 @@ Rules
     - The last floor is saved in temp/floor_state.json and restored as stale
       after a restart, until a banner, an event or a look confirms it.
 
-Read-only: the worker reuses cached screenshots (or captures its own slot
-for looks) and never takes the action lock or taps.
+Read-only: both watchers use the Frame the watch list offers, never capture
+and never take the action lock or tap.
 """
 import json
 import os
@@ -57,18 +58,14 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
-from core.game_state import is_game_running
 from core.image_io import read_image
-from core.screen_cache import get_latest_cached_screen, get_screen
 
-_SCR_SLOT_DEFAULT = "floor_scr"
 SIGNATURE = "hs30x8-v1"         # bump when signature() changes; old profiles are ignored
 SAMPLE_SCALE = 0.5              # samples keep the ROI at half size
 SAMPLES_PER_FLOOR = 6           # learned samples kept per floor (newest win)
 MOVE_SETTLE_S = 4.0             # floor-change banner fades before a sample
 PENDING_EXPIRE_S = 45.0         # give up on a sample nobody could take
 MAX_FLOOR = 999
-BANNER_POLL_S = 0.5             # banner check cadence (cached frames only)
 BANNER_TPL = "floors/banner_floor_word_tpl.png"   # the word "Floor" on the banner
 BANNER_ROI = (300, 330, 520, 420)  # where the word sits (x 386 or 394, y 368)
 BANNER_ANCHOR = (386, 368)      # the word of a two-digit banner on the mine; BANNER_BOX etc. are drawn from it
@@ -93,10 +90,7 @@ BANNER_DOUBT_S = 30.0           # a doubtful deep banner waits this long for a c
 NEW_FLOOR_FRAMES = 3            # full mine frames kept per floor without a shipped profile
 AUDIT_KEEP = 100                # frames kept in temp/floor_audit/ (panel reads that disagreed)
 
-_thread = None
-_thread_started = False
-_stop_evt = threading.Event()
-_wake_evt = threading.Event()
+_started = False
 _lock = threading.Lock()
 
 _profiles = {}        # floor -> [np.ndarray signature]
@@ -109,11 +103,8 @@ _banner_tpl = None
 _banner_refs = None        # floor -> (box, split) half-size crops from images/floors/banners.npz
 _banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
 _banner_doubt = None        # (floor, frame time) of a deep jump read once, waiting for a second frame
-_last_banner_frame = 0.0   # capture time of the last frame checked for a banner
 _last_mine_frame = None    # last mine frame a look or banner check saw (for audit saves)
-_stream_frame = None       # (capture ts, img) newest frame the watch list offered
 _banner_lock = threading.Lock()  # the worker and the star stream both read banners
-STREAM_FRAME_MAX_AGE_S = 10.0    # a look uses an offered frame up to this old
 
 
 def _log(msg, level=None):
@@ -456,7 +447,6 @@ def note(floor, source="event", img=None):
     now = time.time()
     settle = MOVE_SETTLE_S if source in ("move", "banner", "contract") else 0.0
     _pending = (floor, now + settle, now + PENDING_EXPIRE_S)
-    _wake_evt.set()
 
 
 def note_panel(img_bgr, source="panel"):
@@ -606,24 +596,6 @@ def read_banner(img_bgr):
     return floor if 1 <= floor <= MAX_FLOOR else None
 
 
-def _accept_slots():
-    return list(getattr(s, "DETECT_FLOOR_ACCEPT_SLOTS",
-                        ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr", "star_scr", _SCR_SLOT_DEFAULT]))
-
-
-def _newest_mtime(slots):
-    """Capture time of the newest frame in `slots`, including a gRPC frame
-    whose slot file is still being written (core/screen_cache.slot_time)."""
-    from core.screen_cache import slot_time
-    newest = 0.0
-    for slot in slots:
-        try:
-            newest = max(newest, slot_time(slot))
-        except (OSError, ValueError):
-            continue
-    return newest
-
-
 def _banner_parts(img_bgr, x, y=BANNER_ANCHOR[1]):
     dx, dy = _banner_shift(x, y)
     out = []
@@ -748,34 +720,17 @@ def _consider_banner(img, frame_ts, on_mine=None):
         return floor
 
 
-def _check_banner():
-    """Read the newest cached frame (never capture) when a slot file changed
-    since the last check. Returns the floor read or None."""
-    global _last_banner_frame
-    slots = _accept_slots()
-    newest = _newest_mtime(slots)
-    if newest <= _last_banner_frame:
-        return None
-    _last_banner_frame = newest
-    img, _w, _h, _slot, _age = get_latest_cached_screen(slots, 3.0, color=True)
-    if img is None:
-        return None
-    return _consider_banner(img, newest)
-
-
 def offer_frame(frame):
     """A frame the watch loop captured (every ~0.43 s). The floor-change
     banner shows for about a second, so the worker's own reads (every
     ~15 s on a climb) caught 9 of 38 banners (2026-12-11 11:16-11:20); the
     stream sees most of them, often on two frames in a row, which also
-    satisfies the deep-jump second-frame rule. The frame is kept for looks
-    too. Never raises: the caller is the watch list."""
-    global _stream_frame
+    satisfies the deep-jump second-frame rule. Never raises: the caller is
+    the watch list."""
     try:
         img, ts, on_mine = frame.img, frame.ts, frame.on_mine
         if img is None or getattr(img, "ndim", 0) != 3 or not getattr(state, "detect_floor_enabled", True):
             return None
-        _stream_frame = (float(ts), img)
         return _consider_banner(img, float(ts), on_mine)
     except Exception as e:
         _log(f"[FLOOR] stream frame failed: {type(e).__name__}: {e}")
@@ -883,32 +838,20 @@ def _look(img_bgr):
     return action
 
 
-def _get_frame(fresh=False):
-    max_age = 2.0 if fresh else float(getattr(s, "DETECT_FLOOR_CACHE_MAX_AGE_S", 10.0))
-    offered = _stream_frame
-    if offered is not None and time.time() - offered[0] <= min(max_age, STREAM_FRAME_MAX_AGE_S):
-        return offered[1]
-    img, _w, _h, _slot, _age = get_latest_cached_screen(_accept_slots(), max_age, color=True)
-    if img is not None:
-        return img
-    img, _w, _h = get_screen(_SCR_SLOT_DEFAULT, max_age=0.0, force=True, color=True)
-    return img
-
-
-def _take_pending():
+def _take_pending(frame):
     """Learn the pending sample when it is due. Returns True when handled."""
     global _pending
     pending = _pending
     if pending is None:
         return False
     floor, due, expire = pending
-    now = time.time()
+    now = float(getattr(frame, "ts", 0.0) or time.time())
     if now > expire or getattr(state, "current_floor", None) != floor:
         _pending = None
         return False
     if now < due:
         return False
-    img = _get_frame(fresh=True)
+    img = getattr(frame, "img", None)
     if img is None or img.ndim != 3 or not _on_mine(img) or banner_visible(img):
         return False       # a menu or the banner is up; try again until it expires
     learn(floor, img, getattr(state, "current_floor_source", "") or "event")
@@ -948,13 +891,11 @@ def _save_new_floor(floor, img, banner=False):
     return None
 
 
-def run_look():
-    """One look (or a pending sample). Returns a short result."""
-    if _take_pending():
-        return "sample"
+def _look_once(frame, now):
+    """One look on an offered Frame. Returns a short result for tests/logs."""
     if not _profiles:
         return "no profiles"
-    img = _get_frame()
+    img = frame.img
     if img is None or img.ndim != 3:
         state.detect_floor_last_error = "no screenshot"
         return "no screenshot"
@@ -963,64 +904,61 @@ def run_look():
     if not _on_mine(img):
         return "not on the mine"
     global _last_mine_frame
-    _last_mine_frame = (time.time(), img)
+    _last_mine_frame = (now, img)
     state.detect_floor_last_error = ""
     return _look(img)
 
 
-def _sleep_interruptible(seconds):
-    if _wake_evt.wait(timeout=seconds):
-        _wake_evt.clear()
+def floor_look(frame):
+    """Watcher check (watch list every_s=1, records the floor).
 
-
-def _worker():
-    _log("[FLOOR] worker thread started", "FULL")
-    _sleep_interruptible(3.0)
-    next_look = 0.0
-    while not _stop_evt.is_set():
-        try:
-            interval = float(getattr(s, "DETECT_FLOOR_INTERVAL_S", 10.0))
-            if not getattr(state, "detect_floor_enabled", True):
-                state.detect_floor_next_check_ts = 0.0
-                _sleep_interruptible(5.0)
-                continue
-            if not is_game_running():
-                state.detect_floor_next_check_ts = time.time() + 30.0
-                _sleep_interruptible(30.0)
-                continue
-            _check_banner()
-            if time.time() >= next_look or (_pending is not None and time.time() >= _pending[1]):
-                run_look()
-                next_look = time.time() + interval
-                state.detect_floor_next_check_ts = next_look
-            _sleep_interruptible(BANNER_POLL_S)
-        except Exception as e:
-            _log(f"[FLOOR] worker error: {type(e).__name__}: {e}")
-            time.sleep(5.0)
+    Runs at most one look every DETECT_FLOOR_INTERVAL_S on the offered Frame.
+    A pending sample is tried first on every one-second check and preserved
+    (until due, expired or the floor changes) between looks. Never captures:
+    the frame loop gives the Frame. Returns None (a fact, not a workflow hit).
+    """
+    if frame is None or getattr(frame, "img", None) is None:
+        return None
+    if not getattr(state, "detect_floor_enabled", True):
+        state.detect_floor_next_check_ts = 0.0
+        return None
+    now = float(getattr(frame, "ts", 0.0) or time.time())
+    try:
+        if _take_pending(frame):
+            return None
+        if not _profiles:
+            return None
+        next_look = float(getattr(state, "detect_floor_next_check_ts", 0.0) or 0.0)
+        if now < next_look:
+            return None
+        interval = float(getattr(s, "DETECT_FLOOR_INTERVAL_S", 10.0))
+        state.detect_floor_next_check_ts = now + interval
+        _look_once(frame, now)
+    except Exception as e:
+        _log(f"[FLOOR] look failed: {type(e).__name__}: {e}")
+    return None
 
 
 def start():
-    """Load profiles, restore the last floor and start the worker (idempotent)."""
-    global _thread, _thread_started
-    if _thread_started:
+    """Load profiles and restore the last floor (idempotent). No worker
+    thread: the floor_banner and floor_look watchers read the frame loop."""
+    global _started
+    if _started:
         return
-    _thread_started = True
+    _started = True
     n = load_profiles()
     restored = restore_after_restart()
     _log(f"[FLOOR] floor tracking armed ({n} floor profile(s); last floor {restored})")
-    _stop_evt.clear()
-    _thread = threading.Thread(target=_worker, daemon=True, name="detect-floor-worker")
-    _thread.start()
 
 
 def toggle():
     new = not bool(getattr(state, "detect_floor_enabled", True))
     state.detect_floor_enabled = new
     if new:
-        _wake_evt.set()
+        state.detect_floor_next_check_ts = 0.0
     _log(f"[FLOOR] toggled -> {'ON' if new else 'OFF'}")
     return new
 
 
 def trigger_now():
-    _wake_evt.set()
+    state.detect_floor_next_check_ts = 0.0

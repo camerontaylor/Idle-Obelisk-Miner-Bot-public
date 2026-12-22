@@ -194,12 +194,14 @@ def shop_fill(img):
     return float(green) / float(green + red)
 
 
-def gauge_detect(img, _gray_img=None, now=None):
-    """Watcher detect: a hit (text) when the shop-button gauge reaches
-    FREEBIES_GAUGE_TRIGGER. Unreadable gauges are counted and logged at most
-    every 10 min (the safety-net visit covers them)."""
+def check(frame):
+    """Watcher check: the Freebie gauge reaches FREEBIES_GAUGE_TRIGGER.
+
+    Unreadable gauges are counted and logged at most every 10 min (the
+    safety-net visit covers them)."""
     global _gauge_failures, _gauge_fail_log_ts, _gauge_full_episode
-    now = time.time() if now is None else now
+    img = frame.img if frame is not None else None
+    now = frame.ts if frame is not None else time.time()
     fill = shop_fill(img)
     if fill is None:
         _gauge_failures += 1
@@ -219,13 +221,6 @@ def gauge_detect(img, _gray_img=None, now=None):
     else:
         _gauge_full_episode = False
     return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
-
-
-def check(frame):
-    """Watcher check: the Freebie gauge reaches FREEBIES_GAUGE_TRIGGER."""
-    img = frame.img if frame is not None else None
-    now = frame.ts if frame is not None else None
-    return gauge_detect(img, None, now)
 
 
 def _label(gray):

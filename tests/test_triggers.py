@@ -574,6 +574,35 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertTrue(self.w.queue_run("w", source="feature"))
         self.assertIn("w", self.w._triggers)
 
+    def test_converted_workflows_tap_nothing_when_game_is_not_running(self):
+        from config import config_workflows as cw
+        from features import watch_list
+
+        pairs = (("lootbug", "lootbug_visible"), ("founders", "founders_crate"),
+                 ("freebies", "freebie_gauge"), ("notices", "notice_visible"))
+        self.w.cfg_wf.WORKFLOWS = {slug: cw.WORKFLOWS[slug] for slug, _ in pairs}
+        self.w.is_game_running.return_value = False
+        for slug, watcher in pairs:
+            with self.subTest(slug=slug):
+                wf = cw.WORKFLOWS[slug]
+                self.assertIn(watcher, watch_list.names())
+                self.assertTrue(any(t.get("watcher") == watcher
+                                    for t in wf.get("triggers") or []))
+                self.assertEqual(self.w._run_workflow(slug, wf), "no_game")
+        self.w.tap.assert_not_called()
+        self.assertFalse(self.w.state.ingame_action_lock.locked())
+
+    def test_converted_watcher_hits_while_paused_start_nothing(self):
+        pairs = (("lootbug", "lootbug_visible"), ("founders", "founders_crate"),
+                 ("freebies", "freebie_gauge"), ("notices", "notice_visible"))
+        for slug, watcher in pairs:
+            self.add(slug, [{"watcher": watcher, "cooldown_s": 30.0}])
+        self.w.state.automation_paused = True
+        for _slug, watcher in pairs:
+            self.w.on_watcher_hit(watcher, "hit")
+        self.assertEqual(self.w._triggers, {})
+        self.w.tap.assert_not_called()
+
     def test_pause_blocks_a_hit_without_starting_its_cooldown(self):
         wf, rt = self.add("w", [{"watcher": "x", "cooldown_s": 30.0}])
         self.w.state.automation_paused = True

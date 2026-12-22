@@ -64,7 +64,7 @@ The dashboard is built for a phone first. A top bar shows the run state (**Runni
 
 ### Home
 
-The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. Level, floor and the feature rows have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a feature row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
+The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. The floor and the feature rows have progress bars and countdowns; the Level tile shows the last detection age in a plain line (its watcher runs every 5 s). **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a feature row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
 
 **Strategy** is the mode the bot runs: a preset (Deep run, Grainbow farm, Leveling, Prestige runs, Pets, Happy-Bot) and that preset's fields (prestige level, floor mode, activities, buying), each marked when it differs from the preset, with a reset. The bot reads the saved strategy at once, no restart. Switching to a preset that prestiges while the current one does not asks for confirmation. **Run settings** lists the other targets and tuning that change between runs (star zone, Exp Gain target, star floor, bomb excess, mine holds, transmute hold). A change is saved and applied at once; tap a label for its description. **Features** has one row per feature with its state and a switch. **Game screen** shows the newest cached screenshot on request.
 
@@ -234,7 +234,7 @@ Configure candidate filenames under **Settings → screenshot_viewer**. An older
 
 The inbox shows saved notices, unread count and workflow scan information. This example is empty. When populated, it lists images oldest first: **Enlarge** opens a preview and **Tap to delete** acknowledges and deletes the selected saved image. **Show more** loads further batches.
 
-**Test detection** uses active templates and a fresh-enough cache, or captures a new screenshot if needed. It does not dismiss, archive or enable automation. Acknowledging an image also sends no game input.
+**Test detection** uses active templates on the frame loop's newest frame when it is fresh enough (within `NOTICES_SCREEN_REUSE_AGE_S`). It never captures, dismisses, archives or enables automation, and reports unavailable while no fresh frame exists. Acknowledging an image also sends no game input.
 
 Images survive browser and bot restarts until acknowledged. They live in `temp/notices/`; cleaning that directory deletes unread images too. An unchanged notice is not blindly archived and tapped repeatedly; visually identical consecutive notices may need manual dismissal.
 

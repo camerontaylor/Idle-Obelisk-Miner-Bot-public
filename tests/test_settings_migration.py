@@ -110,6 +110,14 @@ EXPECTED_RETIRED = {
     ('notices', 'NOTICES_CHECK_INTERVAL_S'),
     ('notices', 'NOTICES_INTERVAL_VARIANCE_PCT'),
     ('notices', 'NOTICES_RETRY_S'),
+    ('running_detection', 'RUNNING_CHECK_CACHE_AGE_S'),
+    ('running_detection', 'RUNNING_ACCEPT_SLOTS'),
+    ('detect_level', 'DETECT_LEVEL_INTERVAL_S'),
+    ('detect_level', 'DETECT_LEVEL_CACHE_MAX_AGE_S'),
+    ('detect_level', 'DETECT_LEVEL_OWN_SCREEN_SLOT'),
+    ('detect_level', 'DETECT_LEVEL_ACCEPT_SLOTS'),
+    ('detect_floor', 'DETECT_FLOOR_CACHE_MAX_AGE_S'),
+    ('detect_floor', 'DETECT_FLOOR_ACCEPT_SLOTS'),
 }
 
 
@@ -150,7 +158,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 50)
+        self.assertEqual(len(EXPECTED_RETIRED), 58)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 

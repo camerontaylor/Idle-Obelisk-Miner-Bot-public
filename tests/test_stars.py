@@ -228,6 +228,17 @@ class StepTest(unittest.TestCase):
             self.assertIsNone(catcher._last)
             self.assertEqual(catcher._rainbow_since, 123.0)
 
+    def test_check_resets_and_re_raises_an_error_for_the_watch_list(self):
+        host = stars._Host()
+        with patch.object(stars, "_host", host), \
+                patch.object(stars, "_on_frame", side_effect=RuntimeError("boom")), \
+                patch.object(stars, "_reset") as reset, \
+                patch.object(stars, "bot_log") as log:
+            with self.assertRaises(RuntimeError):
+                stars.check(fr(frame(), 1.0, 1.1))
+        reset.assert_called_once_with(host, "stream error")
+        self.assertIn("RuntimeError: boom", log.call_args.args[0])
+
     def test_starburst_buff_skips_star_logic(self):
         """Owner 2026-12-18: while the Starburst drone buff runs, no star
         detection or taps; the frame loop still feeds the other watchers."""
@@ -574,7 +585,8 @@ class RainbowHoldStepTest(StepTest):
         self.addCleanup(setattr, stars, "_host", old)
         with patch.object(host.stream, "push", side_effect=RuntimeError("boom")), \
                 patch.object(stars, "bot_log") as log:
-            stars.check(fr(frame(), 0.5, 0.5))
+            with self.assertRaises(RuntimeError):
+                stars.check(fr(frame(), 0.5, 0.5))
         self.assertFalse(self.lock.locked())
         self.assertIsNone(host.hold)
         self.assertEqual(host.stream.tracks, [])

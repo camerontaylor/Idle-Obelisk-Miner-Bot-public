@@ -127,6 +127,16 @@ RETIRED = {
     ("notices", "NOTICES_CHECK_INTERVAL_S"),
     ("notices", "NOTICES_INTERVAL_VARIANCE_PCT"),
     ("notices", "NOTICES_RETRY_S"),
+    # PR 4 (2026-12-22): game running, level and floor read the frame loop;
+    # their slot lists, cache ages and own slots are gone.
+    ("running_detection", "RUNNING_CHECK_CACHE_AGE_S"),
+    ("running_detection", "RUNNING_ACCEPT_SLOTS"),
+    ("detect_level", "DETECT_LEVEL_INTERVAL_S"),
+    ("detect_level", "DETECT_LEVEL_CACHE_MAX_AGE_S"),
+    ("detect_level", "DETECT_LEVEL_OWN_SCREEN_SLOT"),
+    ("detect_level", "DETECT_LEVEL_ACCEPT_SLOTS"),
+    ("detect_floor", "DETECT_FLOOR_CACHE_MAX_AGE_S"),
+    ("detect_floor", "DETECT_FLOOR_ACCEPT_SLOTS"),
 }
 
 def has_legacy(document) -> bool:

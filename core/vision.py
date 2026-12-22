@@ -14,6 +14,18 @@ from config.settings import BASE_DIR
 IMG_DIR = os.path.join(str(BASE_DIR), "images")
 
 
+def to_gray(img):
+    """A gray image for template matching: 3- or 4-channel colour is converted.
+
+    cv2.matchTemplate needs the image and template to have the same type, so a
+    BGR Frame handed to a gray matcher would raise instead of matching.
+    """
+    if img is None or getattr(img, "ndim", 0) != 3:
+        return img
+    code = cv2.COLOR_BGRA2GRAY if img.shape[2] == 4 else cv2.COLOR_BGR2GRAY
+    return cv2.cvtColor(img, code)
+
+
 def _load_template_gray(rel_path: str):
     """Load a template from images/<rel_path> as grayscale. Returns None on failure."""
     full = rel_path if os.path.isabs(rel_path) else os.path.join(IMG_DIR, rel_path)
@@ -43,6 +55,7 @@ def find_template(img_gray, template_path: str, roi=None, threshold: float = 0.8
     result = {"found": False, "score": 0.0, "cx": 0, "cy": 0, "x": 0, "y": 0, "w": 0, "h": 0}
     if img_gray is None:
         return result
+    img_gray = to_gray(img_gray)
 
     tpl = _load_template_gray(template_path)
     if tpl is None:
@@ -96,6 +109,7 @@ def find_template_detail(img_gray, template_path: str, roi=None, threshold: floa
     if img_gray is None:
         out["reason"] = "no_image"
         return out
+    img_gray = to_gray(img_gray)
     ih, iw = img_gray.shape[:2]
     out["image_size"] = [iw, ih]
     tpl = _load_template_gray(template_path)

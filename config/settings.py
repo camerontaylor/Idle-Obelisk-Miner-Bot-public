@@ -89,11 +89,6 @@ INPUT_MIN_GAP_MS = 40  # least time from one finger lift to the next touch; gRPC
 RUNNING_TEMPLATE = "game_running.png"
 RUNNING_ROI = (8, 3, 48, 43)
 RUNNING_MATCH_THRESHOLD = 0.8
-RUNNING_CHECK_CACHE_AGE_S = 15.0   # reuse cached screenshot younger than this
-# Slots whose cached PNG may be reused for the running-check if young enough.
-# Youngest wins; if none is younger than RUNNING_CHECK_CACHE_AGE_S, a fresh
-# game_scr is pulled. All listed slots must be full-device screenshots.
-RUNNING_ACCEPT_SLOTS = ["game_scr", "freebie_scr", "lootbug_scr"]
 RUNNING_LOG_LEVEL = "TXT"
 
 # ========= Freebies feature =========
@@ -153,7 +148,7 @@ LOOTBUG_POPUP_CLOSE_TEMPLATE = "Lootbug/lootbug_popup_close.png"
 LOOTBUG_POPUP_CLOSE_ROI = (380, 960, 520, 1110)
 
 # Per-event log levels — set to FULL while testing, lower later.
-LOOTBUG_LOG_LEVEL = "TXT"             # general worker / scan messages
+LOOTBUG_LOG_LEVEL = "TXT"             # general workflow / scan messages
 LOOTBUG_LOG_LEVEL_DETECT = "TXT"      # template-match outcomes
 LOOTBUG_LOG_LEVEL_CLICK = "FULL"       # actual taps performed
 LOOTBUG_LOG_LEVEL_BUSY = "FULL"        # postponed because action lock held
@@ -185,7 +180,7 @@ SMART_CRAFT_WORKSHOP = True            # also craft for and buy permanent Worksh
 SMART_CRAFT_FLOOR_TRIPS = False        # mine missing ore on a lower floor, then return
 SMART_CRAFT_FLOOR_TRIP_S = 600.0       # time spent on the lower floor per trip
 FLOOR_AUTO_GUARD = True                # switch the floor Auto toggle back on when found off (not during floor trips)
-FLOOR_AUTO_CHECK_INTERVAL_S = 30.0     # how often the latest screenshot is checked (no lock unless Auto is off)
+FLOOR_AUTO_CHECK_INTERVAL_S = 5.0      # how often the newest frame is checked (no lock unless Auto is off)
 
 # --- Stars (features/stars.py) -------------------------------------------------------
 # Taps moving zodiac stars on the mine without the action lock (a visible star is
@@ -255,31 +250,22 @@ SMART_CRAFT_GLYPH_MAX_RATIO = 0.75     # accept a digit only if clearly nearest;
 SMART_CRAFT_TAP_JITTER_PX = 3
 SMART_CRAFT_LOG_LEVEL = "FULL"
 
-# ========= Detect Level feature =========
-# Scans a small ROI for digit templates (images/level/digit_*_tpl.png),
-# composes 1-3 digits left-to-right into an integer (1..999), and publishes
-# the result to state.current_level. Used by workflow if-conditions
-# (level_eq / level_gte / level_lte).
+# ========= Level watcher =========
+# The `level` watcher reads the HUD from the frame loop every 5 s and publishes
+# state.current_level for workflow if-conditions (level_eq / level_gte / level_lte).
 DETECT_LEVEL_ENABLED = True
 DETECT_LEVEL_ROI = (0, 61, 60, 89)
-DETECT_LEVEL_INTERVAL_S = 60.0
 DETECT_LEVEL_THRESHOLD = 0.78
-# Reuse any recent cached screenshot younger than this (from any slot) before
-# pulling a fresh one. Falls back to own slot if nothing fresh is available.
-DETECT_LEVEL_CACHE_MAX_AGE_S = 15.0
-DETECT_LEVEL_OWN_SCREEN_SLOT = "level_scr"
-# Slots that may be reused (newest-wins, same convention as RUNNING_ACCEPT_SLOTS).
-DETECT_LEVEL_ACCEPT_SLOTS = ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr", "level_scr"]
 # NMS: minimum horizontal gap between two detected digit centers, in pixels.
 # Prevents two digit templates from "stacking" on the same position.
 DETECT_LEVEL_NMS_MIN_DX_PX = 8
 DETECT_LEVEL_LOG_LEVEL = "TXT"
 
-# ========= Detect Floor feature =========
-# Tracks the floor (state.current_floor) from Floor Select reads, floor taps
-# and prestiges, and between them by comparing the play area (ROI) with
-# per-floor colour profiles (images/floors/profiles.json plus samples learned
-# in temp/). Used by workflow if-conditions floor_eq / floor_gte / floor_lte.
+# ========= Floor watchers =========
+# `floor_banner` and `floor_look` read the frame loop; floor takes note of
+# Floor Select reads, floor taps and prestiges, and compares the play area
+# (ROI) with per-floor colour profiles (images/floors/profiles.json plus
+# samples learned in temp/).
 DETECT_FLOOR_ENABLED = True
 DETECT_FLOOR_ROI = (150, 250, 790, 1040)
 DETECT_FLOOR_INTERVAL_S = 10.0
@@ -287,8 +273,6 @@ DETECT_FLOOR_INTERVAL_S = 10.0
 # the next floor is at least MARGIN further away.
 DETECT_FLOOR_MAX_DIST = 0.35
 DETECT_FLOOR_MARGIN = 0.05
-DETECT_FLOOR_CACHE_MAX_AGE_S = 10.0
-DETECT_FLOOR_ACCEPT_SLOTS = ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr", "star_scr", "floor_scr"]
 # Save a sample of the mine after each exact floor event (learns profiles).
 DETECT_FLOOR_LEARN = True
 DETECT_FLOOR_LOG_LEVEL = "TXT"
@@ -344,7 +328,7 @@ WORKFLOWS_MAX_CALL_DEPTH = 5             # max nested call_workflow depth
 WORKFLOWS_MAX_IF_DEPTH = 3               # levels of nested if steps (1 = no if inside an if; max 6)
 
 # Per-event log levels — pro-WF override possible via WF dict
-WORKFLOWS_LOG_LEVEL = "FULL"             # general worker / scheduler messages
+WORKFLOWS_LOG_LEVEL = "FULL"             # general scheduler messages
 WORKFLOWS_LOG_LEVEL_STEP = "FULL"        # individual step execution
 WORKFLOWS_LOG_LEVEL_BUSY = "FULL"        # postponed / rejected (lock busy)
 

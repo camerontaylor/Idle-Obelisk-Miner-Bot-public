@@ -16,8 +16,8 @@ Scheduling rules:
     - A scheduled WF runs its checks WITHOUT `state.ingame_action_lock` and
       takes it at its first input (owner 2026-12-13: "change the workflow
       engine to lock at first tap"; core.tapper's lock hook). From then on
-      it holds the lock for the rest of the run - other features
-      (freebies/lootbug) wait until the WF is fully done, including between
+      it holds the lock for the rest of the run - other workflows
+      wait until the WF is fully done, including between
       steps and across nested call_workflow. A run that sends no input never
       takes the lock. If the lock is busy at that first input, or already
       when the WF wants to start, the WF retries after
@@ -3388,7 +3388,9 @@ def _cond_floor(cond, kind, ctx):
 
 @condition("level_eq", "level_gte", "level_lte")
 def _cond_level(cond, kind, ctx):
-    cur = getattr(state, "current_level", None)
+    # features/detect_level.py: False while the level is unknown or stale.
+    from features import detect_level
+    cur = detect_level.current_level()
     if cur is None:
         return False, False
     try:

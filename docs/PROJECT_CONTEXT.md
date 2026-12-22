@@ -55,47 +55,46 @@ ADB input -> runtime state/logging -> dashboard.
 
 `state.cfg` references `config_workflows` and supplies the logger with settings
 including file path and enablement. The logger connects to the WebUI through
-lazy imports to avoid circular imports. Level detection writes
-`state.current_level`, floor tracking `state.current_floor`; workflow
+lazy imports to avoid circular imports. The `level` watcher writes
+`state.current_level`, the floor watchers `state.current_floor`; workflow
 conditions read these values.
 
 ## Implemented Features
 
-- **Notices (PR 5):** `features/notices.py` is now a read-only `check(frame)` for the
-  `notice_visible` watcher (every 300 s, `needs_mine=False`) and a bounded
+- **Notices:** `features/notices.py` provides a read-only `check(frame)` for the
+  `notice_visible` watcher (every 30 s, `needs_mine=False`) and a bounded
   `dismiss(cancelled, log)` step (`dismiss_notices`). Fresh workflow frames come
   from `wf_scr`; each notice is archived under `workflows.take_lock()` before
   its single dismiss tap, then rechecked on a fresh frame after
-  `NOTICES_POST_CLICK_DELAY_S`. The workflow is the shipped `notices` workflow
-  (off by default). If notices remain after the per-run tap cap, the step
-  queues one follow-up run. Persistent inbox under **More**, manual
-  acknowledgement, preview, archive size limit and cache-first test detection
-  are unchanged. No OCR. Details: [Notices](NOTICES.md).
-- **Freebies (PR 5):** the `freebie_gauge` watcher still reads the shop button
-  every 10 s and the shipped `freebies` workflow owns the visit. Its triggers
-  are the gauge watcher (`FREEBIES_GAUGE_TRIGGER`, default 0.75, 300 s cooldown)
-  and a fixed `every_s: 10800` (3 h) timer. The `claim_freebies` step
-  opens the Store, reads "Banked N/2", claims confirmed packs (state, statistics,
+  `NOTICES_POST_CLICK_DELAY_S`. The shipped `notices` workflow is off by
+  default. If notices remain after the per-run tap cap, the step queues one
+  follow-up run. The persistent inbox under **More**, manual acknowledgement,
+  preview, archive size limit and cache-first test detection remain unchanged.
+  No OCR. Details: [Notices](NOTICES.md).
+- **Freebies:** the `freebie_gauge` watcher reads the shop button every 10 s and
+  the shipped `freebies` workflow owns the visit. Its triggers are the gauge
+  watcher (`FREEBIES_GAUGE_TRIGGER`, default 0.75, 300 s cooldown) and a fixed
+  `every_s: 10800` (3 h) timer. The `claim_freebies` step opens the Store,
+  reads "Banked N/2", claims confirmed packs (state, statistics,
   `FREEBIES_DIAMONDS_PER_CLAIM`) and closes the menu; failed or unconfirmed
   frames are saved to `temp/freebies_debug/`. Freebie-Gems statistics follow
   the workflow Auto switch (`freebies_workflow_stats_active`), so disabling Auto
   pauses uptime and claim recording. `freebies.py` exposes the claim action and
-  `shop_fill()`; the old worker thread and timer settings were retired.
-- **Lootbug (PR 5):** the `lootbug_visible` watcher (2 s, also hits on an open Buy
-  dialog or banked counter) and the shipped `lootbug` workflow replace the
-  worker. The watcher scans without the action lock; the workflow's
-  `buy_lootbug` step takes a fresh workflow frame and uses `Lootbug` action
-  helpers for the bounded Buy search, fresh-frame verification, optional
-  `LOOTBUG_CLOSE_POPUP`, and `Lootbug/lootbug_free.png` for the Free layout.
-  Smart Craft yields while the workflow waits for the lock. Old Lootbug
-  timing, delta and Founders-trigger settings are retired.
-- **Founders (PR 5):** the `founders_crate` watcher (colour ring and blue
-  straps, `needs_mine=False`, no open menu) and the shipped `founders` workflow
-  replace the worker. `features/founders.py` provides the guarded crate check
-  and `claim_founders` step; each successful tap gets a fresh `wf_scr` recheck
-  up to `FOUNDERS_MAX_CLAIMS_PER_CYCLE` and queues the urgent bomb rotation as a
-  follow-up. Failed taps do not count. The old startup switch and interval
-  settings are retired; the workflow Auto switch controls its trigger.
+  `shop_fill()`.
+- **Lootbug:** the `lootbug_visible` watcher (2 s, also hits on an open Buy
+  dialog or banked counter) and the shipped `lootbug` workflow own the flow.
+  The watcher scans without the action lock; the workflow's `buy_lootbug` step
+  takes a fresh workflow frame and uses the Lootbug action helpers for the
+  bounded Buy search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`,
+  and `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while
+  the workflow waits for the lock.
+- **Founders:** the `founders_crate` watcher (colour ring and blue straps,
+  `needs_mine=False`, no open menu) and the shipped `founders` workflow own the
+  flow. `features/founders.py` provides the guarded crate check and
+  `claim_founders` step; each successful tap gets a fresh `wf_scr` recheck up to
+  `FOUNDERS_MAX_CLAIMS_PER_CYCLE` and queues the urgent bomb rotation as a
+  follow-up. Failed taps do not count; the workflow Auto switch controls its
+  trigger.
 - **Stats export** (2026-12-17): workflow "Stats: export JSON" (step
   `stats_export`, `features/stats_export.py`; off by default) runs the in-game
   "Export Stats To JSON" and reads the JSON from the emulator clipboard over
@@ -283,22 +282,29 @@ conditions read these values.
   Demonite, VR-Tin and VR-Amethyst, e.g. the Demonite cost of Upgrade
   Pickaxe). Bar types without a template are invisible to the scan; other worlds, larger numbers with suffixes and other
   resolutions are not supported yet.
-- **Level detection:** periodic scan, digit assembly for levels 1-999, filtering
-  of horizontally overlapping matches, display and manual scan. Templates for
-  digits 0-9 exist in the inspected files.
+- **Level detection** (`features/detect_level.py`): the `level` watcher scans
+  the HUD from each frame-loop Frame every 5 s (digit templates loaded at
+  startup, digit assembly for levels 1-999, filtering of horizontally
+  overlapping matches). It is the only level reader and feeds
+  `state.current_level` and `run_tracker.note_level` once per reading; a
+  failed read keeps the last good level, which becomes unknown after 120 s.
+  The 60 s XP metrics sample is unchanged. `prestige_level` runs after it on
+  the same Frame and never parses digits. There is no level worker or
+  screenshot cache; display and manual scan still work.
 - **Floor tracking** (`features/detect_floor.py`, 2026-12-03): publishes
   `state.current_floor` (plus `_source`, `_stale`, `_ts`) without opening
   anything or taking the action lock. The HUD shows no floor number (the box
   by the floor arrows is the rock counter). Exact sources: the floor-change
-  banner ("Floor NN", read with the `floor` digit font about twice a second
-  from whatever frames the other workers cached; no capture; only while the
+  banner ("Floor NN", read by the `floor_banner` watcher with the `floor`
+  digit font from each frame-loop Frame; no capture; only while the
   banner is opaque, and a read more than 2 floors deeper than the known
   floor needs a second frame; on the mine at the centre, over menus and the
   Event screen top-left, also for about a second: `BANNER_SITES`), every Floor
   Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
   `targets.move_to`, `smart_craft._open_floor_panel` call
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).
-  Between banners, a look every 10 s compares a hue/saturation histogram of
+  Between banners, the `floor_look` watcher runs every second and every
+  `DETECT_FLOOR_INTERVAL_S` (10 s) compares a hue/saturation histogram of
   the play area (`DETECT_FLOOR_ROI`) with per-floor profiles
   (`images/floors/profiles.npz`, floors 1-72, built by
   `tools/build_floor_profiles.py` from a labelled sweep, the collected
@@ -644,7 +650,9 @@ rationale is not documented:
   `optional`: `last_step_failed` is true). Used for the drone point counter.
 - Items (`features/items.py`, Settings section `items`, `ITEMS_ENABLED` default
   off; 2026-11-25). Every `ITEMS_CHECK_INTERVAL_S` (60 s) the worker takes the
-  action lock only when something is due: it opens the item bag (backpack
+  action lock only when something is due. Its Level Capped check reads the
+  newest frame-loop frame within 120 s and treats no frame as capped (no
+  screenshot capture). It opens the item bag (backpack
   button; open = open-button template AND the Use button, because the dimmed
   button behind a menu matches the open template), finds each item by its
   template (best template per 80 px slot, >= 0.9), reads its count (own digit
@@ -774,9 +782,12 @@ rationale is not documented:
   hold or swipe) and records the last active input; `passive_tap` is the only
   input sent without the action lock on purpose.
 - Floor Auto guard (`features/floor_auto.py`, `FLOOR_AUTO_GUARD`, default on,
-  every `FLOOR_AUTO_CHECK_INTERVAL_S` = 30 s): reads the toggle on the latest
-  cached `game_scr` (no lock); only if it is dark red (off) it takes the action
-  lock, confirms on a fresh frame, taps it and verifies green. Skipped during a
+  every `FLOOR_AUTO_CHECK_INTERVAL_S` = 5 s): reads the toggle on the newest
+  `core.frames.Frame` within the interval (no lock, no fallback capture); only
+  if it is dark red (off) it takes the action
+  lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
+  it waits for a frame captured after the wake so an old floor cannot trigger
+  it. Skipped during a
   Smart Craft floor trip, while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
   (`state.floor_claim_hold`, phase 4b).
@@ -812,10 +823,10 @@ rationale is not documented:
     `max_stall_s`, `final_ratio`, `final_min_stall_s`): never fails; `last_step_ok` is true when a prestige is due
     according to `features/run_tracker.py` (stall since the last level-up >=
     ratio x run time, or >= max_stall_s). The run tracker is fed by every
-    level scan (`detect_level._run_cycle` -> `run_tracker.note_level`),
+    `level` watcher (`detect_level.level_detect` -> `run_tracker.note_level`),
     median-filters three readings, starts a new run on `mark_prestige` or a
     confirmed level drop, and persists to `temp/run_tracker.json`. A reading
-    older than 3 scan intervals + 30 s blocks the decision.
+    older than 120 s blocks the decision.
     A due prestige is then offered to `features/prestige_hold.py` (owner
     2026-12-11): held while the Elixir 3x Experience buff or a star buff
     shows (latest frame loop frame under 10 s old, else one fresh
@@ -860,7 +871,7 @@ rationale is not documented:
     `temp/metrics_latest.json`). Never fails. `gold` with label
     `after_sell` also records `gold_from_sell` (the `prestige` workflow
     reads gold before and after Sell All and after the exchange). The level
-    scan (`features/detect_level.py`) records the HUD `gold` with each XP
+    watcher (`features/detect_level.py`) records the HUD `gold` with each XP
     reading.
   - `sell_surplus` and `exp_gain` (owner 2026-12-09, `features/econ.py`,
     settings `SELL_SURPLUS` / `EXP_GAIN_TARGET` in the Floors section): on
@@ -1435,8 +1446,10 @@ The screenshot layer was hardened on 2026-10-23. All captures remain full-device
 emulator screenshots. Each capture and retry uses its own Android file with a
 slot name and UUID. Local files are published atomically only after PNG
 validation; readers and writers use the same lock per destination path.
-`get_cached_screen()` and `get_latest_cached_screen()` read only sufficiently
-fresh local images. File timestamps up to 50 ms ahead of Python's wall clock
+`get_cached_screen()` reads only sufficiently
+fresh local images; the frame loop and converted consumers read
+`core.frames.latest()` (or `wait_after()`) instead of ranking cache slots.
+File timestamps up to 50 ms ahead of Python's wall clock
 are treated as age zero to tolerate Windows timestamp precision/rounding;
 larger future offsets and expired frames remain invalid. This also prevents
 the viewer from rejecting just-published PNGs with slightly negative ages.

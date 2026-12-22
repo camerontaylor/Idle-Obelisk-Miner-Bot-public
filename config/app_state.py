@@ -187,7 +187,6 @@ freebies_gauge_full_count = 0        # full-gauge episodes seen by the watcher (
 detect_level_enabled = True
 current_level = None                 # int 1..999 or None if unknown / disabled
 current_level_ts = 0.0               # unix ts of last successful scan
-detect_level_next_check_ts = 0.0
 detect_level_digits_loaded = 0       # count of digit_*_tpl.png templates discovered
 detect_level_last_error = ""         # last failure reason (for UI tooltip)
 

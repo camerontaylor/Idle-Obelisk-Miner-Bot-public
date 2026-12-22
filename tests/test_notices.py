@@ -350,29 +350,23 @@ class NoticesWorkflowTests(unittest.TestCase):
 
 
 class SettingsAndApiTests(unittest.TestCase):
-    def test_manual_detection_cache_hit_miss_and_capture_failure(self):
+    def test_manual_detection_reads_frames_latest_and_reports_no_frame(self):
+        from core import frames
         module = load("notices_test_api_under_test", "web/notices_api.py")
         app = Flask(__name__)
         app.register_blueprint(module.notices_bp)
-        cache = types.ModuleType("core.screen_cache")
-        cache.get_cached_screen = Mock(return_value=(fixture("level"), 900, 1600))
-        cache.get_screen = Mock(return_value=(fixture("shard"), 900, 1600))
-        with patch.dict(sys.modules, {"core.screen_cache": cache}), patch.object(module.archive, "prepare") as save:
+        with patch.object(frames, "latest",
+                          return_value=types.SimpleNamespace(img=fixture("level"))) as latest, \
+                patch.object(module.archive, "prepare") as save:
             client = app.test_client()
             response = client.post('/api/notices/test', json={})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json["variant"], "level")
-            cache.get_screen.assert_not_called()
-            # Missing and stale caches have the same cache-helper contract.
-            cache.get_cached_screen.return_value = (None, 0, 0)
-            response = client.post('/api/notices/test', json={})
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json["variant"], "shard")
-            cache.get_screen.assert_called_once_with("notices_test_scr", max_age=0, force=True, color=True)
-            cache.get_screen.return_value = (None, 0, 0)
+            latest.assert_called_once_with(max_age=module.s.NOTICES_SCREEN_REUSE_AGE_S)
+            latest.return_value = None
             response = client.post('/api/notices/test', json={})
             self.assertEqual(response.status_code, 503)
-            self.assertIn("capture failed", response.json["error"])
+            self.assertIn("unavailable", response.json["error"])
             save.assert_not_called()
 
     def test_settings_api_exposes_every_operational_default(self):

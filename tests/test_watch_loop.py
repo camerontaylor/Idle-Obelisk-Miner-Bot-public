@@ -75,6 +75,17 @@ class WatchLoopTest(unittest.TestCase):
         self.assertEqual(frames.latest().img.ndim, 3)
         self.on_frame_mock.assert_called_once()
 
+    def test_after_an_emulator_restart_a_frame_is_offered_while_game_is_not_running(self):
+        with patch.object(state, "emulator_restarting", True):
+            self.assertEqual(watch_loop.tick(), 2.0)
+        self.on_frame_mock.assert_called_once_with(None)
+        self.on_frame_mock.reset_mock()
+        with patch.object(state, "emulator_restarting", False), \
+                patch.object(state, "game_running", False):
+            watch_loop.tick()
+        self.assertIsNotNone(frames.latest())
+        self.on_frame_mock.assert_called_once_with(frames.latest())
+
     def test_hurry_asks_for_the_next_frame_at_once(self):
         def consumer(_frame):
             watch_loop.hurry()
@@ -103,6 +114,11 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
             p = patch.object(frames, name, value)
             p.start()
             self.addCleanup(p.stop)
+        # A failed capture has a recent frame behind it; the long-gap rule
+        # must not mistake it for a game that stopped.
+        p = patch.object(frames, "age", return_value=0.43)
+        p.start()
+        self.addCleanup(p.stop)
         for name, value in (("star_catcher_enabled", True),
                             ("automation_paused", False),
                             ("emulator_restarting", False),

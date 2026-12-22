@@ -153,7 +153,7 @@ Details that matter:
 - **A failed level read** keeps the last level, which becomes `None` after 120 s
   without a good one. `mark_prestige` and a detected level drop set it to `None` at
   once. The 120 s also replaces the age limit `prestige_due` derives from
-  `DETECT_LEVEL_INTERVAL_S`.
+  the old 60 s `DETECT_LEVEL_INTERVAL_S`.
 - **`stars`** keeps today's `_blocked()` test (stars off, paused, game not running)
   and the Starburst skip. Blocked means: no star sets, taps, rainbow hold or
   Grainbow, and tracks reset. Whenever it builds no set it clears only the
@@ -162,8 +162,9 @@ Details that matter:
 - **`rainbow`** judges `core.frames.recent(3)` directly. Fewer than three
   frames, a frame off the mine, or more than 3 s between the first and last
   leave the rainbow time unchanged; all three rainbow start or keep it running;
-  otherwise it ends. It returns a short hit text on a rainbow start and logs a
-  burst as before.
+  otherwise it ends. Whenever at least one of the three frames is rainbow it
+  returns a short hit text (`rainbow start` on the first all-rainbow frame,
+  `rainbow burst` otherwise) and logs/saves a burst as before.
 - **`lootbug_visible`** also hits on an open Buy dialog and on banked lootbugs, so
   it has `needs_mine=False`. No hit on a rainbow floor while a drone pause mode is
   set.
@@ -326,7 +327,7 @@ replaces**; there is no clean-up stage at the end.
 | 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates. **Built 2026-12-22 (branch `frame-loop/1-loop`; simulated tests only).** | 0 | merged 2026-12-22 (#136) |
 | 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, the editor field. The existing watchers start workflows through their `triggers` | 0 | merged 2026-12-22 (#137) |
 | 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating. **Built 2026-12-22 (branch `frame-loop/3-watch-list`, draft PR; simulated tests only).** | 1, 2 | in progress |
-| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 | open |
+| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go. **Built 2026-12-22 (branch `frame-loop/4-facts`, draft PR; simulated tests only).** | 3 | in progress |
 | 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each. **Built 2026-12-22 (branch `frame-loop/5-workers`, draft PR; simulated tests only).** | 3 (merges after 4) | in progress |
 | 6 | **Dashboard list** and the Home line | 5 | open |
 
@@ -470,10 +471,55 @@ cannot be confused.
   Detector tests build Frames with `tests.frame_helpers.make_frame`.
   Simulated only; no live device or bot run.
 
-### Note for PR 4
+### Notes for PR 4
 
-- After `wake()` the Floor Auto guard uses `frames.wait_after(wake time)`: a frame
-  from before the wake may show the old floor.
+- Built 2026-12-22 on branch `frame-loop/4-facts`, stacked on PR 3
+  (`fork/frame-loop/3-watch-list`). The watch list gains `game_running`
+  (`core.game_state.check`, every 1.5 s, `needs_mine=False`), `floor_look`
+  (`detect_floor.floor_look`, every 1 s) and `level`
+  (`detect_level.level_detect`, every 5 s), all before the existing rows in
+  this order: `game_running`, `stars`, `floor_banner`, `sign_rotation`,
+  `floor_look`, `level`, `prestige_level`, then the rest.
+- `game_running` is the only row that runs while the recorded game state is
+  not running; every other row gets its `on_gap` hook instead. A miss while
+  running is tolerated for 45 s, a hit clears the miss, and
+  `is_game_running()` reads the recorded fact (False when the newest Frame is
+  older than 15 s or during an emulator restart). `force=True` still captures
+  a fresh `game_scr` for the emulator restart.
+- `detect_level` keeps its digit templates loaded at startup and has no
+  thread; `level_detect(frame)` reads the HUD every 5 s, publishes
+  `state.current_level` and feeds `run_tracker.note_level` once, keeping the
+  60 s XP metrics sample and the 120 s stale limit. `prestige_level` runs
+  after it on the same Frame and never parses digits. `detect_floor` has no
+  thread; `floor_look(frame)` keeps the old interval internally and publishes
+  pending learning samples.
+- Floor Auto (`features/floor_auto.py`) reads `frames.latest(max_age=interval)`
+  every `FLOOR_AUTO_CHECK_INTERVAL_S` (now 5 s instead of 30 s) and no longer
+  captures a fallback when no frame exists (`unknown (no frame)`). After
+  `wake()` it waits for a frame captured after the wake with
+  `frames.wait_after(wake time)`: a frame from before the wake may show the
+  old floor. The fresh-frame confirm-and-tap still captures in `floor_auto_scr`.
+- The stuck guard monitor reads `frames.latest(max_age=CHECK_S * 2)`; with no
+  fresh frame for 60 s it logs one `[STUCK] no new frame for 60 s` warning,
+  resets during an emulator restart and re-arms on a fresh frame. Items'
+  Level Capped check reads `frames.latest(max_age=120 s)` and treats no frame
+  as capped. The notices Test detection endpoint reads the newest frame
+  within `NOTICES_SCREEN_REUSE_AGE_S` and returns 503 while waiting for one,
+  never capturing a `notices_test_scr` fallback.
+- Retired settings (`RETIRED` in `config/settings_migration.py`):
+  `RUNNING_CHECK_CACHE_AGE_S`, `RUNNING_ACCEPT_SLOTS`,
+  `DETECT_LEVEL_INTERVAL_S`, `DETECT_LEVEL_CACHE_MAX_AGE_S`,
+  `DETECT_LEVEL_OWN_SCREEN_SLOT`, `DETECT_LEVEL_ACCEPT_SLOTS`,
+  `DETECT_FLOOR_CACHE_MAX_AGE_S` and `DETECT_FLOOR_ACCEPT_SLOTS`, plus the
+  `get_latest_cached_screen` helper and slot ranking in
+  `core/screen_cache.py`. `NOTICES_SCREEN_REUSE_AGE_S` stays as the notices
+  test frame age limit, and the unconverted Founders, Lootbug, Freebies and
+  Notices workers keep their own slots and threads until PR 5.
+- Tests: updated the level, floor, game-state, watch-list, floor-auto,
+  stuck-guard, items, notices, screen-cache, screenshot-consumer, settings
+  migration, autoplay, stars and replay modules, and added
+  `tests/test_bot_app_startup.py` (feature startup hooks still arm without
+  the removed worker threads). Simulated only; no live device or bot run.
 
 ### Note for PR 5
 
