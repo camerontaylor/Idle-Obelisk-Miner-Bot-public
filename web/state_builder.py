@@ -164,14 +164,6 @@ def build_state_dict():
             "action_lock": {
                 "locked": bool(getattr(state, 'ingame_action_lock', None) and state.ingame_action_lock.locked()),
             },
-            "lootbug": {
-                "enabled": getattr(state, 'lootbug_enabled', False),
-                "clicked": getattr(state, 'lootbug_clicked_count', 0),
-                "bonus_count": getattr(state, 'lootbug_bonus_count', 0),
-                "last_click_ts": getattr(state, 'lootbug_last_click_ts', 0.0),
-                "next_check_ts": getattr(state, 'lootbug_next_check_ts', 0.0),
-                "next_check_remaining": max(0, int(getattr(state, 'lootbug_next_check_ts', 0.0) - now)),
-            },
             "star_catcher": {
                 "enabled": getattr(state, "star_catcher_enabled", False),
                 "taps": getattr(state, "star_catcher_taps", 0),
@@ -180,13 +172,6 @@ def build_state_dict():
                 "status": getattr(state, "star_catcher_status", ""),
                 "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
-            },
-            "founders": {
-                "enabled": state.founders_enabled,
-                "clicked": state.founders_clicked_count,
-                "last_click_ts": state.founders_last_click_ts,
-                "next_check_ts": state.founders_next_check_ts,
-                "next_check_remaining": max(0, int(state.founders_next_check_ts - now)),
             },
             "smart_craft": {
                 "enabled": state.smart_craft_enabled,

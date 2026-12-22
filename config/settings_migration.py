@@ -107,6 +107,16 @@ RETIRED = {
     ("founders", "FOUNDERS_MATCH_THRESHOLD"),
     ("founders", "FOUNDERS_SCREEN_REUSE_AGE_S"),
     ("founders", "FOUNDERS_LOG_LEVEL_BUSY"),
+    ("startup_defaults", "lootbug_enabled"),
+    ("lootbug", "LOOTBUG_CHECK_INTERVAL_S"),
+    ("lootbug", "LOOTBUG_INTERVAL_VARIANCE_PCT"),
+    ("lootbug", "LOOTBUG_BUSY_RETRY_S"),
+    ("lootbug", "LOOTBUG_LOCK_WAIT_S"),
+    ("lootbug", "LOOTBUG_SCREEN_REUSE_AGE_S"),
+    ("lootbug", "LOOTBUG_SHARED_SCREEN_SLOT"),
+    ("lootbug", "LOOTBUG_OWN_SCREEN_SLOT"),
+    ("lootbug", "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE"),
+    ("lootbug", "LOOTBUG_FOUNDERS_LOOKAHEAD_S"),
 }
 
 def has_legacy(document) -> bool:

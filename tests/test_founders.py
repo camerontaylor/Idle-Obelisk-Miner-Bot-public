@@ -44,6 +44,7 @@ class FoundersActionTests(unittest.TestCase):
         self.feature.tap = Mock(return_value=True)
         self.feature.bot_log = Mock()
         self.feature._menu_open = Mock(return_value=False)
+        self.real_guard = self.feature._guard
         self.feature._guard = Mock(return_value={"found": True, "score": 0.99, "cx": 21, "cy": 22})
         self.real_queue_followup = self.feature._queue_followup
         self.feature._queue_followup = Mock()
@@ -64,7 +65,7 @@ class FoundersActionTests(unittest.TestCase):
         self.settings.FOUNDERS_MAX_CLAIMS_PER_CYCLE = 2
         self.assertEqual(self.feature.claim(), 2)
         self.assertEqual(self.feature.tap.call_count, 2)
-        self.assertEqual(self.feature.get_screen.call_count, 3)
+        self.assertEqual(self.feature.get_screen.call_count, 2)
         self.assertEqual(self.feature._queue_followup.call_count, 2)
 
     def test_missing_frame_and_failed_tap_do_not_count(self):
@@ -102,9 +103,10 @@ class FoundersActionTests(unittest.TestCase):
             self.assertIsNone(self.feature.check(frame))
         img = cv2.imread(str(ROOT / "tests/data/founders/founders_crate_beach.png"))
         if img is not None:
-            self.assertIsNotNone(self.feature._guard(img))
+            self.settings.FOUNDERS_DETECT_ROI = (0, 0, img.shape[1], img.shape[0])
+            self.assertIsNotNone(self.real_guard(img))
             self.feature._menu_open.return_value = True
-            self.assertIsNone(self.feature._guard(img))
+            self.assertIsNone(self.real_guard(img))
 
     def test_color_detection_finds_real_crates(self):
         img = cv2.imread(str(ROOT / "tests/data/founders/founders_crate_beach.png"))

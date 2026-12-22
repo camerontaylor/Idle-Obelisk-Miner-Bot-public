@@ -305,6 +305,20 @@ def _contract_plan_steps(plan):
 
 WORKFLOWS = {
     # ---- Core loop (game v2.2.61, World 2, 900 x 1600 English; 2026-12-02) ----
+    'lootbug': {
+        'description': 'Buy a visible Lootbug or verify an open Buy dialog on fresh frames; bounded Buy retries; optional close and rainbow-floor guard',
+        'enabled_default': False,
+        'inactive': False,
+        'triggers': [{'watcher': 'lootbug_visible', 'expires_s': 45}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Lootbug',
+        'order': 1,
+        'steps': [
+            {'type': 'buy_lootbug', 'note': 'buy the visible Lootbug'},
+        ],
+    },
     'founders': {
         'description': 'Claim Founders Bundle crates when the founders_crate watcher sees one on a fresh frame; bounded per run; each claim queues the urgent bomb rotation',
         'enabled_default': False,

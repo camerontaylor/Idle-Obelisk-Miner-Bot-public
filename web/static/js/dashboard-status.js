@@ -205,22 +205,6 @@ function updateStatus(d) {
     flVal.className = 'stat-value';
   }
 
-  /* Lootbug tile */
-  const lb = d.lootbug||{};
-  const lbVal = document.getElementById('s-lootbug-val');
-  const lbNext = document.getElementById('s-lootbug-next');
-  if(lbVal && lbNext){
-    const clicks = lb.clicked||0;
-    if(!lb.enabled){
-      setStatusMarkup(lbVal, `<span style="color:var(--text-dim)">Off</span>`);
-      lbVal.className = 'stat-value';
-      updateScanCountdown('s-lootbug-next',lb);
-    } else {
-      setStatusMarkup(lbVal, `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${clicks}x)</span>`);
-      lbVal.className = 'stat-value';
-      updateScanCountdown('s-lootbug-next',lb);
-    }
-  }
 
   /* Star catcher tile: a watcher, so it shows its schedule and last catch, no countdown */
   const st = d.star_catcher||{};
@@ -239,16 +223,6 @@ function updateStatus(d) {
       + watcherLines(st.watchers);
   }
 
-  /* Independent Founders tile */
-  const founders = d.founders||{};
-  const foundersVal = document.getElementById('s-founders-val');
-  const foundersNext = document.getElementById('s-founders-next');
-  if(foundersVal && foundersNext){
-    setStatusMarkup(foundersVal, founders.enabled
-      ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${founders.clicked||0}x)</span>`
-      : `<span style="color:var(--text-dim)">Off</span>`);
-    updateScanCountdown('s-founders-next',founders);
-  }
 
   /* Smart Craft tile: verified crafted bars; last cycle result as tooltip */
   const sc = d.smart_craft||{};
@@ -285,10 +259,7 @@ function updateStatus(d) {
 function updateButtons(d) {
   const fb=d.freebies||{};
   setBtn('btn-freebies',fb.enabled,'Freebies');
-  const lb=d.lootbug||{};
-  setBtn('btn-lootbug',lb.enabled,'Lootbug');
   setBtn('btn-stars',(d.star_catcher||{}).enabled,'Stars');
-  setBtn('btn-founders',(d.founders||{}).enabled,'Founders Bundle');
   setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'Smart Craft');
 }
 

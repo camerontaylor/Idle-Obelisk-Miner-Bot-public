@@ -850,6 +850,16 @@ def _step_claim_founders(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_buy_lootbug(step: dict, wf: dict) -> bool:
+    """Buy a visible Lootbug or resume an open Buy dialog on fresh frames."""
+    from features import lootbug
+    result = lootbug.buy(cancelled=_cancelled, log=lambda m: _log_step(m, wf))
+    if result in ("bought", "banked"):
+        _note_hit(f"lootbug {result}")
+    _log_step(f"[WF] buy_lootbug: {result}", wf)
+    return result in ("bought", "banked")
+
+
 def _step_item_cooldown(step: dict, wf: dict) -> bool:
     """Block `use_items` steps with this cooldown_key for `seconds`, when such a
     step used an item in the last few minutes (the attempt really happened)."""
@@ -3028,6 +3038,7 @@ def _step_read_currency_panel(step: dict, wf: dict) -> bool:
 
 _STEP_EXECUTORS = {
     "claim_founders": _step_claim_founders,
+    "buy_lootbug": _step_buy_lootbug,
     "buy_rows": _step_buy_rows,
     "sell_surplus": _step_sell_surplus,
     "exp_gain": _step_exp_gain,

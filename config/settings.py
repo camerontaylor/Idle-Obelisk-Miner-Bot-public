@@ -136,20 +136,10 @@ FREEBIES_POST_CLAIM_DELAY_S = 1.0   # wait after claim before searching close bu
 # A "Lootbug" can spawn in-game; clicking it grants a temporary buff or gems.
 # Detect, click and buy using the selection remembered by the game.
 LOOTBUG_ENABLED_DEFAULT = False
-LOOTBUG_CHECK_INTERVAL_S = 15.0        # between scans; a scan without a lootbug takes no action lock
-LOOTBUG_INTERVAL_VARIANCE_PCT = 15.0   # random +/- percent per regular scan interval
-LOOTBUG_BUSY_RETRY_S = 15.0            # retry sooner if action lock is busy
-LOOTBUG_LOCK_WAIT_S = 45.0             # lootbug visible but lock busy: wait this long for it (0 = postpone at once)
 
 LOOTBUG_TEMPLATE_GLOB = "Lootbug/lootbug_tpl_*.png"   # ANY match within ROI counts
 LOOTBUG_DETECT_ROI = (323, 730, 665, 877)
 LOOTBUG_MATCH_THRESHOLD = 0.8
-
-# Screenshot cache: reuse game_scr.png if younger than this; else pull a fresh
-# one into the lootbug-owned slot.
-LOOTBUG_SCREEN_REUSE_AGE_S = 5.0
-LOOTBUG_SHARED_SCREEN_SLOT = "game_scr"   # cache slot to piggy-back on
-LOOTBUG_OWN_SCREEN_SLOT = "lootbug_scr"   # slot used when forced fresh pull
 
 LOOTBUG_TAP_JITTER_PX = 4
 LOOTBUG_POST_CLICK_DELAY_S = 2.0       # wait between lootbug-tap and buy-box scan
@@ -164,8 +154,6 @@ LOOTBUG_BONUS_BUY_ROI = (310, 370, 505, 672)
 LOOTBUG_BONUS_TAP_JITTER_PX = 4
 LOOTBUG_BUY_RETRY_S = 3.0             # fresh screenshot retry while Buy is obscured
 LOOTBUG_BUY_MAX_ATTEMPTS = 5          # release the action lock after exhausted Buy attempts
-LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE = False  # advance Founders or run one manual chain
-LOOTBUG_FOUNDERS_LOOKAHEAD_S = 5.0    # yield to enabled Founders when due within this window
 LOOTBUG_CLOSE_POPUP = False           # tap the popup's X after a Buy or exhausted attempts
 LOOTBUG_POPUP_CLOSE_TEMPLATE = "Lootbug/lootbug_popup_close.png"
 LOOTBUG_POPUP_CLOSE_ROI = (380, 960, 520, 1110)

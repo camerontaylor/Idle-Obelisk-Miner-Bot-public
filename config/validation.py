@@ -257,7 +257,7 @@ SETTINGS = {
             "EMULATOR_GRPC_DISCOVERY_FILE": discovery_file},
     "startup_defaults": {key: boolean for key in (
         "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
-        "freebies_enabled", "lootbug_enabled", "workflows_enabled",
+        "freebies_enabled", "workflows_enabled",
         "detect_level_enabled", "detect_floor_enabled", "gem_statistics_enabled", "screenshot_visible",
         "STAR_CATCHER_ENABLED")},
     "running_detection": {"RUNNING_ROI": roi, "RUNNING_MATCH_THRESHOLD": UNIT,
@@ -269,16 +269,14 @@ SETTINGS = {
         roi="FREEBIES_DETECT_ROI FREEBIES_CLAIM_ROI FREEBIES_CLOSE_ROI",
         UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL FREEBIES_LOG_LEVEL_CLAIMED",
         relative_path="FREEBIES_CLOSE_TEMPLATE"),
-    "lootbug": _schema(POS="LOOTBUG_CHECK_INTERVAL_S LOOTBUG_BUSY_RETRY_S LOOTBUG_BUY_RETRY_S",
-        N="LOOTBUG_SCREEN_REUSE_AGE_S LOOTBUG_POST_CLICK_DELAY_S LOOTBUG_FOUNDERS_LOOKAHEAD_S LOOTBUG_LOCK_WAIT_S",
+    "lootbug": _schema(POS="LOOTBUG_BUY_RETRY_S",
+        N="LOOTBUG_POST_CLICK_DELAY_S",
         I="LOOTBUG_TAP_JITTER_PX LOOTBUG_BONUS_TAP_JITTER_PX",
         roi="LOOTBUG_DETECT_ROI LOOTBUG_BONUS_BUY_ROI LOOTBUG_POPUP_CLOSE_ROI LOOTBUG_BANK_ROI",
         UNIT="LOOTBUG_MATCH_THRESHOLD LOOTBUG_BANK_THRESHOLD",
-        PERCENT="LOOTBUG_INTERVAL_VARIANCE_PCT",
         relative_path="LOOTBUG_BONUS_BUY_TEMPLATE LOOTBUG_POPUP_CLOSE_TEMPLATE LOOTBUG_BANK_TEMPLATE",
         LOG="LOOTBUG_LOG_LEVEL LOOTBUG_LOG_LEVEL_DETECT LOOTBUG_LOG_LEVEL_CLICK LOOTBUG_LOG_LEVEL_BUSY LOOTBUG_LOG_LEVEL_BONUS")
         | {"LOOTBUG_BUY_MAX_ATTEMPTS": number(1, 100, integer=True),
-           "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE": boolean,
            "LOOTBUG_CLOSE_POPUP": boolean},
     "founders": _schema(I="FOUNDERS_TAP_JITTER_PX", roi="FOUNDERS_DETECT_ROI",
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK")
@@ -485,6 +483,7 @@ def _on_done(value, path):
 
 STEPS = {
     "claim_founders": {},
+    "buy_lootbug": {},
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT, **SETTLE},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT, **SETTLE},
     "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},

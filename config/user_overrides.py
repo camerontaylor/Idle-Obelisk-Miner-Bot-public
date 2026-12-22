@@ -333,12 +333,8 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
 
     lootbug = overrides.get("lootbug", {})
     _lootbug_keys = (
-        "LOOTBUG_CHECK_INTERVAL_S",
-        "LOOTBUG_INTERVAL_VARIANCE_PCT",
-        "LOOTBUG_BUSY_RETRY_S",
         "LOOTBUG_DETECT_ROI",
         "LOOTBUG_MATCH_THRESHOLD",
-        "LOOTBUG_SCREEN_REUSE_AGE_S",
         "LOOTBUG_TAP_JITTER_PX",
         "LOOTBUG_POST_CLICK_DELAY_S",
         "LOOTBUG_LOG_LEVEL",
@@ -350,8 +346,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "LOOTBUG_BONUS_BUY_ROI",
         "LOOTBUG_BONUS_TAP_JITTER_PX",
         "LOOTBUG_BUY_RETRY_S",
-        "LOOTBUG_BUY_MAX_ATTEMPTS", "LOOTBUG_FOUNDERS_LOOKAHEAD_S",
-        "LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE",
+        "LOOTBUG_BUY_MAX_ATTEMPTS",
         "LOOTBUG_CLOSE_POPUP", "LOOTBUG_POPUP_CLOSE_TEMPLATE", "LOOTBUG_POPUP_CLOSE_ROI",
         "LOOTBUG_BANK_TEMPLATE", "LOOTBUG_BANK_ROI", "LOOTBUG_BANK_THRESHOLD",
     )
@@ -414,8 +409,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         settings_globals["STAR_CATCHER_ENABLED"] = bool(sd["STAR_CATCHER_ENABLED"])
     if "freebies_enabled" in sd:
         settings_globals["FREEBIES_ENABLED_DEFAULT"] = bool(sd["freebies_enabled"])
-    if "lootbug_enabled" in sd:
-        settings_globals["LOOTBUG_ENABLED_DEFAULT"] = bool(sd["lootbug_enabled"])
     if "detect_level_enabled" in sd:
         settings_globals["DETECT_LEVEL_ENABLED"] = bool(sd["detect_level_enabled"])
     if "detect_floor_enabled" in sd:

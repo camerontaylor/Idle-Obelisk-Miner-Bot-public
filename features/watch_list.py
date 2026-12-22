@@ -126,7 +126,7 @@ def _stars_gap():
 
 
 def _build():
-    from features import founders
+    from features import founders, lootbug
     W = host.Watcher
     return [
         W("stars", _stars_check, every_s=0, needs_mine=False,
@@ -163,6 +163,8 @@ def _build():
           says="a challenge is ready to claim"),
         W("freebie_gauge", _freebie_gauge, every_s=10,
           says="the freebie gauge is nearly full"),
+        W("lootbug_visible", lootbug.check, every_s=2, needs_mine=False,
+          says="a Lootbug, open Buy dialog or banked counter is visible"),
         W("founders_crate", founders.check, every_s=10, needs_mine=False,
           says="a Founders crate is on the screen"),
     ]
