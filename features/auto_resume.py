@@ -11,6 +11,21 @@ import config.app_state as state
 import config.settings as s
 
 
+_startup_hold = False
+
+
+def hold_startup_pause():
+    """A saved workflows_enabled: false paused the bot at startup."""
+    global _startup_hold
+    _startup_hold = True
+
+
+def clear_startup_pause():
+    """A manual resume ends the startup hold (bot_app automation_resume)."""
+    global _startup_hold
+    _startup_hold = False
+
+
 def note_pause(paused, now=None):
     """Record when the pause began (bot_app's pause command)."""
     state.automation_paused_since = (time.time() if now is None else now) if paused else 0.0
@@ -18,6 +33,8 @@ def note_pause(paused, now=None):
 
 def due(now=None):
     """Minutes paused when the pause should end now, else None."""
+    if _startup_hold:
+        return None
     if not getattr(state, "automation_paused", False):
         return None
     try:
@@ -56,4 +73,3 @@ def status(now=None):
         "auto_resume_at_ts": at,
         "auto_resume_in_s": max(0, int(at - now)) if at else None,
     }
-

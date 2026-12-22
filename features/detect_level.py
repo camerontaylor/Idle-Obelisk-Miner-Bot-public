@@ -267,8 +267,7 @@ def register_watcher():
     """Registered with the star catcher's watchers (idempotent)."""
     from features import watchers
     watchers.register(watchers.Watcher(
-        "prestige_level", prestige_level_detect, every_s=PRESTIGE_LEVEL_EVERY_S, trigger="auto_prestige",
-        priority="urgent", expires_s=60.0, cooldown_s=45.0, fast=True,
+        "prestige_level", prestige_level_detect, every_s=PRESTIGE_LEVEL_EVERY_S, fast=True,
         error_log="[LEVEL] prestige level watcher error"))
 
 

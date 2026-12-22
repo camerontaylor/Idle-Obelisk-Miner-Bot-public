@@ -476,7 +476,7 @@ class WorkflowTests(unittest.TestCase):
         from features import workflows
         self.assertIn("arch_read", workflows._STEP_EXECUTORS)
         fake = {"arch_read": {"name": "a", "manual_only": True, "steps": []},
-                "other": {"name": "b", "steps": []}}
+                "other": {"name": "b", "triggers": [{"every_s": 60}], "steps": []}}
         with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", fake), \
                 mock.patch.dict(state.workflows, {"arch_read": {"enabled": True}, "other": {"enabled": True}}), \
                 mock.patch.object(workflows, "_wf_auto_enabled", return_value=True):

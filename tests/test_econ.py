@@ -164,7 +164,7 @@ class EconStateTest(unittest.TestCase):
             self.assertFalse(econ.exp_gain_rush())
         from config.config_workflows import WORKFLOWS as W
         wf = W["exp_gain_rush"]
-        self.assertEqual(wf["interval_s"], 120)
+        self.assertEqual(wf["triggers"], [{"every_s": 120, "variance_pct": 0}])
         self.assertEqual(wf["steps"][0]["branches"][0]["steps"][0]["target"], "craft_and_buy")
 
     def test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor(self):
@@ -174,7 +174,7 @@ class EconStateTest(unittest.TestCase):
         from features import workflows
         wf = W["world2_craft_buy"]
         self.assertTrue(wf["enabled_default"])
-        self.assertEqual(wf["interval_s"], 120)
+        self.assertEqual(wf["triggers"], [{"every_s": 120, "variance_pct": 0}])
         branch = wf["steps"][0]["branches"][0]
         self.assertEqual(branch["condition"], {"kind": "floor_gte", "value": WORLD2_FIRST})
         self.assertEqual(branch["steps"][0], {"type": "call_workflow", "target": "craft_and_buy"})

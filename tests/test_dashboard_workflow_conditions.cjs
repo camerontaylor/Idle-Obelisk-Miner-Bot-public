@@ -218,3 +218,35 @@ test('settle fields: a read-only wait renders as JSON, round-trips, and bad JSON
     assert.ok(ed.run(`STEP_FIELDS[${JSON.stringify(kind)}].some(f=>f.k==='settle')`), kind);
   assert.equal(ed.run(`Object.keys(STEP_FIELDS).filter(k=>STEP_FIELDS[k].some(f=>f.k==='settle')).length`), 5);
 });
+
+test('trigger editor renders watcher and timer rows and collects every trigger field', () => {
+  const rows = [
+    {kind:'timer', every_s:'60', variance_pct:''},
+    {kind:'watcher', watcher:'exp_buff', priority:'urgent', expires_s:'60', cooldown_s:''},
+    {kind:'watcher', watcher:'star_buff_end', priority:'', expires_s:'', cooldown_s:'30.0'},
+  ].map(fields=>({querySelector(sel){
+    const m = sel.match(/data-wf-trigger="([^"]+)"/);
+    return m && (m[1] in fields) ? {value: fields[m[1]]} : null;
+  }}));
+  const host = {querySelectorAll(sel){ return sel === '.wfe-trigger' ? rows : []; }};
+  const body = {dataset:{wfkey:'wf'},
+    querySelector(sel){ return sel === '.wfe-triggers' ? host : null; },
+    querySelectorAll(){ return []; }};
+  const ed = editor([body]);
+  ed.run('wfeWatchers=["exp_buff","star_buff_end","star_buff_start"]');
+  ed.run(`wfeData={wf:{steps:[],triggers:[{every_s:60},
+    {watcher:'exp_buff',priority:'urgent',expires_s:60},
+    {watcher:'star_buff_end',cooldown_s:30}]}}`);
+  const html = ed.run("renderTriggers(wfeData.wf.triggers,'wf')");
+  assert.match(html, /data-wf-trigger="kind"/);
+  assert.match(html, /data-wf-trigger="every_s"/);
+  assert.match(html, /data-wf-trigger="watcher"/);
+  assert.match(html, /<option value="exp_buff" selected>exp_buff<\/option>/);
+  assert.match(html, /disabled title="One timer per workflow"[^>]*>\+ Timer trigger/);
+  const collected = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.triggers)'));
+  assert.deepEqual(collected, [
+    {every_s: 60},
+    {watcher: 'exp_buff', priority: 'urgent', expires_s: 60},
+    {watcher: 'star_buff_end', cooldown_s: 30},
+  ]);
+});

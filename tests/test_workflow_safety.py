@@ -5,7 +5,7 @@ import threading
 import time
 import types
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import test_screenshot_consumers as consumers
 
@@ -15,7 +15,7 @@ class WorkflowSafetyTests(unittest.TestCase):
         consumers.WorkflowScreenshotTests.setUp(self)
         self.w = self.workflow
         self.w.state = types.SimpleNamespace(workflows_lock=threading.RLock(), workflows={},
-            workflows_running=None, workflows_master_enabled=True, ingame_action_lock=threading.Lock(),
+            workflows_running=None, ingame_action_lock=threading.Lock(),
             workflows_reload_status="idle", workflows_reload_error="", workflows_waiting={})
         self.w.cfg_wf = types.SimpleNamespace(WORKFLOWS={}, load_workflow_definitions=Mock())
         self.w.is_game_running.return_value = True
@@ -114,7 +114,7 @@ class WorkflowSafetyTests(unittest.TestCase):
 
     def test_busy_auto_run_is_recorded_as_waiting_until_it_runs(self):
         self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}],
-                                          "enabled_default": True, "interval_s": 300}}
+                                          "enabled_default": True, "triggers": [{"every_s": 300}]}}
         self.w._ensure_runtime_entry("wf", self.w.cfg_wf.WORKFLOWS["wf"])
         rt = self.w.state.workflows["wf"]
         rt["next_due_ts"] = time.time() - 1
@@ -131,7 +131,7 @@ class WorkflowSafetyTests(unittest.TestCase):
 
     def test_pause_runs_nothing_keeps_manual_queue_and_resume_continues(self):
         self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}],
-                                          "enabled_default": True, "interval_s": 300}}
+                                          "enabled_default": True, "triggers": [{"every_s": 300}]}}
         self.w._ensure_runtime_entry("wf", self.w.cfg_wf.WORKFLOWS["wf"])
         self.w.state.workflows["wf"]["next_due_ts"] = time.time() - 1
         self.assertTrue(self.w.manual_trigger("wf"))
@@ -142,7 +142,9 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertIn("wf", self.w.state.workflows_waiting)     # listed while it waits
         self.w.state.automation_paused = False
         self.w._scheduler_tick()
-        self.assertEqual(self.w.tap.call_count, 2)                 # the manual and the due auto run
+        # The manual run restarts the timer clock, so the overdue auto run does not follow at once.
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertGreater(self.w.state.workflows["wf"]["next_due_ts"], time.time() + 250)
         self.assertEqual(self.w._triggers, {})
         self.assertNotIn("wf", self.w.state.workflows_waiting)
 
@@ -164,9 +166,10 @@ class WorkflowSafetyTests(unittest.TestCase):
     def test_defer_step_in_a_called_helper_postpones_the_top_level_workflow(self):
         self.w.cfg_wf.WORKFLOWS = {
             "parent": {"steps": [{"type": "call_workflow", "target": "child"}],
-                       "enabled_default": True, "interval_s": 60},
+                       "enabled_default": True, "triggers": [{"every_s": 60}]},
             "child": {"steps": [{"type": "defer", "seconds": 900}, {"type": "tap_xy", "x": 1, "y": 2}]},
-            "other": {"steps": [{"type": "tap_xy", "x": 3, "y": 4}], "enabled_default": True, "interval_s": 60}}
+            "other": {"steps": [{"type": "tap_xy", "x": 3, "y": 4}],
+                      "enabled_default": True, "triggers": [{"every_s": 60}]}}
         for slug in ("parent", "other"):
             self.w._ensure_runtime_entry(slug, self.w.cfg_wf.WORKFLOWS[slug])
             self.w.state.workflows[slug]["next_due_ts"] = time.time() - 1
@@ -255,19 +258,53 @@ class WorkflowSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_workflows({"wf": {"steps": [dict(store, expect="bigger")]}})
 
-    def test_master_off_during_last_step_is_cancelled_and_does_not_count(self):
+    def test_auto_off_during_last_step_is_cancelled_and_does_not_count(self):
         def turn_off(*args, **kwargs):
-            self.w.toggle_master()
+            self.w.toggle_wf("wf")
             return True
         self.w.tap.side_effect = turn_off
         self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}]}}
+        self.w._ensure_runtime_entry("wf", self.w.cfg_wf.WORKFLOWS["wf"])
+        self.w.state.workflows["wf"]["enabled"] = True
         self.assertTrue(self.w.manual_trigger("wf"))
         self.w._scheduler_tick()
         self.assertEqual(self.w.state.workflows["wf"]["last_status"], "cancelled")
         self.assertEqual(self.w.state.workflows["wf"].get("run_count", 0), 0)
         self.assertFalse(self.w.state.ingame_action_lock.locked())
-        self.assertFalse(self.w.manual_trigger("wf"))
-        self.assertEqual(self.w._triggers, {})
+        self.assertTrue(self.w.manual_trigger("wf"))
+
+    def test_switching_off_cancels_only_the_running_top_level_workflow(self):
+        """Scheduler clears a stale cancel at its top; switching a different
+        workflow off never cancels the running one, and a strategy change
+        (apply_policy_switch) never cancels at all."""
+        self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": []}, "auto_prestige": {"steps": []}}
+        for slug in ("wf", "auto_prestige"):
+            self.w._ensure_runtime_entry(slug, self.w.cfg_wf.WORKFLOWS[slug])
+            self.w.state.workflows[slug]["enabled"] = True
+        self.w._run_top[0] = "wf"
+        try:
+            with patch("features.policy.strategy.policy_switch_enabled", return_value=True), \
+                    patch("features.policy.strategy.toggle_policy_switch", return_value=False):
+                self.assertFalse(self.w.toggle_wf("auto_prestige"))  # a different workflow
+            self.assertFalse(self.w._cancel_evt.is_set())
+            self.w.toggle_wf("wf")
+            self.assertTrue(self.w._cancel_evt.is_set())
+        finally:
+            self.w._run_top[0] = None
+        self.w.state.workflows["wf"]["enabled"] = True
+        self.w._scheduler_tick()
+        self.assertFalse(self.w._cancel_evt.is_set())   # cleared at the tick boundary
+
+        self.w._run_top[0] = "auto_prestige"
+        try:
+            self.w.apply_policy_switch("auto_prestige", False, persist=False)
+            self.assertFalse(self.w._cancel_evt.is_set())
+            with patch("features.policy.strategy.policy_switch_enabled", return_value=True), \
+                    patch("features.policy.strategy.toggle_policy_switch", return_value=False):
+                self.assertFalse(self.w.toggle_wf("auto_prestige"))
+            self.assertTrue(self.w._cancel_evt.is_set())   # strategy-owned dashboard switch
+        finally:
+            self.w._run_top[0] = None
 
     def test_reload_during_parent_keeps_old_child_until_next_idle_boundary(self):
         entered, release = threading.Event(), threading.Event()

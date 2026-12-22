@@ -49,8 +49,7 @@ function addWorkflow(){
     order: maxOrder + 10,
     enabled_default: false,
     inactive: false,
-    interval_s: 60,
-    interval_variance_pct: null,
+    triggers: [],
     log_level: null,
     log_level_step: null,
     log_level_busy: null,
@@ -58,6 +57,53 @@ function addWorkflow(){
   };
   inp.value = '';
   renderWorkflowEditor({[slug]:true});
+}
+
+function addTrigger(slug, kind){
+  const openState = _wfeGetOpenState();
+  collectWorkflows();
+  const wf = wfeData[slug];
+  if(!wf) return;
+  if(!Array.isArray(wf.triggers)) wf.triggers = [];
+  if(kind === 'timer'){
+    if(wf.triggers.some(t=>t && t.every_s != null)){
+      showToast('Only one timer trigger per workflow', true);
+      return;
+    }
+    wf.triggers.push({every_s: 60});
+  } else {
+    wf.triggers.push({watcher: wfeWatchers[0] || ''});
+  }
+  renderWorkflowEditor(openState);
+}
+
+function removeTrigger(slug, idx){
+  const openState = _wfeGetOpenState();
+  collectWorkflows();
+  const wf = wfeData[slug];
+  if(!wf || !Array.isArray(wf.triggers)) return;
+  wf.triggers.splice(idx, 1);
+  renderWorkflowEditor(openState);
+}
+
+function onTriggerKindChange(slug, idx, wanted){
+  const openState = _wfeGetOpenState();
+  const previous = JSON.parse(JSON.stringify((wfeData[slug]?.triggers || [])[idx] || {}));
+  collectWorkflows();
+  const wf = wfeData[slug];
+  if(!wf || !Array.isArray(wf.triggers)) return;
+  if(wanted === 'timer'){
+    if(wf.triggers.some((t,i)=>i !== idx && t && t.every_s != null)){
+      wf.triggers[idx] = previous;
+      showToast('Only one timer trigger per workflow', true);
+      renderWorkflowEditor(openState);
+      return;
+    }
+    wf.triggers[idx] = {every_s: 60};
+  } else {
+    wf.triggers[idx] = {watcher: wfeWatchers[0] || ''};
+  }
+  renderWorkflowEditor(openState);
 }
 
 /* Workflow copy: inline rename row under the source WF header */
@@ -242,9 +288,8 @@ function showWorkflowsHelp(e){
 
     + '<h4>What is a workflow?</h4>'
     + '<p>A <b>workflow</b> is a named sequence of <b>steps</b> executed by the bot. '
-    + 'Each workflow has its own <i>interval</i> (with optional variance) and can be toggled '
-    + 'individually via its <b>Auto</b> button. The master <b>Workflow</b> switch located at "CONTROLS" pauses '
-    + 'the scheduler for all workflows at once.</p>'
+    + 'Each workflow has its own <i>triggers</i> (a watcher hit, or one timer with optional variance) and can '
+    + 'be toggled individually via its <b>Auto</b> button. Pause stops all automation at once.</p>'
     + '<p>A running workflow holds the in-game action lock for its entire duration &mdash; '
     + 'Freebies, Lootbug and other features wait until it finishes (dont overfeed!).</p>'
 

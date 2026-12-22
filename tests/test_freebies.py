@@ -397,18 +397,19 @@ class FreebieGaugeWatcherTests(unittest.TestCase):
     def test_watcher_requests_a_visit_once_per_cooldown_and_only_on_the_mine(self):
         self.feature.register_watcher()
         watcher = self.w.get("freebie_gauge")
-        self.assertEqual((watcher.every_s, watcher.cooldown_s, watcher.needs_mine), (30, 300, True))
+        self.assertEqual((watcher.every_s, watcher.needs_mine), (30, True))
         full = self.frame("mine_gauge_full")
-        self.w.tick(full, None, now=1000.0, on_mine=False)
-        self.assertFalse(self.feature._visit_requested)
-        self.w.tick(full, None, now=1000.0, on_mine=True)
-        self.assertTrue(self.feature._visit_requested)
-        self.assertTrue(self.feature._wake_evt.is_set())
-        self.feature._visit_requested = False
-        self.w.tick(full, None, now=1030.0, on_mine=True)     # hit again, inside the cooldown
-        self.assertFalse(self.feature._visit_requested)
-        self.w.tick(full, None, now=1300.0, on_mine=True)     # gauge still full after 300 s: ask again
-        self.assertTrue(self.feature._visit_requested)
+        with patch.object(self.feature.time, "time", side_effect=[1000.0, 1030.0, 1300.0]):
+            self.w.tick(full, None, now=1000.0, on_mine=False)
+            self.assertFalse(self.feature._visit_requested)
+            self.w.tick(full, None, now=1000.0, on_mine=True)
+            self.assertTrue(self.feature._visit_requested)
+            self.assertTrue(self.feature._wake_evt.is_set())
+            self.feature._visit_requested = False
+            self.w.tick(full, None, now=1030.0, on_mine=True)     # hit again, inside the cooldown
+            self.assertFalse(self.feature._visit_requested)
+            self.w.tick(full, None, now=1300.0, on_mine=True)     # gauge still full after 300 s: ask again
+            self.assertTrue(self.feature._visit_requested)
 
     def test_partial_gauge_never_requests(self):
         self.feature.register_watcher()
@@ -563,4 +564,3 @@ class LeaveStoreTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.feature._visit()
         self.nav.back_to_mine.assert_called_once()
-

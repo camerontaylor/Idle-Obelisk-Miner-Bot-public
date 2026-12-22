@@ -242,7 +242,7 @@ class WatcherTests(unittest.TestCase):
         w = watchers.get("resource_panel")
         self.addCleanup(watchers.unregister, "resource_panel")
         self.assertTrue(w.fast and w.needs_mine)
-        self.assertEqual((w.every_s, w.trigger, w.act), (0.0, None, None))
+        self.assertEqual((w.every_s, w.act), (0.0, None))
 
 
 _real_strategy_tag = rp.strategy_tag

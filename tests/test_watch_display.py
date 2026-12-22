@@ -1,5 +1,5 @@
-"""Schedule display for check-first workflows ("display": "watch", stage 2):
-hits are counted per run, per day, and survive a bot restart."""
+"""Hit and lateness record for workflows (docs/WATCHERS_PROPOSAL.md):
+hits are counted per run, per day, for every workflow, and survive a restart."""
 from pathlib import Path
 import tempfile
 import time
@@ -18,6 +18,8 @@ class WatchDisplayTests(unittest.TestCase):
     setUp = test_triggers.TriggerQueueTests.setUp
 
     def run_due(self, slug, wf):
+        if "triggers" not in wf:
+            wf = {**wf, "triggers": [{"every_s": 60}]}
         self.w.cfg_wf.WORKFLOWS[slug] = wf
         self.w._ensure_runtime_entry(slug, wf)
         rt = self.w.state.workflows[slug]
@@ -26,27 +28,27 @@ class WatchDisplayTests(unittest.TestCase):
         self.w._scheduler_tick()
         return rt
 
-    def test_a_matched_top_level_if_is_a_hit_only_for_watch_workflows(self):
-        rt = self.run_due("watched", {"display": "watch", "steps": [TAP, IF_OK]})
+    def test_a_matched_top_level_if_is_a_hit_for_every_workflow(self):
+        rt = self.run_due("watched", {"steps": [TAP, IF_OK]})
         self.assertEqual(rt["hits_today"], 1)
         self.assertTrue(rt["last_hit"].startswith("if last_step_ok"))
         self.assertGreater(rt["last_hit_ts"], 0)
         rt = self.run_due("watched", self.w.cfg_wf.WORKFLOWS["watched"])
         self.assertEqual(rt["hits_today"], 2)
         plain = self.run_due("plain", {"steps": [TAP, IF_OK]})
-        self.assertNotIn("hits_today", plain)
+        self.assertEqual(plain["hits_today"], 1)
 
     def test_a_run_without_a_hit_changes_nothing_and_a_new_day_restarts_the_count(self):
         miss = {"type": "if", "branches": [{"condition": {"kind": "last_step_failed"}, "steps": [TAP]}]}
-        rt = self.run_due("watched", {"display": "watch", "steps": [TAP, miss]})
+        rt = self.run_due("watched", {"steps": [TAP, miss]})
         self.assertNotIn("last_hit_ts", rt)
         rt.update(hits_day="2000-01-01", hits_today=7)
-        self.run_due("watched", {"display": "watch", "steps": [TAP, IF_OK]})
+        self.run_due("watched", {"steps": [TAP, IF_OK]})
         self.assertEqual(rt["hits_today"], 1)
 
     def test_hits_inside_a_called_helper_if_do_not_count(self):
         self.w.cfg_wf.WORKFLOWS["helper"] = {"inactive": True, "steps": [TAP, IF_OK]}
-        rt = self.run_due("watched", {"display": "watch", "steps": [{"type": "call_workflow", "target": "helper"}]})
+        rt = self.run_due("watched", {"steps": [{"type": "call_workflow", "target": "helper"}]})
         self.assertNotIn("last_hit_ts", rt)
 
     def test_check_steps_report_hits(self):
@@ -62,10 +64,10 @@ class WatchDisplayTests(unittest.TestCase):
                 patch.object(beliefs, "snapshot", return_value={}), \
                 patch.object(arbiter, "decide", return_value=Mock(claim=claim)), \
                 patch.object(floor_actuator, "reconcile", return_value="moved to floor 19"):
-            rt = self.run_due("floor_manager", {"display": "watch", "steps": [{"type": "star_floor"}]})
+            rt = self.run_due("floor_manager", {"steps": [{"type": "star_floor"}]})
             self.assertEqual(rt["last_hit"], "floor claim: moved to floor 19")
             floor_actuator.reconcile.return_value = "on a star floor"
-            rt = self.run_due("floor_manager", {"display": "watch",
+            rt = self.run_due("floor_manager", {
                                                 "steps": [{"type": "star_floor"}, {"type": "exp_autofire"}]})
             self.assertEqual((rt["hits_today"], rt["last_hit"]), (2, "auto-fire switched to exp"))
             floors.manage_autofire.return_value = "exp already on auto-fire"
@@ -73,7 +75,7 @@ class WatchDisplayTests(unittest.TestCase):
             self.assertEqual(rt["hits_today"], 2)
 
     def test_lateness_of_a_watch_workflow_is_recorded_and_logged_when_large(self):
-        wf = {"display": "watch", "steps": [TAP]}
+        wf = {"steps": [TAP], "triggers": [{"every_s": 60}]}
         self.w.cfg_wf.WORKFLOWS["watched"] = wf
         self.w._ensure_runtime_entry("watched", wf)
         rt = self.w.state.workflows["watched"]
@@ -90,7 +92,7 @@ class WatchDisplayTests(unittest.TestCase):
         self.assertFalse(any("late" in m for m in self.logs))
 
     def test_lateness_counts_busy_retries_from_the_first_due_time(self):
-        wf = {"display": "watch", "steps": [TAP]}
+        wf = {"steps": [TAP], "triggers": [{"every_s": 60}]}
         self.w.cfg_wf.WORKFLOWS["watched"] = wf
         self.w._ensure_runtime_entry("watched", wf)
         rt = self.w.state.workflows["watched"]
@@ -106,7 +108,7 @@ class WatchDisplayTests(unittest.TestCase):
     def test_hits_survive_a_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.w.s.TEMP_DIR = Path(tmp)
-            rt = self.run_due("watched", {"display": "watch", "steps": [TAP, IF_OK]})
+            rt = self.run_due("watched", {"steps": [TAP, IF_OK]})
             self.assertTrue((Path(tmp) / "watch_hits.json").exists())
             saved = dict(rt)
             self.w.state.workflows = {"watched": self.w._new_runtime_entry({})}

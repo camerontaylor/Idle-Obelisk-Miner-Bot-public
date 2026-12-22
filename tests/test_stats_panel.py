@@ -43,10 +43,10 @@ class StatsPanelTest(unittest.TestCase):
         from features import watchers
         bz.register_watchers()
         w = next(w for w in watchers.registered() if w.name == "stats_panel_closed")
-        self.assertEqual((w.trigger, w.needs_mine, w.every_s), ("stats_panel_open", True, 30.0))
-        self.assertGreater(w.cooldown_s, 0)
+        self.assertEqual((w.needs_mine, w.every_s), (True, 30.0))
         wf = W["stats_panel_open"]
-        self.assertFalse(wf["enabled_default"])          # runs only when triggered
+        self.assertTrue(wf["enabled_default"])
+        self.assertEqual(wf["triggers"], [{"watcher": "stats_panel_closed", "cooldown_s": 120.0}])
         (step,) = wf["steps"]
         self.assertEqual((step["type"], step["template"], step["clicks"], step["optional"]),
                          ("click_template", bz.PANEL_TEMPLATE, 1, True))

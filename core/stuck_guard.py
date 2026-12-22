@@ -454,7 +454,7 @@ _FRAME_SLOTS = ("star_scr", "wf_scr", "game_scr", "floor_scr", "level_scr", "loo
 
 
 def _automation_active(state) -> bool:
-    return bool(getattr(state, "game_running", False) and getattr(state, "workflows_master_enabled", False)
+    return bool(getattr(state, "game_running", False)
                 and not getattr(state, "automation_paused", False)
                 and not getattr(state, "emulator_restarting", False))
 

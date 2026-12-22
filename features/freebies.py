@@ -73,6 +73,7 @@ _wake_evt = threading.Event()   # set to make the worker run a cycle ASAP
 _activation_generation = 0
 _last_visit_ok = False          # the last visit reached the Freebie Pack row
 _visit_requested = False        # gauge watcher or toggle asked for a visit
+_visit_request_ts = 0.0         # last gauge watcher request (cooldown)
 _next_safety_ts = 0.0           # safety-net visit due (time.time()); 0: not set yet
 _gauge_failures = 0             # unreadable gauge reads on mine frames since the last log
 _gauge_fail_log_ts = 0.0
@@ -217,9 +218,14 @@ def shop_fill(img):
 
 def request_visit(reason: str) -> bool:
     """Ask the worker for a Store visit now (lock-free; called by the watcher)."""
-    global _visit_requested
+    global _visit_requested, _visit_request_ts
     if not getattr(state, "freebies_enabled", False) or _stop_evt.is_set():
         return False
+    now = time.time()
+    cooldown = float(getattr(s, "FREEBIES_CHECK_INTERVAL_S_FIRST", 300.0))
+    if _visit_request_ts and now - _visit_request_ts < cooldown:
+        return False
+    _visit_request_ts = now
     _visit_requested = True
     _log(f"[FREEBIES] {reason} -> Store visit requested")
     _wake_evt.set()
@@ -258,13 +264,14 @@ def gauge_detect(img, _gray_img=None, now=None):
 
 def register_watcher():
     """Register the passive gauge watcher (idempotent; replaces by name)."""
+    global _visit_request_ts
+    _visit_request_ts = 0.0     # a fresh watcher registration starts with the cooldown clear
     from features import watchers
     watchers.register(watchers.Watcher(
         "freebie_gauge", gauge_detect,
         every_s=float(getattr(s, "FREEBIES_GAUGE_EVERY_S", 30.0)),
         needs_mine=True,
         act=request_visit,
-        cooldown_s=float(s.FREEBIES_CHECK_INTERVAL_S_FIRST),
         error_log="[FREEBIES] gauge watcher error"))
 
 

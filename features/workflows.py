@@ -7,9 +7,11 @@ Definitions live in config.config_workflows.WORKFLOWS; users edit them via
 the WebUI workflow editor (saved to config/user_workflows.json).
 
 Scheduling rules:
-    - Master toggle `state.workflows_master_enabled` ("Auto WF" button).
-      OFF => no auto-runs, no manual triggers.
-    - Each WF has its own interval; +/- variance applied per cycle.
+    - A workflow's `triggers` list names watchers and at most one timer
+      (`every_s`, +/- `variance_pct`); an empty list means only on demand.
+    - Each workflow's Auto switch controls its triggers. Turning a running
+      workflow off cancels it; a direct feature queue_run / Run click still
+      starts it.
     - Multiple WFs due at the same time run sequentially (FIFO by next_due).
     - A scheduled WF runs its checks WITHOUT `state.ingame_action_lock` and
       takes it at its first input (owner 2026-12-13: "change the workflow
@@ -28,8 +30,7 @@ Scheduling rules:
       another workflow runs or a feature holds the lock, and is retried
       until MANUAL_EXPIRES_S of unpaused time; it keeps manual semantics
       (takes the action lock at its start and runs whatever the Auto toggle
-      says). Only master OFF rejects it (toast).
-    - Master OFF cancels in-progress WFs cooperatively between steps.
+      says). Only an unknown slug rejects it (toast).
 """
 import contextlib
 import math
@@ -63,7 +64,7 @@ _thread = None
 _thread_started = False
 _stop_evt = threading.Event()
 _wake_evt = threading.Event()
-_cancel_evt = threading.Event()       # set on master-OFF -> abort step loop
+_cancel_evt = threading.Event()       # set when the running top-level workflow is switched off
 
 # Trigger queue (docs/WATCHERS_PROPOSAL.md, stage 1): runs queued by features
 # (queue_run) or by a trigger_workflow step, and manual "Run" clicks (manual
@@ -93,8 +94,7 @@ _run_top = [None]                     # slug of the running top-level workflow (
 _queue_executing = [None]             # queue slug currently inside _run_workflow (not merely reserved)
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
 _numbers = {}                         # read_number values of the current top-level run (key -> int)
-_run_hits = []                        # what the check steps of the current top-level run found to
-                                      # do ("display": "watch" hit statistics, stage 2)
+_run_hits = []                        # what the check steps of the current top-level run found to do
 _step_runs = {}                       # id(step) -> executions in the current top-level run (max_times)
 _run_yield = [None]                   # yield_urgent: the urgent trigger(s) the top-level run gave way to
 _run_abort = [False]                  # stuck guard / fail_wf: end the top-level run even through
@@ -1084,7 +1084,7 @@ def _step_trigger_workflow(step: dict, wf: dict) -> bool:
     source = f"workflow '{state.workflows_running or '?'}'"
     if not queue_run(target, priority=step.get("priority") or "normal",
                      expires_s=step.get("expires_s"), source=source):
-        _log_step(f"[WF] trigger_workflow '{target}' refused (Auto WF is off)", wf)
+        _log_step(f"[WF] trigger_workflow '{target}' refused", wf)
     return True
 
 
@@ -3687,6 +3687,13 @@ def _active_inputs():
     return counter() if counter else 0
 
 
+def take_lock():
+    """Take the action lock before a step's first tap when it saves
+    something first (e.g. marks a notice attempted). Raises the internal
+    _LockAtInput to busy/paused/rerun the run exactly like the tap hook."""
+    _lock_at_input()
+
+
 def _install_lock_hook():
     from core import tapper
     setter = getattr(tapper, "set_lock_hook", None)   # test stubs of core.tapper have none
@@ -3830,7 +3837,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
 # ============================================================
 
 def _interruptible_sleep(seconds: float):
-    """Preserve action timing; only stop/master-cancel may shorten a wait."""
+    """Preserve action timing; only stop/cancel may shorten a wait."""
     if seconds <= 0:
         return
     end = time.monotonic() + seconds
@@ -3844,10 +3851,23 @@ def _interruptible_sleep(seconds: float):
         _cancel_evt.wait(timeout=min(0.5, remaining))
 
 
+def _timer_trigger(wf: dict):
+    """The workflow's timer trigger, or None when it has none."""
+    if not isinstance(wf, dict):
+        return None
+    for trigger in wf.get("triggers") or []:
+        if isinstance(trigger, dict) and "every_s" in trigger:
+            return trigger
+    return None
+
+
 def _next_due(wf: dict) -> float:
-    interval = float(wf.get("interval_s", 60.0))
-    var = wf.get("interval_variance_pct")
-    if var is None:
+    timer = _timer_trigger(wf)
+    if timer is None:
+        return 0.0
+    interval = float(timer.get("every_s", 60.0))
+    var = timer.get("variance_pct")
+    if var in (None, ""):
         var = float(getattr(s, "WF_INTERVAL_VARIANCE_PCT", 0.0))
     var = max(0.0, float(var))
     if var > 0:
@@ -3938,6 +3958,8 @@ def _eligible_workflows():
             continue
         if wf.get("inactive") or wf.get("manual_only"):
             continue        # manual_only: runs from the dashboard's Run button or a trigger, never on a timer
+        if _timer_trigger(wf) is None:
+            continue
         _ensure_runtime_entry(slug, wf)
         rt = state.workflows[slug]
         if not _wf_auto_enabled(slug, rt):
@@ -3956,7 +3978,7 @@ def _reset_defer():
 
 
 # ============================================================
-#  Hits of check-first workflows ("display": "watch", stage 2)
+#  Hits of check-first workflows (stage 2)
 # ============================================================
 # A hit is a run in which a check step found something to do (prestige due,
 # moved to a star floor, switched the auto-fire bomb, armed / moved / bought a
@@ -3980,7 +4002,7 @@ def _hits_path():
 def _record_hits(slug: str, wf: dict, rt: dict):
     """After a top-level run (caller holds workflows_lock): count a hit of a
     "watch" workflow. Returns a snapshot to persist, or None."""
-    if not _run_hits or not isinstance(wf, dict) or wf.get("display") != "watch":
+    if not _run_hits or not isinstance(wf, dict):
         return None
     today = _today()
     if rt.get("hits_day") != today:
@@ -3998,11 +4020,11 @@ WATCH_LATE_LOG_S = 30.0
 
 
 def _note_lateness(slug: str, wf: dict, rt: dict, due_ts: float, started_ts: float, result: str):
-    """How late a "watch" workflow started behind its due time (other work on
+    """How late a timer run started behind its due time (other work on
     the scheduler thread, or busy retries for the lock, counted from the
     first due time): the evidence stage 3 (a watcher thread) is gated on.
     Logged only when late by WATCH_LATE_LOG_S or more."""
-    if not isinstance(wf, dict) or wf.get("display") != "watch" or due_ts <= 0.0:
+    if not isinstance(wf, dict) or due_ts <= 0.0:
         return
     with state.workflows_lock:
         if result in ("busy", "no_game"):
@@ -4150,7 +4172,7 @@ def _sync_waiting():
     """List urgent triggers and queued manual clicks that wait in
     workflows_waiting (refreshed every tick, Smart Craft ignores entries older
     than 30 s) and remove the entries of every listed run that is no longer
-    waiting: ran, expired, dropped, reload, master off. Busy auto runs are
+    waiting: ran, expired, dropped, reload. Busy auto runs are
     listed by the scheduler tick itself."""
     global _urgent_listed, _manual_listed
     now = time.time()
@@ -4229,8 +4251,8 @@ def _drain_manual_queue():
 
 
 def _requeue(slugs):
-    """Put runs taken off the queue back (pause or reload before they ran).
-    Master off already dropped their entries, so nothing comes back."""
+    """Put runs taken off the queue back (pause, reload or cancel before
+    they ran)."""
     with _manual_lock:
         for slug in slugs:
             entry = _triggers.get(slug)
@@ -4295,7 +4317,7 @@ def _trigger_result(slug, result, started_ts=None):
 
 
 def _drop_triggers(reason: str, keep=None):
-    """Forget pending triggers (master off: all; reload: unknown targets)."""
+    """Forget pending triggers (reload: unknown targets; shutdown: all)."""
     with _manual_lock:
         dropped = [(slug, _triggers.pop(slug)) for slug in list(_triggers)
                    if keep is None or slug not in keep]
@@ -4318,7 +4340,7 @@ def trigger_snapshot() -> dict:
 
 def _run_queue() -> bool:
     """Run what is on the queue now (dashboard clicks and triggered runs).
-    Returns True when the tick must end (pause, master off, reload)."""
+    Returns True when the tick must end (pause, reload)."""
     items = _drain_manual_queue()
     for index, slug in enumerate(items):
         if _automation_paused():
@@ -4377,6 +4399,8 @@ def _run_queue() -> bool:
             rt["last_run_ts"] = time.time()
             if result == "ok":
                 rt["run_count"] = rt.get("run_count", 0) + 1
+            if _timer_trigger(wf) is not None and result not in ("busy", "no_game", "paused"):
+                rt["next_due_ts"] = _next_due(wf)
             _apply_defer(rt)
             hits = _record_hits(slug, wf, rt)
         _save_hits(hits)
@@ -4392,6 +4416,7 @@ def _run_queue() -> bool:
 def _scheduler_tick():
     # This boundary belongs exclusively to the worker; nested calls and all
     # result accounting from the previous tick have finished before reload.
+    _cancel_evt.clear()
     _apply_pending_reload()
     _track_pause(time.time())
     _sync_waiting()                       # keep urgent triggers fresh for Smart Craft
@@ -4404,9 +4429,6 @@ def _scheduler_tick():
         return
 
     # 2) Auto runs: collect due, FIFO by next_due_ts
-    if not state.workflows_master_enabled:
-        return
-
     now = time.time()
     due = []
     with state.workflows_lock:
@@ -4421,12 +4443,12 @@ def _scheduler_tick():
     due.sort(key=lambda t: t[0])
 
     for nxt, slug, wf, rt in due:
-        if _cancel_evt.is_set() or not state.workflows_master_enabled or _automation_paused():
+        if _cancel_evt.is_set() or _automation_paused():
             return
         # A triggered run goes before any further due workflow.
         if _queue_ready() and _run_queue():
             return
-        if _cancel_evt.is_set() or not state.workflows_master_enabled or _automation_paused():
+        if _cancel_evt.is_set() or _automation_paused():
             return
         with state.workflows_lock:
             # Same predicate as _eligible_workflows: a policy workflow is judged
@@ -4492,8 +4514,7 @@ def start():
         return
     _thread_started = True
     _stop_evt.clear()
-    # Initial state: master + per-WF defaults
-    state.workflows_master_enabled = bool(getattr(s, "WORKFLOWS_ENABLED_DEFAULT", False))
+    _cancel_evt.clear()
     for slug, wf in cfg_wf.WORKFLOWS.items():
         if isinstance(wf, dict):
             _ensure_runtime_entry(slug, wf)
@@ -4502,33 +4523,58 @@ def start():
     _thread.start()
 
 
-@_with_state_lock
-def toggle_master() -> bool:
-    """Flip master switch. Off => cancel any in-progress WF cooperatively."""
-    new = not bool(getattr(state, "workflows_master_enabled", False))
-    state.workflows_master_enabled = new
-    if new:
-        _cancel_evt.clear()
-        # Re-arm next_due for enabled WFs that were sitting idle
-        for slug, wf in cfg_wf.WORKFLOWS.items():
-            if isinstance(wf, dict):
-                _ensure_runtime_entry(slug, wf)
-                if _wf_auto_enabled(slug, state.workflows[slug]):
-                    state.workflows[slug]["next_due_ts"] = _next_due(wf)
-        _wake_evt.set()
-    else:
-        _cancel_evt.set()
-        # Clear every queued run: manual clicks and pending triggers
-        _drop_triggers("Auto WF switched off")
-    _log(f"[WORKFLOWS] master toggled -> {'ON' if new else 'OFF'}")
-    # When OFF, leave _cancel_evt set briefly so the running step loop sees it.
-    # The scheduler clears it on next master-ON.
-    return new
-
-
 def wake():
     """Let the scheduler run its next tick now (e.g. after a resume)."""
     _wake_evt.set()
+
+
+def _cancel_if_running(slug: str):
+    """A switch turned off: cancel only the running top-level workflow."""
+    if _run_top[0] == slug:
+        _cancel_evt.set()
+
+
+def on_watcher_hit(name: str, hit=None):
+    """A watcher hit: start the workflows whose triggers name `name`.
+
+    Applies the workflow switch, the pause rule and the trigger cooldown
+    (default 15 s). While paused, nothing starts and no cooldown is set."""
+    if _automation_paused():
+        return
+    now = time.time()
+    known = cfg_wf.WORKFLOWS
+    for slug, wf in list(known.items()):
+        if not isinstance(wf, dict):
+            continue
+        matching = [t for t in (wf.get("triggers") or [])
+                    if isinstance(t, dict) and t.get("watcher") == name]
+        if not matching:
+            continue
+        chosen = None
+        with state.workflows_lock:
+            _ensure_runtime_entry(slug, wf)
+            rt = state.workflows[slug]
+            if not _wf_auto_enabled(slug, rt):
+                continue
+            fired_at = rt.setdefault("watcher_fired_ts", {})
+            for trigger in matching:
+                cooldown = trigger.get("cooldown_s")
+                cooldown = 15.0 if cooldown in (None, "") else max(0.0, float(cooldown))
+                last = float(fired_at.get(name, 0.0) or 0.0)
+                if cooldown > 0 and last and now - last < cooldown:
+                    continue
+                fired_at[name] = now
+                chosen = trigger
+                break
+        if chosen is None:
+            continue
+        queued = queue_run(slug, priority=chosen.get("priority") or "normal",
+                           expires_s=chosen.get("expires_s"), source=f"watcher {name}")
+        message = hit if isinstance(hit, str) else repr(hit)
+        if len(message) > 120:
+            message = message[:117] + "..."
+        bot_log(f"[WATCH] {name}: hit ({message}) -> {slug} "
+                f"{'queued' if queued else 'not queued'}", "TXT")
 
 
 def retry_waiting_now():
@@ -4554,17 +4600,22 @@ def toggle_wf(slug: str) -> bool:
     and temp/workflow_auto.json, and returns the new state."""
     from features.policy import strategy
     if slug in strategy.POLICY_SWITCHES:
+        was = None
         try:
-            return strategy.toggle_policy_switch(slug)
+            was = bool(strategy.policy_switch_enabled(slug))
+            enabled = strategy.toggle_policy_switch(slug)
         except Exception as exc:
             _log(f"[WORKFLOWS] '{slug}' Auto switch failed: {type(exc).__name__}: {exc}")
             # The store may be committed already (a mirror failure no longer
             # raises): report the committed state, not a blanket False
             # (review follow-up 4, CR F10).
             try:
-                return bool(strategy.policy_switch_state().get(slug))
+                enabled = bool(strategy.policy_switch_state().get(slug))
             except Exception:
-                return False
+                enabled = False
+        if was and not enabled:
+            _cancel_if_running(slug)
+        return enabled
     return _toggle_wf_runtime(slug)
 
 
@@ -4576,7 +4627,8 @@ def _toggle_wf_runtime(slug: str) -> bool:
         return False
     _ensure_runtime_entry(slug, wf)
     rt = state.workflows[slug]
-    rt["enabled"] = not bool(rt.get("enabled", False))
+    was = bool(rt.get("enabled", False))
+    rt["enabled"] = not was
     if rt["enabled"]:
         rt["next_due_ts"] = _next_due(wf)
         _wake_evt.set()
@@ -4584,6 +4636,8 @@ def _toggle_wf_runtime(slug: str) -> bool:
         rt["next_due_ts"] = 0.0
         state.workflows_waiting.pop(slug, None)
         getattr(state, "workflows_waiting_since", {}).pop(slug, None)
+        if was:
+            _cancel_if_running(slug)
     _save_auto(slug, rt["enabled"])
     _log(f"[WORKFLOWS] '{slug}' Auto {'on' if rt['enabled'] else 'off'} (dashboard)")
     return rt["enabled"]
@@ -4626,8 +4680,8 @@ def apply_policy_switch(slug: str, enabled: bool, log: bool = True,
 
 @_with_state_lock
 def manual_trigger(slug: str):
-    """Queue a manual run (dashboard "Run"). Only master OFF or an unknown
-    slug rejects it. Otherwise the run enters the trigger queue with `manual`
+    """Queue a manual run (dashboard "Run"). Only an unknown slug rejects it.
+    Otherwise the run enters the trigger queue with `manual`
     set: it keeps manual semantics (takes the action lock at its start, runs
     whatever the workflow's Auto switch says) and waits its turn while another
     workflow runs or a feature holds the lock, retried like a triggered run
@@ -4636,10 +4690,6 @@ def manual_trigger(slug: str):
     a queued trigger gives that entry manual semantics and a manual lifetime
     (priority and claim stay); repeated clicks do not restart the clock; one
     for a target that is actually running queues one further run."""
-    if not state.workflows_master_enabled:
-        _log_busy(f"[WORKFLOWS] manual '{slug}' rejected - master OFF")
-        _push_toast("Auto WF is OFF - enable it to run workflows", error=True)
-        return False
     wf = cfg_wf.WORKFLOWS.get(slug)
     if not wf:
         _push_toast(f"Unknown workflow: {slug}", error=True)
@@ -4707,12 +4757,12 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
     the same queue (manual_trigger) with manual semantics. Coalesced: a
     trigger for a target that is already queued is dropped; one for a target
     that is running queues one further run. `priority` "urgent" makes Smart
-    Craft yield for it. Refused while the master switch is off or for an
-    unknown slug; `auto_prestige` is also refused (and logged) unless
+    Craft yield for it. Refused for an unknown slug; `auto_prestige` is
+    also refused (and logged) unless
     features.prestige_gate.prestige_allowed() - a trigger must not start a
     prestige while Auto-Prestige is off (plan 2.2 item 3). Helper (inactive)
     workflows are allowed."""
-    if not state.workflows_master_enabled or slug not in cfg_wf.WORKFLOWS:
+    if slug not in cfg_wf.WORKFLOWS:
         return False
     if slug == prestige_gate.AUTO_PRESTIGE:
         allowed, why = prestige_gate.prestige_allowed()

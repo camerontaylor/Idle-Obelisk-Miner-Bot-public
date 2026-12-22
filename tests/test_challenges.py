@@ -71,7 +71,9 @@ class TemplateTest(unittest.TestCase):
 class WorkflowTest(unittest.TestCase):
     def test_claim_workflow_shape(self):
         wf = cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]
-        self.assertTrue(wf["inactive"])
+        self.assertNotIn("inactive", wf)
+        self.assertTrue(wf["enabled_default"])
+        self.assertEqual(wf["triggers"], [{"watcher": "challenge_ready", "cooldown_s": 600.0}])
         steps = wf["steps"]
         menu, tile = steps[1], steps[2]
         self.assertEqual(menu["template"], "menu/main_menu_tpl")
@@ -89,9 +91,10 @@ class WorkflowTest(unittest.TestCase):
         from features import watchers
         challenges.register_watcher()
         w = watchers.get("challenge_ready")
-        self.assertEqual(w.trigger, challenges.TRIGGER)
         self.assertTrue(w.needs_mine)
-        self.assertGreaterEqual(w.cooldown_s, 300)
+        wf = cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]
+        trigger = next(t for t in wf["triggers"] if t.get("watcher") == w.name)
+        self.assertGreaterEqual(trigger["cooldown_s"], 300)
 
 
 if __name__ == "__main__":

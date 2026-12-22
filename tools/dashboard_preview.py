@@ -34,7 +34,7 @@ SCAN = {"enabled": True, "next_check_ts": 0, "next_check_remaining": 45}
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
-    "workflows_master_enabled": True, "workflows_running": "", "workflows_reload_status": "idle",
+    "workflows_running": "", "workflows_reload_status": "idle",
     "workflows_reload_error": "", "gem_statistics_enabled": False, "screenshot_visible": True,
     "gem_statistics": {}, "freebies": {**SCAN, "claimed": 1, "diamonds": 10},
     "detect_level": {**SCAN, "armed": True, "current": 150, "last_age": 5},
@@ -45,10 +45,12 @@ MINIMAL = {
     "smart_craft": {**SCAN, "enabled": False, "crafted": 0, "bought": 0, "status": "", "trip": None},
     "items": {}, "emulator": {"enabled": False}, "notices": {**SCAN, "status": "Ready", "error": ""},
     "workflows": [
-        {"slug": "floor_manager", "name": "Floors", "description": "Example watcher", "display": "watch",
+        {"slug": "floor_manager", "name": "Floors", "description": "Example watcher",
+         "triggers": [{"every_s": 30, "variance_pct": 0}, {"watcher": "exp_buff"}],
          "enabled": True, "interval_s": 30, "next_remaining": 12, "step_count": 2, "running": False,
          "last_hit_ts": 0, "hits_today": 4, "run_count": 40, "last_status": "ok"},
         {"slug": "craft_and_buy", "name": "Craft All + Buy All", "description": "Example workflow",
+         "triggers": [{"every_s": 300}],
          "enabled": True, "interval_s": 300, "next_remaining": 120, "step_count": 6, "running": True},
     ],
 }
@@ -117,8 +119,6 @@ def main():
                 threading.Timer(4, lambda: state.update(action_lock={"locked": False})).start()
             elif command == "automation_resume":
                 state["automation_paused"] = False
-            elif command == "auto_global":
-                state["workflows_master_enabled"] = not state.get("workflows_master_enabled")
             elif command in FEATURES:
                 feature = state.setdefault(FEATURES[command], {})
                 feature["enabled"] = not feature.get("enabled")

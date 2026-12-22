@@ -454,7 +454,7 @@ class EventTimingTest(unittest.TestCase):
     def test_workflow_visits_every_150_s_and_polls_for_the_page(self):
         from config import config_workflows as cw
         wf = cw.WORKFLOWS["event_collect"]
-        self.assertEqual(wf["interval_s"], 150)
+        self.assertEqual(wf["triggers"], [{"every_s": 150}])
         templates = [st.get("template") for st in wf["steps"]]
         self.assertNotIn("event/event_fight_tab_tpl", templates)
         self.assertNotIn("event/event_away_popup_tpl", templates)
@@ -1337,8 +1337,7 @@ class BuyRowsTest(unittest.TestCase):
 
 class QueueRunTest(unittest.TestCase):
     def test_queues_while_busy_without_duplicates(self):
-        with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(state, "workflows_running", "craft_and_buy", create=True), \
+        with patch.object(state, "workflows_running", "craft_and_buy", create=True), \
                 patch.object(workflows, "_triggers", {}) as triggers, \
                 patch.object(workflows, "_log", lambda *a, **k: None):
             self.assertTrue(workflows.queue_run("bomb_spend_cherry"))
@@ -1347,8 +1346,7 @@ class QueueRunTest(unittest.TestCase):
             self.assertEqual(list(triggers), ["bomb_spend_cherry"])
 
     def test_busy_feature_run_is_retried(self):
-        with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(workflows, "_triggers", {}) as pending, \
+        with patch.object(workflows, "_triggers", {}) as pending, \
                 patch.object(workflows, "_log", lambda *a, **k: None):
             workflows.queue_run("bomb_spend_cherry")
             self.assertEqual(workflows._drain_manual_queue(), ["bomb_spend_cherry"])
@@ -1372,8 +1370,7 @@ class QueueRunTest(unittest.TestCase):
         # Review follow-up 2 (B1-cycle): a duplicate-dropped queue must hand
         # the token to the existing entry; scheduler runs never inherit it.
         from features import floors
-        with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
+        with patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "floor_claim_activity", "delve", create=True), \
                 patch.object(workflows, "_triggers", {}) as pending, \
@@ -1396,8 +1393,7 @@ class QueueRunTest(unittest.TestCase):
 
     def test_claim_token_for_a_running_workflow_queues_the_next_run(self):
         from features import floors
-        with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
+        with patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "floor_claim_activity", "delve", create=True), \
                 patch.object(workflows, "_triggers", {}) as pending, \
@@ -1413,8 +1409,7 @@ class QueueRunTest(unittest.TestCase):
     def test_busy_retry_keeps_the_newer_claim_token(self):
         # Review follow-up 2 (B1-cycle): coalescing a run that arrived while
         # the busy run executed must not drop its claim token.
-        with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(workflows, "_triggers", {}) as pending, \
+        with patch.object(workflows, "_triggers", {}) as pending, \
                 patch.object(workflows, "_queue_executing", ["contracts_delve"]), \
                 patch.object(workflows, "_log", lambda *a, **k: None), \
                 patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
@@ -1433,8 +1428,7 @@ class QueueRunTest(unittest.TestCase):
         # scheduler does not inherit it afterwards.
         from contextlib import nullcontext
         seen = []
-        with patch.object(state, "workflows_master_enabled", True, create=True), \
-                patch.object(state, "workflows", {"contracts_delve": {}}), \
+        with patch.object(state, "workflows", {"contracts_delve": {}}), \
                 patch.object(state, "workflows_lock", nullcontext(), create=True), \
                 patch.object(state, "delve_claim_run", None, create=True), \
                 patch.object(state, "delve_claim_token", None, create=True), \
@@ -1651,6 +1645,7 @@ class AutofireAndXpTest(unittest.TestCase):
         # this one's bomb; clear them here.
         floors._last_early.clear()
         floors._last_exp_count = None
+        floors._last_vein = None
         logs = []
         try:
             with mock.patch.object(floors, "current_floor", return_value=64), \
@@ -2211,7 +2206,12 @@ class StarBuffParkTest(unittest.TestCase):
         star_catcher._watchers_registered = False
         star_catcher.register_watchers()
         w = watchers.get("star_buff_end")
-        self.assertEqual((w.trigger, w.priority, w.every_s, w.fast), ("floor_manager", "urgent", 0.0, True))
+        self.assertEqual((w.every_s, w.fast), (0.0, True))
+        from config import config_workflows as cw
+        trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
+                       if t.get("watcher") == "star_buff_end")
+        self.assertEqual((trigger["priority"], trigger["expires_s"], trigger["cooldown_s"]),
+                         ("urgent", 60.0, 30.0))
 
     def test_the_watcher_wakes_the_floor_auto_guard_once(self):
         from features import floor_auto, floors

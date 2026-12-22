@@ -13,6 +13,17 @@ class AutoResumeTests(unittest.TestCase):
 
     def tearDown(self):
         state.automation_paused, state.automation_paused_since = self.saved
+        auto_resume.clear_startup_pause()
+
+    def test_a_saved_startup_pause_holds_auto_resume_until_a_manual_resume(self):
+        """A saved workflows_enabled: false pauses at start and stays paused."""
+        with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):
+            auto_resume.hold_startup_pause()
+            state.automation_paused = True
+            auto_resume.note_pause(True, now=1000.0)
+            self.assertIsNone(auto_resume.due(now=1000.0 + 60 * 60))
+            auto_resume.clear_startup_pause()
+            self.assertAlmostEqual(auto_resume.due(now=1000.0 + 60 * 60), 60.0)
 
     def test_due_after_the_limit_only_while_paused(self):
         with patch.object(s, "AUTO_RESUME_PAUSE_MIN", 15, create=True):

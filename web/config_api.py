@@ -54,7 +54,6 @@ def settings_defaults():
             "FOUNDERS_ENABLED": s.FOUNDERS_ENABLED,
             "NOTICES_ENABLED": s.NOTICES_ENABLED,
             "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
-            "workflows_enabled": getattr(s, "WORKFLOWS_ENABLED_DEFAULT", False),
             "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
             "detect_floor_enabled": getattr(s, "DETECT_FLOOR_ENABLED", True),
             "STAR_CATCHER_ENABLED": s.STAR_CATCHER_ENABLED,
@@ -719,6 +718,16 @@ def templates_list():
                     rel = f.relative_to(WORKFLOW_IMG_DIR).with_suffix("").as_posix()
                     tpls.append(rel)
         return jsonify(tpls)
+    except Exception:
+        return jsonify([])
+
+
+@config_bp.route("/api/config/watchers", methods=["GET"])
+def watchers_list():
+    """Watcher names the engine accepts in workflow triggers."""
+    try:
+        from features.watchers import NAMES
+        return jsonify(list(NAMES))
     except Exception:
         return jsonify([])
 
