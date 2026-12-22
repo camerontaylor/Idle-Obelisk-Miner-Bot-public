@@ -69,6 +69,10 @@ wait. It knows nothing about stars.
   (`watch_loop.hurry()`); only the rainbow hold does.
 - **It always runs**, also with stars switched off, while paused and while the
   game is not running. The one exception is an emulator restart: no captures.
+  So with stars off every other watcher now works, where today none does.
+- **One capture slot.** The dashboard's screenshot viewer list
+  (`SCREENSHOT_VIEWER_FILES`) becomes that slot plus `wf_scr`, because the slots it
+  names today go away and `/api/screenshot` is the only allowed live check.
 - **Game not running:** only the `game_running` watcher runs, every 1.5 s.
 - **A failed capture** publishes nothing. Consumers see the frame age.
 - **A watcher that raises** is logged and counted; the others still run.
@@ -101,7 +105,8 @@ it **returns a hit**, which starts the workflows that name it in their
 |---|---|---|---|
 | `game_running` | 1.5 s | 1.5 | records |
 | `stars` (track, rainbow hold, tap) | every frame | 0 | taps |
-| `floor_banner`, `sign_rotation` | every frame | 0 | records |
+| `floor_banner` | every frame | 0 | records |
+| `sign_rotation` | every frame | 0 | `floor_manager` |
 | `floor_look` | 10 s | 1, looks every 10 s | records |
 | `level` | 60 s, and 5 s in the prestige watcher | 5 | records |
 | `prestige_level` | 5 s | 5 | `auto_prestige` |
@@ -119,16 +124,37 @@ it **returns a hit**, which starts the workflows that name it in their
 
 Details that matter:
 
-- **Level:** a failed read keeps the last level; it becomes `None` after 120 s
-  without a good read (at a 5 s rate single misses are common). Metrics rows are
-  still written once a minute.
-- **Lootbug** also hits on an open Buy dialog and on banked lootbugs, so it has
-  `needs_mine=False`. It does not hit on a rainbow floor while a drone pause mode
-  is set. **Founders** and **Notices** also have `needs_mine=False`.
+- **Level and prestige.** Only `level` reads the digits and calls
+  `run_tracker.note_level`, once per frame. `prestige_level` comes after it in the
+  list, never parses, and compares `run_tracker.snapshot()` with the strategy's
+  level; it returns nothing unless `prestige_gate.prestige_allowed()`. (The run
+  tracker takes the median of three reads. Two readers on one frame would count a
+  misread twice and could start a prestige.)
+- **Every 5 s `level` does only** `parse_level`, `state.current_level` and
+  `note_level`. `_record_xp` (metrics, HUD gold and gems, `note_xp`,
+  `econ.note_floor`) stays at once per 60 s: the XP prestige rule works on the last
+  12 readings and needs them to span minutes.
+- **A failed level read** keeps the last level, which becomes `None` after 120 s
+  without a good one. `mark_prestige` and a detected level drop set it to `None` at
+  once. The 120 s also replaces the age limit `prestige_due` derives from
+  `DETECT_LEVEL_INTERVAL_S`.
+- **`stars`** keeps today's `_blocked()` test (stars off, paused, game not running)
+  and the Starburst skip. Blocked means: no star sets, taps, rainbow hold or
+  Grainbow, and tracks reset. Whenever it builds no set it also clears the
+  catcher's last set and rainbow time; a stale rainbow would block mine holds and
+  Lootbug.
+- **`lootbug_visible`** also hits on an open Buy dialog and on banked lootbugs, so
+  it has `needs_mine=False`. No hit on a rainbow floor while a drone pause mode is
+  set.
+- **`founders_crate`** has `needs_mine=False` because a crate can fall over an open
+  Buy dialog and cover its button. No hit while a full-screen menu is open (the
+  test Lootbug uses, `_menu_open`). **`notice_visible`** also has
+  `needs_mine=False`.
 - **Not watchers:** the Floor Auto guard and the stuck guard keep their threads
   (retry, back-off and boot ordering; recovery) but read `frames.latest`. The
-  guard's interval goes from 30 s to 5 s, since the check is now free. The stuck
-  guard also reports "no new frame for 60 s", so a hung loop is not silent.
+  guard's default interval goes from 30 s to 5 s, since the check is now free; its
+  back-off after a failed tap stays. The stuck guard also reports "no new frame for
+  60 s" (not during an emulator restart), so a hung loop is not silent.
 - **`is_game_running()`** no longer captures: it is the recorded fact, and `False`
   when the newest frame is older than 15 s. `force=True` still captures: the
   emulator restart wants an answer from a frame taken now.
@@ -137,8 +163,11 @@ Details that matter:
 
 1. **A hit is as good as the check a workflow makes before it takes the lock.**
    No other screenshot is taken only to confirm it.
-2. **It is not a check under the lock,** only because no lock was held. So: hit,
-   lock, grab, tap. Never: hit, grab to confirm, lock, grab, tap.
+2. **It is not a check under the lock,** only because no lock was held. So after a
+   hit there is one grab and then the tap. Never: hit, grab to confirm, lock, grab,
+   tap. The engine takes the lock at the run's first tap and starts the run over if
+   any other tap went out since its grab, so that one grab is as good as one made
+   under the lock.
 3. Code that has just tapped something takes its own fresh capture.
 
 **Two exceptions to "screenshot before click":** mining and pulse clicks, and
@@ -168,22 +197,42 @@ toggle command and tile go.
   own `queue_run` (Grainbow, a delve claim, the Founders follow-up) still do.
 - **Every run restarts the `every_s` clock,** whatever started it, so the Freebies
   safety net is 3 h after the last visit, as today.
-- **While paused, hits still queue** and run after the resume. The queue already
-  stops its expiry clock during a pause. They must not be dropped: several
-  detectors report a change once and would never repeat it.
+- **While paused, a hit starts nothing** and starts no cooldown; watchers only
+  record. A condition that still holds is seen again within `every_s` of the
+  resume, and `floor_manager`, the target of every watcher that reports a change
+  only once, is overdue by then and runs at once. (A Bomb Recharge seen during a
+  pause is lost on purpose: a totem used later would be wasted.) Runs that were
+  queued before the pause survive it, as today.
 - **Priority stays `normal` for the four converted workers.** `urgent` makes bomb
   rotations with `yield_urgent` stop half-way until their next interval; that is
-  meant for Grainbow. Smart Craft instead yields to any queued trigger.
-- **These four steps take the action lock first,** before their grab. The engine
-  otherwise takes it at the first tap and may restart the run; Notices marks a
-  notice as attempted before its tap, so a restart would skip it for good.
-- **Founders before Lootbug:** the Buy search ends early while a `founders` run is
-  queued, as it does today for a due Founders check. The open dialog is a hit for
-  `lootbug_visible`, so it resumes by itself.
-- **Switching a running workflow off cancels it** at its next step or wait. That
-  replaces the cancel the master switch did, and what the workers' toggles do.
-- **Old definitions** (`interval_s`, `interval_variance_pct`, `manual_only`,
-  `display`) are translated when loaded, also from `config/user_workflows.json`.
+  meant for Grainbow. A normal triggered run is listed in `workflows_waiting` once
+  an attempt came back busy, as timer runs are, so Smart Craft yields to it. Do not
+  list every queued run there: mine holds, the overlay guard and the transmute
+  hold read it too.
+- **One lock rule.** The four steps use the engine's lock at the first tap, like
+  every other step. A run that finds nothing then never stops the mine holds. **A
+  step that saves something before its first tap calls `workflows.take_lock()`
+  first** (the tap hook's code); `dismiss_notices` does, before `mark_attempted`,
+  because a restarted run would otherwise skip the notice for good.
+- **Lootbug and Founders do not know each other.** `_founders_due`,
+  `recover_from_lootbug`, `founders_followup_pending`,
+  `LOOTBUG_FOUNDERS_LOOKAHEAD_S` and `LOOTBUG_TRIGGER_FOUNDERS_ON_BUY_FAILURE` go.
+  The Buy search is bounded (about 15 s); then a waiting `founders` run gets its
+  turn, and the open dialog is a new hit for `lootbug_visible`.
+- **Switching a running workflow off on the dashboard cancels it** at its next step
+  or wait. That replaces the cancel the master switch did, and what the workers'
+  toggles do. The cancel is cleared at the start of every top-level run. A strategy
+  change (`apply_policy_switch`) never cancels, so a preset change cannot cut a
+  prestige short.
+- **`floor_manager` switched off** also stops its watchers. This replaces the rule of
+  2026-12-12 that a watcher starts it whatever its switch says. (It is on.)
+- **Old definitions** are translated when loaded, for `config/user_workflows.json`:
+  `inactive` or `manual_only` gives `triggers: []` whatever `interval_s` says,
+  otherwise `interval_s` and `interval_variance_pct` become an `every_s` entry;
+  `display` is dropped. The shipped definitions are converted by hand, and the
+  editor saves the new form.
+- **Hit record:** `_note_hit` counts for every workflow, and the four steps call it.
+  Gem statistics follow the `freebies` switch, as they follow the toggle today.
 
 Not workflows: stars, mine holds and the Transmuter pulse (real time), the Floor
 Auto guard, and recovery (overlay guard, stuck guard, emulator restart). Smart
@@ -195,14 +244,17 @@ Craft and the item rules stay as they are for now.
   worker without an entry there takes its saved startup setting
   (`freebies_enabled`, `lootbug_enabled`, `FOUNDERS_ENABLED`, `NOTICES_ENABLED`)
   once. A dashboard switch then survives a restart, which it does not today.
-- `buff_totem`, `stats_panel_open` and `challenge_claim` become on by default and
-  lose `inactive`: their watchers start them today whatever their switch says.
-- A saved `workflows_enabled: false` becomes `START_PAUSED: true` (new startup
-  setting, default false), so an update never starts automation that was off. A
-  pause from this setting is not ended by `AUTO_RESUME_PAUSE_MIN`.
+- `buff_totem`, `stats_panel_open` and `challenge_claim` become on by default, lose
+  `inactive`, and get **only** their watcher trigger: their watchers start them today
+  whatever their switch says. A timer would use a Chaos Totem every 10 minutes.
+  `prestige` stays a helper with `triggers: []`.
+- A saved `workflows_enabled: false` makes the bot start paused, and auto-resume does
+  not end that pause until the first manual resume. It is the one retired key that
+  is still read.
 - Settings that lose their meaning are removed everywhere (defaults, validation,
-  API, UI). Saved values of them are ignored without a warning and stay in the
-  file, so a rollback finds them.
+  API, UI); saved values of them are ignored without a warning. Before each deploy
+  the automator copies `config/user_settings.json`, `config/user_workflows.json` and
+  `temp/workflow_auto.json`, so a rollback is complete.
 
 ## Dashboard
 
@@ -240,19 +292,21 @@ replaces**; there is no clean-up stage at the end.
 | PR | Content | Needs |
 |---|---|---|
 | 0 | `runtime` into `main` (14 commits already live, with the gRPC retry) | - |
-| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Watchers keep today's rates | 0 |
-| 2 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher. Triggers move to a table in `watch_list.py` until PR 4 is in | 1 |
-| 3 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 2 |
-| 4 | **Triggers in the engine.** Definitions, translation of old ones, validation, switch meaning, cancel, `START_PAUSED`, master switch removed, `trigger_text` in the state, the editor field | 0 (joins 2) |
-| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3, 4 |
-| 6 | **Dashboard list** and the Home line | 4 (contract), 5 |
+| 1 | **Frame loop.** `core/frames.py`, `features/watch_loop.py`. The burst worker, `STAR_STREAM_MODE` and shadow mode go; what is left of `star_catcher.py` and `star_stream.py` becomes `features/stars.py`. `tools/shadow_compare.py` goes, `tools/replay.py` is updated. Only the source of frames changes: capture and publish always run, while stars, the floor offers and `watchers.tick` keep today's gating and rates | 0 |
+| 2 | **Triggers in the engine.** Definitions, translation, validation, switch meaning, cancel, start paused, `take_lock`, hit record, master switch removed, `trigger_text` in the state, the editor field. The existing watchers start workflows through their `triggers` | 0 |
+| 3 | **Watch list.** The new `Watcher`, `features/watch_list.py`, `check(frame)` for every existing watcher, the new gating | 1, 2 |
+| 4 | **Facts.** Level, floor and game running as watchers; Floor Auto, stuck guard, items and the notices test read `frames.latest`. Their threads, slot lists, age settings and `get_latest_cached_screen` go | 3 |
+| 5 | **Workers to workflows.** Founders, Lootbug, Freebies, Notices, one commit each | 3 (merges after 4) |
+| 6 | **Dashboard list** and the Home line | 5 |
 
-PRs 1 to 3 and PR 4 can be built at the same time. Between PR 4 and PR 6 the
-dashboard must stay usable: PR 4 removes the master button, PR 5 removes a
-worker's tile when its row appears in the workflow list.
+PRs 1 and 2 can be built at the same time, and so can 4 and 5. Until PR 6 the
+dashboard must stay usable: PR 2 removes the master button, PR 5 removes a worker's
+tile when its row appears in the workflow list.
 
-**Deploys** (by the automator, `obelisk-bot restart`): after PR 1, after PR 3 and
-after PR 6. Each is a fast-forward of `runtime`; rollback is the previous commit.
+**Deploys** (by the automator, `obelisk-bot restart`): after PRs 1, 2, 4 and 6. Each
+is a fast-forward of `runtime`; rollback is the previous commit and the copied files.
+PRs 1 and 2 are deployed apart, so a star regression and a workflow regression
+cannot be confused.
 
 **Checks for every PR:** named tests of the modules it touches, new tests for the
 rules above that it implements, `tools/replay.py` where a detector moved, CI on
