@@ -160,6 +160,12 @@ class WorkflowValidationTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 validate_workflows(data)
 
+    def test_rejects_workflow_slugs_that_could_collide_with_reserved_hit_keys(self):
+        for bad in ("@stars", "@smart_craft", "bad-slug", "Upper", "has space", ""):
+            with self.subTest(slug=bad), self.assertRaises(ValueError):
+                validate_workflows({bad: {"steps": []}})
+        validate_workflows({"star_catcher": {"steps": []}, "smart_craft": {"steps": []}})
+
     def test_preserves_optional_semantics_drafts_and_legacy_default_scroll(self):
         data = {"wf": {"triggers": [{"every_s": 60}], "log_level": "", "steps": [
             {"type": "swipe", "area": [0], "count": None, "duration_ms": None},

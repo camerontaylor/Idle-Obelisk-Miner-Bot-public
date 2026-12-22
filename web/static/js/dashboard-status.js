@@ -386,9 +386,12 @@ function _wfStatus(wf){
   return '';
 }
 const WF_LIST_HOLD_MS=400;
+const WF_LIST_POINTER_TIMEOUT_MS=10000;
 let wfListOrderReady=false, wfListOrderKey='';
 let wfListMainOrder=[], wfListDemandOrder=[];
 let wfListLastData=null, wfListPendingData=null;
+let wfListPointers=new Set();
+let wfListPointerSeenAt=0, wfListPointerWatchdog=null;
 let wfListPointerDown=false, wfListPointerUpAt=0, wfListRenderTimer=null;
 
 function _wfIsListTarget(target){
@@ -512,13 +515,65 @@ function _wfRequestRender(d){
   wfListPendingData=null;
   _wfRenderWorkflows(latest);
 }
+function _wfPointerId(event){
+  return event&&event.pointerId!=null?event.pointerId:0;
+}
+function _wfListStopWatchdog(){
+  if(wfListPointerWatchdog!==null){
+    clearTimeout(wfListPointerWatchdog);
+    wfListPointerWatchdog=null;
+  }
+}
+function _wfListScheduleWatchdog(){
+  if(wfListPointerWatchdog!==null||!wfListPointers.size) return;
+  const wait=Math.max(0,WF_LIST_POINTER_TIMEOUT_MS-(Date.now()-wfListPointerSeenAt));
+  wfListPointerWatchdog=setTimeout(_wfListWatchdogFire,wait);
+}
+function _wfListWatchdogFire(){
+  wfListPointerWatchdog=null;
+  if(!wfListPointers.size) return;
+  if(Date.now()-wfListPointerSeenAt<WF_LIST_POINTER_TIMEOUT_MS){
+    _wfListScheduleWatchdog();
+    return;
+  }
+  _wfListClearPointers(true);
+}
+function _wfListNotePointerActivity(){
+  wfListPointerSeenAt=Date.now();
+  if(wfListPointers.size) _wfListScheduleWatchdog();
+}
+function _wfListClearPointers(immediate){
+  wfListPointers.clear();
+  _wfListStopWatchdog();
+  if(!wfListPointerDown) return;
+  wfListPointerDown=false;
+  wfListPointerUpAt=immediate?0:Date.now();
+  if(wfListPendingData===null) return;
+  if(immediate){
+    if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
+    _wfFlushRender();
+  }else{
+    _wfScheduleRender(WF_LIST_HOLD_MS);
+  }
+}
+function _wfListPointerActivity(event){
+  _wfListNotePointerActivity();
+}
 function _wfListPointerDown(event){
-  const target=event&&event.target;
-  if(!_wfIsListTarget(target)) return;
+  _wfListNotePointerActivity();
+  if(!_wfIsListTarget(event&&event.target)) return;
+  wfListPointers.add(_wfPointerId(event));
   wfListPointerDown=true;
+  _wfListScheduleWatchdog();
   if(wfListRenderTimer){ clearTimeout(wfListRenderTimer); wfListRenderTimer=null; }
 }
-function _wfListPointerUp(){
+function _wfListPointerUp(event){
+  _wfListNotePointerActivity();
+  const id=_wfPointerId(event);
+  if(!wfListPointers.has(id)) return;
+  wfListPointers.delete(id);
+  if(wfListPointers.size) return;
+  _wfListStopWatchdog();
   if(!wfListPointerDown) return;
   wfListPointerDown=false;
   wfListPointerUpAt=Date.now();
@@ -551,7 +606,7 @@ function _wfTitle(wf){
   return lines.join('\n');
 }
 function _switchHtml(on, command, label, title){
-  return `<button class="switch wf-switch${on?' on':''}" type="button" role="switch" aria-checked="${on?'true':'false'}" data-command="${esc(command)}" aria-label="${esc(label)}" title="${esc(title)}" onclick="cmd(${jsArg(command)})"></button>`;
+  return `<button class="switch wf-switch${on?' on':''}" type="button" role="switch" aria-checked="${on?'true':'false'}" data-command="${esc(command)}" aria-label="${esc(label)}" title="${esc(title)}" onclick="cmd(${jsArg(command)},this)"></button>`;
 }
 function _workflowRowHtml(wf, opts){
   const now=opts.now, on=!!wf.enabled, status=_wfStatus(wf);
@@ -668,13 +723,23 @@ function updateWatcherList(d){
 }
 
 
-/* Pointer safety for the Workflows list: real touch, pointer and mouse events. */
+/* Pointer safety for the Workflows list. Only pointers that went down on the
+   list hold it; the hold ends 400 ms after the last one lifts or cancels.
+   Visibility, blur, tab changes and a 10 s event-free watchdog clear stuck
+   pointers so a lost pointerup cannot freeze the list. */
 if(typeof document!=='undefined' && document.addEventListener){
-  for(const [name,fn] of [['pointerdown',_wfListPointerDown],['touchstart',_wfListPointerDown]]){
-    document.addEventListener(name,fn,true);
-  }
-  for(const name of ['pointerup','pointercancel','touchend','touchcancel']){
-    document.addEventListener(name,_wfListPointerUp,true);
-  }
+  document.addEventListener('pointerdown',_wfListPointerDown,true);
+  document.addEventListener('pointermove',_wfListPointerActivity,true);
+  document.addEventListener('pointerup',_wfListPointerUp,true);
+  document.addEventListener('pointercancel',_wfListPointerUp,true);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden||document.visibilityState==='hidden') _wfListClearPointers(true);
+  });
 }
-if(typeof onViewChange==='function') onViewChange(view=>{ if(view==='workflows') _wfRecomputeOnView(); });
+if(typeof window!=='undefined' && window.addEventListener){
+  window.addEventListener('blur',()=>_wfListClearPointers(true));
+}
+if(typeof onViewChange==='function') onViewChange(view=>{
+  _wfListClearPointers(true);
+  if(view==='workflows') _wfRecomputeOnView();
+});

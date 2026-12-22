@@ -20,19 +20,21 @@ socket.on('disconnect',()=>updateConnectionStatus(false));
 socket.on('connect_error',()=>updateConnectionStatus(false));
 socket.on('toast',(d)=>{if(d&&d.msg)showToast(d.msg,!!d.error);});
 
-function cmd(c){
+function cmd(c,toggle){
   const command=String(c||'');
   if(command==='wf_run:prestige' || command==='wf_run:auto_prestige'){
     const name=command==='wf_run:prestige'?'Prestige':'Auto Prestige';
-    if(!confirm('Run the '+name+' workflow now? It can prestige and reset the run.')) return;
+    if(!confirm('Run the '+name+' workflow now? It can prestige and reset the run.')) return false;
   }else if(command==='wf_auto:auto_prestige'){
     const wf=(Array.isArray(botState.workflows)?botState.workflows:[])
       .find(row=>row && row.slug==='auto_prestige');
     if(!wf || !wf.enabled){
-      if(!confirm('Turn Auto Prestige on? It can prestige automatically and reset the run.')) return;
+      if(!confirm('Turn Auto Prestige on? It can prestige automatically and reset the run.')) return false;
     }
   }
   socket.emit('command',{cmd:c});
+  if(toggle) _debounceSwitch(toggle);
+  return true;
 }
 
 /* ============ VIEWS ============
@@ -121,6 +123,15 @@ function _switchKey(toggle){
   return (toggle.dataset&&toggle.dataset.command) || toggle.id
     || (toggle.getAttribute?toggle.getAttribute('onclick'):'') || '';
 }
+function _debounceSwitch(toggle){
+  const key=_switchKey(toggle), now=Date.now();
+  if(!key) return;
+  switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
+  if(!toggle.disabled){
+    toggle.disabled=true;
+    setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
+  }
+}
 function initTips(){
   document.addEventListener('click',event=>{
     const toggle=event.target.closest&&event.target.closest('.switch');
@@ -137,11 +148,14 @@ function initTips(){
       }
       return;
     }
+    /* Switches rendered with data-command call cmd(..., this), which starts
+       the debounce only after a confirmation accepts and the command sends. */
+    if(toggle.dataset&&toggle.dataset.command) return;
     switchCooldown.set(key,now+SWITCH_DEBOUNCE_MS);
   },true);
   document.addEventListener('click',event=>{
     const toggle=event.target.closest&&event.target.closest('.switch');
-    if(toggle){
+    if(toggle&&!(toggle.dataset&&toggle.dataset.command)){
       toggle.disabled=true;
       setTimeout(()=>{toggle.disabled=false;},SWITCH_DEBOUNCE_MS);
     }

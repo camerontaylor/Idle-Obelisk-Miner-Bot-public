@@ -4194,7 +4194,9 @@ def _hits_path():
 
 
 _HIT_KEYS = ("last_hit_ts", "last_hit", "hits_day", "hits_today")
-_FEATURE_HITS = frozenset(("star_catcher", "smart_craft"))
+# Reserved hit-record keys that no workflow slug can produce.
+_FEATURE_HIT_KEYS = {"star_catcher": "@stars", "smart_craft": "@smart_craft"}
+_FEATURE_HITS = frozenset(_FEATURE_HIT_KEYS.values())
 STAR_HIT_SAVE_INTERVAL_S = 5.0
 _hits_last_save_ts = 0.0
 _HITS_SAVE_LOCK = threading.Lock()
@@ -4244,12 +4246,13 @@ def record_watch_hit(name: str, count: int = 1, reason: str = "", min_interval_s
     n = int(count)
     if n <= 0:
         return False
+    key = _FEATURE_HIT_KEYS.get(name, name)
     with state.workflows_lock:
         extra = getattr(state, "watch_hits", None)
         if not isinstance(extra, dict):
             extra = {}
             state.watch_hits = extra
-        entry = extra.setdefault(name, {})
+        entry = extra.setdefault(key, {})
         _entry_hit(entry, reason or f"{name} x{n}", n)
         snapshot = _hits_snapshot_locked()
     return _save_hits(snapshot, min_interval_s=min_interval_s)

@@ -323,7 +323,7 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
 
 function workflowPointerHarness(){
   let now=1000000, nextTimer=1;
-  const timers=new Map(), elements=new Map(), listeners=new Map();
+  const timers=new Map(), elements=new Map(), listeners=new Map(), winListeners=new Map();
   let viewCb=null;
   function element(id){
     let html='';
@@ -338,12 +338,14 @@ function workflowPointerHarness(){
     Date:{now:()=>now},
     setTimeout(fn,ms){const id=nextTimer++;timers.set(id,{fn,at:now+Math.max(0,Number(ms)||0)});return id;},
     clearTimeout(id){timers.delete(id);},
-    document:{title:'',body:{dataset:{}},
+    document:{title:'',body:{dataset:{}},hidden:false,visibilityState:'visible',
       getElementById(id){if(!elements.has(id))elements.set(id,element(id));return elements.get(id);},
       addEventListener(name,fn){(listeners.get(name)||listeners.set(name,[]).get(name)).push(fn);}},
+    window:{addEventListener(name,fn){(winListeners.get(name)||winListeners.set(name,[]).get(name)).push(fn);}},
     onViewChange(cb){viewCb=cb;}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   const fire=(name,event)=>{for(const fn of listeners.get(name)||[])fn(event);};
+  const windowFire=(name,event)=>{for(const fn of winListeners.get(name)||[])fn(event);};
   function advance(ms){
     now+=ms;
     let ran=true;
@@ -352,7 +354,9 @@ function workflowPointerHarness(){
       for(const [id,t] of [...timers]) if(t.at<=now){timers.delete(id);t.fn();ran=true;}
     }
   }
-  return {elements,context,fire,advance,view:name=>viewCb&&viewCb(name),now:()=>now};
+  return {elements,context,fire,windowFire,
+    setHidden(hidden){context.document.hidden=hidden;context.document.visibilityState=hidden?'hidden':'visible';},
+    advance,view:name=>viewCb&&viewCb(name),now:()=>now};
 }
 
 test('workflow list holds the touched row while state arrives and renders the newest state after the 400 ms hold',()=>{
@@ -369,19 +373,108 @@ test('workflow list holds the touched row while state arrives and renders the ne
   assert.ok(first.indexOf('Auto Prestige')<first.indexOf('Lootbug Auto'));
   assert.ok(first.includes('wf_auto:lootbugs'));
   const target={closest:sel=>sel==='#wf-rows'?{}:null};
-  h.fire('touchstart',{target});
+  h.fire('pointerdown',{target,pointerId:1});
   const changed=list.map(wf=>wf.slug==='auto_prestige'?{...wf,running:true}:wf);
   h.context.updateWorkflows({workflows:changed,...features});
   assert.equal(rows.writes,1, 'no DOM replacement while the finger is down');
   assert.equal(rows.innerHTML,first);
   assert.ok(rows.innerHTML.includes('wf_auto:lootbugs'), 'the command under the finger does not move');
-  h.fire('touchend',{target});
+  h.fire('pointerup',{target,pointerId:1});
   h.advance(390);
   assert.equal(rows.writes,1, 'Hold keeps the rows still after the finger lifts');
   h.advance(20);
   assert.equal(rows.writes,2, 'The newest state renders once after the hold');
   assert.match(rows.innerHTML,/Auto Prestige[\s\S]*?<span class="wf-state running">running<\/span>/);
   assert.ok(rows.innerHTML.indexOf('Auto Prestige')<rows.innerHTML.indexOf('Lootbug Auto'));
+});
+
+test('workflow list hold tracks only list pointers and ends after the last one lifts',()=>{
+  const h=workflowPointerHarness();
+  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const list=[
+    {slug:'auto_prestige',name:'Auto Prestige',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
+    {slug:'lootbugs',name:'Lootbug Auto',trigger_text:'when a Lootbug is visible',
+     triggers:[{watcher:'lootbug_visible'}],enabled:false},
+  ];
+  h.context.updateWorkflows({workflows:list,...features});
+  const rows=h.elements.get('wf-rows'), before=rows.writes;
+  const changed=list.map(wf=>wf.slug==='auto_prestige'?{...wf,running:true}:wf);
+  const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
+  const otherTarget={closest:()=>null};
+  h.fire('pointerdown',{target:listTarget,pointerId:1});
+  h.fire('pointerdown',{target:otherTarget,pointerId:2});
+  h.context.updateWorkflows({workflows:changed,...features});
+  h.fire('pointerup',{target:otherTarget,pointerId:2});
+  h.advance(500);
+  assert.equal(rows.writes,before,'an unrelated finger does not release the list hold');
+  h.fire('pointerdown',{target:listTarget,pointerId:3});
+  h.fire('pointerup',{target:listTarget,pointerId:1});
+  h.advance(500);
+  assert.equal(rows.writes,before,'one list finger lifting leaves the other finger holding');
+  h.fire('pointerup',{target:listTarget,pointerId:3});
+  h.advance(390);
+  assert.equal(rows.writes,before,'the hold lasts 400 ms after the last list pointer lifts');
+  h.advance(20);
+  assert.equal(rows.writes,before+1,'the newest state renders after the last pointer releases');
+});
+
+test('pointercancel from a scrolling finger releases the workflow list hold',()=>{
+  const h=workflowPointerHarness();
+  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
+  h.context.updateWorkflows({workflows:list,...features});
+  const rows=h.elements.get('wf-rows'), before=rows.writes;
+  const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
+  h.fire('pointerdown',{target:listTarget,pointerId:1});
+  h.context.updateWorkflows({workflows:[{...list[0],running:true}],...features});
+  h.fire('pointercancel',{target:{closest:()=>null},pointerId:1});
+  h.advance(390);
+  assert.equal(rows.writes,before);
+  h.advance(20);
+  assert.equal(rows.writes,before+1);
+});
+
+test('a lost pointerup is cleared by the 10 s event-free watchdog',()=>{
+  const h=workflowPointerHarness();
+  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
+  h.context.updateWorkflows({workflows:list,...features});
+  const rows=h.elements.get('wf-rows'), before=rows.writes;
+  const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
+  h.fire('pointerdown',{target:listTarget,pointerId:1});
+  h.context.updateWorkflows({workflows:[{...list[0],running:true}],...features});
+  h.advance(9000);
+  h.fire('pointermove',{pointerId:1});
+  h.advance(9000);
+  assert.equal(rows.writes,before,'a pointer event restarts the 10 s watchdog');
+  h.advance(1000);
+  assert.equal(rows.writes,before+1,'10 s without pointer events releases the hold');
+  h.fire('pointerup',{target:listTarget,pointerId:1});
+  assert.equal(rows.writes,before+1,'the late pointerup is ignored after the watchdog reset');
+});
+
+test('page hidden, window blur and tab change clear stuck workflow list pointers',()=>{
+  for(const trigger of ['hidden','blur','view']){
+    const h=workflowPointerHarness();
+    const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+    const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
+    h.context.updateWorkflows({workflows:list,...features});
+    const rows=h.elements.get('wf-rows'), before=rows.writes;
+    const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
+    h.fire('pointerdown',{target:listTarget,pointerId:1});
+    h.context.updateWorkflows({workflows:[{...list[0],running:true}],...features});
+    if(trigger==='hidden'){
+      h.setHidden(true);
+      h.fire('visibilitychange',{});
+    }else if(trigger==='blur'){
+      h.windowFire('blur',{});
+    }else{
+      h.view('home');
+    }
+    assert.equal(rows.writes,before+1,trigger+' clears the hold and renders immediately');
+    h.fire('pointerup',{target:listTarget,pointerId:1});
+    assert.equal(rows.writes,before+1);
+  }
 });
 
 test('workflow list order is snapshotted until the view opens or row membership changes',()=>{

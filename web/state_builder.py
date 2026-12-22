@@ -240,7 +240,7 @@ def build_state_dict():
                 "status": getattr(state, "star_catcher_status", ""),
                 "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
-                **_hit_fields(watch_hits.get("star_catcher"), today),
+                **_hit_fields(watch_hits.get("@stars"), today),
             },
             "smart_craft": {
                 "enabled": state.smart_craft_enabled,
@@ -251,7 +251,7 @@ def build_state_dict():
                 "status": state.smart_craft_last_status,
                 "trip": state.smart_craft_trip,
                 "interval_s": float(getattr(s, "SMART_CRAFT_INTERVAL_S", 600.0)),
-                **_hit_fields(watch_hits.get("smart_craft"), today),
+                **_hit_fields(watch_hits.get("@smart_craft"), today),
             },
             "items": {
                 "status": getattr(state, "items_last_status", ""),

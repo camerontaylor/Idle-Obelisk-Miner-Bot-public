@@ -437,14 +437,18 @@ conditions read these values.
   Workflows tab opens, or when row membership changes: on rows first, then off
   rows, saved order within each group. Running/queued only changes the badge
   and border, and state updates do not reorder or replace the list while a
-  pointer is down on it or for 400 ms after release; the newest state renders
+  pointer that went down on the list is held or for 400 ms after the last one
+  lifts or is cancelled; page hidden, window blur, tab changes and a 10 s
+  event-free watchdog clear stuck pointers, and the newest state renders
   afterwards. Rows without triggers and inactive workflows fold under **On
   demand**, while a helper with triggers stays in the main list. The fold uses
   the shared card toggle, starts closed and remembers its state as
   `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
   and the shared hit record's last hit and today's count. Stars taps and Smart
-  Craft started cycles record into that same `state.watch_hits` map and persist
-  in `temp/watch_hits.json` with the workflow hits (same day and count reset
+  Craft started cycles record into that same `state.watch_hits` map under
+  reserved keys `@stars` and `@smart_craft` (workflow validation only allows
+  lowercase letters, digits and underscores), and persist in
+  `temp/watch_hits.json` with the workflow hits (same day and count reset
   rules, star saves throttled to 5 s), so today's numbers survive restarts.
   Home gains one line with what runs now, the next scheduled work and
   capture/input fallback or stale-frame warnings; while paused it says the
@@ -513,10 +517,15 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   pausing (an action still holds the lock), paused (Resume), offline. It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
-- **Workflows list** (`dashboard-status.js`): triggered workflow rows, then
-  Stars and Smart Craft rows with a switch (class `switch`; `_switchHtml`
-  sets on/off and `aria-checked`). A switch ignores taps for 1.5 s after one,
-  because feature commands are toggles.
+- **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
+  and Smart Craft use one fixed on-then-off order computed at page load, when
+  the Workflows tab opens, or when row membership changes; running and queued
+  only change the badge and border. State updates wait while a pointer that
+  went down on the list is held and for 400 ms after the last one lifts or
+  cancels; hidden, blur, tab changes and a 10 s event-free watchdog clear
+  stuck pointers. Switches (class `switch`; `_switchHtml` sets on/off and
+  `aria-checked`) ignore taps for 1.5 s after a command is sent, not after a
+  cancelled confirmation.
 - **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
   `QUICK` settings with the value in use. Selects and switches apply on
   change, steppers 0.7 s after the last tap, through

@@ -100,10 +100,10 @@ class StateDictTests(unittest.TestCase):
             patch.object(state, "star_catcher_taps", 500),
             patch.object(state, "smart_craft_enabled", True),
             patch.object(state, "watch_hits", {
-                "star_catcher": {"last_hit_ts": 101.0, "last_hit": "tapped 2 stars",
-                                 "hits_day": today, "hits_today": 212},
-                "smart_craft": {"last_hit_ts": 102.0, "last_hit": "cycle started",
-                                "hits_day": today, "hits_today": 4},
+                "@stars": {"last_hit_ts": 101.0, "last_hit": "tapped 2 stars",
+                           "hits_day": today, "hits_today": 212},
+                "@smart_craft": {"last_hit_ts": 102.0, "last_hit": "cycle started",
+                                 "hits_day": today, "hits_today": 4},
             }),
             patch.object(state_builder, "_watcher_says",
                          return_value={"freebie_gauge": "the freebie gauge is nearly full"}),
@@ -136,10 +136,10 @@ class StateDictTests(unittest.TestCase):
     def test_feature_hits_reset_when_the_saved_day_is_older(self):
         today = datetime.date.today().isoformat()
         with patch.object(state, "workflows", {}), \
-                patch.object(state, "watch_hits", {"star_catcher": {
+                patch.object(state, "watch_hits", {"@stars": {
                     "last_hit_ts": 10.0, "hits_day": "2000-01-01", "hits_today": 9}}):
             self.assertEqual(state_builder._hit_fields(
-                state.watch_hits["star_catcher"], today),
+                state.watch_hits["@stars"], today),
                 {"last_hit_ts": 10.0, "last_hit": "", "hits_today": 0})
 
 

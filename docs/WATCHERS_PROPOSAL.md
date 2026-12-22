@@ -306,8 +306,13 @@ Stars          on every frame                                     [on]
   joins multiple watcher/timer phrases with commas and one final "or".
 - "last" and "today" use the existing hit record (`_note_hit`), for every row.
 - Stars and Smart Craft are rows of the same list, fed by their own state.
-- Rows with triggers, Stars and Smart Craft sort together: running, queued,
-  enabled, then off (saved order for ties). Rows without triggers and inactive
+- Rows with triggers, Stars and Smart Craft use one fixed order: on rows first,
+  then off rows, saved order within each group. The order is computed at page
+  load, when the Workflows tab opens, or when row membership changes. Running
+  and queued only change the badge and border; state updates do not reorder
+  or replace the list while a pointer is down on it or for 400 ms after the
+  last tracked pointer lifts, with page-hidden, window-blur and tab-change
+  resets plus a 10 s event-free watchdog. Rows without triggers and inactive
   workflows fold under "On demand"; a helper with triggers stays in the list.
   The fold uses the shared card toggle, starts closed and remembers its state.
 - Home keeps status, Strategy, Run settings, Pause and the game screen, and gains

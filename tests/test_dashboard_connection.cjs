@@ -179,13 +179,18 @@ function commandHarness(){
     let ran=true;
     while(ran){ran=false;for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn();ran=true;}}
   };
-  const toggle=(command,id)=>({id:id||'',dataset:command?{command}:{},disabled:false,
-    getAttribute(name){return name==='onclick'?'cmd("legacy")':'';},
-    closest(sel){return sel==='.switch'?this:null;}});
+  const toggle=(command,id)=>{
+    const t={id:id||'',dataset:command?{command}:{},disabled:false,
+      getAttribute(name){return name==='onclick'?'cmd("legacy")':'';},
+      closest(sel){return sel==='.switch'?this:null;},
+      onclick(){ if(command) context.cmd(command,this); }};
+    return t;
+  };
   const click=target=>{
     const event={target,prevented:false,stopped:false,
       preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;}};
     for(const fn of listeners.get('click')||[]){fn(event);if(event.stopped)break;}
+    if(!event.prevented&&!event.stopped&&typeof target.onclick==='function') target.onclick();
     return event;
   };
   return {context,commands,confirms,advance,click,toggle,
@@ -225,6 +230,27 @@ test('switch debounce falls back to an element id or legacy onclick key',()=>{
   assert.equal(h.click(fresh).stopped,false);
   h.advance(100);
   assert.equal(h.click(legacy).stopped,true);
+});
+
+test('a cancelled auto_prestige confirmation leaves the switch enabled and does not debounce',()=>{
+  const h=commandHarness();
+  h.setWorkflows([{slug:'auto_prestige',enabled:false}]);
+  const sw=h.toggle('wf_auto:auto_prestige');
+  h.answer(false);
+  assert.equal(h.click(sw).stopped,false);
+  assert.equal(sw.disabled,false);
+  assert.equal(h.commands.length,0);
+  assert.equal(h.confirms.length,1);
+  h.advance(2000);
+  h.answer(true);
+  assert.equal(h.click(sw).stopped,false);
+  assert.equal(sw.disabled,true);
+  assert.deepEqual(h.commands,['wf_auto:auto_prestige']);
+  const blocked=h.click(sw);
+  assert.equal(blocked.stopped,true,'the accepted command starts the 1.5 s debounce');
+  assert.equal(h.commands.length,1);
+  h.advance(1500);
+  assert.equal(sw.disabled,false);
 });
 
 test('prestige runs and turning Auto Prestige on ask before sending; other commands do not',()=>{
