@@ -108,6 +108,31 @@ Local, unversioned changes (`config/user_workflows.json`,
   P3-10 (test-only refusal in production save) is intentionally kept. The
   `sign_rotation` detector is left unchanged until the owner chooses a fix.
 
+## 2026-12-23
+
+### Watcher redesign: live results, and a test that depended on the order
+
+- All seven pull requests of [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) are
+  live. `runtime` equals `main` since 08:31 (`40f7ec6b`); no deploy was rolled
+  back. Each had one watched hour or more: no prestige start, no false new run, no
+  traceback, no watcher error, frame spacing about 0.434 s.
+
+  | Deploy (2026-12-22/23) | Star tap checks, "star gone" | Other |
+  | --- | --- | --- |
+  | day before | 568 of 579 (98.1 %) | Lootbug about 11 to 14 an hour |
+  | PR 1, 23:22 | 34 of 35 | - |
+  | PR 2, 01:29 | - (Starburst) | same runs per workflow as the hour before |
+  | PRs 3 and 4, 02:50 | 118 of 122 | 20 watchers |
+  | PRs 5 and 6, 06:00 | 26 of 27 | Lootbug 13 bought, 1 banked; first Store visit clean |
+  | PR 7, 08:31 | 69 of 69 | 13 Lootbug hits, 13 runs |
+
+- Not seen live yet: the bomb rotation that gives way after a Founders claim and
+  comes back (PR 7); no crate fell in that hour.
+- `tests/test_bot_app_startup.py` failed when it ran in one process with
+  `test_freebies` and `test_stars`: it patched the package attribute, while
+  `bot_app` imports from `sys.modules`. It now takes its modules with
+  `importlib.import_module`. Checked alone and in three groups and orders.
+
 ## 2026-12-22
 
 ### Final frame-loop audit fixes (code `c0612267`; branch `frame-loop/7-audit`, PR #142)
