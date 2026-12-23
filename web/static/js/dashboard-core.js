@@ -165,7 +165,7 @@ function cmd(c,toggle){
    One view at a time on phones (tabs in the top bar); from 1100 px the
    stylesheet shows Home, Workflows and Log together. The choice is kept in
    localStorage and in the URL hash, so a home-screen bookmark opens on it. */
-const VIEWS=['home','targets','workflows','log','settings','more'];
+const VIEWS=['home','targets','workflows','log','resources','settings','more'];
 const VIEW_STORAGE_KEY='obeliskbot_view';
 const viewListeners=[];
 function onViewChange(fn){viewListeners.push(fn);}

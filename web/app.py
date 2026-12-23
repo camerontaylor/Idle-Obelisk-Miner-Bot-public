@@ -144,6 +144,17 @@ def api_report():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/resources")
+def api_resources():
+    """Resources tab: the balances the bot last read (web/resources.py).
+    Read-only; fetched only while the tab is open."""
+    try:
+        from web.resources import build_resources
+        return jsonify(build_resources())
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 @app.route("/api/command", methods=["POST"])
 def api_command():
     cmd = request.json.get("cmd", "")

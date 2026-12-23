@@ -128,6 +128,29 @@ def _preview_watchers(now):
     return rows
 
 
+def _seed_resources(state, now):
+    """Fill what web/resources.py reads: the Currencies tabs from the snapshot,
+    or from the panel fixtures for a tab it lacks, and a few sample readings."""
+    import cv2
+    import config.app_state as app_state
+    from features import currency_panel, metrics, run_tracker
+    data = ROOT / "tests" / "data" / "currency_panel"
+    tabs = dict((state.get("currency_panel") or {}).get("tabs") or {})
+    for tab in currency_panel.READABLE:
+        if not tabs.get(tab):
+            tabs[tab] = currency_panel.read_rows(cv2.imread(str(data / f"panel_{tab}.png")), tab)[0]
+    app_state.currency_panel = tabs
+    app_state.currency_panel_seen_ts = {tab: now - 150 * (i + 1) for i, tab in enumerate(tabs)}
+    level = (state.get("detect_level") or {}).get("current") or 150
+    app_state.current_level, app_state.current_level_ts = level, now
+    run_tracker.note_xp(level, 1.2e20, 1.36e20, "exp", now)
+    for key, value in {"gold": 5.07e15, "gems": 2220, "bombs.gem": 1997, "bombs.cherry": 1954,
+                       "bombs.battery": 669, "bombs.d20": 897, "bombs.veinmorph": 14389, "bombs.basic": 14511,
+                       "bombs.chain": 5335, "bombs.exp": 14519, "bombs.mega": 3232,
+                       "bombs.infinity": 2759}.items():
+        metrics.record(key, value, ts=now - 95, log=False)
+
+
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
@@ -204,6 +227,7 @@ def main():
                            (ROOT / "temp" / "targets.json", scratch / "temp" / "targets.json")):
         if source.exists():
             shutil.copy(source, target)
+    _seed_resources(state, time.time())
 
     webapp.build_state_dict = lambda: json.loads(json.dumps(state))
     webapp.app.config["TEMPLATES_AUTO_RELOAD"] = True

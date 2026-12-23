@@ -35,6 +35,7 @@
     <button class="tab" type="button" role="tab" data-view="targets" onclick="showView('targets')">Targets</button>
     <button class="tab" type="button" role="tab" data-view="workflows" onclick="showView('workflows')">Workflows</button>
     <button class="tab" type="button" role="tab" data-view="log" onclick="showView('log')">Log</button>
+    <button class="tab" type="button" role="tab" data-view="resources" onclick="showView('resources')">Resources</button>
     <button class="tab" type="button" role="tab" data-view="settings" onclick="showView('settings')">Settings</button>
     <button class="tab" type="button" role="tab" data-view="more" onclick="showView('more')">More<span class="tab-badge" id="tab-notices" hidden></span></button>
   </nav>
@@ -160,6 +161,21 @@
       <div id="log-panel"></div>
     </div>
   </div>
+</section>
+
+<!-- ============ RESOURCES: balances the bot last read (dashboard-resources.js, GET /api/resources) ============ -->
+<section class="view view-resources" data-view="resources">
+  <div class="card" id="card-res-account">
+    <div class="card-hdr static">
+      <div class="card-title">Account</div>
+      <button class="btn" id="res-read" type="button" disabled onclick="readResources()" title="Opens the game's Currencies panel once and reads all four tabs">Read all now</button>
+    </div>
+    <div class="card-body">
+      <div class="res-account" id="res-account"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div class="res-status" id="res-status" role="status"></div>
+    </div>
+  </div>
+  <div id="res-groups"></div>
 </section>
 
 <!-- ============ SETTINGS ============ -->
@@ -398,5 +414,6 @@
 <script src="/static/js/dashboard-gem-stats.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-why.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-report.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-resources.js?v={{ v }}"></script>
 </body>
 </html>

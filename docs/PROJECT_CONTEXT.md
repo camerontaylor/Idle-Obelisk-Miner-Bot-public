@@ -45,7 +45,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
-| `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with six views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
+| `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with seven views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/w2_upgrade_report.py` | World 2 upgrade levels per prestige run time from `temp/upgrade_rows.jsonl` (runs split at level drops in `temp/metrics.csv`), hidden maxed rows rebuilt at their cap, the live run counted up to now. Read-only. |
 | `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; built-in state replays the shipped workflow and watcher lists; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
 
@@ -517,12 +517,14 @@ Redesigned 2026-12-10 (owner: usable from a phone, pause is the most common
 action, "Why?" is seldom read, targets/modes/priorities without a restart).
 
 - **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): sticky top
-  bar with the run state, level, floor and five view tabs; one view at a time
+  bar with the run state, level, floor and seven view tabs; one view at a time
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
   Views: **Home** (status tiles and runtime line, Strategy, Run settings,
-  Game screen), **Workflows** (one unified list and Reload), **Log**,
+  Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
+  **Workflows** (one unified list and Reload), **Log**,
+  **Resources** (balances with the game's names and icons),
   **Settings** (settings form with search, workflow editor), **More**
   (Notices, Statistics, Morning report, Why?, Watchers diagnostics, Incident
   viewer, Recognition inspector, Restart bot, Save incident). Touch screens
@@ -537,6 +539,19 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
+- **Resources** (`dashboard-resources.js`, `web/resources.py`,
+  `GET /api/resources`): gold, gems, level and XP, bomb charges, chests, points
+  and veins, ores and bars per world, stars (with their level from the stats
+  export). It is passive: it shows what other readers last stored, with the age
+  per card, also after a purchase, a failed scan or a prestige, when
+  `features/game_data.py` already treats the value as unknown. A tab not read
+  since the bot started says so. The tab fetches every 5 s only while it is
+  open. **Read all now** queues the `currency_panel` workflow, which opens the
+  Currencies panel in the game. A row the reader cannot name is shown last as
+  "Not named yet". The icons in `web/static/images/game/` are cut from the test
+  fixtures by `tools/cut_resource_icons.py`; after adding a row to
+  `currency_panel.TAB_ROWS`, run it and `tools/cut_currency_names.py`
+  (`tests/test_resources.py` checks that every row has its icon).
 - **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
   and Smart Craft use one fixed on-then-off order computed at page load, when
   the Workflows tab opens, or when row membership changes; running and queued
@@ -584,7 +599,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
-`tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
+`tests/test_resources.py` and `tests/test_dashboard_resources.cjs` (Resources
+tab), `tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
 Home line, shared hit fields, escaping, watcher diagnostics),
 `tests/test_dashboard_state.py` (trigger text, frame age, shared feature
 hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, live

@@ -9,11 +9,11 @@ const read = path => readFileSync(join(__dirname, '..', path), 'utf8');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('template: balanced markup, six views with tabs, both pause buttons and every script on disk', () => {
+test('template: balanced markup, seven views with tabs, both pause buttons and every script on disk', () => {
   const html = read('web/templates/index.html');
   assert.equal((html.match(/<div\b/g)||[]).length, (html.match(/<\/div>/g)||[]).length);
   assert.equal((html.match(/<section\b/g)||[]).length, (html.match(/<\/section>/g)||[]).length);
-  for (const view of ['home','targets','workflows','log','settings','more']) {
+  for (const view of ['home','targets','workflows','log','resources','settings','more']) {
     assert.match(html, new RegExp(`<section class="view view-${view}" data-view="${view}">`));
     assert.match(html, new RegExp(`class="tab"[^>]*data-view="${view}"[^>]*onclick="showView\\('${view}'\\)"`));
   }
@@ -45,7 +45,7 @@ test('template: balanced markup, six views with tabs, both pause buttons and eve
 test('template has every element the status, run-state and settings scripts look up', () => {
   const html = read('web/templates/index.html');
   for (const file of ['dashboard-status.js','dashboard-core.js','dashboard-run.js','dashboard-settings.js','dashboard-notices.js',
-                      'dashboard-screenshot.js','dashboard-report.js','dashboard-why.js','dashboard-inspector.js']) {
+                      'dashboard-screenshot.js','dashboard-report.js','dashboard-resources.js','dashboard-why.js','dashboard-inspector.js']) {
     for (const [, id] of read('web/static/js/'+file).matchAll(/getElementById\('([a-z0-9-]+)'\)/g)) {
       if (['log-filter-input','log-filter-input-wrap','log-filter-btn','log-filter-tags','cfg-empty'].includes(id)) continue;  // built by scripts
       assert.ok(html.includes(`id="${id}"`), `${file}: #${id}`);
@@ -68,7 +68,7 @@ test('stylesheet: phone dock with safe-area inset, wide layout shows Home, Workf
 });
 
 function coreHarness(hash) {
-  const tabs = ['home','workflows','log','settings','more'].map(view => ({dataset:{view}, attrs:{}, setAttribute(k, v){this.attrs[k]=v;}}));
+  const tabs = ['home','targets','workflows','log','resources','settings','more'].map(view => ({dataset:{view}, attrs:{}, setAttribute(k, v){this.attrs[k]=v;}}));
   const store = {}, listeners = {}, panel = {scrollTop:0, scrollHeight:500};
   const context = vm.createContext({
     io(){return {on(){}, connect(){}, emit(){}};},

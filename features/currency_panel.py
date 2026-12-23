@@ -4,15 +4,17 @@ row of six tabs over a list of rows, each row an icon, a name and its
 numbers. Measured live 2026-12-18 (fixtures in tests/data/currency_panel/):
 
     tab 1  chests    Item Chests, Relic Chests, Mythic Chests, Divine Chests,
-                     Drone Points, Skill Points and the eleven vein counts
+                     Drone Points, Skill Points and the twelve vein counts
                      (27 slots, one number each)
     tab 2  ores_w1   the 26 World 1 ores: ore count and bar count
     tab 3  ores_w2   the 20 World 2 ores: ore count and bar count
-    tab 4, 5         locked: dark buttons, a tap selects nothing
+    tab 4, 5         locked: dark buttons, a tap selects nothing. Tab 4 (World 3)
+                     is unlocked in the frame of 2026-12-23
+                     (panel_chests_jurassic.png); this reader does not read it yet
     tab 6  stars     Super Stars and the 12 zodiac signs (24 slots)
 
 The panel draws a slot for every entry the tab holds; entries not found yet
-are empty slots without text (tab 1: 17 filled of 27 since the Volcano unlock, tab 6: 12 of 24), so a
+are empty slots without text (tab 1: 18 filled of 27 on 2026-12-23, tab 6: 12 of 24), so a
 smaller filled count is not a shorter list. The panel is opened by the cart
 button and closed only by its own X at the bottom of the panel (about
 (450,1362), features/ui_nav.py PANEL_CLOSE_*); the shared menu X is not on it.
@@ -105,6 +107,7 @@ TAB_ROWS = {
         ("deepsea_veins", "Deepsea Veins"), ("beach_veins", "Beach Veins"),
         ("valley_veins", "Valley Veins"), ("jungle_veins", "Jungle Veins"),
         ("volcano_veins", "Volcano Veins"),     # shown since the Volcano unlock (2026-12-19)
+        ("jurassic_veins", "Jurassic Veins"),   # World 3, seen 2026-12-23
     ],
     "ores_w1": [
         ("tin", "Tin"), ("copper", "Copper"), ("mithril", "Mithril"), ("adamant", "Adamant"),
@@ -429,6 +432,8 @@ def _publish(result, started, log):
         merged.update(result["dataset"])
         state.currency_panel = merged
         state.currency_panel_ts = now
+        state.currency_panel_seen_ts = {**(getattr(state, "currency_panel_seen_ts", None) or {}),
+                                        **{tab: now for tab in result["dataset"]}}
         state.currency_panel_tabs = list(result["tabs"])
         # `started` is time.monotonic() (scan); `now` is the wall clock for the age checks
         _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {time.monotonic() - started:.1f}s", log)
