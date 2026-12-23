@@ -221,6 +221,17 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("upgrade row 9 not seen; not assumed maxed while 1 row(s) on screen are unidentified", failed)
         self.assertEqual(engine[3], 1)
 
+    def test_rows_hidden_once_maxed(self):
+        rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items()]
+        without = [r for r in rows if r["row"] != 23]        # row 23 maxed, so not in the list
+        engine, assumed, failed = arch.engine_upgrades(without, 23)
+        self.assertEqual(failed, [])
+        self.assertEqual(engine[23], 5)
+        self.assertIn(23, assumed)
+        engine, assumed, failed = arch.engine_upgrades(without, 11)   # not unlocked before stage 12
+        self.assertEqual((engine[23], failed), (0, []))
+        self.assertNotIn(23, assumed)
+
     def test_parse_value(self):
         self.assertEqual([arch.parse_value(t) for t in ("44", "50.25%", "2.01x", "+10", "1/sec", "4?", "")],
                          [44.0, 50.25, 2.01, 10.0, 1.0, None, None])
