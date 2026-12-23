@@ -24,6 +24,10 @@ let queuedCommands=[];           // {command, at, want}
    otherwise turn it on, without the confirmation that an on-tap asks for.
    Returns the switch's current value, or undefined for a command that is not a
    switch (those are explicit and always replayed). */
+function isSwitchCommand(command){
+  return command==='star_catcher_toggle' || command==='smart_craft_toggle'
+      || command.startsWith('wf_auto:');
+}
 function switchValue(command,state){
   const d=state||{};
   if(command==='star_catcher_toggle') return !!(d.star_catcher||{}).enabled;
@@ -31,7 +35,7 @@ function switchValue(command,state){
   if(command.startsWith('wf_auto:')){
     const slug=command.slice('wf_auto:'.length);
     const wf=(Array.isArray(d.workflows)?d.workflows:[]).find(row=>row && String(row.slug)===slug);
-    return wf?!!wf.enabled:undefined;
+    return wf?!!wf.enabled:undefined;          // an unknown slug is replayed as given
   }
   return undefined;
 }
@@ -130,6 +134,12 @@ socket.on('toast',(d)=>{if(d&&d.msg)showToast(d.msg,!!d.error);});
 function cmd(c,toggle){
   const command=String(c||'');
   if(offline){showToast('Offline: the bot cannot be reached',true);return false;}
+  // A switch flips what the bot has, so it needs a state to flip. Without one
+  // ({started:false} after a failed state build) the tap is refused, not guessed.
+  if(isSwitchCommand(command) && botState && botState.started===false){
+    showToast('The bot has not started yet',true);
+    return false;
+  }
   if(command==='wf_run:prestige' || command==='wf_run:auto_prestige'){
     const name=command==='wf_run:prestige'?'Prestige':'Auto Prestige';
     if(!confirm('Run the '+name+' workflow now? It can prestige and reset the run.')) return false;

@@ -268,6 +268,19 @@ test('a queued switch is replayed only while the bot disagrees with the tap', ()
   assert.deepEqual(e.sent, ['wf_run:lootbugs']);
 });
 
+test('a switch tapped while the bot state is unknown is refused, not guessed', () => {
+  const d = ready(dashboard());
+  d.handlers.bot_state({started: false});               // the bot could not build its state
+  d.down();
+  for (const command of ['wf_auto:auto_prestige', 'star_catcher_toggle', 'smart_craft_toggle']) {
+    assert.equal(d.context.cmd(command), false);
+  }
+  assert.equal(d.context.cmd('wf_run:lootbugs'), true); // an explicit command is still allowed
+  d.up();
+  assert.deepEqual(d.sent, ['wf_run:lootbugs']);
+  assert.match(d.toasts[0], /has not started/);
+});
+
 test('a queued switch waits for real state, never deciding on a started:false fallback', () => {
   const auto = on => ({started: true, workflows: [{slug: 'auto_prestige', enabled: on}]});
   const d = ready(dashboard());
