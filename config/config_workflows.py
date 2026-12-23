@@ -687,7 +687,7 @@ WORKFLOWS = {
     # 3 s). Off by default: run it from the dashboard, or switch it on for a
     # periodic copy of the balances (set `tabs` to read only some of them).
     'currency_panel': {
-        'description': 'Read the "Currencies" panel (cart button, top right): the chests and vein counts, the World 1 and World 2 ores (ore and bars each) and the stars, into state.currency_panel (/api/state "currency_panel"). Opens the panel, taps only the tabs asked for and closes it again',
+        'description': 'Read the "Currencies" panel (cart button, top right): the chests and vein counts, the ores of World 1 to 3 (ore and bars each) and the stars, into state.currency_panel (/api/state "currency_panel"). Opens the panel, taps only the tabs asked for and closes it again',
         'enabled_default': False,
         'triggers': [{'every_s': 900}],
         'log_level': None,
@@ -697,7 +697,7 @@ WORKFLOWS = {
         'order': 95,
         'steps': [
             _close_menu('close a menu left open'),
-            {'type': 'read_currency_panel', 'note': 'all four tabs: chests, ores_w1, ores_w2, stars'},
+            {'type': 'read_currency_panel', 'note': 'all five tabs: chests, ores_w1, ores_w2, ores_w3, stars'},
         ],
     },
     # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile

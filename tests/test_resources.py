@@ -115,7 +115,7 @@ class ResourcesTests(unittest.TestCase):
         from web.app import app
         reply = app.test_client().get("/api/resources")
         self.assertEqual(reply.status_code, 200)
-        self.assertEqual(len(reply.get_json()["groups"]), 5)
+        self.assertEqual(len(reply.get_json()["groups"]), 1 + len(currency_panel.READABLE))
 
 
 if __name__ == "__main__":

@@ -204,7 +204,7 @@ const STEP_FIELDS = {
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (nothing saved) skips the step instead of failing the workflow. A partial read is saved with its failures listed.'},
   ],
   'read_currency_panel': [
-    {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), stars (Super Stars and the zodiac). Blank = all four. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
+    {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), ores_w3 (World 3 ores), stars (Super Stars and the zodiac). Blank = all five. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (panel did not open, unknown tab name) skips the step instead of failing the workflow.'},
     {k:'max_age_s',           label:'Reuse a Read Younger Than (s)',  type:'num', step:30, hint:'Shared reads: a tab any workflow (or a target) read within this many seconds is not read again; only the older tabs are. Blank = always read.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},

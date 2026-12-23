@@ -302,8 +302,9 @@ def resource_source(name):
     hit = _names().get(key)
     if hit is None:
         return None
+    from features.currency_panel import ORE_TABS
     tab, slug = hit
-    return (tab, slug, "bars") if tab in ("ores_w1", "ores_w2") else (tab, slug, "value")
+    return (tab, slug, "bars") if tab in ORE_TABS else (tab, slug, "value")
 
 
 def balance(name, max_age_s=None, now=None):

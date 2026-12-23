@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### Currencies panel: World 3 ores and Pisces (branch `feat/currency-world3`)
+
+- Follow-up to the Resources tab: the reader treated tab 4 as locked, and the
+  13th stars row was unnamed (`row12`).
+- Change: tab 4 is read as `ores_w3` (Omeletite to Equinine; the later World 3
+  ores have empty slots until found), and the stars tab names Pisces. Icons and
+  name templates are cut from frames of 2026-12-23 18:05 (approved by the
+  owner), which replace the chests and stars fixtures.
+- Behaviour: `game_data.balance` now knows World 3 bars, so targets that cost
+  them are judged from the panel like World 1 and 2 targets. While a bar is
+  known to be short, the upgrade page stays closed (rechecked every
+  `PAGE_RECHECK_S`).
+- Verified: Python and JavaScript tests, dashboard preview. Not verified live.
+
 ### Build targets: mark one as done (owner 2026-12-23)
 
 - Request: "Allow marking as done. Eg. the platinizing in the queue is done."
