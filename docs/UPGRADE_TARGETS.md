@@ -1,5 +1,8 @@
 # Upgrade Targets: Farm and Buy a Run Upgrade to a Level
 
+How to choose and change targets is in [BUILD_TARGETS.md](BUILD_TARGETS.md).
+This page keeps the costs, the calibration and how the Upgrades page is read.
+
 Design (owner request 2026-12-16) and build (`feat/upgrade-targets`, built
 2026-12-16). First use: buy **Triple Contract Chance to level 15** (owner
 decision 2026-12-16: the target is 15, not 20) once the run reaches floor 72,
@@ -103,7 +106,7 @@ Upgrade Bar Cost 5/5 before the Triple Contract farm starts, unless the
   Plenty + Transmuter charges, arms (holds prestige), climbs to the best
   floor for its unmet bars (`ore_map.best_floor`), holds it with the
   Transmuter on auto-fire, switches Craft + Buy to pickaxe-only, opens the
-  page every `check_every_s`, taps a lit Buy, counts purchases in
+  page every 5 minutes, taps a lit Buy, counts purchases in
   `temp/targets.json`. The activity is `target_farm` in the strategy. Since
   2026-12-16 it also accepts `page: "upgrades"` (section 3).
   Since 2026-12-21 also `page: "stargazing_upgrades"` (main menu ->
@@ -131,23 +134,6 @@ half is new because a run upgrade differs from a Workshop row in four ways:
 it has levels, it resets on prestige, its costs read as numbers, and gold is
 one of them.
 
-### Step fields
-
-```json
-{"type": "target_upgrade", "name": "Triple Contract Chance 15",
- "page": "upgrades", "row": "w2_triple_contract",
- "level": 15, "costs": "Rafflenium", "arm_floor": 72,
- "min_charges": 1700, "check_every_s": 300}
-```
-
-| Field | Meaning |
-| --- | --- |
-| `row` | The `upgrade_rows` library name (icon + bar icon crop under `images/workflows/menu/this_prestige/upgrades/rows/`). `w2_triple_contract`, `w2_fuel_save_chance`, `w2_rainbow_vein_chance`, `w2_rainbow_floor_multi` (2026-12-18, live 4/40, Pinnaclite) and `w3_pickaxe_damage` (2026-12-20, World 3 row 1, green frame, Omeletite) are committed. `all_upgrade_pickaxe` is the All Worlds Upgrade Pickaxe row: it has no icon crop, is found under its "All Worlds Upgrade" heading, and has one bar cost and no gold (`upgrade_rows.pickaxe_row_top` / `pickaxe_cost_at`). Its bar changes every few levels through all resources (owner 2026-12-21): the bot reads it off the cost icon (`upgrade_rows.pickaxe_cost_bar`, wiki bar sprites in `.../upgrades/bars/`) and farms that bar (`targets.step_costs`); the step's `costs` only stands until the first read. For any other row the first scan with it unlocked learns its crop in `temp/upgrade_rows/`, and it is committed under that name. |
-| `level` | Wanted level, any 1..cap (owner target 15). Done when the row's level box reads >= `level`, or the row is hidden after it was read at `level - 1` or above **and `level` reaches the row's known cap** (the highest cap read this run or `upgrade_rows.KNOWN_CAPS`; the game hides maxed rows). An unknown cap or a wanted level below the cap never completes from a missing row. Replaces `purchases`. |
-| `costs` | The bar behind the bar cost (ore_map name). Gold needs no name. |
-| `arm_floor` | Arm only once the run's deepest floor is >= this (owner: "once reaching 72"). Optional (validated 1..999); without it the row being unlocked is enough. |
-| `farm_floor` | Farm this floor instead of `ore_map.best_floor` for the bar cost. Optional (validated 1..999, rejected outside page `upgrades`). Set on Rainbow Vein Chance 10: floor 70 for Cyrogem, because `ore_map`'s best Cyrogem floor 71 drops Pinnaclite (game speed -25 %). |
-
 ### Behaviour
 
 1. **Per run.** Run upgrades reset on prestige, so progress is the level read
@@ -157,17 +143,17 @@ one of them.
    for the restart restore and done check; `reset_after_prestige()` clears
    the in-memory levels and `_upgrade_levels`.
    A prestige ends the target for that run; the next run starts it again
-   from 0 when it reaches `arm_floor`. (A Workshop target's stored count
+   from 0 when it reaches `start_at_floor`. (A Workshop target's stored count
    would be wrong here.)
 2. **Arming**: row unlocked (player level >= 175 for this one), deepest floor
-   >= `arm_floor`, and the `min_charges` bank. The cached Plenty/Transmuter
+   >= `start_at_floor`, and the `bombs_to_start` bank. The cached Plenty/Transmuter
    counts are cleared before the arming read so an old count is never summed
    with the fresh one (the legacy Workshop/Construct arming read does the
    same). A read-only page check (`allow_buy=False`) confirms the row is
    present/unlocked before arming. If the row's library crop is missing, the
    target logs once, backs off `MISSING_ROW_BACKOFF_S` and never arms. Armed
    holds prestige as today.
-3. **Page check** every `check_every_s`: open Upgrades (closing it again if
+3. **Page check** every 5 minutes: open Upgrades (closing it again if
    the list-ready check fails), swipe to the top with the list top
    confirmed, scroll to the World 2 heading, and scan to the end of the list
    before concluding a row is absent; a scan without a frame, an unconfirmed
@@ -184,7 +170,7 @@ one of them.
      after `RECHECK_AFTER_BUY_S`, because the next levels are often already
      affordable (levels 1-12 cost less than one level 17).
    - level unread or bar cost unread, incomplete scan: do not arm; back off
-     `check_every_s`. When already armed, release the hold and back off (an
+     5 minutes. When already armed, release the hold and back off (an
      incomplete scan never triggers the hidden-maxed done rule).
 4. **Progress**: `[TARGET] Triple Contract Chance 15: 13/15, Rafflenium
    9.9e9/2.39e9 ok, gold 1.2e12/6.85e11 ok -> bought 14`, plus the row crop
@@ -196,60 +182,12 @@ one of them.
    (gold too, but gold is not a constraint, owner 2026-12-16). This pauses
    the Buy All cadence the Dwarf quest data relies on for the target's
    duration.
-6. **Done**: release the hold, apply `on_done` (for example turn
+6. **Done**: release the hold, apply `when_done` (for example turn
    `DEEP_HOLD_FLOOR` off or switch the strategy), and the strategy carries on.
    A hidden row completes the target only when the wanted level reaches the
    row's known cap (`_row_cap` takes the max of the cap read now, the highest
    read this run and `upgrade_rows.KNOWN_CAPS`), after the row was read at
    `level - 1` or above; an unknown cap never completes.
-
-### Implementation (2026-12-16)
-
-- `features/targets.py`: `UPGRADES_PAGE`, `UPGRADES_BUY_OFFSET = (760, 48)`
-  (see section 4: unverified), `upgrades_progress_line`,
-  `check_upgrades_page`, `upgrades_tick`, `armed_pickaxe_only()`, level
-  persistence and clearing (`_upgrade_levels`), missing-library backoff,
-  complete-scan and cancellation checks, unread/incomplete backoff and hold
-  release. The buy is counted only when a fresh frame shows the level rose
-  (or the row is gone after `level - 1` at the known cap), then the next
-  check is `RECHECK_AFTER_BUY_S` (30 s) later. The row's own Buy is tapped
-  once; Buy All is never used. `page` lookup searches every loaded workflow
-  (canonical and user workflows) via `config_workflows.WORKFLOWS`, and the
-  page is saved with the armed identity (`_armed_page`) so a user-workflow
-  target keeps its pickaxe-only hold after a restart.
-- `features/workflows.py`: `_target_cfg` reads `row`/`level`/`arm_floor`/`farm_floor`
-  (`targets.target_farm_floor` validates the override at use time);
-  `_target_skip` and `_step_target_upgrade` use level progress for upgrades
-  steps; `target_farming` and `target_farming_w2` stay true for an armed
-  upgrades target.
-- `features/policy/buy.py`: `Beliefs.target_pickaxe_only` returns pickaxe
-  only for an armed upgrades target on every floor; legacy and table paths
-  share it.
-- `config/validation.py` and `web/static/js/dashboard-workflow-editor-core.js`:
-  `upgrades` page choice, `row` and `level` (1..1000), `arm_floor` (1..999),
-  `farm_floor` (1..999, page `upgrades` only);
-  row and non-empty level are required for page `upgrades`, and `farm:
-  false` is rejected (a run upgrade cannot be buy-only). The editor `level`
-  hint explains the hidden-row cap rule.
-- `config/config_workflows.py`: steps "Triple Contract Chance 17" (`row`
-  `w2_triple_contract`, `level` 17, `costs` Rafflenium, `arm_floor` 72,
-  `min_charges` 1700, `check_every_s` 300; enabled 2026-12-16 after the icon
-  crop and Buy control calibration, section 4), "Fuel Save Chance 13" (owner
-  2026-12-16, Infernite, `arm_floor` 72) and "Rainbow Vein Chance 10" (owner
-  2026-12-17, Cyrogem, `farm_floor` 70; section 5).
-
-### Reuse for other upgrades
-
-Several steps run in order like the Workshop queue: a step waits while an
-earlier one is unfinished. Example for damage:
-
-```json
-{"name": "Pickaxe Damage W2 40", "page": "upgrades", "row": "w2_pickaxe_damage",
- "level": 40, "costs": "<its bar>", "arm_floor": 72}
-```
-
-The bar of each row is read from the row's own cost icon when the library
-learns it; `costs` must name it until an icon-to-bar map exists.
 
 ## 4. Unverified / open
 
@@ -304,19 +242,10 @@ own rate on floor 70 is unverified). Gold is not a constraint.
 `ore_map.best_floor(["Cyrogem"])` is **floor 71** (80 % Cyrogem / 20 %
 Pinnaclite), the ore pair shared with floor 72 (50/50). Pinnaclite's floor
 modifier is **Game speed -25 %**, so the owner asked for **floor 70**
-(50 % Blood-Onyx / 50 % Cyrogem, no speed penalty). The new optional step
-field `farm_floor` overrides `ore_map.best_floor` in `upgrades_tick`
-(`targets.target_farm_floor`); validation accepts it only on page
-`upgrades` (1..999), and the dashboard editor has a "Farm Floor Override"
-field.
+(50 % Blood-Onyx / 50 % Cyrogem, no speed penalty). That is the catalog's
+`farm_floor` for this upgrade.
 
-### Step and calibration
-
-`config/config_workflows.py`: `{"type": "target_upgrade", "name": "Rainbow
-Vein Chance 10", "page": "upgrades", "row": "w2_rainbow_vein_chance",
-"level": 10, "costs": "Cyrogem", "farm_floor": 70, "arm_floor": 72,
-"min_charges": 1700, "check_every_s": 300}`, queued after "Fuel Save Chance
-13".
+### Calibration
 
 - Calibrated 2026-12-17 at player level 196 on the live Upgrades frame (row
   top 962, 4/30, Cyrogem 495e6/1.56e9, gold 101e12/620e9): the crop scores
@@ -327,9 +256,6 @@ Vein Chance 10", "page": "upgrades", "row": "w2_rainbow_vein_chance",
 - Tests: `tests/test_upgrade_rows.py`
   (`test_the_rainbow_vein_chance_row_is_named_with_its_cost`),
   `tests/test_upgrade_targets.py`
-  (`test_rainbow_vein_chance_step_follows_fuel_save`,
-  `test_farm_floor_override_beats_the_best_ore_floor`,
-  `test_farm_floor_override_only_for_page_upgrades`), and
-  `tests/test_dashboard_editors.cjs`.
+  (`test_farm_floor_override_beats_the_best_ore_floor`).
 - Not verified in game: the target arming and Buy tap on this row (same code
   path as Triple Contract Chance).

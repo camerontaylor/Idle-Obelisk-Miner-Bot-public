@@ -63,12 +63,15 @@ body[data-run="paused"] .topbar,body[data-run="pausing"] .topbar{border-bottom-c
 .tabs::-webkit-scrollbar{display:none}
 .tab{position:relative;flex:1 0 auto;min-height:var(--tap);padding:0 8px;background:none;border:0;border-bottom:2px solid transparent;
   color:var(--text-dim);font-size:.88rem;font-weight:600;white-space:nowrap;cursor:pointer}
+/* Seven tabs and the notice badge fit a 390 px phone without scrolling. */
+@media(max-width:430px){.tab{padding:0 3px;font-size:.8rem}.tab-badge{margin-left:3px}}
 .tab[aria-selected="true"]{color:var(--text-hi);border-bottom-color:var(--accent)}
 .tab-badge{display:inline-block;min-width:17px;margin-left:5px;padding:0 5px;border-radius:999px;background:var(--accent);color:#fff;font-size:.66rem;font-weight:700;line-height:17px;vertical-align:1px}
 
 .app{max-width:760px;margin:0 auto;padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
 .view{display:none;min-width:0}
 body[data-view="home"] .view-home,body[data-view="workflows"] .view-workflows,body[data-view="log"] .view-log,
+body[data-view="targets"] .view-targets,
 body[data-view="resources"] .view-resources,body[data-view="settings"] .view-settings,body[data-view="more"] .view-more{display:block}
 
 /* ============ PAUSE BUTTON ============ */
@@ -601,6 +604,54 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 #inc-log{font-size:.66rem;height:320px}
 .notice-help,#notices-test-result,.notice-toolbar{font-size:.74rem}
 
+/* ============ BUILD TARGETS ============ */
+.tgt-error{margin-bottom:10px;padding:10px 12px;border:1px solid var(--red);border-radius:8px;color:var(--red);font-size:.84rem;overflow-wrap:anywhere}
+.tgt-row{padding:8px 0 2px;border-top:1px solid var(--border);background:var(--bg-card)}
+#tgt-rows .tgt-row:first-child{border-top:0}
+.tgt-row.dragging{position:relative;z-index:2;opacity:.85;box-shadow:0 0 0 2px var(--accent);border-radius:8px}
+.tgt-row[data-status="off"] .tgt-title,.tgt-row[data-status="off"] .tgt-body{opacity:.55}
+.tgt-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.tgt-grip{width:var(--tap);height:var(--tap);border-radius:8px;border:1px solid var(--border-hi);background:var(--bg-card2);color:var(--text-hi);font-family:var(--font);font-size:.95rem;font-weight:700;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.tgt-row[data-status="active"] .tgt-grip{border-color:var(--green);color:var(--green)}
+#tgt-done-rows .tgt-grip{border:0;background:none;color:var(--green);cursor:default;pointer-events:none}
+.tgt-title{min-width:0;cursor:pointer}
+.tgt-title b{display:block;font-size:.96rem;color:var(--text-hi);overflow-wrap:anywhere}
+.tgt-status{display:block;font-size:.76rem;color:var(--text-dim);overflow-wrap:anywhere}
+.tgt-row[data-status="active"] .tgt-status{color:var(--green)}
+.tgt-row[data-status="collected"] .tgt-status{color:var(--cyan)}
+.tgt-body{padding:4px 0 0 54px}
+.tgt-level{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:.88rem;color:var(--text-dim)}
+.tgt-level b{color:var(--text-hi)}
+.tgt-cap{font-size:.76rem}
+.tgt-step{display:inline-flex;align-items:center;gap:4px}
+.tgt-step input{width:62px}
+.tgt-step input,.tgt-wide,.tgt-field input,.tgt-field select{min-height:40px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);font-size:16px;text-align:center;font-family:var(--font);-moz-appearance:textfield}
+.tgt-step input::-webkit-outer-spin-button,.tgt-step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.tgt-foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}
+.tgt-cost-names{margin-top:6px;font-size:.76rem;color:var(--text-dim)}
+.tgt-chip{padding:2px 8px;border-radius:999px;border:1px solid var(--border-hi);font-size:.7rem;color:var(--text)}
+.tgt-cost{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(30px,1fr) auto;gap:8px;align-items:center;margin-top:6px;font-size:.76rem;color:var(--text-dim)}
+.tgt-cost.met{color:var(--green)}
+.tgt-bar{height:5px;border-radius:3px;background:var(--border);overflow:hidden}
+.tgt-bar i{display:block;height:100%;background:var(--accent)}
+.tgt-cost.met .tgt-bar i{background:var(--green)}
+.tgt-num{font-family:var(--font);font-size:.7rem;white-space:nowrap}
+.tgt-toggle{min-height:36px;padding:0 6px 0 0;background:none;border:0;color:var(--accent-hi);font-size:.8rem;font-weight:600;cursor:pointer}
+.tgt-options{margin-left:-54px;padding:10px 12px;border-radius:8px;background:var(--bg-card2)}
+.tgt-modes{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border-hi);border-radius:8px;overflow:hidden}
+.tgt-modes button{min-height:var(--tap);padding:4px;background:none;border:0;border-left:1px solid var(--border-hi);color:var(--text);font-size:.8rem;font-weight:600;cursor:pointer}
+.tgt-modes button:first-child{border-left:0}
+.tgt-modes button[aria-checked="true"]{background:var(--accent);color:#fff}
+.tgt-hint{margin:6px 0 2px;font-size:.76rem;color:var(--text-dim)}
+.tgt-opt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 0;border-top:1px solid var(--border)}
+.tgt-opt-text{flex:1 1 150px;min-width:0;font-size:.76rem;color:var(--text-dim)}
+.tgt-opt-text b{display:block;font-size:.86rem;color:var(--text-hi)}
+.tgt-wide{flex:1 1 100%;width:100%;text-align:left!important;padding:0 10px}
+.tgt-more summary{min-height:var(--tap);display:flex;align-items:center;font-size:.82rem;font-weight:700;color:var(--text-hi);cursor:pointer}
+.tgt-options .btn-row{margin:10px 0 0}
+.tgt-field{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center;margin:8px 0;font-size:.86rem}
+.tgt-field input,.tgt-field select{width:100%;min-width:0;text-align:left;padding:0 10px}
+
 /* Touch screens: form controls at 16 px so iOS does not zoom the page on focus. */
 @media(max-width:700px){
   .cfg-val:not(.bool){font-size:16px}
@@ -671,7 +722,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
   body[data-view="log"] .view-home,body[data-view="log"] .view-workflows{display:block}
   .view-log{position:sticky;top:72px}
   #log-panel{height:calc(100dvh - 170px)}
-  .view-settings{max-width:980px;margin:0 auto}
+  .view-settings,.view-targets{max-width:980px;margin:0 auto}
   .view-more{columns:2;column-gap:14px}
   .view-more .card{break-inside:avoid}
   #res-groups{columns:2;column-gap:14px}

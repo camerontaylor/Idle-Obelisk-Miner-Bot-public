@@ -1,6 +1,6 @@
 # features/upgrades_nav.py - shared Upgrades list navigation helpers
 """Navigation shared by the `read_upgrade_rows` workflow step and the
-`target_upgrade` page `upgrades` target (owner 2026-12-16). Pure callback
+build targets on the Upgrades page (owner 2026-12-16). Pure callback
 interfaces so the workflow uses its own fresh-frame slot, scroll, sleep and
 cancel check while a target step uses its screen/tap/sleep callbacks.
 """

@@ -220,6 +220,13 @@ def main():
     strategy_store.BASE_DIR = scratch
     settings_module.TEMP_DIR = scratch / "temp"
     (scratch / "temp").mkdir()
+    # The Targets view edits a copy of the list and the progress too.
+    from config import build_targets
+    build_targets.PATH = scratch / "config" / "build_targets.json"
+    for source, target in ((ROOT / "config" / "build_targets.json", build_targets.PATH),
+                           (ROOT / "temp" / "targets.json", scratch / "temp" / "targets.json")):
+        if source.exists():
+            shutil.copy(source, target)
     _seed_resources(state, time.time())
 
     webapp.build_state_dict = lambda: json.loads(json.dumps(state))

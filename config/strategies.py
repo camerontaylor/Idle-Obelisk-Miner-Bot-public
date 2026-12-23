@@ -111,7 +111,7 @@ MAX_SUITS = 3   # suits worn at once: the third drone (skill "Three's A Crowd", 
 # (Veinmorpher: Void + Elixir, so the Elixir buffs stay while the Veinmorpher
 # runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
 # Owner 2026-12-19: "When locked on a floor to harvest veins, the drone swapping
-# mechanism should switch to vein drone and void": `vein_farm` (a target_upgrade step
+# mechanism should switch to vein drone and void": `vein_farm` (a build target
 # holds the floor for its short veins, state.target_veins) is the first row of every
 # protocol that swaps suits.
 # Owner 2026-12-20: "Starburst should never be used when not on a star parked":

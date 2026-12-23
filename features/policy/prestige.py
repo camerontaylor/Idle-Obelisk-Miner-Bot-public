@@ -114,7 +114,7 @@ def exp_stock():
 
 def default_target_hold():
     """The target that holds the prestige, read the way the check reads it:
-    state.target_hold, or a saved target whose step is still enabled."""
+    state.target_hold, or a saved target that is still switched on."""
     held = getattr(state, "target_hold", "") or ""
     if held:
         return held

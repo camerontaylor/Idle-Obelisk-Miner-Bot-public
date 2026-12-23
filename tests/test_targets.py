@@ -7,8 +7,9 @@ from unittest import mock
 import cv2
 
 import config.app_state as state
-from features import floor_auto, floors, ore_map, targets, workflows
+from features import floor_auto, floors, ore_map, target_queue, targets, workflows
 from tests.frame_helpers import isolate_temp
+from tests.target_helpers import make_cfg, queue_patch
 
 DATA = Path(__file__).resolve().parents[1] / "tests/data/targets"
 TPL = "workflows/targets/workshop_transmuter_bomb_multi_tpl.png"
@@ -113,16 +114,6 @@ class TargetPageTest(unittest.TestCase):
         for other in ("research_jungle_veins_unmet.png", "construct_research.png", "research_after_deepsea.png"):
             self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
 
-    def test_volcano_step_is_first_in_the_queue_and_farms_jungle_veins(self):
-        # Owner 2026-12-19: at the front of the queue, its veins farmed on floor 66.
-        from config import config_workflows as cw
-        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
-        names = [st["name"] for st in steps if st.get("type") == "target_upgrade"]
-        step = next(st for st in steps if st.get("name") == "Unlock Volcano Zone Veins")
-        self.assertLess(names.index(step["name"]), names.index("Platinize Statue 9 (Valley)"))
-        self.assertEqual(targets.vein_farm_floor(step["veins"]), 66)
-        self.assertEqual(targets.parse_costs(step["costs"]), [None, "Infernite", "Blood-Onyx"])
-
     def test_platinize_row(self):
         # 2026-12-11 19:45: veins 37698/100e3, Tin/Copper/Mithril/Adamant ~1e9 of 6-18e12, gems 893/2500
         tpl = "workflows/targets/statues_gem_icon_tpl.png"
@@ -133,21 +124,12 @@ class TargetPageTest(unittest.TestCase):
         self.assertFalse(row["lit"])
         self.assertLess(abs(row["buy"][1] - 665), 6)
 
-    def test_platinize_step_is_buy_only(self):
-        from config import config_workflows as cfg_wf
-        steps = {st.get("name"): st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]}
-        # owner 2026-12-11 "Add it disabled"; 2026-12-13: on, buy only (the star preference farms)
-        self.assertIs(steps["Platinize Statue 1 (Stone)"]["farm"], False)
-        self.assertFalse(steps["Unlock Jungle Zone Veins"].get("_disabled"))     # owner 2026-12-12: floor 65 done
-        self.assertEqual(targets.parse_costs(steps["Platinize Statue 1 (Stone)"]["costs"]),
-                         [None, "Tin", "Copper", "Mithril", "Adamant", None])
-
     def test_restore_skips_a_disabled_step(self):
         # 2026-12-11: the Jungle step was switched off while armed; a restart must not
         # restore its floor hold (now with the Platinize step, which is buy-only and
         # never holds).
-        data = {"_armed": "Platinize Statue 1 (Stone)", "_farm_floor": 8}
-        with mock.patch.object(targets, "_load", return_value=data), \
+        data = {"_armed": "platinize_statues", "_farm_floor": 8}
+        with mock.patch.object(targets, "_load", return_value=data), queue_patch(), \
                 mock.patch.object(targets, "_set_armed_saved") as cleared:
             state.target_floor = None
             state.target_hold = ""
@@ -171,8 +153,7 @@ class TargetPageTest(unittest.TestCase):
                 mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
                 mock.patch.object(targets, "_add_bought", return_value=1):
             r = targets.check_page(lambda: next(frames), lambda *a: taps.append(a), lambda s: None, lambda m: None,
-                                   {"page": "construct_statues", "name": "g", "purchases": 1,
-                                    "row_template": "workflows/targets/statues_gem_icon_tpl.png"})
+                                   make_cfg(page="construct_statues", name="g", row_template="workflows/targets/statues_gem_icon_tpl.png"))
         self.assertEqual(r[0], "bought")
         self.assertEqual(len(taps), 2)
 
@@ -207,8 +188,7 @@ class TargetPageTest(unittest.TestCase):
                 mock.patch.object(targets, "buy_armed", return_value=False), \
                 mock.patch.object(targets, "_add_bought", return_value=1):
             r = targets.check_page(screen, lambda *a: None, lambda s: None, lambda m: None,
-                                   {"page": "construct_statues", "name": "g", "purchases": 1,
-                                    "row_template": "workflows/targets/statues_gem_icon_tpl.png"})
+                                   make_cfg(page="construct_statues", name="g", row_template="workflows/targets/statues_gem_icon_tpl.png"))
         self.assertEqual(captures, ["blank", "dark"])     # the blank frame did not end the wait
         self.assertEqual(r[0], "bought")
 
@@ -232,8 +212,7 @@ class TargetPageTest(unittest.TestCase):
                     mock.patch.object(targets, "_add_bought", bought):
                 r = targets.check_page(lambda: next(frames, None), lambda *a: None, lambda s: None,
                                        lambda m: None,
-                                       {"page": "workshop", "name": "g", "purchases": 1,
-                                        "row_template": TPL})
+                                       make_cfg(page="workshop", name="g", row_template=TPL))
             return r[0], bought.call_count
 
         # The row is back on the frame read after the poll: no purchase.
@@ -264,10 +243,6 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_current_44.png")), 2)
         self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_locked.png")), 2)
         self.assertIsNone(floors.panel_world(_img("main_menu.png")))
-
-    def test_parse_costs(self):
-        self.assertEqual(targets.parse_costs("-, Lapis,Quartz"), [None, "Lapis", "Quartz"])
-
 
 class MoveToWorldTests(unittest.TestCase):
     """move_to waits for the *requested* world tab (review 2026-12-14): on the
@@ -373,18 +348,17 @@ class PickaxeOnlyBuyingTest(unittest.TestCase):
 
     def check(self, step):
         with mock.patch.object(targets, "armed_name", return_value=step["name"]), \
-                mock.patch.object(targets, "_target_step", return_value=step):
+                queue_patch(step):
             return targets.armed_pickaxe_only()
 
     def test_world3_bar_targets_buy_no_pickaxe(self):
-        self.assertFalse(self.check({"name": "W3", "page": "upgrades", "costs": "Omeletite"}))
-        self.assertTrue(self.check({"name": "W2", "page": "upgrades", "costs": "Pinnaclite"}))
-        self.assertFalse(self.check({"name": "Shop", "page": "workshop", "costs": "Lapis,Quartz,Glacialite"}))
+        self.assertFalse(self.check(make_cfg(name="W3", page="upgrades", costs=["Omeletite"])))
+        self.assertTrue(self.check(make_cfg(name="W2", page="upgrades", costs=["Pinnaclite"])))
+        self.assertFalse(self.check(make_cfg(name="Shop", costs=["Lapis", "Quartz", "Glacialite"])))
 
 
 class TargetFlowTest(unittest.TestCase):
-    CFG = {"name": "t", "page": "workshop", "row_template": TPL, "costs": ["Beepboopium", "Radion-73", "Cranium"],
-           "purchases": 1, "min_charges": 1200, "check_every_s": 300}
+    CFG = make_cfg()
 
     def setUp(self):
         isolate_temp(self, "targets-flow-")
@@ -395,21 +369,14 @@ class TargetFlowTest(unittest.TestCase):
         targets._charges.clear()
         targets._blocked_until.clear()
         targets._vein_farm.clear()
-        targets._gems_wait.clear()
+        targets._collected.clear()
         targets._buy_only_next.clear()
         floors.reset_after_prestige()
-        # These flows arm names ("t", "gild") that no loaded workflow has; a
-        # saved arm with no step counts as gone (2026-12-17), so give each
-        # unknown name a stand-in step here.
-        real_find = targets._find_target_step
-        self.steps = mock.patch.object(
-            targets, "_find_target_step",
-            side_effect=lambda name: real_find(name) or {"type": "target_upgrade", "name": name,
-                                                         "page": "workshop", "purchases": 1})
-        self.steps.start()
+        self.queue = queue_patch(self.CFG)
+        self.queue.start()
 
     def tearDown(self):
-        self.steps.stop()
+        self.queue.stop()
         self.patch.stop()
         self.tmp.cleanup()
         targets.release()
@@ -520,19 +487,18 @@ class TargetFlowTest(unittest.TestCase):
         left = targets._blocked_until[self.CFG["name"]] - __import__("time").time()
         self.assertGreater(left, targets.MISSING_ROW_BACKOFF_S - 5)
 
-    def test_gems_short_ok_farms_the_bars_while_only_gems_are_short(self):
-        """Owner 2026-12-19 (Platinize 9, Tin): `gems_short_ok` keeps farming the
-        short bars while the gem box (the last cost) is short; a short vein box
-        still waits."""
-        cfg = dict(self.CFG, costs=[None, "Tin", "Frostbite", "Icebloom", "Pinguinus", None],
-                   page="construct_platinize", gems_short_ok=True)
+    def test_bars_are_farmed_while_gems_are_short(self):
+        """Owner 2026-12-19 (Platinize 9, Tin): the short bars are farmed while the
+        gems are short; a short vein box of a zone without a farm floor waits."""
+        cfg = dict(self.CFG, costs=["Valley veins", "Tin", "Frostbite", "Icebloom", "Pinguinus", "gems"],
+                   page="construct_platinize")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [True, False, True, True, False, False], "lit": False, "cy": 469, "buy": (708, 395)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                 mock.patch.object(floors, "_max_floor", 72):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              lambda m: None, cfg)
-        self.assertNotIn("non-bar cost", r)
+        self.assertNotIn("waiting", r)
         self.assertTrue(targets.holding_prestige())
         # the last missing resource (owner 2026-12-19): Pinguinus before Tin
         self.assertEqual(state.target_floor, ore_map.best_floor(["Pinguinus"]))
@@ -543,7 +509,7 @@ class TargetFlowTest(unittest.TestCase):
             targets._blocked_until.clear()
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              lambda m: None, cfg)
-        self.assertIn("non-bar cost", r)
+        self.assertEqual(r, "waiting for veins")
         targets._blocked_until.clear()
 
     def test_only_gems_short_releases_for_the_next_target(self):
@@ -551,8 +517,8 @@ class TargetFlowTest(unittest.TestCase):
         Pinnaclite met (1.2e10/8.75e9) with gems short, and kept farming
         Pinnaclite on floor 72. Only gems short: the hold is freed, the step
         only looks to buy, and later steps are not queued behind it."""
-        cfg = dict(self.CFG, name="spawn", costs=[None, "Cyrogem", "Pinnaclite"],
-                   page="construct_research", gems_short_ok=True)
+        cfg = dict(self.CFG, name="spawn", costs=["gems", "Cyrogem", "Pinnaclite"],
+                   page="construct_research")
         targets._charges.update({"plenty": 7000, "transmuter": 7000})
         logs = []
         page = {"met": [None, True, True], "lit": False, "cy": 469, "buy": (770, 550)}   # gems unknown (data)
@@ -561,11 +527,11 @@ class TargetFlowTest(unittest.TestCase):
                 mock.patch.object(floors, "_max_floor", 72):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              logs.append, cfg)
-        self.assertIn("waiting for gems", r)
+        self.assertIn("collected (", r)
         self.assertFalse(targets.holding_prestige())
         self.assertIsNone(getattr(state, "target_floor", None))
         self.assertEqual(targets.armed_name(), "")
-        self.assertTrue(targets.waiting_gems("spawn"))
+        self.assertTrue(targets.is_collected("spawn"))
         self.assertTrue(targets.waiting_nonbar("spawn"))      # later steps go ahead
         self.assertTrue(any("only gems short" in m for m in logs), logs)
         self.assertIn("buy only", targets.idle_reason(cfg))
@@ -577,10 +543,10 @@ class TargetFlowTest(unittest.TestCase):
                 mock.patch.object(targets, "_data_check", return_value=None):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              logs.append, cfg)
-        self.assertIn("waiting for gems", r)
+        self.assertIn("collected (", r)
         look.assert_called_once()
         self.assertFalse(targets._armed)
-        self.assertTrue(targets.waiting_gems("spawn"))
+        self.assertTrue(targets.is_collected("spawn"))
 
         # A bar spent meanwhile: the wait ends and the step arms as usual.
         targets._buy_only_next.clear()
@@ -589,30 +555,16 @@ class TargetFlowTest(unittest.TestCase):
                 mock.patch.object(targets, "_data_check", return_value=None):
             targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                          logs.append, cfg)
-        self.assertFalse(targets.waiting_gems("spawn"))
+        self.assertFalse(targets.is_collected("spawn"))
         self.assertFalse(targets._armed)
 
-    def test_gems_wait_step_is_not_queued_behind_an_armed_target(self):
-        from features import workflows
-        spawn = {"type": "target_upgrade", "name": "spawn", "page": "construct_research",
-                 "row_template": TPL, "costs": "-,Cyrogem,Pinnaclite", "gems_short_ok": True}
-        mon = {"type": "target_upgrade", "name": "mon", "page": "construct_monuments",
-               "row_template": TPL, "costs": "-,-,-,-", "veins": "Valley,Jungle,Volcano", "gems_short_ok": True}
-        wf = {"steps": [spawn, mon]}
-        with mock.patch.object(targets, "armed_name", return_value="mon"):
-            self.assertIn("queued behind mon", workflows._target_skip(spawn, wf, workflows._target_cfg(spawn)))
-            targets._gems_wait.add("spawn")
-            self.assertEqual(workflows._target_skip(spawn, wf, workflows._target_cfg(spawn)), "")
-        # and the next target is not queued behind the gem-waiting one
-        self.assertEqual(workflows._target_skip(mon, wf, workflows._target_cfg(mon)), "")
-
-    def test_non_bar_cost_short_releases(self):
-        cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")
+    def test_short_veins_without_a_farm_floor_release(self):
+        cfg = dict(self.CFG, costs=["Mars veins", "Lapis", "Quartz"], page="construct_research")   # no farm floor
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, False, False], "lit": False, "cy": 469, "buy": (770, 550)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, cfg)
-        self.assertIn("non-bar cost", r)
+        self.assertEqual(r, "waiting for veins")
         self.assertFalse(targets.holding_prestige())
         # 2026-12-04: no re-arm (and no Construct page) on the next tick
         logs = []
@@ -626,7 +578,7 @@ class TargetFlowTest(unittest.TestCase):
 
     def test_short_veins_prefer_their_zone(self):
         # Owner 2026-12-04 23:10: a gild short of Space veins prefers the Space star floors.
-        cfg = dict(self.CFG, costs=[None, "Meteorite", None], page="construct_statues", veins="Space")
+        cfg = dict(self.CFG, costs=["Space veins", "Meteorite", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         tick = lambda met: targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                                         lambda m: None, cfg)
@@ -650,7 +602,7 @@ class TargetFlowTest(unittest.TestCase):
     def test_short_veins_are_farmed_on_the_zones_last_floor(self):
         # Owner 2026-12-07: Gild 8 short of Virtual veins (and gems), VR-Tin met:
         # hold prestige and farm the veins on floor 24 (Virtual 19-24).
-        cfg = dict(self.CFG, name="g8", costs=[None, "VR-Tin", None], page="construct_statues", veins="Virtual")
+        cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, True, False], "lit": False, "cy": 469, "buy": (708, 400)}
         floors._max_floor = 72
@@ -678,7 +630,7 @@ class TargetFlowTest(unittest.TestCase):
             page = {"met": [True, True, False], "lit": False, "cy": 469, "buy": (708, 400)}
             with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
                 r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s_: None, logs.append, cfg)
-            self.assertIn("non-bar cost", r)
+            self.assertIn("only gems short", r)
             self.assertFalse(targets.holding_prestige())
             self.assertEqual(state.target_veins, "")
         finally:
@@ -686,7 +638,7 @@ class TargetFlowTest(unittest.TestCase):
             targets._blocked_until.clear()
 
     def test_bars_are_farmed_before_the_veins(self):
-        cfg = dict(self.CFG, name="g8", costs=[None, "VR-Tin", None], page="construct_statues", veins="Virtual")
+        cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, False, True], "lit": False, "cy": 469, "buy": (708, 400)}
         floors._max_floor = 72
@@ -736,67 +688,6 @@ class TargetFlowTest(unittest.TestCase):
         self.assertIn("done", r)
         self.assertEqual(state.target_hold, "second")
 
-    def test_steps_run_in_order(self):
-        first = {"type": "target_upgrade", "name": "first", "page": "workshop", "row_template": "x", "purchases": 1}
-        second = {"type": "target_upgrade", "name": "second", "page": "workshop", "row_template": "x", "purchases": 1}
-        wf = {"steps": [first, second]}
-        with mock.patch.object(targets, "tick", return_value="ticked") as tick:
-            workflows._step_target_upgrade(second, wf)
-            tick.assert_not_called()                          # queued behind "first"
-            targets._add_bought("first")
-            workflows._step_target_upgrade(second, wf)
-            tick.assert_called_once()
-
-    def test_step_passes_its_vein_zone(self):
-        step = {"type": "target_upgrade", "name": "g8", "page": "construct_statues", "row_template": "x",
-                "purchases": 1, "veins": "Virtual"}
-        with mock.patch.object(targets, "tick", return_value="ticked") as tick, \
-                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
-            workflows._step_target_upgrade(step, {"steps": [step]})
-        self.assertEqual(tick.call_args[0][4]["veins"], "Virtual")
-
-    def test_a_step_waiting_for_gems_does_not_block_the_next(self):
-        # 2026-12-04: the Gild waited for gems/veins and stalled the queue.
-        gild = {"type": "target_upgrade", "name": "gild", "page": "construct_statues", "row_template": "x", "purchases": 1}
-        beach = {"type": "target_upgrade", "name": "beach", "page": "construct_research", "row_template": "x", "purchases": 1}
-        wf = {"steps": [gild, beach]}
-        targets._blocked_until["gild"] = __import__("time").time() + 300
-        with mock.patch.object(targets, "tick", return_value="ticked") as tick:
-            workflows._step_target_upgrade(beach, wf)
-            tick.assert_called_once()                         # gild only waits for gems
-            # beach armed: the gild's block runs out but it waits behind the armed target
-            targets._blocked_until.clear()
-            state.target_hold = "beach"
-            tick.reset_mock()
-            workflows._step_target_upgrade(gild, wf)
-            tick.assert_not_called()
-            workflows._step_target_upgrade(beach, wf)         # the armed one keeps ticking
-            tick.assert_called_once()
-        state.target_hold = ""
-
-    def test_statue_steps_wait_in_order_even_for_veins(self):
-        # The Statues page shows only the next gild: a later gild step must not
-        # buy it under its own name while the earlier one waits for veins.
-        g6 = {"type": "target_upgrade", "name": "g6", "page": "construct_statues", "row_template": "x", "purchases": 1}
-        g7 = {"type": "target_upgrade", "name": "g7", "page": "construct_statues", "row_template": "x", "purchases": 1}
-        wf = {"steps": [g6, g7]}
-        targets._blocked_until["g6"] = __import__("time").time() + 300
-        with mock.patch.object(targets, "tick", return_value="ticked") as tick:
-            workflows._step_target_upgrade(g7, wf)
-            tick.assert_not_called()
-            targets._add_bought("g6")
-            workflows._step_target_upgrade(g7, wf)
-            tick.assert_called_once()
-        targets._blocked_until.clear()
-
-    def test_gild_queue_bars_have_farm_floors(self):
-        from config import config_workflows as cfg_wf
-        gilds = [s for s in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if s["name"].startswith("Gild Statue ")]
-        self.assertGreaterEqual(len(gilds), 4)
-        for st in gilds:
-            bars = [c for c in targets.parse_costs(st["costs"]) if c]
-            self.assertIsNotNone(ore_map.best_floor(bars), st["name"])
-
     def test_bomb_count_condition(self):
         mine = _img("mine_bombs_1029.png")                       # panel open: Basic 169, Chain 82
         with mock.patch.object(workflows, "get_screen", return_value=(mine, None, None)):
@@ -807,16 +698,15 @@ class TargetFlowTest(unittest.TestCase):
             self.assertFalse(ev({"kind": "bomb_count_gt", "bomb": "nope", "value": 1}))
 
     def test_prestige_held_right_after_a_restart(self):
-        targets._set_armed_saved("gild")
-        state.target_hold = ""                                   # target step has not run yet
-        wfd = {"t": {"steps": [{"type": "target_upgrade", "name": "gild"}]}}
-        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfd), \
-                mock.patch.object(state, "workflows", {"t": {"enabled": True}}, create=True):
+        targets._set_armed_saved("t")
+        state.target_hold = ""                                   # the targets have not run yet
+        with mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}, create=True):
             workflows._last_click_template_missed = False
             workflows._step_prestige_check({}, {})
             self.assertTrue(workflows._last_click_template_missed)
-        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfd), \
-                mock.patch.object(state, "workflows", {"t": {"enabled": False}}, create=True):
+            with queue_patch():                                   # switched off in the list: prestige free
+                self.assertEqual(workflows._saved_target_enabled(), "")
+        with mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": False}}, create=True):
             self.assertEqual(workflows._saved_target_enabled(), "")   # workflow off: prestige free
 
     def test_floor_hold_restored_after_a_restart(self):
@@ -956,8 +846,7 @@ class TargetFlowTest(unittest.TestCase):
 
 
 
-    CHALLENGE = {"name": "Challenge: mine floor 61", "page": "challenge", "costs": ["Macawrock"],
-                 "purchases": 1, "min_charges": 300, "check_every_s": 300}
+    CHALLENGE = make_cfg(name="Challenge: mine floor 61", page="challenge", costs=["Macawrock"], min_charges=300)
 
     def test_a_restart_does_not_leave_the_challenge_climbing(self):
         """2026-12-18: after a restart floors._max_floor is None; the challenge
@@ -1153,21 +1042,16 @@ class SavingTest(unittest.TestCase):
                 self.assertEqual(targets.saving(), "")
                 st.workflows = {"target_upgrade": {"enabled": True}}
                 self.assertIn("saving for", targets.saving())
-            names = {s_["name"]: 99 for s_ in targets_steps()}
-            # page `upgrades` steps are done by their read level, not a count
             with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "_load", return_value=names), \
-                    mock.patch.object(targets, "level_read", return_value=999):
+                    mock.patch.object(targets, "target_done", return_value=True):
                 self.assertEqual(targets.saving(), "")                      # everything bought
+            with mock.patch.object(targets, "armed_name", return_value=""), \
+                    queue_patch(make_cfg(farm=False)):
+                self.assertEqual(targets.saving(), "")                      # buy only: banks nothing
             with mock.patch.object(targets, "armed_name", return_value="Gild"):
                 self.assertIn("armed", targets.saving())
         finally:
             st.workflows = old
-
-
-def targets_steps():
-    from config import config_workflows
-    return [s_ for s_ in config_workflows.WORKFLOWS["target_upgrade"]["steps"] if s_.get("type") == "target_upgrade"]
 
 
 class WorkflowAutoPersistTest(unittest.TestCase):
@@ -1269,8 +1153,8 @@ class IdleSkipTest(unittest.TestCase):
     nothing in game is skipped before it takes the action lock (it ran about
     once a minute and broke the transmute+pulse presses each time)."""
 
-    STEP = {"type": "target_upgrade", "name": "t", "page": "workshop",
-            "row_template": TPL, "purchases": 1}
+    CFG = make_cfg()
+    STEP = {"type": "build_targets"}
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1282,6 +1166,9 @@ class IdleSkipTest(unittest.TestCase):
         targets._vein_short.clear()
         self.yield_ = mock.patch.object(floors, "target_yield", return_value="")
         self.yield_.start()
+        self.queue = queue_patch(self.CFG)
+        self.queue.start()
+        self.addCleanup(self.queue.stop)
 
     def tearDown(self):
         self.yield_.stop()
@@ -1303,44 +1190,35 @@ class IdleSkipTest(unittest.TestCase):
 
     def test_all_done_skips_without_the_lock(self):
         targets._add_bought("t")
-        self.assertEqual(workflows._targets_idle([self.STEP]), "1 done")
+        self.assertEqual(target_queue.idle(), "1 done")
         self.assertEqual(self.run_wf([self.STEP]), ("ok", False))
 
     def test_a_target_that_may_act_takes_the_lock(self):
-        self.assertEqual(workflows._targets_idle([self.STEP]), "")
+        self.assertEqual(target_queue.idle(), "")
         self.assertEqual(self.run_wf([self.STEP]), ("busy", True))
 
     def test_done_but_still_holding_runs(self):
         """The done path releases the hold; that run must still happen."""
         targets._add_bought("t")
         with mock.patch.object(state, "target_hold", "t", create=True):
-            self.assertEqual(targets.idle_reason(workflows._target_cfg(self.STEP)), "")
+            self.assertEqual(targets.idle_reason(self.CFG), "")
 
     def test_yielding_and_waiting(self):
-        cfg = workflows._target_cfg(self.STEP)
+        cfg = self.CFG
         with mock.patch.object(floors, "target_yield", return_value="the star buff is on"):
             self.assertTrue(targets.idle_reason(cfg).startswith("yielding the floor"))
             with mock.patch.object(state, "target_hold", "t", create=True):
                 self.assertEqual(targets.idle_reason(cfg), "")       # it gives the floor back: runs
         targets._blocked_until["t"] = __import__("time").time() + 100
-        self.assertEqual(targets.idle_reason(cfg), "waiting for a non-bar cost (veins/gems)")
+        self.assertEqual(targets.idle_reason(cfg), "waiting for its next look")
         targets._blocked_until["t"] = 0
         self.assertEqual(targets.idle_reason(cfg), "")
 
-    def test_queued_behind_an_earlier_target(self):
-        first = dict(self.STEP, name="first")
-        second = dict(self.STEP, name="second")
-        targets._add_bought("first")
-        targets._add_bought("second")
-        self.assertEqual(workflows._targets_idle([first, second]), "2 done")
-        # first unfinished and may act: the run goes ahead
-        self.assertEqual(workflows._targets_idle([dict(first, purchases=2), second]), "")
-
     def test_other_step_types_and_challenges_run(self):
         targets._add_bought("t")
-        self.assertEqual(workflows._targets_idle([self.STEP, {"type": "wait", "seconds": 1}]), "")
-        challenge = dict(self.STEP, page="challenge", purchases=2)
-        self.assertEqual(workflows._targets_idle([challenge]), "")
+        self.assertEqual(self.run_wf([self.STEP, {"type": "wait", "seconds": 1}]), ("busy", True))
+        with queue_patch(make_cfg(page="challenge", level=2)):
+            self.assertEqual(target_queue.idle(), "")
 
 
 class BuyOnlyTest(unittest.TestCase):
@@ -1349,10 +1227,9 @@ class BuyOnlyTest(unittest.TestCase):
     costs. It holds nothing, waits behind nothing but its own page, and
     applies its on_done settings once bought."""
 
-    STEP = {"type": "target_upgrade", "name": "Plat 1", "page": "construct_platinize",
-            "row_template": TPL, "costs": "-,Tin,Copper,Mithril,Adamant,-", "purchases": 1,
-            "check_every_s": 900, "farm": False,
-            "on_done": {"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"PLENTY_FIRST": "off"}}}
+    CFG = make_cfg(name="Plat 1", page="construct_platinize", farm=False, check_every_s=900,
+                   costs=["Stone veins", "Tin", "Copper", "Mithril", "Adamant", "gems"],
+                   on_done={"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"PLENTY_FIRST": "off"}})
     ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
 
     def setUp(self):
@@ -1364,7 +1241,10 @@ class BuyOnlyTest(unittest.TestCase):
         targets._buy_only_next.clear()
         targets._on_done_retry.clear()
         targets._blocked_until.clear()
-        self.cfg = workflows._target_cfg(self.STEP)
+        self.cfg = self.CFG
+        self.queue = queue_patch(self.CFG)
+        self.queue.start()
+        self.addCleanup(self.queue.stop)
         self.mine = _img("mine_bombs_1029.png")
         self.logs = []
         self.patched = []
@@ -1384,13 +1264,6 @@ class BuyOnlyTest(unittest.TestCase):
             r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
         charges.assert_not_called()                       # no bomb bank needed
         return r, page.call_count
-
-    def test_cfg_reads_farm_and_on_done(self):
-        self.assertFalse(self.cfg["farm"])
-        self.assertEqual(self.cfg["on_done"], self.STEP["on_done"])
-        plain = workflows._target_cfg({"type": "target_upgrade", "name": "x", "row_template": TPL})
-        self.assertTrue(plain["farm"])
-        self.assertEqual(plain["on_done"], {})
 
     def test_looks_every_check_without_holds_or_floors(self):
         r, looks = self.tick()
@@ -1437,7 +1310,7 @@ class BuyOnlyTest(unittest.TestCase):
                     mock.patch.object(floors, "target_yield", return_value=""):
                 r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
             self.assertEqual(r, "done (Plat 1)")
-            self.assertEqual(calls, [self.STEP["on_done"]])
+            self.assertEqual(calls, [self.CFG["on_done"]])
             self.assertIn("on_done applied (STAR_PREFER_ZONE stone_2_7 -> deepest)", self.logs[-1])
             self.assertFalse(targets.on_done_pending(self.cfg))
             self.assertEqual(targets.idle_reason(self.cfg), "done (Plat 1)")
@@ -1454,7 +1327,7 @@ class BuyOnlyTest(unittest.TestCase):
         self.assertTrue(targets.on_done_pending(self.cfg))
         # backed off: the workflow stays idle (no lock) and a run does not retry
         self.assertTrue(targets.idle_reason(self.cfg).startswith("done (Plat 1; on_done retry in"))
-        self.assertEqual(workflows._targets_idle([self.STEP]), "1 done")
+        self.assertEqual(target_queue.idle(), "1 done")
         with mock.patch("web.config_api.patch_settings") as again:
             targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
         again.assert_not_called()
@@ -1464,93 +1337,38 @@ class BuyOnlyTest(unittest.TestCase):
             targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
         self.assertFalse(targets.on_done_pending(self.cfg))
 
-    def test_queueing(self):
-        farm = {"type": "target_upgrade", "name": "Farm", "page": "workshop", "row_template": TPL,
-                "purchases": 1}
-        plat2 = dict(self.STEP, name="Plat 2", on_done={})
-        wf = {"steps": [farm, self.STEP, plat2]}
-        cfg2 = workflows._target_cfg(plat2)
-        with mock.patch.object(targets, "armed_name", return_value="Farm"):
-            self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")     # not behind the armed one
-        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")         # nor an earlier step
-        self.assertEqual(workflows._target_skip(plat2, wf, cfg2), "Plat 2 queued behind Plat 1")  # own page
-        later = {"type": "target_upgrade", "name": "Later", "page": "workshop", "row_template": TPL,
-                 "purchases": 1}
-        targets._add_bought("Farm")
-        wf2 = {"steps": [farm, self.STEP, later]}
-        self.assertEqual(workflows._target_skip(later, wf2, workflows._target_cfg(later)), "")  # not behind buy-only
-
-    def test_a_buy_only_target_banks_no_charges(self):
-        import config.app_state as st
-        old = getattr(st, "workflows", None)
-        try:
-            st.workflows = {"target_upgrade": {"enabled": True}}
-            names = {s_["name"]: 99 for s_ in targets_steps() if s_.get("farm", True)}
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "_load", return_value=names), \
-                    mock.patch.object(targets, "level_read", return_value=999):
-                self.assertEqual(targets.saving(), "")
-        finally:
-            st.workflows = old
-
     def test_on_done_validation(self):
-        from config.validation import _on_done
-        _on_done(self.STEP["on_done"], "p")
+        from config.validation import check_live_settings
+        check_live_settings(self.CFG["on_done"], "p")
         for bad in ([], {"stars": {"STAR_PREFER_ZONE": "nope"}}, {"bombs": {"STAR_PREFER_ZONE": "deepest"}},
                     {"tapping": {"TAP_HOLD_MS": 5}}, {"stars": {}}, {"stars": {"NOPE": 1}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                _on_done(bad, "p")
+                check_live_settings(bad, "p")
 
     def test_on_done_numbers_keep_the_registry_bounds(self):
         from config import registry
-        from config.validation import _on_done
+        from config.validation import check_live_settings
         num = next(s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "int"
                    and s_.min is not None)
-        _on_done({num.section: {num.key: num.min}}, "p")
+        check_live_settings({num.section: {num.key: num.min}}, "p")
         for bad in (num.min - 1, float("nan"), float("inf"), float("-inf"), True, "1"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                _on_done({num.section: {num.key: bad}}, "p")
+                check_live_settings({num.section: {num.key: bad}}, "p")
         flt = next((s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "float"), None)
         if flt is not None:                 # NaN passes every bound comparison: isfinite must catch it
             for bad in (float("nan"), float("inf")):
                 with self.subTest(key=flt.key, bad=bad), self.assertRaises(ValueError):
-                    _on_done({flt.section: {flt.key: bad}}, "p")
-
-    def test_a_buy_only_challenge_is_rejected(self):
-        import copy
-        from config.config_workflows import WORKFLOWS
-        from config.validation import validate_workflows
-        data = copy.deepcopy(WORKFLOWS)
-        data["target_upgrade"]["steps"].append({"type": "target_upgrade", "name": "c", "page": "challenge",
-                                                "costs": "-", "farm": False})
-        with self.assertRaisesRegex(ValueError, "cannot be buy-only"):
-            validate_workflows(data)
-
-    def test_platinize_waits_behind_an_unfinished_gild(self):
-        gild = {"type": "target_upgrade", "name": "Gild 9", "page": "construct_statues", "row_template": TPL,
-                "purchases": 1}
-        wf = {"steps": [gild, self.STEP]}
-        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "Plat 1 queued behind Gild 9")
-        targets._add_bought("Gild 9")
-        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")
-
-    def test_the_live_platinize_step_is_buy_only(self):
-        step = next(s_ for s_ in targets_steps() if s_["name"] == "Platinize Statue 1 (Stone)")
-        self.assertFalse(step.get("_disabled", False))
-        self.assertIs(step["farm"], False)
-        self.assertEqual(step["on_done"], {"stars": {"STAR_PREFER_ZONE": "deepest"},
-                                           "bombs": {"PLENTY_FIRST": "off"}})
-
+                    check_live_settings({flt.section: {flt.key: bad}}, "p")
 
 class LastMissingResourceTest(unittest.TestCase):
     """Owner 2026-12-19: a target farms the LAST missing resource in its cost
     list (bars and veins alike), because of how the Void drone works; and the
     next two targets, Volcano Vein Spawn Rate 2x and the World 3 Monument."""
 
-    PLAT9 = {"costs": [None, "Tin", "Frostbite", "Icebloom", "Pinguinus", None], "veins": "Valley"}
-    VOLCANO = {"costs": [None, "Infernite", "Blood-Onyx"], "veins": "Jungle"}
-    MONUMENT = {"costs": [None, None, None, None], "veins": "Valley,Jungle,Volcano"}
-    SPAWN = {"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}
+    PLAT9 = {"costs": ["Valley veins", "Tin", "Frostbite", "Icebloom", "Pinguinus", "gems"]}
+    VOLCANO = {"costs": ["Jungle veins", "Infernite", "Blood-Onyx"]}
+    MONUMENT = {"costs": ["Valley veins", "Jungle veins", "Volcano veins", "gems"]}
+    SPAWN = {"costs": ["gems", "Cyrogem", "Pinnaclite"]}
 
     def test_the_last_missing_cost_is_picked(self):
         pick = targets.pick_resource
@@ -1568,8 +1386,6 @@ class LastMissingResourceTest(unittest.TestCase):
         self.assertEqual(targets.gem_boxes(self.MONUMENT), [3])
         self.assertEqual(targets.gem_boxes(self.SPAWN), [0])
         self.assertEqual(targets.gem_boxes(self.PLAT9), [5])
-        self.assertEqual(targets.cost_resources(self.MONUMENT),
-                         ["Valley veins", "Jungle veins", "Volcano veins", "gems"])
 
     def test_new_rows_read_on_their_frames(self):
         img = _img("research_volcano_spawn_rate_unmet.png")
@@ -1600,27 +1416,13 @@ class LastMissingResourceTest(unittest.TestCase):
             self.assertIs(targets._monument_view(lambda: ok, lambda s: None, ok, tpl), ok)
         sc.assert_not_called()
 
-    def test_step_order_and_validation(self):
-        from config import config_workflows as cw
-        from config.validation import validate_workflows
-        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
-        names = [st["name"] for st in steps if st.get("type") == "target_upgrade"]
-        i = names.index("Volcano Vein Spawn Rate 2x")
-        self.assertEqual(names[i + 1], "World 3 Monument")
-        self.assertEqual(names[-1], "Platinize Statue 9 (Valley)")      # owner 2026-12-19: moved to the end
-        step = next(st for st in steps if st.get("name") == "World 3 Monument")
-        validate_workflows({"wf": {"steps": [step]}})
-        with self.assertRaises(ValueError):
-            validate_workflows({"wf": {"steps": [dict(step, veins="Valley,Lava")]}})
-
     def test_monument_tick_farms_volcano_veins_first(self):
-        cfg = {"name": "m", "page": "construct_monuments", "row_template": "x.png", "purchases": 1,
-               "min_charges": 0, "check_every_s": 300, "gems_short_ok": True, **self.MONUMENT}
+        cfg = make_cfg(name="m", page="construct_monuments", min_charges=0, **self.MONUMENT)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         page = {"met": [True, False, False, False], "lit": False, "cy": 807, "buy": (650, 1081)}
         with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"), \
-                mock.patch.object(targets, "_find_target_step", return_value=dict(cfg)), \
+                queue_patch(cfg), \
                 mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                 mock.patch.object(targets, "_read_charges",
                                   side_effect=lambda _i: targets._charges.update(plenty=0, transmuter=0)), \
@@ -1645,30 +1447,27 @@ class PurchasePriorityTest(unittest.TestCase):
     requirements are not purchased before earlier ones. Ie. Don't spend the
     gems on plat 9 before world 3." """
 
-    MON = {"type": "target_upgrade", "name": "World 3 Monument", "page": "construct_monuments",
-           "veins": "Valley,Jungle,Volcano", "costs": "-,-,-,-", "purchases": 1, "gems_short_ok": True}
-    UPG = {"type": "target_upgrade", "name": "Fuel", "page": "upgrades", "row": "w2_fuel_save_chance",
-           "level": 13, "costs": "Infernite", "purchases": 1}
-    PLAT = {"type": "target_upgrade", "name": "Platinize Statue 9 (Valley)", "page": "construct_platinize",
-            "veins": "Valley", "costs": "-,Tin,Frostbite,Icebloom,Pinguinus,-", "purchases": 1,
-            "gems_short_ok": True, "check_every_s": 300}
+    MON = make_cfg(name="monument", page="construct_monuments",
+                   costs=["Valley veins", "Jungle veins", "Volcano veins", "gems"])
+    UPG = make_cfg(name="Fuel", page="upgrades", row="w2_fuel_save_chance", level=13, costs=["Infernite"])
+    PLAT = make_cfg(name="plat 9", page="construct_platinize",
+                    costs=["Valley veins", "Tin", "Frostbite", "Icebloom", "Pinguinus", "gems"])
 
     def setUp(self):
-        from config import config_workflows as cw
         from features import game_data
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.balances = {}
         for p in (mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "t.json"),
-                  mock.patch.object(cw, "WORKFLOWS", {"target_upgrade": {"steps": [self.MON, self.UPG, self.PLAT]}}),
+                  queue_patch(self.MON, self.UPG, self.PLAT),
                   mock.patch.object(game_data, "prestiged_at", return_value=0.0),
                   mock.patch.object(game_data, "balance",
                                     side_effect=lambda res, max_age_s=None, now=None: self.balances.get(res))):
             p.start()
             self.addCleanup(p.stop)
-        targets._note_needs("World 3 Monument", [750e3, 750e3, 750e3, 7500.0])
-        targets._note_needs("Platinize Statue 9 (Valley)", [850e3, 1e16, 3.47e12, 3.33e12, 3.08e12, 4500.0])
-        self.cfg = dict(self.PLAT, costs=targets.parse_costs(self.PLAT["costs"]))
+        targets._note_needs("monument", [750e3, 750e3, 750e3, 7500.0])
+        targets._note_needs("plat 9", [850e3, 1e16, 3.47e12, 3.33e12, 3.08e12, 4500.0])
+        self.cfg = self.PLAT
         self.balances.update({"Valley veins": 7e6, "Tin": 1.1e16, "Frostbite": 4e12, "Icebloom": 4e12,
                               "Pinguinus": 4e12})
 
@@ -1676,8 +1475,8 @@ class PurchasePriorityTest(unittest.TestCase):
         # CodeRabbit PR #122: its zero gold need is kept as 0, never "unknown",
         # and the row claims no gold even before its costs were read
         from features import upgrade_rows
-        step = {"type": "target_upgrade", "name": "Upgrade Pickaxe 102", "page": "upgrades",
-                "row": upgrade_rows.PICKAXE_ROW, "level": 102, "costs": "Omeletite"}
+        step = make_cfg(name="Upgrade Pickaxe 102", page="upgrades", row=upgrade_rows.PICKAXE_ROW,
+                        level=102, costs=["Omeletite"])
         self.assertEqual(targets._claims(step), {"Omeletite": None})
         targets._note_upgrade_needs("Upgrade Pickaxe 102", 92, 53.7e9, 0.0)
         self.assertEqual(targets._load()[targets.NEEDS_KEY]["Upgrade Pickaxe 102"]["gold_need"], 0.0)
@@ -1688,7 +1487,7 @@ class PurchasePriorityTest(unittest.TestCase):
     def test_gems_stay_with_the_earlier_monument(self):
         self.balances["gems"] = 5000.0                    # Platinize 9 affordable, the monument not
         held = targets.purchase_held(self.cfg)
-        self.assertIn("held for World 3 Monument (gems", held)
+        self.assertIn("held for monument (gems", held)
         self.balances["gems"] = 12000.0                   # enough for both
         self.assertEqual(targets.purchase_held(self.cfg), "")
         self.balances["Valley veins"] = 1.2e6             # Valley veins shared too: 1.2e6 - 850e3 < 750e3
@@ -1698,11 +1497,11 @@ class PurchasePriorityTest(unittest.TestCase):
         self.balances["gems"] = None
         self.assertIn("not known", targets.purchase_held(self.cfg))
         self.balances["gems"] = 5000.0
-        targets._add_bought("World 3 Monument")           # done: it no longer claims anything
+        targets._add_bought("monument")           # done: it no longer claims anything
         self.assertEqual(targets.purchase_held(self.cfg), "")
 
     def test_the_first_target_is_never_held(self):
-        cfg = dict(self.MON, costs=targets.parse_costs(self.MON["costs"]))
+        cfg = self.MON
         self.balances["gems"] = 7600.0
         self.assertEqual(targets.purchase_held(cfg), "")
 
@@ -1717,23 +1516,9 @@ class PurchasePriorityTest(unittest.TestCase):
                 mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_close_page"):
             result, out, bought = targets.check_page(None, lambda *a: taps.append(a), lambda s: None,
                                                      lambda m: None, cfg)
-        self.assertIn("held for World 3 Monument", result)
+        self.assertIn("held for monument", result)
         self.assertFalse(bought)
         self.assertEqual(taps, [])
-
-
-class TargetQuietLogTest(unittest.TestCase):
-    """2026-12-21: a step's queued/done line is logged only when it changes."""
-
-    def test_repeats_are_quiet(self):
-        from features import workflows
-        workflows._target_quiet_last.clear()
-        self.assertFalse(workflows._target_quiet("A", "A queued behind B (armed)"))
-        self.assertTrue(workflows._target_quiet("A", "A queued behind B (armed)"))
-        self.assertFalse(workflows._target_quiet("A", "A queued behind C"))
-        self.assertFalse(workflows._target_quiet("D", "done (D)"))
-        self.assertTrue(workflows._target_quiet("D", "done (D)"))
-        workflows._target_quiet_last.clear()
 
 
 class StargazingAndJurassicTargetsTest(unittest.TestCase):
@@ -1768,20 +1553,6 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
                       "stargazing_upgrades_super_star_10x_unmet.png"):
             self.assertIsNone(targets.read_row(_img(other), self.JUR_TPL, "construct_research"), other)
 
-    def test_both_steps_lead_the_queue_and_farm_volcano_veins(self):
-        from config import config_workflows as cw
-        steps = [st for st in cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
-                 if st.get("type") == "target_upgrade"]
-        self.assertEqual([st["name"] for st in steps[:2]],
-                         ["Super Star 10x Chance 20", "Unlock Jurassic Zone Veins"])
-        star, jur = steps[0], steps[1]
-        self.assertEqual(targets.vein_farm_floor(star["veins"]), 70)
-        self.assertEqual(targets.parse_costs(star["costs"]), [None])
-        self.assertEqual(targets.parse_costs(jur["costs"]), [None, "Omeletite", "Resinite"])
-        self.assertEqual((star["export_key"], star["export_done_at"]), ("stars_regular_upgrades_array[6]", 20))
-        self.assertEqual(star["purchases"], 10)
-        self.assertEqual((jur["export_key"], jur["export_done_at"]), ("vein_researched_array", 12))
-
     def test_check_page_opens_stargazing_reads_the_row_and_closes(self):
         frames = {k: _img(f) for k, f in (("mine", "mine_w3_floor.png"), ("menu", "main_menu_stargazing.png"),
                                           ("stars", "stargazing_upgrades_super_star_10x_unmet.png"))}
@@ -1798,8 +1569,7 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
             elif cur[0] in ("menu", "stars") and abs(x - 550) < 40 and abs(y - 1512) < 40:
                 cur[0] = "mine"
 
-        cfg = {"name": "Super Star 10x Chance 10", "page": "stargazing_upgrades",
-               "row_template": self.STAR_TPL, "purchases": 1, "costs": [None]}
+        cfg = make_cfg(name="star", page="stargazing_upgrades", row_template=self.STAR_TPL, costs=["Jungle veins"])
         with mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_note_needs"):
             result, row, bought = targets.check_page(lambda: frames[cur[0]].copy(), tap, lambda s: None,
                                                      lambda m: None, cfg)
@@ -1807,43 +1577,6 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         self.assertFalse(bought)
         self.assertIn(targets.TABS["stargazing_upgrades"], taps)
         self.assertEqual(cur[0], "mine")             # closed with the shared X
-
-    def test_super_star_vein_zone_follows_the_next_level(self):
-        # Owner 2026-12-22: Lvl 12/20 costs Jungle veins (wiki: odd levels Jungle)
-        from config import config_workflows as cw
-        from config.validation import validate_workflows
-        from features import game_data
-        step = [st for st in cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
-                if st.get("name") == "Super Star 10x Chance 20"][0]
-        self.assertTrue(validate_workflows({"wf": {"steps": [step]}}))
-        with self.assertRaises(ValueError):
-            validate_workflows({"wf": {"steps": [dict(step, veins_by_level="13:Mars")]}})
-        cfg = workflows._target_cfg(step)
-        targets._level_seen.pop(cfg["name"], None)
-        stats = lambda lvl: {"stars_regular_upgrades_array": [13.0, 15.0, 20.0, 20.0, 20.0, 20.0, lvl, 0.0]}
-        try:
-            with mock.patch.object(game_data, "export", return_value={"stats": stats(12.0)}):
-                self.assertEqual(targets.level_veins(cfg), "Jungle")
-                self.assertEqual(targets.vein_farm_floor(targets.level_veins(cfg)), 66)
-                targets._level_seen[cfg["name"]] = 13          # bought by the bot since the export
-                self.assertEqual(targets.level_veins(cfg), "Volcano")
-            with mock.patch.object(game_data, "export", return_value={"stats": stats(15.0)}):
-                self.assertEqual(targets.level_veins(cfg), "Volcano")   # the export moved past it
-            with mock.patch.object(game_data, "export", return_value=None):
-                targets._level_seen.pop(cfg["name"], None)
-                self.assertEqual(targets.level_veins(cfg), "Volcano")   # unknown: the step's veins
-        finally:
-            targets._level_seen.pop(cfg["name"], None)
-
-    def test_export_index_marks_the_star_step_done(self):
-        from features import game_data
-        cfg = {"name": "Super Star 10x Chance 10", "export_key": "stars_regular_upgrades_array[6]",
-               "export_done_at": 10}
-        for level, done in ((9.0, False), (10.0, True)):
-            stats = {"stars_regular_upgrades_array": [13.0, 15.0, 20.0, 20.0, 20.0, 20.0, level, 0.0]}
-            with mock.patch.object(game_data, "export", return_value={"stats": stats}):
-                self.assertIs(targets.export_done(cfg), done, level)
-
 
 if __name__ == "__main__":
     unittest.main()

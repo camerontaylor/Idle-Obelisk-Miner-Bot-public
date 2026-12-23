@@ -44,6 +44,7 @@ def scratch_state(test):
     p.start()
     test.addCleanup(p.stop)
     return Path(tmp.name) / "econ_state.json"
+from tests.target_helpers import make_cfg, queue_patch
 
 
 class EconStateTest(unittest.TestCase):
@@ -836,26 +837,21 @@ class SaleKeepsTargetOresTest(unittest.TestCase):
     """Owner 2026-12-18: the Craft + Buy sale never sells an ore whose bar an
     unfinished upgrade target still needs (econ.apply_target_holds)."""
 
-    WF = {"target_upgrade": {"steps": [
-        {"type": "target_upgrade", "name": "A", "page": "upgrades", "level": 10, "costs": "Cyrogem"},
-        {"type": "target_upgrade", "name": "B", "page": "upgrades", "level": 5, "costs": "Pinnaclite"},
-        {"type": "target_upgrade", "name": "C", "page": "upgrades", "level": 3, "costs": "Infernite",
-         "_disabled": True},
-        {"type": "target_upgrade", "name": "D", "page": "construct_platinize", "purchases": 1,
-         "costs": "-,Blood-Onyx,-"},
-    ]}}
+    QUEUE = (make_cfg(name="A", page="upgrades", level=10, costs=["Cyrogem"]),
+             make_cfg(name="B", page="upgrades", level=5, costs=["Pinnaclite"]),
+             make_cfg(name="D", page="construct_platinize", costs=["Cloud veins", "Blood-Onyx", "gems"]))
 
     def run_holds(self, ores, levels):
         from features import targets
-        with mock.patch.dict(cw.WORKFLOWS, self.WF, clear=True), \
+        with queue_patch(*self.QUEUE), \
                 mock.patch.object(targets, "level_read", side_effect=lambda n: levels.get(n)), \
-                mock.patch.object(targets, "bought", return_value=0):
+                mock.patch.object(targets, "level_of", return_value=0):
             return econ.apply_target_holds(ores)
 
     def test_unfinished_targets_keep_their_ore(self):
         sell, kept = self.run_holds(["Infernite", "Blood-Onyx", "Cyrogem", "Pinnaclite", "Hailstone"],
                                     {"A": 4, "B": None})
-        self.assertEqual(sell, ["Infernite", "Hailstone"])          # C disabled, Hailstone no target
+        self.assertEqual(sell, ["Infernite", "Hailstone"])          # neither is a target's bar
         self.assertEqual([o for o, _ in kept], ["Blood-Onyx", "Cyrogem", "Pinnaclite"])
 
     def test_a_done_target_releases_its_ore(self):

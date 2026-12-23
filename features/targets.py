@@ -1,49 +1,56 @@
-# features/targets.py - targeted upgrades: farm the bars for one Workshop/Construct row
-"""One targeted upgrade at a time, run as the workflow step `target_upgrade`
-(owner, 2026-12-03). The step names a row (label template on the Workshop
-or the Construct Research page), the bar behind each of its costs, how many
-purchases are wanted, and how many Plenty + Transmuter charges must be
-banked first.
+# features/targets.py - build targets: farm the costs of one upgrade and buy it
+"""Works on one build target at a time. Which one, and in what order, is
+features/target_queue.py (the list config/build_targets.json); what an
+upgrade costs is game/upgrade_catalog.py. docs/BUILD_TARGETS.md describes
+the list; this module gets one resolved target (`cfg`, see
+target_queue.resolve) and does the work in game.
 
 Phases (logged as [TARGET]):
-  waiting  bomb charges below `min_charges`, or a cost that is not a bar
-           (veins, gems) unmet: the normal prestige cycle runs on.
-  armed    holds prestige (bars reset on prestige, so a target's bars are
-           gathered and spent in one run; the owner accepts any duration)
-           (`state.target_hold`). Floor Auto keeps climbing, with Buy All,
-           until the farm floor is reached.
-  farming  the miner stays on the best floor for the unmet bars
-           (features/ore_map.py; `state.target_floor` suspends the floor Auto
-           guard, star following and contract floor taps) with the
-           Transmuter (else Plenty) on auto-fire, and Craft + Buy buys only
-           the pickaxe instead of Buy All (condition `target_farming`).
+  waiting    bomb charges below `min_charges`, or the start floor not
+             reached: the normal prestige cycle runs on.
+  armed      holds prestige (bars reset on prestige, so they are gathered and
+             spent in one run; the owner accepts any duration)
+             (`state.target_hold`). Floor Auto keeps climbing, with Buy All,
+             until the farm floor is reached.
+  farming    the miner stays on the best floor for the last missing resource
+             (features/ore_map.py; `state.target_floor` suspends the floor
+             Auto guard, star following and contract floor taps) with the
+             Transmuter (else Plenty) on auto-fire, and Craft + Buy buys only
+             the pickaxe instead of Buy All (condition `target_farming`).
+  collected  nothing left to farm: only gems are short, or buying is off
+             (`buy` false). Every hold is released, so the next target farms;
+             this one only looks every `check_every_s`.
+
 Every `check_every_s` progress is checked. Owner 2026-12-19: from the shared
 data first (features/game_data.py): the cost amounts read off the row on its
 last visit (NEEDS_KEY) against the Currencies panel balances (bars, veins;
 a tab older than check_every_s is re-read, a fresh read by the sale is
 shared). While the data shows a cost short the page stays closed. It is
 opened to buy (every known cost met), when the data cannot tell (amounts
-never read, a stale tab, only unseen costs such as gems) and at least every
-PAGE_RECHECK_S. On the page its crop is saved to temp/targets/ (progress for
-whoever checks on the bot), each cost is classified by its text colour (grey
-= not enough yet, white = met) and its amount read, the farm floor re-picked,
-and a lit Buy is tapped. A step with `export_key`/`export_done_at` also
-counts as bought once the stats export shows it (a purchase made by hand). Once the wanted purchases are made every hold is
-released and the step idles ("done"); the count is kept in
-temp/targets.json under the target name.
+never read, a stale tab) and at least every PAGE_RECHECK_S. On the page its
+crop is saved to temp/targets/, each cost is classified by its text colour
+(grey = not enough yet, white = met) and its amount read, and a lit Buy is
+tapped.
 
-Buy only (step `farm: false`, owner 2026-12-13 for the platinized statues):
-none of the phases above. Something else gathers the costs (the star
-preference, say); the step only opens the row every `check_every_s` and
-buys it when lit. It never holds prestige or a floor and waits for no bomb
-charges or earlier targets. `on_done` ({section: {key: value}} of live
-settings) is applied once, after the wanted purchases, through the
-dashboard's settings patch (saved and live at once), so the next phase of
-a plan starts without anyone watching for it.
+Progress is a level per upgrade id in temp/targets.json. A permanent upgrade
+counts its purchases there, and the stats export raises the level when it
+shows more (bought by hand). A run upgrade (page `upgrades`) reads its level
+off the page, and a prestige clears it.
+
+Buy only (`farm` false, owner 2026-12-13 for the platinized statues): none of
+the phases above. Something else gathers the costs (the star preference,
+say); the row is only looked at every `check_every_s` and bought when lit.
+
+`on_done` ({section: {key: value}} of live settings) is applied once per
+wanted level, through the dashboard's settings patch, so the next phase of a
+plan starts without anyone watching for it.
 """
+import copy
 import json
 import os
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
@@ -55,6 +62,7 @@ from core.digit_reader import read_gold
 from core.poll import poll_frames
 from core.scroll import scroll
 from features import floors, ore_map, ui_nav
+from game import upgrade_catalog as catalog
 
 # None: under settings.TEMP_DIR (temp/targets.json, temp/targets/ live; a
 # scratch directory during a replay). Tests set explicit paths.
@@ -150,7 +158,8 @@ LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 # Page `upgrades` (owner 2026-12-16, docs/UPGRADE_TARGETS.md): a run upgrade
 # with a level and numeric cost lines. Scan the list below the World 2
 # heading for the named row, like read_upgrade_rows.
-UPGRADES_PAGE = "upgrades"
+UPGRADES_PAGE = catalog.UPGRADES_PAGE
+CHALLENGE_PAGE = catalog.CHALLENGE_PAGE
 UPGRADES_SCAN_FRAMES = 12
 UPGRADES_SCROLL_DISTANCE = 650
 UPGRADES_SCROLL_MS = 600
@@ -165,6 +174,7 @@ UPGRADES_SETTLE_FRAMES = 3
 UPGRADES_SETTLE_PX = 3
 SCAN_INCOMPLETE = "scan incomplete"
 UPGRADE_LEVELS_KEY = "_upgrade_levels"
+LAST_RUN_LEVELS_KEY = "_last_run_levels"   # what the previous run reached (shown on the dashboard)
 # The row's own Buy button, as (dx, dy) from the row's top edge.
 # Checked 2026-12-16 at level 177 on a live frame with Triple Contract Chance
 # 2/20 (tests/data/metrics/upgrades_w2_triple_contract_2_20.png, row top 252):
@@ -181,7 +191,7 @@ _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _pick = None           # what the armed target farms: ("bar", name) or ("veins", zone, floor)
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
-_gems_wait = set()     # names whose farmable costs are met and only gems are short
+_collected = set()     # names with nothing left to farm: only gems, or the owner's OK to buy, are missing
 _last_met = {}         # name -> met list of the last buy-only look
 _vein_short = {}       # name -> vein zone, while that target's veins cost is short
 _buy_only_next = {}    # name -> time of the next look of a buy-only target
@@ -210,7 +220,7 @@ PAGE_RECHECK_S = 1800.0
 
 def vein_prefer():
     """(first, last) floors of the vein zone a waiting target is short of
-    (its step's `veins`, e.g. "Space"), else None. Owner 2026-12-04 23:10:
+    (e.g. "Space"), else None. Owner 2026-12-04 23:10:
     when a gild misses particular veins, prefer star floors in that range
     (as with Virtual 19-24); the stars' veins and drops fill it."""
     for zone in _vein_short.values():
@@ -251,66 +261,14 @@ def clear_claim():
         state.floor_claim_hold = False
 
 
-_level_seen = {}      # {target name: level the bot bought up to} (veins_by_level)
-_veins_logged = {}    # {target name: zone last logged}
-
-
-def parse_level_veins(text):
-    """{next level: vein zone} from "11:Jungle,12:Volcano" ({} when unset or bad)."""
-    out = {}
-    for part in str(text or "").split(","):
-        lvl, _, zone = part.partition(":")
-        try:
-            if zone.strip():
-                out[int(lvl)] = zone.strip().capitalize()
-        except ValueError:
-            continue
-    return out
-
-
-def current_level(cfg):
-    """The row's level for `veins_by_level`: the stats export value of
-    `export_key`, or higher when the bot bought since (_level_seen). None
-    when neither is known."""
-    from features import game_data
-    value = game_data.export_value(cfg.get("export_key")) if cfg.get("export_key") else None
-    known = [int(value)] if value is not None else []
-    if cfg["name"] in _level_seen:
-        known.append(_level_seen[cfg["name"]])
-    return max(known) if known else None
-
-
-def level_veins(cfg):
-    """Owner 2026-12-22 (Super Star 10x Chance, "changes per level"): the vein
-    zone the next level costs, from `veins_by_level`; the step's `veins` when
-    the level or its entry is unknown."""
-    table = parse_level_veins(cfg.get("veins_by_level"))
-    level = current_level(cfg) if table else None
-    return table.get(level + 1, cfg.get("veins") or "") if level is not None else (cfg.get("veins") or "")
-
-
 def vein_zones(cfg):
-    """The vein zones of a step's first costs, in row order: `veins` is one
-    zone ("Jungle": cost 0) or a comma list ("Valley,Jungle,Volcano": costs
-    0, 1, 2 of the World 3 Monument). Only costs marked "-" count as veins."""
-    zones = [z.strip().capitalize() for z in str(cfg.get("veins") or "").split(",")]
-    costs = cfg.get("costs") or []
-    return {i: z for i, z in enumerate(zones) if z and i < len(costs) and costs[i] is None}
+    """{cost index: zone} of the vein costs."""
+    return {i: catalog.vein_zone(c) for i, c in enumerate(cfg["costs"]) if catalog.vein_zone(c)}
 
 
 def gem_boxes(cfg):
-    """Index of the gem box as a list ([] if none): the last "-" cost that is
-    not a vein zone (last on statues, platinize and the monument; the only
-    "-" on the vein spawn rate rows, which list gems first). A step without
-    `veins` keeps its first "-" as veins, as before."""
-    zones = vein_zones(cfg)
-    rest = [i for i, c in enumerate(cfg.get("costs") or []) if c is None and i not in zones]
-    if rest == [0] and not cfg.get("veins") and not cfg.get("gems_short_ok"):
-        # A lone first "-" without `veins` is the zone unlocks' vein cost
-        # (Unlock Deepsea Zone Veins), not gems (CodeRabbit, PR #121); the
-        # spawn rate rows that list gems first say so with gems_short_ok.
-        return []
-    return rest[-1:]
+    """Indexes of the gem costs."""
+    return [i for i, c in enumerate(cfg["costs"]) if c == catalog.GEMS]
 
 
 def pick_resource(cfg, met):
@@ -321,9 +279,9 @@ def pick_resource(cfg, met):
     and their zone has a farm floor."""
     zones = vein_zones(cfg)
     pick = None
-    for i, bar in enumerate(cfg.get("costs") or []):
+    for i, bar in enumerate(cfg["costs"]):
         m = met[i] if i < len(met) else None
-        if bar:
+        if catalog.is_bar(bar):
             if m is not True:
                 pick = ("bar", bar)
         elif i in zones and m is False:
@@ -370,10 +328,13 @@ def reset_after_prestige():
     _set_saved("_farm_floor", None)    # the floors must be reached again
     _levels.clear()
     _caps.clear()
-    data = _load()
-    if UPGRADE_LEVELS_KEY in data:
-        data.pop(UPGRADE_LEVELS_KEY, None)
-        _save(data)
+    _collected.clear()          # the bars are gone
+    with _editing() as data:
+        reached = data.pop(UPGRADE_LEVELS_KEY, None)
+        if reached:
+            data[LAST_RUN_LEVELS_KEY] = reached
+    from features import target_queue
+    target_queue.after_prestige()
 
 
 def release(log=None, why=""):
@@ -420,39 +381,34 @@ def armed_name():
 
 def waiting_nonbar(name):
     """True while `name` waits for a veins/gems cost (no re-arm before then)."""
-    return time.time() < _blocked_until.get(name, 0.0) or name in _gems_wait
+    return time.time() < _blocked_until.get(name, 0.0) or name in _collected
 
 
-def waiting_gems(name):
-    """True while `name` has every farmable cost met and only waits for gems
-    (owner 2026-12-19): it holds nothing, only looks to buy, and the next
-    target farms meanwhile."""
-    return name in _gems_wait
+def is_collected(name):
+    """True while `name` has nothing left to farm: it waits for gems, or buying
+    is off. It holds nothing, only looks, and the next target farms meanwhile
+    (owner 2026-12-19)."""
+    return name in _collected
 
 
 def saving():
     """"" when Plenty/Transmuter charges are free to fire, else why they are
-    banked (owner 2026-12-04): a target is armed, or the target_upgrade
-    workflow is switched on with a purchase still to make."""
+    banked (owner 2026-12-04): a target is armed, or the targets are switched
+    on with bars still to farm."""
     armed = armed_name()
     if armed:
         return f"target {armed} armed"
     from features.policy import strategy as policy
     if "target_farm" not in policy.current().activities:
         return ""
+    from features import target_queue
     try:
-        from config import config_workflows as cfg_wf
-        steps = (cfg_wf.WORKFLOWS.get("target_upgrade") or {}).get("steps") or []
-        progress = _load()
+        queue = target_queue.queue()
     except Exception:
         return "target_upgrade on"
-    for st in steps:
-        if st.get("type") == "target_upgrade" and not st.get("_disabled") and st.get("farm", True):
-            if st.get("page") == UPGRADES_PAGE:
-                if not step_done(st):
-                    return f"saving for {st.get('name')}"
-            elif int(progress.get(st.get("name", ""), 0)) < int(st.get("purchases", 1) or 1):
-                return f"saving for {st.get('name')}"
+    for cfg in queue:
+        if cfg["farm"] and not target_done(cfg):
+            return f"saving for {cfg['name']}"
     return ""
 
 
@@ -462,11 +418,46 @@ def holding_prestige():
     return bool(getattr(state, "target_hold", "")) or (bool(_armed) and bool(_armed_saved()))
 
 
-def bought(name):
+def level_of(name):
+    """The level of a permanent upgrade: the purchases counted in
+    temp/targets.json, or the stats export's level when that is higher
+    (bought by hand); the export never takes a level back."""
     try:
-        return int(json.loads(_progress_path().read_text()).get(name, 0))
-    except (OSError, ValueError, AttributeError):
+        counted = int(_load().get(name, 0) or 0)
+    except (TypeError, ValueError):
+        counted = 0
+    return max(counted, _export_level(name))
+
+
+def _export_level(name):
+    upgrade = catalog.BY_ID.get(name)
+    if upgrade is None or not upgrade.export:
         return 0
+    from features import game_data
+    key, first = upgrade.export
+    value = game_data.export_value(key, permanent=True)
+    return 0 if value is None else min(upgrade.cap, max(0, int(value) - first + 1))
+
+
+def current_level(cfg):
+    """The target's level now; None for a run upgrade not read this run."""
+    return level_read(cfg["name"]) if cfg["page"] == UPGRADES_PAGE else level_of(cfg["name"])
+
+
+def set_level(name, level):
+    """The owner corrects the level the bot counts (/api/targets/<id>/progress)."""
+    level = int(level)
+    upgrade = catalog.BY_ID.get(name)
+    with _editing() as data:
+        if upgrade is not None and upgrade.resets:
+            _levels[name] = level
+            _section(data, UPGRADE_LEVELS_KEY)[name] = level
+        else:
+            data[name] = level
+        data.pop(_on_done_key(name), None)
+    _blocked_until.pop(name, None)
+    _collected.discard(name)
+    _buy_only_next.pop(name, None)
 
 
 def level_read(name):
@@ -496,115 +487,32 @@ def _note_level(name, level):
     if previous is not None and previous >= level:
         return previous
     _levels[name] = level
-    data = _load()
-    levels = data.get(UPGRADE_LEVELS_KEY)
-    if not isinstance(levels, dict):
-        levels = {}
-    levels[name] = level
-    data[UPGRADE_LEVELS_KEY] = levels
-    _save(data)
+    with _editing() as data:
+        _section(data, UPGRADE_LEVELS_KEY)[name] = level
     return level
 
 
-def _wanted_level(cfg_or_step):
-    try:
-        return int(cfg_or_step.get("level") or 0)
-    except (TypeError, ValueError, AttributeError):
-        return 0
-
-
-def target_farm_floor(cfg):
-    """The step's `farm_floor` override (page `upgrades`), or None. Owner
-    2026-12-17: Rainbow Vein Chance farms floor 70 for Cyrogem instead of
-    ore_map's best floor 71, because floor 71 drops Pinnaclite (-25 % game
-    speed)."""
-    try:
-        floor = int(cfg.get("farm_floor") or 0)
-    except (TypeError, ValueError, AttributeError):
-        return None
-    return floor if floor > 0 else None
-
-
 def target_done(cfg):
-    """True when a normalized target cfg is done: for page `upgrades` the
-    read level reached `level` (or the row was hidden after `level - 1`,
-    which records `level`), never a stored purchase count; otherwise the
-    counted purchases reached `purchases`."""
-    if cfg.get("page") == UPGRADES_PAGE:
-        wanted = _wanted_level(cfg)
-        level = level_read(cfg["name"])
-        return level is not None and wanted > 0 and level >= wanted
-    return bought(cfg["name"]) >= cfg["purchases"]
+    """The target's level is reached (`level`: the level wanted now)."""
+    level = current_level(cfg)
+    return level is not None and level >= cfg["level"]
 
 
-def step_done(step):
-    """True when a raw `target_upgrade` workflow step is done (same rule as
-    target_done; the target name fallback matches _target_cfg)."""
-    if not isinstance(step, dict):
-        return False
-    name = str(step.get("name") or step.get("row_template") or "target")
-    if step.get("page") == UPGRADES_PAGE:
-        wanted = _wanted_level(step)
-        level = level_read(name)
-        return level is not None and wanted > 0 and level >= wanted
+def _page_and_costs(name):
+    """(page, costs) of target `name`. The catalog answers while the list
+    cannot be read: an armed target keeps its bars protected then too."""
+    from features import target_queue
     try:
-        want = int(step.get("purchases") or 1)
-    except (TypeError, ValueError):
-        want = 1
-    return bought(name) >= want or export_done(step)
-
-
-_LOOKUP_FAILED = object()
-
-
-def _find_target_step(name):
-    """The target_upgrade step named `name` in any loaded workflow (canonical
-    first), None when no loaded step has that name, or _LOOKUP_FAILED when
-    the workflows could not be read."""
-    try:
-        from config import config_workflows as cfg_wf
-        workflows = []
-        canonical = cfg_wf.WORKFLOWS.get("target_upgrade")
-        if canonical:
-            workflows.append(canonical)
-        workflows.extend(wf for key, wf in cfg_wf.WORKFLOWS.items()
-                         if key != "target_upgrade")
-    except Exception:
-        return _LOOKUP_FAILED
-    for wf in workflows:
-        for st in (wf or {}).get("steps") or []:
-            # Same identity as workflows._target_cfg: name, row_template, "target".
-            if isinstance(st, dict) and st.get("type") == "target_upgrade" \
-                    and str(st.get("name") or st.get("row_template") or "target") == name:
-                return st
-    return None
-
-
-def _target_step(name):
-    """The target_upgrade step named `name` in any loaded workflow (canonical
-    first), or None."""
-    st = _find_target_step(name)
-    return None if st is _LOOKUP_FAILED else st
-
-
-def step_missing(name):
-    """True when the workflows were read and no target_upgrade step is named
-    `name` (renamed or removed). 2026-12-17: renaming the armed step
-    "Rainbow Vein Chance 15" to "... 10" left the old name armed, and the
-    renamed step queued behind it forever."""
-    return _find_target_step(name) is None
+        cfg = target_queue.find(name)
+        return (cfg["page"], cfg["costs"]) if cfg else ("", [])
+    except ValueError:
+        upgrade = catalog.BY_ID.get(name)
+        return (upgrade.page, list(upgrade.costs_at(level_of(name) + 1))) if upgrade else ("", [])
 
 
 def target_page(name):
-    """The configured `page` of the target_upgrade step named `name` in any
-    loaded workflow, else the page saved with the armed identity across a
-    restart, or ""."""
-    st = _target_step(name)
-    if st is not None:
-        return str(st.get("page") or "workshop")
-    if name and _armed_saved() == name:
-        return str(_load().get("_armed_page") or "")
-    return ""
+    """The page of target `name`, or ""."""
+    return _page_and_costs(name)[0]
 
 
 def armed_pickaxe_only():
@@ -621,11 +529,8 @@ def armed_pickaxe_only():
 
 def _pays_world3_bar(name):
     from game.zones import WORLD2_LAST
-    st = _target_step(name)
-    if st is None:
-        return False
-    costs = step_costs(st)
-    bar = costs[0] if costs and costs[0] else ""
+    costs = _page_and_costs(name)[1]
+    bar = costs[0] if costs and catalog.is_bar(costs[0]) else ""
     floor = ore_map.best_floor([bar]) if bar else None
     return bool(floor) and floor > WORLD2_LAST
 
@@ -652,10 +557,10 @@ def idle_reason(cfg):
         left = _missing_lib_until.get(name, 0.0) - time.time()
         if left > 0:
             return f"waiting for the row icon {cfg.get('row') or ''} in the library (next look in {int(left)} s)"
-    if not cfg.get("farm", True) or (name in _gems_wait and not (holds or saved)):
+    if not cfg["farm"] or (name in _collected and not (holds or saved)):
         left = _buy_only_next.get(name, 0.0) - time.time()
         return f"buy only (next look in {int(left)} s)" if left > 0 else ""
-    if cfg.get("page") == "challenge":
+    if cfg["page"] == CHALLENGE_PAGE:
         return ""
     why = floors.target_yield()
     if why:
@@ -663,7 +568,7 @@ def idle_reason(cfg):
     if _armed or saved:
         return ""
     if time.time() < _blocked_until.get(name, 0.0):
-        return "waiting for a non-bar cost (veins/gems)"
+        return "waiting for its next look"
     return ""
 
 
@@ -672,9 +577,10 @@ def _on_done_key(name):
 
 
 def on_done_pending(cfg):
-    """The target is bought out and its `on_done` settings are not applied yet."""
-    return bool(cfg.get("on_done")) and target_done(cfg) \
-        and not _load().get(_on_done_key(cfg["name"]))
+    """The last wanted level is bought and its `on_done` settings are not applied yet."""
+    level = current_level(cfg) if cfg.get("on_done") else None
+    return level is not None and level >= cfg["final_level"] \
+        and _load().get(_on_done_key(cfg["name"])) != cfg["final_level"]
 
 
 def apply_on_done(cfg, log):
@@ -693,17 +599,17 @@ def apply_on_done(cfg, log):
         log(f"[TARGET] {cfg['name']}: on_done settings failed: {type(exc).__name__}: {exc}; "
             f"retry in {int(ON_DONE_RETRY_S)} s")
         return False
-    _set_saved(_on_done_key(cfg["name"]), True)
+    _set_saved(_on_done_key(cfg["name"]), cfg["final_level"])
     changed = [f"{c['key']} {c['old']} -> {c['new']}" for c in result.get("live", [])]
     log(f"[TARGET] {cfg['name']}: bought; on_done applied ({', '.join(changed) or 'already set'})"
         + (f"; restart needed for {', '.join(result['restart'])}" if result.get("restart") else ""))
     return True
 
 
-def buy_only_tick(screen, tap, sleep, log, cfg):
-    """One look of a buy-only target (`farm: false`) every check_every_s: the
-    shared data first (_data_check), the row opened only when the data does
-    not show a cost short; a lit Buy is tapped. No holds, no farm floor."""
+def buy_only_tick(screen, tap, sleep, log, cfg, cancelled=None):
+    """One look of a target that farms nothing (buy only, or collected) every
+    check_every_s: the shared data first, the row opened only when the data
+    does not show a cost short; a lit Buy is tapped. No holds, no farm floor."""
     name = cfg["name"]
     left = _buy_only_next.get(name, 0.0) - time.time()
     if left > 0:
@@ -717,21 +623,30 @@ def buy_only_tick(screen, tap, sleep, log, cfg):
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
     _buy_only_next[name] = time.time() + cfg["check_every_s"]
-    shortcut = _data_check(screen, tap, sleep, log, cfg)
-    if shortcut is not None:
-        (result, row), done_now = shortcut, False
+    if cfg["page"] == UPGRADES_PAGE:
+        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
+        result, info, done_now = (*shortcut, False) if shortcut is not None else \
+            check_upgrades_page(screen, tap, sleep, log, cfg, cancelled=cancelled)
+        if info is not None:
+            _note_info(name, info)
+            _last_met[name] = [info.get("bar_met")]
+            log(upgrades_progress_line(cfg, info, f" (buy only) -> {result}"))
+        row = info
     else:
-        result, row, done_now = check_page(screen, tap, sleep, log, cfg)
-    if row is not None:
-        _last_met[name] = list(row["met"])
-        marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}"
-                         for c, m in zip(cfg["costs"], row["met"]))
-        log(f"[TARGET] {name} (buy only): {result}; costs {marks}")
-    else:
+        shortcut = _data_check(screen, tap, sleep, log, cfg, cancelled)
+        result, row, done_now = (*shortcut, False) if shortcut is not None else \
+            check_page(screen, tap, sleep, log, cfg)
+        if row is not None:
+            _last_met[name] = list(row["met"])
+            log(f"[TARGET] {name} (buy only): {result}; costs {_marks(cfg['costs'], row['met'])}")
+    if row is None:
         log(f"[TARGET] {name} (buy only): {result}")
         if result == "row not found on the page":
             _buy_only_next[name] = time.time() + max(cfg["check_every_s"], MISSING_ROW_BACKOFF_S)
-    if done_now and bought(name) >= cfg["purchases"]:
+            if cfg["page"] == UPGRADES_PAGE and _hidden_maxed(cfg):
+                log(f"[TARGET] {name}: row hidden after level {level_read(name)}; maxed at {cfg['level']} -> done")
+                _note_level(name, cfg["level"])
+    if target_done(cfg):
         apply_on_done(cfg, log)
         return f"done ({name})"
     if done_now:
@@ -739,12 +654,43 @@ def buy_only_tick(screen, tap, sleep, log, cfg):
     return f"buy only: {result}"
 
 
+def _marks(costs, met):
+    return " ".join(f"{c}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))
+
+
+def _note_info(name, info):
+    """Keep the level and cap an Upgrades page read (or purchase) showed."""
+    for level in (info.get("level"), info.get("new_level")):
+        if level is not None:
+            _note_level(name, level)
+    if info.get("cap") is not None:
+        _note_cap(name, info["cap"])
+
+
+_progress_lock = threading.RLock()     # the workflow and the dashboard both write
+_progress_cache = {"stamp": None, "data": {}}
+
+
 def _load():
-    try:
-        data = json.loads(_progress_path().read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """temp/targets.json, parsed once per change. Read only: changes go
+    through _editing()."""
+    path = _progress_path()
+    with _progress_lock:
+        try:
+            st = path.stat()
+            stamp = (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
+            if stamp != _progress_cache["stamp"]:
+                data = json.loads(path.read_text())
+                if isinstance(data, dict):
+                    from features import target_queue
+                    if target_queue.has_old_names(data):
+                        # Here, so that no reader (the restart restore first of
+                        # all) ever sees an armed target under its old name.
+                        data, stamp = target_queue.migrate_file(path, data), None
+                _progress_cache.update(stamp=stamp, data=data if isinstance(data, dict) else {})
+        except (OSError, ValueError):
+            _progress_cache.update(stamp=None, data={})
+        return _progress_cache["data"]
 
 
 def _save(data):
@@ -755,60 +701,55 @@ def _save(data):
     os.replace(tmp, path)
 
 
+@contextmanager
+def _editing():
+    """The progress to change; written on exit when it did change."""
+    with _progress_lock:
+        old = _load()
+        data = copy.deepcopy(old)
+        yield data
+        if data != old:
+            _save(data)
+
+
+def _section(data, key):
+    """The dict under `key`, made when missing or damaged."""
+    if not isinstance(data.get(key), dict):
+        data[key] = {}
+    return data[key]
+
+
+def saved(key):
+    return _load().get(key)
+
+
 def _add_bought(name):
-    data = _load()
-    data[name] = int(data.get(name, 0)) + 1
-    _save(data)
+    with _editing() as data:
+        data[name] = count = level_of(name) + 1
     # The purchase spent bars/veins: no reader may share a balance read before it
     # (the sale would compare a pre-purchase count with SELL_BAR_TARGETS).
     from features import game_data
     game_data.invalidate()
-    return data[name]
+    return count
 
 
 def _armed_saved():
     return _load().get("_armed")
 
 
-def _set_armed_saved(name, page=None):
+def _set_armed_saved(name):
     """Remember an armed target across bot restarts: the bars gathered so
     far are lost if a restart drops the prestige hold while the bomb bank
-    is below min_charges. Keep its page alongside the identity so the
-    pickaxe-only guard follows a user-workflow target after a restart."""
-    data = _load()
-    changed = False
-    old = data.get("_armed")
-    if old != name:
-        if name:
-            data["_armed"] = name
-        else:
-            data.pop("_armed", None)
-        changed = True
-    if name:
-        saved_page = data.get("_armed_page") if old == name else None
-        page = page or saved_page or target_page(name)
-        if page:
-            if data.get("_armed_page") != page:
-                data["_armed_page"] = page
-                changed = True
-        elif "_armed_page" in data:
-            data.pop("_armed_page", None)
-            changed = True
-    elif "_armed_page" in data:
-        data.pop("_armed_page", None)
-        changed = True
-    if changed:
-        _save(data)
+    is below min_charges."""
+    _set_saved("_armed", name or None)
 
 
 def _set_saved(key, value):
-    data = _load()
-    if data.get(key) != value:
+    with _editing() as data:
         if value is None:
             data.pop(key, None)
         else:
             data[key] = value
-        _save(data)
 
 
 def restore_after_restart() -> bool:
@@ -831,8 +772,8 @@ def restore_after_restart() -> bool:
         # target_floor because another activity won).
         return False
     name, farm = _armed_saved(), _load().get("_farm_floor")
-    if name and not _step_active(name):
-        # 2026-12-11: a step switched off (or done) while armed must not hold
+    if name and not _still_wanted(name):
+        # 2026-12-11: a target switched off (or done) while armed must not hold
         # the floor and the prestige after a restart.
         _set_armed_saved(None)
         return True
@@ -848,21 +789,18 @@ def restore_after_restart() -> bool:
     return True
 
 
-def _step_active(name):
-    """False when the target step `name` is `_disabled`, done, buy-only
-    (`farm: false` never holds a floor or prestige) or missing from every
-    loaded workflow (renamed or removed; user workflows are loaded too). A
-    failed workflow lookup counts as active."""
-    st = _find_target_step(name)
-    if st is None:
+def _still_wanted(name):
+    """False when target `name` is switched off, removed, done or buy-only
+    (which holds neither floor nor prestige), or no workflow runs the list. An
+    unreadable list counts as wanted: the hold is kept."""
+    from features import target_queue
+    if not target_queue.workflows_running_it():
         return False
-    if st is not _LOOKUP_FAILED:
-        if st.get("_disabled") or st.get("farm", True) is False:
-            return False
-        if st.get("page") == UPGRADES_PAGE:
-            return not step_done(st)
-        return bought(name) < int(st.get("purchases", 1) or 1)
-    return True
+    try:
+        cfg = target_queue.find(name)
+    except Exception:
+        return True
+    return bool(cfg) and cfg["farm"] and not target_done(cfg)
 
 
 def read_needs(img_bgr, row, page):
@@ -898,18 +836,19 @@ def read_needs(img_bgr, row, page):
     return out
 
 
-def _note_needs(name, needs):
-    data = _load()
-    stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
-    entry = {"bought": int(data.get(name, 0) or 0), "needs": list(needs), "ts": round(time.time())}
-    old = stored.get(name) or {}
+def _note_entry(key, name, entry):
+    """Keep a page read (NEEDS_KEY, BAR_READ_KEY) for `name`. An unchanged,
+    still valid one is left alone; a read after a prestige renews its time."""
     from features import game_data
-    if old.get("needs") == entry["needs"] and old.get("bought") == entry["bought"] \
-            and game_data.after_prestige(old.get("ts")):
-        return      # unchanged and still valid; a read after a prestige renews the time
-    stored[name] = entry
-    data[NEEDS_KEY] = stored
-    _save(data)
+    old = (_load().get(key) or {}).get(name) or {}
+    if game_data.after_prestige(old.get("ts")) and all(old.get(k) == v for k, v in entry.items()):
+        return
+    with _editing() as data:
+        _section(data, key)[name] = {**entry, "ts": round(time.time())}
+
+
+def _note_needs(name, needs):
+    _note_entry(NEEDS_KEY, name, {"bought": level_of(name), "needs": list(needs)})
 
 
 def stored_needs(name):
@@ -919,32 +858,13 @@ def stored_needs(name):
     entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
     if not isinstance(entry, dict) or not isinstance(entry.get("needs"), list):
         return None
-    if int(entry.get("bought", -1)) != int(data.get(name, 0) or 0):
+    if int(entry.get("bought", -1)) != level_of(name):
         return None
     from features import game_data
     if not game_data.after_prestige(entry.get("ts")):
         return None      # owner 2026-12-19: read before the last prestige = missing
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
             for v in entry["needs"]]
-
-
-def cost_resources(cfg):
-    """The resource behind each cost as the shared data names it: the bar
-    names of `costs`, "<zone> veins" for the vein costs (vein_zones), "gems"
-    for the gem box (gem_boxes), None for anything else."""
-    zones = vein_zones(cfg)
-    gems = gem_boxes(cfg)
-    out = []
-    for i, bar in enumerate(cfg.get("costs") or []):
-        if bar:
-            out.append(bar)
-        elif i in zones:
-            out.append(f"{zones[i]} veins")
-        elif i in gems:
-            out.append("gems")       # the mine HUD count (game_data.read_hud)
-        else:
-            out.append(None)
-    return out
 
 
 def data_progress(cfg, max_age_s, now=None):
@@ -956,7 +876,7 @@ def data_progress(cfg, max_age_s, now=None):
     if not needs:
         return None
     met, detail = [], []
-    for i, res in enumerate(cost_resources(cfg)):
+    for i, res in enumerate(cfg["costs"]):
         need = needs[i] if i < len(needs) else None
         have = game_data.balance(res, max_age_s=max_age_s, now=now) if res else None
         if need is None or have is None:
@@ -972,8 +892,8 @@ def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     """Decide from the shared data whether the page needs opening. Returns
     (result, row) when every required cost is known and one is short (the
     page stays closed), None when the page must be opened: amounts never
-    read, a required cost unknown (gems, unless `gems_short_ok` makes the gem
-    box irrelevant), every cost met (a purchase visit), or PAGE_RECHECK_S
+    read, a bar or vein cost unknown, every cost met (a purchase visit; with
+    buying off the page stays closed), or PAGE_RECHECK_S
     since the last visit. Reads the Currencies tabs the costs live on when they are older
     than check_every_s (a read by the sale moments ago is shared)."""
     from features import game_data
@@ -983,38 +903,27 @@ def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
         return None
     max_age = float(cfg["check_every_s"])
-    tabs = game_data.tabs_for([r for r in cost_resources(cfg) if r])
+    tabs = game_data.tabs_for(cfg["costs"])
     if tabs:
         game_data.refresh(tabs, max_age, screen, tap, sleep, log, cancelled)
     progress = data_progress(cfg, max_age)
     if progress is None:
         return None
     met, detail = progress
-    gems = gem_boxes(cfg) if cfg.get("gems_short_ok") else []
+    gems = gem_boxes(cfg)
     if any(m is None and i not in gems for i, m in enumerate(met)):
-        # A required cost the data cannot see (gems, an unread amount, a stale
-        # tab) may be the blocker that releases the hold: the page decides.
-        return None
+        return None      # an unread amount or a stale tab: the page decides
     if all(met):
-        return None
+        return None if cfg["buy"] else (f"collected ({', '.join(detail)})",
+                                        {"met": met, "lit": True, "source": "data"})
     return f"short by the data ({', '.join(detail)})", {"met": met, "lit": False, "source": "data"}
 
 
 def _note_upgrade_needs(name, level, bar_need, gold_need):
     """Page `upgrades`: the next level's costs as read on the page, kept with
     the level they belong to (NEEDS_KEY, like the Construct amounts)."""
-    data = _load()
-    stored = data.get(NEEDS_KEY) if isinstance(data.get(NEEDS_KEY), dict) else {}
-    entry = {"level": int(level), "bar_need": float(bar_need),
-             "gold_need": float(gold_need) if gold_need is not None else None, "ts": round(time.time())}
-    old = stored.get(name) or {}
-    from features import game_data
-    if all(old.get(k) == entry[k] for k in ("level", "bar_need", "gold_need")) \
-            and game_data.after_prestige(old.get("ts")):
-        return      # unchanged and still valid; a read after a prestige renews the time
-    stored[name] = entry
-    data[NEEDS_KEY] = stored
-    _save(data)
+    _note_entry(NEEDS_KEY, name, {"level": int(level), "bar_need": float(bar_need),
+                                  "gold_need": float(gold_need) if gold_need is not None else None})
 
 
 def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
@@ -1033,7 +942,7 @@ def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
         return None
     if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
         return None
-    bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
+    bar = cfg["costs"][0] if cfg["costs"] else ""
     max_age = float(cfg["check_every_s"])
     tabs = game_data.tabs_for([bar]) if bar else []
     if tabs:
@@ -1052,84 +961,30 @@ def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
     return ("bar short" if bar_met is False else "gold short"), info
 
 
-def export_done(cfg):
-    """True when the stats export shows the step bought: `export_key` (a key of
-    its `stats`, "name" or "name[index]") reads at least `export_done_at`.
-    Only for keys whose meaning was checked (vein_researched_array counts the
-    zone vein research bought: 7 after Deepsea, 9 after Valley, 10 after Jungle)."""
-    key, at = cfg.get("export_key"), cfg.get("export_done_at")
-    if not key or at in (None, ""):
-        return False
-    from features import game_data
-    value = game_data.export_value(key)
-    return value is not None and value >= float(at)
-
-
-def _sync_export_done(cfg, log):
-    """Count the wanted purchases as made when the export shows them (bought
-    by hand, or before the bot counted it); the export never takes a count back."""
+def _claims(cfg):
+    """{resource: amount this target still has to pay}: the stored cost
+    amounts of a Construct row, or the bar and gold of the Upgrades row's next
+    level. An amount is None when it was never read (or is stale). A target
+    that only collects keeps its bars and veins, not gems or gold: it is not
+    about to buy, so it must not hold up a target that is."""
     name = cfg["name"]
-    if bought(name) >= cfg["purchases"] or not export_done(cfg):
-        return False
-    data = _load()
-    data[name] = int(cfg["purchases"])
-    _save(data)
-    log(f"[TARGET] {name}: the stats export shows it bought "
-        f"({cfg.get('export_key')} >= {cfg.get('export_done_at')}); counted as done")
-    return True
-
-
-def _walk_target_steps(steps):
-    """The `target_upgrade` steps of a step list in run order. Targets inside
-    `if` branches and `else_steps` count too (CodeRabbit, PR #120); a
-    disabled `if` hides everything under it, as at runtime."""
-    for st in steps or []:
-        if not isinstance(st, dict) or st.get("_disabled"):
-            continue
-        if st.get("type") == "if":
-            for br in st.get("branches") or []:
-                if isinstance(br, dict):
-                    yield from _walk_target_steps(br.get("steps"))
-            yield from _walk_target_steps(st.get("else_steps"))
-        elif st.get("type") == "target_upgrade":
-            yield st
-
-
-def _step_name(step):
-    return str(step.get("name") or step.get("row_template") or "target")
-
-
-def _claims(step):
-    """{resource: amount this target still has to pay} for one target (a raw
-    step or a normalised cfg): the stored cost amounts of a Construct row
-    (cost_resources order), or the bar and gold of the Upgrades row's next
-    level. An amount is None when it was never read (or is stale)."""
-    name = _step_name(step)
-    costs = step_costs(step)
-    veins = step.get("veins") or ""
-    if step.get("veins_by_level"):
-        # The zone the next level costs (CodeRabbit, PR #135), as tick farms it.
-        veins = level_veins({"name": name, "veins": veins, "veins_by_level": step.get("veins_by_level"),
-                             "export_key": step.get("export_key")})
-    norm = {"costs": costs, "veins": veins, "gems_short_ok": step.get("gems_short_ok") is True}
-    if step.get("page") == UPGRADES_PAGE:
+    if cfg["page"] == UPGRADES_PAGE:
         data = _load()
         entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
-        from features import game_data
+        from features import game_data, upgrade_rows
         ok = isinstance(entry, dict) and entry.get("level") == level_read(name) \
             and game_data.after_prestige(entry.get("ts"))
-        out = {}
-        if costs and costs[0]:
-            out[costs[0]] = entry.get("bar_need") if ok else None
-        from features import upgrade_rows
-        if step.get("row") != upgrade_rows.PICKAXE_ROW:
-            # The Upgrade Pickaxe row costs no gold (CodeRabbit, PR #122):
-            # it claims none, read or not.
+        out = {cfg["costs"][0]: entry.get("bar_need") if ok else None} if cfg["costs"] else {}
+        if cfg.get("row") != upgrade_rows.PICKAXE_ROW:
+            # The Upgrade Pickaxe row costs no gold (CodeRabbit, PR #122).
             out["gold"] = entry.get("gold_need") if ok else None
-        return out
-    needs = stored_needs(name) or []
-    return {res: (needs[i] if i < len(needs) else None)
-            for i, res in enumerate(cost_resources(norm)) if res}
+    else:
+        needs = stored_needs(name) or []
+        out = {res: (needs[i] if i < len(needs) else None) for i, res in enumerate(cfg["costs"])}
+    if not cfg["buy"]:
+        out.pop(catalog.GEMS, None)
+        out.pop("gold", None)
+    return out
 
 
 def purchase_held(cfg):
@@ -1140,67 +995,43 @@ def purchase_held(cfg):
     must still cover that target's amount. Returns "" when the Buy may go
     ahead, else the reason (also when an amount or balance is unknown:
     missing means never)."""
-    from features import game_data
-    name = cfg["name"]
+    from features import game_data, target_queue
     try:
-        from config import config_workflows as cfg_wf
-        workflows = list(cfg_wf.WORKFLOWS.values())
+        # One that waits for another upgrade is not about to buy (and that
+        # upgrade may be `cfg`).
+        earlier = [other for other in target_queue.before(cfg["name"])
+                   if not target_done(other) and not target_queue.missing_need(other)]
     except Exception:
-        return "the target queue could not be read"
-    earlier = []
-    for wf in workflows:
-        steps = list(_walk_target_steps((wf or {}).get("steps")))
-        names = [_step_name(st) for st in steps]
-        if name not in names:
-            continue
-        earlier = [st for st in steps[:names.index(name)] if not step_done(st)]
-        break
+        return "the target list could not be read"
     if not earlier:
         return ""
     mine = _claims(cfg)
     max_age = float(cfg.get("check_every_s") or 300.0)
-    for st in earlier:
-        theirs = _claims(st)
+    for other_cfg in earlier:
+        theirs = _claims(other_cfg)
         for res, need in mine.items():
             if res not in theirs:
                 continue
             other = theirs[res]
             have = game_data.balance(res, max_age_s=max_age)
             if need is None or other is None or have is None:
-                return f"held for {_step_name(st)} ({res}: an amount is not known)"
+                return f"held for {other_cfg['name']} ({res}: an amount is not known)"
             if have - need < other:
-                return (f"held for {_step_name(st)} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
+                return (f"held for {other_cfg['name']} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
                         f"would leave less than its {_fmt_amount(other)})")
     return ""
 
 
 def bars_still_needed():
     """Bar names (the ore behind each bar) that an unfinished target still
-    needs: every `target_upgrade` step in the loaded workflows that is not
-    `_disabled` and not done, `costs` bars only (owner 2026-12-18: the
-    Craft + Buy sale must never sell a target's ore). None when the workflows
-    could not be read (the caller keeps every ore: missing means never)."""
+    needs, for every level up to the wanted one (owner 2026-12-18: the Craft +
+    Buy sale must never sell a target's ore). None when the list could not be
+    read (the caller keeps every ore: missing means never)."""
+    from features import target_queue
     try:
-        from config import config_workflows as cfg_wf
-        workflows = list(cfg_wf.WORKFLOWS.values())
+        return target_queue.bars_needed()
     except Exception:
         return None
-
-    out = []
-    for wf in workflows:
-        for st in _walk_target_steps((wf or {}).get("steps")):
-            if step_done(st):
-                continue
-            for bar in step_costs(st):
-                if bar and bar not in out:
-                    out.append(bar)
-    return out
-
-
-def parse_costs(text):
-    """"Beepboopium, Radion-73,Cranium" -> ["Beepboopium", "Radion-73",
-    "Cranium"]; "-" (or empty) marks a cost that is not a bar (veins, gems)."""
-    return [(c.strip() if c.strip() not in ("", "-") else None) for c in str(text or "").split(",")]
 
 
 def read_bar(name, level=None):
@@ -1218,30 +1049,25 @@ def read_bar(name, level=None):
 
 
 def _note_read_bar(name, bar, level):
-    data = _load()
-    stored = data.get(BAR_READ_KEY) if isinstance(data.get(BAR_READ_KEY), dict) else {}
-    old = stored.get(name) if isinstance(stored.get(name), dict) else {}
+    _note_entry(BAR_READ_KEY, name, {"bar": bar, "level": level})
+
+
+def cost_status(cfg):
+    """[{resource, have, need, met}] for the dashboard, from what is known now
+    (nothing is read in game); None = unknown."""
     from features import game_data
-    if old.get("bar") == bar and old.get("level") == level and game_data.after_prestige(old.get("ts")):
-        return
-    stored[name] = {"bar": bar, "level": level, "ts": time.time()}
-    data[BAR_READ_KEY] = stored
-    _save(data)
-
-
-def step_costs(step):
-    """A target step's `costs` as a list (parse_costs). Owner 2026-12-21: the
-    Upgrade Pickaxe row's resource "always changes, through every resource",
-    so for that row the bar read off its cost icon replaces the configured
-    one (which only stands until the first read)."""
-    costs = step.get("costs")
-    costs = parse_costs(costs) if isinstance(costs, str) else list(costs or [])
-    from features import upgrade_rows
-    if step.get("page") == UPGRADES_PAGE and step.get("row") == upgrade_rows.PICKAXE_ROW:
-        bar = read_bar(_step_name(step))
-        if bar:
-            return [bar]
-    return costs
+    if cfg["page"] == UPGRADES_PAGE:
+        needs = _claims(dict(cfg, buy=True))
+    elif cfg["page"] == CHALLENGE_PAGE:
+        needs = {ore: None for ore in cfg["costs"]}
+    else:
+        amounts = stored_needs(cfg["name"]) or []
+        needs = {c: (amounts[i] if i < len(amounts) else None) for i, c in enumerate(cfg["costs"])}
+    out = []
+    for resource, need in needs.items():
+        have = game_data.balance(resource)
+        out.append({"resource": resource, "have": have, "need": need, "met": _cost_met(have, need)})
+    return out
 
 
 def cost_met(img_bgr, box):
@@ -1488,6 +1314,8 @@ def check_page(screen, tap, sleep, log, cfg):
             pass      # the amounts are a shortcut; the page check stands without them
         if not row["lit"]:
             return "not affordable yet", row, False
+        if not cfg["buy"]:
+            return "affordable; buying is off", row, False
         held = purchase_held(cfg)
         if held:
             # Owner 2026-12-19: an earlier target with the same resource goes first.
@@ -1541,11 +1369,7 @@ def check_page(screen, tap, sleep, log, cfg):
         if not changed:
             return "Buy tapped, no visible change", row, False
         count = _add_bought(name)
-        if cfg.get("veins_by_level"):
-            level = current_level(cfg)
-            if level is not None:
-                _level_seen[name] = level + 1
-        log(f"[TARGET] bought {name} ({count}/{cfg['purchases']})")
+        log(f"[TARGET] bought {name} ({count}/{cfg['final_level']})")
         return "bought", row, True
     finally:
         _close_page(screen, tap, sleep)
@@ -1669,9 +1493,9 @@ def _cost_phrase(label, have, need, met):
 def upgrades_progress_line(cfg, info, suffix=""):
     """`[TARGET] name: 13/20, Rafflenium 9.9e9/2.39e9 ok, gold 1.2e12/6.85e11 ok -> bought 14`."""
     level = info.get("level")
-    bar = info.get("bar") or (cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else "bar")
+    bar = info.get("bar") or (cfg["costs"][0] if cfg["costs"] else "bar")
     level_text = "?" if level is None else str(level)
-    parts = [f"{level_text}/{_wanted_level(cfg)}",
+    parts = [f"{level_text}/{cfg['level']}",
              _cost_phrase(bar, info.get("bar_have"), info.get("bar_need"), info.get("bar_met")),
              _cost_phrase("gold", info.get("gold_have"), info.get("gold_need"), info.get("gold_met"))]
     return f"[TARGET] {cfg['name']}: {', '.join(parts)}{suffix}"
@@ -1691,7 +1515,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         return "cancelled", None, False
     name = cfg["name"]
     row = str(cfg.get("row") or "")
-    wanted = _wanted_level(cfg)
+    wanted = cfg["level"]
     library = _upgrades_library()
     if not _row_known(library, row):
         return "row icon missing from the library", None, False
@@ -1720,7 +1544,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
         bar_met = _cost_met(bar_have, bar_need)
         # The Upgrade Pickaxe row has no gold cost (gold_need 0).
         gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
-        bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
+        bar = cfg["costs"][0] if cfg["costs"] else ""
         if row == upgrade_rows.PICKAXE_ROW:
             seen = upgrade_rows.pickaxe_cost_bar(frame, top)
             if seen:
@@ -1753,7 +1577,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return ("bar short" if bar_met is False else "bar cost unread"), info, False
         if gold_met is not True:
             return ("gold short" if gold_met is False else "gold cost unread"), info, False
-        if not allow_buy:
+        if not (allow_buy and cfg["buy"]):
             return "costs met", info, False
         held = purchase_held(cfg)
         if held:
@@ -1922,7 +1746,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
         return "skip (mine HUD not visible)"
     if _load().get(started_key) == name and challenges.dot_pixels(img) >= challenges.DOT_MIN_PX:
         count = _add_bought(name)
-        log(f"[TARGET] {name}: challenge complete (yellow dot on the menu button) ({count}/{cfg['purchases']})")
+        log(f"[TARGET] {name}: challenge complete (yellow dot on the menu button) ({count}/{cfg['final_level']})")
         _set_saved(started_key, None)
         release(log, f"{name} done")
         return "challenge complete"
@@ -1961,7 +1785,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
         _last_check = 0.0
         _farm_floor = None
     _armed = True
-    _set_armed_saved(name, cfg.get("page"))
+    _set_armed_saved(name)
     if yielded:
         # Completion and Plenty exhaustion above still apply; the floor waits.
         if getattr(state, "target_hold", "") == name:
@@ -1970,7 +1794,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     state.target_hold = name
     state.target_saves_gems = False
     state.target_ore = True
-    ores = [c for c in cfg["costs"] if c]
+    ores = list(cfg["costs"])
     floor = ore_map.best_floor(ores)
     if floor is None:
         return f"armed; no floor known for {ores}"
@@ -2021,321 +1845,23 @@ def _hidden_maxed(cfg, wanted=None):
     the wanted level is the row's cap: the game hides only a MAXED row. A
     target below the cap (owner: Triple Contract Chance 15 of 20) never
     counts a missing row as done; a missed scan must not finish it."""
-    wanted = _wanted_level(cfg) if wanted is None else int(wanted)
+    wanted = cfg["level"] if wanted is None else int(wanted)
     level = level_read(cfg["name"])
     cap = _row_cap(cfg)
     return wanted > 0 and level is not None and level >= wanted - 1 \
         and cap is not None and wanted >= cap
 
 
-def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
-    """Targeted run upgrade on the Upgrades page (page `upgrades`, owner
-    2026-12-16, docs/UPGRADE_TARGETS.md): progress is the level read from the
-    page, done at `level` (or the row hidden after `level - 1`). Arms with
-    the row present/unlocked, deepest floor >= `arm_floor` and the bomb
-    charge bank; holds prestige; farms the bar's best floor (ore_map) while
-    short. Every check_every_s reads the level and both numeric cost lines:
-    bar short farms, gold short stays on the farm floor, both met taps the
-    row's own Buy once and confirms the level rose on a fresh frame, then
-    rechecks after RECHECK_AFTER_BUY_S."""
-    global _armed, _farm_floor, _last_check, _unmet
-    from features import upgrade_rows
-    cancelled = cancelled or (lambda: False)
+def _arm_gate(screen, sleep, log, cfg):
+    """The checks both ticks make before they act: "" to go on (`_armed` says
+    whether the target is armed already), else why this tick stops here."""
+    global _armed, _last_check
     name = cfg["name"]
-    wanted = _wanted_level(cfg)
-    bar = cfg["costs"][0] if cfg.get("costs") and cfg["costs"][0] else ""
-    if target_done(cfg):
-        _unmet = None
-        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
-            release(log, f"{name} done")
-        apply_on_done(cfg, log)
-        return f"done ({name})"
-    row = str(cfg.get("row") or "")
-    if not upgrades_library_has(row):
-        now = time.time()
-        if now >= _missing_lib_until.get(name, 0.0):
-            log(f"[TARGET] {name}: row icon {row} is not in the upgrade row library "
-                f"({upgrade_rows.ICON_DIR}); waiting {int(MISSING_ROW_BACKOFF_S)} s, never arming until it is added")
-            _missing_lib_until[name] = now + MISSING_ROW_BACKOFF_S
-        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
-            release(log, f"{name}: row icon missing from the library")
-        _armed = False
-        return f"waiting for the row icon {row} in the upgrade row library"
-    why = floors.target_yield()
-    if why:
-        if getattr(state, "target_hold", "") == name:
-            yield_floor(log, f"{name}: {why} -> star floors first")
-        return f"yielding the floor ({why}; still armed)"
     img = screen()
     if img is None:
         return "no screenshot"
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
-    _charges.pop("plenty", None)
-    _charges.pop("transmuter", None)
-    _read_charges(img)
-    for _ in range(2):
-        if all(n in _charges for n in ("plenty", "transmuter")):
-            break
-        sleep(0.5)
-        again = screen()
-        if again is None:
-            break
-        _read_charges(again)
-    if not _armed and _armed_saved() == name:
-        _armed = True
-        _last_check = 0.0
-        log(f"[TARGET] {name}: still armed from before the restart; prestige held")
-    if not _armed and time.time() < _blocked_until.get(name, 0.0):
-        left = int(_blocked_until[name] - time.time())
-        return f"waiting after a failed page check (next look in {left} s)"
-    if not _armed:
-        arm_floor = cfg.get("arm_floor")
-        if arm_floor:
-            deepest = floors._max_floor
-            if deepest is None:
-                try:
-                    deepest = floors.sync_max_floor(log)
-                except Exception:
-                    deepest = None
-            if (deepest or 0) < int(arm_floor):
-                return f"waiting for deepest floor {arm_floor} (deepest {deepest or 0})"
-        known = all(n in _charges for n in ("plenty", "transmuter"))
-        total = sum(_charges[n] for n in ("plenty", "transmuter")) if known else None
-        if total is None:
-            unread = [n for n in ("plenty", "transmuter") if n not in _charges]
-            return f"waiting for bomb charges (not read yet: {', '.join(unread)})"
-        if total < cfg["min_charges"]:
-            return f"waiting for bomb charges ({total}/{cfg['min_charges']})"
-        # Arming needs the row present/unlocked: read the page once without
-        # buying, before holding prestige.
-        result, info, _bought = check_upgrades_page(screen, tap, sleep, log, cfg,
-                                                     allow_buy=False, cancelled=cancelled)
-        if info is None:
-            if result == "row not found on the page" and _hidden_maxed(cfg, wanted):
-                _note_level(name, wanted)
-                log(f"[TARGET] {name}: row hidden after level {wanted - 1}; maxed at {wanted} -> done")
-                apply_on_done(cfg, log)
-                return f"done ({name})"
-            log(f"[TARGET] {name}: {result}; not arming")
-            if result != "cancelled":
-                wait = cfg["check_every_s"]
-                if result == "row not found on the page":
-                    wait = max(wait, MISSING_ROW_BACKOFF_S)
-                _blocked_until[name] = time.time() + wait
-            return result
-        if info.get("level") is not None:
-            _note_level(name, info["level"])
-        if info.get("cap") is not None:
-            _note_cap(name, info["cap"])
-        if result in ("level unread", "bar cost unread"):
-            log(f"[TARGET] {name}: {result}; not arming")
-            _blocked_until[name] = time.time() + cfg["check_every_s"]
-            return result
-        if target_done(cfg):
-            log(upgrades_progress_line(cfg, info, f" -> level {wanted} reached"))
-            apply_on_done(cfg, log)
-            return f"done ({name})"
-        _armed = True
-        _last_check = 0.0
-        _set_armed_saved(name, UPGRADES_PAGE)
-        log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held")
-    state.target_hold = name
-    state.target_saves_gems = False
-    state.target_ore = False
-    bought_now, bought_level = False, None
-    due = time.time() - _last_check >= cfg["check_every_s"]
-    if due:
-        _last_check = time.time()
-        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
-        if shortcut is not None:
-            (result, info), bought_now = shortcut, False
-        else:
-            result, info, bought_now = check_upgrades_page(screen, tap, sleep, log, cfg,
-                                                           cancelled=cancelled)
-        if info is None and result in ("page did not open", SCAN_INCOMPLETE) \
-                and _open_fails.get(name, 0) + 1 < PAGE_OPEN_TRIES:
-            # (2026-12-20 10:23: "scan incomplete" released Upgrade Pickaxe 102 too.)
-            # As on the Construct/Workshop pages (owner 2026-12-19): a page that
-            # did not open says nothing about the row. 2026-12-20 09:28 and 09:45
-            # both World 3 targets were released for it; keep the hold and look
-            # again in a minute.
-            _open_fails[name] = _open_fails.get(name, 0) + 1
-            _last_check = time.time() - cfg["check_every_s"] + OFF_MINE_RETRY_S
-            log(f"[TARGET] {name}: {result} ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
-                f"still armed, again in {int(OFF_MINE_RETRY_S)} s")
-            return result
-        _open_fails.pop(name, None)
-        if info is None:
-            if result == "row not found on the page" and _hidden_maxed(cfg, wanted):
-                last = level_read(name)
-                _note_level(name, wanted)
-                log(f"[TARGET] {name}: row hidden after level {last}; maxed at {wanted} -> done")
-                release(log, f"{name} done")
-                apply_on_done(cfg, log)
-                return f"done ({name})"
-            if result == "row not found on the page":
-                log(f"[TARGET] {name}: row not found (locked, hidden or the library crop is wrong)")
-            else:
-                log(f"[TARGET] {name}: page check failed ({result})")
-            release(log, f"{name}: page check failed ({result})")
-            _armed = False
-            wait = cfg["check_every_s"]
-            if result == "row not found on the page":
-                wait = max(wait, MISSING_ROW_BACKOFF_S)
-            _blocked_until[name] = time.time() + wait
-            return result
-        if result in ("level unread", "bar cost unread"):
-            if info.get("level") is not None:
-                _note_level(name, info["level"])
-            if info.get("cap") is not None:
-                _note_cap(name, info["cap"])
-            log(f"[TARGET] {name}: page check failed ({result})")
-            release(log, f"{name}: page check failed ({result})")
-            _armed = False
-            _blocked_until[name] = time.time() + cfg["check_every_s"]
-            return result
-        if info.get("level") is not None:
-            _note_level(name, info["level"])
-        if info.get("cap") is not None:
-            _note_cap(name, info["cap"])
-        if bought_now and info.get("new_level") is not None:
-            bought_level = info["new_level"]
-            _note_level(name, bought_level)
-        suffix = ""
-        if result == "level reached":
-            suffix = f" -> level {wanted} reached"
-        elif bought_now and bought_level is not None:
-            suffix = f" -> bought {bought_level}"
-        elif result not in ("bar short", "gold short", "costs met"):
-            # 2026-12-16: a failed Buy logged no reason; say which path ran.
-            suffix = f" -> {result}"
-        if info.get("source") == "data":
-            suffix += " (from the data; page closed)"
-        log(upgrades_progress_line(cfg, info, suffix))
-        if target_done(cfg):
-            release(log, f"{name} done")
-            apply_on_done(cfg, log)
-            return f"done ({name})"
-        if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
-            # A tap whose rise was not seen may still have bought: look again soon.
-            _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
-        bar = info.get("bar") or bar         # the Upgrade Pickaxe row's icon read
-        _unmet = info.get("unmet", [] if bar == "" else [bar])
-    if _unmet is None:
-        _unmet = [bar] if bar else []
-    wanted_bars = _unmet if _unmet else ([bar] if bar else [])
-    floor = target_farm_floor(cfg) or ore_map.best_floor(wanted_bars)
-    reach = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
-    if floor is not None and reach < floor and floors._world1_done \
-            and time.time() - floors._floor_checked >= 60:
-        floors._read_max_floor(screen, tap, sleep, log)
-        reach = floors._max_floor or 0
-    if floor is None or reach < floor:
-        if cfg.get("skip_unreached"):
-            # Owner 2026-12-22 (Upgrade Pickaxe "for any open floor"): its
-            # resource's floor is not open yet, so the next target farms
-            # (waiting_nonbar frees the queue) and it looks again later.
-            release(log, f"{name}: farm floor for {wanted_bars} not open")
-            _blocked_until[name] = time.time() + cfg["check_every_s"]
-            return f"skipped: farm floor for {wanted_bars} not open (deepest floor {floors._max_floor})"
-        state.target_floor = None
-        state.target_veins = ""
-        clear_claim()
-        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted_bars} not reached)"
-    state.target_veins = ""
-    if floor != getattr(state, "target_floor", None):
-        state.target_floor = floor
-        publish_claim(floor, name)
-        log(f"[TARGET] {name}: wants floor {floor} for {wanted_bars} (moved by the floor actuator)")
-        return f"floor {floor} for {wanted_bars} requested"
-    if bought_now and bought_level is not None:
-        return f"bought {bought_level} ({level_read(name)}/{wanted})"
-    return f"farming floor {floor} for {wanted_bars}"
-
-
-def _gems_only_short(cfg, met):
-    """True when a `gems_short_ok` step has nothing farmable missing
-    (pick_resource) and a gem box is not read met: only gems hold the Buy."""
-    if not cfg.get("gems_short_ok") or pick_resource(cfg, met) is not None:
-        return False
-    if any(m is False for i, m in enumerate(met) if i not in gem_boxes(cfg)):
-        return False          # a short cost the farm cannot fix (vein zone without floors)
-    return any((met[i] if i < len(met) else None) is not True for i in gem_boxes(cfg))
-
-
-def _gems_wait_tick(screen, tap, sleep, log, cfg):
-    """A look of a target waiting for gems only: buy_only_tick (shared data,
-    the page when needed, a lit Buy is tapped). When the look shows a
-    farmable cost short again (bars spent elsewhere), the wait ends and the
-    next tick arms the target as usual."""
-    name = cfg["name"]
-    result = buy_only_tick(screen, tap, sleep, log, cfg)
-    if bought(name) >= cfg["purchases"]:
-        _gems_wait.discard(name)
-        return result
-    met = _last_met.pop(name, None)
-    if met is not None and pick_resource(cfg, met) is not None:
-        _gems_wait.discard(name)
-        log(f"[TARGET] {name}: a farmable cost is short again -> armed at the next look")
-    return f"waiting for gems ({result})"
-
-
-def tick(screen, tap, sleep, log, cfg, cancelled=None):
-    """One check; returns a short result."""
-    global _armed, _farm_floor, _last_check, _unmet, _pick
-    if cfg.get("page") == UPGRADES_PAGE:
-        return upgrades_tick(screen, tap, sleep, log, cfg, cancelled=cancelled)
-    name = cfg["name"]
-    _sync_export_done(cfg, log)
-    if bought(name) >= cfg["purchases"]:
-        _vein_short.pop(name, None)
-        _vein_farm.pop(name, None)
-        _gems_wait.discard(name)
-        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
-            release(log, f"{name} done")   # only this target's own hold
-        apply_on_done(cfg, log)
-        return f"done ({name})"
-    # The next level's vein zone before every dispatch (CodeRabbit, PR #135: the
-    # buy-only and gems-wait looks read the zone too).
-    if cfg.get("veins_by_level"):
-        zone = level_veins(cfg)
-        if zone and zone != cfg.get("veins"):
-            if _veins_logged.get(name) != zone:
-                _veins_logged[name] = zone
-                log(f"[TARGET] {name}: level {current_level(cfg)} -> the next level costs {zone} veins")
-            cfg = dict(cfg, veins=zone)
-    if not cfg.get("farm", True):
-        return buy_only_tick(screen, tap, sleep, log, cfg)
-    if name in _gems_wait and _armed_saved() != name and getattr(state, "target_hold", "") != name:
-        # Only the buy-only look, also while another target is armed (CodeRabbit,
-        # PR #121): the full tick would release or replace that target's hold.
-        return _gems_wait_tick(screen, tap, sleep, log, cfg)
-    why = floors.target_yield()
-    if cfg.get("page") == "challenge":
-        # CodeRabbit F9: the yield is decided first, so a challenge tick cannot
-        # take the floor back while the star buff runs.
-        return challenge_tick(screen, tap, sleep, log, cfg, yielded=why)
-    if why:
-        # Owner 2026-12-12: the star buff, and the Veinmorpher in excess in
-        # delve_stars, go first (star floors); the target re-arms afterwards.
-        if getattr(state, "target_hold", "") == name:
-            yield_floor(log, f"{name}: {why} -> star floors first")
-        return f"yielding the floor ({why}; still armed)"
-    img = screen()
-    if img is None:
-        return "no screenshot"
-    if not floors.on_mine(_gray(img)):
-        return "skip (mine HUD not visible)"
-    if cfg.get("export_key") and cfg.get("export_max_age_s"):
-        # Owner 2026-12-19: the stats export on demand when this target needs it.
-        from features import game_data
-        game_data.ensure_export(cfg["export_max_age_s"], screen, tap, sleep, log, cancelled)
-        if _sync_export_done(cfg, log):
-            if getattr(state, "target_hold", "") == name or _armed_saved() == name:
-                release(log, f"{name} done (stats export)")
-            apply_on_done(cfg, log)
-            return f"done ({name})"
     _charges.pop("plenty", None)
     _charges.pop("transmuter", None)
     _read_charges(img)
@@ -2350,137 +1876,92 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         if again is None:
             break
         _read_charges(again)
-    costs = cfg["costs"]
     if not _armed and _armed_saved() == name:
         _armed = True
         _last_check = 0.0
         log(f"[TARGET] {name}: still armed from before the restart; prestige held")
-    if not _armed and time.time() < _blocked_until.get(name, 0.0):
-        # 2026-12-04: a short veins/gems cost released the hold, and the next
-        # tick re-armed and reopened Construct every ~70 s. Wait for the
-        # next check instead.
-        left = int(_blocked_until[name] - time.time())
-        return f"waiting for a non-bar cost (veins/gems; next look in {left} s)"
-    if not _armed:
-        known = all(n in _charges for n in ("plenty", "transmuter"))
-        total = sum(_charges[n] for n in ("plenty", "transmuter")) if known else None
-        if total is None:
-            unread = [n for n in ("plenty", "transmuter") if n not in _charges]
-            return f"waiting for bomb charges (not read yet: {', '.join(unread)})"
-        if total < cfg["min_charges"] and name not in _vein_farm:
-            # (A target farming its veins needs no Plenty/Transmuter bank.)
-            return f"waiting for bomb charges ({total}/{cfg['min_charges']})"
-        _armed = True
+    if _armed:
+        return ""
+    left = int(_blocked_until.get(name, 0.0) - time.time())
+    if left > 0:
+        # 2026-12-04: a short veins cost released the hold, and the next tick
+        # re-armed and reopened Construct every ~70 s. Wait for the next check.
+        return f"waiting (next look in {left} s)"
+    if cfg.get("arm_floor"):
+        deepest = floors._max_floor
+        if deepest is None:
+            try:
+                deepest = floors.sync_max_floor(log)
+            except Exception:
+                deepest = None
+        if (deepest or 0) < int(cfg["arm_floor"]):
+            return f"waiting for deepest floor {cfg['arm_floor']} (deepest {deepest or 0})"
+    unread = [n for n in ("plenty", "transmuter") if n not in _charges]
+    if unread and cfg["min_charges"]:
+        return f"waiting for bomb charges (not read yet: {', '.join(unread)})"
+    if _bank() < cfg["min_charges"] and name not in _vein_farm:
+        # (A target farming its veins needs no Plenty/Transmuter bank.)
+        return f"waiting for bomb charges ({_bank()}/{cfg['min_charges']})"
+    return ""
+
+
+def _bank():
+    return sum(_charges.get(n) or 0 for n in ("plenty", "transmuter"))
+
+
+def _arm(name, log):
+    global _armed, _last_check
+    _armed = True
+    _last_check = 0.0
+    _set_armed_saved(name)
+    log(f"[TARGET] {name}: armed (Plenty+Transmuter {_bank()}); prestige held")
+
+
+def _page_failed(name, result, cfg, log):
+    """A page check without a row. A page that did not open (or a scan that
+    did not finish) says nothing about the row, so the hold is kept and the
+    next look is a minute away, PAGE_OPEN_TRIES times (owner 2026-12-19;
+    2026-12-20 09:28 and 09:45 both World 3 targets were released for it).
+    Anything else releases: 2026-12-04 21:48 a missed row left the target
+    armed, so it went farming and held the floor until the next good check."""
+    global _last_check
+    if result == "cancelled":          # an urgent workflow took over: look again next time
         _last_check = 0.0
-        _set_armed_saved(name, cfg.get("page"))
-        log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held")
-    due = time.time() - _last_check >= cfg["check_every_s"]
-    if due:
-        _last_check = time.time()
-        shortcut = _data_check(screen, tap, sleep, log, cfg, cancelled)
-        if shortcut is not None:
-            (result, row), done_now = shortcut, False
-        else:
-            result, row, done_now = check_page(screen, tap, sleep, log, cfg)
-        if done_now and bought(name) >= cfg["purchases"]:
-            release(log, f"{name} bought")
-            apply_on_done(cfg, log)
-            return f"done ({name})"
-        if done_now:
-            # More levels to buy: the bars may already cover the next one
-            # (2026-12-04: Twinklestone rose 1.08m -> 17.3m in 5 min).
-            _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
-        if row is None and result == "page did not open" \
-                and _open_fails.get(name, 0) + 1 < PAGE_OPEN_TRIES:
-            # Owner 2026-12-19: a page that did not open says nothing about the
-            # row; keep the hold and look again in a minute.
-            _open_fails[name] = _open_fails.get(name, 0) + 1
-            _last_check = time.time() - cfg["check_every_s"] + OFF_MINE_RETRY_S
-            log(f"[TARGET] {name}: the page did not open ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
-                f"still armed, again in {int(OFF_MINE_RETRY_S)} s")
-            return result
-        if row is not None or result != "page did not open":
-            _open_fails.pop(name, None)
-        if row is None:
-            _open_fails.pop(name, None)
-            if result == "row not found on the page":
-                log(f"[TARGET] {name}: row not found (maxed, hidden or the template is wrong)")
-            # 2026-12-04 21:48: a missed row left the target armed, so it went
-            # farming and held the floor (star parking paused) until the next
-            # good check. Release and look again after check_every_s.
-            release(log, f"{name}: page check failed ({result})")
-            _armed = False
-            wait = cfg["check_every_s"]
-            if result == "row not found on the page":
-                # 2026-12-07: in World 3 the Statues tab only says "Build
-                # World 3 Monument To Unlock"; the World 2 gild row cannot
-                # appear, so do not reopen Construct every few minutes.
-                wait = max(wait, MISSING_ROW_BACKOFF_S)
-            _blocked_until[name] = time.time() + wait
-            return result
-        met = row["met"]
-        zones = vein_zones(cfg)
-        blocked = [i for i, c in enumerate(costs) if c is None and i < len(met) and met[i] is False]
-        short_zones = [zones[i] for i in blocked if i in zones]
-        if short_zones:
-            _vein_short[name] = short_zones[-1]
-        else:
-            _vein_short.pop(name, None)
-        # Owner 2026-12-07: short veins (the step's `veins` zones) are farmed
-        # like a bar on the zone's last floor, Veinmorpher on auto-fire while
-        # it has the standard buffer. A short gem cost does not stop it (gems
-        # come meanwhile); gems alone still release.
-        farmable = [i for i in blocked if i in zones and vein_farm_floor(zones[i]) is not None]
-        if farmable:
-            _vein_farm[name] = (zones[farmable[-1]], vein_farm_floor(zones[farmable[-1]]))
-            blocked = [i for i in blocked if i not in farmable]
-        else:
-            _vein_farm.pop(name, None)
-        if cfg.get("gems_short_ok") and costs:
-            # The gem box (gem_boxes: last on statues, platinize and the
-            # monument, first on the spawn rate rows); gems come meanwhile and
-            # the Buy waits until every box is met.
-            gems = gem_boxes(cfg)
-            blocked = [i for i in blocked if i not in gems]
-        if blocked and name not in _vein_farm:
-            if getattr(state, "target_hold", ""):
-                log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")
-            release(None)
-            _armed = False
-            _blocked_until[name] = time.time() + cfg["check_every_s"]
-            return "waiting for a non-bar cost (veins/gems)"
-        _unmet = [c for i, c in enumerate(costs) if c and (i >= len(met) or met[i] is not True)]
-        _pick = pick_resource(cfg, met)
-        marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))
-        log(f"[TARGET] {name}: {result}; costs {marks}")
-        if _gems_only_short(cfg, met) and name not in _vein_farm:
-            # Owner 2026-12-19: with every farmable cost met and only gems
-            # short, farming the last bar again is wasted; the hold is freed
-            # so the next target collects its resources, and this one only
-            # looks to buy (buy_only_tick) until a farmable cost runs short.
-            log(f"[TARGET] {name}: only gems short -> released; buy-only looks, the next target farms")
-            release(None)
-            _armed = False
-            _gems_wait.add(name)
-            _buy_only_next[name] = time.time() + cfg["check_every_s"]
-            return "waiting for gems (buy only)"
-        if not _unmet and not row["lit"] and name not in _vein_farm:
-            log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
-    state.target_hold = name
-    # A gem cost (the Gild) must not be spent by the lootbug Buy Checked.
-    state.target_saves_gems = cfg["page"] in ("construct_statues", "construct_platinize", "construct_monuments")
-    # Owner 2026-12-19: the last missing resource in the cost list is farmed
-    # (pick_resource), one at a time; with nothing missing the last bar's floor.
-    veins = ""
-    if _pick and _pick[0] == "veins":
-        veins, floor = _pick[1], _pick[2]
-        wanted = [f"{veins} veins"]
-    else:
-        bars = [c for c in costs if c]
-        wanted = [_pick[1]] if _pick else bars[-1:]
-        # The best floor overall, not the best reached so far: holding the miner
-        # on floor 40 must not keep it from ever reaching 42 (Cranium).
-        floor = ore_map.best_floor(wanted) if wanted else None
+        return result
+    transient = result in ("page did not open", SCAN_INCOMPLETE)
+    if transient and _open_fails.get(name, 0) + 1 < PAGE_OPEN_TRIES:
+        _open_fails[name] = _open_fails.get(name, 0) + 1
+        _last_check = time.time() - cfg["check_every_s"] + OFF_MINE_RETRY_S
+        log(f"[TARGET] {name}: {result} ({_open_fails[name]}/{PAGE_OPEN_TRIES}); "
+            f"still armed, again in {int(OFF_MINE_RETRY_S)} s")
+        return result
+    _open_fails.pop(name, None)
+    missing = result == "row not found on the page"
+    log(f"[TARGET] {name}: " + ("row not found (maxed, locked, hidden or the template is wrong)" if missing
+                                else f"page check failed ({result})"))
+    release(log, f"{name}: page check failed ({result})")
+    # 2026-12-07: in World 3 the Statues tab only says "Build World 3 Monument
+    # To Unlock"; the row cannot appear, so do not reopen it every few minutes.
+    _blocked_until[name] = time.time() + (max(cfg["check_every_s"], MISSING_ROW_BACKOFF_S) if missing
+                                          else cfg["check_every_s"])
+    return result
+
+
+def _stop_collecting(cfg, log, why):
+    """Nothing left to farm: free the hold for the next target and only look
+    from now on (owner 2026-12-19: with only gems short, farming the last bar
+    again is wasted)."""
+    name = cfg["name"]
+    log(f"[TARGET] {name}: {why} -> released; buy-only looks, the next target farms")
+    release(None)
+    _collected.add(name)
+    _buy_only_next[name] = time.time() + cfg["check_every_s"]
+    return f"collected ({why})"
+
+
+def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
+    """Claim the farm floor (the floor actuator moves there), or keep climbing
+    while it is not reached yet."""
     # The saved farm floor was reached in this run (a prestige clears it);
     # after a restart _max_floor is unknown until the floor panel is read.
     reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
@@ -2490,7 +1971,14 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         # a World 2 farm floor needs it (the panel opens on the current world).
         floors._read_max_floor(screen, tap, sleep, log)
         reached = floors._max_floor or 0
+    name = cfg["name"]
     if floor is None or reached < floor:
+        if cfg.get("skip_unreached"):
+            # Owner 2026-12-22 (Upgrade Pickaxe "for any open floor"): the next
+            # target farms meanwhile (waiting_nonbar frees the queue).
+            release(log, f"{name}: farm floor for {wanted} not open")
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
+            return f"skipped: farm floor for {wanted} not open (deepest floor {floors._max_floor})"
         state.target_floor = None
         state.target_veins = ""
         clear_claim()          # floor Auto must be free to climb
@@ -2502,3 +1990,240 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         log(f"[TARGET] {name}: wants floor {floor} for {wanted} (moved by the floor actuator)")
         return f"floor {floor} for {wanted} requested"
     return f"farming floor {floor} for {wanted}"
+
+
+def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
+    """A run upgrade on the Upgrades page (owner 2026-12-16): progress is the
+    level read from the page, done at `level` (or the row hidden after
+    `level - 1` at its cap). Every check reads the level and both numeric cost
+    lines: bar short farms, gold short stays on the farm floor, both met taps
+    the row's own Buy once and confirms the level rose on a fresh frame."""
+    global _last_check, _unmet
+    from features import upgrade_rows
+    name, wanted, row = cfg["name"], cfg["level"], str(cfg.get("row") or "")
+    bar = cfg["costs"][0] if cfg["costs"] else ""
+    if not upgrades_library_has(row):
+        now = time.time()
+        if now >= _missing_lib_until.get(name, 0.0):
+            log(f"[TARGET] {name}: row icon {row} is not in the upgrade row library "
+                f"({upgrade_rows.ICON_DIR}); waiting {int(MISSING_ROW_BACKOFF_S)} s, never arming until it is added")
+            _missing_lib_until[name] = now + MISSING_ROW_BACKOFF_S
+        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
+            release(log, f"{name}: row icon missing from the library")
+        return f"waiting for the row icon {row} in the upgrade row library"
+    why = _arm_gate(screen, sleep, log, cfg)
+    if why:
+        return why
+
+    def maxed(result):
+        """The row vanished because its last level was bought."""
+        if result != "row not found on the page" or not _hidden_maxed(cfg, wanted):
+            return ""
+        log(f"[TARGET] {name}: row hidden after level {level_read(name)}; maxed at {wanted} -> done")
+        _note_level(name, wanted)
+        release(log, f"{name} done")
+        apply_on_done(cfg, log)
+        return f"done ({name})"
+
+    if not _armed:
+        # Arming needs the row present/unlocked: read the page once without
+        # buying, before holding prestige.
+        result, info, _ = check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=False, cancelled=cancelled)
+        if info is not None:
+            _note_info(name, info)
+        if info is None or result in ("level unread", "bar cost unread"):
+            done = maxed(result)
+            if done:
+                return done
+            log(f"[TARGET] {name}: {result}; not arming")
+            if result != "cancelled":
+                _blocked_until[name] = time.time() + (MISSING_ROW_BACKOFF_S if result == "row not found on the page"
+                                                      else cfg["check_every_s"])
+            return result
+        if target_done(cfg):
+            log(upgrades_progress_line(cfg, info, f" -> level {wanted} reached"))
+            apply_on_done(cfg, log)
+            return f"done ({name})"
+        _arm(name, log)
+    state.target_hold = name
+    state.target_saves_gems = False
+    state.target_ore = False
+    bought_level = None
+    if time.time() - _last_check >= cfg["check_every_s"]:
+        _last_check = time.time()
+        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
+        result, info, bought_now = (*shortcut, False) if shortcut is not None else \
+            check_upgrades_page(screen, tap, sleep, log, cfg, cancelled=cancelled)
+        if info is None or result in ("level unread", "bar cost unread"):
+            if info is not None:
+                _note_info(name, info)
+            return maxed(result) or _page_failed(name, result, cfg, log)
+        _open_fails.pop(name, None)
+        _note_info(name, info)
+        bought_level = info.get("new_level") if bought_now else None
+        suffix = ""
+        if result == "level reached":
+            suffix = f" -> level {wanted} reached"
+        elif bought_level is not None:
+            suffix = f" -> bought {bought_level}"
+        elif result not in ("bar short", "gold short", "costs met"):
+            # 2026-12-16: a failed Buy logged no reason; say which path ran.
+            suffix = f" -> {result}"
+        if info.get("source") == "data":
+            suffix += " (from the data; page closed)"
+        log(upgrades_progress_line(cfg, info, suffix))
+        if target_done(cfg):
+            release(log, f"{name} done")
+            apply_on_done(cfg, log)
+            return f"done ({name})"
+        if result == "costs met" or (not cfg["buy"] and info.get("bar_met") is True):
+            # (Collect only never pays the gold, so a short gold is no reason to stay.)
+            return _stop_collecting(cfg, log, "buying is off")
+        if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
+            # A tap whose rise was not seen may still have bought: look again soon.
+            _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
+        bar = info.get("bar") or bar         # the Upgrade Pickaxe row's icon read
+        _unmet = info.get("unmet", [bar] if bar else [])
+    if _unmet is None:
+        _unmet = [bar] if bar else []
+    wanted_bars = _unmet or ([bar] if bar else [])
+    result = _go_farm(screen, tap, sleep, log, cfg, cfg.get("farm_floor") or ore_map.best_floor(wanted_bars),
+                      wanted_bars)
+    if bought_level is not None and result.startswith("farming"):
+        return f"bought {bought_level} ({level_read(name)}/{wanted})"
+    return result
+
+
+def _nothing_to_farm(cfg, met):
+    """Why there is nothing left to farm ("" when there is): every bar and
+    vein cost is met, and only gems or the OK to buy are missing."""
+    if pick_resource(cfg, met) is not None:
+        return ""
+    gems = gem_boxes(cfg)
+    if any(m is False for i, m in enumerate(met) if i not in gems):
+        return ""             # a short cost the farm cannot fix (vein zone without floors)
+    if not cfg["buy"]:
+        return "buying is off"
+    return "only gems short" if any((met[i] if i < len(met) else None) is not True for i in gems) else ""
+
+
+def _collected_tick(screen, tap, sleep, log, cfg, cancelled=None):
+    """A look of a target with nothing left to farm: buy_only_tick (shared
+    data, the page when needed, a lit Buy is tapped). When the look shows a
+    farmable cost short again (bars spent elsewhere, or lost to a prestige),
+    the wait ends and the next tick arms the target as usual."""
+    name = cfg["name"]
+    result = buy_only_tick(screen, tap, sleep, log, cfg, cancelled)
+    if target_done(cfg):
+        _collected.discard(name)
+        return result
+    met = _last_met.pop(name, None)
+    if met is not None and pick_resource(cfg, met) is not None:
+        _collected.discard(name)
+        log(f"[TARGET] {name}: a farmable cost is short again -> armed at the next look")
+    return f"collected ({result})"
+
+
+def tick(screen, tap, sleep, log, cfg, cancelled=None):
+    """One check; returns a short result."""
+    global _last_check, _unmet, _pick
+    cancelled = cancelled or (lambda: False)
+    name = cfg["name"]
+    if target_done(cfg):
+        _vein_short.pop(name, None)
+        _vein_farm.pop(name, None)
+        _collected.discard(name)
+        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
+            release(log, f"{name} done")   # only this target's own hold
+        apply_on_done(cfg, log)
+        return f"done ({name})"
+    if not cfg["farm"]:
+        return buy_only_tick(screen, tap, sleep, log, cfg, cancelled)
+    if name in _collected and _armed_saved() != name and getattr(state, "target_hold", "") != name:
+        # Only the buy-only look, also while another target is armed (CodeRabbit,
+        # PR #121): the full tick would release or replace that target's hold.
+        return _collected_tick(screen, tap, sleep, log, cfg, cancelled)
+    why = floors.target_yield()
+    if cfg["page"] == CHALLENGE_PAGE:
+        # CodeRabbit F9: the yield is decided first, so a challenge tick cannot
+        # take the floor back while the star buff runs.
+        return challenge_tick(screen, tap, sleep, log, cfg, yielded=why)
+    if why:
+        # Owner 2026-12-12: the star buff, and the Veinmorpher in excess in
+        # delve_stars, go first (star floors); the target re-arms afterwards.
+        if getattr(state, "target_hold", "") == name:
+            yield_floor(log, f"{name}: {why} -> star floors first")
+        return f"yielding the floor ({why}; still armed)"
+    if cfg["page"] == UPGRADES_PAGE:
+        return upgrades_tick(screen, tap, sleep, log, cfg, cancelled=cancelled)
+    why = _arm_gate(screen, sleep, log, cfg)
+    if why:
+        return why
+    if cfg.get("export_max_age_s"):
+        # Owner 2026-12-19: the stats export on demand when this target needs it.
+        from features import game_data
+        before = current_level(cfg)
+        game_data.ensure_export(cfg["export_max_age_s"], screen, tap, sleep, log, cancelled)
+        if current_level(cfg) != before:
+            # The costs depend on the level: the next tick has them (and ends a
+            # target the export shows as done).
+            return f"level {current_level(cfg)} read from the stats export"
+    if not _armed:
+        _arm(name, log)
+    costs = cfg["costs"]
+    if time.time() - _last_check >= cfg["check_every_s"]:
+        _last_check = time.time()
+        shortcut = _data_check(screen, tap, sleep, log, cfg, cancelled)
+        result, row, done_now = (*shortcut, False) if shortcut is not None else \
+            check_page(screen, tap, sleep, log, cfg)
+        if done_now and target_done(cfg):
+            release(log, f"{name} bought")
+            apply_on_done(cfg, log)
+            return f"done ({name})"
+        if done_now:
+            # More levels to buy: the bars may already cover the next one
+            # (2026-12-04: Twinklestone rose 1.08m -> 17.3m in 5 min).
+            _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
+        if row is None:
+            return _page_failed(name, result, cfg, log)
+        _open_fails.pop(name, None)
+        met = row["met"]
+        zones = vein_zones(cfg)
+        short = [i for i in zones if i < len(met) and met[i] is False]
+        if short:
+            _vein_short[name] = zones[short[-1]]
+        else:
+            _vein_short.pop(name, None)
+        # Owner 2026-12-07: short veins are farmed like a bar on the zone's farm
+        # floor, Veinmorpher on auto-fire while it has the standard buffer.
+        farmable = [i for i in short if vein_farm_floor(zones[i]) is not None]
+        if farmable:
+            _vein_farm[name] = (zones[farmable[-1]], vein_farm_floor(zones[farmable[-1]]))
+        else:
+            _vein_farm.pop(name, None)
+        if short and not farmable:
+            log(f"[TARGET] {name}: veins are short and their zone has no farm floor -> waiting, prestige free")
+            release(None)
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
+            return "waiting for veins"
+        _unmet = [c for i, c in enumerate(costs) if catalog.is_bar(c) and (i >= len(met) or met[i] is not True)]
+        _pick = pick_resource(cfg, met)
+        log(f"[TARGET] {name}: {result}; costs {_marks(costs, met)}")
+        why = _nothing_to_farm(cfg, met)
+        if why:
+            return _stop_collecting(cfg, log, why)
+        if not _unmet and not row["lit"] and name not in _vein_farm:
+            log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
+    state.target_hold = name
+    # A gem cost must not be spent by the lootbug Buy Checked.
+    state.target_saves_gems = bool(gem_boxes(cfg)) and cfg["buy"]
+    # Owner 2026-12-19: the last missing resource in the cost list is farmed
+    # (pick_resource), one at a time; with nothing missing the last bar's floor.
+    if _pick and _pick[0] == "veins":
+        return _go_farm(screen, tap, sleep, log, cfg, _pick[2], [f"{_pick[1]} veins"], veins=_pick[1])
+    bars = [c for c in costs if catalog.is_bar(c)]
+    wanted = [_pick[1]] if _pick else bars[-1:]
+    # The best floor overall, not the best reached so far: holding the miner
+    # on floor 40 must not keep it from ever reaching 42 (Cranium).
+    floor = (cfg.get("farm_floor") or ore_map.best_floor(wanted)) if wanted else None
+    return _go_farm(screen, tap, sleep, log, cfg, floor, wanted)

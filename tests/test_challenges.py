@@ -121,8 +121,8 @@ class ChallengeTargetTest(unittest.TestCase):
         targets._last_check = 0.0
         self.moves, self.logs = [], []
         self.plenty = 500
-        self.cfg = {"name": "Challenge: Demonite", "page": "challenge", "costs": ["Demonite"],
-                    "purchases": 1, "min_charges": 300, "check_every_s": 300.0}
+        from tests.target_helpers import make_cfg
+        self.cfg = make_cfg(name="Challenge: Demonite", page="challenge", costs=["Demonite"], min_charges=300)
 
     def tearDown(self):
         self.targets.release()
@@ -165,7 +165,7 @@ class ChallengeTargetTest(unittest.TestCase):
         self.tick(frame("main_no_dot"))
         self.targets.note_farmed(18)              # the actuator reached the floor
         self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
-        self.assertEqual(self.targets.bought("Challenge: Demonite"), 1)
+        self.assertEqual(self.targets.level_of("Challenge: Demonite"), 1)
         self.assertEqual(state.target_hold, "")
         self.assertIsNone(state.target_floor)
         self.assertFalse(state.target_ore)
@@ -175,7 +175,7 @@ class ChallengeTargetTest(unittest.TestCase):
         """An uncollected earlier challenge must not finish a target that never farmed."""
         r = self.tick(frame("main_menu_dot"))
         self.assertNotEqual(r, "challenge complete")
-        self.assertEqual(self.targets.bought("Challenge: Demonite"), 0)
+        self.assertEqual(self.targets.level_of("Challenge: Demonite"), 0)
 
     def test_farms_only_while_plenty_has_charges(self):
         """Owner 09:40: stay on the floor only while there are Plenty charges."""
@@ -247,15 +247,6 @@ class ChallengeTargetTest(unittest.TestCase):
         self.assertEqual(self.tick(frame("main_no_dot")), "waiting for Plenty (50/300)")
         self.assertIsNone(self.targets._armed_saved())
         self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
-
-    def test_workflow_step_is_first_and_valid(self):
-        # Owner 2026-12-21: Super Star 10x Chance, then Unlock Jurassic Zone Veins,
-        # go before every other target; the Demonite challenge comes next.
-        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
-        self.assertEqual([st["name"] for st in steps[:2]],
-                         ["Super Star 10x Chance 20", "Unlock Jurassic Zone Veins"])
-        third = steps[2]
-        self.assertEqual((third["page"], third["costs"], third["min_charges"]), ("challenge", "Demonite", 300))
 
     def test_arbiter_mirrors_plenty_for_an_ore_target(self):
         import test_arbiter as ta

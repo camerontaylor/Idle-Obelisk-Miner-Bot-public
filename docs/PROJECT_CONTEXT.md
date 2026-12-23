@@ -45,7 +45,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
-| `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
+| `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with seven views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/w2_upgrade_report.py` | World 2 upgrade levels per prestige run time from `temp/upgrade_rows.jsonl` (runs split at level drops in `temp/metrics.csv`), hidden maxed rows rebuilt at their cap, the live run counted up to now. Read-only. |
 | `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; built-in state replays the shipped workflow and watcher lists; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
 
@@ -517,12 +517,13 @@ Redesigned 2026-12-10 (owner: usable from a phone, pause is the most common
 action, "Why?" is seldom read, targets/modes/priorities without a restart).
 
 - **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): sticky top
-  bar with the run state, level, floor and six view tabs; one view at a time
+  bar with the run state, level, floor and seven view tabs; one view at a time
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
   Views: **Home** (status tiles and runtime line, Strategy, Run settings,
-  Game screen), **Workflows** (one unified list and Reload), **Log**,
+  Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
+  **Workflows** (one unified list and Reload), **Log**,
   **Resources** (balances with the game's names and icons),
   **Settings** (settings form with search, workflow editor), **More**
   (Notices, Statistics, Morning report, Why?, Watchers diagnostics, Incident
@@ -560,6 +561,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   stuck pointers. Switches (class `switch`; `_switchHtml` sets on/off and
   `aria-checked`) ignore taps for 1.5 s after a command is sent, not after a
   cancelled confirmation.
+- **Targets** (`dashboard-targets.js`, `/api/targets`): its own view; the build
+  targets in priority order with level, mode and options
+  ([BUILD_TARGETS.md](BUILD_TARGETS.md)). Rows are not drawn again while a
+  finger is down, a field is edited or a save runs.
 - **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
   `QUICK` settings with the value in use. Selects and switches apply on
   change, steppers 0.7 s after the last tap, through
@@ -1015,32 +1020,23 @@ rationale is not documented:
     while `state.star_floor_active` and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
-  - `target_upgrade` (`name`, `page` workshop / construct_research,
-    `row_template`, `costs`, `purchases`, `min_charges`, `check_every_s`; page
-    `upgrades` 2026-12-16: `row`, `level`, `arm_floor`, optional `farm_floor`
-    (2026-12-17, overrides `ore_map.best_floor`), `costs` the bar,
-    level saved in `temp/targets.json` (`_level:<name>`) and cleared by
-    `reset_after_prestige`, missing library crop logs once and never arms,
-    row's own Buy tapped once, counted only when a fresh frame shows the
-    level rose, `Beliefs.target_pickaxe_only` on every floor while armed,
-    [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md)):
-    `features/targets.py` with `features/ore_map.py` (floor -> ore shares).
-    Sets `state.target_hold` (prestige_check holds, condition
-    `target_active`, star following pauses) and `state.target_floor`
-    (floor Auto guard blocked; condition `target_farming` switches Craft +
-    Buy to pickaxe-only, `floor_free` gates the contract floor tap); auto-fire uses the
-    Transmuter (else Plenty) there. Progress in `temp/targets.json`, row
-    crops in `temp/targets/`. `farm: false` (buy only, 2026-12-13): none of
-    that; the row is opened every `check_every_s` (on the mine HUD) and
-    bought when lit, while something else gathers the costs (a star
-    preference). It holds nothing, banks no charges, is not queued behind
-    the armed or earlier targets (only behind earlier steps on its own
-    Statues/Platinize page, which shows only the next row), and later steps
-    do not wait for it. `on_done` (`{section: {key: value}}` of live registry
-    settings, validated) is applied once after the wanted purchases through
-    `web.config_api.patch_settings` (saved and live, logged `[SETTINGS]`);
-    `_on_done:<name>` in `temp/targets.json` marks it applied, so a restart
-    between the purchase and the switch still applies it.
+  - `build_targets` (no fields; the only step of the workflow
+    `target_upgrade`): one pass over the build targets
+    ([BUILD_TARGETS.md](BUILD_TARGETS.md)). `config/build_targets.py` holds the
+    owner's list, `game/upgrade_catalog.py` the facts,
+    `features/target_queue.py` resolves both into the run order, and
+    `features/targets.py` with `features/ore_map.py` does the work. It sets
+    `state.target_hold` (prestige_check holds, condition `target_active`,
+    star following pauses) and `state.target_floor` (floor Auto guard
+    blocked; condition `target_farming` switches Craft + Buy to
+    pickaxe-only, `floor_free` gates the contract floor tap);
+    `Beliefs.target_pickaxe_only` applies on every floor for an Upgrades-page
+    target. Progress is a level per upgrade id in `temp/targets.json`, raised
+    by the stats export; run-upgrade levels (`_upgrade_levels`) are cleared by
+    `reset_after_prestige`. The pass is skipped without the action lock when
+    no target would act (`target_queue.idle`). The dashboard writes the same
+    files through `web/targets_api.py`, so changes to the progress go through
+    `targets._editing()` (lock) and to the list through `config/build_targets.py`.
     `click_template` takes `verify_selected` (bomb panel: the tapped slot
     must show the gold selection frame, `features/bomb_select.py`; one more
     tap, then the step fails) so a Fire All never fires the previous

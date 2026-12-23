@@ -1561,25 +1561,23 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
 
 
 def _saved_target_enabled() -> str:
-    """The target saved as armed in temp/targets.json, if a workflow with
-    that target step is enabled. Covers the first minutes after a bot
+    """The target saved as armed in temp/targets.json, if that target is
+    switched on and a workflow that runs the list (step `build_targets`) is
+    too. Covers the first minutes after a bot
     restart, before the target step has run once and set the hold again
     (2026-12-03 20:35: Auto-Prestige ran 24 s before it and threw away
     10 min of Obsidian). Also a target that gave up its floor to a star buff
     or the Veinmorpher (targets.yield_floor) stays saved and keeps holding.
-    Turning the target workflow off, or disabling the step, frees prestige."""
-    from features import targets
+    Turning the workflow, the step or the target off frees prestige."""
+    from features import target_queue, targets
     name = targets._armed_saved()
-    if not name:
+    runs = any((state.workflows.get(slug) or {}).get("enabled") for slug in target_queue.workflows_running_it())
+    if not name or not runs:
         return ""
-    for slug, wfd in (cfg_wf.WORKFLOWS or {}).items():
-        if not (state.workflows.get(slug) or {}).get("enabled"):
-            continue
-        for st in wfd.get("steps") or []:
-            if isinstance(st, dict) and st.get("type") == "target_upgrade" and not st.get("_disabled") \
-                    and str(st.get("name") or st.get("row_template") or "target") == name:
-                return name
-    return ""
+    try:
+        return name if target_queue.find(name) else ""
+    except Exception:
+        return name          # an unreadable list keeps the hold
 
 
 def _step_mark_prestige(step: dict, wf: dict) -> bool:
@@ -1830,173 +1828,13 @@ def _step_farm_pulse(step: dict, wf: dict) -> bool:
     return True
 
 
-def _target_cfg(step: dict) -> dict:
-    """The target_upgrade step's settings as features/targets.py takes them."""
-    from features import targets
-
-    def _num(key, default, cast=int):
-        v = step.get(key)
-        try:
-            return default if v in (None, "") else cast(v)
-        except (TypeError, ValueError):
-            return default
-    tpl = str(step.get("row_template") or "")
-    row_template = tpl if not tpl or tpl.endswith(".png") else tpl + ".png"
-    return {
-        "name": str(step.get("name") or tpl or "target"),
-        "page": str(step.get("page") or "workshop"),
-        "row_template": row_template,
-        "row": str(step.get("row") or ""),
-        "level": _num("level", 1),
-        "arm_floor": _num("arm_floor", 0) if step.get("arm_floor") not in (None, "") else None,
-        "farm_floor": _num("farm_floor", 0) if step.get("farm_floor") not in (None, "") else None,
-        "costs": targets.step_costs(step),
-        "purchases": _num("purchases", 1),
-        "min_charges": _num("min_charges", 1700),
-        "check_every_s": _num("check_every_s", 300.0, float),
-        "label_dy": _num("label_dy", 0),
-        # The vein zone of the first cost (star preference, vein farming);
-        # missing here until 2026-12-07, so neither ever ran from a workflow.
-        "veins": str(step.get("veins") or ""),
-        # Owner 2026-12-22: the vein zone per next level ("11:Jungle,12:Volcano").
-        "veins_by_level": str(step.get("veins_by_level") or ""),
-        # Buy only (features/targets.py): no holds or farming, `on_done`
-        # settings once bought (owner 2026-12-13, platinized statues).
-        "farm": step.get("farm", True) is not False,
-        # Owner 2026-12-19 (Platinize 9, Tin): farm the bars while only the gem
-        # cost (the last cost box) is short, instead of waiting for the gems.
-        "gems_short_ok": step.get("gems_short_ok") is True,
-        # Owner 2026-12-22 (Upgrade Pickaxe): when the farm floor for the cost
-        # is not reached, let the next target farm instead of holding.
-        "skip_unreached": step.get("skip_unreached") is True,
-        "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
-        # Owner 2026-12-19: done from the stats export (features/game_data.py)
-        # once stats[export_key] >= export_done_at, without opening the page.
-        "export_key": str(step.get("export_key") or ""),
-        "export_done_at": _num("export_done_at", 0, float) if step.get("export_done_at") not in (None, "") else None,
-        # Owner 2026-12-19: run the stats export on demand when the usable one
-        # is older than this (or from before the last prestige); 0/None = never.
-        "export_max_age_s": _num("export_max_age_s", 0.0, float),
-    }
-
-
-def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
-    """Why this target step returns without touching the game: a bad step,
-    or it waits behind an armed or earlier target ("" when it goes on)."""
-    from features import targets
-    tpl = str(step.get("row_template") or "")
-    if cfg["page"] == targets.UPGRADES_PAGE:
-        if not cfg.get("row"):
-            return "bad page upgrades step: no row name"
-    elif cfg["page"] != "challenge" and (cfg["page"] not in targets.LAYOUTS or not tpl):
-        return f"bad page {cfg['page']!r} or no row_template"
-    # Several target steps run in order: wait while an earlier one is unfinished,
-    # unless it only waits for a veins/gems cost (2026-12-04: the Gild waiting
-    # for gems must not stall the next Research row). One target is armed at a
-    # time (features/targets.py keeps one): the armed one keeps priority.
-    armed = targets.armed_name()
-    in_wf = any(isinstance(o, dict) and o.get("type") == "target_upgrade"
-                and str(o.get("name") or o.get("row_template") or "target") == armed
-                for o in (wf or {}).get("steps") or [])
-    if armed and armed != cfg["name"] and not in_wf and targets.step_missing(armed):
-        # A saved arm whose step was renamed or removed holds nothing
-        # (2026-12-17): it must not queue the other targets behind it.
-        armed = ""
-    if armed and armed != cfg["name"] and not targets.target_done(cfg) and cfg["farm"] \
-            and not targets.waiting_gems(cfg["name"]):
-        # (A step waiting only for gems holds nothing and only looks to buy,
-        # like a buy-only step: owner 2026-12-19.)
-        return f"{cfg['name']} queued behind {armed} (armed)"
-    for other in (wf or {}).get("steps") or []:
-        if other is step or armed == cfg["name"]:
-            break
-        if isinstance(other, dict) and other.get("type") == "target_upgrade" and not other.get("_disabled"):
-            oname = str(other.get("name") or other.get("row_template") or "target")
-            # The Statues page shows only the next gild, so a later gild step
-            # would see (and buy) this one's costs under its own name: statue
-            # steps wait in order even while an earlier one waits for veins/gems.
-            # Likewise the platinize rows. A buy-only target (farm: false) holds
-            # nothing, so only a step on its own page waits behind it, and it
-            # waits behind nothing else.
-            # The gild and platinize rows share the Statues tab and its row
-            # template (CodeRabbit, PR #44): an unfinished Gild comes first.
-            statues = ("construct_statues", "construct_platinize")
-            same_page = cfg["page"] in statues and other.get("page") in statues
-            other_farms = other.get("farm", True) is not False
-            other_done = targets.step_done(other)
-            if not other_done and (same_page or (cfg["farm"] and other_farms
-                                                 and not targets.waiting_nonbar(oname))):
-                return f"{cfg['name']} queued behind {oname}"
-    return ""
-
-
-def _targets_idle(steps) -> str:
-    """Owner 2026-12-13: a workflow made only of target_upgrade steps, none of
-    which would act in game now (bad, queued, done, yielding the floor or
-    waiting for a veins/gems cost), is skipped before it takes the action
-    lock: each run took the lock about once a minute for nothing and broke
-    the transmute+pulse presses and the drone pause. Returns a short summary
-    when idle, "" otherwise (also on any error: then it runs as before)."""
-    if not steps or any(st.get("type") != "target_upgrade" for st in steps):
-        return ""
-    wf = {"steps": steps}
-    counts = {}
-    try:
-        from features import targets
-        for st in steps:
-            cfg = _target_cfg(st)
-            why = _target_skip(st, wf, cfg) or targets.idle_reason(cfg)
-            if not why:
-                return ""
-            kind = why.split(" (")[0] if not why.startswith(cfg["name"]) else "queued"
-            counts[kind] = counts.get(kind, 0) + 1
-    except Exception:
-        return ""
-    return ", ".join(f"{n} {k}" for k, n in counts.items())
-
-
-# 2026-12-21 (watcher): every target step logged its "queued behind ..." or
-# "done (...)" line on each one-minute pass (~50 lines a minute with the 20
-# Workshop W3 batches). Such a line is logged again only when it changes.
-_target_quiet_last: dict = {}
-
-
-def _target_quiet(name, msg) -> bool:
-    """True when this step's queued/done line repeats the last one logged."""
-    if _target_quiet_last.get(name) == msg:
-        return True
-    _target_quiet_last[name] = msg
-    return False
-
-
-def _step_target_upgrade(step: dict, wf: dict) -> bool:
-    """Targeted upgrade (features/targets.py): bank bomb charges, then hold
-    prestige and farm the bars of one Workshop / Construct Research row on
-    the best floor (features/ore_map.py) until it is bought. Never fails."""
-    from features import targets
-    cfg = _target_cfg(step)
-    skip = _target_skip(step, wf, cfg)
-    if skip:
-        if not _target_quiet(cfg["name"], skip):
-            _log_step(f"[WF] target_upgrade: {skip}", wf)
-        return True
+def _step_build_targets(step: dict, wf: dict) -> bool:
+    """One pass over the build targets (features/target_queue.py): hold
+    prestige, farm the costs of the first unfinished target on their best floor
+    and buy it. Never fails."""
+    from features import target_queue
     screen, tap_, sleep = _game_io()
-    is_upgrades = cfg["page"] == targets.UPGRADES_PAGE
-    bought_before, armed_before = targets.bought(cfg["name"]), bool(getattr(targets, "_armed", False))
-    result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg,
-                          cancelled=_cancelled)
-    quiet = str(result).startswith("done (") and _target_quiet(cfg["name"], str(result))
-    if not quiet:
-        if not str(result).startswith("done ("):
-            _target_quiet_last.pop(cfg["name"], None)   # acting again: its next queued/done line logs
-        _log_step(f"[WF] target_upgrade: {result}", wf)
-    bought_hit = str(result).startswith("bought") if is_upgrades else targets.bought(cfg["name"]) > bought_before
-    if bought_hit:
-        _note_hit(f"bought {cfg['name']}")
-    elif not armed_before and getattr(targets, "_armed", False):
-        _note_hit(f"armed {cfg['name']}")
-    elif str(result).startswith("moved to floor"):
-        _note_hit(f"{cfg['name']}: {result}")
+    target_queue.run(screen, tap_, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled, hit=_note_hit)
     return True
 
 
@@ -3073,7 +2911,7 @@ _STEP_EXECUTORS = {
     "read_metrics": _step_read_metrics,
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,
-    "target_upgrade": _step_target_upgrade,
+    "build_targets": _step_build_targets,
     "farm_pulse": _step_farm_pulse,
     "grainbow": _step_grainbow,
     "floor_confirm": _step_floor_confirm,
@@ -3108,7 +2946,7 @@ _STEP_EXECUTORS = {
 _SELF_HIT_STEPS = frozenset({
     "claim_founders", "buy_lootbug", "claim_freebies", "dismiss_notices",
     "prestige_check", "exp_autofire", "grainbow", "farm_pulse",
-    "target_upgrade", "star_floor",
+    "build_targets", "star_floor",
 })
 
 
@@ -3811,7 +3649,10 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
         return "ok"
 
     if not manual and not _call_stack:
-        idle = _targets_idle(top_steps)
+        idle = ""
+        if all(st.get("type") == "build_targets" for st in top_steps):
+            from features import target_queue
+            idle = target_queue.idle()
         if idle:
             # no lock, no "starting": nothing in this run would touch the game
             if _idle_logged.get(slug) != idle:

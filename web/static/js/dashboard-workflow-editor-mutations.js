@@ -236,7 +236,6 @@ function _defaultStep(type){
   if(type==='event_collect')   Object.assign(s, {mode:'click', hold_ms:500, max_holds:6, max_hold_ms:2000, dwell_ms:260, max_passes:8, max_seconds:60, threshold:0.3, optional:true, snowflakes:true, arrive_s:4, field_cap:20});
   if(type==='prestige_check')  Object.assign(s, {min_level:50, ratio:0.08, min_run_s:600, min_stall_s:120, max_stall_s:1800, final_ratio:0.05, final_min_stall_s:90});
   if(type==='star_floor') Object.assign(s, {mode:'after_world1', min_sign_floor:19});
-  if(type==='target_upgrade') Object.assign(s, {page:'workshop', purchases:1, min_charges:1700, check_every_s:300});
   if(type==='read_metrics') Object.assign(s, {kind:'gems', label:''});
   if(type==='buy_rows') Object.assign(s, {templates:'', locked_template:'', roi:[0,500,900,1390], button_x1:640, button_x2:870, threshold:0.85, min_red:130, max_scrolls:12, max_taps_per_row:25, area:[850,420,900,1380], distance_px:350, duration_ms:900, wait_s:0.7, strict_order:false});
   if(type==='bomb_chain')      Object.assign(s, {bombs:'battery,gem,cherry,battery,d20', arm_interval_s:0.5, after_fire_s:0.1});

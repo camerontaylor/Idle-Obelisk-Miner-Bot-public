@@ -138,7 +138,7 @@ _SELLING_NOTE = ('<b>Selling</b> (Strategy tier, features/econ.py): how Craft + 
 # Lapis, Quartz, Glacialite, Twinklestone; 8: Sandcasium, Clamite, Thunderstone, Crabrock;
 # 9: Frostbite, Icebloom, Pinguinus (its Tin bars are World 1).
 # Owner 2026-12-19: the list respects the known targets: an entry only holds while an
-# unfinished target_upgrade step needs that bar (econ.active_bar_targets), so the
+# unfinished build target needs that bar (econ.active_bar_targets), so the
 # Platinize 7 and 8 entries (both built) no longer keep their ore. Added: the Volcano
 # unlock's Infernite and Blood-Onyx (8.55e9 each, Research row seen 2026-12-12).
 SELL_BAR_TARGETS_PLATINIZE = (

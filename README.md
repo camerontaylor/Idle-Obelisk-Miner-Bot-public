@@ -60,7 +60,7 @@ Screenshots below show a running local installation. Workflow names, enabled fea
 
 The image shows the layout before the 2026-12-10 redesign.
 
-The dashboard is built for a phone first. A top bar shows the run state (**Running**, **Pausing…**, **Paused**, **Game not running** or **Offline**), the level and the floor, with five views below it: **Home**, **Workflows**, **Log**, **Settings** and **More**. The **Pause** button is docked at the bottom of every view. From 1100 px width Home, Workflows and Log are shown side by side and the pause button moves into the top bar. The chosen view is kept in the URL (`#home`, `#log`, ...), so a home-screen bookmark opens on it.
+The dashboard is built for a phone first. A top bar shows the run state (**Running**, **Pausing…**, **Paused**, **Game not running** or **Offline**), the level and the floor, with seven views below it: **Home**, **Targets**, **Workflows**, **Log**, **Resources**, **Settings** and **More**. The **Pause** button is docked at the bottom of every view. From 1100 px width Home, Workflows and Log are shown side by side and the pause button moves into the top bar. The chosen view is kept in the URL (`#home`, `#log`, ...), so a home-screen bookmark opens on it.
 
 ### Home
 

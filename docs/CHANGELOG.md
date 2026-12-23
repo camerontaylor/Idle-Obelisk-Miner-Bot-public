@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### Build targets: one list, its own view and API (branch `feat/build-targets`)
+
+- Problem: every target was a hand-written workflow step (45 of them) whose
+  name was also its progress key. Reordering, raising a level or pausing one
+  meant a code change, and a rename could orphan an armed target.
+- Change: the targets are the list `config/build_targets.json`, edited on the
+  new **Targets** view, by hand or through `/api/targets`, live within a minute
+  ([BUILD_TARGETS.md](BUILD_TARGETS.md)). One entry per upgrade: the statues
+  and Super Star 10x are one target each with costs per level, and the 20
+  Workshop World 3 batches are three targets that take turns every 5 levels.
+- New: `collect_only`; per-prestige upgrades have a level for one run and can
+  be switched to one run only; a new order takes over from the armed target.
+- Behaviour changes: a target short of gems always farms its bars first (was
+  opt-in, `gems_short_ok`); a target without bar costs (Super Star 10x) no
+  longer waits for a bomb bank; a cancelled page check keeps the prestige hold;
+  the lootbug leaves gems alone for every target that costs gems.
+- Removed: the `target_upgrade` step type and its 20 fields. Saved workflows
+  with such steps get the new step instead, with a warning; their targets are
+  not converted.
+- Migration: on the first pass `temp/targets.json` moves to a level per upgrade
+  id (the old file is kept as `temp/targets.before_upgrade_ids.json`) and
+  `config/build_targets.json` is written.
+- Verified: migration and run order on a copy of the live progress and stats
+  export, the Python and JavaScript suites, and the view in
+  `tools/dashboard_preview.py` at 390 and 1400 px.
+- Review fixes (crq): an edit elsewhere in the list no longer releases the armed
+  target; a prestige during a broken hand edit is applied after the repair;
+  adding a target without a current level keeps the counted one; answers are
+  not drawn under a finger; two f-strings that Python 3.10 cannot parse.
+- Unverified in game: the first live pass, `collect_only`, `buy_only` on the
+  Upgrades page, and the World 2 rows not targeted before (Bomb Damage, P.Dmg
+  Per Statue, Exp Gain, both Ultra Crits, Bar Output, Omega Crit).
+
 ### Dashboard: Resources tab (owner; branch `feat/resources-tab`)
 
 - Request: a tab that shows resources and other useful state, with the in-game

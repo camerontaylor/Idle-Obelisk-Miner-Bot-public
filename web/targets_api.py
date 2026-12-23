@@ -1,0 +1,119 @@
+# web/targets_api.py - the build targets for the dashboard and for agents
+"""/api/targets: read and change config/build_targets.json (docs/BUILD_TARGETS.md).
+
+  GET    /api/targets                     the list with live progress, and what can be added
+  PATCH  /api/targets/<upgrade>           {field: value, ...}; null = back to the default
+  POST   /api/targets                     {"upgrade": ..., fields..., "position": 0, "current_level": n};
+                                          without current_level the counted level stays
+  DELETE /api/targets/<upgrade>
+  POST   /api/targets/order               {"order": [upgrade, ...]}: every one, once
+  PUT    /api/targets/<upgrade>/progress  {"level": n}: correct the level the bot counts
+
+Changes are saved at once and used by the next pass (within a minute). Every
+answer to a change is the new list; an error is {"ok": false, "error": ...}
+and changes nothing.
+"""
+from functools import wraps
+
+from flask import Blueprint, jsonify, request
+
+from config import build_targets as store
+
+targets_bp = Blueprint("targets_api", __name__)
+
+
+def _payload():
+    from features import target_queue
+    return {"ok": True, "targets": target_queue.describe(), "error": store.error()}
+
+
+def _check_level(level):
+    if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 1000:
+        raise ValueError("level: expected a whole number from 0 to 1000")
+
+
+def _log(text):
+    from core.file_logger import bot_log
+    from web.app import push_log
+    bot_log(f"[TARGET] list: {text}", "TXT")
+    push_log(f"[TARGET] list: {text}")
+
+
+def _answer(change):
+    """Run a change; its text goes to the log, the new list to the client."""
+    @wraps(change)
+    def route(*args, **kwargs):
+        body = request.get_json(silent=True)
+        try:
+            if not isinstance(body, dict) and request.method != "DELETE":
+                raise ValueError("expected a JSON object")
+            _log(change(body, *args, **kwargs))
+            return jsonify(_payload())
+        except KeyError as exc:
+            return jsonify({"ok": False, "error": f"{exc.args[0]} is not in the list"}), 404
+        except (TypeError, ValueError) as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 500
+    return route
+
+
+@targets_bp.route("/api/targets", methods=["GET"])
+def targets_get():
+    from features import target_queue
+    try:
+        return jsonify({**_payload(), "catalog": target_queue.catalog_list()})
+    except Exception as exc:
+        return jsonify({"ok": False, "targets": [], "catalog": target_queue.catalog_list(), "error": str(exc)})
+
+
+@targets_bp.route("/api/targets/<upgrade>", methods=["PATCH"])
+@_answer
+def target_update(body, upgrade):
+    if not body:
+        raise ValueError("expected at least one {field: value}")
+    store.update(upgrade, body)
+    return f"{upgrade} " + ", ".join(f"{k}={v}" for k, v in body.items())
+
+
+@targets_bp.route("/api/targets", methods=["POST"])
+@_answer
+def target_add(body):
+    from features import target_queue, targets
+    position, level = body.pop("position", None), body.pop("current_level", None)
+    if level is not None:
+        # Before the target is in the list: a pass must never see it at level 0.
+        _check_level(level)
+        if store.error():
+            raise ValueError(store.error())
+        store.validate(store.load() + [body])
+        targets.set_level(target_queue.target_name(body), level)
+    store.add(body, position)
+    return f"{body['upgrade']} added"
+
+
+@targets_bp.route("/api/targets/<upgrade>", methods=["DELETE"])
+@_answer
+def target_remove(_body, upgrade):
+    store.remove(upgrade)
+    return f"{upgrade} removed"
+
+
+@targets_bp.route("/api/targets/order", methods=["POST"])
+@_answer
+def targets_order(body):
+    store.reorder(body.get("order"))
+    return "order " + ", ".join(body["order"])
+
+
+@targets_bp.route("/api/targets/<upgrade>/progress", methods=["PUT"])
+@_answer
+def target_progress(body, upgrade):
+    from features import target_queue, targets
+    level = body.get("level")
+    _check_level(level)
+    listed = next((t for t in store.load() if t["upgrade"] == upgrade), None)
+    if listed is None:
+        raise KeyError(upgrade)
+    targets.set_level(target_queue.target_name(listed), level)
+    return f"{upgrade} current level set to {level}"
