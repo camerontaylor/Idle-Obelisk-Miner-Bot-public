@@ -48,7 +48,10 @@ Bomber + Midas, every other known slot -> Elixir + Starburst (row 4; was
 Void + Elixir for the Veinmorpher and "leave" for the rest). Protocol `stars_bars` (owner
 2026-12-13): Plenty in use (auto-fire or pulsed) -> Chain Bomber + Void,
 every other known slot (off included; an unknown slot leaves the suits)
--> Elixir + Starburst (row 4). `off` has no rows at all, the
+-> Elixir + Starburst (row 4). Protocol `el_bear_plus` (owner 2026-12-23):
+Elixir + Bomb Bear plus Starburst (star_parked), Veinseeker (vein_farm) or
+Frogger (always); no Plenty row, so a golden clear wears no Plenty pair
+either. `off` has no rows at all, the
 golden clear included. The failure retry and back-off are the actuator's
 (features/drone_suits.settle; no hold or interval since owner 2026-12-16,
 swaps are immediate); the table does not know about time.

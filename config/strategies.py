@@ -150,6 +150,17 @@ SUIT_PROTOCOLS = {
                  STAR_PARK_ROW,
                  ("always", ("elixir", "void", "veinseeker"))),
     },
+    # Owner 2026-12-23: Elixir + Bomb Bear always; the third suit follows the
+    # activity (Starburst on a star, Veinseeker on a vein target, else Frogger).
+    # No Plenty row on purpose: the bomb in use does not change the suits, and a
+    # golden clear wears no Plenty pair.
+    "el_bear_plus": {
+        "label": "Star parked: Elixir + Bomb Bear + Starburst; vein farm: Elixir + Bomb Bear + Veinseeker; "
+                 "otherwise: Elixir + Bomb Bear + Frogger",
+        "rows": (("star_parked", ("elixir", "bombbear", "starburst")),
+                 ("vein_farm", ("elixir", "bombbear", "veinseeker")),
+                 ("always", ("elixir", "bombbear", "frogger"))),
+    },
     "off": {"label": "No suit changes", "rows": ()},
 }
 SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
@@ -308,10 +319,12 @@ FIELDS = (
     Field("drones.protocol", "Suit protocol", "choice",
           "Which suits to wear (up to three; with two drone slots, the first two). stars_gold - Plenty in use, "
           "on auto-fire or pulsed by transmute+pulse: Chain Bomber + Midas + Elixir. stars_bars - Plenty "
-          "in use: Chain Bomber + Void + Elixir. Both - vein farm: Veinseeker + Void + Elixir; star park: "
+          "in use: Chain Bomber + Void + Elixir. Both of these - vein farm: Veinseeker + Void + Elixir; star park: "
           "Elixir + Starburst + Void (owner 2026-12-20: Starburst only star parked); otherwise: "
           "Elixir + Void + Veinseeker (not while the slot is unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
-          "Veinmorpher rows of every protocol. off: no suit changes. Replaces the 4c "
+          "Veinmorpher rows of every protocol. el_bear_plus - Elixir + Bomb Bear always, plus Starburst "
+          "star parked, Veinseeker on a vein farm, else Frogger; the bomb in use does not matter. "
+          "off: no suit changes. Replaces the 4c "
           "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not

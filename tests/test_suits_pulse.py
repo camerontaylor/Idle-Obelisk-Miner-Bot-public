@@ -8,6 +8,7 @@ protocol (owner 2026-12-13).
 2. "stars_bars: chain bomber + Void when plenty is engaged in either auto or
    pulse. Elixir and star[burst] when no plenty."
 """
+import dataclasses
 import types
 import unittest
 from unittest import mock
@@ -92,6 +93,39 @@ class StarsBarsTest(unittest.TestCase):
     def test_a_golden_clear_wears_the_plenty_pair(self):
         want, urgent, _why = drones.suit(live(applied="exp", golden_clear=True, strategy=BARS))
         self.assertEqual((want, urgent), (("chain", "void", "elixir"), True))
+
+
+class ElBearPlusTest(unittest.TestCase):
+    """Owner 2026-12-23: Elixir + Bomb Bear always; Starburst on a star,
+    Veinseeker on a vein target, Frogger otherwise, whatever bomb is in use."""
+
+    ROWS = strategy(drones={"protocol": "el_bear_plus"})
+    STAR = ("elixir", "bombbear", "starburst")
+    VEIN = ("elixir", "bombbear", "veinseeker")
+    ELSE = ("elixir", "bombbear", "frogger")
+
+    def facts(self, **over):
+        base = {k: over.pop(k) for k in ("activity", "parked", "target_veins") if k in over}
+        return dataclasses.replace(live(strategy=self.ROWS, **over), **base)
+
+    def test_rows(self):
+        self.assertIn("el_bear_plus", strategies.SUIT_PROTOCOL_CHOICES)
+        for bomb in ("plenty", "veinmorph", "transmuter", "exp", "off"):
+            for activity in ("star_park", "star_follow"):
+                star = dict(applied=bomb, activity=activity, parked=True)
+                self.assertEqual(drones.suit(self.facts(**star))[0], self.STAR, bomb)
+                # the star wins over a vein target
+                self.assertEqual(drones.suit(self.facts(target_veins=True, **star))[0], self.STAR, bomb)
+            self.assertEqual(drones.suit(self.facts(applied=bomb, target_veins=True))[0], self.VEIN, bomb)
+            self.assertEqual(drones.suit(self.facts(applied=bomb))[0], self.ELSE, bomb)
+
+    def test_golden_clear_wears_no_plenty_pair(self):
+        want, urgent, _why = drones.suit(self.facts(applied="exp", golden_clear=True))
+        self.assertEqual((want, urgent), (self.ELSE, False))
+
+    def test_guards_still_apply(self):
+        self.assertIsNone(drones.suit(self.facts(applied="exp", paused=True))[0])
+        self.assertIsNone(drones.suit(self.facts(applied="exp", exact=False))[0])
 
 
 class FloorsPulseTest(unittest.TestCase):

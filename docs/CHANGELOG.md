@@ -121,6 +121,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   `PAGE_RECHECK_S`).
 - Verified: Python and JavaScript tests, dashboard preview. Not verified live.
 
+### New suit protocol `el_bear_plus` (owner 2026-12-23)
+
+- Elixir + Bomb Bear always; the third suit is Starburst on a star floor,
+  Veinseeker while a target farms veins, and Frogger otherwise. The star row
+  comes first. The bomb in use does not matter: there is no Plenty row, so a
+  golden clear does not put on Chain Bomber + Midas under this protocol.
+- Local change: `drones.protocol` of the live strategy (`deep`) set to
+  `el_bear_plus`.
+- Verified: `tests/test_suits_pulse.py`, `tests/test_policy_chain_drones.py`,
+  `tests/test_drone_suits.py`.
+
 ### Build targets: mark one as done (owner 2026-12-23)
 
 - Request: "Allow marking as done. Eg. the platinizing in the queue is done."

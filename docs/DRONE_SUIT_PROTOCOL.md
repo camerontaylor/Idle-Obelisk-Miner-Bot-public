@@ -1,5 +1,10 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-23 (owner):** new protocol `el_bear_plus`: `star_parked` ->
+> Elixir + Bomb Bear + Starburst, `vein_farm` -> Elixir + Bomb Bear +
+> Veinseeker, `always` -> Elixir + Bomb Bear + Frogger. No Plenty row: the bomb
+> in use and golden clears do not change the suits.
+
 > **Update 2026-12-22 (owner):** "It is now possible to have 3 drone skills at
 > once ... update support to handling 3 in all cases." Rows name up to three
 > suits (`strategies.MAX_SUITS`) in priority order. The first two are the
