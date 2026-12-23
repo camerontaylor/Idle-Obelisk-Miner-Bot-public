@@ -101,7 +101,8 @@ function tgtOptions(row){
   }
   more.push(tgtOption('Note','',`<input class="tgt-wide" type="text" data-upgrade="${esc(u)}" data-field="note" data-kind="text" value="${esc(row.note)}" aria-label="Note">`));
   out.push(`<details class="tgt-more"${tgtOpen.has(u+'/more')?' open':''} data-upgrade="${esc(u)}"><summary>More options</summary>${more.join('')}</details>`);
-  out.push(`<div class="btn-row"><button class="btn" type="button" data-act="top" data-upgrade="${esc(u)}">Move to top</button>
+  const done=row.status==='done'?'':`<button class="btn" type="button" data-act="done" data-upgrade="${esc(u)}">Mark as done</button>`;
+  out.push(`<div class="btn-row">${done}<button class="btn" type="button" data-act="top" data-upgrade="${esc(u)}">Move to top</button>
     <button class="btn danger" type="button" data-act="remove" data-upgrade="${esc(u)}">Remove</button></div>`);
   return out.join('');
 }
@@ -277,6 +278,9 @@ function tgtClick(event){
   else if(act==='toggle') tgtSave(upgrade,field,!row[field]);
   else if(act==='mode') tgtSave(upgrade,'mode',button.dataset.mode);
   else if(act==='top') tgtMove(upgrade,-tgtRows.length);
+  else if(act==='done'&&confirm(`Already bought ${row.label}? The bot counts it as level ${row.wanted_level}, stops collecting for it and works on the next target.`)){
+    tgtSend('PUT','/'+encodeURIComponent(upgrade)+'/progress',{done:true},`${row.label}: done`);
+  }
   else if(act==='remove'&&confirm(`Remove ${row.label} from the targets? What was bought stays counted.`)){
     tgtSend('DELETE','/'+encodeURIComponent(upgrade),{},`${row.label} removed`);
   }

@@ -7,7 +7,8 @@
                                           without current_level the counted level stays
   DELETE /api/targets/<upgrade>
   POST   /api/targets/order               {"order": [upgrade, ...]}: every one, once
-  PUT    /api/targets/<upgrade>/progress  {"level": n}: correct the level the bot counts
+  PUT    /api/targets/<upgrade>/progress  {"level": n}: correct the level the bot counts;
+                                          {"done": true}: it is bought, the target is finished
 
 Changes are saved at once and used by the next pass (within a minute). Every
 answer to a change is the new list; an error is {"ok": false, "error": ...}
@@ -109,11 +110,21 @@ def targets_order(body):
 @targets_bp.route("/api/targets/<upgrade>/progress", methods=["PUT"])
 @_answer
 def target_progress(body, upgrade):
+    """`done` is the level the owner bought by hand: counting it as reached is
+    what finishes a target, releases its hold and lets the next one farm."""
     from features import target_queue, targets
-    level = body.get("level")
-    _check_level(level)
     listed = next((t for t in store.load() if t["upgrade"] == upgrade), None)
     if listed is None:
         raise KeyError(upgrade)
+    done = body.get("done")
+    if done is not None and done is not True:
+        raise ValueError('done: expected true; {"level": n} sets another level')
+    if done:
+        level = target_queue.resolve(listed)["final_level"]
+        text = f"{upgrade} marked as done (level {level})"
+    else:
+        level = body.get("level")
+        _check_level(level)
+        text = f"{upgrade} current level set to {level}"
     targets.set_level(target_queue.target_name(listed), level)
-    return f"{upgrade} current level set to {level}"
+    return text

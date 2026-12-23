@@ -11,12 +11,12 @@ const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const row = (upgrade, over) => ({upgrade, label: upgrade, enabled: true, level: 5, mode: 'collect_and_buy',
   every_prestige: true, level_this_prestige: null, take_turns: null, bombs_to_start: 1700, start_at_floor: null,
   farm_floor: null, skip_if_floor_locked: false, when_done: {}, ore: null, note: '', per_prestige: true, cap: 13,
-  current_level: 2, status: 'queued', status_text: '', costs: [], ...over,
+  current_level: 2, status: 'queued', status_text: '', costs: [], wanted_level: 13, ...over,
   defaults: {level: 13, mode: 'collect_and_buy', bombs_to_start: 1700, level_this_prestige: null, take_turns: null}});
 
 function view(rows, fetchReply) {
   const sent = [], toasts = [];
-  const context = vm.createContext({esc, setTimeout, clearTimeout, console,
+  const context = vm.createContext({esc, setTimeout, clearTimeout, console, confirm: () => true,
     showToast: (text, bad) => toasts.push([text, !!bad]),
     document: {activeElement: null, getElementById: () => null, querySelectorAll: () => []},
     fetch: (url, options) => { sent.push([options.method, url, JSON.parse(options.body)]);
@@ -120,6 +120,16 @@ test('an edit back to the shown value during a save is sent too, after the first
   answers[1](ok);
   await Promise.all(saves);
   assert.equal(v.run('tgtSent.size'), 0);
+});
+
+test('mark as done sends the whole target; a done row is not offered it', async () => {
+  const v = view([row('a', {wanted_level: 28})]);
+  v.context.r = v.context.rows[0];
+  assert.ok(v.run('tgtOptions(r)').includes('Mark as done'));
+  await v.run("tgtClick({target: {closest: () => ({dataset: {act: 'done', upgrade: 'a'}})}})");
+  assert.deepEqual(v.sent, [['PUT', '/api/targets/a/progress', {done: true}]]);
+  v.context.r = row('a', {status: 'done'});
+  assert.ok(!v.run('tgtOptions(r)').includes('Mark as done'));
 });
 
 test('a row shows its level, chips and escaped text; per-prestige options only where they apply', () => {

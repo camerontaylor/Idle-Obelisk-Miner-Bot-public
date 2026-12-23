@@ -18,6 +18,11 @@ within a minute; no restart or reload.
 ```
 
 - **Reorder**: move the line. **Pause one**: `"enabled": false`.
+- **Bought it by hand**: *Mark as done* in the target's options (or
+  `{"done": true}`, see the API). The bot counts the target's level as reached,
+  so it stops collecting for it, lets go of the prestige and the next target
+  farms. Nothing else finishes a target: switching it off keeps the level
+  unreached, and a target another one waits for would go on blocking it.
 - **Raise a goal**: change `level`. One line per upgrade, whatever its level.
 - A file with a mistake is not used: the last good list stays active, and the
   mistake is named on the Targets view, in the log and in `GET /api/targets`
@@ -52,7 +57,8 @@ Only `upgrade` is required; leave out what should stay at its default.
   so the target starts again in the next run, up to the same `level`.
   `level_this_prestige` goes further or less far for one run, and
   `every_prestige: false` does it for one run only. The API shows the level the
-  previous run reached (`last_run_level`).
+  previous run reached (`last_run_level`). *Mark as done* lasts for this run:
+  the next one reads the levels from the game again.
 
 ## How the list is worked through
 
@@ -85,6 +91,7 @@ curl -s -X POST   $B       -H "$J" -d '{"upgrade": "omega_crit", "level": 9, "po
 curl -s -X POST   $B/order -H "$J" -d '{"order": ["...every id, once..."]}'
 curl -s -X DELETE $B/omega_crit -H "$J" -d '{}'
 curl -s -X PUT    $B/gild_statues/progress -H "$J" -d '{"level": 9}'    # correct what the bot counts
+curl -s -X PUT    $B/gild_statues/progress -H "$J" -d '{"done": true}'  # bought by hand: finished
 ```
 
 In the answer, `status` is `active`, `waiting`, `queued`, `collected`, `done`
