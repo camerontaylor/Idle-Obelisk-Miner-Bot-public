@@ -32,6 +32,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Open: World 3 ores are missing. Tab 4 of the panel is unlocked in game, but
   the reader has no frame of it to cut names and icons from.
 
+### Archaeology: a maxed row no longer makes every read incomplete
+
+- Problem: row 23 (Max Stamina +4 / Stamina Mod Gain +1) reached 5/5, the game
+  hides maxed rows, and `arch_read` then reported "upgrade row 23 not read" on
+  every run, so no read was complete.
+- Change: rows 21, 22 and 23 count as maxed when they are missing above their
+  unlock stage (10, 11, 12), as rows 8-26 already did. Row 20 is unchanged
+  because its unlock stage is unknown.
+- Verified: `tools/run_tests.sh tests.test_archaeology` (33 tests, new
+  `test_rows_hidden_once_maxed`); the level is confirmed by the stats popup
+  (Max Stamina 321, Stamina Mod Gain +8 fit only 5/5).
+
 ### Archaeology: level 47 splits (docs and tool only)
 
 - `docs/ARCHAEOLOGY.md` "Level 47": 20/1/3/0/23 recommended; upgrade values
