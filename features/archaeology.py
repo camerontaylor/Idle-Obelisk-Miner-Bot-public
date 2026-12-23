@@ -110,9 +110,16 @@ ROWS = (
     {"row": 4, "kind": "gem", "text": "ArchaeologyExpGain+5%,ExpModChance+0.05%"},
     {"row": 5, "kind": "gem", "text": "FragmentGain+2%,LootModChance+0.05%"},
     {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25},
-    {"row": 21, "kind": "fragment", "text": "ArchaeologyExpGain+3%,FragmentGain+2%", "cap": 20},
-    {"row": 22, "kind": "fragment", "text": "FlurryStaminaGain+1,FlurryCooldown-1s", "cap": 10},
-    {"row": 23, "kind": "fragment", "text": "MaxStamina+4,StaminaModGain+1", "cap": 5},
+    # Rows 21-23 hide once maxed, like the older ones (row 23 maxed and gone
+    # from the list on 2026-12-23, with Max Stamina 321 / Stamina Mod Gain +8
+    # in the stats popup confirming 5/5). Row 20's unlock stage is unknown, so
+    # it stays a failure when it is not read.
+    {"row": 21, "kind": "fragment", "text": "ArchaeologyExpGain+3%,FragmentGain+2%", "cap": 20,
+     "hidden_max": True, "stage": 10},
+    {"row": 22, "kind": "fragment", "text": "FlurryStaminaGain+1,FlurryCooldown-1s", "cap": 10,
+     "hidden_max": True, "stage": 11},
+    {"row": 23, "kind": "fragment", "text": "MaxStamina+4,StaminaModGain+1", "cap": 5,
+     "hidden_max": True, "stage": 12},
     {"row": 8, "kind": "fragment", "pattern": r"unlock.*abilit", "cap": 3, "hidden_max": True},
     {"row": 9, "kind": "fragment", "pattern": r"^flatdamage\+1,?$", "cap": 25, "hidden_max": True},
     {"row": 10, "kind": "fragment", "pattern": r"^armorpenetration\+1", "cap": 25, "hidden_max": True},

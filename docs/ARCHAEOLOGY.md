@@ -910,6 +910,10 @@ is left unidentified too.
 | 24 | Intellect Skill Buff: Exp Gain +1%, Mod Chance +0.01% (epic per wiki) | 35 | 5 | `intellect` |
 | 26 | Damage +2%, Armor Penetration +3 (mythic per wiki) | 36 | 20 | `damage`, `armorpen` |
 
+Rows 21, 22 and 23 (stages 10, 11, 12) count as maxed when they are missing
+too (2026-12-23, after row 23 maxed). Row 20's unlock stage is unknown, so a
+read that misses it still fails.
+
 Like the older rows they count as 0 below their stage and as maxed when
 unlocked but not on screen (only while every row on screen was identified).
 A row that matches nothing (or too little of it read) is listed in `failed`
@@ -981,7 +985,7 @@ The legendary splits return about 1 legendary for each epic given up (12/12/8/0/
 The `arch_read` run at 13:37 read level 47, highest stage 23, split 12/14/10/0/11, and rare 38.66, epic 34.77, legendary 8.11, mythic 0.18. Changed since level 45: gem rows 3/4/5 at 6/2/6, row 20 at 21, row 21 at 16, row 28 at 3, row 31 (Quake) at 5, row 33 (Perception Skill Buff) at 5/5, epic card 3.
 
 Reading notes:
-- Row 23 (Max Stamina +4 / Stamina Mod Gain +1) is maxed and hidden. The reader reports "upgrade row 23 not read" because the row has no `hidden_max`; pass `--set 23=5`. Only level 5 fits Max Stamina 321 and Stamina Mod Gain +8.
+- Row 23 (Max Stamina +4 / Stamina Mod Gain +1) is maxed and hidden. Only level 5 fits Max Stamina 321 and Stamina Mod Gain +8. The first reads reported "upgrade row 23 not read"; rows 21-23 now count as maxed when they are missing above their unlock stage (10, 11, 12), like the older rows.
 - Fragment Gain 2.34x fits Axolotl rank 8 (was 7).
 - The popup shows Enrage values while Enrage runs: damage 237 and crit 4.37x are the engine's `enraged_damage` and `enraged_crit_dmg_mult` (166 and 2.42x without). `check` reports these as mismatches.
 - With these three points every popup value matches.
