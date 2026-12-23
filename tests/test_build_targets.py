@@ -184,6 +184,25 @@ class PerPrestigeTest(_Files):
         rows = {row["upgrade"]: row for row in target_queue.describe()}
         self.assertEqual((rows["omega_crit"]["last_run_level"], rows["bar_output"]["status"]), (9, "off"))
 
+    def test_a_prestige_during_a_broken_edit_is_taken_in_after_the_repair(self):
+        entries = [{"upgrade": "omega_crit", "level": 5, "level_this_prestige": 9},
+                   {"upgrade": "bar_output", "level": 4, "every_prestige": False}]
+        after = [{"upgrade": "omega_crit", "level": 5}, {"upgrade": "bar_output", "level": 4, "every_prestige": False,
+                                                          "enabled": False}]
+        self.listed(*entries)
+        store.load()
+        good = self.file.read_text()
+        self.file.write_text("{ broken")
+        store.load()
+        targets.reset_after_prestige()
+        self.assertEqual(store.load(), after)                    # the list in use
+        self.assertEqual(self.file.read_text(), "{ broken")
+        self.file.write_text(good)
+        self.assertEqual(target_queue.idle(), "")
+        self.run_pass(lambda *a, **k: "waiting for bomb charges (1/1700)")
+        self.assertEqual(json.loads(self.file.read_text())["targets"], after)
+        self.assertIsNone(targets.saved(target_queue.RUN_ENDED_KEY))
+
     def test_this_run_only_level(self):
         self.listed({"upgrade": "omega_crit", "level": 5})
         targets._note_level("omega_crit", 5)
@@ -282,6 +301,47 @@ class QueueTest(_Files):
         self.listed({"upgrade": "bar_output"}, {"upgrade": "omega_crit"})
         self.arm("omega_crit")                                   # armed while bar_output waited
         self.assertEqual(target_queue.stale_hold(target_queue.queue()), "")
+
+    def test_an_edit_behind_or_ahead_by_another_target_keeps_the_hold(self):
+        self.listed({"upgrade": "bar_output"}, {"upgrade": "omega_crit"}, {"upgrade": "gild_statues", "level": 5})
+        self.arm("omega_crit")                                   # bar_output's wait ended since
+        store.update("gild_statues", {"level": 6})
+        self.assertEqual(target_queue.stale_hold(target_queue.queue()), "")
+        store.update("bar_output", {"level": 3})                 # the owner asks for that one
+        self.assertIn("bar_output goes first", target_queue.stale_hold(target_queue.queue()))
+
+    def test_an_unreadable_list_keeps_the_armed_bars_protected(self):
+        targets._set_armed_saved("omega_crit")
+        self.file.write_text("{")
+        self.assertEqual(targets.target_page("omega_crit"), targets.UPGRADES_PAGE)
+        self.assertIsInstance(targets._pays_world3_bar("omega_crit"), bool)
+
+    def test_the_saved_hold_follows_the_step_switch(self):
+        self.listed({"upgrade": "omega_crit"})
+        targets._set_armed_saved("omega_crit")
+        step = {"type": "build_targets"}
+        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", {"target_upgrade": {"steps": [step]}}), \
+                mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}):
+            self.assertEqual(workflows._saved_target_enabled(), "omega_crit")
+            step["_disabled"] = True
+            self.assertEqual(workflows._saved_target_enabled(), "")
+
+    def test_buy_only_finishes_when_the_maxed_row_is_hidden(self):
+        cap = catalog.BY_ID["omega_crit"].cap
+        for level, wanted, done in ((cap - 1, cap, True), (cap - 2, cap, False), (3, 4, False)):
+            with self.subTest(level=level, wanted=wanted):
+                self.reset()
+                targets._set_saved(targets.UPGRADE_LEVELS_KEY, None)
+                self.listed({"upgrade": "omega_crit", "level": wanted, "mode": "buy_only"})
+                targets._note_level("omega_crit", level)
+                targets._note_cap("omega_crit", cap)
+                with mock.patch.object(floors, "on_mine", return_value=True), \
+                        mock.patch.object(targets, "_gray", side_effect=lambda img: img), \
+                        mock.patch.object(targets, "_upgrades_data_check", return_value=None), \
+                        mock.patch.object(targets, "check_upgrades_page",
+                                          return_value=("row not found on the page", None, False)):
+                    result = targets.buy_only_tick(lambda: "img", None, None, lambda m: None, target_queue.queue()[0])
+                self.assertEqual(result.startswith("done"), done, result)
 
     def test_switching_the_armed_target_off_frees_the_prestige(self):
         for change in ({"enabled": False}, {"mode": "buy_only"}):
@@ -437,6 +497,18 @@ class WorkflowDefinitionTest(unittest.TestCase):
         self.assertEqual(data["mine"]["steps"][1], {"type": "if", "branches": [{"steps": []}], "else_steps": []})
         self.assertEqual(len(seen), 2)
 
+    def test_the_retired_steps_keep_their_place_and_switch(self):
+        from config import config_workflows as cw
+        on, off = {"type": "target_upgrade"}, {"type": "target_upgrade", "_disabled": True}
+        wait = {"type": "wait", "seconds": 1}
+        for old, new in (([on, off, wait], [{"type": "build_targets"}, wait]),
+                         ([wait, off, off], [wait, {"type": "build_targets", "_disabled": True}])):
+            data = {"target_upgrade": {"steps": copy.deepcopy(old)}}
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                cw._retire_target_steps(data)
+            self.assertEqual(data["target_upgrade"]["steps"], new)
+
 
 class ApiTest(_Files):
     def setUp(self):
@@ -471,6 +543,8 @@ class ApiTest(_Files):
     def test_errors_change_nothing(self):
         before = store.load()
         for method, path, body, code in (
+                ("patch", "/api/targets/omega_crit", {}, 400),
+                ("patch", "/api/targets/omega_crit", [1], 400),
                 ("patch", "/api/targets/omega_crit", {"level": 0}, 400),
                 ("patch", "/api/targets/omega_crit", {"colour": 1}, 400),
                 ("patch", "/api/targets/nope", {"level": 1}, 404),

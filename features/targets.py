@@ -498,14 +498,21 @@ def target_done(cfg):
     return level is not None and level >= cfg["level"]
 
 
-def target_page(name):
-    """The page of target `name`, or ""."""
+def _page_and_costs(name):
+    """(page, costs) of target `name`. The catalog answers while the list
+    cannot be read: an armed target keeps its bars protected then too."""
     from features import target_queue
     try:
         cfg = target_queue.find(name)
-    except Exception:
-        return ""
-    return cfg["page"] if cfg else ""
+        return (cfg["page"], cfg["costs"]) if cfg else ("", [])
+    except ValueError:
+        upgrade = catalog.BY_ID.get(name)
+        return (upgrade.page, list(upgrade.costs_at(level_of(name) + 1))) if upgrade else ("", [])
+
+
+def target_page(name):
+    """The page of target `name`, or ""."""
+    return _page_and_costs(name)[0]
 
 
 def armed_pickaxe_only():
@@ -521,10 +528,9 @@ def armed_pickaxe_only():
 
 
 def _pays_world3_bar(name):
-    from features import target_queue
     from game.zones import WORLD2_LAST
-    cfg = target_queue.find(name)
-    bar = cfg["costs"][0] if cfg and cfg["costs"] and catalog.is_bar(cfg["costs"][0]) else ""
+    costs = _page_and_costs(name)[1]
+    bar = costs[0] if costs and catalog.is_bar(costs[0]) else ""
     floor = ore_map.best_floor([bar]) if bar else None
     return bool(floor) and floor > WORLD2_LAST
 
@@ -637,6 +643,9 @@ def buy_only_tick(screen, tap, sleep, log, cfg, cancelled=None):
         log(f"[TARGET] {name} (buy only): {result}")
         if result == "row not found on the page":
             _buy_only_next[name] = time.time() + max(cfg["check_every_s"], MISSING_ROW_BACKOFF_S)
+            if cfg["page"] == UPGRADES_PAGE and _hidden_maxed(cfg):
+                log(f"[TARGET] {name}: row hidden after level {level_read(name)}; maxed at {cfg['level']} -> done")
+                _note_level(name, cfg["level"])
     if target_done(cfg):
         apply_on_done(cfg, log)
         return f"done ({name})"
@@ -1001,9 +1010,9 @@ def purchase_held(cfg):
             other = theirs[res]
             have = game_data.balance(res, max_age_s=max_age)
             if need is None or other is None or have is None:
-                return f"held for {other_cfg["name"]} ({res}: an amount is not known)"
+                return f"held for {other_cfg['name']} ({res}: an amount is not known)"
             if have - need < other:
-                return (f"held for {other_cfg["name"]} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
+                return (f"held for {other_cfg['name']} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
                         f"would leave less than its {_fmt_amount(other)})")
     return ""
 
@@ -1481,7 +1490,7 @@ def upgrades_progress_line(cfg, info, suffix=""):
     level = info.get("level")
     bar = info.get("bar") or (cfg["costs"][0] if cfg["costs"] else "bar")
     level_text = "?" if level is None else str(level)
-    parts = [f"{level_text}/{cfg["level"]}",
+    parts = [f"{level_text}/{cfg['level']}",
              _cost_phrase(bar, info.get("bar_have"), info.get("bar_need"), info.get("bar_met")),
              _cost_phrase("gold", info.get("gold_have"), info.get("gold_need"), info.get("gold_met"))]
     return f"[TARGET] {cfg['name']}: {', '.join(parts)}{suffix}"

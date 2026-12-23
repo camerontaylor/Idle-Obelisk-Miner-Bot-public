@@ -1561,16 +1561,21 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
 
 
 def _saved_target_enabled() -> str:
-    """The target saved as armed in temp/targets.json, if the target_upgrade
-    workflow and that target are switched on. Covers the first minutes after a bot
+    """The target saved as armed in temp/targets.json, if that target is
+    switched on and a workflow that runs the list (step `build_targets`) is
+    too. Covers the first minutes after a bot
     restart, before the target step has run once and set the hold again
     (2026-12-03 20:35: Auto-Prestige ran 24 s before it and threw away
     10 min of Obsidian). Also a target that gave up its floor to a star buff
     or the Veinmorpher (targets.yield_floor) stays saved and keeps holding.
-    Turning the workflow or the target off frees prestige."""
+    Turning the workflow, the step or the target off frees prestige."""
     from features import target_queue, targets
     name = targets._armed_saved()
-    if not name or not (state.workflows.get("target_upgrade") or {}).get("enabled"):
+    runs = any((state.workflows.get(slug) or {}).get("enabled")
+               and any(isinstance(st, dict) and st.get("type") == "build_targets" and not st.get("_disabled")
+                       for st in wfd.get("steps") or [])
+               for slug, wfd in (cfg_wf.WORKFLOWS or {}).items())
+    if not name or not runs:
         return ""
     try:
         return name if target_queue.find(name) else ""

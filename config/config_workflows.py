@@ -2112,18 +2112,25 @@ def _translate_old_workflow(slug, workflow, inactive):
     workflow["triggers"] = triggers
 
 
-def _drop_target_steps(steps):
-    """(steps without the old `target_upgrade` ones, how many were dropped)."""
-    out, dropped = [], 0
+def _drop_target_steps(steps, replace):
+    """(steps without the old `target_upgrade` ones, how many were dropped).
+    With `replace`, one `build_targets` step takes the place of the first in
+    each list, switched off when all of that list's were."""
+    out, dropped, new = [], 0, None
     for step in steps if isinstance(steps, list) else []:
         if isinstance(step, dict) and step.get("type") == "target_upgrade":
             dropped += 1
+            if replace and new is None:
+                new = {"type": "build_targets", "_disabled": True}
+                out.append(new)
+            if new is not None and not step.get("_disabled"):
+                new.pop("_disabled", None)
             continue
         if isinstance(step, dict) and step.get("type") == "if":
             for holder, key in [(b, "steps") for b in step.get("branches") or [] if isinstance(b, dict)] \
                     + [(step, "else_steps")]:
                 if holder.get(key):
-                    holder[key], n = _drop_target_steps(holder[key])
+                    holder[key], n = _drop_target_steps(holder[key], replace)
                     dropped += n
         out.append(step)
     return out, dropped
@@ -2131,14 +2138,13 @@ def _drop_target_steps(steps):
 
 def _retire_target_steps(data):
     """Until 2026-12-23 each target was a `target_upgrade` step. The targets now
-    are the list config/build_targets.json, and the workflow has one step."""
+    are the list config/build_targets.json, and the workflow has one step. Other
+    workflows only lose theirs: a step there ran one target, not the list."""
     for slug, workflow in data.items():
         if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
             continue
-        workflow["steps"], dropped = _drop_target_steps(workflow["steps"])
+        workflow["steps"], dropped = _drop_target_steps(workflow["steps"], slug == "target_upgrade")
         if dropped:
-            if slug == "target_upgrade":
-                workflow["steps"].append({"type": "build_targets"})
             warnings.warn(f"workflow {slug}: {dropped} target_upgrade step(s) dropped; targets are now "
                           "listed in config/build_targets.json (docs/BUILD_TARGETS.md)", RuntimeWarning)
 

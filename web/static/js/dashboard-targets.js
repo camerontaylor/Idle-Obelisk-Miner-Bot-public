@@ -18,6 +18,7 @@ let tgtRows = [], tgtCatalog = [];
 const tgtOpen = new Set();          /* upgrades whose options are shown */
 const tgtTimers = {};               /* upgrade -> stepper timer */
 let tgtSaving = 0, tgtPointerDown = false, tgtDrag = null;
+let tgtNext = null, tgtDrawTimer = 0;   /* an answer that waits until the rows are free */
 
 const tgtRow = upgrade => tgtRows.find(row=>row.upgrade===upgrade);
 
@@ -165,9 +166,22 @@ function tgtShow(data){
   tgtRender();
 }
 
+/* Draw an answer (null: the saved values again) once nothing is in use. */
+function tgtDrawWhenFree(data){
+  if(data) tgtNext=data;
+  if(tgtDrawTimer) return;
+  if(tgtBusy()){
+    tgtDrawTimer=setTimeout(()=>{tgtDrawTimer=0;tgtDrawWhenFree(null);},100);
+    return;
+  }
+  const next=tgtNext;
+  tgtNext=null;
+  if(next) tgtShow(next); else tgtRender();
+}
+
 function loadTargets(){
-  if(tgtBusy()) return;
-  fetch('/api/targets',{cache:'no-store'}).then(r=>r.json()).then(data=>{if(!tgtBusy()) tgtShow(data);}).catch(()=>{});
+  if(tgtBusy()||tgtDrawTimer) return;
+  fetch('/api/targets',{cache:'no-store'}).then(r=>r.json()).then(data=>{if(!tgtBusy()&&!tgtDrawTimer) tgtShow(data);}).catch(()=>{});
 }
 
 /* ---------- changes ---------- */
@@ -177,12 +191,12 @@ function tgtSend(method,path,body,said){
     .then(r=>r.json()).finally(()=>{tgtSaving--;}).then(data=>{
       if(!data.ok) throw new Error(data.error||'not saved');
       if(said) showToast(said);
-      if(!tgtSaving&&!tgtDrag&&!Object.keys(tgtTimers).length) tgtShow(data);
+      tgtDrawWhenFree(data);
       return true;
     }).catch(error=>{
       showToast(`Not changed: ${error.message||error}`,true);
       document.querySelectorAll('#card-targets .tgt-row').forEach(el=>{el._html=null;});   /* show the saved values again */
-      tgtRender();
+      tgtDrawWhenFree(null);
       return false;
     });
 }
@@ -295,19 +309,21 @@ function tgtAddFields(){
   show('tgt-add-ore-row',!!item&&item.needs_ore);
   show('tgt-add-current-row',!!item&&!item.needs_ore&&item.cap>1&&!item.level_from_game);
   document.getElementById('tgt-add-level').value=item?item.cap:'';
+  document.getElementById('tgt-add-current').value='';
 }
 
 function addTarget(){
   const value=id=>document.getElementById(id).value.trim(), upgrade=value('tgt-add-upgrade');
   const item=tgtCatalog.find(i=>i.upgrade===upgrade);
   if(!item) return;
-  const target={upgrade}, current=Number(value('tgt-add-current'))||0;
+  const target={upgrade}, current=value('tgt-add-current');
   if(item.needs_ore) target.ore=value('tgt-add-ore');
   else if(item.cap>1) target.level=Number(value('tgt-add-level'));
   if(value('tgt-add-where')==='top') target.position=0;
-  const ask=!item.needs_ore&&item.cap>1&&!item.level_from_game;
+  /* Left empty, the level already counted for this upgrade stays. */
+  const ask=!item.needs_ore&&item.cap>1&&!item.level_from_game&&current!=='';
   return tgtSend('POST','',target,`${item.label} added`).then(ok=>{
-    if(ok&&ask) return tgtSend('PUT','/'+encodeURIComponent(upgrade)+'/progress',{level:current});
+    if(ok&&ask) return tgtSend('PUT','/'+encodeURIComponent(upgrade)+'/progress',{level:Number(current)});
   });
 }
 

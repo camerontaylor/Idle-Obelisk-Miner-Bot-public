@@ -37,6 +37,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: migration and run order on a copy of the live progress and stats
   export, the Python and JavaScript suites, and the view in
   `tools/dashboard_preview.py` at 390 and 1400 px.
+- Review fixes (crq): an edit elsewhere in the list no longer releases the armed
+  target; a prestige during a broken hand edit is applied after the repair;
+  adding a target without a current level keeps the counted one; answers are
+  not drawn under a finger; two f-strings that Python 3.10 cannot parse.
 - Unverified in game: the first live pass, `collect_only`, `buy_only` on the
   Upgrades page, and the World 2 rows not targeted before (Bomb Damage, P.Dmg
   Per Statue, Exp Gain, both Ultra Crits, Bar Output, Omega Crit).

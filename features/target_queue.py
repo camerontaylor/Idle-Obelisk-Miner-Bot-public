@@ -15,6 +15,7 @@ from game import upgrade_catalog as catalog
 CHECK_EVERY_S = 300.0
 CHECK_EVERY_BUY_ONLY_S = 900.0
 ORDER_KEY = "_order"     # temp/targets.json: the list the armed target was picked from
+RUN_ENDED_KEY = "_list_run_ended"     # a prestige the unreadable list has not taken in yet
 
 _last_result = {}     # target name -> (result of its last look, time)
 _quiet = {}           # target name -> the queued/done line last logged
@@ -131,10 +132,22 @@ def missing_need(cfg):
 
 
 def _order(cfgs):
-    """What the owner asked for, apart from progress: the list order, and which
-    targets farm to which level."""
-    farming = sorted([cfg["name"], cfg["final_level"]] for cfg in cfgs if cfg["farm"])
-    return [farming, [t["upgrade"] for t in store.load()]]
+    """What the owner asked for, apart from progress: the farming targets in
+    list order (not by turns), each with its level."""
+    levels = {cfg["name"]: cfg["final_level"] for cfg in cfgs if cfg["farm"]}
+    names = [target_name(t) for t in store.load()]
+    return [[name, levels[name]] for name in names if name in levels]
+
+
+def _put_in_front(name, armed, before, now):
+    """The owner moved `name` ahead of `armed`, switched it on there, or
+    changed its level there. Edits to other targets do not count."""
+    def place(order):
+        names = [entry[0] for entry in order]
+        return names.index(name) < names.index(armed) if name in names and armed in names else None
+    if not place(now):
+        return False
+    return not place(before) or dict(map(tuple, before))[name] != dict(map(tuple, now))[name]
 
 
 def stale_hold(cfgs):
@@ -150,12 +163,12 @@ def stale_hold(cfgs):
         return f"{armed} is switched off or removed"
     if not cfgs[names.index(armed)]["farm"]:
         return f"{armed} only buys now"
-    saved = targets.saved(ORDER_KEY)
-    if saved is None or saved == _order(cfgs):
+    saved, now = targets.saved(ORDER_KEY), _order(cfgs)
+    if saved is None or saved == now:
         return ""
     for cfg in cfgs[:names.index(armed)]:
-        if cfg["farm"] and not targets.target_done(cfg) and not targets.waiting_nonbar(cfg["name"]) \
-                and not missing_need(cfg):
+        if cfg["farm"] and _put_in_front(cfg["name"], armed, saved, now) and not targets.target_done(cfg) \
+                and not targets.waiting_nonbar(cfg["name"]) and not missing_need(cfg):
             return f"the list changed: {cfg['name']} goes first"
     return ""
 
@@ -166,7 +179,7 @@ def idle():
     nothing broke the transmute+pulse presses and the drone pause."""
     try:
         cfgs = queue()
-        if stale_hold(cfgs):
+        if stale_hold(cfgs) or (targets.saved(RUN_ENDED_KEY) and not store.error()):
             return ""
         armed, counts = targets.armed_name(), {}
         for cfg in cfgs:
@@ -188,6 +201,8 @@ def run(screen, tap, sleep, log, cancelled=None, hit=None):
     hit = hit or (lambda text: None)
     try:
         store.ensure_file()
+        if targets.saved(RUN_ENDED_KEY) and not store.error():
+            after_prestige()
         cfgs = queue()
     except (OSError, ValueError) as exc:
         log(f"[WF] target_upgrade: {exc}")
@@ -233,11 +248,16 @@ def _log_once(name, line, log):
 
 
 def after_prestige():
-    """Per-prestige targets start again (config/build_targets.after_prestige)."""
+    """Per-prestige targets start again (config/build_targets.after_prestige).
+    While a hand edit is broken, only the list in use changes; the file
+    follows on the first pass after the edit is repaired."""
     try:
-        return store.after_prestige()
+        changed = store.after_prestige()
     except (OSError, ValueError):
+        targets._set_saved(RUN_ENDED_KEY, True)
         return []
+    targets._set_saved(RUN_ENDED_KEY, None)
+    return changed
 
 
 # --- progress saved under the old step names --------------------------------------

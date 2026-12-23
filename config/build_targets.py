@@ -297,11 +297,12 @@ def reorder(order):
 def after_prestige():
     """A new run: `level_this_prestige` ends, and a target that is not wanted
     every prestige switches off (it stays in the list, ready to be switched on
-    again). Returns the changed upgrade ids."""
+    again). Returns the changed upgrade ids. Raises ValueError while the file
+    is broken; the last good list in use is changed all the same."""
     with _lock:
         if path() is None:
             return []
-        targets, changed = _editable(), []
+        targets, changed = load(), []
         for target in targets:
             upgrade = catalog.BY_ID[target["upgrade"]]
             if not upgrade.resets:
@@ -312,6 +313,9 @@ def after_prestige():
                 target["enabled"] = False
             if target != before:
                 changed.append(upgrade.id)
+        if _cache["error"]:
+            _cache["targets"] = targets
+            raise ValueError(_cache["error"])
         if changed:
             save(targets)
         return changed

@@ -22,10 +22,11 @@ function view(rows, fetchReply) {
     fetch: (url, options) => { sent.push([options.method, url, JSON.parse(options.body)]);
       return fetchReply ? fetchReply() : Promise.resolve({json: () => ({ok: true, targets: rows})}); }});
   vm.runInContext(source, context);
-  vm.runInContext('tgtRender=()=>{};tgtShow=()=>{};', context);
+  const drawn = context.drawn = [];
+  vm.runInContext("tgtRender=()=>{drawn.push('render');};tgtShow=data=>{drawn.push(data.mark||'show');};", context);
   context.rows = rows;
   vm.runInContext('tgtRows=rows', context);
-  return {sent, toasts, context, run: code => vm.runInContext(code, context)};
+  return {sent, toasts, drawn, context, run: code => vm.runInContext(code, context)};
 }
 
 test('a change sends only its field; an unchanged or default value sends nothing', async () => {
@@ -74,6 +75,35 @@ test('no redraw while a finger is down, a field is edited or a save runs; a fail
   await saving;
   assert.equal(v.run('tgtBusy()'), false);
   assert.deepEqual(v.toasts, [['Not changed: offline', true]]);
+});
+
+test('an answer that comes while the rows are in use is drawn once they are free', async () => {
+  const input = {tagName: 'INPUT', closest: () => ({})};
+  const holds = [v => { v.run('tgtPointerDown=true'); return () => v.run('tgtPointerDown=false'); },
+                 v => { v.context.document.activeElement = input; return () => { v.context.document.activeElement = null; }; }];
+  for (const hold of holds) for (const ok of [true, false]) {
+    let answer;
+    const v = view([row('a')], () => new Promise(resolve => { answer = resolve; }));
+    const free = hold(v), saving = v.run("tgtSave('a','level',7)");
+    answer({json: () => ok ? {ok, mark: 'latest', targets: []} : {ok, error: 'refused'}});
+    await saving;
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.deepEqual([...v.drawn], []);
+    free();
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.deepEqual([...v.drawn], [ok ? 'latest' : 'render']);
+  }
+});
+
+test('adding a target sends a current level only when one was typed', async () => {
+  for (const [typed, puts] of [['', []], ['0', [{level: 0}]], ['4', [{level: 4}]]]) {
+    const v = view([]);
+    const fields = {'tgt-add-upgrade': 'a', 'tgt-add-level': '9', 'tgt-add-current': typed, 'tgt-add-where': 'end'};
+    v.context.document.getElementById = id => ({value: fields[id]});
+    v.run("tgtCatalog=[{upgrade:'a',label:'A',cap:9,needs_ore:false,level_from_game:false}]");
+    await v.run('addTarget()');
+    assert.deepEqual(v.sent.filter(s => s[0]==='PUT').map(s => s[2]), puts);
+  }
 });
 
 test('a row shows its level, chips and escaped text; per-prestige options only where they apply', () => {

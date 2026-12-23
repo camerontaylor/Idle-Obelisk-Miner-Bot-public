@@ -38,9 +38,9 @@ def _answer(change):
     @wraps(change)
     def route(*args, **kwargs):
         body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            body = {}
         try:
+            if not isinstance(body, dict) and request.method != "DELETE":
+                raise ValueError("expected a JSON object")
             _log(change(body, *args, **kwargs))
             return jsonify(_payload())
         except KeyError as exc:
@@ -64,6 +64,8 @@ def targets_get():
 @targets_bp.route("/api/targets/<upgrade>", methods=["PATCH"])
 @_answer
 def target_update(body, upgrade):
+    if not body:
+        raise ValueError("expected at least one {field: value}")
     store.update(upgrade, body)
     return f"{upgrade} " + ", ".join(f"{k}={v}" for k, v in body.items())
 
