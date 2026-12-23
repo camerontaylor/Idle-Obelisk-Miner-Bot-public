@@ -400,8 +400,9 @@ SETTINGS = (
                  'labelled yet (images/floors/signs) is never found; unread glyphs are kept in '
                  'temp/zodiac_unknown. Star floors whose sign is at its level cap (stats export) are skipped '
                  'unless they carry this sign',
+            # Keep in step with features/zodiac.py SIGNS (Ophiuchus discovered 2026-12-24).
             choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
-                     "sagittarius", "capricorn", "aquarius", "pisces")),
+                     "sagittarius", "capricorn", "aquarius", "pisces", "ophiuchus")),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "mine_holds", "off", "choice",

@@ -145,9 +145,11 @@ class MaxedSignTest(unittest.TestCase):
     def test_unread_glyph_counts_as_maxed_when_every_unnamed_sign_is(self):
         # 2026-12-22 12:26: floors 5, 9 and 46 read "?"; the nine named signs
         # lacked exactly the maxed gemini, capricorn and sagittarius.
+        # ophiuchus joined SIGNS on 2026-12-24, so it is one of the unnamed
+        # signs here too and has to be maxed for the elimination to hold.
         levels = {"aries": 15, "taurus": 15, "gemini": 20, "cancer": 15, "leo": 3, "virgo": 22,
                   "libra": 5, "scorpio": 34, "sagittarius": 15, "capricorn": 20, "aquarius": 4,
-                  "pisces": 2}
+                  "pisces": 2, "ophiuchus": 2}
         floors._sign_names = {3: "taurus", 5: None, 9: None, 12: "virgo", 17: "libra", 22: "aries",
                               26: "leo", 29: "aquarius", 36: "scorpio", 41: "cancer", 46: None,
                               55: "pisces"}
@@ -179,6 +181,46 @@ class MaxedSignTest(unittest.TestCase):
         with mock.patch.object(zodiac, "_read_levels", return_value={}), \
                 mock.patch.object(s, "STAR_SIGN", "any", create=True):
             self.assertEqual(floors.pick_sign([22, 46]), 46)
+
+    def test_a_bought_cap_level_un_maxes_every_star(self):
+        # Owner 2026-12-24: "Stars also got an extra max level." The super
+        # star upgrade "Star Level Caps" raises every cap, so a star sitting
+        # on its base cap must be chased again, and only one at the raised
+        # cap stays skipped.
+        levels = {"aries": 20, "gemini": 21, "leo": 3, "pisces": 3, "ophiuchus": 2}
+        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
+            self.assertEqual(zodiac.maxed_signs(levels, bonus=0),
+                             {"aries", "gemini", "leo", "pisces", "ophiuchus"})
+            # the live set on 2026-12-24: only the two at the raised cap stay skipped
+            self.assertEqual(zodiac.maxed_signs(levels, bonus=1), {"gemini", "pisces"})
+            self.assertEqual(zodiac.cap("aries", bonus=1), 21)
+            self.assertEqual(zodiac.cap("ophiuchus", bonus=1), 3)
+            self.assertIsNone(zodiac.cap("nosuchsign", bonus=1))
+
+    def test_cap_bonus_comes_from_the_super_star_upgrades(self):
+        export = {"stats": {"stars_super_star_upgrades_array": [5, 5, 5, 5, 6, 1, 0, 0]}}
+        self.assertEqual(zodiac.cap_bonus_from_export(export), 1)
+        # missing, short, unparsable or negative arrays mean "no bonus", so the
+        # base caps are used rather than a wrong cap
+        self.assertEqual(zodiac.cap_bonus_from_export({}), 0)
+        self.assertEqual(zodiac.cap_bonus_from_export({"stats": {}}), 0)
+        self.assertEqual(zodiac.cap_bonus_from_export(
+            {"stats": {"stars_super_star_upgrades_array": [1, 2]}}), 0)
+        self.assertEqual(zodiac.cap_bonus_from_export(
+            {"stats": {"stars_super_star_upgrades_array": "x"}}), 0)
+        self.assertEqual(zodiac.cap_bonus_from_export(
+            {"stats": {"stars_super_star_upgrades_array": [0] * 5 + [-3]}}), 0)
+
+    def test_ophiuchus_is_the_thirteenth_star(self):
+        # Discovered in game 2026-12-24 (Stargazing "Lvl 1/3", sighting floor
+        # 52); it is index 12 of the export array and needs a base cap, or a
+        # maxed Ophiuchus could never be skipped.
+        self.assertEqual(zodiac.SIGNS[12], "ophiuchus")
+        self.assertIn("ophiuchus", zodiac.BASE_CAPS)
+        levels = zodiac.levels_from_export(
+            {"stats": {"stars_star_level_array": [0] * 12 + [7] + [0] * 10}})
+        self.assertEqual(levels["ophiuchus"], 7)
+        self.assertIn("ophiuchus", zodiac.templates())
 
     def test_no_device_reads_no_export(self):
         self.levels.stop()

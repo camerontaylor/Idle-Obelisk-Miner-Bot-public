@@ -24,7 +24,8 @@ import numpy as np
 import config.settings as s
 
 SIGNS = ("aries", "taurus", "gemini", "cancer", "leo", "virgo",
-         "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces")
+         "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces",
+         "ophiuchus")
 SIGN_DIR = Path(s.IMG_DIR) / "floors" / "signs"
 UNKNOWN_DIR = Path(s.TEMP_DIR) / "zodiac_unknown"
 UNKNOWN_KEEP = 24
@@ -100,16 +101,27 @@ def save_unknown(crop, floor):
 
 # Stargazing wiki "Max Level (base)" (read 2026-12-18, v2.2.64). The stats
 # export's `stars_star_level_array` (23 entries, one per star) follows the
-# wiki's table order, whose first twelve are SIGNS: on 2026-12-06 the
-# discovered Libra and Aquarius read 0 at index 6 and 10, and Scorpio, chased
-# since 2026-12-13, is the highest (index 7). Cap bonuses (super star upgrade
-# "Star Level Caps +1", skill tree, pets, ...) raise these; none is seen yet
-# (no level above its base cap; Sagittarius stuck at 15 since 2026-12-18
-# 04:13 while parked on it). Owner 2026-12-18: a maxed star leaves the
-# Stargazing menu but still shows on the floors and wastes star time.
+# wiki's table order, whose first twelve are the zodiac and whose thirteenth
+# is Ophiuchus: on 2026-12-06 the discovered Libra and Aquarius read 0 at
+# index 6 and 10, and Scorpio, chased since 2026-12-13, is the highest
+# (index 7). Owner 2026-12-18: a maxed star leaves the Stargazing menu but
+# still shows on the floors and wastes star time.
+#
+# These are BASE caps. The effective cap is the base plus CAP_BONUS_INDEX of
+# `stars_super_star_upgrades_array` (the "Star Level Caps +1" super star
+# upgrade), so a bought cap level un-maxes every star at once; see cap_bonus.
+# Read in game 2026-12-24 07:51 with that upgrade at 1/2, and every one of the
+# thirteen agreed: the Stargazing Stars tab showed Aries 20/21, Taurus 20/21,
+# Leo 3/4, Virgo 25/26, Libra 17/21, Scorpio 45/51, Aquarius 8/11 and
+# Ophiuchus 1/3, and hid exactly the five at their cap (Gemini 21, Cancer 21,
+# Sagittarius 16, Capricorn 21, Pisces 3).
 BASE_CAPS = {"aries": 20, "taurus": 20, "gemini": 20, "cancer": 20, "leo": 3, "virgo": 25,
              "libra": 20, "scorpio": 50, "sagittarius": 15, "capricorn": 20, "aquarius": 10,
-             "pisces": 2}
+             "pisces": 2, "ophiuchus": 2}
+# "Star Level Caps +1" in `stars_super_star_upgrades_array`. The tab's order
+# read in game 2026-12-24: 0 Rainbow Vein Chance, 1 Double Contract Points,
+# 2 Experience Gain, 3 Item Duration, 4 Base Game Speed, 5 Star Level Caps.
+CAP_BONUS_INDEX = 5
 _levels_cache = {"mtime": None, "levels": {}}
 
 
@@ -120,6 +132,16 @@ def levels_from_export(data):
         return {name: int(float(arr[i])) for i, name in enumerate(SIGNS) if i < len(arr)}
     except (AttributeError, TypeError, ValueError):
         return {}
+
+
+def cap_bonus_from_export(data):
+    """The "Star Level Caps" upgrade level in a parsed stats export, which
+    raises every star's cap by that much (0 when the export has no array)."""
+    try:
+        arr = (data.get("stats") or {}).get("stars_super_star_upgrades_array") or []
+        return max(0, int(float(arr[CAP_BONUS_INDEX]))) if len(arr) > CAP_BONUS_INDEX else 0
+    except (AttributeError, TypeError, ValueError):
+        return 0
 
 
 def _read_levels():
@@ -135,13 +157,38 @@ def _read_levels():
     return _levels_cache["levels"]
 
 
-def maxed_signs(levels=None):
-    """The signs at their level cap (BASE_CAPS), which star chasing skips.
-    The STAR_SIGN choice is never skipped. Empty when no export is read."""
+def levels():
+    """{sign: level} from the latest stats export; {} without one."""
+    return _read_levels()
+
+
+def cap_bonus():
+    """How much every star's cap is raised right now, from the same export
+    the levels come from; 0 without one (so the base caps are used, which is
+    what the bot did before the bonus was read at all)."""
+    from features import game_data
+    data, _mtime = game_data.export_with_mtime()
+    return cap_bonus_from_export(data) if data is not None else 0
+
+
+def cap(name, bonus=None):
+    """The effective level cap of `name`, or None when it has no base cap."""
+    base = BASE_CAPS.get(name)
+    if base is None:
+        return None
+    return base + (cap_bonus() if bonus is None else bonus)
+
+
+def maxed_signs(levels=None, bonus=None):
+    """The signs at their effective level cap (BASE_CAPS plus the bought
+    "Star Level Caps" bonus), which star chasing skips. The STAR_SIGN choice
+    is never skipped. Empty when no export is read."""
     levels = _read_levels() if levels is None else levels
+    bonus = cap_bonus() if bonus is None else bonus
     keep = wanted()
     return frozenset(name for name, level in (levels or {}).items()
-                     if name != keep and name in BASE_CAPS and level >= BASE_CAPS[name])
+                     if name != keep and name in BASE_CAPS
+                     and level >= BASE_CAPS[name] + bonus)
 
 
 def wanted():
