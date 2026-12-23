@@ -517,12 +517,13 @@ Redesigned 2026-12-10 (owner: usable from a phone, pause is the most common
 action, "Why?" is seldom read, targets/modes/priorities without a restart).
 
 - **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): sticky top
-  bar with the run state, level, floor and five view tabs; one view at a time
+  bar with the run state, level, floor and six view tabs; one view at a time
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
   Views: **Home** (status tiles and runtime line, Strategy, Run settings,
   Game screen), **Workflows** (one unified list and Reload), **Log**,
+  **Resources** (balances with the game's names and icons),
   **Settings** (settings form with search, workflow editor), **More**
   (Notices, Statistics, Morning report, Why?, Watchers diagnostics, Incident
   viewer, Recognition inspector, Restart bot, Save incident). Touch screens
@@ -537,6 +538,19 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
+- **Resources** (`dashboard-resources.js`, `web/resources.py`,
+  `GET /api/resources`): gold, gems, level and XP, bomb charges, chests, points
+  and veins, ores and bars per world, stars (with their level from the stats
+  export). It is passive: it shows what other readers last stored, with the age
+  per card, also after a purchase, a failed scan or a prestige, when
+  `features/game_data.py` already treats the value as unknown. A tab not read
+  since the bot started says so. The tab fetches every 5 s only while it is
+  open. **Read all now** queues the `currency_panel` workflow, which opens the
+  Currencies panel in the game. A row the reader cannot name is shown last as
+  "Not named yet". The icons in `web/static/images/game/` are cut from the test
+  fixtures by `tools/cut_resource_icons.py`; after adding a row to
+  `currency_panel.TAB_ROWS`, run it and `tools/cut_currency_names.py`
+  (`tests/test_resources.py` checks that every row has its icon).
 - **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
   and Smart Craft use one fixed on-then-off order computed at page load, when
   the Workflows tab opens, or when row membership changes; running and queued
@@ -580,7 +594,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
-`tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
+`tests/test_resources.py` and `tests/test_dashboard_resources.cjs` (Resources
+tab), `tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
 Home line, shared hit fields, escaping, watcher diagnostics),
 `tests/test_dashboard_state.py` (trigger text, frame age, shared feature
 hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, live

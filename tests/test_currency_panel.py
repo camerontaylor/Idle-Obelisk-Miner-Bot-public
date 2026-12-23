@@ -80,6 +80,9 @@ EXPECTED = {
         ("aquarius", "4220"),
     ],
 }
+# Rows unlocked after the fixture above, on a newer frame (a toast covers its
+# Cloud Veins row): {tab: (frame, rows)}.
+NEWER = {"chests": ("panel_chests_jurassic.png", [("jurassic_veins", "22605")])}
 SLOTS = {"chests": (27, 17), "ores_w1": (26, 26), "ores_w2": (20, 20), "stars": (24, 12)}
 
 
@@ -101,12 +104,18 @@ class ReadRowsTests(unittest.TestCase):
                     else:
                         self.assertEqual(rows[slug], num(value), f"{tab}.{slug}")
 
+    def test_newer_rows_named_and_read(self):
+        for tab, (fixture, expected) in NEWER.items():
+            rows, _info = cp.read_rows(frame(fixture), tab)
+            for slug, value in expected:
+                self.assertEqual(rows.get(slug), num(value))
+
     def test_tab_rows_table(self):
         slugs = []
         for tab, expected in EXPECTED.items():
             with self.subTest(tab=tab):
                 self.assertEqual([slug for slug, _ in cp.TAB_ROWS[tab]],
-                                 [slug for slug, _ in expected])
+                                 [slug for slug, _ in expected + NEWER.get(tab, ("", []))[1]])
                 displays = [display for _, display in cp.TAB_ROWS[tab]]
                 self.assertTrue(all(displays))
                 self.assertEqual(len(set(displays)), len(displays))
@@ -466,7 +475,8 @@ class CloseHelperTests(unittest.TestCase):
             if score >= 0.9:
                 found.append((Path(path).name, ui_nav.where(gray)))
         self.assertEqual(sorted(found), [
-            ("panel_chests.png", "currency_panel"), ("panel_ores_w1.png", "currency_panel"),
+            ("panel_chests.png", "currency_panel"),
+            ("panel_chests_jurassic.png", "currency_panel"), ("panel_ores_w1.png", "currency_panel"),
             ("panel_ores_w2.png", "currency_panel"), ("panel_stars.png", "currency_panel"),
             ("stat_pages.png", "stat_pages"), ("stats_pages_1.png", "stat_pages"),
         ])

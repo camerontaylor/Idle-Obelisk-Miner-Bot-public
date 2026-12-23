@@ -35,6 +35,18 @@ FRAMES = {
 }
 
 
+# A row unlocked after its tab's frame above was taken, cut from a newer frame
+# (a toast covers another row of it, so it does not replace the full fixture).
+NEWER_ROWS = {"jurassic_veins": ("panel_chests_jurassic.png", "chests")}
+
+
+def newer_slot(slug):
+    """(frame image, (top, bottom)) of a NEWER_ROWS row: the last filled row
+    (counted from the top, the toast would shift the index)."""
+    img = cv2.imread(str(DATA / NEWER_ROWS[slug][0]))
+    return img, [slot for slot in cp.row_slots(img) if cp.row_label_mask(img, *slot) is not None][-1]
+
+
 def collect():
     """{slug: mask} from the labelled frames; a frame must show its tab."""
     found = {}
@@ -56,6 +68,9 @@ def collect():
             slug, _display = expected[filled]
             found[slug] = mask
             filled += 1
+    for slug in NEWER_ROWS:
+        img, slot = newer_slot(slug)
+        found[slug] = cp.row_label_mask(img, *slot)
     return found
 
 

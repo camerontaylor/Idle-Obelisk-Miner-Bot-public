@@ -2337,6 +2337,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             n = _bomb_count(img, name)
             if n is not None:
                 _last_early[name] = n
+                from features import metrics
+                metrics.record(f"bombs.{name}", n, log=False)     # with its own time (Resources tab)
     saving = ""
     if resource_min is not None:
         from features import targets

@@ -274,6 +274,12 @@ def forget_hud(*keys):
         _hud.pop(key, None)
 
 
+def hud_reading(key):
+    """(value, ts) of the last gold or gems read, however old; (None, 0.0) if
+    none. For display (web/resources.py); decisions use hud_value."""
+    return _hud.get(key, (None, 0.0))
+
+
 def hud_value(key, max_age_s=None, now=None):
     """Gold or gems from the last level scan, or None (unread, stale, or read
     before the last prestige)."""
