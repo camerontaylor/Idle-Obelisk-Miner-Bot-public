@@ -114,7 +114,7 @@ def peer_may_read_state() -> bool:
     opening the dashboard from a link on another site is a top-level navigation
     and must still arrive at a working dashboard. An allowed peer therefore gets
     the state however it navigated here; a peer outside the rule gets the bare
-    shell, which then loads its state over the socket (or shows Offline)."""
+    shell, and its socket is refused too, so it shows Offline."""
     try:
         return _public_access_enabled() or _is_private_or_local_ip(_get_client_ip())
     except Exception:
