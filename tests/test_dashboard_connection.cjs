@@ -232,6 +232,20 @@ test('a waiting command expires by the clock while the page is hidden or asleep'
   assert.deepEqual(d.sent, []);
 });
 
+test('flushing the queue starts the confirmation window only for a waiting pause', () => {
+  for (const [queued, expected] of [['wf_auto:lootbugs', 0], ['automation_resume', 1]]) {
+    const d = dashboard();
+    let started = 0;
+    d.context.pauseCommandSent = () => started++;
+    d.up();
+    d.down();
+    d.context.cmd(queued);
+    d.up();
+    assert.deepEqual(d.sent, [queued]);
+    assert.equal(started, expected);      // an already-sent pause keeps its own deadline
+  }
+});
+
 test('the state in the page is rendered before the socket connects', () => {
   const d = dashboard();
   const rendered = [];

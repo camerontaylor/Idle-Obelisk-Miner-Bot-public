@@ -42,7 +42,9 @@ function connectionUp(){
   const waiting=queuedCommands;
   queuedCommands=[];
   waiting.forEach(q=>socket.emit('command',{cmd:q.command}));
-  if(typeof pauseCommandSent==='function') pauseCommandSent();
+  // Only a pause or resume that was waiting starts its confirmation window now;
+  // one already sent keeps the deadline it got then.
+  if(waiting.some(q=>/^automation_/.test(q.command)) && typeof pauseCommandSent==='function') pauseCommandSent();
 }
 /* Repeated failures keep the first deadline. A hidden page has none: its timers
    are frozen and would report offline at the moment the page is opened again. */

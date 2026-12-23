@@ -102,8 +102,11 @@ whenever it is left). The page carries the bot's state, a page that comes back
 into view reconnects at once, and a command given before the socket is up waits
 for it. *Offline* appears only after 8 s without a connection
 (`OFFLINE_AFTER_MS` in `dashboard-core.js`) or when the server refuses it.
-Waiting commands are then dropped with a message, so a pause never arrives
-unexpectedly later. Tests: `test_dashboard_connection.cjs`.
+A waiting command is dropped with a message once it is older than that same
+8 s, whether or not *Offline* is showing: on the failed deadline, when the page
+comes back into view, and before a reconnection flushes the queue. So a pause
+never arrives unexpectedly later, and a dropped pause or resume also clears the
+button's pending state. Tests: `test_dashboard_connection.cjs`.
 
 ## Settings Without a Restart
 
