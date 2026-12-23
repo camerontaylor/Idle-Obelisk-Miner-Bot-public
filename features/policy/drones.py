@@ -23,7 +23,7 @@ names the rows, top row wins):
    0 golden clear    - a golden rainbow floor is being cleared and
                        `drones.chain_clear` is on: the Plenty pair, urgent
                        (worn before the clear fires)
-   1 vein_farm       - a target_upgrade step is locked on its vein zone's
+   1 vein_farm       - a build target is locked on its vein zone's
                        last floor farming the short veins (state.target_veins;
                        owner 2026-12-19): Veinseeker + Void, in every protocol
                        that swaps suits

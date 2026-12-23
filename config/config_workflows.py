@@ -178,33 +178,6 @@ def _page_open(page):
     return {'kind': 'template_visible', 'template': tpl, 'roi': list(roi), 'threshold': thr}
 
 
-def _workshop_w3_batches():
-    """Owner 2026-12-20: "Add all 3 of the workshop upgrades as targets. In
-    batches of 5" (at most 5 levels of each row, then the next 5 of each).
-    Workshop World 3 rows (tests/data/targets/workshop_w3_pickaxe_damage_0_33.png,
-    all at level 0): Bomb Damage 0/28 (Omeletite/Resinite/Impactium 75e9),
-    Morph Chance 0/33 (Resinite/Impactium/Tricerastone 2.1/3.1/4.1e12),
-    Pickaxe Damage 0/33 (Arcusite/Phalanxite/Guardium 5.1/4.1/3.1e12). Each
-    round runs cheapest first (a step waits while an earlier one is
-    unfinished, and Pickaxe Damage needs Guardium from floor 84). The step
-    name carries the level the batch ends at; Workshop targets count their own
-    purchases per name, so each batch buys `purchases` levels."""
-    rows = [('Bomb Damage', 'workshop_w3_bomb_damage_tpl', 'Omeletite,Resinite,Impactium', 28),
-            ('Morph Chance', 'workshop_w3_morph_chance_tpl', 'Resinite,Impactium,Tricerastone', 33),
-            ('Pickaxe Damage', 'workshop_w3_pickaxe_damage_tpl', 'Arcusite,Phalanxite,Guardium', 33)]
-    steps = []
-    for start in range(0, max(cap for *_, cap in rows), 5):
-        for label, tpl, costs, cap in rows:
-            if start >= cap:
-                continue
-            end = min(start + 5, cap)
-            steps.append({'type': 'target_upgrade', 'name': f'Workshop W3 {label} {end}',
-                          'page': 'workshop', 'row_template': f'workflows/targets/{tpl}',
-                          'costs': costs, 'purchases': end - start, 'min_charges': 1700,
-                          'check_every_s': 300})
-    return steps
-
-
 def _close_menu(note, timeout_s=0.8):
     """Close what is open: the menu pages' shared X, else the HUD panels' own
     X (owner 2026-12-18: the Currencies and Stat Pages panels close wherever a
@@ -939,344 +912,15 @@ WORKFLOWS = {
         ],
     },
     'target_upgrade': {
-        'description': 'Targeted upgrade: once Plenty+Transmuter charges are banked, hold prestige, farm the bars of one Workshop / Construct Research row on the best floor (Transmuter on auto-fire, pickaxe-only buying) and buy it (features/targets.py, features/ore_map.py)',
+        'description': 'Build targets: collects the costs of the first unfinished target (prestige held, best floor, Transmuter on auto-fire, pickaxe-only buying) and buys it. The list is on the Targets view, or config/build_targets.json (docs/BUILD_TARGETS.md)',
         'enabled_default': True,
         'triggers': [{'every_s': 60, 'variance_pct': 0}],
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',
-        'name': 'Targeted Upgrade',
+        'name': 'Build Targets',
         'order': 8,
-        'steps': [
-            # Run in order; a step waits while an earlier one is unfinished (purchases
-            # counted per name in temp/targets.json). Owner 2026-12-03: World 1 Workshop
-            # first (bought 19:53), then the Gild (gems met 20:00), then the Deepsea
-            # veins (early World 2 collection); World 2 Workshop rows after that.
-            # Owner 2026-12-03 20:55: bank a large stockpile before a farming task
-            # starts (about 1700 Plenty+Transmuter; cap 1061 per bomb) - the Gild
-            # armed at 1456 ran out of charges and farms slowly.
-            # Owner 2026-12-21: "Add this star [Super Star 10x Chance] as target. Front of
-            # queue. Then the jurassic zone unlock." Both are paid in Volcano veins (the red
-            # totem, the same icon as the World 3 Monument's Volcano line), farmed on floor
-            # 70; at the top of the list so they go before every unfinished step.
-            # - Stargazing -> Upgrades row 2 "Super Star 10x Chance" 9/20, Volcano veins
-            #   740e3/1.00e6 (tests/data/targets/stargazing_upgrades_super_star_10x_unmet.png).
-            #   The export lists the Stargazing upgrade levels in stars_regular_upgrades_array
-            #   (index 0 = Telescope 13, index 6 = this row, 9 on 2026-12-21): 10 = bought.
-            # - Construct Research "Unlock Jurassic Zone Veins": Volcano veins 740e3/5.50e6,
-            #   Omeletite and Resinite 750e9 each (tests/data/targets/
-            #   research_jurassic_veins_unmet.png); vein_researched_array 11 -> 12.
-            # Owner 2026-12-22: "continue the super star x10 till done": level 10 was
-            # bought 2026-12-21 12:35; the row's cap is 20, so ten more (the export
-            # stops it at 20 whatever the counted purchases say).
-            {'type': 'target_upgrade', 'name': 'Super Star 10x Chance 20', 'page': 'stargazing_upgrades',
-             'row_template': 'workflows/targets/stars_super_star_10x_tpl', 'veins': 'Volcano',
-             'costs': '-', 'purchases': 10, 'min_charges': 1700, 'check_every_s': 300,
-             'export_key': 'stars_regular_upgrades_array[6]', 'export_done_at': 20,
-             # Owner 2026-12-22: "This is one of the targets that changes per level"
-             # (Lvl 12/20, cost 1.09e6/2.21e6 Jungle veins). Wiki Stargazing table
-             # (read 2026-12-22): levels 11-19 odd cost Jungle Vein, 12-20 even
-             # Volcano Vein (level 13: 2213318, as in the game). The level is the
-             # export's, refreshed when older than 15 min, plus the bot's own buys.
-             'veins_by_level': '11:Jungle,12:Volcano,13:Jungle,14:Volcano,15:Jungle,'
-                               '16:Volcano,17:Jungle,18:Volcano,19:Jungle,20:Volcano',
-             'export_max_age_s': 900},
-            {'type': 'target_upgrade', 'name': 'Unlock Jurassic Zone Veins', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_jurassic_veins_tpl', 'veins': 'Volcano',
-             'costs': '-,Omeletite,Resinite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
-             'export_key': 'vein_researched_array', 'export_done_at': 12},
-            # Owner 2026-12-09: "Stay mining demonite until the challenge completes" (Extreme
-            # Challenge 2, Mine 666e6 Demonite Ore). A challenge target: holds prestige, farms
-            # Demonite's best floor (18, 50%) with Plenty, done at the yellow menu dot.
-            # 09:40: only while Plenty has charges - start at 300 (min_charges), let go at 0.
-            {'type': 'target_upgrade', 'name': 'Challenge: 666e6 Demonite Ore', 'page': 'challenge',
-             'costs': 'Demonite', 'purchases': 1, 'min_charges': 300, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Transmuter Bomb Multi 9x>10x', 'page': 'workshop',
-             'row_template': 'workflows/targets/workshop_transmuter_bomb_multi_tpl',
-             'costs': 'Beepboopium,Radion-73,Cranium', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Gild Statue (World 1)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl',
-             'costs': '-,Obsidian,-', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Unlock Deepsea Zone Veins', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_deepsea_veins_tpl',
-             'costs': '-,Lapis,Quartz', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Construct Research after the Deepsea unlock (bought 2026-12-04 00:40): gems
-            # 500 (met at 1070), Glacialite + Twinklestone bars 85.2m each (icons: blue
-            # ice shard, pink star; Deepsea ores 45-48, 50/50 on floor 48).
-            {'type': 'target_upgrade', 'name': 'Deepsea Vein Spawn Rate 2x', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_deepsea_spawn_rate_tpl',
-             'costs': '-,Glacialite,Twinklestone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-04 11:00: next target the Megabomb upgrades. Workshop World 2 row
-            # "Megabomb Damage Mark - 2x > 3x", level 1/7 on 2026-12-04 (6 to buy). Costs
-            # (icons pink star, grey, lavender): Twinklestone 663k/2.60m (short; floors
-            # 47-48), Sandcasium 12.1m/2.47m and Clamite 23.6m/2.34m (met); the cost grows
-            # per level. Before the vein-bound Gild 3 / Beach so it arms first. Checked every
-            # 2 min (bars only, they farm fast), 30 s after each purchase.
-            {'type': 'target_upgrade', 'name': 'Megabomb Damage Mark', 'page': 'workshop',
-             'row_template': 'workflows/targets/workshop_megabomb_damage_mark_tpl',
-             'costs': 'Twinklestone,Sandcasium,Clamite', 'purchases': 6, 'min_charges': 1700, 'check_every_s': 120},
-            # Owner 2026-12-04 13:45: all the World 2 Workshop rows. "Bomb Damage +315% >
-            # +350%" 9/24 (15 to buy): Lapis, Quartz, Glacialite (icons blue swirl, pink
-            # capsule, blue shard; floors 43-48). "Chance for Transmuter to apply a Bomb of
-            # Plenty effect +25%" 0/1, two-line label (template on line 1, label_dy 20):
-            # icons yellow-black, red, white = Thunderstone, Crabrock, Hailstone by the ore
-            # order (INFERRED; floors 51-56), 44.4m / 22.2m / 11.1m.
-            {'type': 'target_upgrade', 'name': 'Workshop Bomb Damage', 'page': 'workshop',
-             'row_template': 'workflows/targets/workshop_bomb_damage_tpl',
-             'costs': 'Lapis,Quartz,Glacialite', 'purchases': 15, 'min_charges': 1700, 'check_every_s': 120},
-            {'type': 'target_upgrade', 'name': 'Transmuter applies Plenty', 'page': 'workshop',
-             'row_template': 'workflows/targets/workshop_transmuter_plenty_chance_tpl', 'label_dy': 20,
-             'costs': 'Thunderstone,Crabrock,Hailstone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 120},
-            # Third gild (wiki Construct "Gilded Statue Costs", read 2026-12-03, matches
-            # the game's 8960 / 595m / 1400): Virtual veins 8.96k, VR-Demonite bars
-            # 595.73m (floors 21-24, 80% on 23), 1400 gems. Owner 2026-12-03 22:30:
-            # gems may be spent on gilds. Veins and gems short -> waits, prestige free.
-            {'type': 'target_upgrade', 'name': 'Gild Statue 3 (VR-Demonite)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Virtual',
-             'costs': '-,VR-Demonite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Next gild (Gild 4, Space veins + Meteorite, was bought outside the bot's
-            # count). The game's row on 2026-12-05 17:56: Cloud veins 10553/15143,
-            # Angelite bars 1.45b/1.25b (met), gems 1002/1600 (wiki row 5: Cloud
-            # 15.12k, Angelite 1.25b, 1600). Owner 2026-12-05 20:40: star chasing with
-            # the Cloud star floors (31-36) first, for this gild's veins.
-            {'type': 'target_upgrade', 'name': 'Gild Statue 5 (Angelite)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Cloud',
-             'costs': '-,Angelite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Research row 1 after the Deepsea unlock: Deepsea veins 11275 + two 125m bars.
-            # Bar names INFERRED from the pattern (a zone unlock costs the previous zone's
-            # veins + the new zone's first two ores: Deepsea = Atomic veins + Lapis +
-            # Quartz), icons grey and lavender: Sandcasium + Clamite, 50/50 on floor 50.
-            # Check the crop in temp/targets/ once it farms. Waiting for veins does not
-            # block the queue (waiting_nonbar).
-            # Owner 2026-12-06: its Deepsea veins come from the Deepsea star floors
-            # (43-48, World 2), so `veins` makes star following prefer them.
-            {'type': 'target_upgrade', 'name': 'Unlock Beach Zone Veins', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_beach_veins_tpl', 'veins': 'Deepsea',
-             'costs': '-,Sandcasium,Clamite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-07: a targeted build for the current and future statue
-            # gilds. Gild 5 was bought 2026-12-07 07:4x; Gilds 6-9 follow the wiki
-            # Construct "Gilded Statue Costs" order (rows 3 and 5 matched the game):
-            # 6 Atomic veins 19.66k + Radion-73 1.82b + 1700 gems; 7 Stone 25.55k +
-            # Copper 2.63b + 1800; 8 Virtual 33.22k + VR-Tin 3.82b + 1900; 9 Atomic
-            # 43.19k + Enemite 5.54b + 2000. Each cost box is read by colour, so a
-            # wrong bar name only picks the wrong farm floor. Statue steps queue in
-            # order even while one waits for veins/gems (the page shows one gild).
-            # A gild bought by hand shifts the names by one: add it to targets.json.
-            {'type': 'target_upgrade', 'name': 'Gild Statue 6 (Radion-73)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Atomic',
-             'costs': '-,Radion-73,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Gild Statue 7 (Copper)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Stone',
-             'costs': '-,Copper,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Gild Statue 8 (VR-Tin)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Virtual',
-             'costs': '-,VR-Tin,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            {'type': 'target_upgrade', 'name': 'Gild Statue 9 (Enemite)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Atomic',
-             'costs': '-,Enemite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-11 ~19:50: the Jungle unlock first. Seen 19:45 (Research row 1):
-            # Valley veins 79275/385e3, two bars 2.85e9 each (icons yellow-blue cone, coconut
-            # shell = Macawrock + Cocore, the zone's first two ores by the unlock pattern;
-            # floors 61-62). Bars first, then the Valley veins on floor 60 (Veinmorpher).
-            # 21:05: switched off for now (owner: "Floor 65 first", DEEP_HOLD_FLOOR 65 for the
-            # triple contract upgrade); turn back on after that.
-            {'type': 'target_upgrade', 'name': 'Unlock Jungle Zone Veins', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_jungle_veins_tpl', 'veins': 'Valley',
-             'costs': '-,Macawrock,Cocore', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # "Jungle Vein Spawn Rate 2x" (Research row 2, Rafflenium + Carnivorian) was
-            # removed 2026-12-16: owner confirmed it bought. Its label template stays
-            # (tests/test_targets.py reads it).
-            # Owner 2026-12-19 ~10:10: "Add the [Volcano] veins upgrade as a target, at the
-            # front of current queue ... using Jungle [veins]. Include targeting fetching the
-            # veins." Research row 1 since the Jungle spawn rate (stats export 09:19:
-            # vein_researched_array 10, vein_2x_spawn_array 10). Seen 2026-12-12 14:03
-            # (tests/data/targets/research_jungle_spawn_rate_unmet.png, row 1): Jungle veins
-            # 38/585e3, two bars 8.55e9 each (icons orange shell, dark log = Infernite +
-            # Blood-Onyx, the zone's first two ores by the unlock pattern, INFERRED; floors
-            # 67-70). Short bars are farmed first, then the Jungle veins on floor 66
-            # (`veins`, vein_farm_floor). The first unfinished step, so it arms before the
-            # Platinize 9 farm (that one queues behind it).
-            {'type': 'target_upgrade', 'name': 'Unlock Volcano Zone Veins', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_volcano_veins_tpl', 'veins': 'Jungle',
-             'costs': '-,Infernite,Blood-Onyx', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
-             # 2026-12-19: the export counts the zone vein research bought (7 after
-             # Deepsea, 9 after Valley, 10 after Jungle): 11 = Volcano bought.
-             'export_key': 'vein_researched_array', 'export_done_at': 11},
-            # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
-            # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
-            # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,
-            # Adamant 6.30e12, 2500 gems (wiki order; the statue is random, the cost row fixed).
-            # Rows 2-9 follow the wiki table (docs/OBELISK_PLAN.md Stage D); add them when 1 is done.
-            # Owner 2026-12-13 ~23:10: the costs are gathered by the star preference
-            # (STAR_PREFER_ZONE stone_2_7), so the step only buys (farm: false, no holds);
-            # once bought, star tracking goes to the deepest floors and the Veinmorpher
-            # (its suits: Void + Elixir) goes back before Plenty.
-            {'type': 'target_upgrade', 'name': 'Platinize Statue 1 (Stone)', 'page': 'construct_platinize',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Stone',
-             'costs': '-,Tin,Copper,Mithril,Adamant,-', 'purchases': 1, 'min_charges': 1700,
-             'check_every_s': 900, 'farm': False,
-             'on_done': {'stars': {'STAR_PREFER_ZONE': 'deepest'}, 'bombs': {'PLENTY_FIRST': 'off'}}},
-            # Owner 2026-12-17 ~18:40: "Add the next statue platinize as a target"; "just need
-            # to farm singularity until it is finished then buy". Stats export 18:18: three
-            # statues platinized (statue_0/6/7_set1 = 3), so this is the 4th: wiki row 4
-            # Space 250k; Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t;
-            # 3250 gems. Farms (no `farm: False`): the unmet bar's best floor, then buys.
-            {'type': 'target_upgrade', 'name': 'Platinize Statue 4 (Space)', 'page': 'construct_platinize',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Space',
-             'costs': '-,Lunarium,Earth-C-137,Meteorite,Singularity,-', 'purchases': 1,
-             'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-18 ~23:05: "Ensure remaining platinizing statues are set to be
-            # built when resources permit". Stats export 19:35/20:47: 7 of 9 statues
-            # platinized (statue_*_set1 = 3; statues 2 and 3 gilded only); the 7th (Deepsea,
-            # Lapis-Twinklestone) was built by the owner. The cost row follows the count
-            # (wiki order), so rows 8 and 9 remain. Buy-only (farm: False, like Platinize 1):
-            # each buys once every cost box shows met and holds no floor or prestige; the
-            # Statues tab shows only the next platinize, so 9 waits behind 8.
-            # Row 8: Beach 650k veins; Sandcasium 3.18t, Clamite 2.92t, Thunderstone 2.66t,
-            # Crabrock 2.48t; 4250 gems.
-            {'type': 'target_upgrade', 'name': 'Platinize Statue 8 (Beach)', 'page': 'construct_platinize',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Beach',
-             'costs': '-,Sandcasium,Clamite,Thunderstone,Crabrock,-', 'purchases': 1,
-             'min_charges': 1700, 'check_every_s': 900, 'farm': False},
-            # Row 9: Valley 850k veins (World 3), Tin 10q, Frostbite 3.47t, Icebloom 3.33t,
-            # Pinguinus 3.08t; 4500 gems. Owner 2026-12-19 ~05:00: "Target resource collection
-            # for the final statue (tin collection)": farms (no `farm: False`) the unmet bars'
-            # best floor (Tin: floor 1, as the Plat Strat guide does), also while only the
-            # gems are short (`gems_short_ok`; ~390 of 4500 after Platinize 8 at 04:01).
-            # Owner 2026-12-19: the next two targets (Platinize 9, first queued here,
-            # was moved to the end of the queue the same day). Read in game
-            # 2026-12-19 11:3x (tests/data/targets/research_volcano_spawn_rate_unmet.png):
-            # Research row "Volcano Vein Spawn Rate 2x": gems 419/900, Cyrogem
-            # 5.07e9/8.75e9, Pinnaclite 3.21e9/8.75e9 (gem box first). The export's
-            # vein_2x_spawn_array is 10 after Jungle, so 11 = bought.
-            {'type': 'target_upgrade', 'name': 'Volcano Vein Spawn Rate 2x', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_volcano_spawn_rate_tpl',
-             'costs': '-,Cyrogem,Pinnaclite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
-             'gems_short_ok': True, 'export_key': 'vein_2x_spawn_array', 'export_done_at': 11,
-             'export_max_age_s': 3600},
-            # Monuments tab (tests/data/targets/monuments_world3_unmet.png): World 3
-            # Monument, Valley veins 6.07e6/750e3, Jungle 137e3/750e3, Volcano
-            # 7113/750e3, gems 419/7500 (Obelisk 42 reached). Veins only, so no
-            # Plenty/Transmuter bank; the last short zone is farmed first (owner:
-            # last missing resource), gems come meanwhile.
-            {'type': 'target_upgrade', 'name': 'World 3 Monument', 'page': 'construct_monuments',
-             'row_template': 'workflows/targets/monuments_build_cost_tpl', 'veins': 'Valley,Jungle,Volcano',
-             'costs': '-,-,-,-', 'purchases': 1, 'min_charges': 0, 'check_every_s': 300,
-             'gems_short_ok': True,
-             # Built 2026-12-20 02:20:49 (the Build tap was followed by the full-screen
-             # "WORLD 3 UNLOCKED!" celebration, so the purchase was not counted); the
-             # export's worlds_unlocked was 2 before, so 3 = built.
-             'export_key': 'worlds_unlocked', 'export_done_at': 3},
-            # Owner 2026-12-16 (docs/UPGRADE_TARGETS.md): the page `upgrades`
-            # target "Triple Contract Chance 17" (owner: level 15 reached 10:20,
-            # then "boost the target to 17"; costs
-            # Rafflenium + gold, arm at deepest floor 72). Calibrated 2026-12-16
-            # at level 177: the w2_triple_contract icon crop (images/workflows/
-            # menu/this_prestige/upgrades/rows/) and the Buy control at
-            # (760, row top + 48) were measured on
-            # tests/data/metrics/upgrades_w2_triple_contract_2_20.png.
-            {'type': 'target_upgrade', 'name': 'Triple Contract Chance 17',
-             'page': 'upgrades', 'row': 'w2_triple_contract', 'level': 17,
-             'costs': 'Rafflenium', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-16: "Add another target to reach level 20 of fuel save
-            # chance", then "Make it lvl 15". World 2 row "Fuel Save Chance" (+0.15%/level, cap 50, unlocks at
-            # player level 185), cost Infernite Bar + gold (wiki Upgrades; the bar icon
-            # matches). Crop w2_fuel_save_chance from the live 11:39 scan (row 1/50,
-            # tests/data/metrics/upgrades_w2_fuel_save_1_50.png). Queued behind Triple
-            # Contract 17. Levels 2-15 ~3.1e10 Infernite (formula fitted to 291e6 at 2).
-            # Owner 2026-12-16 ~13:45: "Switch fuel save chance goal to 13 (completed)".
-            {'type': 'target_upgrade', 'name': 'Fuel Save Chance 13',
-             'page': 'upgrades', 'row': 'w2_fuel_save_chance', 'level': 13,
-             'costs': 'Infernite', 'arm_floor': 72, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-17: "Add a new upgrade target, like the one that
-            # was for Triple Contract Chance. The new one is for Rainbow Vein
-            # Chance, and it should mine on floor 70 to collect the ore
-            # (because 71 has a speed penalty). Set target to 15 levels." World
-            # 2 row "Rainbow Vein Chance" (+0.25%/level, cap 30, unlocks at
-            # player level 195), cost Cyrogem Bar + gold (wiki Upgrades; live
-            # frame at level 196: 4/30, Cyrogem 495e6/1.56e9, gold
-            # 101e12/620e9). Crop w2_rainbow_vein_chance from that live frame
-            # (tests/data/metrics/upgrades_w2_rainbow_vein_chance_4_30.png).
-            # farm_floor 70: ore_map's best Cyrogem floor 71 drops Pinnaclite
-            # 80% (game speed -25%). Owner 2026-12-17 ~16:30: "Switch Rainbow
-            # Vein Chance target to 10 levels" (was 15).
-            {'type': 'target_upgrade', 'name': 'Rainbow Vein Chance 10',
-             'page': 'upgrades', 'row': 'w2_rainbow_vein_chance', 'level': 10,
-             'costs': 'Cyrogem', 'farm_floor': 70, 'arm_floor': 72,
-             'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-18: "Add a target for the final w2 upgrade, rainbow floor
-            # multi. Target L10." World 2 row "Rainbow Floor Multi" (unlocks at player
-            # level 200, reached 2026-12-18 ~21:10; Pinnaclite Bar + gold,
-            # docs/OBELISK_PLAN.md). Farms ore_map's best Pinnaclite floor (72).
-            # Crop w2_rainbow_floor_multi from the 21:28 live scan (row 4/40, Pinnaclite
-            # 3.49e9/2.23e9; tests/data/metrics/upgrades_w2_rainbow_floor_multi_4_40.png).
-            {'type': 'target_upgrade', 'name': 'Rainbow Floor Multi 10',
-             'page': 'upgrades', 'row': 'w2_rainbow_floor_multi', 'level': 10,
-             'costs': 'Pinnaclite', 'arm_floor': 72,
-             'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-18 ~22:40: "target floor 61 for mining until the current
-            # [challenge] is complete (it can be interrupted for star buffs)". A challenge
-            # target like the Demonite one: farms Macawrock's best floor (61, with Cocore)
-            # with Plenty on auto-fire, yields to star buffs, done at the yellow menu dot.
-            {'type': 'target_upgrade', 'name': 'Challenge: mine floor 61', 'page': 'challenge',
-             'costs': 'Macawrock', 'purchases': 1, 'min_charges': 300, 'check_every_s': 300},
-            # Owner 2026-12-20: "Add targets for the pickaxe upgrades on world 3, and
-            # also the first w3 pickaxe damage upgrade" (each to 10; owner choices:
-            # Workshop W3 Pickaxe Damage and the All Worlds Upgrade Pickaxe row). "After
-            # those are done the bot should continue delving floors to the end of W3"
-            # (settings STAR_CHASE_FROM_FLOOR 102: progression climbs before following
-            # stars). Measured on the 2026-12-20 frames (tests/data/metrics/
-            # upgrades_w3_pickaxe_damage_0.png, upgrades_all_pickaxe_92_171.png,
-            # tests/data/targets/workshop_w3_pickaxe_damage_0_33.png):
-            # - Upgrades World 3 row 1 "Pickaxe Damage" (+0.04x, cap 50, level 205):
-            #   level 0, Omeletite 1.13e9/8.07e9 (egg icon), gold 149e15/200e12. Omeletite
-            #   80% on floor 73 ("Health +600%").
-            # - Upgrade Pickaxe (All Worlds, 92/171): one bar cost, Omeletite
-            #   1.13e9/53.7e9 (the pickaxe takes the current world's first ore), no gold.
-            #   "10" read as ten more levels: 102.
-            # - Workshop World 3 "Pickaxe Damage" (+0.08x, 0/33): Arcusite, Phalanxite,
-            #   Guardium 5.10e12 / 4.10e12 / 3.10e12 at level 1, x1.2 per level (wiki
-            #   Workshop/Costs; the level-1 amounts and the Bomb Damage row's
-            #   Omeletite/Resinite/Impactium icons match the game). Levels 1-10: ~1.3e14 /
-            #   1.1e14 / 8.0e13. Guardium is farmed first (last missing, 50% on 84), so it
-            #   waits for the climb to floor 84.
-            # Owner 2026-12-20 ~08:30: Upgrade Pickaxe first ("This one first please").
-            # Owner ~11:35: the "tier 7" covers this one too: 92 + 7 = 99.
-            # Owner ~11:40: the All Worlds row "does a couple of upgrades per resource,
-            # for all resources" (92-94 Omeletite, 95 Resinite 10.6e9/59.6e9). The buy
-            # reads the row's own have/need line; the name only picks the farm floor:
-            # floor 76 is Resinite/Impactium 50/50 (the next resource is likely
-            # Impactium), reached by the climb.
-            # 2026-12-21: from 98 the row shows a white horn icon, not the orange
-            # Resinite bar (23.4e9/42.5e9 flat for 2 h while farming 76). The
-            # resource after Resinite is Impactium or (the horn) Tricerastone;
-            # floor 77 drops both (ore_map 77: Impactium / Tricerastone).
-            # Owner 2026-12-21: "That always changes, through every resource":
-            # the bot reads the bar off the row's cost icon (targets.step_costs);
-            # `costs` only stands until the first read, and no farm_floor.
-            # Owner 2026-12-22: "should be done for any open floor" (choice "Both"):
-            # farm it to the row's cap 171, but while the floor for its current
-            # resource is not open the next target farms (skip_unreached).
-            # 'Upgrade Pickaxe 99' was reached on 2026-12-21.
-            {'type': 'target_upgrade', 'name': 'Upgrade Pickaxe 171',
-             'page': 'upgrades', 'row': 'all_upgrade_pickaxe', 'level': 171,
-             'costs': 'Tricerastone', 'arm_floor': 73, 'min_charges': 1700,
-             'check_every_s': 300, 'skip_unreached': True},
-            # Owner 2026-12-20 ~10:10: "Lower target for w3 upgrades to tier 7 from 10"
-            # (both World 3 rows; Upgrade Pickaxe 102 is the All Worlds row, unchanged).
-            {'type': 'target_upgrade', 'name': 'W3 Pickaxe Damage 7',
-             'page': 'upgrades', 'row': 'w3_pickaxe_damage', 'level': 7,
-             'costs': 'Omeletite', 'arm_floor': 73, 'min_charges': 1700, 'check_every_s': 300},
-            # Owner 2026-12-20: all three Workshop World 3 rows in batches of 5
-            # (replaces "Workshop W3 Pickaxe Damage 7", nothing bought on it yet).
-            *_workshop_w3_batches(),
-            # Owner 2026-12-19: Platinize 9 moved to the end of the queue (after the
-            # Volcano Vein Spawn Rate 2x and World 3 Monument targets).
-            {'type': 'target_upgrade', 'name': 'Platinize Statue 9 (Valley)', 'page': 'construct_platinize',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Valley',
-             'costs': '-,Tin,Frostbite,Icebloom,Pinguinus,-', 'purchases': 1,
-             'min_charges': 1700, 'check_every_s': 300, 'gems_short_ok': True},
-        ],
+        'steps': [{'type': 'build_targets'}],
     },
     'bomb_basic_rotation_all': {
         'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain, Infinity, Basic and Mega above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
@@ -2468,6 +2112,37 @@ def _translate_old_workflow(slug, workflow, inactive):
     workflow["triggers"] = triggers
 
 
+def _drop_target_steps(steps):
+    """(steps without the old `target_upgrade` ones, how many were dropped)."""
+    out, dropped = [], 0
+    for step in steps if isinstance(steps, list) else []:
+        if isinstance(step, dict) and step.get("type") == "target_upgrade":
+            dropped += 1
+            continue
+        if isinstance(step, dict) and step.get("type") == "if":
+            for holder, key in [(b, "steps") for b in step.get("branches") or [] if isinstance(b, dict)] \
+                    + [(step, "else_steps")]:
+                if holder.get(key):
+                    holder[key], n = _drop_target_steps(holder[key])
+                    dropped += n
+        out.append(step)
+    return out, dropped
+
+
+def _retire_target_steps(data):
+    """Until 2026-12-23 each target was a `target_upgrade` step. The targets now
+    are the list config/build_targets.json, and the workflow has one step."""
+    for slug, workflow in data.items():
+        if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
+            continue
+        workflow["steps"], dropped = _drop_target_steps(workflow["steps"])
+        if dropped:
+            if slug == "target_upgrade":
+                workflow["steps"].append({"type": "build_targets"})
+            warnings.warn(f"workflow {slug}: {dropped} target_upgrade step(s) dropped; targets are now "
+                          "listed in config/build_targets.json (docs/BUILD_TARGETS.md)", RuntimeWarning)
+
+
 def check_watcher_names(data):
     """The engine checks watcher trigger names against the watch list table."""
     from features import watch_list
@@ -2497,6 +2172,7 @@ def load_workflow_definitions():
                 if slug not in data and slug in _DEFAULT_WORKFLOWS:
                     data[slug] = copy.deepcopy(_DEFAULT_WORKFLOWS[slug])
                     restored.append(slug)
+            _retire_target_steps(data)
             data.pop("catch_stars", None)   # removed 2026-12-23: features/stars.py does this
             for slug, workflow in data.items():
                 if not isinstance(workflow, dict):

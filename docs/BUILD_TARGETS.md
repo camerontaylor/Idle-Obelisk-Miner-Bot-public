@@ -1,0 +1,121 @@
+# Build Targets
+
+The list of upgrades the bot collects for and buys, first = most important.
+Change it in the dashboard (**Targets**), in the file
+`config/build_targets.json`, or through `/api/targets`. A change is used
+within a minute; no restart or reload.
+
+```json
+{
+  "targets": [
+    {"upgrade": "super_star_10x_chance", "level": 20},
+    {"upgrade": "triple_contract_chance", "level": 17, "level_this_prestige": 20},
+    {"upgrade": "workshop_w3_bomb_damage", "level": 28, "take_turns": 5},
+    {"upgrade": "workshop_w3_morph_chance", "level": 33, "take_turns": 5},
+    {"upgrade": "platinize_statues", "level": 9, "mode": "collect_only"}
+  ]
+}
+```
+
+- **Reorder**: move the line. **Pause one**: `"enabled": false`.
+- **Raise a goal**: change `level`. One line per upgrade, whatever its level.
+- A file with a mistake is not used: the last good list stays active, and the
+  mistake is named on the Targets view, in the log and in `GET /api/targets`
+  (`error`). The dashboard refuses changes until it is fixed.
+
+## Fields
+
+Only `upgrade` is required; leave out what should stay at its default.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `upgrade` | | Which upgrade: an id from `game/upgrade_catalog.py` (also listed by `GET /api/targets`, `catalog`). |
+| `enabled` | `true` | Off: skipped, but kept in the list. |
+| `level` | the highest | The level to reach. |
+| `mode` | `collect_and_buy` | `collect_only`: farm what is missing, never buy. `buy_only`: farm nothing, buy once everything is there. |
+| `every_prestige` | `true` | Per-prestige upgrades: `false` = this run only; the prestige then sets `enabled` to `false`. |
+| `level_this_prestige` | | Per-prestige upgrades: another level for this run; the prestige removes it. |
+| `take_turns` | | Buy this many levels, then let the neighbours that also take turns go first. |
+| `note` | | Free text, for example why. |
+| `bombs_to_start` | 1700, 0 without bars | Plenty + Transmuter charges to have before farming starts. |
+| `start_at_floor` | per upgrade | Start only once this run has reached the floor. |
+| `farm_floor` | the best one | Farm the bars on this floor. |
+| `skip_if_floor_locked` | `false` | The farm floor is not reached yet: `false` keeps climbing with prestige held, `true` lets the next target go first. |
+| `when_done` | | Live settings to change once the level is reached: `{"stars": {"STAR_PREFER_ZONE": "deepest"}}`. |
+| `ore` | | Only `mine_ore_challenge`: the ore the challenge counts. |
+
+## Permanent and per-prestige upgrades
+
+- **Permanent** (Workshop, Construct, Stargazing): bought once per level. A
+  reached target stays under *Done*; raise its level to continue.
+- **Per prestige** (the Upgrades page): the levels are lost on every prestige,
+  so the target starts again in the next run, up to the same `level`.
+  `level_this_prestige` goes further or less far for one run, and
+  `every_prestige: false` does it for one run only. The API shows the level the
+  previous run reached (`last_run_level`).
+
+## How the list is worked through
+
+1. One target farms at a time: the first that is not finished. It holds the
+   prestige (bars are lost on prestige) until it is bought.
+2. A target that only waits does not hold up the next ones. With only gems
+   short, or with `collect_only` and everything collected, it lets go and only
+   looks again every 5 minutes. Bars collected by then are still lost on a
+   prestige; veins and gems are kept.
+3. A later target never buys with what an earlier one still needs. An earlier
+   `collect_only` target keeps its bars and veins that way, but not gems or
+   gold.
+4. The target being farmed keeps its place until it is done, unless you put
+   another one in front of it, switch it off or set it to `buy_only`.
+5. `platinize_statues` waits until all 9 `gild_statues` are done.
+
+The whole thing is the workflow **Build Targets** (`target_upgrade`);
+its Auto switch, or `activities.target_farm` in the strategy, turns it off.
+
+## API
+
+Every change answers with the new list, or `{"ok": false, "error": ...}` and
+changes nothing. `null` puts a field back to its default.
+
+```bash
+B=http://127.0.0.1:6001/api/targets; J='Content-Type: application/json'
+curl -s $B                                                              # list, progress, catalog
+curl -s -X PATCH  $B/triple_contract_chance -H "$J" -d '{"level": 15}'
+curl -s -X POST   $B       -H "$J" -d '{"upgrade": "omega_crit", "level": 9, "position": 0}'
+curl -s -X POST   $B/order -H "$J" -d '{"order": ["...every id, once..."]}'
+curl -s -X DELETE $B/omega_crit -H "$J" -d '{}'
+curl -s -X PUT    $B/gild_statues/progress -H "$J" -d '{"level": 9}'    # correct what the bot counts
+```
+
+In the answer, `status` is `active`, `waiting`, `queued`, `collected`, `done`
+or `off`, and `costs` holds `have` / `need` of the next level (`null` = not
+read yet).
+
+## Adding an upgrade the catalog does not know
+
+This one needs a code change:
+
+1. Take a screenshot of the row. Workshop, Construct or Stargazing: cut the
+   unchanging part of the row's label to
+   `images/workflows/targets/<name>_tpl.png` and check that it scores >= 0.85
+   on its row and well below on the others. Upgrades page: add the icon crop to
+   `images/workflows/menu/this_prestige/upgrades/rows/` and the cap to
+   `upgrade_rows.KNOWN_CAPS`.
+2. Add an entry to `game/upgrade_catalog.py`: page, costs in the order of the
+   row's cost boxes (`"Tin"`, `"Volcano veins"`, `"gems"`), highest level; a
+   `{level: costs}` table when they change with the level.
+3. Run `tools/run_tests.sh tests.test_build_targets`; it checks every entry.
+
+## Where things are
+
+| | |
+| --- | --- |
+| `game/upgrade_catalog.py` | What can be bought: facts only |
+| `config/build_targets.py` | The list: fields, validation, file, changes |
+| `features/target_queue.py` | Order, turns, who waits for whom, `/api/targets` data |
+| `features/targets.py` | The work in game: hold, farm, read the page, buy |
+| `web/targets_api.py`, `web/static/js/dashboard-targets.js` | API and Targets view |
+| `temp/targets.json` | Progress: a level per upgrade id. `targets.before_upgrade_ids.json` beside it is the file as it was before 2026-12-23 |
+
+Costs and research per upgrade: [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md),
+[OBELISK_PLAN.md](OBELISK_PLAN.md).

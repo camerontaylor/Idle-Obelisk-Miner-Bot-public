@@ -1,0 +1,92 @@
+// Run with: node --test tests/test_dashboard_targets.cjs
+// The Targets view: what a change sends, the order it saves, and that rows stay put while in use.
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {test} = require('node:test');
+const vm = require('node:vm');
+const source = readFileSync(join(__dirname, '../web/static/js/dashboard-targets.js'), 'utf8');
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const row = (upgrade, over) => ({upgrade, label: upgrade, enabled: true, level: 5, mode: 'collect_and_buy',
+  every_prestige: true, level_this_prestige: null, take_turns: null, bombs_to_start: 1700, start_at_floor: null,
+  farm_floor: null, skip_if_floor_locked: false, when_done: {}, ore: null, note: '', per_prestige: true, cap: 13,
+  current_level: 2, status: 'queued', status_text: '', costs: [], ...over,
+  defaults: {level: 13, mode: 'collect_and_buy', bombs_to_start: 1700, level_this_prestige: null, take_turns: null}});
+
+function view(rows, fetchReply) {
+  const sent = [], toasts = [];
+  const context = vm.createContext({esc, setTimeout, clearTimeout, console,
+    showToast: (text, bad) => toasts.push([text, !!bad]),
+    document: {activeElement: null, getElementById: () => null, querySelectorAll: () => []},
+    fetch: (url, options) => { sent.push([options.method, url, JSON.parse(options.body)]);
+      return fetchReply ? fetchReply() : Promise.resolve({json: () => ({ok: true, targets: rows})}); }});
+  vm.runInContext(source, context);
+  vm.runInContext('tgtRender=()=>{};tgtShow=()=>{};', context);
+  context.rows = rows;
+  vm.runInContext('tgtRows=rows', context);
+  return {sent, toasts, context, run: code => vm.runInContext(code, context)};
+}
+
+test('a change sends only its field; an unchanged or default value sends nothing', async () => {
+  const v = view([row('a')]);
+  await v.run("tgtSave('a','level',7)");
+  await v.run("tgtSave('a','level',5)");
+  await v.run("tgtSave('a','bombs_to_start',null)");
+  await v.run("tgtSave('a','level',null)");
+  await v.run("tgtSave('a','current_level',4)");
+  assert.deepEqual(v.sent, [['PATCH','/api/targets/a',{level:7}], ['PATCH','/api/targets/a',{level:null}],
+                            ['PUT','/api/targets/a/progress',{level:4}]]);
+});
+
+test('typed values are checked before they are sent', async () => {
+  const v = view([row('a')]);
+  const input = (field, kind, value) => {
+    v.context.input = {value, dataset: {upgrade: 'a', field, kind}};
+    return v.run('tgtInput(input)');
+  };
+  await input('level', 'int', '2.5');
+  await input('when_done', 'json', '{oops');
+  assert.equal(v.sent.length, 0);
+  assert.equal(v.toasts.filter(t => t[1]).length, 2);
+  await input('farm_floor', 'int', ' 70 ');
+  await input('when_done', 'json', '{"stars":{"STAR_PREFER_ZONE":"deepest"}}');
+  assert.deepEqual(v.sent.map(s => s[2]), [{farm_floor: 70}, {when_done: {stars: {STAR_PREFER_ZONE: 'deepest'}}}]);
+});
+
+test('reordering the open targets leaves the done ones in their places', async () => {
+  const v = view([row('a'), row('done1', {status: 'done'}), row('b'), row('c'), row('done2', {status: 'done'})]);
+  await v.run("tgtMove('c',-99)");
+  await v.run("tgtMove('c',-1)");                                 // already first: nothing to save
+  assert.deepEqual(v.sent, [['POST','/api/targets/order',{order: ['c','done1','a','b','done2']}]]);
+});
+
+test('no redraw while a finger is down, a field is edited or a save runs; a failed save ends the wait', async () => {
+  const v = view([row('a')], () => Promise.reject(new TypeError('offline')));
+  assert.equal(v.run('tgtBusy()'), false);
+  assert.equal(v.run('tgtPointerDown=true;tgtBusy()'), true);
+  v.run('tgtPointerDown=false');
+  v.context.document.activeElement = {tagName: 'INPUT', closest: () => ({})};
+  assert.equal(v.run('tgtBusy()'), true);
+  v.context.document.activeElement = null;
+  const saving = v.run("tgtSave('a','level',7)");
+  assert.equal(v.run('tgtBusy()'), true);
+  await saving;
+  assert.equal(v.run('tgtBusy()'), false);
+  assert.deepEqual(v.toasts, [['Not changed: offline', true]]);
+});
+
+test('a row shows its level, chips and escaped text; per-prestige options only where they apply', () => {
+  const v = view([]);
+  v.context.r = row('a', {label: '<b>', status_text: "farming floor 70 for ['Volcano veins']", take_turns: 5,
+    costs: [{resource: 'Tin', have: 5e12, need: 1e13, met: false}]});
+  const html = v.run('tgtRowHtml(r,1)');
+  assert.ok(html.includes('&lt;b&gt;') && !html.includes('<b><b>'));
+  assert.ok(html.includes('farming floor 70 for Volcano veins'));
+  assert.ok(html.includes('5 at a time') && html.includes('every prestige') && html.includes('5.00e12 / 1.00e13'));
+  assert.ok(v.run('tgtOptions(r)').includes('Level for this run only'));
+  v.context.r = row('p', {per_prestige: false});
+  assert.ok(!v.run('tgtOptions(r)').includes('Level for this run only'));
+  v.context.r = row('c', {ore: 'Tin', per_prestige: false});
+  assert.ok(!v.run('tgtOptions(r)').includes('Collect only'));
+});

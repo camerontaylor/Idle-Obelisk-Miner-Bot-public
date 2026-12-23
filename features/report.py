@@ -562,7 +562,7 @@ def render_markdown(rep):
     o += ["", "## Targets", "",
           f"- Armed now: {t['armed'] or '-'}; bought in window: "
           f"{', '.join(f'{k} x{v}' for k, v in t['bought_in_window'].items()) or 'none'}",
-          f"- Bought, all time: {sum(t['bought_total'].values())} over {len(t['bought_total'])} targets"]
+          f"- Levels of permanent upgrades: {sum(t['bought_total'].values())} over {len(t['bought_total'])} targets"]
     if t["waiting_reasons"]:
         o += ["- Waiting: " + "; ".join(f"{k} (x{v})" for k, v in t["waiting_reasons"][:4])]
     o += ["", "## Bombs", "",

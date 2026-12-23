@@ -21,6 +21,7 @@ from web.security import peer_may_read_state, enforce_dashboard_access_policy, c
 from web.secret_key import load_or_create_secret_key
 from web.state_builder import build_state_dict
 from web.config_api import config_bp
+from web.targets_api import targets_bp
 from web.notices_api import notices_bp
 from web.incidents_api import incidents_bp
 from web.inspector_api import inspector_bp
@@ -37,6 +38,7 @@ app.config["SECRET_KEY"] = load_or_create_secret_key(BASE_DIR / "config" / "web_
 socketio = SocketIO(app, async_mode="threading", cors_allowed_origins=socketio_origin_allowed)
 
 app.register_blueprint(config_bp)
+app.register_blueprint(targets_bp)
 app.register_blueprint(notices_bp)
 app.register_blueprint(incidents_bp)
 app.register_blueprint(inspector_bp)

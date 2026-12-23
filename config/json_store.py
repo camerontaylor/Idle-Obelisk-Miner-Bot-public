@@ -31,7 +31,10 @@ def read_json(path: Path):
 
 def atomic_write_json(path: Path, data):
     # Serialize before touching disk, including rejection of NaN and Infinity.
-    payload = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+
+
+def atomic_write_text(path: Path, payload: str):
     with _write_lock:
         temporary_path = None
         try:

@@ -1,0 +1,166 @@
+"""What the build targets can buy (Game tier): facts about each upgrade, no
+choices. The choices (order, level, on/off, collect or buy) are the list in
+config/build_targets.json; see docs/BUILD_TARGETS.md.
+
+One entry per upgrade, never one per level: `cap` is its highest level (as last
+seen: statues and Increase Upgrade Caps raise some) and a cost that changes with the level is a {level: costs} table. A cost is named
+as in the game: a bar by its ore ("Omeletite"), "<Zone> veins", or "gems".
+The order is the order of the cost boxes on the row (features/targets.LAYOUTS).
+
+To add an upgrade: cut its row label (Workshop, Construct, Stargazing:
+images/workflows/targets/) or its icon crop (Upgrades page:
+images/workflows/menu/this_prestige/upgrades/rows/) and add an entry here.
+"""
+from dataclasses import dataclass
+
+GEMS = "gems"
+VEINS_SUFFIX = " veins"
+UPGRADES_PAGE = "upgrades"
+CHALLENGE_PAGE = "challenge"
+CHALLENGE = "mine_ore_challenge"
+
+
+@dataclass(frozen=True)
+class Upgrade:
+    id: str
+    label: str
+    page: str                 # features/targets.LAYOUTS key, "upgrades" or "challenge"
+    costs: object             # (resource, ...) or {level: (resource, ...)}
+    cap: int = 1              # highest level (1 = bought once)
+    template: str = ""        # row label image (Workshop, Construct, Stargazing)
+    label_dy: int = 0         # template -> one-line label offset (two-line labels)
+    row: str = ""             # features/upgrade_rows library name (Upgrades page)
+    # (stats export key, its value at level 1): the level is read from the export.
+    # Only for keys whose meaning was checked in game.
+    export: tuple = ()
+    export_max_age_s: float = 0.0   # run the export when older than this; 0 = never
+    needs: tuple = ()         # (upgrade id, level) that must be bought first
+    start_at_floor: int = 0   # default for the target option of the same name
+    farm_floor: int = 0       # default for the target option of the same name
+
+    @property
+    def resets(self):
+        """Lost on every prestige (the Upgrades page); everything else is permanent."""
+        return self.page == UPGRADES_PAGE
+
+    def costs_at(self, level):
+        """The costs of buying `level`; past the table, those of its last row."""
+        if not isinstance(self.costs, dict):
+            return self.costs
+        known = [lv for lv in self.costs if lv <= level] or [min(self.costs)]
+        return self.costs[max(known)]
+
+
+def _permanent(id, label, page, template, costs, **kw):
+    return Upgrade(id, label, page, costs, template=f"workflows/targets/{template}_tpl.png", **kw)
+
+
+def _run(id, label, row, bar, cap, **kw):
+    return Upgrade(id, label, UPGRADES_PAGE, (bar,), cap=cap, row=row, **kw)
+
+
+_STATUE = "statues_gem_icon"
+
+ALL = (
+    # --- Stargazing -> Upgrades ---
+    # Level = stars_regular_upgrades_array[6]; veins per level: wiki Stargazing table.
+    _permanent("super_star_10x_chance", "Super Star 10x Chance", "stargazing_upgrades", "stars_super_star_10x",
+               {lv: ("Jungle veins" if lv % 2 else "Volcano veins",) for lv in range(10, 21)}, cap=20,
+               export=("stars_regular_upgrades_array[6]", 1), export_max_age_s=900),
+
+    # --- Construct -> Research (vein_researched_array counts the zones: 7 = Deepsea) ---
+    _permanent("unlock_deepsea_veins", "Unlock Deepsea Zone Veins", "construct_research", "research_deepsea_veins",
+               ("Atomic veins", "Lapis", "Quartz"), export=("vein_researched_array", 7)),
+    _permanent("deepsea_vein_spawn_rate", "Deepsea Vein Spawn Rate 2x", "construct_research",
+               "research_deepsea_spawn_rate", (GEMS, "Glacialite", "Twinklestone")),
+    _permanent("unlock_beach_veins", "Unlock Beach Zone Veins", "construct_research", "research_beach_veins",
+               ("Deepsea veins", "Sandcasium", "Clamite")),
+    _permanent("unlock_jungle_veins", "Unlock Jungle Zone Veins", "construct_research", "research_jungle_veins",
+               ("Valley veins", "Macawrock", "Cocore"), export=("vein_researched_array", 10)),
+    _permanent("jungle_vein_spawn_rate", "Jungle Vein Spawn Rate 2x", "construct_research",
+               "research_jungle_spawn_rate", (GEMS, "Rafflenium", "Carnivorian"),
+               export=("vein_2x_spawn_array", 10)),
+    _permanent("unlock_volcano_veins", "Unlock Volcano Zone Veins", "construct_research", "research_volcano_veins",
+               ("Jungle veins", "Infernite", "Blood-Onyx"), export=("vein_researched_array", 11)),
+    _permanent("volcano_vein_spawn_rate", "Volcano Vein Spawn Rate 2x", "construct_research",
+               "research_volcano_spawn_rate", (GEMS, "Cyrogem", "Pinnaclite"),
+               export=("vein_2x_spawn_array", 11), export_max_age_s=3600),
+    _permanent("unlock_jurassic_veins", "Unlock Jurassic Zone Veins", "construct_research", "research_jurassic_veins",
+               ("Volcano veins", "Omeletite", "Resinite"), export=("vein_researched_array", 12)),
+
+    # --- Construct -> Statues. The tab shows only the next statue, so the level
+    # is the number of statues done (wiki "Gilded Statue Costs" and platinized order).
+    _permanent("gild_statues", "Gild Statues", "construct_statues", _STATUE, {
+        1: ("Stone veins", "Adamant", GEMS), 2: ("Magma veins", "Obsidian", GEMS),
+        3: ("Virtual veins", "VR-Demonite", GEMS), 4: ("Space veins", "Meteorite", GEMS),
+        5: ("Cloud veins", "Angelite", GEMS), 6: ("Atomic veins", "Radion-73", GEMS),
+        7: ("Stone veins", "Copper", GEMS), 8: ("Virtual veins", "VR-Tin", GEMS),
+        9: ("Atomic veins", "Enemite", GEMS)}, cap=9),
+    _permanent("platinize_statues", "Platinize Statues", "construct_platinize", _STATUE, {
+        1: ("Stone veins", "Tin", "Copper", "Mithril", "Adamant", GEMS),
+        2: ("Magma veins", "Amethyst", "Topaz", "Obsidian", "Demonite", GEMS),
+        3: ("Virtual veins", "VR-Tin", "VR-Amethyst", "VR-Demonite", "VR-ERROR", GEMS),
+        4: ("Space veins", "Lunarium", "Earth-C-137", "Meteorite", "Singularity", GEMS),
+        5: ("Cloud veins", "Halium", "Blasphemite", "Angelite", "Elysium", GEMS),
+        6: ("Atomic veins", "Enemite", "Beepboopium", "Radion-73", "Cranium", GEMS),
+        7: ("Deepsea veins", "Lapis", "Quartz", "Glacialite", "Twinklestone", GEMS),
+        8: ("Beach veins", "Sandcasium", "Clamite", "Thunderstone", "Crabrock", GEMS),
+        9: ("Valley veins", "Tin", "Frostbite", "Icebloom", "Pinguinus", GEMS)},
+        cap=9, needs=("gild_statues", 9)),     # same tab and row template as the gilds
+
+    # --- Construct -> Monuments ---
+    _permanent("world_3_monument", "World 3 Monument", "construct_monuments", "monuments_build_cost",
+               ("Valley veins", "Jungle veins", "Volcano veins", GEMS), export=("worlds_unlocked", 3)),
+
+    # --- Workshop ---
+    _permanent("transmuter_bomb_multi_10x", "Transmuter Bomb Multi 9x > 10x", "workshop",
+               "workshop_transmuter_bomb_multi", ("Beepboopium", "Radion-73", "Cranium")),
+    _permanent("megabomb_damage_mark", "Megabomb Damage Mark", "workshop", "workshop_megabomb_damage_mark",
+               ("Twinklestone", "Sandcasium", "Clamite"), cap=7),
+    _permanent("workshop_w2_bomb_damage", "Workshop W2 Bomb Damage", "workshop", "workshop_bomb_damage",
+               ("Lapis", "Quartz", "Glacialite"), cap=24),
+    _permanent("transmuter_applies_plenty", "Transmuter applies Plenty", "workshop",
+               "workshop_transmuter_plenty_chance", ("Thunderstone", "Crabrock", "Hailstone"), label_dy=20),
+    _permanent("workshop_w3_bomb_damage", "Workshop W3 Bomb Damage", "workshop", "workshop_w3_bomb_damage",
+               ("Omeletite", "Resinite", "Impactium"), cap=29),
+    _permanent("workshop_w3_morph_chance", "Workshop W3 Morph Chance", "workshop", "workshop_w3_morph_chance",
+               ("Resinite", "Impactium", "Tricerastone"), cap=33),
+    _permanent("workshop_w3_pickaxe_damage", "Workshop W3 Pickaxe Damage", "workshop", "workshop_w3_pickaxe_damage",
+               ("Arcusite", "Phalanxite", "Guardium"), cap=33),
+
+    # --- Upgrades page: lost on every prestige; each level also costs gold ---
+    # The pickaxe's bar changes with the level: it is read off the row's icon and
+    # the bar here only stands until the first read. It costs no gold.
+    _run("upgrade_pickaxe", "Upgrade Pickaxe", "all_upgrade_pickaxe", "Tricerastone", 171, start_at_floor=73),
+    _run("bomb_damage_w2", "Bomb Damage (World 2)", "w2_bomb_damage", "Lapis", 47),
+    _run("pickaxe_damage_per_statue", "P.Dmg Per Statue Owned", "w2_pdmg_per_statue", "Twinklestone", 97),
+    _run("exp_gain", "Exp Gain", "w2_exp_gain", "Sandcasium", 97),
+    _run("pickaxe_ultra_crit", "Pickaxe Ultra Crit", "w2_pickaxe_ultra_crit", "Clamite", 13),
+    _run("bar_output", "Bar Output", "w2_bar_output", "Thunderstone", 13),
+    _run("omega_crit", "Omega Crit", "w2_omega_crit", "Crabrock", 13),
+    _run("bomb_ultra_crit", "Bomb Ultra Crit", "w2_bomb_ultra_crit", "Hailstone", 18),
+    _run("triple_contract_chance", "Triple Contract Chance", "w2_triple_contract", "Rafflenium", 20,
+         start_at_floor=72),
+    _run("fuel_save_chance", "Fuel Save Chance", "w2_fuel_save_chance", "Infernite", 50, start_at_floor=72),
+    # Floor 71 drops Pinnaclite (game speed -25 %), so Cyrogem is farmed on 70.
+    _run("rainbow_vein_chance", "Rainbow Vein Chance", "w2_rainbow_vein_chance", "Cyrogem", 30,
+         start_at_floor=72, farm_floor=70),
+    _run("rainbow_floor_multi", "Rainbow Floor Multi", "w2_rainbow_floor_multi", "Pinnaclite", 40,
+         start_at_floor=72),
+    _run("pickaxe_damage_w3", "Pickaxe Damage (World 3)", "w3_pickaxe_damage", "Omeletite", 50, start_at_floor=73),
+
+    # --- A challenge that counts mined ore; the target names the ore ---
+    Upgrade(CHALLENGE, "Challenge: mine an ore", CHALLENGE_PAGE, ()),
+)
+
+BY_ID = {u.id: u for u in ALL}
+
+
+def vein_zone(resource):
+    """"Volcano veins" -> "Volcano"; "" for any other resource."""
+    text = str(resource or "")
+    return text[:-len(VEINS_SUFFIX)] if text.endswith(VEINS_SUFFIX) else ""
+
+
+def is_bar(resource):
+    return bool(resource) and resource != GEMS and not vein_zone(resource)

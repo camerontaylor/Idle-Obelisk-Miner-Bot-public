@@ -12,13 +12,12 @@ import cv2
 
 import config.app_state as state
 from features import currency_panel, game_data, targets, workflows
+from tests.target_helpers import make_cfg, queue_patch
 
 DATA = Path(__file__).resolve().parents[1] / "tests/data/targets"
 VOLCANO_TPL = "workflows/targets/research_volcano_veins_tpl.png"
-VOLCANO = {"name": "Unlock Volcano Zone Veins", "page": "construct_research", "row_template": VOLCANO_TPL,
-           "costs": [None, "Infernite", "Blood-Onyx"], "veins": "Jungle", "purchases": 1,
-           "min_charges": 1700, "check_every_s": 300, "export_key": "vein_researched_array",
-           "export_done_at": 11}
+VOLCANO = make_cfg(name="volcano", page="construct_research", row_template=VOLCANO_TPL,
+                   costs=["Jungle veins", "Infernite", "Blood-Onyx"], min_charges=1700)
 
 _PANEL_KEYS = ("currency_panel", "currency_panel_ts", "currency_panel_tabs",
                "currency_panel_tab_ts", "currency_panel_last_error")
@@ -42,9 +41,10 @@ class ExportTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "latest.json"
-        patcher = mock.patch.object(game_data, "_EXPORT_PATH", self.path)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(game_data, "_EXPORT_PATH", self.path),
+                        mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "targets.json")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         game_data.reset_export_cache()
         self.addCleanup(game_data.reset_export_cache)
 
@@ -68,12 +68,11 @@ class ExportTest(unittest.TestCase):
 
     def test_the_export_marks_a_target_done(self):
         self.write({"vein_researched_array": 10.0})
-        self.assertFalse(targets.export_done(VOLCANO))
+        self.assertEqual(targets.level_of("unlock_volcano_veins"), 0)
         self.write({"vein_researched_array": 11.0})
         game_data.reset_export_cache()        # same mtime granularity in a fast test
-        self.assertTrue(targets.export_done(VOLCANO))
-        self.assertTrue(targets.step_done(dict(VOLCANO, costs="-,Infernite,Blood-Onyx")))
-        self.assertFalse(targets.export_done(dict(VOLCANO, export_key="")))
+        self.assertEqual(targets.level_of("unlock_volcano_veins"), 1)
+        self.assertTrue(targets.target_done(dict(VOLCANO, name="unlock_volcano_veins")))
 
 
 class BalanceTest(PanelStateMixin, unittest.TestCase):
@@ -174,29 +173,29 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         # the purchase spent from the panel: nobody shares the old balances
         self.assertEqual(game_data.stale_tabs(["ores_w2"], 60), ["ores_w2"])
 
-    def test_an_unknown_required_cost_opens_the_page(self):
-        # CodeRabbit PR #120: a gild with short bars and unseen gems must reach
-        # the page (short gems release the hold); with gems_short_ok they do not count.
-        gild = {"name": "g", "page": "construct_statues", "costs": [None, "Infernite", None],
-                "veins": "Jungle", "purchases": 1, "check_every_s": 300}
+    def test_unseen_gems_do_not_open_the_page(self):
+        # The bars are farmed while gems are short, so gems nobody has read do
+        # not matter; an unread bar or vein cost still needs the page.
+        gild = make_cfg(name="g", page="construct_statues", costs=["Jungle veins", "Infernite", "gems"])
         targets._note_needs("g", [1.0, 8.55e9, 1300.0])
         targets._last_page["g"] = time.time()
         self.panel({"chests": {"jungle_veins": 5.0}, "ores_w2": {"infernite": {"ore": 1.0, "bars": 1.0}}})
         with mock.patch.object(currency_panel, "scan"):
+            out = targets._data_check(None, None, None, lambda m: None, gild)
+            self.assertEqual(out[1]["met"], [True, False, None])
+            targets._note_needs("g", [None, 8.55e9, 1300.0])
             self.assertIsNone(targets._data_check(None, None, None, lambda m: None, gild))
-            out = targets._data_check(None, None, None, lambda m: None, dict(gild, gems_short_ok=True))
-        self.assertEqual(out[1]["met"], [True, False, None])
 
-    def test_nested_targets_keep_their_bars(self):
-        wf = {"steps": [{"type": "if", "branches": [{"condition": {}, "steps": [
-                  {"type": "target_upgrade", "name": "n1", "costs": "Cyrogem", "purchases": 1}]}],
-                         "else_steps": [{"type": "target_upgrade", "name": "n2", "costs": "-,Pinnaclite",
-                                         "purchases": 1}]},
-                        {"type": "if", "_disabled": True, "branches": [{"steps": [
-                            {"type": "target_upgrade", "name": "n3", "costs": "Lapis", "purchases": 1}]}]}]}
-        from config import config_workflows as cw
-        with mock.patch.object(cw, "WORKFLOWS", {"w": wf}):
-            self.assertEqual(targets.bars_still_needed(), ["Cyrogem", "Pinnaclite"])
+    def test_buying_off_keeps_the_page_closed_once_collected(self):
+        cfg = dict(VOLCANO, buy=False)
+        targets._note_needs(cfg["name"], [585e3, 8.55e9, 8.55e9])
+        targets._last_page[cfg["name"]] = time.time()
+        self.panel({"chests": {"jungle_veins": 600e3},
+                    "ores_w2": {"infernite": {"ore": 1.0, "bars": 9e9}, "blood_onyx": {"ore": 1.0, "bars": 9e9}}})
+        with mock.patch.object(currency_panel, "scan"):
+            result, row = targets._data_check(None, None, None, lambda m: None, cfg)
+        self.assertTrue(result.startswith("collected ("), result)
+        self.assertEqual(targets._nothing_to_farm(cfg, row["met"]), "buying is off")
 
     def _check(self, veins, infernite, onyx=9e9, age=10.0):
         self.panel({"chests": {"jungle_veins": veins},
@@ -240,7 +239,7 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         with mock.patch.object(targets, "check_page") as page, \
                 mock.patch.object(targets, "_read_charges"), \
                 mock.patch.object(targets.floors, "target_yield", return_value=""), \
-                mock.patch.object(targets, "_find_target_step", return_value=dict(VOLCANO)):
+                queue_patch(VOLCANO):
             targets._armed = True
             targets._last_check = 0.0
             targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, dict(VOLCANO))
@@ -327,8 +326,6 @@ class HudAndExportTest(PanelStateMixin, unittest.TestCase):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)       # the level scan's cached frame is gray
         self.assertEqual(game_data.read_hud(gray), {"gold": 1.53e16, "gems": 419.0})
         self.assertEqual(game_data.balance("gold", max_age_s=60), 1.53e16)
-        self.assertEqual(targets.cost_resources({"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}),
-                         ["gems", "Cyrogem", "Pinnaclite"])
 
     def test_ensure_export_runs_only_when_needed(self):
         from features import stats_export
@@ -377,11 +374,11 @@ class PageOpenTest(unittest.TestCase):
     def test_tick_stays_armed_after_a_failed_open(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        cfg = dict(VOLCANO, name="o", export_key="")
+        cfg = dict(VOLCANO, name="o")
         mine = cv2.imread(str(DATA / "mine_bombs_1029.png"))
         logs = []
         with mock.patch.object(targets, "_PROGRESS", Path(tmp.name) / "t.json"), \
-                mock.patch.object(targets, "_find_target_step", return_value=dict(cfg)), \
+                queue_patch(cfg), \
                 mock.patch.object(targets, "check_page", return_value=("page did not open", None, False)), \
                 mock.patch.object(targets, "_read_charges",
                                   side_effect=lambda _i: targets._charges.update(plenty=1029, transmuter=1029)), \
@@ -405,8 +402,7 @@ class PageOpenTest(unittest.TestCase):
 
 
 class UpgradesDataTest(PanelStateMixin, unittest.TestCase):
-    CFG = {"name": "u", "page": "upgrades", "row": "w2_rainbow_vein_chance", "level": 15,
-           "costs": ["Cyrogem"], "check_every_s": 300}
+    CFG = make_cfg(name="u", page="upgrades", row="w2_rainbow_vein_chance", level=15, costs=["Cyrogem"])
 
     def setUp(self):
         super().setUp()
@@ -445,15 +441,6 @@ class UpgradesDataTest(PanelStateMixin, unittest.TestCase):
 class ReviewFixesTest(unittest.TestCase):
     """CodeRabbit, PR #121."""
 
-    def test_a_lone_first_dash_without_veins_is_not_gems(self):
-        deepsea = {"costs": [None, "Lapis", "Quartz"]}
-        self.assertEqual(targets.gem_boxes(deepsea), [])
-        self.assertEqual(targets.cost_resources(deepsea), [None, "Lapis", "Quartz"])
-        spawn = {"costs": [None, "Cyrogem", "Pinnaclite"], "gems_short_ok": True}
-        self.assertEqual(targets.gem_boxes(spawn), [0])
-        gild = {"costs": [None, "Obsidian", None]}
-        self.assertEqual(targets.gem_boxes(gild), [2])
-
     def test_an_identical_read_after_a_prestige_renews_the_amounts(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -473,16 +460,16 @@ class ReviewFixesTest(unittest.TestCase):
             self.assertGreater(data["_needs"]["u"]["ts"], 200)
 
     def test_a_gem_waiting_target_only_looks_while_another_is_armed(self):
-        cfg = dict(VOLCANO, name="g", gems_short_ok=True)
+        cfg = dict(VOLCANO, name="g")
         saved = getattr(state, "target_hold", "")
         self.addCleanup(lambda: setattr(state, "target_hold", saved))
         state.target_hold = "other"
-        targets._gems_wait.add("g")
-        self.addCleanup(targets._gems_wait.discard, "g")
+        targets._collected.add("g")
+        self.addCleanup(targets._collected.discard, "g")
         with mock.patch.object(targets, "_armed_saved", return_value="other"), \
                 mock.patch.object(targets, "_armed", True), \
-                mock.patch.object(targets, "bought", return_value=0), \
-                mock.patch.object(targets, "_gems_wait_tick", return_value="waiting for gems") as look, \
+                mock.patch.object(targets, "level_of", return_value=0), \
+                mock.patch.object(targets, "_collected_tick", return_value="waiting for gems") as look, \
                 mock.patch.object(targets, "release") as rel:
             r = targets.tick(None, None, None, lambda m: None, cfg)
         self.assertEqual(r, "waiting for gems")

@@ -233,17 +233,12 @@ test('phase 6 settings group under Account, Strategy, Tuning and System; legacy 
   assert.ok(html.indexOf('>adb<')>html.indexOf('cfg-tier-title">System'));
 });
 
-test('workflow editor accepts the upgrades page target fields', () => {
+test('workflow editor offers the build targets step and no longer the old target steps', () => {
   const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
     document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});
-  const source = readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-core.js'), 'utf8');
-  vm.runInContext(source, context);
-  const fields = vm.runInContext("STEP_FIELDS.target_upgrade", context);
-  const page = fields.find(f => f.k === 'page');
-  assert.ok(page.options.includes('upgrades'));
-  for (const key of ['row', 'level', 'arm_floor', 'farm_floor']) {
-    assert.ok(fields.some(f => f.k === key), key);
-  }
+  vm.runInContext(readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-core.js'), 'utf8'), context);
+  assert.ok(vm.runInContext("STEP_FIELDS.build_targets", context));
+  assert.equal(vm.runInContext("STEP_FIELDS.target_upgrade", context), undefined);
 });
 
 test('yield_urgent hint says queued feature and manual runs restart from step 1', () => {

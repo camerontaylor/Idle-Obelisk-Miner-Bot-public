@@ -19,6 +19,7 @@ DEEPSEA = (43, 48)
 
 def rule(floor, count, applied=None, cap=48, prefer=DEEPSEA):
     return bp.veinmorph(floor, count, applied, cap, prefer, 1050, 100)
+from tests.target_helpers import make_cfg, queue_patch
 
 
 class RuleTest(unittest.TestCase):
@@ -299,12 +300,12 @@ class DelveStarsPriorityTest(unittest.TestCase):
         state.target_hold, state.target_floor = "Unlock Jungle Zone Veins", 62
         logs = []
         with mock.patch.object(floors, "target_yield", return_value="the Veinmorpher is in excess"), \
-                mock.patch.object(targets, "bought", return_value=0), \
+                mock.patch.object(targets, "level_of", return_value=0), \
                 mock.patch.object(targets, "_armed_saved", return_value="Unlock Jungle Zone Veins"), \
                 mock.patch.object(targets, "_set_armed_saved"), \
                 mock.patch.object(targets, "_set_saved"):
             res = targets.tick(lambda: None, None, None, logs.append,
-                               {"name": "Unlock Jungle Zone Veins", "purchases": 1})
+                               make_cfg(name="Unlock Jungle Zone Veins"))
             self.assertEqual(targets.armed_name(), "Unlock Jungle Zone Veins")   # still armed: prestige held
         self.assertIn("Veinmorpher", res)
         self.assertEqual((state.target_hold, state.target_floor), ("", None))
@@ -316,13 +317,12 @@ class DelveStarsPriorityTest(unittest.TestCase):
         step is disabled."""
         from features import targets, workflows
         import config.app_state as state
-        step = {"type": "target_upgrade", "name": "T", "page": "construct_research", "purchases": 1}
-        wfs = {"target_upgrade": {"steps": [step]}}
+        listed = [make_cfg(name="T", page="construct_research")]
         saved = {"_armed": "T"}
 
         def check():
             logs = []
-            with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfs), \
+            with queue_patch(*listed), \
                     mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}, create=True), \
                     mock.patch.object(targets, "_load", return_value=saved), \
                     mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: logs.append(m)), \
@@ -335,14 +335,14 @@ class DelveStarsPriorityTest(unittest.TestCase):
             targets.yield_floor(lambda m: None, "the star buff is on")
         self.assertEqual((state.target_hold, state.target_floor), ("", None))
         self.assertTrue(check())                            # yielded, still blocks
-        step["_disabled"] = True
-        self.assertFalse(check())                           # disabled step frees it
-        step.pop("_disabled")
-        with mock.patch.object(targets, "bought", return_value=1), \
+        cfg = listed.pop()
+        self.assertFalse(check())                           # switched off: frees it
+        listed.append(cfg)
+        with mock.patch.object(targets, "level_of", return_value=1), \
                 mock.patch.object(targets, "_load", return_value=saved), \
                 mock.patch.object(targets, "_set_armed_saved", side_effect=lambda n: saved.update(_armed=n)), \
                 mock.patch.object(targets, "_set_saved"):
-            targets.tick(lambda: None, None, None, lambda m: None, {"name": "T", "purchases": 1})
+            targets.tick(lambda: None, None, None, lambda m: None, cfg)
         self.assertFalse(check())                           # bought: released, prestige free
 
     def test_star_buff_yields_in_every_mode(self):

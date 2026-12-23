@@ -423,36 +423,9 @@ def _resource_min(value, path):
     number(0, 100000, integer=True)(value, path)
 
 
-_VEIN_ZONES = ("Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach",
-               "Valley", "Jungle", "Volcano")
-
-
-def _vein_zones(value, path):
-    """target_upgrade `veins`: "" or one zone, or a comma list of zones for
-    the first costs in row order ("Valley,Jungle,Volcano", World 3 Monument)."""
-    if not isinstance(value, str):
-        _error(path, "expected a vein zone or a comma list of them")
-    for part in value.split(","):
-        if part.strip() and part.strip() not in _VEIN_ZONES:
-            _error(path, "expected " + "/".join(_VEIN_ZONES) + " (comma list allowed)")
-
-
-def _level_veins(value, path):
-    """target_upgrade `veins_by_level`: "next level:zone" pairs, comma
-    separated ("11:Jungle,12:Volcano"), each zone one of _VEIN_ZONES."""
-    if not isinstance(value, str):
-        _error(path, 'expected "level:zone" pairs, e.g. 11:Jungle,12:Volcano')
-    for part in value.split(","):
-        if not part.strip():
-            continue
-        lvl, sep, zone = part.partition(":")
-        if not sep or not lvl.strip().isdigit() or zone.strip().capitalize() not in _VEIN_ZONES:
-            _error(path, 'expected "level:zone" pairs with zones ' + "/".join(_VEIN_ZONES))
-
-
-def _on_done(value, path):
-    """target_upgrade `on_done`: {section: {key: value}} of live registry
-    settings (config/registry.py LIVE_KEYS), applied once the target is bought."""
+def check_live_settings(value, path):
+    """{section: {key: value}} of live registry settings (config/registry.py
+    LIVE_KEYS), e.g. a build target's `when_done`."""
     if not isinstance(value, dict):
         _error(path, "expected {section: {key: value}}")
     for section, vals in value.items():
@@ -548,21 +521,7 @@ STEPS = {
     "floor_confirm": {"min_stale_s": optional(POS)},
     "bomb_chain": {"bombs": text, "jitter": optional(number(0, 50, integer=True)),
                    "arm_interval_s": optional(number(0, 5)), "after_fire_s": optional(number(0, 5))},
-    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "construct_platinize", "construct_monuments", "challenge", "upgrades", "stargazing_upgrades"),
-                       "row": optional(text),
-                       "level": optional(number(1, 1000, integer=True)),
-                       "arm_floor": optional(number(1, 999, integer=True)),
-                       "farm_floor": optional(number(1, 999, integer=True)),
-                       "row_template": optional(text),
-                       "costs": text, "purchases": optional(number(1, 1000, integer=True)),
-                       "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
-                       "label_dy": optional(number(-500, 500, integer=True)),
-                       "farm": boolean, "on_done": _on_done, "gems_short_ok": optional(boolean),
-                       "skip_unreached": optional(boolean),
-                       "veins_by_level": optional(_level_veins),
-                       "export_key": optional(text), "export_done_at": optional(number(0, 1e9)),
-                       "export_max_age_s": optional(number(0, 604800)),
-                       "veins": optional(_vein_zones)},
+    "build_targets": {},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)},
@@ -710,20 +669,6 @@ def _validate_steps(steps, path, definitions, depth=0, disabled=False, max_if_de
             # malformed rectangles.
             step["area"] = None
         fields(step, {**COMMON, **STEPS[kind]}, sp)
-        if kind == "target_upgrade" and step.get("page") == "challenge" and step.get("farm") is False:
-            # a challenge has no row to buy (CodeRabbit, PR #44)
-            _error(f"{sp}.farm", "a challenge target cannot be buy-only")
-        if kind == "target_upgrade" and step.get("page") == "upgrades":
-            if not isinstance(step.get("row"), str) or not step["row"].strip():
-                _error(f"{sp}.row", "required for page upgrades")
-            level = step.get("level")
-            if level is None or (isinstance(level, str) and not level.strip()):
-                _error(f"{sp}.level", "required for page upgrades")
-            if step.get("farm") is False:
-                _error(f"{sp}.farm", "page upgrades cannot be buy-only (farm: false)")
-        if kind == "target_upgrade" and step.get("farm_floor") not in (None, "") \
-                and step.get("page") != "upgrades":
-            _error(f"{sp}.farm_floor", "only for page upgrades")
         step_disabled = disabled or step.get("_disabled", False)
         if not step_disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),

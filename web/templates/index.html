@@ -32,6 +32,7 @@
   </button>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard views">
     <button class="tab" type="button" role="tab" data-view="home" onclick="showView('home')">Home</button>
+    <button class="tab" type="button" role="tab" data-view="targets" onclick="showView('targets')">Targets</button>
     <button class="tab" type="button" role="tab" data-view="workflows" onclick="showView('workflows')">Workflows</button>
     <button class="tab" type="button" role="tab" data-view="log" onclick="showView('log')">Log</button>
     <button class="tab" type="button" role="tab" data-view="settings" onclick="showView('settings')">Settings</button>
@@ -100,6 +101,33 @@
     </div>
   </div>
 
+</section>
+
+<!-- ============ TARGETS: the build targets in priority order (dashboard-targets.js) ============ -->
+<section class="view view-targets" data-view="targets">
+  <div class="card" id="card-targets">
+    <div class="card-hdr static">
+      <div class="card-title">Build targets <span class="why-sub">drag a number to reorder</span></div>
+    </div>
+    <div class="card-body" id="body-targets">
+      <div class="tgt-error" id="tgt-error" role="alert" hidden></div>
+      <div id="tgt-rows"></div>
+      <div class="scr-placeholder" id="tgt-empty" hidden>Nothing left to do. Add a target or raise a level under Done.</div>
+      <details class="wf-demand" id="tgt-done" hidden>
+        <summary><span id="tgt-done-count">Done</span><span class="card-toggle">+</span></summary>
+        <div id="tgt-done-rows"></div>
+      </details>
+      <details class="wf-demand" id="tgt-add">
+        <summary><span>Add a target</span><span class="card-toggle">+</span></summary>
+        <label class="tgt-field">Upgrade<select id="tgt-add-upgrade"></select></label>
+        <label class="tgt-field" id="tgt-add-level-row">Target level<input id="tgt-add-level" type="number" inputmode="numeric" min="1"></label>
+        <label class="tgt-field" id="tgt-add-current-row">Current level<input id="tgt-add-current" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+        <label class="tgt-field" id="tgt-add-ore-row" hidden>Ore<input id="tgt-add-ore" type="text" placeholder="Macawrock"></label>
+        <label class="tgt-field">Priority<select id="tgt-add-where"><option value="end">Last</option><option value="top">First</option></select></label>
+        <div class="btn-row"><button class="btn primary" type="button" onclick="addTarget()">Add</button></div>
+      </details>
+    </div>
+  </div>
 </section>
 
 <!-- ============ WORKFLOWS ============ -->
@@ -355,6 +383,7 @@
 <script src="/static/js/dashboard-settings.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-run.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-strategy.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-targets.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-if.js?v={{ v }}"></script>

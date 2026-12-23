@@ -9,11 +9,11 @@ const read = path => readFileSync(join(__dirname, '..', path), 'utf8');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('template: balanced markup, five views with tabs, both pause buttons and every script on disk', () => {
+test('template: balanced markup, six views with tabs, both pause buttons and every script on disk', () => {
   const html = read('web/templates/index.html');
   assert.equal((html.match(/<div\b/g)||[]).length, (html.match(/<\/div>/g)||[]).length);
   assert.equal((html.match(/<section\b/g)||[]).length, (html.match(/<\/section>/g)||[]).length);
-  for (const view of ['home','workflows','log','settings','more']) {
+  for (const view of ['home','targets','workflows','log','settings','more']) {
     assert.match(html, new RegExp(`<section class="view view-${view}" data-view="${view}">`));
     assert.match(html, new RegExp(`class="tab"[^>]*data-view="${view}"[^>]*onclick="showView\\('${view}'\\)"`));
   }
