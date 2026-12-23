@@ -178,7 +178,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   target; a prestige during a broken hand edit is applied after the repair;
   adding a target without a current level keeps the counted one; answers are
   not drawn under a finger; two f-strings that Python 3.10 cannot parse.
-- Unverified in game: the first live pass, `collect_only`, `buy_only` on the
+- Live since 2026-12-23 16:41 (PR #147, `runtime` c6fa5034): the saved progress
+  was converted, Super Star 10x Chance stayed armed at 16 of 20 and went on
+  farming floor 66, the others queued in the same order as before. No purchase
+  through the new list yet.
+- Unverified in game: a purchase, `collect_only`, `buy_only` on the
   Upgrades page, and the World 2 rows not targeted before (Bomb Damage, P.Dmg
   Per Statue, Exp Gain, both Ultra Crits, Bar Output, Omega Crit).
 
