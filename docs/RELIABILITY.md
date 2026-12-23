@@ -104,7 +104,8 @@ for it. *Offline* appears only after 8 s without a connection
 (`OFFLINE_AFTER_MS` in `dashboard-core.js`) or when the server refuses it.
 A waiting command is dropped with a message once it is older than that same
 8 s, whether or not *Offline* is showing: on the failed deadline, when the page
-comes back into view, and before a reconnection flushes the queue. So a pause
+comes back into view, and before a reconnection flushes the queue. When
+*Offline* appears, every waiting command is dropped, however recent. So a pause
 never arrives unexpectedly later, and a dropped pause or resume also clears the
 button's pending state. Tests: `test_dashboard_connection.cjs`.
 
