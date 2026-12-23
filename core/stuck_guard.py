@@ -61,7 +61,6 @@ SIG_W, SIG_H = 18, 32           # frame signature (cells of 50x50 px at 900x1600
 # type as scope; worker threads without a scope use their thread name.
 EXCLUDED_SCOPES = frozenset({
     "star-catcher-worker",      # passive star taps
-    "catch_moving",             # workflow step: taps on moving stars/targets
     "grainbow",                 # workflow step: Golden Rainbow holds and auto-fire toggles
     "event_collect",            # workflow step: holds and path gestures on event slots
     "farm_pulse",               # floors.farm_pulse (also inside exp_autofire / target_upgrade)

@@ -76,7 +76,6 @@ def _preview_workflows(now):
             "name": wf.get("name", slug),
             "description": wf.get("description", ""),
             "order": int(wf.get("order", 999)),
-            "inactive": bool(wf.get("inactive", False)),
             "triggers": triggers,
             "trigger_text": state_builder._trigger_text(triggers, says),
             "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,

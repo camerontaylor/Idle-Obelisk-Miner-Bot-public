@@ -1426,7 +1426,7 @@ replaces the default workflows, except that a missing `founders`, `lootbug`,
 | Slug | Auto | Purpose |
 | --- | --- | --- |
 | `bomb_rotation_early_game` | on, 30 s | Optional close of a leftover menu (`menu/close_menu_tpl`, ROI [405,1471,658,1546]: 1.0 with a menu open, <= 0.27 on the main screen over 239 frames); optional panel open; one round of Exp, Plenty (mark), Basic (break), Chain - one tap each, except Basic: four top-level `if template_not_visible(count_zero_tpl, ROI [150,1245,190,1285], 0.85)` steps fire it again 2.7 s apart (wait 2.4 s + Fire) until its count shows 0 (2026-11-25; about 13 s per run, up to 26 s while draining a full Basic), each bomb in an `if template_visible` (0.9) so locked bombs are skipped; optional panel close. About 10 s per run (2026-11-24; was 5 rounds every 90 s, 57 s per run). The Plenty/Basic/Chain checks reuse the previous frame (`use_prev_screenshot`, 2026-11-24), 3 screenshots less per run. Since 2026-11-25 step 2 is `use_items chaos_totem` (reserve 2; only with `ITEMS_ENABLED`). Since 2026-11-25 the Infinity Bomb (slot 5, purple; wiki: damage multiplier per bomb fired) fires after Plenty and before Basic, so the rocks are marked first and Basic/Chain get the multiplier; it is drained like Basic (four `if template_not_visible(count_zero_tpl, ROI [510,1245,550,1285], 0.85)` steps, wait 2.4 s + Fire). |
-| `bomb_basic_rotation_all` | off, inactive | Original default rotation (2 s holds); `enabled_default` false so it stays off after restarts. |
+| `bomb_basic_rotation_all` | off | Original default rotation (2 s holds); `enabled_default` false so it stays off after restarts. |
 | `obelisk_fight` | on, 60 s (only a screenshot when not ready) | If `obelisk/main_ready_tpl` is visible -> call `obelisk_fight_attack`. Since 2026-11-25 the ready branch first runs `use_items primal_meat, rock_cake, juicy_plums, apple, pike` (reserve 0, cooldown key `obelisk`). |
 | `obelisk_fight_attack` | helper | Tap the obelisk HUD button at (843,440) (fixed position: its icon changes with every obelisk level, so `obelisk_button_tpl` stopped matching after Obelisk 4), Fight tab; Claim Victory visible (`obelisk/claim_victory_tpl`, 0.9) -> claim; damage warning or no ready Attack -> close; else Attack, hold (450,800) 5 x 8 s, optional Exit and Return To Mines. The damage-warning branch ends with `defer` 900 s (2026-11-24): one check per 15 min instead of one per minute while the pickaxe is too weak. The damage-warning branch also runs `item_cooldown obelisk 7200` (2026-11-25): after the buffs did not beat the armor, no item attempt for 2 h. |
 | `auto_prestige` | on, 600 s | If `hud/level_capped_tpl` (0.9) is visible -> call `prestige`. |
@@ -1434,7 +1434,7 @@ replaces the default workflows, except that a missing `founders`, `lootbug`,
 | `prestige_execute` | helper | Sell All (two taps), call `buy_drone_points`, open Prestige page, press Prestige (2 clicks), close. |
 | `buy_drone_points` | helper | Drones -> Upgrades nav, tap the "Drone Upgrades" top tab ([150,112,340,148]), swipe down 3x in area [80,420,820,1350] (scroll to top), click `drones/drone_max_tpl` (optional), `if last_step_failed` -> close menu + re-check Max (fails), click `drones/drone_exchange_tpl` (optional), same check. A miss closes the Drones menu and aborts the chain, so no prestige happens with unspent gold and no menu is left open. Since 2026-11-24 it also reads the drone point counter (`read_number`, ROI [765,172,895,202], key `drone_points`) before Max and after Exchange; unreadable or not increased -> close the menu and abort the prestige. Note: with gold below one point's price the prestige is now postponed until enough gold accrues. |
 | `level_up_early_game` | off | Aborts at the locked Contracts tile and leaves the menu open; competes with Smart Craft. |
-| `craft_upgrades_early_game` | inactive | Replaced by Smart Craft. |
+| `craft_upgrades_early_game` | no triggers | Replaced by Smart Craft. |
 
 Templates for these workflows are versioned under `images/workflows/obelisk/`,
 `images/workflows/hud/` and `images/workflows/menu/close_menu_tpl.png`. The
@@ -3482,7 +3482,8 @@ grouped into tracks: tap on the first detection, retap a track still seen
     replace `interval_s`, `interval_variance_pct` and worker-trigger fields.
     Saved old definitions translate at load (`inactive`/old `manual_only` drop
     the timer, active ones keep it; shipped watcher triggers are restored and
-    overwrite `inactive`/`enabled_default` when watchers are added). Watcher
+    overwrite `enabled_default` when watchers are added; `inactive` itself was
+    removed 2026-12-23, use no triggers). Watcher
     names are validated when loading, reloading and saving through
     `/api/config/workflows/full`. `_scheduler_tick` clears `_cancel_evt` at
     the tick boundary; Auto off cancels the running top-level slug, and a

@@ -20,14 +20,6 @@ function moveWf(slug, dir){
   renderWorkflowEditor(openState);
 }
 
-function toggleHideInactive(){
-  const openState = _wfeGetOpenState();
-  collectWorkflows();
-  wfeHideInactive = !wfeHideInactive;
-  try { localStorage.setItem(WFE_HIDE_INACTIVE_KEY, wfeHideInactive ? '1' : '0'); } catch(e) {}
-  renderWorkflowEditor(openState);
-}
-
 function delWorkflow(slug){
   if(WFE_RESTORED_WORKFLOWS.has(slug)){
     showToast('This workflow is restored on load and cannot be deleted', true);
@@ -52,7 +44,6 @@ function addWorkflow(){
     description: '',
     order: maxOrder + 10,
     enabled_default: false,
-    inactive: false,
     triggers: [],
     log_level: null,
     log_level_step: null,
@@ -156,25 +147,6 @@ function confirmCopyWorkflow(sourceSlug){
   renderWorkflowEditor({[newSlug]:true, [sourceSlug]:true});
 }
 
-function onInactiveToggle(slug, el){
-  const openState = _wfeGetOpenState();
-  collectWorkflows();
-  if(wfeData[slug]) wfeData[slug].inactive = !!el.checked;
-  if(wfeHideInactive){
-    renderWorkflowEditor(openState);
-    return;
-  }
-  const body = el.closest('.wfe-wf-body');
-  const wrap = body ? body.closest('.wfe-wf') : null;
-  if(wrap) wrap.classList.toggle('wfe-inactive', !!el.checked);
-  const toolbar = document.querySelector('#wfe-container .wfe-toolbar span');
-  if(toolbar){
-    const slugs = Object.keys(wfeData);
-    const inactiveCount = slugs.filter(s=>!!wfeData[s]?.inactive).length;
-    toolbar.innerHTML = `${slugs.length} workflows` + (inactiveCount?` &middot; ${inactiveCount} inactive`:'');
-  }
-}
-
 /* ============ STEP-LEVEL MUTATIONS ============ */
 function delStep(slug, path){
   collectWorkflows();
@@ -263,7 +235,6 @@ function _defaultStep(type){
   if(type==='trigger_workflow') Object.assign(s, {target:'', priority:'normal', expires_s:600});
   if(type==='event_collect')   Object.assign(s, {mode:'click', hold_ms:500, max_holds:6, max_hold_ms:2000, dwell_ms:260, max_passes:8, max_seconds:60, threshold:0.3, optional:true, snowflakes:true, arrive_s:4, field_cap:20});
   if(type==='prestige_check')  Object.assign(s, {min_level:50, ratio:0.08, min_run_s:600, min_stall_s:120, max_stall_s:1800, final_ratio:0.05, final_min_stall_s:90});
-  if(type==='catch_moving') Object.assign(s, {kind:'stars'});
   if(type==='star_floor') Object.assign(s, {mode:'after_world1', min_sign_floor:19});
   if(type==='target_upgrade') Object.assign(s, {page:'workshop', purchases:1, min_charges:1700, check_every_s:300});
   if(type==='read_metrics') Object.assign(s, {kind:'gems', label:''});

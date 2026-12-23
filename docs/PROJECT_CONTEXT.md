@@ -413,9 +413,12 @@ conditions read these values.
   Load and reload check watcher names against `features.watch_list.names()` and
   translate an old saved definition: an active timed workflow's interval
   becomes a timer (none when the shipped definition has only watchers),
-  inactive and previously manual-only definitions drop the timer, and the
+  definitions once marked `inactive` or `manual_only` drop the timer, and the
   shipped watcher triggers for that slug are restored (adding watchers also
-  takes the shipped `inactive` and `enabled_default`). A saved collection
+  takes the shipped `enabled_default`). The `inactive` field was removed on
+  2026-12-23: no triggers means on demand only. In a saved definition that
+  already has `triggers`, `inactive: true` empties them, and a saved
+  `catch_stars` is dropped. A saved collection
   missing `founders`, `lootbug`, `freebies` or `notices` restores those shipped
   worker workflows with one warning, while a saved definition for the slug is
   kept. A saved `temp/workflow_auto.json` choice still wins. Dashboard save also checks
@@ -454,7 +457,7 @@ conditions read these values.
   pointer that went down on the list is held or for 400 ms after the last one
   lifts or is cancelled; page hidden, window blur, tab changes and a 10 s
   event-free watchdog clear stuck pointers, and the newest state renders
-  afterwards. Rows without triggers and inactive workflows fold under **On
+  afterwards. Rows without triggers fold under **On
   demand**, while a helper with triggers stays in the main list. The fold uses
   the shared card toggle, starts closed and remembers its state as
   `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
@@ -1027,9 +1030,6 @@ rationale is not documented:
     selection; every select step of the bomb rotations sets it.
     `floors.final_stretch()` (World 1 cleared, or parked) switches
     `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
-  - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three
-    colour frames 0.25 s apart, taps blobs moving steadily. The
-    `catch_stars` workflow is off by default since the frame loop exists.
 - Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
   `workflows/menu/close_menu_tpl.png` when that is not found (the shipped
   `close_menu.png` scores about 0.66 on game v2.2.61).

@@ -457,17 +457,6 @@ def clear_last():
     _last = None
 
 
-def catch(screen, tap, sleep, spec, exclude=()):
-    """Take three frames DT apart and tap steadily moving targets; returns
-    the number of taps."""
-    targets, _since = observe(screen, sleep, spec, exclude=exclude)
-    taps = 0
-    for x, y in targets:
-        if tap(x, y):
-            taps += 1
-    return taps
-
-
 def _save_near_miss(frames, spec, dt):
     """Owner saw stars missed (2026-12-03): when a coloured blob moved between
     the frames but no target came out, keep the three frames for tuning

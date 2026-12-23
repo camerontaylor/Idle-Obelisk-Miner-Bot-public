@@ -72,7 +72,7 @@ class ExclusionTests(unittest.TestCase):
     """Legitimate repeated taps: recorded, never counted."""
 
     def test_every_excluded_scope_is_ignored(self):
-        expected = {"star-catcher-worker", "catch_moving", "grainbow", "event_collect", "farm_pulse",
+        expected = {"star-catcher-worker", "grainbow", "event_collect", "farm_pulse",
                     "hold_and_wiggle", "step_repeat", "stuck_guard"}
         self.assertEqual(set(sg.EXCLUDED_SCOPES), expected)
         for scope in expected:

@@ -88,9 +88,9 @@ The pause button sends an explicit pause or resume, so a double tap or a second 
 
 ### Workflow panel
 
-One list joins triggered workflows, **Stars** and **Smart Craft**, with on rows before off rows (saved order within each group). Running and queued state changes the badge and border, not the order; the list keeps a stable order while the list is touched and for a short hold after release, and recomputes it when the view opens or rows change. Each workflow row shows its name, trigger line (built from the watchers' own descriptions and the timer), next timer, and the last hit with today's count from the shared hit record. **Auto** controls its watcher and timer triggers, and turning a running workflow's Auto off cancels it. **▶** requests one execution at once, whatever Auto says; it is queued while another workflow runs, and running Prestige, Auto Prestige or turning Auto Prestige on asks for confirmation first. Rows without triggers or inactive workflows fold under **On demand**.
+One list joins triggered workflows, **Stars** and **Smart Craft**, with on rows before off rows (saved order within each group). Running and queued state changes the badge and border, not the order; the list keeps a stable order while the list is touched and for a short hold after release, and recomputes it when the view opens or rows change. Each workflow row shows its name, trigger line (built from the watchers' own descriptions and the timer), next timer, and the last hit with today's count from the shared hit record. **Auto** controls its watcher and timer triggers, and turning a running workflow's Auto off cancels it. **▶** requests one execution at once, whatever Auto says; it is queued while another workflow runs, and running Prestige, Auto Prestige or turning Auto Prestige on asks for confirmation first. Rows without triggers fold under **On demand**.
 
-An **inactive** workflow is excluded from scheduling but remains in the editor and can be called by another workflow as a helper. **More → Watchers** is the diagnostics list for the shared frame loop: each watcher's description, last hit age, rate, cost and error.
+A workflow without triggers never starts by itself; it can be run with **▶** or called by another workflow as a helper. **More → Watchers** is the diagnostics list for the shared frame loop: each watcher's description, last hit age, rate, cost and error.
 
 ### Log Stream
 
@@ -139,7 +139,7 @@ Under Startup Defaults, `gem_statistics_enabled` controls statistics tracking an
 
 ## Configuration: Workflows
 
-Select **Workflows** inside Configuration to manage definitions, including inactive helpers.
+Select **Workflows** inside Configuration to manage definitions, including helpers without triggers.
 
 <img src="images/assets/readme-workflows.jpg" width="680" alt="Workflow list with duplication, ordering and creation controls">
 
@@ -153,7 +153,7 @@ Select **Workflows** inside Configuration to manage definitions, including inact
 
 <img src="images/assets/readme-workflow-editor.jpg" width="680" alt="Expanded workflow with metadata, template-click steps and an If branch">
 
-Blank timer variance uses the global setting. A workflow with no triggers runs only on demand (Run click or an explicit feature or workflow request). **Inactive** excludes a definition from the dashboard's scheduled list; **Hide Inactive** only filters the editor list. Older saved definitions are translated when loaded: their interval becomes a timer, inactive or previously manual-only definitions drop it, and shipped watcher triggers are restored. The shipped **Founders**, **Lootbug**, **Freebies** and **Notices** workflows are added back whenever a saved collection lacks them, so the editor shows a "restored if deleted" hint instead of a delete control for those four. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
+Blank timer variance uses the global setting. A workflow with no triggers runs only on demand (Run click or an explicit feature or workflow request). Older saved definitions are translated when loaded: their interval becomes a timer, definitions once marked inactive or manual-only get no triggers of their own, and shipped watcher triggers are restored. The shipped **Founders**, **Lootbug**, **Freebies** and **Notices** workflows are added back whenever a saved collection lacks them, so the editor shows a "restored if deleted" hint instead of a delete control for those four. Header arrows change workflow order. Both workflows and individual steps have duplicate controls; steps can also be moved between branches.
 
 ### Available step types
 
@@ -166,7 +166,7 @@ Blank timer variance uses the global setting. A workflow with no triggers runs o
 | **Click Rotating Template** | Rotated image matching with rotation, masking and downscale options. |
 | **Wait (Sleep)** | Configured pause. |
 | **Rainbow Floor Check** | Checks color distribution within an ROI for a Rainbow Floor. |
-| **Call Workflow** | Runs another workflow inline, including inactive helpers; failure propagates to the caller. |
+| **Call Workflow** | Runs another workflow inline; failure propagates to the caller. |
 | **Hold & Wiggle** | Chained drag movements within an ROI for a configured duration. |
 | **If / ElseIf / Else** | Runs the first matching branch, or Else if none matches. |
 

@@ -413,7 +413,7 @@ toggle (`temp/workflow_auto.json`). Triggered runs ignore the toggle (2.2,
 | `auto_prestige` (464) | prestige check; **its toggle is the "prestige runs" mode** | 60 s, watch; `prestige_level` trigger | on / **off** (owner 12-11 15:49) | last_step_ok | prestige runs |
 | `prestige` (520) | the prestige sequence | called | inactive | prestige_transmuter_on, pets_mode, sell_surplus_on | - |
 | `challenge_claim` (489) | claim a ready challenge | watcher `challenge_ready` | inactive | - | all |
-| `catch_stars` (795) | manual star catching | 5 s | off | - | superseded by the `stars` watcher (still off by default) |
+| `catch_stars` (795) | manual star catching | 5 s | off | - | removed 2026-12-23 (superseded by the `stars` watcher) |
 | `rainbow_floor_bombs` (1660), `level_up_early_game` (1436), `change_drone_one/two` (1139/1255), `example_use_item` (1371), `buy_drone_points` (1051) | upstream legacy | - | off / inactive | - | none (dead) [I] |
 
 ### 3.1 Conceptual modes the owner switches between (inferred)
@@ -687,7 +687,7 @@ read.
 - `FREEBIES_CHECK_INTERVAL_S_SLOW` (PROJECT_CONTEXT).
 - Upstream legacy workflows (section 3).
 - `SMART_CRAFT_SELL_SURPLUS_ORE` next to `SELL_SURPLUS`.
-- `catch_stars` next to the `stars` watcher.
+- `catch_stars` next to the `stars` watcher (removed 2026-12-23).
 
 ### 5.15 Settings with no clear owner [V]
 

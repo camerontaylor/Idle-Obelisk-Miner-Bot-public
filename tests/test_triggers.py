@@ -34,7 +34,7 @@ class TriggerQueueTests(unittest.TestCase):
 
     def helper(self, *slugs):
         for slug in slugs:
-            self.w.cfg_wf.WORKFLOWS[slug] = {"inactive": True, "steps": [dict(TAP, x=len(slug))]}
+            self.w.cfg_wf.WORKFLOWS[slug] = {"steps": [dict(TAP, x=len(slug))]}
 
     def make_ready(self, slug):
         self.w._triggers[slug]["retry_at"] = 0.0
@@ -927,15 +927,15 @@ class ManualRunQueueTests(unittest.TestCase):
 
 class TriggerValidationTests(unittest.TestCase):
     @staticmethod
-    def wf(*steps, inactive=False):
-        return {"inactive": inactive, "steps": list(steps)}
+    def wf(*steps):
+        return {"steps": list(steps)}
 
     @staticmethod
     def trig(target, **extra):
         return {"type": "trigger_workflow", "target": target, **extra}
 
     def test_fields_are_checked(self):
-        ok = {"a": self.wf(self.trig("b", priority="urgent", expires_s=300)), "b": self.wf(inactive=True)}
+        ok = {"a": self.wf(self.trig("b", priority="urgent", expires_s=300)), "b": self.wf()}
         validate_workflows(ok)
         for bad in ({"a": self.wf(self.trig("missing"))},
                     {"a": self.wf(self.trig("")), "b": self.wf()},
@@ -947,13 +947,13 @@ class TriggerValidationTests(unittest.TestCase):
     def test_every_trigger_cycle_is_rejected(self):
         cases = {
             "self": {"a": self.wf(self.trig("a"))},
-            "pair": {"a": self.wf(self.trig("b")), "b": self.wf(self.trig("a"), inactive=True)},
+            "pair": {"a": self.wf(self.trig("b")), "b": self.wf(self.trig("a"))},
             "behind if": {"a": self.wf({"type": "if", "branches": [
                 {"condition": {"kind": "last_step_ok"}, "steps": [self.trig("b")]}]}),
                 "b": self.wf(self.trig("a"))},
             "through call": {"a": self.wf({"type": "call_workflow", "target": "h"}),
-                             "h": self.wf(self.trig("b"), inactive=True),
-                             "b": self.wf(self.trig("a"), inactive=True)},
+                             "h": self.wf(self.trig("b")),
+                             "b": self.wf(self.trig("a"))},
             "in else": {"a": self.wf({"type": "if", "branches": [], "else_steps": [self.trig("a")]})},
         }
         for name, data in cases.items():
@@ -1042,14 +1042,13 @@ class WatcherTriggerTests(unittest.TestCase):
         self.assertTrue(self.w.queue_run("w", source="feature"))
         self.assertIn("w", self.w._triggers)
 
-    def test_inactive_workflow_skips_a_watcher_hit_but_still_runs_manually(self):
-        wf, rt = self.add("inactive_wf", [{"watcher": "x", "cooldown_s": 0.0}],
-                          inactive=True)
+    def test_workflow_without_triggers_ignores_a_watcher_hit_but_still_runs_manually(self):
+        wf, rt = self.add("on_demand", [])
         self.w.on_watcher_hit("x", "hit")
         self.assertEqual(self.w._triggers, {})
         self.assertNotIn("watcher_fired_ts", rt)
         self.w.tap.assert_not_called()
-        self.assertTrue(self.w.manual_trigger("inactive_wf"))
+        self.assertTrue(self.w.manual_trigger("on_demand"))
         self.w._scheduler_tick()
         self.w.tap.assert_called_once()
         self.assertEqual((rt["run_count"], rt["last_status"]), (1, "ok"))

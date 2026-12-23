@@ -128,8 +128,8 @@ module and lists what a restart would change. `POST /api/config/settings`
 `config/validation.py` validates API input and loaded local settings: object
 structure, allowed fields, boolean/numeric/string types, finite numbers, value
 ranges, ordered ROIs, relative image paths, and workflow steps and conditions.
-Actively used subworkflow targets must exist. Disabled steps and inactive
-workflows may contain incomplete drafts; supplied fields remain type-checked.
+Actively used subworkflow targets must exist. Disabled steps
+may contain incomplete drafts; supplied fields remain type-checked.
 
 Existing Founders/Lootbug migrations are preserved. The older editor value
 `area: [0]`, representing the default scroll area, is normalized to `null` in a
@@ -199,7 +199,7 @@ each step failure and each completed run.
 | `no_progress` | 5 min | automation active (game running, not paused, not emulator-restarting) and the monitor (every 15 s, `frames.latest(max_age=CHECK_S * 2)`, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. Auto off does not suppress recovery in `act` mode when no workflow runs. |
 
 Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
-the star catcher's passive taps, `catch_moving`, Grainbow holds and auto-fire
+the star catcher's passive taps, Grainbow holds and auto-fire
 toggles (`grainbow`), event collection holds and paths (`event_collect`),
 `floors.farm_pulse` (also inside `exp_autofire`/`target_upgrade`),
 `hold_and_wiggle`, taps 2..n of a step's own `count`/`clicks`
