@@ -112,7 +112,9 @@ def peer_may_read_state() -> bool:
     and only /api/ and /socket.io pass through enforce_dashboard_access_policy.
     The peer-IP restriction applies; the cross-site origin rule does not, because
     opening the dashboard from a link on another site is a top-level navigation
-    and must still work (it then carries no state, only the shell)."""
+    and must still arrive at a working dashboard. An allowed peer therefore gets
+    the state however it navigated here; a peer outside the rule gets the bare
+    shell, which then loads its state over the socket (or shows Offline)."""
     try:
         return _public_access_enabled() or _is_private_or_local_ip(_get_client_ip())
     except Exception:
