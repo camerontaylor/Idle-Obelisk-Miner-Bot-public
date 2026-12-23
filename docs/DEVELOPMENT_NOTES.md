@@ -119,6 +119,13 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   Tab 4 is locked before World 3 (read as `ores_w3` since 2026-12-23). Tapping a locked tab does nothing (it stays dark). The selected tab is the
   one whose box has no red border: 0 red pixels against 830+ for the others;
   a locked tab also has 0 red but a box mean of 9.4 against 28-50.
+- The panel fades in and a tab switch slides its list, and the tab button
+  settles before the list does. A frame taken in between misreads the grid
+  itself: live on 2026-12-23 20:01 a read of tab 4 found 17 slots instead of
+  20, with Tricerastone and Duelysium missing from the middle. A settled list
+  is exact: first box top y=218, box height 31-32, pitch 33-34 on all five
+  fixture frames. `features/currency_panel.grid_regular` checks that and
+  `settled_frame` waits for two consecutive frames that agree.
 - Rows: dark boxes (25,20,15) at x=115, pitch 33 px from y 200, names in
   x 110-296 in the same white as the numbers. The game draws a slot for every
   entry of the tab, empty ones without text (2026-12-23: chests 18 of

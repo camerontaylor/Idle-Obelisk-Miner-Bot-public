@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### Currencies panel: a tab is read only once its rows stand still (branch `fix/currency-settle`)
+
+- Problem (automator, live 20:01): a `target_upgrade` read logged
+  "ores_w3: 10 of 17 slots filled, 10 rows" and published a World 3 tab without
+  Tricerastone and Duelysium, the bar its own active target needed. 17 slots
+  instead of 20 means the grid itself was misread, on a frame caught while the
+  panel faded in. `/api/resources` served the short list while it stood. The
+  read 2 min later was 12 of 20 again, as were the two before it.
+- Why it got through: `_wait_frame` returns as soon as the tab *button* looks
+  selected, and that settles before the list below it; `read_rows` cannot tell
+  a half-drawn list from a shorter one; `_publish` replaces the whole tab, so a
+  dropped row reads as a resource that is gone, not one that was not read.
+- Change: `grid_regular` (first box at y 218, every box 28-36 px tall, pitch
+  31-37; 218/31-32/33-34 on all five fixtures) and `settled_frame`. Every tab
+  is now read from a frame whose grid is regular and unchanged from the frame
+  before it (`SETTLE_TIMEOUT_S` 1.5 s). A tab that never settles is not read:
+  it keeps its earlier rows and age, loses its freshness stamp and is read
+  again by the next reader, as a tab that fails to select already was.
+- Cost: one extra capture per tab (7 ms each over gRPC, ~205 ms over adb).
+- Confirmed, not changed: a dropped row is unknown to a target, never the
+  value from before it, so the target opens its page and reads the row there.
+  That is what the live log did at 20:01:16 (Duelysium 3.19e9 off the page).
+  Both paths now have a regression test.
+- Verified: named Python and all JavaScript tests, including a half-drawn
+  frame built from the ores_w3 fixture. Not reproduced live.
+
 ### Currencies panel: World 3 ores and Pisces (branch `feat/currency-world3`)
 
 - Follow-up to the Resources tab: the reader treated tab 4 as locked, and the
