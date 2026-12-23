@@ -190,7 +190,7 @@ detect_level_last_error = ""         # last failure reason (for UI tooltip)
 
 # ========= Currency panel (features/currency_panel.py) =========
 # The mine HUD's "Currencies" panel (cart button): the dataset of the last
-# scan, {tab: rows} ("chests", "ores_w1", "ores_w2", "stars"; see the module).
+# scan, {tab: rows} ("chests", "ores_w1", "ores_w2", "ores_w3", "stars"; see the module).
 currency_panel = None                # dict or None until the first successful scan
 currency_panel_ts = 0.0              # unix ts of the last successful scan
 currency_panel_tabs = []             # the tabs that scan read

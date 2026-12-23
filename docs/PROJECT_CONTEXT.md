@@ -872,12 +872,12 @@ rationale is not documented:
   and `features/overlay_guard.MENU_PAGES` name both pages.
 - Currency panel (`features/currency_panel.py`, no worker, no setting):
   `scan(screen, tap, sleep, log, tabs)` opens the "Currencies" panel with the
-  cart button from the mine, taps only the tabs named (`tabs` blank = all four
+  cart button from the mine, taps only the tabs named (`tabs` blank = all five
   readable; an unknown name raises ValueError), reads their rows by label
   templates (`images/currency_panel/names/`, cut by
   `tools/cut_currency_names.py`) and numbers (`core.digit_reader`), closes the
   panel with its X and publishes `state.currency_panel` = `{tab: rows}`
-  (`chests` and `stars`: slug -> number; `ores_w1`, `ores_w2`: slug ->
+  (`chests` and `stars`: slug -> number; `ores_w1` to `ores_w3`: slug ->
   `{"ore", "bars"}`), plus `currency_panel_ts`, `currency_panel_tabs` and
   `currency_panel_last_error`. `/api/state` exposes it under
   `"currency_panel"` (`tabs`, `read`, `last_ts`, `last_age`, `last_error`) and

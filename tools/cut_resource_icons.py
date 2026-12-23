@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from features import currency_panel as cp     # noqa: E402
-from tools.cut_currency_names import FRAMES, NEWER_ROWS, newer_slot     # noqa: E402
+from tools.cut_currency_names import FRAMES     # noqa: E402
 from web.resources import BOMBS               # noqa: E402
 
 DATA = ROOT / "tests" / "data"
@@ -39,6 +39,7 @@ ICON_COLUMNS = {
     "chests": (("", (366, 402)),),
     "ores_w1": (("_ore", (296, 326)), ("_bar", (476, 508))),
     "ores_w2": (("_ore", (296, 326)), ("_bar", (476, 508))),
+    "ores_w3": (("_ore", (296, 326)), ("_bar", (476, 508))),
     "stars": (("", (294, 326)),),
 }
 HUD_ICONS = {"gold": (671, 8, 699, 36), "gems": (671, 46, 699, 72), "xp": (79, 46, 109, 74)}
@@ -82,13 +83,10 @@ def panel_icons():
         if img is None or cp.selected_tab(img) != cp.TAB_NUMBER[tab]:
             raise SystemExit(f"{name}: does not show the {tab} tab")
         filled = [slot for slot in cp.row_slots(img) if cp.row_label_mask(img, *slot) is not None]
-        slugs = [slug for slug, _display in cp.TAB_ROWS[tab] if slug not in NEWER_ROWS]
+        slugs = [slug for slug, _display in cp.TAB_ROWS[tab]]
         if len(filled) != len(slugs):
             raise SystemExit(f"{name}: {len(filled)} rows, expected {len(slugs)}")
         rows += [(img, tab, slot, slug) for slot, slug in zip(filled, slugs)]
-    for slug, (_name, tab) in NEWER_ROWS.items():
-        img, slot = newer_slot(slug)
-        rows.append((img, tab, slot, slug))
     icons = {}
     for img, tab, (top, bottom), slug in rows:
         for suffix, (x1, x2) in ICON_COLUMNS[tab]:

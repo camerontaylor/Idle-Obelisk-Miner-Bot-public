@@ -115,19 +115,19 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   showing under the panel, which is why `_close_menu` checks the menu X
   first.
 - The panel has six tabs in one row at y 173 (centres x 296 / 379 / 463 / 546
-  / 630 / 713): chests, World 1 ores, World 2 ores, locked, locked, stars.
-  Tab 4 (World 3) is unlocked since the World 3 unlock (seen 2026-12-23); the
-  bot does not read it yet. Tapping a locked tab does nothing (it stays dark). The selected tab is the
+  / 630 / 713): chests, World 1 ores, World 2 ores, World 3 ores, locked, stars.
+  Tab 4 is locked before World 3 (read as `ores_w3` since 2026-12-23). Tapping a locked tab does nothing (it stays dark). The selected tab is the
   one whose box has no red border: 0 red pixels against 830+ for the others;
   a locked tab also has 0 red but a box mean of 9.4 against 28-50.
 - Rows: dark boxes (25,20,15) at x=115, pitch 33 px from y 200, names in
   x 110-296 in the same white as the numbers. The game draws a slot for every
-  entry of the tab, empty ones without text (chests 16 of 27 filled, stars 12
-  of 24, World 1 ores 26 of 26, World 2 ores 20 of 20). Numbers: one column at
+  entry of the tab, empty ones without text (2026-12-23: chests 18 of
+  27 filled, stars 13 of 24, World 1 ores 26 of 26, World 2 ores 20 of 20,
+  World 3 ores 12 of 20). Numbers: one column at
   x 328-470 for chests and stars; ore at x 328-470 and bars at x 512-700 for
   the ore tabs. `core.digit_reader.read_cost_text` reads them unchanged.
 - `features/currency_panel.py` names each row by comparing the binarised
-  name text with the 76 masks in `images/currency_panel/names/`
+  name text with the 89 masks in `images/currency_panel/names/`
   (`tools/cut_currency_names.py` regenerates them from the fixtures). A
   renamed or new row shows up as `row<index>` with the closest template and
   its score in `info["unnamed"]`.

@@ -8,19 +8,19 @@ numbers. Measured live 2026-12-18 (fixtures in tests/data/currency_panel/):
                      (27 slots, one number each)
     tab 2  ores_w1   the 26 World 1 ores: ore count and bar count
     tab 3  ores_w2   the 20 World 2 ores: ore count and bar count
-    tab 4, 5         locked: dark buttons, a tap selects nothing. Tab 4 (World 3)
-                     is unlocked in the frame of 2026-12-23
-                     (panel_chests_jurassic.png); this reader does not read it yet
+    tab 4  ores_w3   the World 3 ores found so far (12 of 20 on 2026-12-23):
+                     ore count and bar count. Locked before World 3
+    tab 5            locked: a dark button, a tap selects nothing
     tab 6  stars     Super Stars and the 12 zodiac signs (24 slots)
 
 The panel draws a slot for every entry the tab holds; entries not found yet
-are empty slots without text (tab 1: 18 filled of 27 on 2026-12-23, tab 6: 12 of 24), so a
+are empty slots without text (tab 1: 18 filled of 27 on 2026-12-23, tab 6: 13 of 24), so a
 smaller filled count is not a shorter list. The panel is opened by the cart
 button and closed only by its own X at the bottom of the panel (about
 (450,1362), features/ui_nav.py PANEL_CLOSE_*); the shared menu X is not on it.
 
 scan() opens the panel from the mine, taps only the requested tabs (the
-`tabs` argument, or all four readable ones), reads their rows and publishes
+`tabs` argument, or all five readable ones), reads their rows and publishes
 the dataset to state.currency_panel, the way features/detect_level.py
 publishes state.current_level (web/state_builder.py: "currency_panel").
 Callers hold the action lock (this taps). The workflow step
@@ -59,8 +59,9 @@ TAB_Y = 173
 TAB_X = {1: 296, 2: 379, 3: 463, 4: 546, 5: 630, 6: 713}
 TAB_ROW = (138, 198)                      # y range of the tab row
 TAB_BOX = 36                              # half width of a tab button
-TABS = {1: "chests", 2: "ores_w1", 3: "ores_w2", 4: "locked_4", 5: "locked_5", 6: "stars"}
-READABLE = ("chests", "ores_w1", "ores_w2", "stars")
+TABS = {1: "chests", 2: "ores_w1", 3: "ores_w2", 4: "ores_w3", 5: "locked_5", 6: "stars"}
+READABLE = ("chests", "ores_w1", "ores_w2", "ores_w3", "stars")
+ORE_TABS = ("ores_w1", "ores_w2", "ores_w3")   # two numbers per row: ore and bars
 TAB_NUMBER = {name: number for number, name in TABS.items()}
 
 # A selected tab loses its red border and keeps a grey-brown icon; an
@@ -90,6 +91,7 @@ VALUE_COLUMNS = {
     "chests": (("value", (400, 560)),),
     "ores_w1": (("ore", (328, 470)), ("bars", (512, 700))),
     "ores_w2": (("ore", (328, 470)), ("bars", (512, 700))),
+    "ores_w3": (("ore", (328, 470)), ("bars", (512, 700))),
     "stars": (("value", (328, 470)),),
 }
 
@@ -128,11 +130,18 @@ TAB_ROWS = {
         ("carnivorian", "Carnivorian"), ("infernite", "Infernite"), ("blood_onyx", "Blood-Onyx"),
         ("cyrogem", "Cyrogem"), ("pinnaclite", "Pinnaclite"),
     ],
+    "ores_w3": [         # found by 2026-12-23; the Dynamite to MVPD-1988 rows are still empty
+        ("omeletite", "Omeletite"), ("resinite", "Resinite"), ("impactium", "Impactium"),
+        ("tricerastone", "Tricerastone"), ("duelysium", "Duelysium"), ("arcusite", "Arcusite"),
+        ("phalanxite", "Phalanxite"), ("guardium", "Guardium"), ("cognite", "Cognite"),
+        ("telophite", "Telophite"), ("steamstone", "Steamstone"), ("equinine", "Equinine"),
+    ],
     "stars": [
         ("super_stars", "Super Stars"), ("aries", "Aries"), ("taurus", "Taurus"),
         ("gemini", "Gemini"), ("cancer", "Cancer"), ("leo", "Leo"), ("virgo", "Virgo"),
         ("libra", "Libra"), ("scorpio", "Scorpio"), ("sagittarius", "Sagittarius"),
         ("capricorn", "Capricorn"), ("aquarius", "Aquarius"),
+        ("pisces", "Pisces"),
     ],
 }
 
@@ -154,8 +163,8 @@ def _log(msg, log=None, level="TXT"):
 
 def parse_tabs(value):
     """The tab names a call asks for: one of READABLE ("chests", "ores_w1",
-    "ores_w2", "stars"), a list/tuple of them, or a comma-separated string.
-    None or blank = all four. Raises ValueError for a name that is not one of
+    "ores_w2", "ores_w3", "stars"), a list/tuple of them, or a comma-separated string.
+    None or blank = all of them. Raises ValueError for a name that is not one of
     the readable tabs (an unknown tab must not read nothing silently)."""
     if value is None:
         return tuple(READABLE)
@@ -169,7 +178,7 @@ def parse_tabs(value):
     unknown = [item for item in items if item not in READABLE]
     if unknown:
         raise ValueError(f"unknown tab(s) {', '.join(unknown)}: the readable tabs are "
-                         f"{', '.join(READABLE)} (tabs 4 and 5 are locked)")
+                         f"{', '.join(READABLE)} (tab 5 is locked)")
     return tuple(name for name in READABLE if name in items)
 
 

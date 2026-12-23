@@ -35,16 +35,17 @@ FIXTURES = {
     "chests": "panel_chests.png",
     "ores_w1": "panel_ores_w1.png",
     "ores_w2": "panel_ores_w2.png",
+    "ores_w3": "panel_ores_w3.png",
     "stars": "panel_stars.png",
 }
 EXPECTED = {
-    "chests": [   # frame of 2026-12-19 13:5x (Volcano Veins shown since the Volcano unlock)
-        ("item_chests", "8285"), ("relic_chests", "2"), ("mythic_chests", "0"),
-        ("divine_chests", "0"), ("drone_points", "200e6"), ("skill_points", "2"),
-        ("stone_veins", "96.6e6"), ("magma_veins", "14.5e6"), ("virtual_veins", "8.11e6"),
-        ("space_veins", "7.87e6"), ("cloud_veins", "6.54e6"), ("atomic_veins", "5.84e6"),
-        ("deepsea_veins", "5.39e6"), ("beach_veins", "3.54e6"), ("valley_veins", "6.19e6"),
-        ("jungle_veins", "137e3"), ("volcano_veins", "7113"),
+    "chests": [   # frames of 2026-12-23 18:05 for chests, ores_w3 and stars
+        ("item_chests", "11109"), ("relic_chests", "2"), ("mythic_chests", "0"),
+        ("divine_chests", "0"), ("drone_points", "765e6"), ("skill_points", "9"),
+        ("stone_veins", "276e6"), ("magma_veins", "87.0e6"), ("virtual_veins", "40.8e6"),
+        ("space_veins", "37.1e6"), ("cloud_veins", "24.8e6"), ("atomic_veins", "29.2e6"),
+        ("deepsea_veins", "19.4e6"), ("beach_veins", "16.5e6"), ("valley_veins", "26.9e6"),
+        ("jungle_veins", "6.14e6"), ("volcano_veins", "199e3"), ("jurassic_veins", "22605"),
     ],
     "ores_w1": [
         ("tin", ("56.8e6", "152e12")), ("copper", ("67.2e6", "166e12")),
@@ -73,17 +74,22 @@ EXPECTED = {
         ("infernite", ("160", "3.80e9")), ("blood_onyx", ("0", "6.23e9")),
         ("cyrogem", ("241", "2.27e9")), ("pinnaclite", ("165", "1.46e9")),
     ],
+    "ores_w3": [
+        ("omeletite", ("146", "46.8e9")), ("resinite", ("296", "69.8e9")),
+        ("impactium", ("192", "129e9")), ("tricerastone", ("202", "33.7e9")),
+        ("duelysium", ("153", "21.5e9")), ("arcusite", ("105", "33.5e9")),
+        ("phalanxite", ("463", "127e9")), ("guardium", ("116", "105e9")),
+        ("cognite", ("492", "15.2e9")), ("telophite", ("87", "13.0e9")),
+        ("steamstone", ("35", "5.76e9")), ("equinine", ("167", "753e6")),
+    ],
     "stars": [
-        ("super_stars", "148"), ("aries", "124"), ("taurus", "669"), ("gemini", "922"),
-        ("cancer", "380"), ("leo", "2156"), ("virgo", "4136"), ("libra", "195"),
-        ("scorpio", "176"), ("sagittarius", "15366"), ("capricorn", "2955"),
-        ("aquarius", "4220"),
+        ("super_stars", "218"), ("aries", "621"), ("taurus", "1472"), ("gemini", "5273"),
+        ("cancer", "20489"), ("leo", "15608"), ("virgo", "28949"), ("libra", "10535"),
+        ("scorpio", "14889"), ("sagittarius", "39898"), ("capricorn", "471"),
+        ("aquarius", "6279"), ("pisces", "144e3"),
     ],
 }
-# Rows unlocked after the fixture above, on a newer frame (a toast covers its
-# Cloud Veins row): {tab: (frame, rows)}.
-NEWER = {"chests": ("panel_chests_jurassic.png", [("jurassic_veins", "22605")])}
-SLOTS = {"chests": (27, 17), "ores_w1": (26, 26), "ores_w2": (20, 20), "stars": (24, 12)}
+SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 13)}
 
 
 class ReadRowsTests(unittest.TestCase):
@@ -104,18 +110,12 @@ class ReadRowsTests(unittest.TestCase):
                     else:
                         self.assertEqual(rows[slug], num(value), f"{tab}.{slug}")
 
-    def test_newer_rows_named_and_read(self):
-        for tab, (fixture, expected) in NEWER.items():
-            rows, _info = cp.read_rows(frame(fixture), tab)
-            for slug, value in expected:
-                self.assertEqual(rows.get(slug), num(value))
-
     def test_tab_rows_table(self):
         slugs = []
         for tab, expected in EXPECTED.items():
             with self.subTest(tab=tab):
                 self.assertEqual([slug for slug, _ in cp.TAB_ROWS[tab]],
-                                 [slug for slug, _ in expected + NEWER.get(tab, ("", []))[1]])
+                                 [slug for slug, _ in expected])
                 displays = [display for _, display in cp.TAB_ROWS[tab]]
                 self.assertTrue(all(displays))
                 self.assertEqual(len(set(displays)), len(displays))
@@ -170,7 +170,7 @@ class ParseTabsTests(unittest.TestCase):
 class FakeGame:
     """The Currencies panel on the mine: screen() replays the fixture frame of
     the state, tap() moves the state like the game (cart opens the panel on
-    tab 3; a tab button selects it, tabs 4 and 5 excepted; the X closes it).
+    tab 3; a tab button selects it, tab 5 excepted; the X closes it).
     `ignore_tabs` makes the tab buttons do nothing (a failed select)."""
 
     def __init__(self, open_tab=3, ignore_tabs=False, ignore_close=False):
@@ -181,7 +181,7 @@ class FakeGame:
         self.taps = []
 
     TAB_FRAME = {1: "panel_chests.png", 2: "panel_ores_w1.png",
-                 3: "panel_ores_w2.png", 6: "panel_stars.png"}
+                 3: "panel_ores_w2.png", 4: "panel_ores_w3.png", 6: "panel_stars.png"}
 
     def screen(self):
         if self.state == "mine":
@@ -221,6 +221,16 @@ class ScanTests(unittest.TestCase):
         (state.currency_panel, state.currency_panel_ts,
          state.currency_panel_tabs, state.currency_panel_last_error) = self._saved
 
+    def test_world3_tab_still_locked_reads_the_others(self):
+        game = FakeGame()
+        game.TAB_FRAME = {n: f for n, f in FakeGame.TAB_FRAME.items() if n != 4}
+        with mock.patch.object(cp, "TAB_TIMEOUT_S", 0.05):
+            result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None)
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(result["tabs"], ["chests", "ores_w1", "ores_w2", "stars"])
+        self.assertIn("did not select", result["info"]["ores_w3"]["error"])
+        self.assertEqual(game.state, "mine")
+
     def test_all_tabs_from_the_mine(self):
         game = FakeGame()
         result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None)
@@ -228,7 +238,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(result["ended_on"], "mine")
         self.assertEqual(result["tabs"], list(cp.READABLE))
         self.assertEqual(game.taps, [(836, 56), (296, 173), (379, 173), (463, 173),
-                                     (713, 173), (450, 1362)])
+                                     (546, 173), (713, 173), (450, 1362)])
         self.assertEqual(sorted(result["dataset"]["stars"]), sorted(slug for slug, _ in EXPECTED["stars"]))
         self.assertEqual(result["dataset"]["ores_w1"]["tin"],
                          {"ore": num("56.8e6"), "bars": num("152e12")})
@@ -236,7 +246,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(state.currency_panel_tabs, list(cp.READABLE))
         self.assertGreater(state.currency_panel_ts, 0.0)
         self.assertEqual(state.currency_panel_last_error, "")
-        self.assertEqual(cp.value("stars", "leo"), num("2156"))
+        self.assertEqual(cp.value("stars", "leo"), num("15608"))
         self.assertEqual(cp.value("ores_w2", "rafflenium", "ore"), num("128"))
 
     def test_the_logged_duration_is_the_scan_time(self):
@@ -476,8 +486,8 @@ class CloseHelperTests(unittest.TestCase):
                 found.append((Path(path).name, ui_nav.where(gray)))
         self.assertEqual(sorted(found), [
             ("panel_chests.png", "currency_panel"),
-            ("panel_chests_jurassic.png", "currency_panel"), ("panel_ores_w1.png", "currency_panel"),
-            ("panel_ores_w2.png", "currency_panel"), ("panel_stars.png", "currency_panel"),
+            ("panel_ores_w1.png", "currency_panel"),
+            ("panel_ores_w2.png", "currency_panel"), ("panel_ores_w3.png", "currency_panel"), ("panel_stars.png", "currency_panel"),
             ("stat_pages.png", "stat_pages"), ("stats_pages_1.png", "stat_pages"),
         ])
 
