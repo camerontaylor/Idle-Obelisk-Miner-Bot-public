@@ -974,7 +974,36 @@ What changed is the cost of the next level:
 - Epic rows: row 20 costs about 3.5 x 1.2^19 = 111 epic and row 21 about 77 epic.
 - Row 28: 7 x 1.2^1 = 8.4 legendary for +5% Exp and +1% stamina.
 
-Per 0.001 epic/min given up, the legendary splits return about 1 legendary/min and much more XP (deeper stages). Rare is in surplus. It is saved for the stage-22 Perception buff, and stage 22 is out of reach: the best push split (12/33/0/0/0) gets past 20 in 54% of runs, past 21 in 3.7%, and to 22 in 0.03-0.07%. The earlier advice "do not farm legendary" (level 44) no longer holds. Per 24 is still a wasted step (2/4/14/0/25 dominates 2/7/24/0/12 except for epic).
+The legendary splits return about 1 legendary for each epic given up (12/12/8/0/13 against 2/7/24/0/12: -0.022 epic/min, +0.024 legendary/min) and much more XP (deeper stages). Rare is in surplus. It is saved for the stage-22 Perception buff, and stage 22 is out of reach: the best push split (12/33/0/0/0) reaches 20 in 54% of runs, 21 in 3.7%, and 22 in 0.03-0.07%. The earlier advice "do not farm legendary" (level 44) no longer holds. Per 24 is still a wasted step (2/4/14/0/25 gains legendary and XP over 2/7/24/0/12, but gives less rare, 0.305 against 0.328, and less epic).
+
+## Level 47: Perception Buff Maxed, Low Perception Wins (2026-12-23)
+
+The `arch_read` run at 13:37 read level 47, highest stage 23, split 12/14/10/0/11, and rare 38.66, epic 34.77, legendary 8.11, mythic 0.18. Changed since level 45: gem rows 3/4/5 at 6/2/6, row 20 at 21, row 21 at 16, row 28 at 3, row 31 (Quake) at 5, row 33 (Perception Skill Buff) at 5/5, epic card 3.
+
+Reading notes:
+- Row 23 (Max Stamina +4 / Stamina Mod Gain +1) is maxed and hidden. The reader reports "upgrade row 23 not read" because the row has no `hidden_max`; pass `--set 23=5`. Only level 5 fits Max Stamina 321 and Stamina Mod Gain +8.
+- Fragment Gain 2.34x fits Axolotl rank 8 (was 7).
+- The popup shows Enrage values while Enrage runs: damage 237 and crit 4.37x are the engine's `enraged_damage` and `enraged_crit_dmg_mult` (166 and 2.42x without). `check` reports these as mismatches.
+- With these three points every popup value matches.
+
+Per minute; 7,500 runs each, except 10,000 for 20/24/0/0/3 and 3,000 for 2/0/25/0/20 and 11/1/10/0/25 (scripts `~/scratch/arch/sim/run47.py`, `chk47.py`):
+
+| Split | Rare | Epic | Legendary | Mythic | XP | Note |
+|---|---|---|---|---|---|---|
+| 12/14/10/0/11 | 0.252 | 0.200 | 0.052 | 0.0001 | 46.5 | current |
+| 20/1/3/0/23 | 0.276 | 0.216 | 0.057 | 0.0003 | 62.1 | recommended |
+| 20/2/2/0/23 | 0.259 | 0.207 | 0.056 | 0.0005 | 63.6 | slightly more XP |
+| 11/1/10/0/25 | 0.330 | 0.244 | 0.051 | 0.0000 | 51.5 | more epic |
+| 2/0/25/0/20 | 0.422 | 0.260 | 0.018 | 0.0000 | 31.7 | most epic and rare |
+| 20/24/0/0/3 | 0.169 | 0.149 | 0.047 | 0.0036 | 57.1 | push: 24 in 0.44% of runs |
+
+Three more levels of one row at 20/2/2/0/23 (differences of about 1% are noise):
+- Row 28 Exp Gain / Max Stamina: 44 legendary, XP +7.4%, legendary +1.9%.
+- Row 31 Quake: 136 legendary, legendary +5.0%, XP +3.5%, epic +3.0%.
+- Row 21 Exp / Fragment Gain: 336 epic, about +4% on epic, rare and XP, legendary +5.3%.
+- Row 20 Flat Damage / Super Crit: 586 epic, about +1%.
+- Rows 29 and 30: 1% or less.
+- Row 35 (Intellect buff, stage 24) does nothing while Int is 0, so pushing to 24 has no payoff yet.
 
 ## How to Re-run the Optimization
 

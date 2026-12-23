@@ -63,7 +63,7 @@ LATE_ROWS = {
     35: (24, 5, 'Intellect Skill Buff: Exp Gain +1% / Mod Chance +0.01% per Intellect'),
     36: (26, 20, 'Damage +2% / Armor Penetration +3'),
 }
-AXOLOTL = 7           # Axolotl quest skin rank, -1 = not owned (2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
+AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: popup Fragment Gain 2.34x fits rank 8; 2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
 CARDS = {'dirt1': 3, 'com1': 2, 'rare1': 2, 'epic1': 1}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (2026-12-18: dirt polychrome, epic found)
 CURRENT = {'Str': 14, 'Agi': 25, 'Per': 0, 'Int': 0, 'Luck': 3}
 # ------------------------------------------------------------------------------

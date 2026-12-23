@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### Archaeology: level 47 splits (docs and tool only)
+
+- `docs/ARCHAEOLOGY.md` "Level 47": 20/1/3/0/23 recommended; upgrade values
+  with the maxed Perception buff. Three wrong statements in "Level 45" fixed.
+- `tools/arch_optimizer.py`: Axolotl rank 8.
+- Verified: engine against the popup, all values explained (Enrage was running).
+- Open: `arch_read` reports row 23 as not read now that it is maxed and hidden.
+
 ### Dashboard: usable at once when opened or returned to (branch `fix/optimistic-reconnect`)
 
 - Problem: every return to the tab, and every fresh open, showed *Offline* and
