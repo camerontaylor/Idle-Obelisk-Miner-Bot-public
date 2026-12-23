@@ -186,6 +186,19 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
             targets._note_needs("g", [None, 8.55e9, 1300.0])
             self.assertIsNone(targets._data_check(None, None, None, lambda m: None, gild))
 
+    def test_a_cost_the_panel_republished_without_opens_the_page(self):
+        """2026-12-23 live: a half-drawn ores_w3 frame was published without
+        Tricerastone and Duelysium. A dropped row is unknown, never the value
+        from before it, so the target opens its page instead of deciding."""
+        targets._note_needs(VOLCANO["name"], [585e3, 8.55e9, 8.55e9])
+        targets._last_page[VOLCANO["name"]] = time.time()
+        out, _scan = self._check(veins=200e3, infernite=9e9)
+        self.assertIn("short by the data", out[0])
+        self.panel({"chests": {"jungle_veins": 200e3}, "ores_w2": {"blood_onyx": {"ore": 1.0, "bars": 9e9}}})
+        self.assertIsNone(game_data.balance("Infernite", max_age_s=300))
+        with mock.patch.object(currency_panel, "scan"):
+            self.assertIsNone(targets._data_check(None, None, None, lambda m: None, VOLCANO))
+
     def test_buying_off_keeps_the_page_closed_once_collected(self):
         cfg = dict(VOLCANO, buy=False)
         targets._note_needs(cfg["name"], [585e3, 8.55e9, 8.55e9])

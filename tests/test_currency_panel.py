@@ -1,11 +1,13 @@
 """currency_panel: the Currencies panel parser (name templates, numbers, tab
 selection), its scan against a replayed game and the published dataset, and
 the close helper that closes the HUD panels wherever a menu page is closed."""
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 import config.app_state as state
 from config import config_workflows as cw
@@ -137,6 +139,31 @@ class ReadRowsTests(unittest.TestCase):
         self.assertIsNone(cp.row_label_mask(img, top, bottom))
 
 
+class GridRegularTests(unittest.TestCase):
+    """A settled list draws one evenly spaced box per entry of the tab."""
+
+    def test_every_fixture_is_regular(self):
+        for tab, fixture in FIXTURES.items():
+            with self.subTest(tab=tab):
+                self.assertTrue(cp.grid_regular(cp.row_slots(frame(fixture))))
+
+    def test_a_half_drawn_list_is_not_regular(self):
+        img = frame("panel_ores_w3.png")
+        bad = unsettled(img)
+        self.assertFalse(cp.grid_regular(cp.row_slots(bad)))
+        # what the live read of 2026-12-23 20:01 did with such a frame: fewer
+        # slots than the tab has, rows missing from the middle of the list
+        rows, info = cp.read_rows(bad, "ores_w3")
+        self.assertLess(info["slots"], len(cp.row_slots(img)))
+        self.assertNotIn("duelysium", rows)
+
+    def test_a_list_still_sliding_in_is_not_regular(self):
+        img = frame("panel_ores_w3.png")
+        shifted = np.roll(img, 12, axis=0)
+        self.assertFalse(cp.grid_regular(cp.row_slots(shifted)))
+        self.assertFalse(cp.grid_regular([]))
+
+
 class SelectedTabTests(unittest.TestCase):
     def test_fixture_tabs(self):
         for tab, fixture in FIXTURES.items():
@@ -204,6 +231,30 @@ class FakeGame:
                     self.state = number
 
 
+def unsettled(img, first=3, count=3):
+    """A frame caught mid-animation: `count` boxes from `first` drawn as one
+    tall box, the way the live ores_w3 read of 2026-12-23 20:01 saw them."""
+    bad = img.copy()
+    slots = cp.row_slots(img)
+    bad[slots[first][0]:slots[first + count - 1][1] + 1, 100:740] = cp.ROW_BOX
+    return bad
+
+
+class SettlingGame(FakeGame):
+    """FakeGame whose tab 4 serves `unsettled_for` half-drawn frames first."""
+
+    def __init__(self, unsettled_for=0, **kwargs):
+        super().__init__(**kwargs)
+        self.unsettled_for = unsettled_for
+
+    def screen(self):
+        img = super().screen()
+        if self.state == 4 and self.unsettled_for > 0:
+            self.unsettled_for -= 1
+            return unsettled(img)
+        return img
+
+
 def noop_sleep(_s):
     return None
 
@@ -220,6 +271,31 @@ class ScanTests(unittest.TestCase):
     def tearDown(self):
         (state.currency_panel, state.currency_panel_ts,
          state.currency_panel_tabs, state.currency_panel_last_error) = self._saved
+
+    def test_a_tab_is_read_once_its_rows_stand_still(self):
+        game = SettlingGame(unsettled_for=3)
+        result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="ores_w3")
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(len(result["dataset"]["ores_w3"]), 12)
+        self.assertEqual(result["dataset"]["ores_w3"]["duelysium"],
+                         {"ore": num("153"), "bars": num("21.5e9")})
+        self.assertEqual(game.state, "mine")
+
+    def test_a_tab_whose_rows_never_settle_is_not_read(self):
+        """A half-drawn frame must never be published: its missing rows would
+        read as resources that are gone, not as ones that were not read."""
+        state.currency_panel = {"ores_w3": {"duelysium": {"ore": 153.0, "bars": 21.5e9}}}
+        state.currency_panel_tab_ts = {"ores_w3": time.time()}
+        game = SettlingGame(unsettled_for=10 ** 6)
+        with mock.patch.object(cp, "SETTLE_TIMEOUT_S", 0.05):
+            result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="ores_w3")
+        self.assertFalse(result["ok"])
+        self.assertNotIn("ores_w3", result["dataset"] or {})
+        self.assertIn("did not settle", result["info"]["ores_w3"]["error"])
+        self.assertEqual(result["ended_on"], "mine")           # the panel still closes
+        # the tab counts as unread, so the next reader reads it again
+        self.assertNotIn("ores_w3", state.currency_panel_tab_ts)
+        self.assertEqual(state.currency_panel["ores_w3"]["duelysium"]["bars"], 21.5e9)
 
     def test_world3_tab_still_locked_reads_the_others(self):
         game = FakeGame()

@@ -77,6 +77,13 @@ ROW_KEY_X = 115
 ROW_BOX = (25, 20, 15)                    # BGR fill of a row box
 ROW_BOX_TOL = 6
 ROW_MIN_H = 20
+# A settled list always draws the same grid: the first box at ROW_TOP, every
+# box the same height, every box the same distance from the one above it
+# (218, 31-32 and 33-34 on all five fixture frames).
+ROW_TOP = 218
+ROW_TOP_TOL = 3
+ROW_H = (28, 36)
+ROW_PITCH = (31, 37)
 # The tallest tab (tab 1) draws 27 slots; every tab draws one slot per entry
 # it holds. A tab that fills all 27 slots may hold rows below the visible
 # list: read_rows sets `truncated` for it (the 26 World 1 ores do not).
@@ -146,6 +153,7 @@ TAB_ROWS = {
 }
 
 POLL_S = 0.15            # between frames while waiting for a tab or the panel
+SETTLE_TIMEOUT_S = 1.5   # the tab shown to the row list standing still
 OPEN_TIMEOUT_S = 1.5     # the cart tap to show the panel
 TAB_TIMEOUT_S = 1.2      # a tab tap to select that tab
 CLOSE_TIMEOUT_S = 1.5    # the X tap to close the panel and show the mine
@@ -256,6 +264,41 @@ def row_slots(img):
         else:
             y += 1
     return slots
+
+
+def grid_regular(slots):
+    """True when the row boxes look fully drawn. The panel fades in and a tab
+    switch slides its list, and on such a frame boxes merge or are missing,
+    which `row_slots` cannot tell from a shorter list (2026-12-23 live: a
+    target read ores_w3 as 10 of 17 slots, Tricerastone and Duelysium gone
+    from the middle of the list; the next read had all 12 of 20 back)."""
+    if not slots:
+        return False
+    if abs(slots[0][0] - ROW_TOP) > ROW_TOP_TOL:
+        return False
+    if any(not ROW_H[0] <= bottom - top + 1 <= ROW_H[1] for top, bottom in slots):
+        return False
+    return all(ROW_PITCH[0] <= slots[i + 1][0] - slots[i][0] <= ROW_PITCH[1]
+               for i in range(len(slots) - 1))
+
+
+def settled_frame(screen, sleep, cancelled=None, timeout_s=None):
+    """A frame whose row grid is regular and unchanged from the frame before,
+    or None within timeout_s. Every read waits for one: a row missed on a
+    half-drawn frame is published as a resource that is gone, not as one that
+    was not read, and a reader cannot tell the two apart."""
+    timeout_s = SETTLE_TIMEOUT_S if timeout_s is None else timeout_s
+    previous, deadline = None, time.monotonic() + timeout_s
+    while True:
+        img = screen()
+        slots = row_slots(img) if img is not None else []
+        regular = grid_regular(slots)
+        if regular and slots == previous:
+            return img
+        previous = slots if regular else None
+        if time.monotonic() >= deadline or (cancelled and cancelled()):
+            return None
+        sleep(POLL_S)
 
 
 def row_label_mask(img, top, bottom):
@@ -405,7 +448,15 @@ def _read_tabs(result, names, img, screen, tap, sleep, log, cancelled):
                 result["info"][name] = {"error": f"tab {number} ({name}) did not select"}
                 _log(f"[CURRENCY] tab {number} ({name}) did not select", log)
                 continue
-        rows, info = read_rows(img, name)
+        # The tab button settles before the list below it, so the frame that
+        # shows the tab may still be drawing its rows: wait for a settled one.
+        settled = settled_frame(screen, sleep, cancelled)
+        if settled is None:
+            result["info"][name] = {"error": f"the {name} rows did not settle"}
+            _log(f"[CURRENCY] the {name} rows did not settle; not read", log)
+            continue
+        rows, info = read_rows(settled, name)
+        img = settled
         dataset[name] = rows
         result["info"][name] = info
         notes = []

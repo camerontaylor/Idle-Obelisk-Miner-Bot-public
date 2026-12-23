@@ -875,7 +875,11 @@ rationale is not documented:
   cart button from the mine, taps only the tabs named (`tabs` blank = all five
   readable; an unknown name raises ValueError), reads their rows by label
   templates (`images/currency_panel/names/`, cut by
-  `tools/cut_currency_names.py`) and numbers (`core.digit_reader`), closes the
+  `tools/cut_currency_names.py`) and numbers (`core.digit_reader`). Each tab is
+  read from a settled frame (`grid_regular`, `settled_frame`): the row boxes
+  must be evenly drawn and unchanged from the frame before, because a tab
+  button settles before its list and a half-drawn list loses rows. A tab whose
+  rows do not settle is not read and keeps its earlier rows and age. Then it closes the
   panel with its X and publishes `state.currency_panel` = `{tab: rows}`
   (`chests` and `stars`: slug -> number; `ores_w1` to `ores_w3`: slug ->
   `{"ore", "bars"}`), plus `currency_panel_ts`, `currency_panel_tabs` and
