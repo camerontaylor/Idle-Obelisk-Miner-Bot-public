@@ -8,7 +8,7 @@ from unittest import mock
 
 import config.app_state as state
 import config.settings as s
-from features import currency_panel, floors, game_data, metrics, run_tracker
+from features import currency_panel, game_data, metrics, run_tracker
 from web import resources
 
 ICONS = Path(__file__).resolve().parent.parent / "web" / "static" / "images" / "game"
@@ -24,8 +24,7 @@ class ResourcesTests(unittest.TestCase):
                 (s, "TEMP_DIR", Path(temp.name)), (state, "currency_panel", None),
                 (state, "currency_panel_seen_ts", {}), (state, "currency_panel_tab_ts", {}),
                 (state, "currency_panel_last_error", ""), (state, "current_level", None),
-                (state, "current_level_ts", 0.0), (game_data, "_hud", {}),
-                (floors, "_last_early", {}), (floors, "_panel_read_ts", 0.0)):
+                (state, "current_level_ts", 0.0), (game_data, "_hud", {})):
             patcher = mock.patch.object(target, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -94,11 +93,12 @@ class ResourcesTests(unittest.TestCase):
         metrics.record("gold", 7e15, ts=self.now - 10, log=False)
         game_data._hud["gold"] = (6e15, self.now - 20)
         metrics.record("bombs.exp", 14519, ts=self.now - 5, log=False)
-        floors._last_early["plenty"] = 1200
-        floors._panel_read_ts = self.now - 40
+        metrics.record("bombs.plenty", 1200, ts=self.now - 40, log=False)
+        state.current_level, state.current_level_ts = 224, self.now - 600      # too old for decisions
         run_tracker.latest_xp.return_value = (self.now - 3, 224, 1.2e20, 1.36e20)
         _data, groups, account = self.build()
         self.assertEqual((account["gems"]["value"], account["gold"]["value"]), (250.0, 7e15))
+        self.assertEqual((account["level"]["value"], account["level"]["age_s"]), (224, 600))
         self.assertEqual((account["xp"]["value"], account["xp"]["need"]), (1.2e20, 1.36e20))
         bombs = {row["slug"]: row for row in groups["bombs"]["rows"]}
         self.assertEqual((bombs["exp"]["value"], bombs["plenty"]["value"]), (14519, 1200))

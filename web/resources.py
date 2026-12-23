@@ -10,9 +10,8 @@ this shows the last value with its age.
 Sources:
   Currencies panel   state.currency_panel, one read time per tab
   gold, gems         the level scan and the metrics (features/metrics.py)
-  level, XP          features/detect_level.py, features/run_tracker.py
-  bomb charges       the bomb panel reads in the metrics; Plenty and Transmuter
-                     from the floor manager's counts (features/floors.py)
+  level, XP          state.current_level, features/run_tracker.py
+  bomb charges       the bomb panel reads in the metrics
   star levels        the stats export
 """
 import time
@@ -53,14 +52,14 @@ def _newest(*readings):
 
 
 def _account(now):
-    from features import detect_level, game_data, run_tracker
+    from features import game_data, run_tracker
     rows = []
     for key, name in (("gold", "Gold"), ("gems", "Gems")):
         value, ts = _newest(game_data.hud_reading(key), _metric(key))
         rows.append({"slug": key, "name": name, "icon": key, "value": value, "age_s": _age(ts, now)})
     level_ts = float(getattr(state, "current_level_ts", 0.0) or 0.0)
     rows.append({"slug": "level", "name": "Level", "icon": None,
-                 "value": detect_level.current_level(now), "age_s": _age(level_ts, now)})
+                 "value": getattr(state, "current_level", None), "age_s": _age(level_ts, now)})
     xp = run_tracker.latest_xp()
     row = {"slug": "xp", "name": "XP", "icon": "xp", "value": None, "age_s": None}
     if xp:
@@ -72,15 +71,11 @@ def _account(now):
 
 
 def _bombs(now):
-    from features import floors
     rows = []
     for slug, name in BOMBS:
-        reading = _metric("bombs." + slug)
-        early = _number(floors._last_early.get(slug))
-        if early is not None:
-            reading = _newest(reading, (early, float(floors._panel_read_ts or 0.0)))
+        value, ts = _metric("bombs." + slug)
         rows.append({"slug": slug, "name": name, "icon": "bomb_" + slug,
-                     "value": reading[0], "age_s": _age(reading[1], now)})
+                     "value": value, "age_s": _age(ts, now)})
     return rows
 
 
@@ -119,7 +114,7 @@ def build_resources(now=None):
     for tab in READABLE:
         ts = float(seen.get(tab) or 0.0)
         group = {"id": tab, "title": TITLES[tab], "rows": _panel_rows(tab, panel.get(tab) or {}),
-                 "age_s": _age(ts, now), "note": None}
+                 "read_ts": ts, "age_s": _age(ts, now), "note": None}
         if group["rows"] and not game_data.after_prestige(ts):
             group["note"] = "read before the last prestige"
         if tab == "stars":

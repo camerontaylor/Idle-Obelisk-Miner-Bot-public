@@ -3,7 +3,10 @@
    tab is visible. Numbers are written the way the game writes them.
    ============================================================ */
 const RES_POLL_MS=5000;
-let _resTimer=null, _resBusy=false, _resReadUntil=0, _resReadFrom=0;
+const RES_READ_MAX_MS=60000;
+let _resTimer=null, _resBusy=false;
+let _resSeen=null;          // {tab: read time} of the last reply
+let _resWait=null;          // {before: _resSeen at the tap, timer} while "Read all now" runs
 
 /* 15366 -> "15366", 137000 -> "137e3", 1.09e12 -> "1.09e12" */
 function fmtGame(value){
@@ -21,16 +24,17 @@ function _resIcon(icon){
 function _resVal(value){
   return `<span class="res-val${value===0?' res-zero':''}">${fmtGame(value)}</span>`;
 }
-function _resItem(row){
+function _resItem(row,showAge){
   let sub='';
   if(row.need) sub=`<div class="res-sub">of ${fmtGame(row.need)}${row.fraction==null?'':` (${Math.floor(row.fraction*100)}%)`}</div>`;
   else if(row.level!=null) sub=`<div class="res-sub">level ${esc(row.level)}</div>`;
+  if(showAge===true && row.age_s!=null) sub+=`<div class="res-sub">read ${fmtAgo(row.age_s)} ago</div>`;
   const icon=row.slug==='level'?'<span class="res-icon none" aria-hidden="true">Lv</span>':_resIcon(row.icon);
   return `<div class="res-item">${icon}<div><div class="res-name">${esc(row.name)}</div>${_resVal(row.value)}${sub}</div></div>`;
 }
 function _resBody(group){
   if(!group.rows.length) return '<div class="card-note">Not read since the bot started. Use "Read all now".</div>';
-  if(!group.id.startsWith('ores_')) return `<div class="res-grid">${group.rows.map(_resItem).join('')}</div>`;
+  if(!group.id.startsWith('ores_')) return `<div class="res-grid">${group.rows.map(row=>_resItem(row)).join('')}</div>`;
   return '<table class="res-table"><thead><tr><th></th><th>Ore</th><th>Bars</th></tr></thead><tbody>'
     +group.rows.map(row=>`<tr><td class="res-name">${esc(row.name)}</td><td>${_resIcon(row.icon)}${_resVal(row.value)}</td>`
       +`<td>${_resIcon(row.bar_icon)}${_resVal(row.bars)}</td></tr>`).join('')+'</tbody></table>';
@@ -56,7 +60,7 @@ function renderResources(data){
     if(status){status.textContent='Could not load: '+((data&&data.error)||'no data');status.classList.add('error');}
     return;
   }
-  _resSet(document.getElementById('res-account'),data.account.map(_resItem).join(''));
+  _resSet(document.getElementById('res-account'),data.account.map(row=>_resItem(row,true)).join(''));
   const box=document.getElementById('res-groups');
   if(box) _resSet(box,data.groups.map(group=>`<div class="card"><div class="card-hdr static"><div class="card-title">${esc(group.title)}</div>`
     +`<span class="res-age" id="res-age-${esc(group.id)}"></span></div><div class="card-body" id="res-body-${esc(group.id)}"></div></div>`).join(''));
@@ -65,26 +69,25 @@ function renderResources(data){
     if(age) age.textContent=_resAge(group);
     _resSet(document.getElementById('res-body-'+group.id),_resBody(group));
   }
-  _resReadProgress(data);
+  _resSeen=Object.fromEntries(data.groups.filter(group=>group.id!=='bombs').map(group=>[group.id,group.read_ts]));
+  // "Read all now" is done when every panel tab has a newer read than at the tap.
+  if(!_resWait || Object.keys(_resSeen).every(tab=>_resSeen[tab]!==_resWait.before[tab])) _resReadDone();
   if(status){
-    const reading=Date.now()<_resReadUntil;
+    const reading=!!_resWait;
     status.textContent=reading?'Waiting for the bot to read the panel…':(data.error?'Last panel read failed: '+data.error:'');
     status.classList.toggle('error',!reading && !!data.error);
   }
 }
-/* "Read all now" is done when every panel tab was read after the tap. */
-function _resReadProgress(data){
-  if(!_resReadUntil) return;
-  const since=(Date.now()-_resReadFrom)/1000;
-  const tabs=data.groups.filter(group=>group.id!=='bombs');
-  if(tabs.every(group=>group.age_s!=null && group.age_s<since)) _resReadUntil=0;
+function _resReadDone(){
+  if(_resWait) clearTimeout(_resWait.timer);
+  _resWait=null;
   const button=document.getElementById('res-read');
-  if(Date.now()>=_resReadUntil){_resReadUntil=0;if(button) button.disabled=false;}
+  if(button) button.disabled=false;
 }
 function readResources(){
-  if(Date.now()<_resReadUntil || cmd('wf_run:currency_panel')===false) return;
-  _resReadFrom=Date.now();
-  _resReadUntil=_resReadFrom+60000;
+  if(_resWait || !_resSeen || cmd('wf_run:currency_panel')===false) return;
+  // The timer frees the button also when the bot stops answering.
+  _resWait={before:_resSeen,timer:setTimeout(_resReadDone,RES_READ_MAX_MS)};
   const button=document.getElementById('res-read');
   if(button) button.disabled=true;
   refreshResources();
