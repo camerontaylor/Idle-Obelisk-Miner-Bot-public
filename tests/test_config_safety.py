@@ -291,6 +291,19 @@ class WorkflowValidationTests(unittest.TestCase):
             for removed in ("inactive", "interval_s", "interval_variance_pct", "display"):
                 self.assertNotIn(removed, result[slug], (slug, removed))
 
+    def test_loader_rejects_an_inactive_value_that_is_not_a_boolean(self):
+        module = helpers.load_module("workflow_loader_bad_inactive", "config/config_workflows.py")
+        for shape in ({"triggers": [{"every_s": 60}]}, {"interval_s": 60}):
+            with self.subTest(shape), tempfile.TemporaryDirectory(dir=ROOT) as directory:
+                root = Path(directory)
+                (root / "config").mkdir()
+                (root / "config/user_workflows.json").write_text(
+                    json.dumps({"a": {"inactive": "no", "steps": [], **shape}}), encoding="utf-8")
+                with warnings.catch_warnings(), patch.object(module, "BASE_DIR", root):
+                    warnings.simplefilter("ignore", RuntimeWarning)
+                    with self.assertRaisesRegex(ValueError, "inactive"):
+                        module.load_workflow_definitions()
+
     def test_saved_workflow_auto_wins_over_a_translated_default(self):
         module = helpers.load_module("workflow_loader_saved_auto", "config/config_workflows.py")
         from features import workflows as wfmod

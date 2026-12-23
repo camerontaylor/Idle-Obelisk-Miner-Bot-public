@@ -503,12 +503,12 @@ function _wfRenderWorkflows(d){
       if(!key.startsWith('wf:')) continue;
       const slug=key.slice(3), wf=demandMap.get(slug);
       if(wf){
-        demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf),run:true,demand:true}));
+        demandParts.push(_workflowRowHtml(wf,{now,run:true,demand:true}));
         demandSeen.add(slug);
       }
     }
     for(const [slug,wf] of demandMap){
-      if(!demandSeen.has(slug)) demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf),run:true,demand:true}));
+      if(!demandSeen.has(slug)) demandParts.push(_workflowRowHtml(wf,{now,run:true,demand:true}));
     }
     setStatusMarkup(demandContainer,demandParts.join(''));
   }

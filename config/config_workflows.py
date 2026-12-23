@@ -2439,7 +2439,7 @@ def max_if_depth():
         return 3
 
 
-def _translate_old_workflow(slug, workflow):
+def _translate_old_workflow(slug, workflow, inactive):
     """Translate one pre-triggers definition in place (docs/WATCHERS_PROPOSAL.md).
 
     An old `inactive` or `manual_only` field gives no timer; otherwise the old
@@ -2448,7 +2448,6 @@ def _translate_old_workflow(slug, workflow):
     triggers are then added: the old form had no place for them, and the old
     watchers ignored `inactive` and `enabled_default`, so when there are any
     the shipped `enabled_default` applies."""
-    inactive = bool(workflow.pop("inactive", False))
     manual_only = bool(workflow.pop("manual_only", False))
     interval = workflow.pop("interval_s", 60.0)
     variance = workflow.pop("interval_variance_pct", None)
@@ -2502,9 +2501,11 @@ def load_workflow_definitions():
             for slug, workflow in data.items():
                 if not isinstance(workflow, dict):
                     continue
+                # Another type stays in place, so validation rejects it.
+                inactive = isinstance(workflow.get("inactive"), bool) and workflow.pop("inactive")
                 if "triggers" not in workflow:
-                    _translate_old_workflow(slug, workflow)
-                elif workflow.pop("inactive", False):
+                    _translate_old_workflow(slug, workflow, inactive)
+                elif inactive:
                     workflow["triggers"] = []   # what `inactive` meant until 2026-12-23
             if restored:
                 warnings.warn(

@@ -31,7 +31,9 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Behaviour differences for a saved collection: an enabled step of a formerly
   inactive workflow must now be complete (use the step's own disabled flag for
   a draft), and a custom workflow with a `catch_moving` step, or one that calls
-  `catch_stars`, is rejected. The live bot has no saved collection.
+  `catch_stars`, is rejected. As for any invalid file, the whole collection is
+  then ignored at startup with a warning and the built-in workflows run; the
+  file is not overwritten. The live bot has no saved collection.
 - Verified: named Python tests (417) and all JavaScript tests, simulated only.
 
 ### PR #142 review round 3 (code through `9ed265ef`; branch `frame-loop/7-audit`)
