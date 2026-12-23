@@ -30,7 +30,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   before it (`SETTLE_TIMEOUT_S` 1.5 s). A tab that never settles is not read:
   it keeps its earlier rows and age, loses its freshness stamp and is read
   again by the next reader, as a tab that fails to select already was.
-- Cost: one extra capture per tab (7 ms each over gRPC, ~205 ms over adb).
+- Cost, measured live after the deploy (automator 2026-12-23 20:26): a
+  five-tab read went from 2.0-2.1 s to 2.9-3.2 s, about +0.2 s per tab. The
+  estimate of "one extra capture (7 ms over gRPC)" was wrong by ~30x: nearly
+  all of it is the `POLL_S` wait (0.15 s) between the two frames the stability
+  check compares, not the capture. Kept as it is: a manual "Read all now" and
+  a target's one-tab read (0.6-0.8 s before) can afford it, and shortening the
+  gap would compare two frames close enough in time to miss a slow animation,
+  which is the failure this change exists to stop.
 - Confirmed, not changed: a dropped row is unknown to a target, never the
   value from before it, so the target opens its page and reads the row there.
   That is what the live log did at 20:01:16 (Duelysium 3.19e9 off the page).
