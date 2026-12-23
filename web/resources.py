@@ -26,7 +26,8 @@ BOMBS = (
     ("mega", "Megabomb"), ("infinity", "Infinity Bomb"), ("transmuter", "Transmuter Bomb"),
 )
 TITLES = {"chests": "Chests, points and veins", "ores_w1": "World 1 ores and bars",
-          "ores_w2": "World 2 ores and bars", "stars": "Stars"}
+          "ores_w2": "World 2 ores and bars", "ores_w3": "World 3 ores and bars",
+          "stars": "Stars"}
 
 
 def _number(value):
@@ -82,8 +83,8 @@ def _bombs(now):
 def _panel_rows(tab, data):
     """The tab's rows in the game's order; a row the reader could not name
     (a resource unlocked since) comes last with its slot number."""
-    from features.currency_panel import TAB_ROWS
-    ores = tab in ("ores_w1", "ores_w2")
+    from features.currency_panel import ORE_TABS, TAB_ROWS
+    ores = tab in ORE_TABS
     names = dict(TAB_ROWS[tab])
     rows = []
     for slug in [slug for slug in names if slug in data] + [slug for slug in data if slug not in names]:
