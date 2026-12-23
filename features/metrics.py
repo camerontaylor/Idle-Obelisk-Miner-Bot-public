@@ -65,6 +65,12 @@ def latest(key, default=None, max_age_s=None):
     return entry.get("value", default)
 
 
+def entry(key):
+    """{"value", "ts"} of the latest value of key, {} when never recorded."""
+    with _lock:
+        return dict(_load().get(key) or {})
+
+
 def summary(keys):
     """'key=value, ...' for the keys that have a value."""
     with _lock:

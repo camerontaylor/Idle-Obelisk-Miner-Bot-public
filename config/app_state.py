@@ -197,6 +197,8 @@ currency_panel_tabs = []             # the tabs that scan read
 currency_panel_last_error = ""       # last failure reason
 currency_panel_tab_ts = {}           # {tab: unix ts of its last good read}; tabs merge across scans
                                      # (features/game_data.py: shared reads, per-tab freshness)
+currency_panel_seen_ts = {}          # {tab: unix ts its shown rows were read}; kept when a purchase or a
+                                     # failed scan drops the stamp above (web/resources.py, display only)
 
 # --- Detect Floor (features/detect_floor.py) ---
 detect_floor_enabled = True

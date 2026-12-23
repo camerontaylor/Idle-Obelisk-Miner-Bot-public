@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### Dashboard: Resources tab (owner; branch `feat/resources-tab`)
+
+- Request: a tab that shows resources and other useful state, with the in-game
+  icons and names.
+- Change: new view **Resources**: gold, gems, level and XP, bomb charges,
+  chests, points and veins, World 1 and 2 ores and bars, stars. It shows what
+  the bot last read, with its age, and never opens a menu by itself; **Read all
+  now** runs the existing `currency_panel` workflow once. Details:
+  `PROJECT_CONTEXT.md` "Dashboard Layout and Live Settings".
+- 137 icons in `web/static/images/game/`, cut from the test fixtures by the new
+  `tools/cut_resource_icons.py`.
+- Currencies panel: the 18th chests row, logged as `row17` (unnamed), is
+  "Jurassic Veins" (live frame of 2026-12-23 15:18), so
+  `game_data.balance("Jurassic veins")` now reads too.
+- Verified: Python and JavaScript tests; `tools/dashboard_preview.py` at 390 px
+  and 1400 px with a copy of the live state.
+- Not verified live: the tab on the running bot and **Read all now**.
+- Open: World 3 ores are missing. Tab 4 of the panel is unlocked in game, but
+  the reader has no frame of it to cut names and icons from.
+
 ### Archaeology: level 47 splits (docs and tool only)
 
 - `docs/ARCHAEOLOGY.md` "Level 47": 20/1/3/0/23 recommended; upgrade values
