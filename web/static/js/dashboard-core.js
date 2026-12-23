@@ -19,15 +19,17 @@ let offline=false;
 let offlineTimer=null, lastStateAt=0, lastReopenAt=0;
 let queuedCommands=[];           // {command, at, want}
 
-/* A switch command flips what the bot has, so a queued one must not be replayed
-   against a state that already changed: a queued "turn Auto Prestige off" would
-   otherwise turn it on, without the confirmation that an on-tap asks for.
-   Returns the switch's current value, or undefined for a command that is not a
-   switch (those are explicit and always replayed). */
+/* A switch command flips what the bot has, rather than setting a value: a
+   queued "turn Auto Prestige off" replayed against a state that already changed
+   would turn it on, without the confirmation that an on-tap asks for. So a tap
+   is refused while the bot's state is unknown, and a queued one is dropped once
+   the bot already agrees with it. */
 function isSwitchCommand(command){
   return command==='star_catcher_toggle' || command==='smart_craft_toggle'
       || command.startsWith('wf_auto:');
 }
+/* The switch's current value, or undefined for anything that is not a switch
+   (those are explicit and always replayed). */
 function switchValue(command,state){
   const d=state||{};
   if(command==='star_catcher_toggle') return !!(d.star_catcher||{}).enabled;
