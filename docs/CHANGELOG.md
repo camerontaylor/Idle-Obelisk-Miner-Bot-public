@@ -72,6 +72,31 @@ Local, unversioned changes (`config/user_workflows.json`,
   bought, those signs' caps would be too low again. The remaining ten stars of
   the 23 are undiscovered (Telescope 14 needed) and have no base caps yet.
 
+### Starburst skip: the auto-catch challenge note is gone, the rule stays (docs only)
+
+- Owner 2026-12-24: "Remove the challenge note, it was completed
+  successfully. Code sounds fine as is."
+- The skip had two stated reasons: the drone's fuel catches stars itself, so
+  the bot's star logic is redundant, and our taps would have taken super stars
+  from the challenge "Collect 1,000 super stars via auto catch". The challenge
+  is done, so only the redundancy is left; `BUFF_ZONE_DETECTOR.md` and
+  `DEVELOPMENT_NOTES.md` now say so. The 2026-12-18 entry below is left as it
+  was, because it records why the rule was built at the time.
+- No code change. Checked first, after the hourly watcher reported star taps
+  silent for an hour: `buff_zone.starburst_detect` already judges only on the
+  HUD icon (`floors.starburst_buff`, template match in ROI 0-80 x 500-1000)
+  and never reads the suit or the equipped state, which is what the owner
+  asked for. The icon is a real buff with a real countdown (2h30m at 07:51,
+  1h19m at 09:00 on 2026-12-24) that ends when the drone comes off, so the
+  detector was right every time.
+- Known consequence, recorded in the development notes rather than changed: a
+  star park wearing Starburst (`el_bear_plus`) turns the bot's own star taps
+  and tracking off for the length of the park. Auto-catch keeps collecting
+  (zone counter 126e3 -> 149e3 over that hour).
+- Small open point, not touched: `state.starburst_buff_on` only updates on
+  mine frames, so the flag can stay on for a few seconds after the fuel runs
+  out while a menu is open.
+
 ## 2026-12-23
 
 ### Currencies panel: a tab is read only once its rows stand still (branch `fix/currency-settle`)

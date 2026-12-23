@@ -160,9 +160,18 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   the HUD buff column (seen 2026-12-18 as the top row at (14, 620), above the
   pink Void fuel and the green game speed chevrons). Owner: it catches stars
   automatically, super stars included, so the bot skips its own star logic
-  while it shows; our taps would also take super stars from the challenge
-  "Collect 1,000 super stars via auto catch"
-  (docs/BUFF_ZONE_DETECTOR.md, "Starburst drone buff").
+  while it shows (docs/BUFF_ZONE_DETECTOR.md, "Starburst drone buff"). The
+  auto-catch challenge that was the second reason for the skip is done (owner
+  2026-12-24), so the redundancy alone is why the taps stay off.
+- The icon is a real buff with a real countdown, not an "equipped" badge, and
+  it is visible exactly while the buff is active: 2h30m at 07:51 and 1h19m at
+  09:00 on 2026-12-24, 69 minutes apart. It ends within a second of the
+  Starburst drone being taken off and comes back within a second of it being
+  worn, because unequipping the drone really does end the buff. So a star park
+  that wears Starburst (the `el_bear_plus` `star_parked` row) switches the
+  bot's own star taps and tracking off for as long as the park lasts, and the
+  `star_catcher` status reads "Starburst buff: stars skipped". Stars still
+  arrive: the zone counter rose 126e3 -> 149e3 over that hour with no taps.
 
 ### How to click (settled 2026-12-12)
 
