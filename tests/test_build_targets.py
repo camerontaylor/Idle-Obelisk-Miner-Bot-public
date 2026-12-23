@@ -380,6 +380,17 @@ class QueueTest(_Files):
                     result = targets.buy_only_tick(lambda: "img", None, None, lambda m: None, target_queue.queue()[0])
                 self.assertEqual(result.startswith("done"), done, result)
 
+    def test_a_target_marked_done_by_hand_frees_the_prestige_and_the_next_one_farms(self):
+        self.listed({"upgrade": "omega_crit", "level": 5}, {"upgrade": "bar_output"})
+        self.arm("omega_crit")
+        self.assertTrue(targets.holding_prestige())
+        targets.set_level("omega_crit", 5)          # what PUT progress {"done": true} does
+        logs = []
+        self.assertEqual(targets.tick(None, None, None, logs.append, target_queue.find("omega_crit")),
+                         "done (omega_crit)")       # no screenshot, no page: nothing left to do
+        self.assertFalse(targets.holding_prestige())
+        self.assertEqual(self.names(), ["bar_output"])
+
     def test_switching_the_armed_target_off_frees_the_prestige(self):
         for change in ({"enabled": False}, {"mode": "buy_only"}):
             with self.subTest(change):
@@ -576,6 +587,24 @@ class ApiTest(_Files):
         self.assertEqual(store.load(), [{"upgrade": "bar_output"},
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
+
+    def test_mark_as_done(self):
+        self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"done": True})[0], 200)
+        self.assertEqual(targets.level_of("gild_statues"), 9)
+        self.assertEqual({r["upgrade"]: r["status"] for r in target_queue.describe()}["gild_statues"], "done")
+        for body, code in (({"done": False}, 400), ({"done": 9}, 400)):
+            self.assertEqual(self.call("put", "/api/targets/omega_crit/progress", body)[0], code)
+        self.assertEqual(self.call("put", "/api/targets/bar_output/progress", {"done": True})[0], 404)
+        self.assertEqual(targets.level_of("omega_crit"), 0)
+
+    def test_mark_as_done_takes_the_whole_target_not_the_turn(self):
+        self.listed({"upgrade": "workshop_w3_bomb_damage", "level": 28, "take_turns": 5},
+                    {"upgrade": "omega_crit", "level": 5, "level_this_prestige": 8})
+        for upgrade, level in (("workshop_w3_bomb_damage", 28), ("omega_crit", 8)):
+            self.assertEqual(self.call("put", f"/api/targets/{upgrade}/progress", {"done": True})[0], 200)
+            self.assertEqual(targets.current_level(target_queue.resolve(
+                next(t for t in store.load() if t["upgrade"] == upgrade))), level)
+        self.assertEqual(self.names(), [])
 
     def test_add_with_a_current_level(self):
         self.assertEqual(self.call("post", "/api/targets", {"upgrade": "platinize_statues", "current_level": 4})[0], 200)

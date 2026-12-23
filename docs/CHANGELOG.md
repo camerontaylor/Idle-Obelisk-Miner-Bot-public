@@ -26,6 +26,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   `PAGE_RECHECK_S`).
 - Verified: Python and JavaScript tests, dashboard preview. Not verified live.
 
+### Build targets: mark one as done (owner 2026-12-23)
+
+- Request: "Allow marking as done. Eg. the platinizing in the queue is done."
+  An upgrade bought by hand was invisible to the bot: the target kept
+  collecting for a level the game already had, held the prestige, and a target
+  that waits for it (platinize waits for gild 9) could wait for ever.
+- Change: *Mark as done* in the target's options, and
+  `PUT /api/targets/<upgrade>/progress {"done": true}`. It counts the target's
+  level (`level_this_prestige`, or the whole level of a target that takes
+  turns) as reached, so the target finishes on its next pass: the hold is
+  released, `when_done` settings are applied and the next target farms.
+  Correcting the level by hand stays the way to undo it.
+- Per-prestige upgrades: done for this run; the next run reads the game again.
+- Verified: `tests/test_build_targets.py`, `tests/test_dashboard_targets.cjs`,
+  and in `tools/dashboard_preview.py` with a copy of the live list (Gild
+  Statues 0 -> 9, moved to Done).
+
 ### Build targets: one list, its own view and API (branch `feat/build-targets`)
 
 - Problem: every target was a hand-written workflow step (45 of them) whose
