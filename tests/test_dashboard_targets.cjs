@@ -128,6 +128,14 @@ test('mark as done sends the whole target; a done row is not offered it', async 
   assert.ok(v.run('tgtOptions(r)').includes('Mark as done'));
   await v.run("tgtClick({target: {closest: () => ({dataset: {act: 'done', upgrade: 'a'}})}})");
   assert.deepEqual(v.sent, [['PUT', '/api/targets/a/progress', {done: true}]]);
+  v.run("tgtRows[0].level=9");                                  // a goal still held by a stepper
+  v.context.input = {value: '11', dataset: {upgrade: 'a', field: 'level'}, parentElement: null};
+  v.run("tgtTimers['a/level']={input,timer:setTimeout(()=>{},9e4)}");
+  await v.run("tgtClick({target: {closest: () => ({dataset: {act: 'done', upgrade: 'a'}})}})");
+  await new Promise(resolve => setTimeout(resolve, 20));        // the two writes go one after the other
+  assert.deepEqual(v.sent.slice(1), [['PATCH', '/api/targets/a', {level: 11}],   // the goal first
+                                     ['PUT', '/api/targets/a/progress', {done: true}]]);
+  assert.equal(v.run('Object.keys(tgtTimers).length'), 0);
   v.context.r = row('a', {status: 'done'});
   assert.ok(!v.run('tgtOptions(r)').includes('Mark as done'));
 });

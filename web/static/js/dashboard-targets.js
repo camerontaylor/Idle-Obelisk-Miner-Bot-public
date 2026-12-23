@@ -16,7 +16,7 @@ const TGT_MODES = [
 const TGT_STATUS = {active:'Working on it',waiting:'Waiting',queued:'Queued',collected:'Collected',done:'Done',off:'Off'};
 let tgtRows = [], tgtCatalog = [];
 const tgtOpen = new Set();          /* upgrades whose options are shown */
-const tgtTimers = {};               /* upgrade -> stepper timer */
+const tgtTimers = {};               /* "upgrade/field" -> {input, timer} a stepper still holds */
 let tgtSaving = 0, tgtPointerDown = false, tgtDrag = null;
 let tgtNext = null, tgtDrawTimer = 0;   /* an answer that waits until the rows are free */
 
@@ -238,8 +238,21 @@ function tgtStep(button){
   const start=input.value===''?Number(input.placeholder)||0:Number(input.value);
   input.value=Math.max(field==='current_level'||field==='bombs_to_start'?0:1,start+Number(button.dataset.by));
   const key=upgrade+'/'+field;
-  clearTimeout(tgtTimers[key]);
-  tgtTimers[key]=setTimeout(()=>{delete tgtTimers[key];tgtInput(input);},TGT_STEP_DELAY_MS);
+  if(tgtTimers[key]) clearTimeout(tgtTimers[key].timer);
+  tgtTimers[key]={input,timer:setTimeout(()=>{delete tgtTimers[key];tgtInput(input);},TGT_STEP_DELAY_MS)};
+}
+
+/* Send at once what this target's steppers are still holding, so a late write
+   cannot overtake what is sent next (CodeRabbit, PR #150: a level typed just
+   before "Mark as done" landed after it and took the target off done). */
+function tgtFlush(upgrade){
+  for(const key of Object.keys(tgtTimers)){
+    if(!key.startsWith(upgrade+'/')) continue;
+    const {input,timer}=tgtTimers[key];
+    clearTimeout(timer);
+    delete tgtTimers[key];
+    tgtInput(input);
+  }
 }
 
 /* The open targets in their new order, put into the places the open targets
@@ -278,8 +291,10 @@ function tgtClick(event){
   else if(act==='toggle') tgtSave(upgrade,field,!row[field]);
   else if(act==='mode') tgtSave(upgrade,'mode',button.dataset.mode);
   else if(act==='top') tgtMove(upgrade,-tgtRows.length);
-  else if(act==='done'&&confirm(`Already bought ${row.label}? The bot counts it as level ${row.wanted_level}, stops collecting for it and works on the next target.`)){
-    tgtSend('PUT','/'+encodeURIComponent(upgrade)+'/progress',{done:true},`${row.label}: done`);
+  else if(act==='done'&&(tgtFlush(upgrade)||true)&&confirm(`Already bought ${row.label}? The bot counts its target level as reached, stops collecting for it and works on the next target.`)){
+    /* The level is not named here: a stepper flushed above may still be raising
+       the goal, and the row shows the level the answer brings (CodeRabbit F2). */
+    tgtSend('PUT','/'+encodeURIComponent(upgrade)+'/progress',{done:true},`${row.label}: marked as done`);
   }
   else if(act==='remove'&&confirm(`Remove ${row.label} from the targets? What was bought stays counted.`)){
     tgtSend('DELETE','/'+encodeURIComponent(upgrade),{},`${row.label} removed`);
