@@ -531,8 +531,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
 - **Pause** (`dashboard-status.js` `runState`, `pauseView`, `updateRunState`,
   `pauseTap`): one button docked at the bottom on phones (`#btn-pause`) and one
   in the top bar on wide screens (`#btn-pause-top`). States: running (Pause),
-  pausing (an action still holds the lock), paused (Resume), offline (only
-  after reconnecting has failed, see RELIABILITY.md "Global Pause"). It sends
+  pausing (an action still holds the lock), paused (Resume), offline. The
+  offline state covers two cases: reconnecting has failed (see RELIABILITY.md
+  "Global Pause"), and a live connection whose bot has not started yet, shown
+  as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
 - **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
