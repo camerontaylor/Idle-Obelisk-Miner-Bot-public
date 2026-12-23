@@ -232,6 +232,41 @@ test('a waiting command expires by the clock while the page is hidden or asleep'
   assert.deepEqual(d.sent, []);
 });
 
+test('a queued switch is replayed only while the bot disagrees with the tap', () => {
+  const auto = on => ({started: true, workflows: [{slug: 'auto_prestige', enabled: on}]});
+  // Renderers come from scripts loaded after dashboard-core.js.
+  const ready = d => {
+    for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
+      d.context[name] = () => {};
+    }
+    d.context.confirm = () => { d.confirms = (d.confirms || 0) + 1; return true; };
+    return d;
+  };
+  for (const [arrived, expected] of [[false, []], [true, ['wf_auto:auto_prestige']]]) {
+    const d = ready(dashboard());
+    d.handlers.bot_state(auto(true));                   // on when tapped: the tap means "off"
+    d.down();
+    d.context.cmd('wf_auto:auto_prestige');
+    d.socket.connected = true;
+    d.handlers.bot_state(auto(arrived));                // what the bot says on reconnect
+    assert.deepEqual(d.sent, expected);                 // never a flip back on
+  }
+  const d = ready(dashboard());                         // a tap that turns it on was confirmed
+  d.handlers.bot_state(auto(false));
+  d.down();
+  d.context.cmd('wf_auto:auto_prestige');
+  d.socket.connected = true;
+  d.handlers.bot_state(auto(false));
+  assert.deepEqual(d.sent, ['wf_auto:auto_prestige']);
+  assert.equal(d.confirms, 1);                          // the on-tap asked before it was queued
+  const e = ready(dashboard());                         // commands that are not switches always replay
+  e.handlers.bot_state({started: true});
+  e.down();
+  e.context.cmd('wf_run:lootbugs');
+  e.up();
+  assert.deepEqual(e.sent, ['wf_run:lootbugs']);
+});
+
 test('flushing the queue starts the confirmation window only for a waiting pause', () => {
   for (const [queued, expected] of [['wf_auto:lootbugs', 0], ['automation_resume', 1]]) {
     const d = dashboard();

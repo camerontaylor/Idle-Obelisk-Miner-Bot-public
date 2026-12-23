@@ -17,8 +17,24 @@ const OFFLINE_AFTER_MS=8000;
 const STATE_STALE_MS=5000;       // the bot pushes its state every second
 let offline=false;
 let offlineTimer=null, lastStateAt=0, lastReopenAt=0;
-let queuedCommands=[];           // {command, at}
+let queuedCommands=[];           // {command, at, want}
 
+/* A switch command flips what the bot has, so a queued one must not be replayed
+   against a state that already changed: a queued "turn Auto Prestige off" would
+   otherwise turn it on, without the confirmation that an on-tap asks for.
+   Returns the switch's current value, or undefined for a command that is not a
+   switch (those are explicit and always replayed). */
+function switchValue(command,state){
+  const d=state||{};
+  if(command==='star_catcher_toggle') return !!(d.star_catcher||{}).enabled;
+  if(command==='smart_craft_toggle') return !!(d.smart_craft||{}).enabled;
+  if(command.startsWith('wf_auto:')){
+    const slug=command.slice('wf_auto:'.length);
+    const wf=(Array.isArray(d.workflows)?d.workflows:[]).find(row=>row && String(row.slug)===slug);
+    return wf?!!wf.enabled:undefined;
+  }
+  return undefined;
+}
 function showConnection(text,isConnected){
   document.getElementById('conn-dot').classList.toggle('on',isConnected);
   document.getElementById('conn-text').textContent=text;
@@ -41,10 +57,11 @@ function connectionUp(){
   if(!socket.connected || !queuedCommands.length) return;
   const waiting=queuedCommands;
   queuedCommands=[];
-  waiting.forEach(q=>socket.emit('command',{cmd:q.command}));
+  const sent=waiting.filter(q=>q.want===undefined || switchValue(q.command,botState)!==q.want);
+  sent.forEach(q=>socket.emit('command',{cmd:q.command}));
   // Only a pause or resume that was waiting starts its confirmation window now;
   // one already sent keeps the deadline it got then.
-  if(waiting.some(q=>/^automation_/.test(q.command)) && typeof pauseCommandSent==='function') pauseCommandSent();
+  if(sent.some(q=>/^automation_/.test(q.command)) && typeof pauseCommandSent==='function') pauseCommandSent();
 }
 /* Repeated failures keep the first deadline. A hidden page has none: its timers
    are frozen and would report offline at the moment the page is opened again. */
@@ -117,7 +134,10 @@ function cmd(c,toggle){
     }
   }
   if(socket.connected) socket.emit('command',{cmd:c});
-  else if(!queuedCommands.some(q=>q.command===c)) queuedCommands.push({command:c,at:Date.now()});   // a repeated toggle would undo itself
+  else if(!queuedCommands.some(q=>q.command===c)){                // a repeated toggle would undo itself
+    const now=switchValue(command,botState);
+    queuedCommands.push({command:c,at:Date.now(),want:now===undefined?undefined:!now});
+  }
   if(toggle) _debounceSwitch(toggle);
   return true;
 }
@@ -337,6 +357,7 @@ document.addEventListener('DOMContentLoaded', function(){
 socket.on('bot_state', (data) => {
   // Live state also repairs a stale badge if a connect notification was missed.
   lastStateAt = Date.now();
+  botState = data;          // the queue is replayed against this state, not the last one
   connectionUp();
   renderBotState(data);
 });
