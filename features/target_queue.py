@@ -9,6 +9,7 @@ import os
 import time
 
 from config import build_targets as store
+from config import config_workflows
 from features import targets
 from game import upgrade_catalog as catalog
 
@@ -171,6 +172,13 @@ def stale_hold(cfgs):
                 and not targets.waiting_nonbar(cfg["name"]) and not missing_need(cfg):
             return f"the list changed: {cfg['name']} goes first"
     return ""
+
+
+def workflows_running_it():
+    """The workflows with a `build_targets` step that is not switched off."""
+    return [slug for slug, workflow in (config_workflows.WORKFLOWS or {}).items()
+            if any(isinstance(step, dict) and step.get("type") == "build_targets" and not step.get("_disabled")
+                   for step in workflow.get("steps") or [])]
 
 
 def idle():

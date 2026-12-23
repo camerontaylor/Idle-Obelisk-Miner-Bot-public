@@ -219,8 +219,9 @@ def _text(targets):
 def ensure_file():
     """Write the default list when there is no file yet, so there is one to edit."""
     file = path()
-    if file is not None and not file.exists():
-        save(DEFAULT_TARGETS)
+    with _lock:          # the dashboard may be writing its first change
+        if file is not None and not file.exists():
+            save(DEFAULT_TARGETS)
 
 
 def save(targets):

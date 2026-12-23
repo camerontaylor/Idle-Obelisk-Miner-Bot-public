@@ -81,7 +81,7 @@ changes nothing. `null` puts a field back to its default.
 B=http://127.0.0.1:6001/api/targets; J='Content-Type: application/json'
 curl -s $B                                                              # list, progress, catalog
 curl -s -X PATCH  $B/triple_contract_chance -H "$J" -d '{"level": 15}'
-curl -s -X POST   $B       -H "$J" -d '{"upgrade": "omega_crit", "level": 9, "position": 0}'
+curl -s -X POST   $B       -H "$J" -d '{"upgrade": "omega_crit", "level": 9, "position": 0}'   # "current_level": n sets what the bot counts
 curl -s -X POST   $B/order -H "$J" -d '{"order": ["...every id, once..."]}'
 curl -s -X DELETE $B/omega_crit -H "$J" -d '{}'
 curl -s -X PUT    $B/gild_statues/progress -H "$J" -d '{"level": 9}'    # correct what the bot counts

@@ -85,6 +85,7 @@ test('an answer that comes while the rows are in use is drawn once they are free
     let answer;
     const v = view([row('a')], () => new Promise(resolve => { answer = resolve; }));
     const free = hold(v), saving = v.run("tgtSave('a','level',7)");
+    await new Promise(resolve => setTimeout(resolve));
     answer({json: () => ok ? {ok, mark: 'latest', targets: []} : {ok, error: 'refused'}});
     await saving;
     await new Promise(resolve => setTimeout(resolve, 150));
@@ -96,14 +97,29 @@ test('an answer that comes while the rows are in use is drawn once they are free
 });
 
 test('adding a target sends a current level only when one was typed', async () => {
-  for (const [typed, puts] of [['', []], ['0', [{level: 0}]], ['4', [{level: 4}]]]) {
+  for (const [typed, level] of [['', undefined], ['0', 0], ['4', 4]]) {
     const v = view([]);
     const fields = {'tgt-add-upgrade': 'a', 'tgt-add-level': '9', 'tgt-add-current': typed, 'tgt-add-where': 'end'};
     v.context.document.getElementById = id => ({value: fields[id]});
     v.run("tgtCatalog=[{upgrade:'a',label:'A',cap:9,needs_ore:false,level_from_game:false}]");
     await v.run('addTarget()');
-    assert.deepEqual(v.sent.filter(s => s[0]==='PUT').map(s => s[2]), puts);
+    assert.equal(v.sent.length, 1);                             // one request: never listed at a wrong level
+    assert.equal(v.sent[0][2].current_level, level);
   }
+});
+
+test('an edit back to the shown value during a save is sent too, after the first', async () => {
+  const answers = [], v = view([row('a')], () => new Promise(resolve => answers.push(resolve)));
+  const tick = () => new Promise(resolve => setTimeout(resolve)), ok = {json: () => ({ok: true, targets: []})};
+  const saves = [v.run("tgtSave('a','level',7)"), v.run("tgtSave('a','level',7)"), v.run("tgtSave('a','level',5)")];
+  await tick();
+  assert.deepEqual(v.sent.map(s => s[2]), [{level: 7}]);
+  answers[0](ok);
+  await tick();
+  assert.deepEqual(v.sent.map(s => s[2]), [{level: 7}, {level: 5}]);
+  answers[1](ok);
+  await Promise.all(saves);
+  assert.equal(v.run('tgtSent.size'), 0);
 });
 
 test('a row shows its level, chips and escaped text; per-prestige options only where they apply', () => {

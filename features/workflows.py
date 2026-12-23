@@ -1571,10 +1571,7 @@ def _saved_target_enabled() -> str:
     Turning the workflow, the step or the target off frees prestige."""
     from features import target_queue, targets
     name = targets._armed_saved()
-    runs = any((state.workflows.get(slug) or {}).get("enabled")
-               and any(isinstance(st, dict) and st.get("type") == "build_targets" and not st.get("_disabled")
-                       for st in wfd.get("steps") or [])
-               for slug, wfd in (cfg_wf.WORKFLOWS or {}).items())
+    runs = any((state.workflows.get(slug) or {}).get("enabled") for slug in target_queue.workflows_running_it())
     if not name or not runs:
         return ""
     try:

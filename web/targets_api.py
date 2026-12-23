@@ -3,7 +3,8 @@
 
   GET    /api/targets                     the list with live progress, and what can be added
   PATCH  /api/targets/<upgrade>           {field: value, ...}; null = back to the default
-  POST   /api/targets                     {"upgrade": ..., fields..., "position": 0}
+  POST   /api/targets                     {"upgrade": ..., fields..., "position": 0, "current_level": n};
+                                          without current_level the counted level stays
   DELETE /api/targets/<upgrade>
   POST   /api/targets/order               {"order": [upgrade, ...]}: every one, once
   PUT    /api/targets/<upgrade>/progress  {"level": n}: correct the level the bot counts
@@ -24,6 +25,11 @@ targets_bp = Blueprint("targets_api", __name__)
 def _payload():
     from features import target_queue
     return {"ok": True, "targets": target_queue.describe(), "error": store.error()}
+
+
+def _check_level(level):
+    if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 1000:
+        raise ValueError("level: expected a whole number from 0 to 1000")
 
 
 def _log(text):
@@ -73,7 +79,15 @@ def target_update(body, upgrade):
 @targets_bp.route("/api/targets", methods=["POST"])
 @_answer
 def target_add(body):
-    position = body.pop("position", None)
+    from features import target_queue, targets
+    position, level = body.pop("position", None), body.pop("current_level", None)
+    if level is not None:
+        # Before the target is in the list: a pass must never see it at level 0.
+        _check_level(level)
+        if store.error():
+            raise ValueError(store.error())
+        store.validate(store.load() + [body])
+        targets.set_level(target_queue.target_name(body), level)
     store.add(body, position)
     return f"{body['upgrade']} added"
 
@@ -97,8 +111,7 @@ def targets_order(body):
 def target_progress(body, upgrade):
     from features import target_queue, targets
     level = body.get("level")
-    if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 1000:
-        raise ValueError("level: expected a whole number from 0 to 1000")
+    _check_level(level)
     listed = next((t for t in store.load() if t["upgrade"] == upgrade), None)
     if listed is None:
         raise KeyError(upgrade)

@@ -185,9 +185,14 @@ function loadTargets(){
 }
 
 /* ---------- changes ---------- */
+let tgtLast = Promise.resolve();    /* changes are sent one after the other, so the last one wins */
+const tgtSent = new Map();          /* "upgrade/field" -> the value on its way */
+
 function tgtSend(method,path,body,said){
   tgtSaving++;
-  return fetch('/api/targets'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})})
+  const answer=tgtLast.then(()=>fetch('/api/targets'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}));
+  tgtLast=answer.catch(()=>{});
+  return answer
     .then(r=>r.json()).finally(()=>{tgtSaving--;}).then(data=>{
       if(!data.ok) throw new Error(data.error||'not saved');
       if(said) showToast(said);
@@ -204,13 +209,14 @@ function tgtSend(method,path,body,said){
 function tgtSave(upgrade,field,value){
   const row=tgtRow(upgrade);
   if(!row) return;
-  const path='/'+encodeURIComponent(upgrade);
-  if(field==='current_level'){
-    if(value===null||value===row.current_level) return;
-    return tgtSend('PUT',path+'/progress',{level:value},`${row.label}: current level ${value}`);
-  }
-  if(value===row[field]||(value===null&&row[field]===row.defaults[field])) return;
-  return tgtSend('PATCH',path,{[field]:value},`${row.label}: saved`);
+  const path='/'+encodeURIComponent(upgrade), key=upgrade+'/'+field, counted=field==='current_level';
+  if(counted&&value===null) return;
+  const next=value===null?row.defaults[field]:value;
+  if(next===(tgtSent.has(key)?tgtSent.get(key):row[field])) return;
+  tgtSent.set(key,next);
+  const sent=counted?tgtSend('PUT',path+'/progress',{level:value},`${row.label}: current level ${value}`)
+    :tgtSend('PATCH',path,{[field]:value},`${row.label}: saved`);
+  return sent.finally(()=>{if(tgtSent.get(key)===next) tgtSent.delete(key);});
 }
 
 function tgtInput(input){
@@ -321,10 +327,8 @@ function addTarget(){
   else if(item.cap>1) target.level=Number(value('tgt-add-level'));
   if(value('tgt-add-where')==='top') target.position=0;
   /* Left empty, the level already counted for this upgrade stays. */
-  const ask=!item.needs_ore&&item.cap>1&&!item.level_from_game&&current!=='';
-  return tgtSend('POST','',target,`${item.label} added`).then(ok=>{
-    if(ok&&ask) return tgtSend('PUT','/'+encodeURIComponent(upgrade)+'/progress',{level:Number(current)});
-  });
+  if(!item.needs_ore&&item.cap>1&&!item.level_from_game&&current!=='') target.current_level=Number(current);
+  return tgtSend('POST','',target,`${item.label} added`);
 }
 
 if(typeof document!=='undefined'&&document.addEventListener){

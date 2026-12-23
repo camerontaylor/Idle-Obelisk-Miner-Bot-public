@@ -791,9 +791,11 @@ def restore_after_restart() -> bool:
 
 def _still_wanted(name):
     """False when target `name` is switched off, removed, done or buy-only
-    (which holds neither floor nor prestige). An unreadable list counts as
-    wanted: the hold is kept."""
+    (which holds neither floor nor prestige), or no workflow runs the list. An
+    unreadable list counts as wanted: the hold is kept."""
     from features import target_queue
+    if not target_queue.workflows_running_it():
+        return False
     try:
         cfg = target_queue.find(name)
     except Exception:
@@ -995,7 +997,10 @@ def purchase_held(cfg):
     missing means never)."""
     from features import game_data, target_queue
     try:
-        earlier = [other for other in target_queue.before(cfg["name"]) if not target_done(other)]
+        # One that waits for another upgrade is not about to buy (and that
+        # upgrade may be `cfg`).
+        earlier = [other for other in target_queue.before(cfg["name"])
+                   if not target_done(other) and not target_queue.missing_need(other)]
     except Exception:
         return "the target list could not be read"
     if not earlier:
@@ -1892,7 +1897,7 @@ def _arm_gate(screen, sleep, log, cfg):
         if (deepest or 0) < int(cfg["arm_floor"]):
             return f"waiting for deepest floor {cfg['arm_floor']} (deepest {deepest or 0})"
     unread = [n for n in ("plenty", "transmuter") if n not in _charges]
-    if unread:
+    if unread and cfg["min_charges"]:
         return f"waiting for bomb charges (not read yet: {', '.join(unread)})"
     if _bank() < cfg["min_charges"] and name not in _vein_farm:
         # (A target farming its veins needs no Plenty/Transmuter bank.)
@@ -2071,7 +2076,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
             release(log, f"{name} done")
             apply_on_done(cfg, log)
             return f"done ({name})"
-        if result == "costs met":
+        if result == "costs met" or (not cfg["buy"] and info.get("bar_met") is True):
+            # (Collect only never pays the gold, so a short gold is no reason to stay.)
             return _stop_collecting(cfg, log, "buying is off")
         if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
             # A tap whose rise was not seen may still have bought: look again soon.

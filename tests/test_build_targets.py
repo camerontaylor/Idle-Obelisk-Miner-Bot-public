@@ -310,6 +310,43 @@ class QueueTest(_Files):
         store.update("bar_output", {"level": 3})                 # the owner asks for that one
         self.assertIn("bar_output goes first", target_queue.stale_hold(target_queue.queue()))
 
+    def test_a_target_waiting_for_another_does_not_hold_up_its_purchase(self):
+        self.listed({"upgrade": "platinize_statues"}, {"upgrade": "gild_statues", "level": 9})
+        gild = target_queue.find("gild_statues")
+        self.assertEqual(targets.purchase_held(gild), "")
+        targets.set_level("gild_statues", 9)
+        self.assertEqual(target_queue.missing_need(target_queue.find("platinize_statues")), "")
+
+    def test_a_disabled_step_restores_no_hold(self):
+        from config import config_workflows as cw
+        self.listed({"upgrade": "omega_crit"})
+        self.assertTrue(targets._still_wanted("omega_crit"))
+        with mock.patch.object(cw, "WORKFLOWS", {"x": {"steps": [{"type": "build_targets", "_disabled": True}]}}):
+            self.assertFalse(targets._still_wanted("omega_crit"))
+
+    def test_only_a_target_with_a_bomb_bank_waits_for_the_charges(self):
+        self.listed({"upgrade": "omega_crit"}, {"upgrade": "world_3_monument"})
+        with mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(targets, "_gray", side_effect=lambda img: img), \
+                mock.patch.object(targets, "_read_charges"):
+            why = [targets._arm_gate(lambda: "img", lambda s: None, lambda m: None, dict(cfg, arm_floor=None))
+                   for cfg in target_queue.queue()]
+        self.assertIn("not read yet", why[0])
+        self.assertEqual(why[1], "")
+
+    def test_collect_only_lets_go_when_only_gold_is_short(self):
+        self.listed({"upgrade": "omega_crit", "mode": "collect_only"})
+        targets._set_armed_saved("omega_crit")
+        info = {"level": 3, "cap": None, "bar": "Crabrock", "bar_have": 9.0, "bar_need": 5.0, "gold_have": 1.0,
+                "gold_need": 5.0, "bar_met": True, "gold_met": False, "unmet": [], "new_level": None}
+        with mock.patch.object(targets, "_arm_gate", side_effect=lambda *a: setattr(targets, "_armed", True) or ""), \
+                mock.patch.object(targets, "upgrades_library_has", return_value=True), \
+                mock.patch.object(targets, "_last_check", 0.0), \
+                mock.patch.object(targets, "_upgrades_data_check", return_value=("gold short", info)):
+            result = targets.upgrades_tick(None, None, None, lambda m: None, target_queue.queue()[0])
+        self.assertIn("collected", result)
+        self.assertFalse(targets.holding_prestige())
+
     def test_an_unreadable_list_keeps_the_armed_bars_protected(self):
         targets._set_armed_saved("omega_crit")
         self.file.write_text("{")
@@ -539,6 +576,12 @@ class ApiTest(_Files):
         self.assertEqual(store.load(), [{"upgrade": "bar_output"},
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
+
+    def test_add_with_a_current_level(self):
+        self.assertEqual(self.call("post", "/api/targets", {"upgrade": "platinize_statues", "current_level": 4})[0], 200)
+        self.assertEqual(targets.level_of("platinize_statues"), 4)
+        self.assertEqual(self.call("post", "/api/targets", {"upgrade": "platinize_statues", "current_level": 7})[0], 400)
+        self.assertEqual(targets.level_of("platinize_statues"), 4)       # refused: nothing changed
 
     def test_errors_change_nothing(self):
         before = store.load()
