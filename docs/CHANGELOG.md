@@ -148,6 +148,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: `tests/test_build_targets.py`, `tests/test_dashboard_targets.cjs`,
   and in `tools/dashboard_preview.py` with a copy of the live list (Gild
   Statues 0 -> 9, moved to Done).
+- Review (CodeRabbit, crq): a level held by a stepper is sent first, in order,
+  so a late write cannot take a target off done; the question no longer names a
+  level, because a pending goal edit could still change it.
+- Live since 2026-12-23 19:00 (PR #150, `runtime` 640bb818). Not used in anger
+  yet: no target has been marked done on the live bot.
 
 ### Build targets: one list, its own view and API (branch `feat/build-targets`)
 
