@@ -11,10 +11,14 @@ function dashboard() {
   const handlers = {};
   const listeners = {};
   const elements = new Map();
+  const timers = new Map(), toasts = [], sent = [], calls = [], windowListeners = {};
+  let now = 1000000, nextTimer = 1;
   const socket = {
-    connectCalls: 0,
+    connectCalls: 0, connected: false, active: true,
+    emit(name, payload) { if (name === 'command') sent.push(payload.cmd); },
+    disconnect() { calls.push('disconnect'); this.connected = false; },
     on(event, handler) { handlers[event] = handler; },
-    connect() { this.connectCalls++; if (this.onConnect) this.onConnect(); },
+    connect() { this.connectCalls++; calls.push('connect'); if (this.onConnect) this.onConnect(); },
   };
   let options;
   const context = vm.createContext({
@@ -38,17 +42,37 @@ function dashboard() {
       },
     },
     localStorage: {getItem() { return null; }},
-    setTimeout() { return 1; },
-    clearTimeout() {},
+    window: {addEventListener(event, handler) { windowListeners[event] = handler; }},
+    Date: {now: () => now},
+    setTimeout(fn, ms) { const id = nextTimer++; timers.set(id, {fn, at: now + ms}); return id; },
+    clearTimeout(id) { timers.delete(id); },
   });
   vm.runInContext(source, context);
+  context.showToast = message => toasts.push(message);
   function badge(expected) {
-    assert.equal(elements.get('conn-text').textContent, expected ? 'connected' : 'disconnected');
-    assert.equal(elements.get('conn-dot').classList.contains('on'), expected);
-    assert.equal(vm.runInContext('connected', context), expected);
+    assert.equal(elements.get('conn-text').textContent, expected);
+    assert.equal(elements.get('conn-dot').classList.contains('on'), expected === 'connected');
+    assert.equal(vm.runInContext('offline', context), expected === 'disconnected');
   }
-  return {socket, handlers, listeners, context, badge, options};
+  function advance(ms) {
+    now += ms;
+    for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.fn(); }
+  }
+  function up() { socket.connected = true; handlers.connect(); }
+  function down() { socket.connected = false; handlers.disconnect(); }
+  function setHidden(hidden) { context.document.hidden = hidden; listeners.visibilitychange(); }
+  return {socket, handlers, listeners, windowListeners, elements, context, badge, options,
+    advance, up, down, setHidden, toasts, sent, calls};
 }
+
+// Renderers come from scripts loaded after dashboard-core.js.
+const ready = d => {
+  for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
+    d.context[name] = () => {};
+  }
+  d.context.confirm = () => { d.confirms = (d.confirms || 0) + 1; return true; };
+  return d;
+};
 
 test('waits for dashboard modules before connecting, including early server state', () => {
   const d = dashboard();
@@ -68,31 +92,244 @@ test('waits for dashboard modules before connecting, including early server stat
   d.listeners.DOMContentLoaded();
   assert.equal(d.socket.connectCalls, 1);
   assert.equal(updates.length, 4);
-  d.badge(true);
+  d.badge('connected');
 });
 
 test('live state repairs stale connection badge even before the bot starts', () => {
   const d = dashboard();
   d.handlers.bot_state({started: false});
-  d.badge(true);
-  d.handlers.disconnect();
-  d.badge(false);
+  d.badge('connected');
+  d.down();
+  d.badge('reconnecting…');
   d.handlers.bot_state({started: false});
-  d.badge(true);
+  d.badge('connected');
 });
 
-test('connection errors and repeated disconnect/reconnect cycles update the badge', () => {
+test('offline is shown only after reconnecting has failed for 8 s', () => {
   const d = dashboard();
   for (let i = 0; i < 3; i++) {
+    d.up();
+    d.badge('connected');
+    d.down();
+    d.advance(4000);
+    d.handlers.connect_error(new Error('server unavailable'));   // does not extend the deadline
+    d.advance(3999);
+    d.badge('reconnecting…');
+    d.advance(1);
+    d.badge('disconnected');
     d.handlers.connect_error(new Error('server unavailable'));
-    d.badge(false);
-    d.handlers.connect();
-    d.badge(true);
-    d.handlers.disconnect();
-    d.badge(false);
-    d.handlers.connect();
-    d.badge(true);
+    d.badge('disconnected');                                     // no flicker between attempts
   }
+  d.up();
+  d.down();
+  d.advance(7000);
+  d.up();
+  d.advance(60000);
+  d.badge('connected');                                          // a success cancels the deadline
+});
+
+test('a hidden page never starts the offline deadline', () => {
+  const d = dashboard();
+  d.up();
+  d.setHidden(true);
+  d.down();
+  d.advance(8000);                                               // the deadline would fire here
+  d.badge('reconnecting…');
+  d.setHidden(false);
+  d.advance(8000);
+  d.badge('disconnected');                                       // it starts when the page returns
+});
+
+test('a connection the server refuses is offline at once', () => {
+  const d = dashboard();
+  d.socket.active = false;
+  d.handlers.connect_error(new Error('refused'));
+  d.badge('disconnected');
+});
+
+test('opening the page again reconnects at once and never starts offline', () => {
+  const d = dashboard();
+  d.up();
+  d.handlers.bot_state({started: false});
+  d.setHidden(true);
+  d.advance(1000);
+  d.setHidden(false);
+  assert.deepEqual(d.calls, []);                                 // short switch, live socket
+  d.setHidden(true);
+  d.down();
+  d.advance(600000);
+  d.badge('reconnecting…');                                      // no deadline while hidden
+  d.setHidden(false);
+  d.windowListeners.online();
+  d.windowListeners.pageshow({persisted: true});
+  assert.deepEqual(d.calls, ['disconnect', 'connect']);          // skips the back-off, once
+  d.advance(8000);
+  d.badge('disconnected');
+  d.setHidden(true);
+  d.setHidden(false);
+  d.badge('reconnecting…');                                      // a new visit is optimistic again
+  assert.equal(d.elements.get('conn-text').textContent, 'reconnecting…');
+});
+
+test('a frozen page with a dead socket that still reports connected is reopened', () => {
+  const d = dashboard();
+  d.up();
+  d.handlers.bot_state({started: false});
+  d.setHidden(true);
+  d.advance(60000);
+  d.setHidden(false);
+  assert.deepEqual(d.calls, ['disconnect', 'connect']);
+  d.setHidden(true);
+  d.setHidden(false);                                            // within the 1 s reopen guard
+  d.advance(8000);
+  d.badge('disconnected');                                       // the deadline was armed again
+});
+
+test('waking from sleep with the page visible retries instead of reporting offline', () => {
+  const d = dashboard();
+  d.up();
+  d.down();
+  d.advance(3600000);
+  d.badge('reconnecting…');
+  assert.deepEqual(d.calls, ['disconnect', 'connect']);
+});
+
+test('commands wait for the connection, once each, and are dropped with a message when offline', () => {
+  const d = dashboard();
+  d.up();
+  d.down();
+  d.context.cmd('automation_pause');
+  d.context.cmd('wf_auto:lootbugs');
+  d.context.cmd('wf_auto:lootbugs');
+  assert.deepEqual(d.sent, []);
+  d.up();
+  assert.deepEqual(d.sent, ['automation_pause', 'wf_auto:lootbugs']);
+  d.down();
+  d.context.cmd('automation_resume');
+  d.advance(8000);
+  assert.match(d.toasts[0], /not sent/);
+  assert.equal(d.context.cmd('automation_pause'), false);
+  assert.match(d.toasts[1], /Offline/);
+  d.up();
+  assert.equal(d.sent.length, 2);                                // nothing runs late
+});
+
+test('a waiting command expires by the clock while the page is hidden or asleep', () => {
+  for (const hide of [true, false]) {
+    const d = dashboard();
+    let cleared = 0;
+    d.context.pauseCommandDropped = () => cleared++;
+    d.up();
+    d.down();
+    d.context.cmd('automation_pause');
+    if (hide) d.setHidden(true);
+    d.advance(300000);
+    if (hide) d.setHidden(false);
+    assert.equal(cleared, 1);
+    assert.match(d.toasts[0], /not sent/);
+    d.context.cmd('automation_resume');                          // a new tap is still delivered
+    d.up();
+    assert.deepEqual(d.sent, ['automation_resume']);
+  }
+  const d = dashboard();                                         // connects while still hidden
+  d.up();
+  d.down();
+  d.context.cmd('automation_pause');
+  d.setHidden(true);
+  d.advance(300000);
+  d.up();
+  assert.deepEqual(d.sent, []);
+});
+
+test('a queued switch is replayed only while the bot disagrees with the tap', () => {
+  const auto = on => ({started: true, workflows: [{slug: 'auto_prestige', enabled: on}]});
+  for (const [arrived, expected] of [[false, []], [true, ['wf_auto:auto_prestige']]]) {
+    const d = ready(dashboard());
+    d.handlers.bot_state(auto(true));                   // on when tapped: the tap means "off"
+    d.down();
+    d.context.cmd('wf_auto:auto_prestige');
+    d.socket.connected = true;
+    d.handlers.bot_state(auto(arrived));                // what the bot says on reconnect
+    assert.deepEqual(d.sent, expected);                 // never a flip back on
+  }
+  const d = ready(dashboard());                         // a tap that turns it on was confirmed
+  d.handlers.bot_state(auto(false));
+  d.down();
+  d.context.cmd('wf_auto:auto_prestige');
+  d.socket.connected = true;
+  d.handlers.bot_state(auto(false));
+  assert.deepEqual(d.sent, ['wf_auto:auto_prestige']);
+  assert.equal(d.confirms, 1);                          // the on-tap asked before it was queued
+  const e = ready(dashboard());                         // commands that are not switches always replay
+  e.handlers.bot_state({started: true});
+  e.down();
+  e.context.cmd('wf_run:lootbugs');
+  e.up();
+  assert.deepEqual(e.sent, ['wf_run:lootbugs']);
+});
+
+test('a switch tapped while the bot state is unknown is refused, not guessed', () => {
+  const d = ready(dashboard());
+  d.handlers.bot_state({started: false});               // the bot could not build its state
+  d.down();
+  for (const command of ['wf_auto:auto_prestige', 'star_catcher_toggle', 'smart_craft_toggle']) {
+    assert.equal(d.context.cmd(command), false);
+  }
+  assert.equal(d.context.cmd('wf_run:lootbugs'), true); // an explicit command is still allowed
+  d.up();
+  assert.deepEqual(d.sent, ['wf_run:lootbugs']);
+  assert.match(d.toasts[0], /has not started/);
+});
+
+test('a queued switch waits for real state, never deciding on a started:false fallback', () => {
+  const auto = on => ({started: true, workflows: [{slug: 'auto_prestige', enabled: on}]});
+  const d = ready(dashboard());
+  d.handlers.bot_state(auto(true));                     // on when tapped: the tap means "off"
+  d.down();
+  d.context.cmd('wf_auto:auto_prestige');
+  d.context.cmd('wf_run:lootbugs');
+  d.socket.connected = true;
+  d.handlers.bot_state({started: false});               // the bot could not build its state
+  assert.deepEqual(d.sent, ['wf_run:lootbugs']);        // explicit commands still go
+  d.handlers.bot_state(auto(false));                    // the bot had already turned it off
+  assert.deepEqual(d.sent, ['wf_run:lootbugs']);        // so the queued tap is dropped, not flipped
+  const e = ready(dashboard());
+  e.handlers.bot_state(auto(true));
+  e.down();
+  e.context.cmd('wf_auto:auto_prestige');
+  e.socket.connected = true;
+  e.handlers.bot_state({started: false});
+  e.advance(9000);
+  e.handlers.bot_state(auto(true));                     // a waiting switch expires at the next state
+  assert.match(e.toasts[0], /not sent/);
+  assert.deepEqual(e.sent, []);
+});
+
+test('flushing the queue starts the confirmation window only for a waiting pause', () => {
+  for (const [queued, expected] of [['wf_auto:lootbugs', 0], ['automation_resume', 1]]) {
+    const d = dashboard();
+    let started = 0;
+    d.context.pauseCommandSent = () => started++;
+    d.up();
+    d.down();
+    d.context.cmd(queued);
+    d.up();
+    assert.deepEqual(d.sent, [queued]);
+    assert.equal(started, expected);      // an already-sent pause keeps its own deadline
+  }
+});
+
+test('the state in the page is rendered before the socket connects', () => {
+  const d = dashboard();
+  const rendered = [];
+  d.context.updateRunState = state => rendered.push(state);
+  d.context.document.getElementById('conn-text').textContent = 'unset';
+  d.context.document.getElementById('initial-state').textContent = '{"started":false,"error":"x"}';
+  d.socket.onConnect = () => assert.equal(rendered.length, 1);
+  d.listeners.DOMContentLoaded();
+  assert.equal(rendered[0].error, 'x');
+  assert.equal(d.socket.connectCalls, 1);
+  d.badge('connecting…');                                        // a first load has nothing to re-try
 });
 
 function cardHarness(saved) {
@@ -264,7 +501,7 @@ function commandHarness(){
   let now=1000000, nextTimer=1, answer=true;
   const timers=new Map(), listeners=new Map(), commands=[], confirms=[], disabledWrites=[];
   const context=vm.createContext({
-    io(){return {on(){},connect(){},emit(name,payload){if(name==='command')commands.push(payload.cmd);}};},
+    io(){return {connected:true,on(){},connect(){},emit(name,payload){if(name==='command')commands.push(payload.cmd);}};},
     document:{
       addEventListener(name,fn){(listeners.get(name)||listeners.set(name,[]).get(name)).push(fn);},
       getElementById(){return null;},querySelector(){return null;},querySelectorAll(){return [];},

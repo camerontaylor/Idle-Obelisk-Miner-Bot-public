@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-23
 
+### Dashboard: usable at once when opened or returned to (branch `fix/optimistic-reconnect`)
+
+- Problem: every return to the tab, and every fresh open, showed *Offline* and
+  a blocked Pause button until the socket had reconnected.
+- Change: the page carries the current state, returning to it reconnects at
+  once, and the normal view stays usable meanwhile. Commands wait for the
+  connection. *Offline* appears only after 8 s without success; waiting
+  commands are then dropped with a message.
+- The page is `no-store` and carries the state only for a peer that may read
+  it (`/` is outside the `/api/` access guard), from the review of PR #143.
+- Verified: dashboard connection, status and security tests; the preview
+  dashboard in headless Chromium through a proxy that hung, froze and dropped
+  the connection.
+
 ### `catch_stars` and the workflow field `inactive` removed (owner 2026-12-23; branch `cleanup/catch-stars-inactive`)
 
 - Problem: `catch_stars` was superseded by the `stars` watcher and stayed off;

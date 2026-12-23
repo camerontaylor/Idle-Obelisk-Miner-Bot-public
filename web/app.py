@@ -14,10 +14,10 @@ from pathlib import Path
 from datetime import datetime
 from queue import Queue
 
-from flask import Flask, render_template, request, jsonify, send_file
+from flask import Flask, make_response, render_template, request, jsonify, send_file
 from flask_socketio import SocketIO
 
-from web.security import enforce_dashboard_access_policy, check_socketio_access, socketio_origin_allowed
+from web.security import peer_may_read_state, enforce_dashboard_access_policy, check_socketio_access, socketio_origin_allowed
 from web.secret_key import load_or_create_secret_key
 from web.state_builder import build_state_dict
 from web.config_api import config_bp
@@ -96,7 +96,17 @@ def _asset_version():
 
 @app.route("/")
 def index():
-    return render_template("index.html", v=_asset_version())
+    initial_state = {"started": False}
+    if peer_may_read_state():
+        try:
+            initial_state = build_state_dict()
+        except Exception:
+            initial_state = {"started": False}
+    page = make_response(render_template("index.html", v=_asset_version(),
+                                         initial_state=initial_state))
+    # The page carries state, so it must never be served again from a cache.
+    page.headers["Cache-Control"] = "no-store"
+    return page
 
 
 @app.route("/api/state")
