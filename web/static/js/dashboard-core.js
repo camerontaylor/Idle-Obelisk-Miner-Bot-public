@@ -56,9 +56,16 @@ function connectionUp(){
   dropQueuedCommands();
   if(!socket.connected || !queuedCommands.length) return;
   const waiting=queuedCommands;
-  queuedCommands=[];
-  const sent=waiting.filter(q=>q.want===undefined || switchValue(q.command,botState)!==q.want);
+  const known=!!(botState&&botState.started);     // {started:false} is a fallback, not state
+  const sent=[], kept=[];
+  for(const q of waiting){
+    if(q.want===undefined) sent.push(q);          // an explicit command needs no comparison
+    else if(!known) kept.push(q);                 // nothing to compare with yet: decide on the next state
+    else if(switchValue(q.command,botState)!==q.want) sent.push(q);
+  }
+  queuedCommands=kept;                            // still subject to the 8 s expiry
   sent.forEach(q=>socket.emit('command',{cmd:q.command}));
+  if(!sent.length) return;
   // Only a pause or resume that was waiting starts its confirmation window now;
   // one already sent keeps the deadline it got then.
   if(sent.some(q=>/^automation_/.test(q.command)) && typeof pauseCommandSent==='function') pauseCommandSent();

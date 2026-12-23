@@ -65,6 +65,15 @@ function dashboard() {
     advance, up, down, setHidden, toasts, sent, calls};
 }
 
+// Renderers come from scripts loaded after dashboard-core.js.
+const ready = d => {
+  for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
+    d.context[name] = () => {};
+  }
+  d.context.confirm = () => { d.confirms = (d.confirms || 0) + 1; return true; };
+  return d;
+};
+
 test('waits for dashboard modules before connecting, including early server state', () => {
   const d = dashboard();
   assert.equal(d.options.autoConnect, false);
@@ -234,14 +243,6 @@ test('a waiting command expires by the clock while the page is hidden or asleep'
 
 test('a queued switch is replayed only while the bot disagrees with the tap', () => {
   const auto = on => ({started: true, workflows: [{slug: 'auto_prestige', enabled: on}]});
-  // Renderers come from scripts loaded after dashboard-core.js.
-  const ready = d => {
-    for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
-      d.context[name] = () => {};
-    }
-    d.context.confirm = () => { d.confirms = (d.confirms || 0) + 1; return true; };
-    return d;
-  };
   for (const [arrived, expected] of [[false, []], [true, ['wf_auto:auto_prestige']]]) {
     const d = ready(dashboard());
     d.handlers.bot_state(auto(true));                   // on when tapped: the tap means "off"
@@ -265,6 +266,30 @@ test('a queued switch is replayed only while the bot disagrees with the tap', ()
   e.context.cmd('wf_run:lootbugs');
   e.up();
   assert.deepEqual(e.sent, ['wf_run:lootbugs']);
+});
+
+test('a queued switch waits for real state, never deciding on a started:false fallback', () => {
+  const auto = on => ({started: true, workflows: [{slug: 'auto_prestige', enabled: on}]});
+  const d = ready(dashboard());
+  d.handlers.bot_state(auto(true));                     // on when tapped: the tap means "off"
+  d.down();
+  d.context.cmd('wf_auto:auto_prestige');
+  d.context.cmd('wf_run:lootbugs');
+  d.socket.connected = true;
+  d.handlers.bot_state({started: false});               // the bot could not build its state
+  assert.deepEqual(d.sent, ['wf_run:lootbugs']);        // explicit commands still go
+  d.handlers.bot_state(auto(false));                    // the bot had already turned it off
+  assert.deepEqual(d.sent, ['wf_run:lootbugs']);        // so the queued tap is dropped, not flipped
+  const e = ready(dashboard());
+  e.handlers.bot_state(auto(true));
+  e.down();
+  e.context.cmd('wf_auto:auto_prestige');
+  e.socket.connected = true;
+  e.handlers.bot_state({started: false});
+  e.advance(9000);
+  e.handlers.bot_state(auto(true));                     // a waiting switch expires at the next state
+  assert.match(e.toasts[0], /not sent/);
+  assert.deepEqual(e.sent, []);
 });
 
 test('flushing the queue starts the confirmation window only for a waiting pause', () => {
