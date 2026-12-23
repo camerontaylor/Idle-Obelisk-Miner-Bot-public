@@ -147,6 +147,12 @@ SELL_BAR_TARGETS_PLATINIZE = (
     "frostbite=3.47e12, icebloom=3.33e12, pinguinus=3.08e12, "
     "infernite=8.55e9, blood_onyx=8.55e9")
 
+_LOOTBUG_REWARDS_NOTE = ('<b>Lootbug rewards</b> (Strategy tier, features/lootbug.py): which gem rewards the '
+                         'lootbug\'s <i>Buy Checked</i> button buys. <code>ignore</code>: leave the game\'s '
+                         'checkbox as it is; <code>check</code> / <code>uncheck</code>: set the checkbox before '
+                         'buying, the next time the reward is offered. The game remembers its checkboxes, so '
+                         'going back to <code>ignore</code> keeps the last state. Saved changes apply at once.')
+
 _TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
                 'that keep a menu navigation from repeating every tick, and the drone-suit shadow switch. '
                 'Saved changes apply at once where marked live; the rest needs a restart.')
@@ -161,6 +167,7 @@ SECTIONS = (
     Section("prestige", "Prestige and experience", _PRESTIGE_NOTE, "Strategy"),
     Section("contracts", "Contracts", _CONTRACTS_NOTE, "Strategy"),
     Section("selling", "Selling", _SELLING_NOTE, "Strategy"),
+    Section("lootbug_rewards", "Lootbug rewards", _LOOTBUG_REWARDS_NOTE, "Strategy"),
     Section("tuning", "Tuning", _TUNING_NOTE, "Tuning"),
     Section("operation", "Operation", _OPERATION_NOTE, "System"),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE, "Tuning"),
@@ -178,6 +185,25 @@ CROSS_CHECKS = {}
 
 def _b(key, default, kind, hint, **kw):
     return Setting(key, "bombs", default, kind, hint=hint, **kw)
+
+
+# Gem rewards of the lootbug popup (owner 2026-12-24): (key, name in the game). The reader
+# derives the icon template from the key: LOOTBUG_REWARD_STAR_SPAWN ->
+# images/Lootbug/rewards/star_spawn.png. Not listed because never seen here: Fishing Ticks
+# (Obelisk 37) and Highest Stage (wiki, Lootbugs page).
+LOOTBUG_REWARD_PREFIX = "LOOTBUG_REWARD_"
+LOOTBUG_REWARDS = (
+    ("LOOTBUG_REWARD_GAME_SPEED", "Game Speed 2x"),
+    ("LOOTBUG_REWARD_STAR_SPAWN", "Star Spawn Rate 2x (telescope)"),
+    ("LOOTBUG_REWARD_AUTO_CATCH", "Auto-Catch +100% (star)"),
+    ("LOOTBUG_REWARD_VEIN_SPAWN", "Vein Spawn Rate 3x"),
+    ("LOOTBUG_REWARD_ORE_INCOME", "Ore Income 2x"),
+    ("LOOTBUG_REWARD_BOMB_RECHARGE", "Bomb Recharge 10x"),
+    ("LOOTBUG_REWARD_CHERRY_CHARGES", "Cherry Charges"),
+    ("LOOTBUG_REWARD_ITEM_CHEST", "Item Chest"),
+    ("LOOTBUG_REWARD_RELIC_CHEST", "Relic Chest"),
+    ("LOOTBUG_REWARD_ARCH_SECONDS", "Arch Banked Seconds"),
+)
 
 
 # Owner rationale (moved here from config/settings.py when the section was migrated):
@@ -591,6 +617,10 @@ SETTINGS = (
                  'suit_because / suit_status) but the Drones menu is never opened, golden clear '
                  'included; on: the actuator wears the protocol pair (75 s hold, 120 s between '
                  'attempts, 30 min back-off). Rollback: off'),
+) + tuple(
+    Setting(key, "lootbug_rewards", "ignore", "choice", hint=name,
+            choices=("ignore", "check", "uncheck"))
+    for key, name in LOOTBUG_REWARDS
 )
 
 
@@ -621,7 +651,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
-})
+}) | {key for key, _name in LOOTBUG_REWARDS}
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
 # Home card "Run settings". Each must be in LIVE_KEYS: the card applies a change at once.

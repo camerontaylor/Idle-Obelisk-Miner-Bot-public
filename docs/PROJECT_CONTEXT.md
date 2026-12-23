@@ -93,6 +93,10 @@ conditions read these values.
   search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`, and
   `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while the
   workflow waits for the lock.
+  Before Buy, `LOOTBUG_REWARD_*` (section `lootbug_rewards`, live) sets the
+  popup's checkbox per gem reward: `ignore` (default), `check` or `uncheck`.
+  Each toggle follows a fresh frame; a reward that stays ticked against
+  `uncheck` blocks Buy, one that cannot be ticked does not.
 - **Founders:** the `founders_crate` watcher (colour ring and blue straps,
   `needs_mine=False`, no open menu) and the shipped `founders` workflow own the
   flow. `features/founders.py` provides the guarded crate check and

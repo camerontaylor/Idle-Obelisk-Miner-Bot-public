@@ -10,6 +10,22 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-24
+
+### Lootbug rewards: set or clear each gem reward's checkbox (branch `feat/lootbug-reward-ticks`)
+
+- Problem (owner): the bot bought whatever the game's remembered checkboxes said;
+  changing one (now: clear Star Spawn Rate 2x) meant pausing the bot and waiting
+  for a lootbug.
+- Change: new live settings `LOOTBUG_REWARD_*` (Settings > Strategy > Lootbug
+  rewards), one per reward: `ignore` (default, unchanged behavior), `check`,
+  `uncheck`. Just before Buy Checked, `features/lootbug.py` reads the rows (icon
+  template plus checkbox) and taps the wrong ones, each on a fresh frame. No Buy
+  while an `uncheck` reward is still ticked.
+- Verified: 83 of 84 rows on 68 saved popup frames read correctly, the other
+  (mid-animation) as unreadable; `tests/test_lootbug.py` replays the toggles on
+  real frames. Not verified yet: a checkbox tap in the live game.
+
 ## 2026-12-23
 
 ### Currencies panel: a tab is read only once its rows stand still (branch `fix/currency-settle`)
