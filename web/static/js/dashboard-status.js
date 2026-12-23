@@ -260,7 +260,7 @@ function nextScheduled(d){
   for(const wf of d.workflows||[]){
     if(!wf || wf.running) continue;
     if(wf.trigger_pending) return {name:wf.name||wf.slug||'workflow',queued:true};
-    if(wf.inactive || !wf.enabled) continue;
+    if(!wf.enabled) continue;
     const hasTimer=Array.isArray(wf.triggers)&&wf.triggers.some(t=>t && t.every_s!=null);
     if(!hasTimer) continue;
     const rem=Math.max(0,Number(wf.next_remaining)||0);
@@ -275,7 +275,7 @@ function nextScheduled(d){
 }
 
 function hasEnabledWatcher(d){
-  return (d.workflows||[]).some(wf=>wf && !wf.inactive && wf.enabled
+  return (d.workflows||[]).some(wf=>wf && wf.enabled
     && Array.isArray(wf.triggers) && wf.triggers.some(t=>t && t.watcher));
 }
 
@@ -386,7 +386,7 @@ function pauseTap(){
 
 /* ============ WORKFLOWS: one unified list ============
    Rows with triggers, joined by Stars and Smart Craft; rows without triggers
-   or inactive workflows fold under On demand. Row order is snapshotted at
+   fold under On demand. Row order is snapshotted at
    page load, when the Workflows tab is opened, or when the set of rows
    changes: on rows first, then off rows, saved order within each group (On
    demand keeps saved order). Running/queued only change the badge and
@@ -430,7 +430,7 @@ function _wfMembershipKey(d){
   for(const wf of list){
     if(!wf || typeof wf!=='object') continue;
     const key='wf:'+String(wf.slug);
-    if(_wfHasTriggers(wf) && !wf.inactive) active.push(key); else demand.push(key);
+    if(_wfHasTriggers(wf)) active.push(key); else demand.push(key);
   }
   return active.join('|')+'||'+demand.join('|');
 }
@@ -447,7 +447,7 @@ function _wfComputeOrder(d){
   for(const wf of list){
     if(!wf || typeof wf!=='object') continue;
     const item={key:'wf:'+String(wf.slug), on:!!wf.enabled};
-    if(_wfHasTriggers(wf) && !wf.inactive) active.push(item); else demand.push(item);
+    if(_wfHasTriggers(wf)) active.push(item); else demand.push(item);
   }
   active.push({key:'stars', on:!!((d&&d.star_catcher)||{}).enabled});
   active.push({key:'smart', on:!!((d&&d.smart_craft)||{}).enabled});
@@ -472,7 +472,7 @@ function _wfRenderWorkflows(d){
   for(const wf of list){
     if(!wf || typeof wf!=='object') continue;
     const slug=String(wf.slug);
-    if(_wfHasTriggers(wf) && !wf.inactive) activeMap.set(slug,wf); else demandMap.set(slug,wf);
+    if(_wfHasTriggers(wf)) activeMap.set(slug,wf); else demandMap.set(slug,wf);
   }
   const activeParts=[];
   if(list.length===0) activeParts.push('<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>');
@@ -503,12 +503,12 @@ function _wfRenderWorkflows(d){
       if(!key.startsWith('wf:')) continue;
       const slug=key.slice(3), wf=demandMap.get(slug);
       if(wf){
-        demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,run:true,demand:true}));
+        demandParts.push(_workflowRowHtml(wf,{now,run:true,demand:true}));
         demandSeen.add(slug);
       }
     }
     for(const [slug,wf] of demandMap){
-      if(!demandSeen.has(slug)) demandParts.push(_workflowRowHtml(wf,{now,toggle:_wfHasTriggers(wf)&&!wf.inactive,run:true,demand:true}));
+      if(!demandSeen.has(slug)) demandParts.push(_workflowRowHtml(wf,{now,run:true,demand:true}));
     }
     setStatusMarkup(demandContainer,demandParts.join(''));
   }
@@ -635,7 +635,6 @@ function _switchHtml(on, command, label, title){
 function _workflowRowHtml(wf, opts){
   const now=opts.now, on=!!wf.enabled, status=_wfStatus(wf);
   let trigger=_wfTriggerText(wf);
-  if(opts.demand && wf.inactive) trigger='inactive \u00B7 '+trigger;
   if(!opts.demand && on && _wfHasTimer(wf)){
     const rem=Math.max(0,Number(wf.next_remaining)||0);
     trigger+=' \u00B7 next in '+(rem>0?fmtSec(rem):'now');
@@ -645,7 +644,6 @@ function _workflowRowHtml(wf, opts){
   const classes=['wf-row'];
   if(status) classes.push(status);
   if(!on) classes.push('off');
-  if(wf.inactive) classes.push('inactive');
   const name=esc(wf.name||wf.slug||'workflow');
   const controls=[];
   if(opts.toggle) controls.push(_switchHtml(on,'wf_auto:'+wf.slug,'Auto for '+(wf.name||wf.slug),

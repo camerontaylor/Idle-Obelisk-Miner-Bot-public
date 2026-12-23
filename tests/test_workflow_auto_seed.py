@@ -37,7 +37,7 @@ class WorkflowAutoSeedTests(unittest.TestCase):
             workflows_waiting_since={}, automation_paused=False)
         workflows.cfg_wf = types.SimpleNamespace(
             WORKFLOWS={slug: {"name": slug, "enabled_default": False,
-                              "inactive": False, "triggers": [], "steps": []}
+                              "triggers": [], "steps": []}
                        for slug in SLUGS},
             load_workflow_definitions=Mock())
         return workflows

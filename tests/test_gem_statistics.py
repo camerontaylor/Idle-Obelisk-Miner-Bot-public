@@ -311,7 +311,7 @@ class FreebieStatisticsIntegrationTests(unittest.TestCase):
             workflows_reload_error="", workflows_waiting={},
             workflows_waiting_since={}, automation_paused=False)
         freebies_definition = {
-            "name": "Freebies", "enabled_default": False, "inactive": False,
+            "name": "Freebies", "enabled_default": False,
             "triggers": [], "steps": [], "log_level": None}
         workflows.cfg_wf = types.SimpleNamespace(
             WORKFLOWS={"freebies": freebies_definition},

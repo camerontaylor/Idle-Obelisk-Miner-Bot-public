@@ -260,6 +260,8 @@ toggle command and tile go.
   prestige short.
 - **`floor_manager` switched off** also stops its watchers. This replaces the rule of
   2026-12-12 that a watcher starts it whatever its switch says. (It is on.)
+- **`inactive` was removed on 2026-12-23** (owner): a workflow with no triggers
+  already means the same. The mentions below describe old saved files.
 - **Old definitions** are translated when loaded, for `config/user_workflows.json`:
   `inactive` or the old `manual_only` gives no timer whatever `interval_s` says, otherwise
   `interval_s` and `interval_variance_pct` become an `every_s` entry, except that
@@ -323,8 +325,8 @@ Stars          on every frame                                     [on]
   and queued only change the badge and border; state updates do not reorder
   or replace the list while a pointer is down on it or for 400 ms after the
   last tracked pointer lifts, with page-hidden, window-blur and tab-change
-  resets plus a 10 s event-free watchdog. Rows without triggers and inactive
-  workflows fold under "On demand"; a helper with triggers stays in the list.
+  resets plus a 10 s event-free watchdog. Rows without triggers
+  fold under "On demand"; a helper with triggers stays in the list.
   The fold uses the shared card toggle, starts closed and remembers its state.
 - Home keeps status, Strategy, Run settings, Pause and the game screen, and gains
   one line: what runs now, what is next, and warnings (capture or input on its

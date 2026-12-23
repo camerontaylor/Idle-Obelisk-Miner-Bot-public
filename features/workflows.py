@@ -1083,7 +1083,7 @@ def _step_rainbow_check(step: dict, wf: dict) -> bool:
 
 
 def _step_call_workflow(step: dict, wf: dict) -> bool:
-    """Run another workflow (including inactive ones) inline.
+    """Run another workflow inline.
 
     Fields:
         target     slug of the target workflow
@@ -2208,29 +2208,6 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     return True
 
 
-def _step_catch_moving(step: dict, wf: dict) -> bool:
-    """Tap steadily moving pickups (features/catcher.py): kind "stars" on the
-    mine (only when the mine HUD is visible), "flakes" on an event tab.
-    Never fails; last_step_ok is true when something was tapped."""
-    global _last_click_template_missed
-    from features import catcher, floors
-    screen, tap_, sleep = _game_io()
-    kind = str(step.get("kind") or "stars")
-    if kind == "stars":
-        img = screen()
-        if img is None or not floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
-            _last_click_template_missed = True
-            return True
-        taps = catcher.catch(screen, tap_, sleep, catcher.STAR, exclude=catcher.STAR_EXCLUDE)
-    else:
-        taps = catcher.catch(screen, tap_, sleep, catcher.FLAKE)
-    if taps:
-        bot_log(f"[CATCH] {kind}: {taps} tap(s) on moving targets", "TXT")
-    else:
-        _last_click_template_missed = True
-    return True
-
-
 def _lit_buttons(img_bgr, roi, min_red):
     """Centres of bright red (affordable) buttons inside roi, top to bottom.
     Lit buy buttons are about BGR (42, 30, 166), unaffordable ones (21, 15, 83)
@@ -3100,7 +3077,6 @@ _STEP_EXECUTORS = {
     "farm_pulse": _step_farm_pulse,
     "grainbow": _step_grainbow,
     "floor_confirm": _step_floor_confirm,
-    "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
     "tap_while_lit": _step_tap_while_lit,
@@ -4174,8 +4150,6 @@ def _eligible_workflows():
     for slug, wf in cfg_wf.WORKFLOWS.items():
         if not isinstance(wf, dict):
             continue
-        if wf.get("inactive"):
-            continue
         if _timer_trigger(wf) is None:
             continue
         _ensure_runtime_entry(slug, wf)
@@ -5028,8 +5002,6 @@ def on_watcher_hit(name: str, hit=None):
     for slug, wf in list(known.items()):
         if not isinstance(wf, dict):
             continue
-        if wf.get("inactive"):
-            continue
         matching = [t for t in (wf.get("triggers") or [])
                     if isinstance(t, dict) and t.get("watcher") == name]
         if not matching:
@@ -5262,7 +5234,7 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
     Craft yield for it. Refused for an unknown slug; `auto_prestige` is
     also refused (and logged) unless
     features.prestige_gate.prestige_allowed() - a trigger must not start a
-    prestige while Auto-Prestige is off (plan 2.2 item 3). Helper (inactive)
+    prestige while Auto-Prestige is off (plan 2.2 item 3). Helper (no triggers)
     workflows are allowed. `origin` is "watcher" for a watcher hit, "manual"
     for a manual run's continuation, or "feature" otherwise; only a watcher
     or timer run re-checks Auto at its start, while a merged click or feature

@@ -17,31 +17,19 @@ function renderWorkflowEditor(preserveOpen){
     return a.localeCompare(b);
   });
   let h = '';
-  const inactiveCount = slugs.filter(s=>!!wfeData[s]?.inactive).length;
   h += `<div class="wfe-toolbar" style="display:flex;align-items:center;gap:8px;margin-bottom:8px">`;
-  h += `<button class="btn" style="font-size:.62rem;padding:3px 8px" onclick="toggleHideInactive()">`;
-  h += wfeHideInactive ? `\u{1F441} Show Inactive` : `\u{1F576} Hide Inactive`;
-  h += `</button>`;
   h += `<span class="wfe-info-btn" onclick="showWorkflowsHelp(event)" title="How workflows work">\u2139\uFE0F</span>`;
-  h += `<span style="font-size:.6rem;color:var(--text-dim)">${slugs.length} workflows`;
-  if(inactiveCount) h += ` &middot; ${inactiveCount} inactive`;
-  h += `</span></div>`;
+  h += `<span style="font-size:.6rem;color:var(--text-dim)">${slugs.length} workflows</span></div>`;
   if(slugs.length === 0){
     h += `<div class="scr-placeholder" style="padding:12px">No workflows defined. Use "+ New Workflow" below.</div>`;
-  }
-  const visibleSlugs = wfeHideInactive ? slugs.filter(s=>!wfeData[s]?.inactive) : slugs;
-  if(slugs.length>0 && visibleSlugs.length===0){
-    h += `<div class="scr-placeholder" style="padding:12px">All workflows are inactive and hidden. Click "Show Inactive" to reveal.</div>`;
   }
   for(let i=0; i<slugs.length; i++){
     const slug = slugs[i];
     const wf = wfeData[slug] || {};
     const isOpen = !!openState[slug];
-    const inactive = !!wf.inactive;
-    if(wfeHideInactive && inactive) continue;
     const canUp = i>0;
     const canDown = i<slugs.length-1;
-    h += `<div class="wfe-wf${inactive?' wfe-inactive':''}">`;
+    h += `<div class="wfe-wf">`;
     h += `<div class="wfe-wf-hdr${isOpen?' open':''}" onclick="this.classList.toggle('open')">`;
     h += `<div><span class="wfe-id">${esc(wf.name||slug)}</span>`;
     h += `<span class="wfe-desc">${esc(wf.description||'')}</span></div>`;
@@ -53,12 +41,10 @@ function renderWorkflowEditor(preserveOpen){
     h += `<span class="wp-tier-arrow">\u25B8</span></div>`;
     h += `<div class="wfe-wf-body" data-wfkey="${esc(slug)}">`;
 
-    /* Order / inactive / delete row */
+    /* Slug / delete row */
     h += `<div class="wfe-wf-controls">`;
     h += `<span style="font-size:.6rem;color:var(--text-dim)">slug: <code>${esc(slug)}</code></span>`;
     h += `<div style="flex:1"></div>`;
-    h += `<label style="font-size:.6rem;display:flex;align-items:center;gap:4px">`;
-    h += `<input type="checkbox" data-wfmeta="inactive" ${inactive?'checked':''} onchange="onInactiveToggle(${jsArg(slug)},this)"> inactive</label>`;
     if(WFE_RESTORED_WORKFLOWS.has(slug)){
       h += `<span style="font-size:.55rem;color:var(--text-dim)" title="This shipped workflow is added back whenever user_workflows.json lacks it">restored if deleted</span>`;
     } else {
@@ -274,7 +260,7 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
     for(const t of targets){
       if(t === curSlug) continue;
       const tw = wfeData[t] || {};
-      const lbl = (tw.name ? tw.name : t) + (tw.inactive?' (inactive)':'');
+      const lbl = (tw.name ? tw.name : t);
       const sel = (val===t)?'selected':'';
       if(val===t) hasVal = true;
       h += `<option value="${esc(t)}" ${sel}>${esc(lbl)} [${esc(t)}]</option>`;

@@ -191,7 +191,6 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
   padding:10px 12px;background:var(--bg-card2);border:1px solid var(--border);border-radius:8px;margin-bottom:6px;transition:border-color .2s,background .2s}
 .wf-row.running{border-color:var(--orange);background:rgba(249,115,22,.06)}
 .wf-row.queued{border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.04)}
-.wf-row.inactive{opacity:.7}
 .wf-row.off .wf-trigger{color:var(--text-dim)}
 .wf-info{grid-area:info;min-width:0}
 .wf-name{font-family:var(--font-ui);font-size:.93rem;font-weight:700;color:var(--text-hi);overflow-wrap:anywhere;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -418,8 +417,6 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 @keyframes slideIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}.log-entry{animation:slideIn .15s ease-out}
 
 /* Workflows: dynamic editor extras */
-.wfe-inactive{opacity:.5}
-.wfe-inactive .wfe-id::after{content:" (inactive)";color:var(--text-dim);font-weight:400;font-size:.7em}
 .wfe-wf-controls{display:flex;align-items:center;gap:6px;padding:9px 10px 10px;background:var(--bg-card2);border-bottom:1px solid var(--border);font-family:var(--font);min-height:26px}
 .wfe-wf-controls code{font-family:ui-monospace,monospace;font-size:.6rem;color:var(--text-dim)}
 .wfe-add-wf input{padding:4px 6px;border:1px solid var(--border);background:var(--bg-card2);color:var(--text-hi);border-radius:4px;font-family:ui-monospace,monospace}

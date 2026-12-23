@@ -207,14 +207,14 @@ function workflowHarness(){
 test('Home runtime line shows what runs now, the next scheduled run and warnings',()=>{
   const h=harness(),now=Date.now()/1000;
   h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:0.4,
-    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
+    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
     smart_craft:{enabled:true,next_check_remaining:300}});
   let el=h.elements.get('home-runtime');
   assert.equal(el.textContent,'Now: idle · Next: Craft All in 2m00s');
   assert.equal(el.classList.contains('has-warning'),false);
   h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:12,
-    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
+    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
     backend:{capture_configured:'grpc',capture_actual:'pull',input_configured:'grpc',
       input_actual:'adb',degraded_s:300,warn:true,reason:'gRPC capture gave up (decode)'}});
@@ -229,7 +229,7 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
     ' · Warning: no new frame yet');
   assert.ok(!el.textContent.includes('\n'));
   h.status({started:true,game_running:true,automation_paused:true,action_lock:{locked:false},frame_age_s:0.4,
-    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,inactive:false,
+    workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}]});
   el=h.elements.get('home-runtime');
   assert.equal(el.textContent,'Now: Paused · runs continue after resume');
@@ -246,13 +246,13 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
   assert.equal(el.textContent,'Waiting for the bot');
 });
 
-test('Home runtime shows a queued inactive helper before its inactive or enabled guard',()=>{
+test('Home runtime shows a queued helper before the enabled guard',()=>{
   const h=harness(),now=Date.now()/1000;
   h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:0.4,
     workflows:[
-      {slug:'helper',name:'Called Helper',running:false,enabled:false,inactive:true,
+      {slug:'helper',name:'Called Helper',running:false,enabled:false,
         triggers:[],trigger_pending:{source:'dashboard',age_s:3}},
-      {slug:'later',name:'Later',running:false,enabled:true,inactive:false,
+      {slug:'later',name:'Later',running:false,enabled:true,
         triggers:[{every_s:60}],next_remaining:300,next_due_ts:now+300},
     ]});
   assert.match(h.elements.get('home-runtime').textContent,/Next: Called Helper \(queued\)/);
@@ -318,7 +318,7 @@ test('workflow rows show server trigger_text, next timer, hit result and running
   assert.ok(html.indexOf('Queued One')<html.indexOf('Disabled One'));
 });
 
-test('the unified list joins Stars and Smart Craft, sorts active rows first and folds no-trigger or inactive rows under On demand',()=>{
+test('the unified list joins Stars and Smart Craft, sorts active rows first and folds no-trigger rows under On demand',()=>{
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;
   const list=[
@@ -329,7 +329,6 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
       trigger_pending:{source:'watcher notice_visible',priority:'normal',age_s:2}},
     {slug:'running_row',name:'Running Row',trigger_text:'when a star buff starts',triggers:[{watcher:'star_buff_start'}],enabled:true,running:true},
     {slug:'no_triggers',name:'On Demand Row',trigger_text:'on demand',triggers:[],enabled:false},
-    {slug:'off_inactive',name:'Inactive Row',trigger_text:'every 1 min',triggers:[{every_s:60}],inactive:true,enabled:true},
   ];
   context.updateWorkflows({workflows:list,star_catcher:{enabled:true,hits_today:212,last_hit_ts:now-40,taps:500,skipped:1,status:'watching'},
     smart_craft:{enabled:false,interval_s:600,last_hit_ts:now-120,status:'ok: crafted 3',hits_today:4,crafted:10,bought:2}});
@@ -339,7 +338,6 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
   assert.match(active,/Freebie Worker/);
   assert.match(active,/Called Helper/);                                // a helper with triggers stays in the main list
   assert.ok(!active.includes('On Demand Row'));
-  assert.ok(!active.includes('Inactive Row'));
   assert.ok(active.indexOf('Freebie Worker')<active.indexOf('Called Helper'));
   assert.ok(active.indexOf('Called Helper')<active.indexOf('Queued Row'));
   assert.ok(active.indexOf('Queued Row')<active.indexOf('Running Row'));
@@ -354,12 +352,10 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
   assert.match(active,/aria-checked="false"/);                         // Smart Craft off
   const demand=elements.get('wf-demand');
   assert.equal(demand.hidden,false);
-  assert.equal(elements.get('wf-demand-count').textContent,'On demand (2)');
+  assert.equal(elements.get('wf-demand-count').textContent,'On demand (1)');
   const folded=elements.get('wf-demand-rows').innerHTML;
   assert.match(folded,/On Demand Row[\s\S]*on demand/);
-  assert.match(folded,/Inactive Row[\s\S]*inactive · every 1 min/);
   assert.ok(!folded.includes('wf_auto:no_triggers'));                  // no switch without triggers
-  assert.ok(!folded.includes('wf_auto:off_inactive'));                 // no switch on an inactive row
   context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false},smart_craft:{enabled:false}});
   assert.equal(elements.get('wf-demand').hidden,true);
 });
@@ -584,18 +580,17 @@ for slug, wf in W.items():
     triggers = wf.get("triggers") or []
     rows.append({"slug": slug, "name": wf.get("name", slug), "triggers": triggers,
                  "trigger_text": sb._trigger_text(triggers, says),
-                 "inactive": bool(wf.get("inactive")),
                  "enabled": bool(wf.get("enabled_default", False))})
 print(json.dumps(rows))`));
   assert.ok(rows.length>=30);
   const craft=rows.find(row=>row.slug==='craft_and_buy');
-  assert.ok(craft && craft.triggers.length>0 && !craft.inactive);
+  assert.ok(craft && craft.triggers.length>0);
   const {elements,context}=workflowHarness();
   context.updateWorkflows({workflows:rows,star_catcher:{enabled:false},smart_craft:{enabled:false}});
   const active=elements.get('wf-rows').innerHTML;
   const demand=elements.get('wf-demand-rows').innerHTML;
-  const main=rows.filter(row=>!row.inactive && row.triggers.length>0);
-  const folded=rows.filter(row=>row.inactive || row.triggers.length===0);
+  const main=rows.filter(row=>row.triggers.length>0);
+  const folded=rows.filter(row=>row.triggers.length===0);
   for(const row of main){
     const command='wf_run:'+row.slug+'&quot;';
     assert.ok(active.includes(command),row.slug);
