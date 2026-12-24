@@ -21,9 +21,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `docs/ARCHAEOLOGY.md` "Level 48, Stage 24": splits, upgrade values, and the
   card-row mismatch below.
 - Verified: `check` against the 12:09 read; 7,500 simulated runs per split.
-- Open: the Archaeology card row grew to 7 cards with a new one inserted at
-  position 4, so `features/archaeology.py` reads epic1 from the wrong card
-  (2 instead of 3). The card names need a tap, so the fix waits on the owner.
+- Cards read in game (owner taps, same day): the Archaeology row is dirt1,
+  dirt2, com1, com2, rare1, epic1, leg1, so three of the reader's four names
+  are wrong. `tools/arch_optimizer.py` now ignores the read's card block
+  (`--game-cards` to use it) and keeps `CARDS` hand-set; the splits above are
+  the corrected run.
+- Open: `features/archaeology.py` still maps card positions 1-4 to dirt1,
+  com1, rare1, epic1. It needs to identify a card, not count its position.
 
 ### Lootbug rewards: set or clear each gem reward's checkbox (branch `feat/lootbug-reward-ticks`)
 

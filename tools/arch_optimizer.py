@@ -15,8 +15,9 @@ ARCH_OPTIMIZER environment variable, or ~/scratch/IoM-Arch-Optimizer-Web.
 --from-game (temp/archaeology/latest.json; --from-game-path PATH for another
 file, both before the command; written by the bot's
 "Archaeology: read stats" workflow, features/archaeology.py) replaces
-ARCH_LEVEL, MAX_FLOOR, UPGRADES, CARDS and CURRENT below with what the bot
-read; AXOLOTL stays hand-set. `check` then also compares the engine's stats
+ARCH_LEVEL, MAX_FLOOR, UPGRADES and CURRENT below with what the bot read;
+AXOLOTL, BLOCK_BONKER, ARCH_ABILITY_CARD and CARDS stay hand-set (--game-cards
+takes the read's card levels, which are positional and currently wrong). `check` then also compares the engine's stats
 with the stats popup values read.
 
 Builds are Str/Agi/Per/Int/Luck. Offline analysis only: no ADB, no bot imports.
@@ -64,7 +65,12 @@ LATE_ROWS = {
     36: (26, 20, 'Damage +2% / Armor Penetration +3'),
 }
 AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: popup Fragment Gain 2.34x fits rank 8; 2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
-CARDS = {'dirt1': 3, 'com1': 2, 'rare1': 3, 'epic1': 3}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome, 4 = infernal (Ascension 1 only)
+# Block cards: 1 = owned, 2 = gilded, 3 = polychrome, 4 = infernal (Ascension
+# 1 only). Read off the Cards page in game 2026-12-24 (owner taps): the
+# Archaeology row is dirt1, dirt2, com1, com2, rare1, epic1, leg1, so a card's
+# POSITION does not give its name. The reader's `cards` block is positional and
+# is therefore ignored unless --game-cards is passed.
+CARDS = {'dirt1': 3, 'dirt2': 2, 'com1': 3, 'com2': 2, 'rare1': 3, 'epic1': 2, 'leg1': 2}
 # Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
 # not show them). Engine externals 12/13/14: damage and max stamina +1% per
 # level per highest stage, Speed Mod Gain +15 flat per level. Level 1 in each
@@ -74,7 +80,7 @@ BLOCK_BONKER = {12: 1, 13: 1, 14: 1}
 # "Arch Ability" misc card (engine external 20), ability cooldowns -3/-6/-10%
 # at card level 1/2/3 (wiki Cards, Misc tab). -1 = not owned. Unverified: the
 # stats popup does not show cooldowns.
-ARCH_ABILITY_CARD = 1
+ARCH_ABILITY_CARD = 2     # Gilded in game 2026-12-24 (-6%)
 CURRENT = {'Str': 14, 'Agi': 25, 'Per': 0, 'Int': 0, 'Luck': 3}
 # ------------------------------------------------------------------------------
 
@@ -87,7 +93,7 @@ GAME_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
                          'temp', 'archaeology', 'latest.json')
 
 
-def profile_from_game(path):
+def profile_from_game(path, use_cards=False):
     """(profile dict, notes) from the bot's Archaeology read. The profile holds
     only the values that were read; the hand-set ones stay for the rest."""
     import json
@@ -105,8 +111,11 @@ def profile_from_game(path):
             notes.append('stage 17+ rows read: ' + ', '.join(
                 f"{row} {LATE_ROWS[row][2].split(' (')[0]} {lv}/{LATE_ROWS[row][1]}" for row, lv in late.items()))
     cards = {k: int(v) for k, v in (data.get('cards') or {}).items() if v is not None}
-    if cards:
+    if cards and use_cards:
         prof['CARDS'] = cards
+    elif cards:
+        notes.append("the read's card levels are ignored (positional, and the row's order is "
+                     'dirt1, dirt2, com1, com2, ...); CARDS stays hand-set. --game-cards uses them')
     if data.get('split'):
         prof['CURRENT'] = {k: int(v) for k, v in data['split'].items()}
     prof['READ_ON'] = f"{data.get('read_at', '?')} (game)"
@@ -290,6 +299,8 @@ def main():
                     help='take the profile from the bot\'s Archaeology read (temp/archaeology/latest.json)')
     ap.add_argument('--from-game-path', default=None, metavar='PATH',
                     help='like --from-game, from another read file')
+    ap.add_argument('--game-cards', action='store_true',
+                    help="use the read's card levels (positional; wrong since the row grew past 4 cards)")
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
@@ -308,7 +319,7 @@ def main():
     prof, popup = None, {}
     game_file = args.from_game_path or (GAME_FILE if args.from_game else None)
     if game_file:
-        prof, popup, notes = profile_from_game(game_file)
+        prof, popup, notes = profile_from_game(game_file, args.game_cards)
         print(f"profile from {game_file}:")
         for note in notes:
             print(f"  note: {note}")

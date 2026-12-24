@@ -1027,45 +1027,65 @@ because no screen the bot reads shows them. Note the feedback loop: a deeper
 highest stage raises damage and stamina, which reaches deeper still.
 
 **"Arch Ability" misc card** (engine external 20, `ARCH_ABILITY_CARD`):
-ability cooldowns -3%, -6%, -10% at card level 1, 2, 3 (wiki Cards, Misc tab,
-read 2026-12-24). Assumed level 1; the popup cannot confirm it.
+ability cooldowns -3%, -6%, -10% at card level 1, 2, 3. Owned **Gilded** =
+-6% (owner screenshot 2026-12-24).
 
 **The card row no longer matches the reader.** The Archaeology section of the
-Cards page held 6 cards on 2026-12-23 and 7 on 2026-12-24, with the new one
-inserted at position 4. `features/archaeology.py` maps positions 1-4 to
-dirt1, com1, rare1, epic1, so epic1 is now read from the wrong card (level 2
-instead of 3). The profile used here sets epic1 = 3 by hand. Fixing it needs
-the card names, which the game shows only on a tap. Sensitivity: taking the
-new card as com2, rare2 or epic2 changes the rates by 1% or less; reading
-epic1 as 2 instead of 3 costs 13% epic, so this one matters.
+Cards page held 6 cards on 2026-12-23 and 7 on 2026-12-24. Tapped in game
+(owner screenshots 2026-12-24), the row reads left to right:
+
+| Position | Card | Level | Badge |
+|---|---|---|---|
+| 1 | Dirt Tier 1 | Polychrome (3) | I |
+| 2 | Dirt Tier 2 | Gilded (2) | II |
+| 3 | Common Tier 1 | Polychrome (3) | I |
+| 4 | Common Tier 2 (the new one) | Gilded (2) | II |
+| 5 | Rare Tier 1 | Polychrome (3) | I |
+| 6 | Epic Tier 1 | Gilded (2) | I |
+| 7 | Legendary Tier 1 | Gilded (2) | I |
+
+Gilded is -20% block health and +20% exp/loot for that block, Polychrome
+-35%/+35% (card popup, matching the engine's `get_card_bonuses`). The card's
+badge is its **tier**, not its level; the level is the frame (gold = gilded,
+rainbow = polychrome).
+
+`features/archaeology.py` maps positions 1-4 to dirt1, com1, rare1, epic1,
+which is now wrong for three of the four, so `tools/arch_optimizer.py` ignores
+the read's card block (`--game-cards` to use it anyway) and keeps `CARDS`
+hand-set. A reader fix needs the card identity, not its position; the badge
+plus a drop in badge number marks the next rarity group, but that breaks if a
+tier-2 card is found before its tier 1.
 
 Per minute, 7,500 runs per split (scripts `~/scratch/arch/sim/run48.py`,
-`upg48.py`, `card48.py`, `push48.py`; all 48 points spent):
+`fin48.py`; all 48 points spent):
 
 | Split | Rare | Epic | Legendary | Mythic | XP | Reaches 24 | 26 |
 |---|---|---|---|---|---|---|---|
-| 20/1/3/0/23 (was current) | 0.338 | 0.294 | 0.093 | 0.0067 | 106 | 2% | 0.1% |
-| 14/4/6/0/24 (farm) | 0.378 | 0.335 | 0.109 | 0.0127 | 115 | 9% | 0.6% |
-| 14/14/4/0/16 (farm + reach) | 0.319 | 0.274 | 0.096 | 0.0189 | 116 | 59% | 11% |
-| 14/19/3/0/12 (mythic) | 0.315 | 0.252 | 0.090 | 0.0189 | 112 | 82% | 24% |
-| 14/34/0/0/0 (push) | 0.268 | 0.181 | 0.065 | 0.0153 | 100 | 99% | 72% |
-| 2/0/22/0/24 (most rare/epic) | 0.493 | 0.373 | 0.082 | 0.0000 | 64 | 0% | 0% |
+| 20/1/3/0/23 (was current) | 0.359 | 0.280 | 0.126 | 0.0121 | 127 | 13% | 1.9% |
+| 19/6/0/0/23 (recommended) | 0.347 | 0.252 | 0.121 | 0.0191 | 143 | 58% | 18% |
+| 19/12/3/0/14 (mythic) | 0.357 | 0.253 | 0.123 | 0.0216 | 134 | 80% | 24% |
+| 20/14/2/0/12 (mythic + reach) | 0.344 | 0.233 | 0.114 | 0.0207 | 133 | 88% | 33% |
+| 8/8/8/0/24 | 0.378 | 0.303 | 0.139 | 0.0156 | 119 | 15% | 1.4% |
+| 6/2/16/0/24 (epic + legendary) | 0.475 | 0.347 | 0.136 | 0.0024 | 92 | 0.1% | 0% |
+| 4/0/24/0/20 (most rare) | 0.499 | 0.325 | 0.099 | 0.0000 | 64 | 0% | 0% |
+| 19/29/0/0/0 (push) | 0.313 | 0.179 | 0.091 | 0.0185 | 122 | 100% | 89% |
 
-14/4/6/0/24 beats the old 20/1/3/0/23 on every currency at once. Mythic is new
-and only deep runs produce it. At highest stage 26 the push split reaches 26
-in 83% instead of 72% (Block Bonker again), while the farm splits gain about
-0.5%.
+Mythic is the new scarce currency (row 36 at stage 26 costs mythic) and only
+deep runs produce it. Strength is worth much more than it was: the Block
+Bonker damage node multiplies the flat damage Strength gives, so the splits
+that reach deep now also farm well.
 
-Three more levels of one row at 14/4/6/0/24 (1% is noise):
-- Gem row 5 Fragment Gain (670 gems): rare, epic and legendary +4 to +5%.
+Three more levels of one row at 19/6/0/0/23 (1% is noise):
+- Gem row 5 Fragment Gain (670 gems): +4.5 to +6% on every fragment.
 - Gem row 4 Exp Gain (441 gems): XP +6.2%.
-- Row 31 Quake (37.32 legendary, then x1.2): mythic +11%, XP +2.6%.
-- Row 28 Exp Gain / Max Stamina (30.10 legendary): XP +6.4%, mythic +9%.
-- Row 21 Exp / Fragment Gain (133 epic): legendary +4.8%, XP +2.4%.
-- Row 20 Flat Damage (161 epic) and rows 29, 30: 1% or less.
+- Row 28 Exp Gain / Max Stamina (30.10 legendary): XP +6.2%, mythic +3%.
+- Row 21 Exp / Fragment Gain (133 epic): epic and legendary +4.5%, mythic +5.6%.
+- Row 20 Flat Damage (161 epic): rare +2.8%, mythic +4.9%.
+- Row 31 Quake (37.32 legendary): rare +3.1%, mythic +4.2%.
+- Gem row 3 Max Stamina (402 gems): mythic +5.4%, reaches 26 in 25% (from 18%).
+- Rows 29 and 30: 1% or less.
 - Row 35 Intellect Skill Buff (125 epic): **negative**. At Int 0 it does
-  nothing, and the points Int would need cost more elsewhere: 10/4/5/5/24 with
-  the buff maxed loses 12-19% of every fragment against 14/4/6/0/24.
+  nothing, and the points Int needs cost more elsewhere.
 
 ## How to Re-run the Optimization
 
