@@ -25,7 +25,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   whose icon is not recognised (new reward, long loot message) is left as it is.
 - Verified: 83 of 84 rows on 68 saved popup frames read correctly, the other
   (mid-animation) as unreadable; `tests/test_lootbug.py` replays the toggles on
-  real frames. Not verified yet: a checkbox tap in the live game.
+  real frames. Live 2026-12-24 (runtime `2324212a`, `LOOTBUG_REWARD_STAR_SPAWN`
+  = `uncheck`, local setting): the 11:32 popup offered Star Spawn ticked, one tap
+  cleared it, the next frame read it unticked and Buy followed. Not seen live yet:
+  a `check` tap.
 
 ### Star caps: the bought cap level is read, and Ophiuchus joins the signs (branch `fix/stars-caps-ophiuchus`)
 

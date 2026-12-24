@@ -717,7 +717,8 @@ analysis by the phase-calibration agent, not an owner observation.
   To add one: a `LOOTBUG_REWARDS` row in `config/registry.py` and its 52x52 icon
   in `images/Lootbug/rewards/`.
 - Open: more than 9 rewards at once (a large bank) may scroll; only the 9
-  visible rows are read. The first live checkbox tap is still to be checked.
+  visible rows are read. A box that is already right leaves no log line, so the
+  log cannot tell "already set" from "not offered".
 - Older layout, two offers (the points below):
 - This setup shows two offers: a free one (green **Free** button, centre about
   (283, 881)) and the same bonus for longer at 15 gems (red button). Offers
