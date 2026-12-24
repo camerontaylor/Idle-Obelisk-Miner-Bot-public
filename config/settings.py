@@ -205,6 +205,10 @@ _registry.install_defaults(globals(), "buff_zone")
 # RESOURCE_PANEL_LOG ("off" | "on") and RESOURCE_PANEL_INTERVAL_S are declared in config/registry.py.
 _registry.install_defaults(globals(), "resource_panel")
 
+# --- Lootbug rewards: checkbox per gem reward (features/lootbug.py) ----------------------
+# LOOTBUG_REWARD_* are declared in config/registry.py.
+_registry.install_defaults(globals(), "lootbug_rewards")
+
 # --- Selling (features/econ.py, owner 2026-12-18) -----------------------------------------
 # SELL_MODE ("pass" | "targets") and SELL_BAR_TARGETS are declared in config/registry.py.
 _registry.install_defaults(globals(), "selling")

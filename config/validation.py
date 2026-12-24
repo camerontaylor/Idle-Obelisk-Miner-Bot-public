@@ -291,6 +291,7 @@ SETTINGS = {
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
     "resource_panel": registry_rules("resource_panel"),
+    "lootbug_rewards": registry_rules("lootbug_rewards"),
     "selling": registry_rules("selling"),
     "tuning": registry_rules("tuning"),
     "flight_recorder": {"FLIGHT_RECORDER_ENABLED": boolean,

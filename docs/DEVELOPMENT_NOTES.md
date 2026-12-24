@@ -692,6 +692,21 @@ analysis by the phase-calibration agent, not an owner observation.
   true position (topaz +2 px), so the cost text boxes start at icon x + 49.
 
 ### Lootbug popup
+- Current layout (68 saved frames, 2026-12-03..24, 900x1600): "Buy Checked" at
+  (409, 617), below it one row per offered gem reward, 77 px apart from y 716
+  (checkbox x 90, icon x 159, count "3x", text, Buy 1x, Buy All). An empty box is
+  flat gray 55 inside, a tick is >= 51 % white. Loot messages scroll over the
+  rows for a few seconds and dim or hide them. Buy Checked with a total of 0
+  closes the popup normally (seen 2026-12-24 01:27:04). The game remembers ticks.
+- Rewards seen: Game Speed 2x, Star Spawn Rate 2x, Auto-Catch +100%, Vein Spawn
+  Rate 3x, Ore Income 2x, Bomb Recharge 10x, Cherry Charges, Item Chest, Relic
+  Chest, Arch Banked Seconds. Never seen here, so not in the settings: Fishing
+  Ticks (Obelisk 37) and 2x Highest Stage (wiki, Lootbugs page, read 2026-12-24).
+  To add one: a `LOOTBUG_REWARDS` row in `config/registry.py` and its 52x52 icon
+  in `images/Lootbug/rewards/`.
+- Open: more than 9 rewards at once (a large bank) may scroll; only the 9
+  visible rows are read. The first live checkbox tap is still to be checked.
+- Older layout, two offers (the points below):
 - This setup shows two offers: a free one (green **Free** button, centre about
   (283, 881)) and the same bonus for longer at 15 gems (red button). Offers
   vary (Gems +2, Game Speed 2x, Ore Income 2x); the buttons do not.

@@ -11,13 +11,15 @@ takes it, or `buy` returns without touching the game when nothing is visible.
 import glob
 import os
 import time
+from typing import NamedTuple
 
 import config.settings as s
+from config import registry
 from config.settings import BASE_DIR
 
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
-from core.vision import find_template
+from core.vision import find_template, to_gray
 from core import stuck_guard
 from core.tapper import tap
 from features.menu_guard import menu_open as _menu_open
@@ -139,9 +141,129 @@ def _close_popup(thr: float, reason: str, cancelled=lambda: False, log=None) -> 
     return True
 
 
+# Reward rows of the popup (real frames 2026-12-03..24): a checkbox, an icon and the text
+# per reward, 77 px apart, at a fixed offset from the Buy Checked label. Loot messages
+# ("+3 Gems") scroll over the rows for a few seconds and dim or hide them.
+_BUY_LABEL_CY = 617                       # label centre on the frames measured below
+_ROW_Y, _ROW_PITCH, _ROW_MAX = 716, 77, 9  # centre of the first row
+_BOX_X = 90                               # checkbox centre
+_BOX_INNER = 12                           # half size of the area inside its gold frame
+_ICON_X, _ICON_HALF = 159, 33
+_ICON_THRESHOLD = 0.85                    # own icon >= 0.93, best other icon 0.72 (83 rows)
+_TICK_SETTLE_S = 0.6                      # checkbox tap -> fresh frame
+_TICK_MAX_TAPS = 2                        # per reward and Buy attempt
+_TICK_MAX_UNREADABLE = 6                  # frames waited for rows under loot messages
+
+
+class RewardRow(NamedTuple):
+    reward: str | None      # setting key, None = icon not recognised
+    checked: bool | None    # None = checkbox not readable
+    cy: int
+    score: float
+
+
+def _reward_template(key: str) -> str:
+    name = key.removeprefix(registry.LOOTBUG_REWARD_PREFIX).lower()
+    return f"Lootbug/rewards/{name}.png"
+
+
+def _checkbox_state(gray, cy: int):
+    """True / False for a clearly readable checkbox, None for anything else."""
+    inner = gray[cy - _BOX_INNER:cy + _BOX_INNER, _BOX_X - _BOX_INNER:_BOX_X + _BOX_INNER]
+    if (inner > 215).mean() > 0.25:       # white tick: 0.51-0.54, empty box: 0
+        return True
+    # Empty box: flat dark blue (gray 55). A dimmed tick is neither.
+    return False if abs(float(inner.mean()) - 55) < 8 and float(inner.std()) < 8 else None
+
+
+def read_reward_rows(img, buy_cy: int = _BUY_LABEL_CY) -> list:
+    """The reward rows of an open popup, top to bottom (read only)."""
+    gray = to_gray(img)
+    rows = []
+    for k in range(_ROW_MAX):
+        cy = _ROW_Y + k * _ROW_PITCH + buy_cy - _BUY_LABEL_CY
+        # Not the checkbox column: the popup's edge runs through it, so it is never plain.
+        icon = gray[cy - 25:cy + 25, _ICON_X - 25:_ICON_X + 25]
+        if icon.shape != (50, 50) or float(icon.std()) < 10:   # plain popup background
+            break
+        roi = (_ICON_X - _ICON_HALF, cy - _ICON_HALF, _ICON_X + _ICON_HALF, cy + _ICON_HALF)
+        score, key = max((find_template(gray, _reward_template(key), roi=roi)["score"], key)
+                         for key, _name in registry.LOOTBUG_REWARDS)
+        rows.append(RewardRow(key if score >= _ICON_THRESHOLD else None,
+                              _checkbox_state(gray, cy), cy, score))
+    return rows
+
+
+def _reward_choices() -> dict:
+    """{setting key: wanted tick} for the rewards not set to `ignore`."""
+    values = {key: getattr(s, key, "ignore") for key, _name in registry.LOOTBUG_REWARDS}
+    return {key: value == "check" for key, value in values.items() if value in ("check", "uncheck")}
+
+
+def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None, seen=None) -> bool:
+    """Bring the popup's checkboxes in line with LOOTBUG_REWARD_*; True = Buy may be tapped.
+
+    A tap toggles, so each one follows a fresh frame that shows the open popup
+    and the wrong state. False (no Buy) while a reward set to `uncheck` is
+    still ticked, its checkbox stays unreadable or the popup is not visible; a
+    reward that cannot be ticked does not block the others. A row whose icon
+    stays unrecognised counts as `ignore`, unless `seen` (last tick read per
+    reward, kept over the Buy attempts of one popup) holds an unwanted tick."""
+    wanted = _reward_choices()
+    if not wanted:
+        return True
+    names = dict(registry.LOOTBUG_REWARDS)
+    seen = {} if seen is None else seen
+    taps, unreadable = {}, 0
+    while not cancelled():
+        img = _fresh_own_screen()
+        popup = img is not None and find_template(
+            img, s.LOOTBUG_BONUS_BUY_TEMPLATE, roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
+        rows = read_reward_rows(img, popup["cy"]) if popup and popup["found"] else []
+        seen.update({r.reward: r.checked for r in rows if r.reward and r.checked is not None})
+        wrong = [r for r in rows if r.reward in wanted and r.checked is not None
+                 and r.checked != wanted[r.reward]]
+        row = next((r for r in wrong if taps.get(r.reward, 0) < _TICK_MAX_TAPS), None)
+        if row is not None:
+            if cancelled():
+                return False
+            taps[row.reward] = taps.get(row.reward, 0) + 1
+            action = "check" if wanted[row.reward] else "uncheck"
+            _click(_BOX_X, row.cy, f"{action} {names[row.reward]}", log=log)
+            if not _sleep_interruptible(_TICK_SETTLE_S, cancelled):
+                return False
+            continue
+        blocked = [names[r.reward] for r in wrong if not wanted[r.reward]]
+        if blocked:
+            _log(f"[LOOTBUG] could not uncheck {', '.join(blocked)} -> no Buy tap",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+            return False
+        unclear = [r for r in rows if r.reward is None or (r.reward in wanted and r.checked is None)]
+        if (unclear or not rows) and unreadable < _TICK_MAX_UNREADABLE:
+            unreadable += 1
+            if not _sleep_interruptible(0.5, cancelled):
+                return False
+            continue
+        hidden = sorted({names[r.reward] for r in unclear if r.reward and not wanted[r.reward]}
+                        | {names[key] for key, tick in wanted.items() if not tick and seen.get(key)})
+        if hidden:
+            _log(f"[LOOTBUG] checkbox of {', '.join(hidden)} not readable -> no Buy tap",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+            return False
+        for r in unclear:
+            _log(f"[LOOTBUG] reward row at y={r.cy} not readable (best icon score={r.score:.3f}, "
+                 f"checked={r.checked}) -> left as it is", "LOOTBUG_LOG_LEVEL_BONUS", log)
+        for r in wrong:
+            _log(f"[LOOTBUG] could not check {names[r.reward]} -> buying without it",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+        return bool(popup and popup["found"])
+    return False
+
+
 def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
     """Bound the Buy retries with fresh frames. Returns a short result."""
     limit = int(getattr(s, "LOOTBUG_BUY_MAX_ATTEMPTS", 5))
+    seen_ticks = {}
     for attempt in range(1, limit + 1):
         waited_after_tap = False
         if cancelled():
@@ -151,7 +273,11 @@ def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
         if popup_img is not None:
             bm = find_template(popup_img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
                                roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
-            if bm["found"]:
+            if bm["found"] and not _apply_reward_choices(thr, cancelled, log, seen_ticks):
+                if cancelled():
+                    return "cancelled"
+                _log("[LOOTBUG] reward checkboxes not as set -> retrying", "LOOTBUG_LOG_LEVEL_BONUS", log)
+            elif bm["found"]:
                 jitter = int(s.LOOTBUG_BONUS_TAP_JITTER_PX)
                 _log(f"[LOOTBUG] buy box detected (score={bm['score']:.3f}) "
                      f"-> tap near target center ({bm['cx']},{bm['cy']}); "

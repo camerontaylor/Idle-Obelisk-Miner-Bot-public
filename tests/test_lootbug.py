@@ -43,7 +43,7 @@ class LootbugActionTests(unittest.TestCase):
         for name, attrs in {
             "core.file_logger": {"bot_log": Mock()},
             "core.screen_cache": {"get_screen": Mock(return_value=(object(), 900, 1600))},
-            "core.vision": {"find_template": Mock()},
+            "core.vision": {"find_template": Mock(), "to_gray": Mock()},
             "core.tapper": {"tap": Mock(return_value=True)},
             "core.stuck_guard": {"name_next": Mock()},
         }.items():
@@ -385,6 +385,155 @@ class LootbugStepEngineTests(unittest.TestCase):
                 incident.assert_called_once_with(
                     "lootbug", 1, "buy_lootbug", "step reported failure -> abort")
                 hit.assert_not_called()
+
+
+class LootbugRewardChoiceTests(unittest.TestCase):
+    """LOOTBUG_REWARD_*: reading and setting the checkboxes on real popup frames."""
+    DATA = ROOT / "tests/data/lootbug"
+    STAR, CATCH = "LOOTBUG_REWARD_STAR_SPAWN", "LOOTBUG_REWARD_AUTO_CATCH"
+
+    def setUp(self):
+        from features import lootbug
+        self.f = lootbug
+        self.ticked = self._load("popup_arch_checked.png")[704:728, 78:102].copy()
+        self.empty = self._load("popup_two_unchecked.png")[704:728, 78:102].copy()
+        self.screen = self._load("popup_star_spawn.png")   # rows: Star Spawn, Auto-Catch
+        self.taps, self.dead, self.frames = [], False, None
+        for name, value in (("_fresh_own_screen", self._frame), ("tap", self._tap),
+                            ("_sleep_interruptible", lambda *_a, **_k: True), ("_log", Mock())):
+            patcher = patch.object(lootbug, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _load(self, name):
+        return cv2.imread(str(self.DATA / name), cv2.IMREAD_GRAYSCALE)
+
+    def _frame(self):
+        if self.frames:
+            return self.frames.pop(0)
+        return self.screen.copy()
+
+    def _set(self, cy, on):
+        self.screen[cy - 12:cy + 12, 78:102] = self.ticked if on else self.empty
+
+    def _tap(self, x, y, jitter=0):
+        self.taps.append((x, y))
+        if y > 680 and not self.dead:
+            self._set(y, not self.f._checkbox_state(self.screen, y))
+        elif y < 680:
+            self.screen[:] = 0          # Buy Checked closes the popup
+        return True
+
+    def _choose(self, **choices):
+        for key, value in choices.items():
+            patcher = patch.object(self.f.s, key, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _buy(self):
+        return self.f._buy_when_visible(0.8)
+
+    def test_reads_rewards_and_ticks_of_real_popups(self):
+        def read(name):
+            return [(r.reward and r.reward.removeprefix("LOOTBUG_REWARD_"), r.checked)
+                    for r in self.f.read_reward_rows(self._load(name))]
+        self.assertEqual(read("popup_star_spawn.png"), [("STAR_SPAWN", False), ("AUTO_CATCH", False)])
+        self.assertEqual(read("popup_two_unchecked.png"), [("ITEM_CHEST", False), ("GAME_SPEED", False)])
+        self.assertEqual(read("popup_arch_checked.png"), [("ARCH_SECONDS", True)])
+        # A loot message dims the first row: its checkbox is unreadable, not "unticked".
+        self.assertEqual(read("bank_popup_overlay.png"), [
+            ("ORE_INCOME", None), ("RELIC_CHEST", False), ("ITEM_CHEST", False),
+            ("GAME_SPEED", True), ("CHERRY_CHARGES", False), ("STAR_SPAWN", False)])
+
+    def test_every_reward_has_a_template_and_a_live_three_state_setting(self):
+        from config import registry
+        for key, _name in registry.LOOTBUG_REWARDS:
+            with self.subTest(key=key):
+                self.assertTrue((ROOT / "images" / self.f._reward_template(key)).is_file())
+                self.assertIn(key, registry.LIVE_KEYS)
+                self.assertEqual(registry.by_key(key).choices, ("ignore", "check", "uncheck"))
+                self.assertEqual(registry.by_key(key).default, "ignore")
+
+    def test_ignore_everywhere_only_taps_buy(self):
+        self._set(716, True)
+        self.assertEqual(self._buy(), "bought")
+        self.assertEqual(self.taps, [(409, 617)])
+
+    def test_uncheck_clears_the_tick_before_buy_and_leaves_ignored_rows(self):
+        self._set(716, True)
+        self._set(793, True)
+        self._choose(**{self.STAR: "uncheck"})
+        self.assertEqual(self._buy(), "bought")
+        self.assertEqual(self.taps, [(90, 716), (409, 617)])
+
+    def test_check_sets_the_tick_and_a_correct_box_is_not_tapped(self):
+        self._choose(**{self.STAR: "uncheck", self.CATCH: "check"})
+        self.assertEqual(self._buy(), "bought")
+        self.assertEqual(self.taps, [(90, 793), (409, 617)])
+
+    def test_a_box_that_stays_ticked_blocks_buy(self):
+        self._set(716, True)
+        self.dead = True
+        self._choose(**{self.STAR: "uncheck"})
+        with patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 2):
+            self.assertEqual(self._buy(), "exhausted")
+        self.assertEqual(self.taps, [(90, 716)] * 4)
+
+    def test_a_box_that_cannot_be_ticked_does_not_block_buy(self):
+        self.dead = True
+        self._choose(**{self.STAR: "check"})
+        self.assertEqual(self._buy(), "bought")
+        self.assertEqual(self.taps, [(90, 716), (90, 716), (409, 617)])
+
+    def test_waits_for_a_row_under_a_loot_message(self):
+        self._set(716, True)
+        dimmed = self.screen.copy()
+        dimmed[690:745] = dimmed[690:745] // 3
+        self._choose(**{self.STAR: "uncheck"})
+        self.frames = [dimmed.copy() for _ in range(3)]
+        self.assertEqual(self._buy(), "bought")
+        self.assertEqual(self.taps, [(90, 716), (409, 617)])
+
+    def test_unreadable_checkbox_blocks_buy_only_for_uncheck(self):
+        self.screen[704:728, 78:102] = 120          # Star Spawn icon stays recognisable
+        for choice, result in (("uncheck", "exhausted"), ("check", "bought")):
+            with self.subTest(choice=choice), patch.object(self.f.s, self.STAR, choice), \
+                    patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 1):
+                self.taps.clear()
+                self.assertEqual(self._buy(), result)
+                self.assertEqual(self.taps, [(409, 617)] if result == "bought" else [])
+
+    def test_ticked_reward_whose_icon_gets_hidden_blocks_buy(self):
+        self._set(716, True)
+        ticked = self.screen.copy()
+        self.screen[690:745, 130:190:2] = 0         # icon no longer recognisable
+        self.assertIsNone(self.f.read_reward_rows(self.screen)[0].reward)
+        self.dead = True
+        self._choose(**{self.STAR: "uncheck"})
+        self.frames = [ticked.copy(), ticked.copy()]   # Buy search, first row read
+        with patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 2):
+            self.assertEqual(self._buy(), "exhausted")
+        self.assertEqual(self.taps, [(90, 716)])
+
+    def test_cancel_during_the_last_attempt_is_cancelled_not_exhausted(self):
+        self._set(716, True)
+        self._choose(**{self.STAR: "uncheck"})
+        with patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 1):
+            self.assertEqual(self.f._buy_when_visible(0.8, lambda: bool(self.taps)), "cancelled")
+        self.assertEqual(self.taps, [(90, 716)])
+
+    def test_popup_gone_or_cancelled_never_taps(self):
+        self._choose(**{self.STAR: "uncheck"})
+        self._set(716, True)
+        self.assertFalse(self.f._apply_reward_choices(0.8, lambda: True))
+        self.screen[:] = 0
+        self.assertFalse(self.f._apply_reward_choices(0.8))
+        self.assertEqual(self.taps, [])
+
+    def test_popup_without_reward_rows_still_allows_buy(self):
+        self.screen[680:1400, 109:792] = 93
+        self._choose(**{self.STAR: "uncheck"})
+        self.assertEqual(self._buy(), "bought")
 
 
 class LootbugSettingsTests(unittest.TestCase):
