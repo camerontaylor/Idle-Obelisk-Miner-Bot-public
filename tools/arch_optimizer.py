@@ -64,7 +64,17 @@ LATE_ROWS = {
     36: (26, 20, 'Damage +2% / Armor Penetration +3'),
 }
 AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: popup Fragment Gain 2.34x fits rank 8; 2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
-CARDS = {'dirt1': 3, 'com1': 2, 'rare1': 2, 'epic1': 1}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (2026-12-18: dirt polychrome, epic found)
+CARDS = {'dirt1': 3, 'com1': 2, 'rare1': 3, 'epic1': 3}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome, 4 = infernal (Ascension 1 only)
+# Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
+# not show them). Engine externals 12/13/14: damage and max stamina +1% per
+# level per highest stage, Speed Mod Gain +15 flat per level. Level 1 in each
+# reproduces the 2026-12-24 popup exactly (damage 253, max stamina 244,
+# Speed Mod Gain 25; 204/197/10 without them).
+BLOCK_BONKER = {12: 1, 13: 1, 14: 1}
+# "Arch Ability" misc card (engine external 20), ability cooldowns -3/-6/-10%
+# at card level 1/2/3 (wiki Cards, Misc tab). -1 = not owned. Unverified: the
+# stats popup does not show cooldowns.
+ARCH_ABILITY_CARD = 1
 CURRENT = {'Str': 14, 'Agi': 25, 'Per': 0, 'Int': 0, 'Luck': 3}
 # ------------------------------------------------------------------------------
 
@@ -200,6 +210,9 @@ def make(stats, upgrades=None):
     for row, level in {**UPGRADES, **(upgrades or {})}.items():
         p.set_upgrade_level(row, level)
     p.set_external_level(5, AXOLOTL)  # Axolotl: fragment gain x(1 + 0.03 x (rank + 1))
+    for row, level in BLOCK_BONKER.items():
+        p.set_external_level(row, level)
+    p.set_external_level(20, max(0, ARCH_ABILITY_CARD))
     for row in (6, 7):  # Dino pet skins not owned (engine default 0 = owned at rank 0)
         p.set_external_level(row, -1)
     for card, level in CARDS.items():

@@ -1009,6 +1009,64 @@ Three more levels of one row at 20/2/2/0/23 (differences of about 1% are noise):
 - Rows 29 and 30: 1% or less.
 - Row 35 (Intellect buff, stage 24) does nothing while Int is 0, so pushing to 24 has no payoff yet.
 
+## Level 48, Stage 24: Block Bonker and the Mythic Era (2026-12-24)
+
+The `arch_read` run at 12:09 read level 48 (1 stat point unspent), highest
+stage 24, split 20/1/3/0/23, and rare 92.14, epic 50.34, legendary 11.95,
+mythic 1.10. Row 21 is at 18/20, row 28 at 8/15, row 22 at 5/10. Row 35
+(Intellect Skill Buff, 125 epic) is on screen now that stage 24 is reached;
+rows for stages 26, 28, 30 and 32 show as locked.
+
+**Block Bonker (skill tree, main game).** The popup showed damage 253, max
+stamina 244 and Speed Mod Gain 25 where the engine said 204, 197 and 10. These
+are the engine's externals 12, 13 and 14, "Block Bonker": damage and max
+stamina +1% per level **per highest stage** (24 -> +24% each) and Speed Mod
+Gain +15 flat per level. Level 1 in each node reproduces all three values
+exactly. They are hand-set in `tools/arch_optimizer.py` (`BLOCK_BONKER`),
+because no screen the bot reads shows them. Note the feedback loop: a deeper
+highest stage raises damage and stamina, which reaches deeper still.
+
+**"Arch Ability" misc card** (engine external 20, `ARCH_ABILITY_CARD`):
+ability cooldowns -3%, -6%, -10% at card level 1, 2, 3 (wiki Cards, Misc tab,
+read 2026-12-24). Assumed level 1; the popup cannot confirm it.
+
+**The card row no longer matches the reader.** The Archaeology section of the
+Cards page held 6 cards on 2026-12-23 and 7 on 2026-12-24, with the new one
+inserted at position 4. `features/archaeology.py` maps positions 1-4 to
+dirt1, com1, rare1, epic1, so epic1 is now read from the wrong card (level 2
+instead of 3). The profile used here sets epic1 = 3 by hand. Fixing it needs
+the card names, which the game shows only on a tap. Sensitivity: taking the
+new card as com2, rare2 or epic2 changes the rates by 1% or less; reading
+epic1 as 2 instead of 3 costs 13% epic, so this one matters.
+
+Per minute, 7,500 runs per split (scripts `~/scratch/arch/sim/run48.py`,
+`upg48.py`, `card48.py`, `push48.py`; all 48 points spent):
+
+| Split | Rare | Epic | Legendary | Mythic | XP | Reaches 24 | 26 |
+|---|---|---|---|---|---|---|---|
+| 20/1/3/0/23 (was current) | 0.338 | 0.294 | 0.093 | 0.0067 | 106 | 2% | 0.1% |
+| 14/4/6/0/24 (farm) | 0.378 | 0.335 | 0.109 | 0.0127 | 115 | 9% | 0.6% |
+| 14/14/4/0/16 (farm + reach) | 0.319 | 0.274 | 0.096 | 0.0189 | 116 | 59% | 11% |
+| 14/19/3/0/12 (mythic) | 0.315 | 0.252 | 0.090 | 0.0189 | 112 | 82% | 24% |
+| 14/34/0/0/0 (push) | 0.268 | 0.181 | 0.065 | 0.0153 | 100 | 99% | 72% |
+| 2/0/22/0/24 (most rare/epic) | 0.493 | 0.373 | 0.082 | 0.0000 | 64 | 0% | 0% |
+
+14/4/6/0/24 beats the old 20/1/3/0/23 on every currency at once. Mythic is new
+and only deep runs produce it. At highest stage 26 the push split reaches 26
+in 83% instead of 72% (Block Bonker again), while the farm splits gain about
+0.5%.
+
+Three more levels of one row at 14/4/6/0/24 (1% is noise):
+- Gem row 5 Fragment Gain (670 gems): rare, epic and legendary +4 to +5%.
+- Gem row 4 Exp Gain (441 gems): XP +6.2%.
+- Row 31 Quake (37.32 legendary, then x1.2): mythic +11%, XP +2.6%.
+- Row 28 Exp Gain / Max Stamina (30.10 legendary): XP +6.4%, mythic +9%.
+- Row 21 Exp / Fragment Gain (133 epic): legendary +4.8%, XP +2.4%.
+- Row 20 Flat Damage (161 epic) and rows 29, 30: 1% or less.
+- Row 35 Intellect Skill Buff (125 epic): **negative**. At Int 0 it does
+  nothing, and the points Int would need cost more elsewhere: 10/4/5/5/24 with
+  the buff maxed loses 12-19% of every fragment against 14/4/6/0/24.
+
 ## How to Re-run the Optimization
 
 Since 2026-12-20 step 2 and 3 can be replaced by the `arch_read` workflow
