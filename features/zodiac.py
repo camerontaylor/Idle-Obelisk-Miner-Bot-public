@@ -140,7 +140,7 @@ def cap_bonus_from_export(data):
     try:
         arr = (data.get("stats") or {}).get("stars_super_star_upgrades_array") or []
         return max(0, int(float(arr[CAP_BONUS_INDEX]))) if len(arr) > CAP_BONUS_INDEX else 0
-    except (AttributeError, TypeError, ValueError):
+    except (AttributeError, TypeError, ValueError, OverflowError, KeyError, IndexError):
         return 0
 
 

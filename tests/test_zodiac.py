@@ -211,6 +211,19 @@ class MaxedSignTest(unittest.TestCase):
         self.assertEqual(zodiac.cap_bonus_from_export(
             {"stats": {"stars_super_star_upgrades_array": [0] * 5 + [-3]}}), 0)
 
+    def test_a_non_finite_or_oddly_shaped_cap_reads_as_no_bonus(self):
+        # int(float("nan")) raises ValueError but int(float("inf")) raises
+        # OverflowError, so both have to be caught or maxed_signs() would raise
+        # on a malformed export instead of falling back to the base caps.
+        for value in ("Infinity", "-Infinity", "1e309", "nan"):
+            with self.subTest(value=value):
+                self.assertEqual(zodiac.cap_bonus_from_export(
+                    {"stats": {"stars_super_star_upgrades_array": [0] * 5 + [value]}}), 0)
+        # a dict under the key is long enough for the length check, but indexing
+        # it by position raises rather than returning a level
+        self.assertEqual(zodiac.cap_bonus_from_export(
+            {"stats": {"stars_super_star_upgrades_array": {str(i): 1 for i in range(8)}}}), 0)
+
     def test_ophiuchus_is_the_thirteenth_star(self):
         # Discovered in game 2026-12-24 (Stargazing "Lvl 1/3", sighting floor
         # 52); it is index 12 of the export array and needs a base cap, or a
