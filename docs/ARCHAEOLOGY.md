@@ -1087,6 +1087,129 @@ Three more levels of one row at 19/6/0/0/23 (1% is noise):
 - Row 35 Intellect Skill Buff (125 epic): **negative**. At Int 0 it does
   nothing, and the points Int needs cost more elsewhere.
 
+## Level 50, Stage 27: the Damage/Armor Pen Row Changes the Build (2026-12-25)
+
+`arch_read` 2026-12-25 07:50: level 50, **highest stage 27**, split
+20/2/3/0/25 (all 50 points spent), damage 275, armor pen 55, max stamina 271,
+Exp Gain 2.87x, Fragment Gain 2.06x. Fragments common 124, rare 72.37,
+epic 144, legendary 43.04, mythic 0.29. Gems on hand: 6.
+
+New since level 48: stage 26 unlocked **row 36 "Damage +2%, Armor
+Penetration +3"** (cap 20), bought to 3/20 (+6% damage, +9 pen) for about
+21.8 mythic. The engine reproduces every popup value exactly with the
+hand-set externals unchanged (Axolotl 8, Block Bonker 12/13/14 at 1, Arch
+Ability misc card gilded) - only atk speed mismatches, again a Speed Mod buff
+running during the read.
+
+### Splits (per minute, 6,000-12,000 runs each, 50 points)
+
+| Split | Rare | Epic | Leg | Mythic | XP | >=26 | >=28 | >=30 |
+|---|---|---|---|---|---|---|---|---|
+| 20/2/3/0/25 (current) | 0.446 | 0.314 | 0.152 | 0.0259 | 174 | 27% | 3.2% | 0.1% |
+| 18/5/2/0/25 | 0.466 | 0.298 | 0.148 | 0.0292 | 183 | 57% | 12.6% | 0.9% |
+| **18/8/1/0/23 (recommended)** | 0.456 | 0.289 | 0.146 | 0.0303 | 184 | 76% | 22.9% | 1.9% |
+| 18/7/0/0/25 | 0.462 | 0.282 | 0.141 | 0.0293 | 188 | 77% | 25.9% | 2.7% |
+| 17/10/1/0/22 | 0.449 | 0.283 | 0.143 | 0.0304 | 182 | 84% | 27.9% | 2.4% |
+| 4/1/21/0/24 (max rare/epic) | 0.545 | 0.410 | 0.165 | 0.0045 | 106 | 0% | 0% | 0% |
+| 4/6/16/0/24 (max legendary) | 0.490 | 0.388 | 0.177 | 0.0191 | 129 | 1% | 0% | 0% |
+| 18/26/0/0/6 (push) | 0.359 | 0.240 | 0.114 | 0.0270 | 166 | 100% | 85.3% | 16.7% |
+| **18/32/0/0/0 (deepest push)** | 0.326 | 0.226 | 0.105 | 0.0251 | 157 | 100% | 93.1% | 21.7% |
+
+Strength keeps rising in value: it feeds flat damage, the Block Bonker damage
+multiplier and now row 36's damage multiplier and +3 pen per level, while
+Perception's only remaining edge is Fragment Gain and the maxed Perception
+buff's +7 pen. Perception past 3 now costs more than it returns on everything
+except pure rare/epic farming.
+
+**Recommendation: 18/8/1/0/23.** Against the current 20/2/3/0/25 it is
+rare +2%, epic -8%, legendary -4%, **mythic +17%**, XP +6%, and it reaches
+stage 28 in 23% of runs instead of 3%. The epic loss is the price; mythic is
+now the binding currency because row 36 is the best upgrade in the game for
+this account, and epic has only one cheap row left to buy.
+
+### Upgrade order (next-level costs read off the 2026-12-25 frames)
+
+Three levels of each at 18/7/0/0/25, 12,000 runs, 1% is noise:
+
+| Row | Next 3 levels cost | Effect of 3 levels |
+|---|---|---|
+| 22 Flurry Stamina/Cooldown | **68 epic** | mythic +2.5%, >=28 +6pp |
+| 29 Armor Pen %/Ability Cooldown | **33 legendary** | rare +0.9%, epic +1.0%, mythic +0.9% |
+| 30 Crit Dmg/Super Crit Dmg | **44 legendary** | epic +0.9%, mythic +2.0% |
+| 36 Damage/Armor Pen | **38 mythic** | rare +2.2%, epic +2.5%, leg +2.3%, mythic +5.1%, XP +2.7% |
+| 31 Quake | 196 legendary | everything +2.1-3.5% |
+| 28 Exp Gain/Max Stamina | 158 legendary | XP +5.6%, mythic +2.5% |
+| 21 Exp/Fragment Gain (1 level left) | 160 epic | XP +0.4%, maxes the row |
+| 20 Flat Damage/Super Crit | 703 epic | everything +1.3-3.0% |
+| 35 Intellect Skill Buff | 125 epic | nothing at Int 0, and the Int points lose more elsewhere |
+| gem 3 Max Stamina | 1,330 gems | mythic +3.2%, >=28 25.5% -> 35.0% |
+| gem 4 Archaeology Exp Gain | 1,690 gems | XP +5.5% |
+| gem 5 Fragment Gain | 2,113 gems | rare +4.4%, epic +4.9%, leg +4.9%, mythic +5.8% |
+
+Per day of that currency's income (at 18/8/1/0/23: 656 rare, 416 epic, 210
+legendary, 43 mythic per day), the order is:
+
+1. **Row 22 Flurry to 8/10** - 68 epic, about four hours of epic, for +2.5%
+   mythic. By far the cheapest upgrade on the board.
+2. **Rows 29 and 30 to 3** - 77 legendary together, about nine hours, for
+   roughly +1% on everything and +3% mythic.
+3. **Row 36 with every mythic fragment.** 38 mythic buys three levels and
+   lifts every rate 2-5%. No other mythic sink comes close (below).
+4. **Row 31 Quake to 10/10** - 196 legendary, about a day, everything +2.4%.
+5. **Row 28** if levels (XP) are the goal: 158 legendary for +5.6% XP.
+6. **Row 21's last level**, then row 20 with whatever epic is left.
+7. Gems: only 6 are on hand, so this is a plan, not a purchase. When gems
+   arrive, row 3 (Max Stamina) is the cheapest and the only one that moves
+   depth; row 5 (Fragment Gain) is the best per gem for fragments; row 4 is
+   XP only.
+
+### Is a High-Stamina Unlock Period Worth It?
+
+The three locked rows read "Highest Stage 28 / 30 / 32 To Unlock". Per the
+wiki's cost tables they are, in order: Super Crit Chance +0.35% / Ultra Crit
+Chance +1% (mythic, base 10 displayed), Exp Mod Gain +0.10x / Exp Mod Chance
++0.10% (mythic, base 15) and Ability Instacharge +0.30% / Maximum Stamina +4
+(mythic, base 20), each capped at 20.
+
+What they are worth, simulated at 18/7/0/0/25:
+
+| Row | Levels | Cost | Effect |
+|---|---|---|---|
+| 37 (stage 28) | 10 | 259 mythic | rare +1.1%, epic +1.6%, mythic +3.4% |
+| 38 (stage 30) | 10 | 389 mythic | XP +7.5%, nothing else |
+| 39 (stage 32) | 3 | 73 mythic | mythic +4.3%, >=28 25.5% -> 38.5% |
+
+Against row 36 at 38 mythic for +5.1% mythic and +2.2-2.7% on everything
+else, **none of them is where mythic should go.** Row 39 would be the good
+one, and stage 32 is out of reach: in 12,000 simulated runs the deepest build
+touched stage 32 once.
+
+**But the push is still worth a short stint, for a different reason.** The
+Block Bonker skill multiplies damage and max stamina by
+`1 + 0.01 x highest_stage`, so every point of *record* stage is a permanent
++1% to both, for free. Raising the record from 27 to 30 is worth:
+
+| Record stage | Rare | Epic | Mythic | XP | >=28 |
+|---|---|---|---|---|---|
+| 27 (now) | 0.456 | 0.289 | 0.0302 | 185 | 22.3% |
+| 28 | 0.458 | 0.290 | 0.0309 | 185 | 26.6% |
+| 30 | 0.462 | 0.292 | 0.0314 | 187 | 31.5% |
+| 32 | 0.464 | 0.294 | 0.0321 | 188 | 37.4% |
+
+So 27 -> 30 is about +1.3% rare, +3.8% mythic and +1.2% XP forever, plus the
+stage-28 and stage-30 rows unlocked.
+
+**How long the stint costs.** At 18/32/0/0/0 a run takes about 6.2 minutes and
+reaches stage 30 in 21.7% of runs, so the record falls in about five runs -
+**half an hour**. Stage 28 does not need a stint at all: the recommended
+18/8/1/0/23 hits it in 23% of runs, so it arrives within the first hour of
+normal farming. Stage 32 is not worth waiting for; revisit it after row 36 is
+deep and the Block Bonker nodes are levelled.
+
+Verdict: **spend about half an hour on 18/32/0/0/0, bank stage 30, then respec
+to 18/8/1/0/23 and farm.** Do not buy rows 37 or 38 with the mythic; they stay
+unlocked and worthless until row 36 is much deeper.
+
 ## How to Re-run the Optimization
 
 Since 2026-12-20 step 2 and 3 can be replaced by the `arch_read` workflow

@@ -10,6 +10,26 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-25
+
+### Archaeology: level 50 splits, the stage-26 damage row, the push question (docs only)
+
+- `docs/ARCHAEOLOGY.md`: new section "Level 50, Stage 27". The 2026-12-25
+  `arch_read` (complete, no failures) shows level 50, highest stage 27 and the
+  new row 36 "Damage +2%, Armor Penetration +3" at 3/20. The engine matches
+  every popup stat with the hand-set externals unchanged, so no tool change
+  was needed.
+- New split recommendation 18/8/1/0/23 (mythic +17%, XP +6%, stage 28 in 23%
+  of runs instead of 3%, at -8% epic), upgrade order with the next-level costs
+  read off the saved frames, and an answer to the high-stamina question: about
+  half an hour on 18/32/0/0/0 banks stage 30, which is worth a permanent
+  +1-4% through Block Bonker, but the stage-28/30 rows themselves are poor
+  mythic sinks next to row 36.
+- **Open:** `features/archaeology.py` has no entry for the rows that unlock at
+  stages 28, 30 and 32, so the first `arch_read` after reaching stage 28 will
+  report an unidentified row and fail. Rows 37/38/39 need adding to `ROWS`
+  (and the positional card map is still wrong, see 2026-12-24).
+
 ## 2026-12-24
 
 ### Archaeology: Block Bonker and the level-48 splits (docs and tool only)
