@@ -503,6 +503,18 @@ class LootbugRewardChoiceTests(unittest.TestCase):
                 self.assertEqual(self._buy(), result)
                 self.assertEqual(self.taps, [(409, 617)] if result == "bought" else [])
 
+    def test_ticked_reward_whose_icon_gets_hidden_blocks_buy(self):
+        self._set(716, True)
+        ticked = self.screen.copy()
+        self.screen[690:745, 130:190:2] = 0         # icon no longer recognisable
+        self.assertIsNone(self.f.read_reward_rows(self.screen)[0].reward)
+        self.dead = True
+        self._choose(**{self.STAR: "uncheck"})
+        self.frames = [ticked.copy(), ticked.copy()]   # Buy search, first row read
+        with patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 2):
+            self.assertEqual(self._buy(), "exhausted")
+        self.assertEqual(self.taps, [(90, 716)])
+
     def test_cancel_during_the_last_attempt_is_cancelled_not_exhausted(self):
         self._set(716, True)
         self._choose(**{self.STAR: "uncheck"})
