@@ -1,0 +1,356 @@
+# Design: agent jobs (ad hoc game reads through the workflow queue)
+
+Status 2026-12-25: **accepted, being built.** Requested by the owner
+2026-12-25: agents should queue their own clicks and captures in the bot's
+normal queue and lock, instead of asking for a pause and tapping by hand. The
+owner answered all three decisions below with yes the same day ("submit when
+needed/useful", "new tabs fine, can adjust and experiment as needed", and
+paused operation stays separate: "this allows seamless interop"). "Build plan"
+below says what is built.
+
+## Summary
+
+- An agent describes a short **job** (go to a page, open a tab, capture it) and
+  submits it with one command. The command waits and prints the file paths.
+- A job runs as an ordinary workflow run: same queue, same action lock, same
+  pause rule. The bot keeps playing before and after it.
+- **One new workflow, `agent_jobs`, with one step that works through a list of
+  jobs.** `target_upgrade` already works this way for the build targets.
+- **Jobs look; they do not buy.** An agent can tap named buttons, or "the thing
+  I saw at this spot in that capture". There is no raw `tap x y`.
+- Every job always ends with the bot back on the mine, or says that it did not.
+
+## Why not a pause
+
+| | Pause and tap by hand | Agent job |
+| --- | --- | --- |
+| Automation stopped | Until someone resumes. All four pauses in the log of 24-25 Dec ran the full 15 min to auto-resume | Only while the job runs. A full `arch_read` (menu, popup, list, cards) took 20 s |
+| Wait to start | Up to the end of the current action, then a request to the owner | Queue wait of 928 triggered runs, 24-25 Dec: median 0 s, 90% at most 4 s, longest 38 s |
+| Wrong-screen taps | Relies on the agent checking first (12 Dec: a tap meant for the bag hit the speaker button) | The engine checks before every tap |
+| Left in a menu | Possible | The engine closes it |
+
+### No interactive session
+
+The other obvious shape is "take the lock, let the agent look and tap, then
+release". It is rejected: the lock would be held while a model thinks, often
+longer than the taps take. Instead, **each job starts again from the mine and
+replays its way in**. Navigation costs a few seconds, so exploring is a series
+of short jobs, and the bot plays between them.
+
+## What an agent does
+
+The CLI is `tools/agent_job.py`. It uses only the Python standard library, so
+`python3 tools/agent_job.py ...` works on every host. It must not need `uv run`:
+in the live checkout that can sync the running bot's environment.
+
+```text
+pages                         pages, their named taps, and readers with the age of their data
+look PAGE [options]           go to a page and capture it; the usual command
+read READER                   run an existing reader (arch_read, currency_panel, stats_export)
+run FILE | -                  submit a job written as JSON
+wait ID | list | cancel ID
+```
+
+`look` options: `--tap NAME` (a named tap), `--seen CAPTURE X,Y --why TEXT` (see
+"Tapping something new"), `--scroll` (capture a whole list). `--tap` and
+`--seen` repeat and run in order, with a capture after each.
+
+### Example: what is new in Archaeology?
+
+```text
+$ python3 tools/agent_job.py pages archaeology
+archaeology  taps: digsite, upgrades, idols, stats_popup
+             reader: arch_read, last run 07:51 (2 h ago) temp/archaeology/latest.json
+
+$ python3 tools/agent_job.py look archaeology --tap idols --scroll \
+      --why "new idol rows since level 50"
+{"id": "1225-0951-k3f", "status": "done", "ended_on": "mine",
+ "waited_s": 3.1, "lock_held_s": 9.4,
+ "captures": [
+  {"name": "archaeology", "path": "/Users/.../temp/agent_jobs/1225-0951-k3f/01_archaeology.png"},
+  {"name": "idols-1", "path": "/Users/.../temp/agent_jobs/1225-0951-k3f/02_idols-1.png"},
+  {"name": "idols-2", "path": "/Users/.../temp/agent_jobs/1225-0951-k3f/03_idols-2.png", "end_of_list": true}]}
+```
+
+The agent then opens the PNG paths with its image reader.
+
+### Output and exit codes
+
+Stdout is one JSON object. Progress goes to stderr.
+
+| Exit | Meaning | What the agent does |
+| --- | --- | --- |
+| 0 | Done | Read the captures |
+| 1 | The job ran and failed; `error`, `failed_step` and a capture of the failing screen are included | Look at that capture, fix the job |
+| 2 | Refused before queueing (unknown page, invalid step) | Fix the job |
+| 3 | Still queued or running after `--timeout` (default 100 s, below the usual 120 s shell limit); `reason` says why, e.g. "paused by the owner" | `wait ID` later. Do not submit it again |
+| 4 | Bot not reachable | Report it |
+
+Exit 3 matters most: without it an agent reads a slow queue as a failure and
+submits the job twice.
+
+## Job format
+
+`look` and `read` only write this JSON; `run` accepts it directly.
+
+```json
+{
+  "by": "claude: archaeology planning",
+  "why": "new idol rows since level 50",
+  "max_s": 45,
+  "expires_s": 900,
+  "steps": [
+    {"type": "goto", "page": "archaeology"},
+    {"type": "tap_named", "name": "idols"},
+    {"type": "scroll_capture", "name": "idols", "max_frames": 8}
+  ]
+}
+```
+
+| Step | Does |
+| --- | --- |
+| `goto` | Mine -> main menu (or HUD button) -> page. Waits for the page's marker; fails if it does not appear. A page with no marker opens unconfirmed (see Pages) |
+| `tap_named` | A tap listed for the current page. Waits for that tap's marker |
+| `tap_seen` | Taps what an earlier capture shows at a point (below) |
+| `capture` | Fresh full-colour frame to a file. Optional `crop` ROI |
+| `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames` |
+| `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
+| `wait`, `wait_stable` | The existing steps |
+
+Anything else is refused at submit. In particular `tap_xy`, `click_template`,
+`trigger_workflow` and all buying, bomb and floor steps are not available.
+`max_s` is at most 120; at most 10 jobs may be pending.
+
+## Pages
+
+`config/screens.py` holds one entry per page, as data:
+
+- how to open it: a main-menu tile, a HUD button or a tab;
+- its marker template, which proves the page is open;
+- its named taps and each tap's marker;
+- its scroll strip;
+- its **no-tap zones** (buy columns, stat +/- buttons, Respec).
+
+All main-menu tiles can be opened from the first version, including pages the
+bot has never used (Pets, Fishing, Construct). Tile templates can be cut offline
+from `tests/data/archaeology/main_menu.png`.
+
+**A page without a marker of its own is never reported as that page.** The tile
+tap is only known to have opened *some* menu page (`ui_nav.where` = `menu_page`,
+the shared X); the game opens the page the tile belongs to, but nothing on the
+frame proves which one, and a mis-hit tile would look the same (CodeRabbit on
+PR #155). Such a page is `"page_confirmed": false` in the result and in every
+capture of it, the job's named taps and `tap_seen` are refused on it, and the
+step after `goto` may only capture and scroll. To work on the page, add its
+marker to `config/screens.py`; the first capture of the unconfirmed page is
+where the marker is cut from. A page whose marker is listed but not found is a
+failure, not an unconfirmed page.
+
+Markers that already exist: Contracts, Craft, Sell, Upgrades (`PAGE_MARKERS`),
+Archaeology and Cards (`features/archaeology.py`), Currencies and Stat Pages
+(`features/ui_nav.py`).
+
+Special cases:
+
+- **Store**: capture only, no scroll and no `tap_seen`. A Store scroll opened a
+  Google Play purchase on 2026-12-11.
+- **Cloud**: not reachable (it leads to Delete Cloud Save).
+- **Prestige**: capture and scroll in the right margin only; a drag that ends on
+  the button arms it. No `tap_seen`.
+
+## Tapping something new
+
+New content has no template yet, so named taps alone would stop an agent at the
+first unknown tab. `tap_seen` covers that:
+
+```json
+{"type": "tap_seen", "capture": "1225-0951-k3f/archaeology", "at": [525, 1400],
+ "why": "open the Idols tab"}
+```
+
+The engine cuts an 80 x 60 px patch around the point from that capture, looks
+for it on a fresh frame within 30 px, and taps only on a match of 0.9 or more.
+This is the "fresh screenshot before every tap" rule, done by the engine. If the
+target moved, changed or was never there, the job stops with the current frame.
+
+It was tried on the repo's 274 full-size fixture frames (offline, 2026-12-25):
+
+| Patch from | Where the target is present | Best score elsewhere |
+| --- | --- | --- |
+| Idols tab | 1.00 on 12 of 12 | 0.38 |
+| Digsite tab | 1.00 on 12 of 12 | 0.54 |
+| Card Odds button | 1.00 on 3 of 3 | 0.50 |
+| Archaeology stats icon | 1.00 on 11 of 12; 0.53 with its popup open, where the icon looks different | 0.28 |
+| A gem cost button | 1.00 | **0.94 on other frames** |
+
+The last row is the limit: a patch proves what the target *looks like*, not
+*which row* it belongs to. So `tap_seen` is also limited by place:
+
+1. never on the mine (a tap there acts on the miner or a rock);
+2. never in a no-tap zone of a listed page;
+3. never on an unconfirmed page (above), and on a page whose entry lists no
+   no-tap zones, only in the header (y 100-215) and the tab strip
+   (y 1360-1470). To tap in the body, list the page's zones first.
+
+**A colour check cannot replace these rules.** The bot's lit-Buy test
+(`targets.buy_lit`) was tried on the same frames: it calls the harmless Drones
+and Relics tiles and Card Odds "lit".
+
+**What remains possible:** a page whose entry lists no zones could have a buy
+button in its header or tab strip, and `tap_seen` would press it. To make that visible,
+the job reads the gem count on the mine before and after and returns
+`gems_delta`; each `tap_seen` is logged with its `why`.
+
+Spending is out of scope. Purchases stay with build targets, workflows and the
+owner.
+
+## How it runs in the bot
+
+New module `features/agent_jobs.py` (list, files, step) and one shipped workflow:
+
+```python
+'agent_jobs': {'name': 'Agent jobs', 'triggers': [], 'steps': [{'type': 'agent_job'}]}
+```
+
+1. **Submit.** The API validates the job, writes `job.json`, adds it to the list
+   and calls `queue_run("agent_jobs", source=by)`.
+2. **Queue.** Normal priority, never urgent. Pause, busy lock and missing game
+   are handled by the existing trigger queue.
+3. **Start.** The step takes the oldest job and calls the existing
+   `workflows.take_lock()` *before* marking it running. If the lock is busy the
+   run is postponed as usual and the job stays first in the list. It then
+   returns to the mine if a page is open.
+4. **Run.** The job's steps go through `_run_step_list` in one call, so settle
+   waits, cancel and the stuck guard work as in any workflow.
+5. **Give way.** Every job sets `yield_urgent`. When Grainbow or another urgent
+   workflow waits, the job closes its page, yields and later starts again.
+   Restarting is safe because jobs do not buy.
+6. **Finish.** Always, also on failure, cancel and timeout: `back_to_mine`, then
+   `result.json`, then the lock is released.
+7. **Next.** One job per run, so other work gets its turn in between.
+
+Details the implementer must get right:
+
+- **A `pump()` call in `_scheduler_tick`** queues `agent_jobs` whenever jobs are
+  pending and no trigger entry exists. The queue merges triggers per workflow and
+  one entry has one expiry, so without `pump()` a second job is lost when the
+  first one's entry expires, or after the queue's two yield retries.
+- **`_LockAtInput` must pass through the step untouched.** The `finally` that
+  returns to the mine may only run once the lock is held; otherwise it taps
+  without the lock.
+- **Timeout and cancel** use a timer that calls `_cancel_if_running`, checked
+  against the job id. The return to the mine then needs its own sleep, because
+  `_interruptible_sleep` returns at once after a cancel.
+- **No automatic incident bundle** for a failed job step. Incidents are rate
+  limited, and an agent's typo must not use up a real one's place. Not getting
+  back to the mine does write one.
+- **Captures** are written with `screen_cache.encode_png_srgb` from the frame in
+  memory. Copying the slot's file would race with gRPC's deferred publishing.
+- **`user_workflows.json`** replaces the shipped workflows when it exists (it
+  does not on saturn today). Submit must then answer "workflow missing".
+- **After a bot restart** unfinished jobs are marked `lost`, not run again.
+
+If a job cannot get back to the mine, `status` is still what the steps achieved,
+but `ended_on` names the screen, the log line says ERROR and the existing overlay
+guard is the backstop.
+
+### Files and log
+
+```text
+temp/agent_jobs/<id>/job.json        as submitted
+temp/agent_jobs/<id>/result.json     what the CLI prints; written atomically
+temp/agent_jobs/<id>/01_<name>.png   captures in order
+```
+
+```text
+[JOB 1225-0951-k3f] queued by "claude: archaeology planning": new idol rows since level 50
+[JOB 1225-0951-k3f] started after 3.1 s
+[JOB 1225-0951-k3f] capture idols-1 -> /Users/.../temp/agent_jobs/1225-0951-k3f/02_idols-1.png
+[JOB 1225-0951-k3f] done in 9.4 s, back on the mine, 3 captures -> /Users/.../result.json
+```
+
+Each capture in `result.json` also has its time, page, floor and level. The
+newest 200 jobs are kept, at most 500 MB (a frame is about 0.26 MB). `temp/` is
+ignored by git.
+
+### API
+
+| Route | |
+| --- | --- |
+| `POST /api/agent_jobs` | Submit. 202 with the id, 400 with the reason. The CLI chooses the id, so a repeated POST does not queue twice |
+| `GET /api/agent_jobs` | Pending and recent jobs |
+| `GET /api/agent_jobs/<id>?wait=25` | State; answers early when the job ends |
+| `DELETE /api/agent_jobs/<id>` | Cancel, also while running |
+| `GET /api/agent_jobs/<id>/files/<name>` | One capture; only names listed in the result |
+| `GET /api/agent_jobs/pages` | Pages, taps, readers and data ages |
+
+The existing origin and LAN checks apply. This gives a LAN client less than the
+workflow editor API already does. With `--url` pointing at another host, the CLI
+downloads the captures and prints the local paths.
+
+## Dashboard
+
+Nothing new is needed at first: "Agent jobs" is a normal workflow row with its
+state, last run and log. A list of recent jobs with thumbnails could follow.
+
+## Build plan
+
+| PR | Content | Done when |
+| --- | --- | --- |
+| 1 | `config/screens.py`, `features/agent_jobs.py`, workflow, API, CLI with `pages`, `look`, `read`, `run`, `wait`, `list`, `cancel`; steps except `tap_seen` | `look archaeology --tap idols --scroll` works live and ends on the mine |
+| 2 | `tap_seen`, no-tap zones, `gems_delta` | A page without an entry is explored live by its tabs |
+| 3 | Skill, documentation; the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md replaced | An agent with only the skill answers the Archaeology question |
+
+PR 1 is already useful: it covers both of the owner's examples.
+
+Tests (`OBELISK_NO_DEVICE=1`, recorded frames): each step type; return to the
+mine after failure, cancel, timeout and yield; no tap when the lock is busy or
+the bot is paused; two jobs where the first expires; restart marks `lost`;
+refused steps, pages and zones; `tap_seen` against moved and missing targets;
+file route path checks; CLI exit codes against a fake server.
+
+## Skill (draft, PR 3)
+
+Tracked in this repo, so it changes together with the CLI:
+`.agents/skills/obelisk-agent-jobs/SKILL.md`, with a link from `.claude/skills/`
+(`.gitignore` ignores all of `.claude/` today and needs an exception).
+
+```markdown
+---
+name: obelisk-agent-jobs
+description: Look at any screen of the live Idle Obelisk Miner game without pausing the bot. Use when you need a screenshot, a stat, a price or "what is new" from a game page (Archaeology, Cards, Stats, Pets, ...), or before asking the owner to pause.
+---
+
+1. Check whether the bot already has it: `python3 tools/agent_job.py pages PAGE`
+   shows readers and how old their data is. The hourly stats export has 283 values.
+2. Otherwise: `python3 tools/agent_job.py look PAGE [--tap NAME] [--scroll] --why "..."`.
+   It waits, then prints the capture paths. Open them with your image reader.
+3. Going deeper: submit the next `look`. Every job starts from the mine, so
+   repeat the way in. For something without a name, use
+   `--seen CAPTURE X,Y --why "..."` with a point from your last capture.
+4. Exit 3 means still waiting: run `wait ID`, do not submit again. If the reason
+   is a pause, the owner is probably playing. Leave the job queued and say so.
+
+Rules
+- Plan the captures and put them in one job; the bot does not mine well meanwhile.
+- Only tap what opens or shows something. Never a button with a price. If you are
+  not sure what a button does, ask the owner.
+- Check `ended_on` and `gems_delta`. If it is not "mine", or gems fell, tell the
+  owner at once.
+- Never use adb input beside the bot. A pause is only for what a job cannot do.
+- Found something lasting? Record it in docs/DEVELOPMENT_NOTES.md, and add new
+  pages or taps to config/screens.py.
+```
+
+## Decisions (owner, 2026-12-25)
+
+1. **May agents submit jobs without asking first?** **Yes** — "submit when
+   needed/useful". Jobs only look; spending stays with the owner, the build
+   targets and the existing workflows.
+2. **Is `tap_seen` acceptable** with the remaining risk above? **Yes** — "new
+   tabs fine. Can adjust and experiment as needed." So the tap rules are a
+   starting point to be tuned once agents use them, not a fixed contract.
+3. **Jobs while paused stay queued** and expire after 15 min of unpaused time.
+   **Yes** — "paused operation would be separate. This allows seamless interop."
+   A pause stays the owner's own mode; jobs wait it out rather than running
+   through it.
