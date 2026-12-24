@@ -205,8 +205,9 @@ def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None) -> bool
 
     A tap toggles, so each one follows a fresh frame that shows the open popup
     and the wrong state. False (no Buy) while a reward set to `uncheck` is
-    still ticked or the popup is not visible; a reward that cannot be ticked
-    does not block the others. Rows that stay unreadable count as `ignore`."""
+    still ticked, its checkbox stays unreadable or the popup is not visible; a
+    reward that cannot be ticked does not block the others. A row whose icon
+    stays unrecognised counts as `ignore`."""
     wanted = _reward_choices()
     if not wanted:
         return True
@@ -240,6 +241,11 @@ def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None) -> bool
             if not _sleep_interruptible(0.5, cancelled):
                 return False
             continue
+        hidden = [names[r.reward] for r in unclear if r.reward and not wanted[r.reward]]
+        if hidden:
+            _log(f"[LOOTBUG] checkbox of {', '.join(hidden)} not readable -> no Buy tap",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+            return False
         for r in unclear:
             _log(f"[LOOTBUG] reward row at y={r.cy} not readable (best icon score={r.score:.3f}, "
                  f"checked={r.checked}) -> left as it is", "LOOTBUG_LOG_LEVEL_BONUS", log)
@@ -263,6 +269,8 @@ def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
             bm = find_template(popup_img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
                                roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
             if bm["found"] and not _apply_reward_choices(thr, cancelled, log):
+                if cancelled():
+                    return "cancelled"
                 _log("[LOOTBUG] reward checkboxes not as set -> retrying", "LOOTBUG_LOG_LEVEL_BONUS", log)
             elif bm["found"]:
                 jitter = int(s.LOOTBUG_BONUS_TAP_JITTER_PX)

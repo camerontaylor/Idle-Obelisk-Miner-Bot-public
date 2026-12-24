@@ -21,7 +21,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   rewards), one per reward: `ignore` (default, unchanged behavior), `check`,
   `uncheck`. Just before Buy Checked, `features/lootbug.py` reads the rows (icon
   template plus checkbox) and taps the wrong ones, each on a fresh frame. No Buy
-  while an `uncheck` reward is still ticked.
+  while an `uncheck` reward is still ticked or its checkbox is unreadable; a row
+  whose icon is not recognised (new reward, long loot message) is left as it is.
 - Verified: 83 of 84 rows on 68 saved popup frames read correctly, the other
   (mid-animation) as unreadable; `tests/test_lootbug.py` replays the toggles on
   real frames. Not verified yet: a checkbox tap in the live game.

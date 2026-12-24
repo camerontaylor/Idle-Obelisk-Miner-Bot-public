@@ -494,6 +494,22 @@ class LootbugRewardChoiceTests(unittest.TestCase):
         self.assertEqual(self._buy(), "bought")
         self.assertEqual(self.taps, [(90, 716), (409, 617)])
 
+    def test_unreadable_checkbox_blocks_buy_only_for_uncheck(self):
+        self.screen[704:728, 78:102] = 120          # Star Spawn icon stays recognisable
+        for choice, result in (("uncheck", "exhausted"), ("check", "bought")):
+            with self.subTest(choice=choice), patch.object(self.f.s, self.STAR, choice), \
+                    patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 1):
+                self.taps.clear()
+                self.assertEqual(self._buy(), result)
+                self.assertEqual(self.taps, [(409, 617)] if result == "bought" else [])
+
+    def test_cancel_during_the_last_attempt_is_cancelled_not_exhausted(self):
+        self._set(716, True)
+        self._choose(**{self.STAR: "uncheck"})
+        with patch.object(self.f.s, "LOOTBUG_BUY_MAX_ATTEMPTS", 1):
+            self.assertEqual(self.f._buy_when_visible(0.8, lambda: bool(self.taps)), "cancelled")
+        self.assertEqual(self.taps, [(90, 716)])
+
     def test_popup_gone_or_cancelled_never_taps(self):
         self._choose(**{self.STAR: "uncheck"})
         self._set(716, True)
