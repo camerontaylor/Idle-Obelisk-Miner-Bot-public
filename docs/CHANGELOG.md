@@ -25,7 +25,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   whose icon is not recognised (new reward, long loot message) is left as it is.
 - Verified: 83 of 84 rows on 68 saved popup frames read correctly, the other
   (mid-animation) as unreadable; `tests/test_lootbug.py` replays the toggles on
-  real frames. Not verified yet: a checkbox tap in the live game.
+  real frames. Live 2026-12-24 (runtime `2324212a`, `LOOTBUG_REWARD_STAR_SPAWN`
+  = `uncheck`, local setting): the 11:32 popup offered Star Spawn ticked, one tap
+  cleared it, the next frame read it unticked and Buy followed. Not seen live yet:
+  a `check` tap.
 
 ### Star caps: the bought cap level is read, and Ophiuchus joins the signs (branch `fix/stars-caps-ophiuchus`)
 
@@ -71,6 +74,31 @@ Local, unversioned changes (`config/user_workflows.json`,
   "Virgo, Aqua, Ophi Cap +1") are not owned and are not read; if one is
   bought, those signs' caps would be too low again. The remaining ten stars of
   the 23 are undiscovered (Telescope 14 needed) and have no base caps yet.
+
+### Starburst skip: the auto-catch challenge note is gone, the rule stays (docs only)
+
+- Owner 2026-12-24: "Remove the challenge note, it was completed
+  successfully. Code sounds fine as is."
+- The skip had two stated reasons: the drone's fuel catches stars itself, so
+  the bot's star logic is redundant, and our taps would have taken super stars
+  from the challenge "Collect 1,000 super stars via auto catch". The challenge
+  is done, so only the redundancy is left; `BUFF_ZONE_DETECTOR.md` and
+  `DEVELOPMENT_NOTES.md` now say so. The 2026-12-18 entry below is left as it
+  was, because it records why the rule was built at the time.
+- No code change. Checked first, after the hourly watcher reported star taps
+  silent for an hour: `buff_zone.starburst_detect` already judges only on the
+  HUD icon (`floors.starburst_buff`, template match in ROI 0-80 x 500-1000)
+  and never reads the suit or the equipped state, which is what the owner
+  asked for. The icon is a real buff with a real countdown (2h30m at 07:51,
+  1h19m at 09:00 on 2026-12-24) that ends when the drone comes off, so the
+  detector was right every time.
+- Known consequence, recorded in the development notes rather than changed: a
+  star park wearing Starburst (`el_bear_plus`) turns the bot's own star taps
+  and tracking off for the length of the park. Auto-catch keeps collecting
+  (zone counter 126e3 -> 149e3 over that hour).
+- Small open point, not touched: `state.starburst_buff_on` only updates on
+  mine frames, so the flag can stay on for a few seconds after the fuel runs
+  out while a menu is open.
 
 ## 2026-12-23
 
@@ -121,6 +149,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   `PAGE_RECHECK_S`).
 - Verified: Python and JavaScript tests, dashboard preview. Not verified live.
 
+### New suit protocol `el_bear_plus` (owner 2026-12-23)
+
+- Elixir + Bomb Bear always; the third suit is Starburst on a star floor,
+  Veinseeker while a target farms veins, and Frogger otherwise. The star row
+  comes first. The bomb in use does not matter: there is no Plenty row, so a
+  golden clear does not put on Chain Bomber + Midas under this protocol.
+- Local change: `drones.protocol` of the live strategy (`deep`) set to
+  `el_bear_plus`.
+- Verified: `tests/test_suits_pulse.py`, `tests/test_policy_chain_drones.py`,
+  `tests/test_drone_suits.py`.
+
 ### Build targets: mark one as done (owner 2026-12-23)
 
 - Request: "Allow marking as done. Eg. the platinizing in the queue is done."
@@ -137,6 +176,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: `tests/test_build_targets.py`, `tests/test_dashboard_targets.cjs`,
   and in `tools/dashboard_preview.py` with a copy of the live list (Gild
   Statues 0 -> 9, moved to Done).
+- Review (CodeRabbit, crq): a level held by a stepper is sent first, in order,
+  so a late write cannot take a target off done; the question no longer names a
+  level, because a pending goal edit could still change it.
+- Live since 2026-12-23 19:00 (PR #150, `runtime` 640bb818). Not used in anger
+  yet: no target has been marked done on the live bot.
 
 ### Build targets: one list, its own view and API (branch `feat/build-targets`)
 
@@ -167,7 +211,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   target; a prestige during a broken hand edit is applied after the repair;
   adding a target without a current level keeps the counted one; answers are
   not drawn under a finger; two f-strings that Python 3.10 cannot parse.
-- Unverified in game: the first live pass, `collect_only`, `buy_only` on the
+- Live since 2026-12-23 16:41 (PR #147, `runtime` c6fa5034): the saved progress
+  was converted, Super Star 10x Chance stayed armed at 16 of 20 and went on
+  farming floor 66, the others queued in the same order as before. No purchase
+  through the new list yet.
+- Unverified in game: a purchase, `collect_only`, `buy_only` on the
   Upgrades page, and the World 2 rows not targeted before (Bomb Damage, P.Dmg
   Per Statue, Exp Gain, both Ultra Crits, Bar Output, Omega Crit).
 
