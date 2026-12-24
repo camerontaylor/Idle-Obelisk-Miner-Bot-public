@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-24
 
+### Archaeology: Block Bonker and the level-48 splits (docs and tool only)
+
+- `tools/arch_optimizer.py`: new hand-set `BLOCK_BONKER` (skill-tree externals
+  12/13/14) and `ARCH_ABILITY_CARD` (external 20), and the card levels from the
+  2026-12-24 read. With them the engine matches every popup value except atk
+  speed, which was 2/sec because a Speed Mod buff was running.
+- `docs/ARCHAEOLOGY.md` "Level 48, Stage 24": splits, upgrade values, and the
+  card-row mismatch below.
+- Verified: `check` against the 12:09 read; 7,500 simulated runs per split.
+- Open: the Archaeology card row grew to 7 cards with a new one inserted at
+  position 4, so `features/archaeology.py` reads epic1 from the wrong card
+  (2 instead of 3). The card names need a tap, so the fix waits on the owner.
+
 ### Lootbug rewards: set or clear each gem reward's checkbox (branch `feat/lootbug-reward-ticks`)
 
 - Problem (owner): the bot bought whatever the game's remembered checkboxes said;
