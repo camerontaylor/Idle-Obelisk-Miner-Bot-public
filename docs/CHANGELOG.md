@@ -27,6 +27,51 @@ Local, unversioned changes (`config/user_workflows.json`,
   (mid-animation) as unreadable; `tests/test_lootbug.py` replays the toggles on
   real frames. Not verified yet: a checkbox tap in the live game.
 
+### Star caps: the bought cap level is read, and Ophiuchus joins the signs (branch `fix/stars-caps-ophiuchus`)
+
+- Owner 2026-12-24: "There is a new star. Stars also got an extra max level.
+  Ensure that the maxed out stars continue to be excluded from star tracking."
+- Problem, both halves of it:
+  - `zodiac.BASE_CAPS` was compared to the level directly, and the comment
+    still said no cap bonus had been seen. The super star upgrade "Star Level
+    Caps" is now at 1/2, so every cap is one higher and five stars at their
+    *base* cap (Aries 20, Taurus 20, Leo 3, Virgo 25, Pisces 2 before it
+    levelled) were skipped although they could still level. The bot was
+    skipping nine stars where only five were maxed.
+  - `SIGNS` held twelve signs, so Ophiuchus (index 12 of the export array,
+    discovered in game, Stargazing "Lvl 1/3", sighting floor 52) was never
+    read, could never be in `maxed_signs()`, and would have been chased for
+    ever once maxed.
+- Change: `cap_bonus()` reads the "Star Level Caps" level from
+  `stars_super_star_upgrades_array` (index 5) and `maxed_signs()` compares
+  against base + bonus, so buying a cap level un-maxes every star at once and
+  a star is skipped again when it reaches the new cap. Ophiuchus added to
+  `SIGNS`, `BASE_CAPS` (base 2) and the `STAR_SIGN` choices, with its glyph
+  labelled as `images/floors/signs/ophiuchus.png` from a crop the bot had
+  already saved in `temp/zodiac_unknown` (floor 52).
+- Verified in game 2026-12-24 07:51 (paused, read-only apart from the menu
+  taps): the Stargazing Stars tab and the computed set agree for all thirteen
+  stars. Shown there, so not maxed: Aries 20/21, Taurus 20/21, Leo 3/4, Virgo
+  25/26, Libra 17/21, Scorpio 45/51, Aquarius 8/11, Ophiuchus 1/3. Hidden, so
+  maxed: Gemini 21, Cancer 21, Sagittarius 16, Capricorn 21, Pisces 3. The new
+  code returns exactly those five against the 07:47 export; the old code
+  returned nine. The new template classifies a *different* capture of the
+  glyph (floor 48) as ophiuchus at 0.983, against MATCH_MIN 0.80.
+- Also: `web/resources.py` now calls the new `zodiac.levels()` instead of the
+  private `_read_levels()`.
+- Tests: `tests.test_zodiac` (three new cases), plus `test_sign_rotation`,
+  `test_star_parity`, `test_policy_activities`, `test_resources`,
+  `test_registry`, `test_settings_patch_api`, `test_floor_priority_api`,
+  `test_detect_floor`, `test_buff_no_park_log`, `test_veinmorph` — 322 tests.
+- Note: a star floor whose glyph is unread ("?") no longer counts as maxed by
+  elimination unless Ophiuchus is maxed too, because a "?" floor may now be
+  Ophiuchus. With the glyph labelled this only applies to a genuinely new,
+  unlabelled sign. `tests.test_zodiac` covers it.
+- Open: the other cap upgrades the wiki lists ("Aries, Gemini, Cancer Cap +2",
+  "Virgo, Aqua, Ophi Cap +1") are not owned and are not read; if one is
+  bought, those signs' caps would be too low again. The remaining ten stars of
+  the 23 are undiscovered (Telescope 14 needed) and have no base caps yet.
+
 ## 2026-12-23
 
 ### Currencies panel: a tab is read only once its rows stand still (branch `fix/currency-settle`)

@@ -111,7 +111,7 @@ def build_resources(now=None):
     capacity = game_data.export_value("bomb_capacity")
     if capacity:
         groups[0]["capacity"] = capacity
-    levels = zodiac._read_levels()
+    levels = zodiac.levels()
     for tab in READABLE:
         ts = float(seen.get(tab) or 0.0)
         group = {"id": tab, "title": TITLES[tab], "rows": _panel_rows(tab, panel.get(tab) or {}),
