@@ -2717,6 +2717,41 @@ def _floor_maxed(floor, maxed):
     return bool(unnamed) and unnamed <= set(maxed)
 
 
+def star_rank_mode():
+    """settings STAR_PREFER_ZONE when it ranks star floors by the star's own
+    level instead of by floor range (owner 2026-12-25): "most_left" (the sign
+    with the most levels still to gain) or "least_level" (the lowest level).
+    None for every other choice, which keeps the zone rules."""
+    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    return zone if zone in ("most_left", "least_level") else None
+
+
+def _rank_by_level(usable, mode):
+    """The star floor in `usable` whose sign has the most levels left to gain
+    ("most_left") or sits at the lowest level ("least_level"); the deepest
+    floor breaks a tie. None when no usable floor carries a readable sign with
+    a known cap, or when no export has been read: the caller then falls back
+    to the zone and deepest rules."""
+    from features import zodiac
+    levels = zodiac.levels()
+    if not levels:
+        return None
+    bonus = zodiac.cap_bonus()
+    best = None
+    for floor in usable:
+        name = _sign_names.get(int(floor))
+        if not name or name not in zodiac.BASE_CAPS:
+            continue
+        level = levels.get(name)
+        if level is None:
+            continue
+        left = zodiac.BASE_CAPS[name] + bonus - level
+        key = left if mode == "most_left" else -level
+        if best is None or (key, int(floor)) > best[:2]:
+            best = (key, int(floor))
+    return best[1] if best else None
+
+
 def pick_sign(usable, prefer=None):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
@@ -2731,7 +2766,12 @@ def pick_sign(usable, prefer=None):
 
     Owner 2026-12-18: a star at its level cap (zodiac.maxed_signs, from the
     stats export) is not a star floor here, unless it is the STAR_SIGN
-    choice. None when only maxed star floors are left."""
+    choice. None when only maxed star floors are left.
+
+    Owner 2026-12-25: STAR_PREFER_ZONE "most_left" / "least_level" rank the
+    usable floors by the star's own level (star_rank_mode), after STAR_SIGN
+    and instead of the zone; the deepest floor breaks a tie and an unreadable
+    glyph falls through to the rules above."""
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
@@ -2743,6 +2783,11 @@ def pick_sign(usable, prefer=None):
         mine = sign_floors_of(sign, usable)
         if mine:
             return mine[-1]
+    mode = star_rank_mode()
+    if mode:
+        ranked = _rank_by_level(usable, mode)
+        if ranked is not None:
+            return ranked
     if prefer:
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
@@ -2782,6 +2827,10 @@ def star_prefer(default=None):
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
         # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
         return None, " (deepest star floor: STAR_PREFER_ZONE deepest)"
+    if zone in ("most_left", "least_level"):
+        # Owner 2026-12-25: rank by the star's own level, not by a zone;
+        # pick_sign() does the ranking, so no range is preferred here.
+        return None, f" (star level order: STAR_PREFER_ZONE {zone})"
     if zone == "stone_lowest":
         # Owner 2026-12-12: Stone's cheap floors, but start at the LOWEST.
         from features import ore_map
