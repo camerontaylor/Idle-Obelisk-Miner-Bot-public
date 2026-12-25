@@ -433,6 +433,36 @@ class ScanTests(unittest.TestCase):
         self.assertTrue(result["ok"], result["error"])
         self.assertEqual(state.currency_panel_last_error, "")
 
+    def test_a_fade_frame_at_close_time_is_waited_out_not_given_up_on(self):
+        """2026-12-24 20:13 and 2026-12-25 14:34: the close read one frame, it
+        was caught mid-fade and named no page, so _close_panel returned at once
+        without tapping. The panel stayed open and the next workflow tapped
+        into it and aborted. The fade frame must be waited out instead."""
+        fade = np.zeros((1600, 900, 3), np.uint8)          # names no page
+        self.assertEqual(ui_nav.locate(fade)[0], "unknown")
+        shots = [fade, fade, frame("panel_chests.png"), frame("mine_hud.png")]
+        taps = []
+        page = cp._close_panel(lambda: shots.pop(0) if shots else frame("mine_hud.png"),
+                               lambda x, y: taps.append((x, y)), noop_sleep, None)
+        self.assertEqual(page, "mine")
+        self.assertEqual(taps, [(450, 1362)])              # it did close the panel
+
+    def test_a_fade_that_never_clears_still_reports_rather_than_hangs(self):
+        fade = np.zeros((1600, 900, 3), np.uint8)
+        taps = []
+        with mock.patch.object(cp, "CLOSE_TIMEOUT_S", 0.0):
+            page = cp._close_panel(lambda: fade, lambda x, y: taps.append((x, y)),
+                                   noop_sleep, None)
+        self.assertEqual(page, "unknown")
+        self.assertEqual(taps, [])                         # never taps blind
+
+    def test_an_already_closed_panel_is_still_answered_from_one_frame(self):
+        taps = []
+        page = cp._close_panel(lambda: frame("mine_hud.png"),
+                               lambda x, y: taps.append((x, y)), noop_sleep, None)
+        self.assertEqual(page, "mine")
+        self.assertEqual(taps, [])
+
     def test_stat_pages_is_closed_before_the_cart(self):
         shots = [frame("stat_pages.png"), frame("mine_hud.png"), frame("panel_chests.png"),
                  frame("mine_hud.png")]

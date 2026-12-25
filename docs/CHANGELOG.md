@@ -12,6 +12,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Currencies panel: a fade frame at close time is waited out (branch `fix/currency-panel-close`)
+
+- Problem: twice (2026-12-24 20:13:33, 2026-12-25 14:34:29) a read ended
+  "the panel did not close (ended on unknown)" and the panel was left open.
+  `craft_and_buy` then tapped the main-menu button, hit the still-open panel
+  instead, and aborted with an incident bundle; the bot was off the mine for
+  about 30 s and lost one craft_and_buy cycle.
+- Cause: `_close_panel()` read a single frame. A frame caught while the panel
+  fades matches no page template, so `ui_nav.locate()` named it "unknown" and
+  the function returned that at once, without tapping anything. The incident's
+  last frame shows the panel still open on ores_w2 with all 20 rows drawn and
+  the whole panel dimmed under the fade. ores_w2 is the fullest tab (20 of 20
+  slots), so it takes the longest to draw and is the likeliest to be sampled
+  mid-animation, which is why both occurrences were that tab.
+- Change: when the first frame names no page, wait up to `CLOSE_TIMEOUT_S` for
+  one that does, then close as before. It still never taps on an unknown
+  screen, and a fade that never clears reports "unknown" exactly as before
+  instead of hanging. `ui_nav.back_to_mine()` already learned this lesson in
+  December ("a transition frame reads 'unknown' and ended it early"); this is
+  the same fix in the one place that opens the panel most often.
+- The read itself was never at fault: refusing a frame whose rows have not
+  settled is PR #151 working as intended, and is kept.
+- Verified: the new test reproduces the production symptom, failing with
+  `'unknown' != 'mine'` without the fix. 225 tests pass (`test_currency_panel`,
+  `test_resources`, `test_ui_nav`, `test_targets`, `test_workflow_engine`,
+  `test_workflow_safety`).
+>>>>>>> a38b2575 (fix(currency): wait out a fade frame instead of giving up on the close)
+>>>>>>> e41f3cf3 (fix(currency): wait out a fade frame instead of giving up on the close)
+
 ### Agent jobs: agents look at a game page through the normal queue (branch `feat/agent-jobs`, PR 1)
 
 - Owner 2026-12-25 accepted [AGENT_JOBS.md](AGENT_JOBS.md) and its three
