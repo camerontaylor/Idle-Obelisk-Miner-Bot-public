@@ -12,6 +12,68 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Event ores: a wasted visit is retried, and a near-full field is no longer silent (branch `fix/event-missed-visit`)
+
+Two residual causes of lost event ore, found while verifying the 100 s
+interval ([below](#the-event-ore-field-no-longer-fills-up-collect-every-100-s-branch-tweakevent-collect-interval)).
+Neither was the interval.
+
+- Problem 1, a wasted visit cost a whole interval. At 20:33:35 an
+  `event_collect` run found a menu open, tapped its X at (550, 1512) with
+  score 0.985, and then logged `settle: not(...) not seen` - the close did not
+  take. The Event button scored 0.228 behind the menu, so the visit ended on
+  "event Fight page not visible -> nothing collected". The next successful
+  visit was 202 s later and found 19 of 20 slots occupied. 1 missed visit in
+  30 runs. Note that the step already polled and already knew: `_close_click`
+  uses `settle` to *shorten* the old fixed wait, not to decide, so a close
+  known to have failed was continued past.
+- Change 1: when the visit does not reach the Fight page,
+  `_step_event_collect` queues one more run through the existing
+  `workflows.queue_run` instead of leaving the field to fill for a whole
+  interval. Bounded by `_EVENT_MISS_RETRIES` (1) and a counter that resets on
+  a visit that reached the page, so an event that has ended asks for one extra
+  run and then stops. `queue_run` coalesces, waits its turn behind the lock and
+  respects a pause, so the retry cannot outrun the queue or tap into whatever
+  is open. The step option `retry_on_miss` turns it off.
+- Problem 2, the error under-reported. The 15-minute pause earlier that day
+  produced a 1064 s gap - room for roughly 95 ores - and the visit read **19**
+  of 20, so `arrived >= field_cap` was false and nothing at all was logged
+  despite heavy loss. The check measures the field at one instant, not ore
+  lost, so a saturated field that has shed a single slot reads just under the
+  cap and stays silent.
+- Change 2: `collect()` also reports a field at `NEAR_FULL_FRAC` (0.9) of the
+  cap when the visit arrived more than `LATE_GAP_FACTOR` (1.5) times later
+  than the workflow's own interval, which it now receives as
+  `expected_gap_s`. Lateness is what separates a saturated field from a lucky
+  burst on a punctual visit, so a near-full field on time still logs nothing.
+  With no interval known (`expected_gap_s` 0) behaviour is exactly as before.
+  The new message names the lateness and says the visit, not the interval, is
+  the fault - the old text told the reader to shorten the interval, which
+  would have been the wrong response to both of these.
+- Verified: 194 tests in `test_autoplay`, including 6 new cases for the retry
+  (one run queued, no second run, a reached visit resets the budget,
+  `retry_on_miss` false, nothing queued on success, and the interval passed
+  through from the trigger) and 5 for the reporting (late near-full reported,
+  punctual near-full silent, late half-empty silent, no-interval fallback,
+  and a genuinely full field still reporting the cap error). With both fixes
+  disabled 3 of them fail, so they exercise the change rather than the
+  fixture. Full set: `test_autoplay`, `test_workflow_engine`,
+  `test_workflow_safety`, `test_workflow_auto_seed`,
+  `test_workflow_hit_accounting`, `test_registry`, `test_agent_jobs`,
+  `test_settings_patch_api`, `test_policy_activities`.
+- Not yet verified live: that a stuck menu now recovers within one retry
+  rather than a full interval. The trigger is rare (1 in 30 runs), so the
+  check is a `[EVENT] the visit reached nothing` line followed by a
+  collection well inside 100 s.
+- Not fixed here: the close itself. `_close_click`'s settle knows when a close
+  failed and continues anyway, which is the shared root cause with the
+  currency panel's close (PR #160). `core/poll.poll_frames` is the canonical
+  "decide from frames, not one frame" helper, but `features/archaeology._poll`
+  and `features/currency_panel._wait_frame` are both hand-rolled copies of it,
+  so a `close_and_confirm` in `features/ui_nav` built on `poll_frames` would
+  replace three implementations at once. Proposed, not built.
+
+
 ### Archaeology plan: the first live buy did not take; a longer retry and frames (branch `fix/arch-buy-tap`)
 
 - First live `arch_apply` run, 20:21: one level of row 22 (Flurry), 19 epic
