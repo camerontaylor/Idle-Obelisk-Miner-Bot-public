@@ -37,7 +37,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   newest one that actually read the balances, and `apply_plan` times itself
   off that instead of off `previous()`. The "no estimate" reason is now one
   of two distinct sentences rather than an "or" covering both.
-* **Commit.** `COMMIT`, PR #PR.
+* **Commit.** `6a5f4311` and `43f94452`, PR #178. CodeRabbit found one
+  regression against the even split on review: `level_costs` builds the
+  ladder by multiplication, so three levels for 90 sum to 90.00000000000001
+  and a strict comparison refused the third level on a pocket of exactly 90
+  where the even split allowed it. `affordable_levels` now carries a relative
+  tolerance; a pocket genuinely under the cost is still refused.
 * **Verified.** 92 tests in `tests/test_arch_plan.py`, 222 across
   `test_arch_plan`, `test_archaeology`, `test_config_safety`,
   `test_workflow_engine` and `test_workflow_safety`. The ladder was checked
