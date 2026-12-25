@@ -696,6 +696,28 @@ WORKFLOWS = {
         'order': 17,
         'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800}],
     },
+    # Owner 2026-12-25: enact an Archaeology plan (config/arch_plan.json,
+    # docs/ARCH_PLAN.md). Two ways in: the dashboard's Run button or
+    # wf_run:arch_apply enacts the plan at once, and the half-hourly tick
+    # does nothing until the last run's income estimate says the next
+    # planned buy can be afforded ("accrual"). Off by default and inert
+    # while the plan's `enabled` is false, so switching Auto on alone
+    # changes nothing.
+    'arch_apply': {
+        'description': 'Main menu -> Archaeology -> Upgrades: set the stat split and buy the upgrade rows of config/arch_plan.json (docs/ARCH_PLAN.md), then back to the mine. Every tap is verified by reading the value again, and a tap that changes nothing stops that row or stat. Gem rows are bought only when the plan sets allow_gems. On the timer it waits until the planned buys are affordable; the Run button enacts at once',
+        'enabled_default': False,
+        'triggers': [{'every_s': 1800}],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Archaeology: enact the plan',
+        'order': 97,
+        'steps': [
+            _close_menu('close a menu left open'),
+            {'type': 'arch_apply', 'accrual': True,
+             'note': 'set the split and buy the planned rows; ends on the mine'},
+        ],
+    },
     # Owner 2026-12-18: the mine HUD's "Currencies" panel (the cart button,
     # features/currency_panel.py; run live 2026-12-18: 74 of 74 rows read,
     # 3 s). Off by default: run it from the dashboard, or switch it on for a

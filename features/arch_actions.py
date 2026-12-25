@@ -1,0 +1,483 @@
+"""Enact an Archaeology plan: set the stat split and buy upgrade rows
+(config/arch_plan.py, docs/ARCH_PLAN.md).
+
+This is the acting half of features/archaeology.py, which reads the same
+screens and whose geometry, navigation and readers are reused here. Nothing
+is tapped that was not identified in the frame being looked at:
+
+  * a row's buy button is at (BUY_X, panel top + BUY_DY), and its mean red
+    says whether the row can be afforded (lit 144-161, dark 78-93 on the
+    frames of 2026-12-25; the same LIT_MIN_RED as features/targets.py);
+  * a stat's minus and plus sit at (MINUS_X|PLUS_X, stat base + STAT_BUTTON_DY),
+    where the bases are the "Stat Points" line top plus 0, 200, ... 800;
+  * every tap is verified by reading the level box or the stat value again.
+    A tap that changes nothing stops the work on that row or stat instead of
+    being repeated, so a wrong button or a dialog can cost at most one tap.
+
+The result of a run is saved to temp/archaeology/apply_latest.json (and a
+timestamped copy), which also carries the balances and the time of the next
+worthwhile check: `due()` reads it for the accrual tick.
+"""
+import time
+from pathlib import Path
+
+from config import arch_plan
+from config.json_store import atomic_write_json
+from features import archaeology as arch
+from features import ui_nav
+
+OUT_DIR = arch.OUT_DIR
+
+# Buy button: x 658-801, y top+39 to top+128 on the 900x1600 frames.
+BUY_X, BUY_DY = 730, 83
+BUY_BOX = (685, 45, 780, 120)      # (dx1, dy1, dx2, dy2) around the button, for the lit test
+LIT_MIN_RED = 125                  # lit buy/minus 144-166, dark 78-93 (frames 2026-12-25)
+
+# Stat panels: minus and plus beside the value box, 200 px apart down the list.
+MINUS_X, PLUS_X, STAT_BUTTON_DY = 190, 310, 157
+STAT_BUTTON_BOX = (-16, -14, 16, 14)
+STAT_PITCH = arch.STAT_PITCH
+
+BUY_WAIT_S = 2.5                   # how long a bought level may take to show
+STAT_WAIT_S = 1.5
+TAP_GAP_S = 0.25
+MAX_LIST_SCROLLS = arch.MAX_LIST_SCROLLS
+STAT_TAP_BUDGET = 400              # a whole respec is ~100 taps; a runaway loop is not
+RESULTS_KEEP = 20
+
+
+class ApplyError(RuntimeError):
+    """The plan could not be enacted safely; the run stops and says why."""
+
+
+# --- reading the buttons ------------------------------------------------------
+
+def _mean_red(img, box):
+    x1, y1, x2, y2 = box
+    patch = img[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
+    return float(patch[:, :, 2].mean()) if patch.size else 0.0
+
+
+def buy_box(top):
+    dx1, dy1, dx2, dy2 = BUY_BOX
+    return (dx1, top + dy1, dx2, top + dy2)
+
+
+def buy_lit(img, top):
+    """True when a row's buy button is lit, i.e. the cost is affordable."""
+    return _mean_red(img, buy_box(top)) >= LIT_MIN_RED
+
+
+def stat_base(stat_top, index):
+    return stat_top + index * STAT_PITCH
+
+
+def stat_button_lit(img, stat_top, index, plus):
+    x = PLUS_X if plus else MINUS_X
+    y = stat_base(stat_top, index) + STAT_BUTTON_DY
+    dx1, dy1, dx2, dy2 = STAT_BUTTON_BOX
+    return _mean_red(img, (x + dx1, y + dy1, x + dx2, y + dy2)) >= LIT_MIN_RED
+
+
+# --- the stat split -----------------------------------------------------------
+
+def _read_split(screen):
+    img = screen()
+    if not arch._on_arch(img) or arch.popup_open(img):
+        raise ApplyError("left the Archaeology Upgrades list")
+    top = arch.stat_points_top(img)
+    if top is None or not arch.STAT_POINTS_TOP[0] <= top <= arch.STAT_POINTS_TOP[1]:
+        raise ApplyError("the stat panels are not at the top of the list")
+    split, unspent, failed = arch.read_split(img)
+    if split is None or unspent is None:
+        raise ApplyError(f"stat split not read ({'; '.join(failed) or 'no values'})")
+    return img, top, split, unspent
+
+
+def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False):
+    """Tap the stat minus and plus buttons until the split matches `target`.
+    Points are freed first, then spent, so the plan never needs more points
+    than the account has. Returns a record of what happened; raises
+    ApplyError only when the screen is not the one expected."""
+    img, top, split, unspent = _read_split(screen)
+    record = {"before": dict(split), "unspent_before": unspent, "target": dict(target),
+              "taps": 0, "after": dict(split), "unspent_after": unspent, "changed": False,
+              "skipped": None, "failed": []}
+    if target == split:
+        record["skipped"] = "already set"
+        return record
+    available = sum(split.values()) + unspent
+    if sum(target.values()) > available:
+        record["skipped"] = f"plan wants {sum(target.values())} points, the account has {available}"
+        record["failed"].append(record["skipped"])
+        return record
+    # Down first: a plus is dead until the minus taps have freed the points.
+    order = ([(k, -1) for k in arch.STAT_KEYS if target[k] < split[k]]
+             + [(k, +1) for k in arch.STAT_KEYS if target[k] > split[k]])
+    if dry_run:
+        record["skipped"] = "dry run"
+        record["failed"] = []
+        record["plan"] = [{"stat": k, "from": split[k], "to": target[k]} for k, _d in order]
+        log(f"[ARCHPLAN] dry run: stats {split} -> {target}")
+        return record
+    for key, step in order:
+        index = arch.STAT_KEYS.index(key)
+        x = PLUS_X if step > 0 else MINUS_X
+        while split[key] != target[key]:
+            if cancelled and cancelled():
+                raise ApplyError("cancelled")
+            if record["taps"] >= STAT_TAP_BUDGET:
+                record["failed"].append(f"stat {key}: tap budget spent")
+                break
+            if not stat_button_lit(img, top, index, step > 0):
+                record["failed"].append(
+                    f"stat {key}: the {'plus' if step > 0 else 'minus'} button is dark at {split[key]}")
+                break
+            tap(x, stat_base(top, index) + STAT_BUTTON_DY)
+            record["taps"] += 1
+            want = split[key] + step
+            moved = False
+            deadline = time.time() + STAT_WAIT_S
+            while time.time() < deadline:
+                sleep(TAP_GAP_S)
+                img, top, now_split, unspent = _read_split(screen)
+                if now_split[key] == want:
+                    split, moved = now_split, True
+                    break
+                if now_split != split:          # something else moved: re-plan from what is there
+                    split = now_split
+                    break
+            if not moved:
+                record["failed"].append(f"stat {key}: a tap at {split[key]} changed nothing")
+                break
+    record["after"], record["unspent_after"] = dict(split), unspent
+    record["changed"] = record["after"] != record["before"]
+    if record["after"] != target and not record["failed"]:
+        record["failed"].append(f"stats ended at {record['after']}, not {target}")
+    log(f"[ARCHPLAN] stats {record['before']} -> {record['after']} in {record['taps']} tap(s)"
+        + (f"; {len(record['failed'])} problem(s)" if record["failed"] else ""))
+    return record
+
+
+# --- buying rows --------------------------------------------------------------
+
+def _rows_by_id(img):
+    out = {}
+    for r in arch.read_rows(img):
+        if r.get("row") is not None and r.get("level") is not None:
+            out[r["row"]] = r
+    return out
+
+
+def _wait_for_level(screen, sleep, row, want, cap, cancelled):
+    """True once the row shows `want`, or vanished because `want` is its cap
+    (a maxed row is hidden). None when the frame is no longer the list."""
+    deadline = time.time() + BUY_WAIT_S
+    while time.time() < deadline:
+        sleep(TAP_GAP_S)
+        if cancelled and cancelled():
+            raise ApplyError("cancelled")
+        img = screen()
+        if not arch._on_arch(img) or arch.popup_open(img):
+            return None
+        rows = _rows_by_id(img)
+        if row in rows:
+            if rows[row]["level"] >= want:
+                return True
+        elif cap is not None and want >= cap:
+            return True             # bought to the cap: the game hides the row
+    return False
+
+
+def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=False,
+               max_buys=25):
+    """Walk the Upgrades list from the top and buy every row the plan wants
+    higher, while its buy button is lit. `wanted` is {engine row: level}.
+    Returns [{row, from, to, bought, stopped}] in the order the rows were met."""
+    specs = arch_plan.row_specs()
+    records, done, bought_total, scrolls = {}, set(), 0, 0
+
+    def record(row, level):
+        rec = records.get(row)
+        if rec is None:
+            rec = records[row] = {"row": row, "from": level, "to": wanted[row],
+                                  "bought": 0, "stopped": None}
+        return rec
+
+    while True:
+        if cancelled and cancelled():
+            raise ApplyError("cancelled")
+        img = screen()
+        if not arch._on_arch(img) or arch.popup_open(img):
+            raise ApplyError("left the Archaeology Upgrades list")
+        acted = False
+        for r in sorted(arch.read_rows(img), key=lambda r: r["top"]):
+            row = r.get("row")
+            if row is None or row not in wanted or row in done or r.get("level") is None:
+                continue
+            rec = record(row, r["level"])
+            if r["level"] >= wanted[row]:
+                rec["stopped"] = rec["stopped"] or "already at the planned level"
+                done.add(row)
+                continue
+            if bought_total >= max_buys:
+                rec["stopped"] = "run budget spent"
+                done.add(row)
+                continue
+            if not buy_lit(img, r["top"]):
+                rec["stopped"] = "cost not affordable"
+                done.add(row)
+                continue
+            if dry_run:
+                rec["stopped"] = "dry run"
+                log(f"[ARCHPLAN] dry run: would buy row {row} {r['level']} -> {wanted[row]} "
+                    f"(tap {BUY_X},{r['top'] + BUY_DY})")
+                done.add(row)
+                continue
+            tap(BUY_X, r["top"] + BUY_DY)
+            ok = _wait_for_level(screen, sleep, row, r["level"] + 1, specs.get(row, {}).get("cap"), cancelled)
+            if ok is None:
+                raise ApplyError(f"left the Archaeology Upgrades list after buying row {row}")
+            if not ok:
+                rec["stopped"] = f"a tap at level {r['level']} changed nothing"
+                done.add(row)
+                log(f"[ARCHPLAN] row {row}: buy did not take at level {r['level']}, left alone")
+                continue
+            rec["bought"] += 1
+            bought_total += 1
+            acted = True
+            break                   # the list may have shifted: look at a fresh frame
+        if acted:
+            continue
+        if all(row in done for row in wanted) or scrolls >= MAX_LIST_SCROLLS:
+            break
+        sig = arch._signature(img)
+        swipe("up", arch.LIST_SCROLL_AREA, arch.SCROLL_DISTANCE, arch.SCROLL_MS)
+        scrolls += 1
+        img = arch._settled(screen, sleep, cancelled)
+        if arch._signature(img) == sig:
+            break                   # the end of the list
+    for row in wanted:
+        if row not in records:
+            records[row] = {"row": row, "from": None, "to": wanted[row], "bought": 0,
+                            "stopped": "row not found in the list"}
+    out = sorted(records.values(), key=lambda r: r["row"])
+    moved = ", ".join(f"row {r['row']} +{r['bought']}" for r in out if r["bought"])
+    log(f"[ARCHPLAN] bought {bought_total} level(s) over {scrolls} scroll(s): {moved or 'none'}")
+    return out
+
+
+# --- the whole run ------------------------------------------------------------
+
+def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=None, out_dir=None):
+    """Enact the plan: main menu -> Archaeology -> Upgrades, set the split,
+    buy the planned rows, back to the mine. Returns
+    {"ok", "path", "result", "error", "ended_on"}; nothing is tapped when the
+    plan is switched off."""
+    when = now if now is not None else time.time()
+    plan = arch_plan.with_defaults(plan if plan is not None else arch_plan.current())
+    result = {"version": 1, "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when)), "ts": when,
+              "enabled": bool(plan["enabled"]), "dry_run": bool(plan["dry_run"]),
+              "revision": arch_plan.revision(plan), "split": None, "buys": [],
+              "balances": {}, "failed": [], "ended_on": None, "next_due_ts": None,
+              "next_due_reason": ""}
+    out = {"ok": False, "path": None, "result": result, "error": None, "ended_on": None}
+    if not plan["enabled"]:
+        out["ok"], out["error"] = True, None
+        result["next_due_reason"] = "the plan is switched off"
+        log("[ARCHPLAN] the plan is switched off: nothing to do")
+        return out
+    if not plan["buys"] and plan["split"] is None:
+        out["ok"] = True
+        result["next_due_reason"] = "the plan is empty"
+        log("[ARCHPLAN] the plan asks for nothing")
+        return out
+
+    page = ui_nav.where(screen())
+    if page != "mine":
+        page = ui_nav.back_to_mine(screen, tap, sleep, log)
+        if page != "mine":
+            out["error"] = f"not on the mine ({page})"
+            return out
+    try:
+        img = arch._open_from_menu(screen, tap, sleep, arch.ARCH_TILE_TPL, arch._on_arch,
+                                   "Archaeology", cancelled)
+        img, ok = arch._poll(screen, sleep, lambda i: arch._on_arch(i) and arch._upgrades_visible(i),
+                             1.5, cancelled=cancelled)
+        if not ok:
+            m = arch._find(img, arch.UPGRADES_TAB_TPL, arch.UPGRADES_TAB_ROI)
+            if not (arch._on_arch(img) and m["found"]):
+                raise ApplyError("Archaeology Upgrades tab not found")
+            tap(m["cx"], m["cy"])
+            img, ok = arch._poll(screen, sleep, lambda i: arch._on_arch(i) and arch._upgrades_visible(i),
+                                 2.0, cancelled=cancelled)
+            if not ok:
+                raise ApplyError("Archaeology Upgrades list did not show")
+        img = arch._scroll_to_top(screen, swipe, sleep, cancelled)
+        balances, bal_failed = arch.read_header(img)
+        result["balances"], result["failed"] = balances, list(bal_failed)
+        if plan["split"] is not None:
+            result["split"] = apply_split(screen, tap, sleep, plan["split"], log,
+                                          cancelled=cancelled, dry_run=plan["dry_run"])
+            result["failed"] += result["split"]["failed"]
+        if plan["buys"]:
+            wanted = {b["row"]: b["level"] for b in plan["buys"]}
+            result["buys"] = apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=cancelled,
+                                        dry_run=plan["dry_run"], max_buys=plan["max_buys_per_run"])
+            img = screen()
+            if arch._on_arch(img) and not arch.popup_open(img):
+                after, after_failed = arch.read_header(img)
+                if after:
+                    result["balances"] = after      # what is left after the buying
+                result["failed"] += list(after_failed)
+        out["ok"] = True
+    except Exception as exc:
+        out["error"] = str(exc) if isinstance(exc, ApplyError) else f"{type(exc).__name__}: {exc}"
+        result["failed"].append(f"aborted: {out['error']}")
+    finally:
+        try:
+            page = ui_nav.where(screen())
+            if page != "mine":
+                page = ui_nav.back_to_mine(screen, tap, sleep, log)
+        except Exception as exc:
+            page = f"unknown ({type(exc).__name__}: {exc})"
+        out["ended_on"] = result["ended_on"] = page
+        if page != "mine":
+            log(f"[ARCHPLAN] did not get back to the mine (ended on {page})")
+    result["next_due_ts"], result["next_due_reason"] = next_due(plan, result, previous(out_dir), when)
+    out["path"] = str(save(result, now=when, out_dir=out_dir))
+    return out
+
+
+# --- when to look again -------------------------------------------------------
+
+def _pending(plan, result):
+    """The planned buys that are not finished, newest levels first known."""
+    bought = {r["row"]: r for r in result.get("buys", [])}
+    out = []
+    for buy in plan.get("buys", []):
+        rec = bought.get(buy["row"])
+        if rec is None:
+            out.append((buy, None))
+            continue
+        level = rec["from"] + rec["bought"] if rec["from"] is not None else None
+        if level is None or level < buy["level"]:
+            out.append((buy, level))
+    return out
+
+
+def next_due(plan, result, prev, now):
+    """(timestamp, why) of the next worthwhile check: when the cheapest
+    unfinished buy can be afforded, from the income measured between this run
+    and the one before. Always between min_interval_s and max_interval_s."""
+    plan = arch_plan.with_defaults(plan)
+    low, high = plan["min_interval_s"], plan["max_interval_s"]
+    pending = _pending(plan, result)
+    if not pending and plan["split"] is None:
+        return now + high, "nothing left in the plan"
+    if not pending:
+        return now + high, "every planned buy is done"
+    balances, rates = result.get("balances") or {}, _rates(prev, result)
+    best, why = None, "no cost in the plan, or no income measured yet"
+    for buy, _level in pending:
+        cost = buy.get("cost")
+        if not cost:
+            continue
+        have = float(balances.get(cost["currency"], 0) or 0)
+        short = float(cost["amount"]) - have
+        if short <= 0:
+            best, why = 0.0, f"row {buy['row']} is affordable now"
+            break
+        rate = rates.get(cost["currency"])
+        if not rate or rate <= 0:
+            continue
+        wait = short / rate
+        if best is None or wait < best:
+            best, why = wait, (f"row {buy['row']} needs {short:.4g} more {cost['currency']} "
+                               f"at {rate * 3600:.3g}/h")
+    if best is None:
+        return now + min(max(low, 3600), high), why
+    return now + min(max(low, best), high), why
+
+
+def _rates(prev, result):
+    """{currency: per second} from the balances of the previous run and this
+    one. Only rises count: a buy spends the balance."""
+    if not prev or prev.get("ts") is None or not prev.get("balances"):
+        return {}
+    dt = float(result.get("ts", 0)) - float(prev["ts"])
+    if dt < 300:                    # too short to measure anything useful
+        return {}
+    out = {}
+    for key, value in (result.get("balances") or {}).items():
+        before = prev["balances"].get(key)
+        try:
+            gain = float(value) - float(before)
+        except (TypeError, ValueError):
+            continue
+        if gain > 0:
+            out[key] = gain / dt
+    return out
+
+
+def due(now=None, out_dir=None):
+    """(True/False, why) for the accrual tick: has the plan work to do and is
+    the time the last run worked out reached? A changed plan is always due."""
+    now = time.time() if now is None else now
+    plan = arch_plan.current()
+    if not plan["enabled"]:
+        return False, "the plan is switched off"
+    if not plan["buys"] and plan["split"] is None:
+        return False, "the plan is empty"
+    last = previous(out_dir)
+    if not last:
+        return True, "no run yet"
+    if last.get("revision") != arch_plan.revision(plan):
+        return True, "the plan changed"
+    when = last.get("next_due_ts")
+    if not when:
+        return True, "no time worked out by the last run"
+    if now < float(when):
+        left = (float(when) - now) / 60.0
+        return False, f"{left:.0f} min to go ({last.get('next_due_reason', '')})".strip()
+    return True, last.get("next_due_reason") or "due"
+
+
+# --- the result file ----------------------------------------------------------
+
+def _dir(out_dir=None):
+    return Path(out_dir) if out_dir else OUT_DIR
+
+
+def latest_path(out_dir=None):
+    path = _dir(out_dir) / "apply_latest.json"
+    return path if path.is_file() else None
+
+
+def previous(out_dir=None):
+    """The record of the last run, or None."""
+    from config.json_store import read_json
+    path = latest_path(out_dir)
+    if path is None:
+        return None
+    try:
+        data = read_json(path)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def save(result, now=None, out_dir=None) -> Path:
+    out = _dir(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now if now is not None else time.time()))
+    path = out / f"apply_{stamp}.json"
+    atomic_write_json(path, result)
+    atomic_write_json(out / "apply_latest.json", result)
+    old = sorted(p for p in out.glob("apply_2*.json"))
+    for gone in old[:-RESULTS_KEEP]:
+        try:
+            gone.unlink()
+        except OSError:
+            pass
+    return path

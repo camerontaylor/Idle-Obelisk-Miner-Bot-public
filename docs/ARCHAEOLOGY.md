@@ -1210,6 +1210,10 @@ Verdict: **spend about half an hour on 18/32/0/0/0, bank stage 30, then respec
 to 18/8/1/0/23 and farm.** Do not buy rows 37 or 38 with the mythic; they stay
 unlocked and worthless until row 36 is much deeper.
 
+## Enacting a Plan in Game
+
+Since 2026-12-25 the bot can set the stat split and buy the upgrade rows itself, from a plan written by whoever did the maths: [ARCH_PLAN.md](ARCH_PLAN.md) (`config/arch_plan.json`, the `arch_apply` workflow, `tools/arch_plan.py`). The numbers below are what such a plan should contain; that file is how it reaches the game.
+
 ## How to Re-run the Optimization
 
 Since 2026-12-20 step 2 and 3 can be replaced by the `arch_read` workflow

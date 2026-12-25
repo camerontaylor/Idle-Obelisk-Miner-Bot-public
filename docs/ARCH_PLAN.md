@@ -1,0 +1,150 @@
+# The Archaeology Plan: Buying Upgrades and Setting Stats
+
+Built 2026-12-25 (owner request: "Create the ability to adjust stats and do
+upgrades according to a plan or schedule ... It should be able to be
+configured or run by an agent simply").
+
+The bot does not work out what to buy. Whoever does the maths —
+`tools/arch_optimizer.py`, an agent, the owner — writes a **plan**, and the
+bot enacts it: it sets the stat split and buys the listed upgrade rows when
+the fragments are there. The research behind the numbers is
+[ARCHAEOLOGY.md](ARCHAEOLOGY.md); this file is the mechanism.
+
+| Piece | Where |
+|---|---|
+| The plan and its checks | `config/arch_plan.py`, `config/arch_plan.json` |
+| The taps | `features/arch_actions.py` |
+| The workflow step | `arch_apply` (`features/workflows.py`) |
+| The workflow | `Archaeology: enact the plan` (`config/config_workflows.py`) |
+| The API | `GET/PUT/PATCH /api/arch/plan` (`web/arch_api.py`) |
+| The command line | `tools/arch_plan.py` |
+| The result of each run | `temp/archaeology/apply_latest.json` (+ 20 timestamped copies) |
+
+Reading the same screens is the older, separate `arch_read` workflow
+(`features/archaeology.py`), whose geometry and readers this builds on.
+
+## The plan
+
+`config/arch_plan.json` (git ignores every JSON file; the plan is local, like
+`build_targets.json`). It is read again whenever it changes — no restart, no
+reload. A file that does not validate is **not used**: the last good plan
+stays active and the error shows in `GET /api/arch/plan` and in the log.
+
+```json
+{
+  "help": "docs/ARCH_PLAN.md",
+  "plan": {
+    "enabled": true,
+    "dry_run": false,
+    "allow_gems": false,
+    "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23},
+    "max_buys_per_run": 25,
+    "min_interval_s": 1800,
+    "max_interval_s": 43200,
+    "note": "level 50 plan, 2026-12-25",
+    "buys": [
+      {"row": 22, "level": 8, "cost": {"currency": "epic", "amount": 68}, "note": "Flurry"},
+      {"row": 29, "level": 3, "cost": {"currency": "legendary", "amount": 33}},
+      {"row": 36, "level": 20, "cost": {"currency": "mythic", "amount": 38}, "note": "the mythic sink"}
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `enabled` | Nothing is enacted while this is false. Default false. |
+| `dry_run` | Read and log what it would tap, tap nothing. |
+| `allow_gems` | Required before a gem row (3, 4, 5) may be listed at all: gems are a currency the rest of the bot spends too, so a plan that wants them says so explicitly (owner 2026-12-25). |
+| `split` | The five stats, or `null` to leave the stat points alone. |
+| `buys` | Ordered `{row, level}`: buy that engine row up to that level. `row` is the engine numbering of `features/archaeology.ROWS`, the same numbers `tools/arch_optimizer.py` uses; `level` may not exceed the row's cap. |
+| `cost` | Optional, informational: what the remaining levels are expected to take altogether. It is **never** used to decide what to pay (the game's own buy button decides that) — only to work out when to look again. |
+| `max_buys_per_run` | Levels bought in one run, default 25. |
+| `min/max_interval_s` | The floor and ceiling on the wait between accrual checks (30 min and 12 h by default). |
+
+## How it runs
+
+Two ways in, one workflow:
+
+* **On demand** — the dashboard's Run button, `wf_run:arch_apply`, or
+  `tools/arch_plan.py run`. The plan is enacted at once.
+* **The accrual tick** — the workflow's half-hourly trigger. It does nothing
+  until the income measured between the last two runs says the cheapest
+  unfinished buy can be afforded by now; a changed plan is always due. The
+  gate costs no screenshot and no lock: when it is not due the step returns
+  before it touches the game.
+
+A run: mine → main menu → Archaeology → Upgrades → scroll to the top → set
+the split → walk down the list buying → back to the mine. It takes the
+in-game action lock like any workflow and gives way to "Pause after current".
+
+### Why it cannot run away
+
+Every tap is checked against the frame it was decided on, and verified
+afterwards:
+
+* a row is bought only when its own panel was identified in that frame, and
+  only through the buy button at `(730, panel top + 83)`;
+* the button's **mean red** says whether the cost is affordable — lit
+  144–161, dark 78–93 on the frames of 2026-12-25, the same `LIT_MIN_RED` of
+  125 that `features/targets.py` uses for the game's other Buy buttons. A
+  dark button is left alone, so the bot never taps a purchase it cannot pay
+  for;
+* after a buy the level box must show one more (or the row must have vanished
+  at its cap, which is how the game hides a maxed row). A tap that changes
+  nothing **stops that row** instead of being repeated;
+* stats: points are freed with the minus buttons before any are spent, a plan
+  asking for more points than the account has is refused whole, each tap must
+  move the value by one, and a dark button or a tap that does nothing stops
+  that stat;
+* the Archaeology page is re-checked before every tap, there is a per-run buy
+  budget, and the run always tries to end on the mine.
+
+Worst case for a wrong assumption is therefore one wasted tap on a known
+button, and a failure line in the result file.
+
+## Using it from an agent
+
+```bash
+# what the plan is, when it is next due, the last read and the last run
+uv run python tools/arch_plan.py show
+
+# write a plan (replaces the buy list)
+uv run python tools/arch_plan.py set --split 18/8/1/0/23 \
+    --buy 22:8:epic:68 --buy 29:3:legendary:33 --buy 36:20:mythic:38 --enable
+
+# enact it now and wait for the result
+uv run python tools/arch_plan.py run --wait 300
+```
+
+The scheduled loop an agent runs is:
+
+1. `curl -s -X POST localhost:6001/api/command -d '{"cmd":"wf_run:arch_read"}'`
+   (owner-authorised) and wait for `temp/archaeology/latest.json`;
+2. `uv run python tools/arch_optimizer.py --from-game ...` to work out the
+   split and the upgrade order;
+3. `tools/arch_plan.py set ...` to write what it decided;
+4. `tools/arch_plan.py run` to have it enacted, or leave the accrual tick to
+   do it when the fragments are there;
+5. read `temp/archaeology/apply_latest.json` (or `GET /api/arch/plan`) and
+   report.
+
+`GET /api/arch/plan` answers with the plan, its revision, whether the tick is
+due and why, the last read and the last run; `PUT` replaces the plan, `PATCH`
+changes single fields (`null` restores a default).
+
+## Open items
+
+* No dashboard view yet: the plan is edited through the API, the CLI or the
+  file. The Targets tab is the model to copy if one is wanted.
+* Gem buying is built and tested but not authorised: no plan sets
+  `allow_gems` yet (owner 2026-12-25: "The initial setup will not include
+  gems just yet").
+* `cost` is written by hand (or by the agent) from the row's buy button. The
+  bot does not read the cost text, only whether the button is lit.
+* The accrual estimate uses the fragment balances of two consecutive runs. It
+  is a rough rate: a run that spends fragments shows no income for that
+  currency, and the estimate then falls back to an hour.
+* `features/archaeology.py` has no entries for the stage 28/30/32 rows
+  (37/38/39), so a read — and therefore a plan naming them — is not possible
+  until they are added.

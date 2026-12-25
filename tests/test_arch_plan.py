@@ -1,0 +1,615 @@
+"""The Archaeology plan (config/arch_plan.py) and its enactment
+(features/arch_actions.py): the plan file and its checks, the button geometry
+on frames recorded 2026-12-25, the tap loops on a fake list that follows the
+taps, and when the accrual tick is due."""
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cv2
+
+os.environ.setdefault("OBELISK_NO_DEVICE", "1")
+
+from config import arch_plan  # noqa: E402
+from features import arch_actions as act  # noqa: E402
+from features import archaeology as arch  # noqa: E402
+
+DATA = Path(__file__).resolve().parent / "data" / "archaeology"
+
+GOOD = {"enabled": True, "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23},
+        "buys": [{"row": 22, "level": 8, "cost": {"currency": "epic", "amount": 68}},
+                 {"row": 36, "level": 20, "note": "the mythic sink"}]}
+
+
+class PlanTests(unittest.TestCase):
+    def test_a_good_plan_passes(self):
+        self.assertEqual(arch_plan.validate(GOOD), GOOD)
+
+    def test_defaults_are_valid_and_inert(self):
+        plan = arch_plan.with_defaults(arch_plan.validate(arch_plan.DEFAULT_PLAN))
+        self.assertFalse(plan["enabled"])
+        self.assertFalse(plan["allow_gems"])
+        self.assertEqual(plan["buys"], [])
+        self.assertIsNone(plan["split"])
+
+    def test_unknown_row_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "unknown upgrade row"):
+            arch_plan.validate({"buys": [{"row": 99, "level": 1}]})
+
+    def test_level_above_the_cap_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "caps at 10"):
+            arch_plan.validate({"buys": [{"row": 22, "level": 11}]})
+
+    def test_a_row_listed_twice_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "listed twice"):
+            arch_plan.validate({"buys": [{"row": 22, "level": 8}, {"row": 22, "level": 9}]})
+
+    def test_gem_rows_need_the_authorisation(self):
+        with self.assertRaisesRegex(ValueError, "allow_gems"):
+            arch_plan.validate({"buys": [{"row": 3, "level": 8}]})
+        arch_plan.validate({"allow_gems": True, "buys": [{"row": 3, "level": 8}]})
+
+    def test_split_must_be_all_five_stats(self):
+        with self.assertRaisesRegex(ValueError, "expected exactly"):
+            arch_plan.validate({"split": {"Str": 1}})
+        with self.assertRaisesRegex(ValueError, "whole number"):
+            arch_plan.validate({"split": {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": -1}})
+        arch_plan.validate({"split": None})
+
+    def test_cost_is_checked(self):
+        with self.assertRaisesRegex(ValueError, "currency"):
+            arch_plan.validate({"buys": [{"row": 22, "level": 8,
+                                          "cost": {"currency": "wood", "amount": 1}}]})
+        with self.assertRaisesRegex(ValueError, "positive number"):
+            arch_plan.validate({"buys": [{"row": 22, "level": 8,
+                                          "cost": {"currency": "epic", "amount": 0}}]})
+
+    def test_unknown_fields_are_named(self):
+        with self.assertRaisesRegex(ValueError, "plan.wibble"):
+            arch_plan.validate({"wibble": 1})
+        with self.assertRaisesRegex(ValueError, r"buys\[0\].wibble"):
+            arch_plan.validate({"buys": [{"row": 22, "level": 8, "wibble": 1}]})
+
+    def test_intervals_must_agree(self):
+        with self.assertRaisesRegex(ValueError, "min_interval_s"):
+            arch_plan.validate({"min_interval_s": 7200, "max_interval_s": 3600})
+
+    def test_revision_follows_what_is_asked_for(self):
+        first = arch_plan.revision(GOOD)
+        self.assertEqual(first, arch_plan.revision(dict(GOOD, note="a note")))
+        self.assertNotEqual(first, arch_plan.revision(dict(GOOD, buys=[{"row": 22, "level": 9}])))
+
+
+class PlanFileTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        arch_plan.PATH = str(Path(self._tmp.name) / "arch_plan.json")
+        arch_plan._cache.update(stamp=None, plan=None, error="")
+
+    def tearDown(self):
+        arch_plan.PATH = None
+        arch_plan._cache.update(stamp=None, plan=None, error="")
+        self._tmp.cleanup()
+
+    def test_save_and_load_round_trip(self):
+        arch_plan.save(GOOD)
+        loaded = arch_plan.load()
+        self.assertEqual(loaded["buys"], GOOD["buys"])
+        self.assertEqual(loaded["split"], GOOD["split"])
+        self.assertIn("updated_at", loaded)
+        self.assertEqual(arch_plan.error(), "")
+        text = Path(arch_plan.PATH).read_text()
+        self.assertIn('"help": "docs/ARCH_PLAN.md"', text)
+        self.assertEqual(len([ln for ln in text.splitlines() if '"row"' in ln]), 2)
+
+    def test_no_file_means_the_defaults(self):
+        self.assertEqual(arch_plan.load(), arch_plan.validate(arch_plan.DEFAULT_PLAN))
+
+    def test_a_broken_file_keeps_the_last_good_plan(self):
+        arch_plan.save(GOOD)
+        Path(arch_plan.PATH).write_text('{"plan": {"buys": [{"row": 99, "level": 1}]}}')
+        self.assertEqual(arch_plan.load()["buys"], GOOD["buys"])
+        self.assertIn("unknown upgrade row", arch_plan.error())
+
+    def test_update_is_refused_while_the_file_is_broken(self):
+        arch_plan.save(GOOD)
+        Path(arch_plan.PATH).write_text("not json")
+        with self.assertRaises(ValueError):
+            arch_plan.update({"enabled": False})
+
+    def test_update_sets_and_clears_fields(self):
+        arch_plan.save(GOOD)
+        arch_plan.update({"enabled": False, "note": "later"})
+        self.assertFalse(arch_plan.current()["enabled"])
+        arch_plan.update({"note": None})
+        self.assertEqual(arch_plan.current()["note"], "")
+        arch_plan.update({"split": None})
+        self.assertIsNone(arch_plan.current()["split"])
+
+
+class ButtonTests(unittest.TestCase):
+    """The lit test on the frames of 2026-12-25 (read 07:50): 124 common,
+    72.37 rare, 144 epic, 43.04 legendary, 0.29 mythic, 6 gems."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.list_frame = cv2.imread(str(DATA / "upgrades_buy_mixed.png"))
+        cls.top_frame = cv2.imread(str(DATA / "stats_top_2026-12-25.png"))
+        assert cls.list_frame is not None and cls.top_frame is not None
+
+    def test_affordable_rows_are_lit(self):
+        # row 20 cost 193.22 epic (have 144), 21 159.74 epic, 28 43.34 legendary (have 43.04)
+        # -> dark; row 22 18.66 epic, 29 9 legendary, 30 12 legendary -> lit.
+        lit = {}
+        for r in arch.read_rows(self.list_frame):
+            if r.get("row") is not None:
+                lit[r["row"]] = act.buy_lit(self.list_frame, r["top"])
+        self.assertEqual(lit, {20: False, 21: False, 22: True, 28: False, 29: True, 30: True})
+
+    def test_the_buy_point_is_inside_the_button(self):
+        for r in arch.read_rows(self.list_frame):
+            x1, y1, x2, y2 = act.buy_box(r["top"])
+            self.assertTrue(x1 < act.BUY_X < x2, r)
+            self.assertTrue(y1 < r["top"] + act.BUY_DY < y2, r)
+
+    def test_stat_buttons_are_lit_only_when_they_do_something(self):
+        top = arch.stat_points_top(self.top_frame)
+        split, unspent, _failed = arch.read_split(self.top_frame)
+        self.assertEqual((split, unspent), ({"Str": 20, "Agi": 2, "Per": 3, "Int": 0, "Luck": 25}, 0))
+        minus = [act.stat_button_lit(self.top_frame, top, i, plus=False) for i in range(5)]
+        plus = [act.stat_button_lit(self.top_frame, top, i, plus=True) for i in range(5)]
+        self.assertEqual(minus, [True, True, True, False, True])    # Intellect is at 0
+        self.assertEqual(plus, [False] * 5)                         # no unspent points
+
+
+class FakeList:
+    """A list that follows the taps: stat values and row levels change as the
+    real screens do, including a row vanishing once it is maxed."""
+
+    STAT_TOP = 235
+
+    def __init__(self, split=None, unspent=0, rows=None, affordable=None, dead_minus=(),
+                 stuck_rows=(), stuck_stats=()):
+        self.split = dict(split or {"Str": 20, "Agi": 2, "Per": 3, "Int": 0, "Luck": 25})
+        self.unspent = unspent
+        self.rows = dict(rows or {})            # row -> [level, cap]
+        self.affordable = set(self.rows) if affordable is None else set(affordable)
+        self.dead_minus, self.stuck_rows, self.stuck_stats = set(dead_minus), set(stuck_rows), set(stuck_stats)
+        self.taps, self.swipes, self.scrolled = [], [], 0
+
+    # --- what the readers see
+    def screen(self):
+        return "frame"
+
+    def read_split(self, _img):
+        return dict(self.split), self.unspent, []
+
+    def read_rows(self, _img):
+        out, top = [], 300
+        for row in sorted(self.rows):
+            level, cap = self.rows[row]
+            if level >= cap:
+                continue                        # the game hides a maxed row
+            out.append({"top": top, "row": row, "level": level, "max": cap, "kind": "fragment"})
+            top += 190
+        return out
+
+    def buy_lit(self, _img, top):
+        for r in self.read_rows(None):
+            if r["top"] == top:
+                return r["row"] in self.affordable
+        raise AssertionError(f"lit test on a panel that is not there: {top}")
+
+    def stat_button_lit(self, _img, _top, index, plus):
+        key = arch.STAT_KEYS[index]
+        if plus:
+            return self.unspent > 0
+        return self.split[key] > 0 and key not in self.dead_minus
+
+    # --- what the taps do
+    def tap(self, x, y):
+        self.taps.append((int(x), int(y)))
+        if x in (act.MINUS_X, act.PLUS_X):
+            index = (y - act.STAT_BUTTON_DY - self.STAT_TOP) // act.STAT_PITCH
+            key = arch.STAT_KEYS[int(index)]
+            if key in self.stuck_stats:
+                return
+            if x == act.MINUS_X and self.split[key] > 0:
+                self.split[key] -= 1
+                self.unspent += 1
+            elif x == act.PLUS_X and self.unspent > 0:
+                self.split[key] += 1
+                self.unspent -= 1
+            return
+        if x == act.BUY_X:
+            for r in self.read_rows(None):
+                if r["top"] + act.BUY_DY == y:
+                    if r["row"] in self.stuck_rows or r["row"] not in self.affordable:
+                        return
+                    self.rows[r["row"]][0] += 1
+                    return
+            raise AssertionError(f"buy tap on a panel that is not there: {(x, y)}")
+        raise AssertionError(f"unexpected tap {(x, y)}")
+
+    def swipe(self, direction, area, distance, ms):
+        self.swipes.append(direction)
+        self.scrolled += 1
+
+    # --- the patches the actuator needs
+    def patches(self):
+        return [
+            mock.patch.object(arch, "read_split", self.read_split),
+            mock.patch.object(arch, "read_rows", self.read_rows),
+            mock.patch.object(arch, "stat_points_top", lambda _i: self.STAT_TOP),
+            mock.patch.object(arch, "_on_arch", lambda _i: True),
+            mock.patch.object(arch, "popup_open", lambda _i: False),
+            mock.patch.object(arch, "_signature", lambda _i: tuple(sorted(self.rows)) + (self.scrolled,)),
+            mock.patch.object(arch, "_settled", lambda s, _sl, _c=None: s()),
+            mock.patch.object(act, "buy_lit", self.buy_lit),
+            mock.patch.object(act, "stat_button_lit", self.stat_button_lit),
+        ]
+
+
+class _Fake(unittest.TestCase):
+    def run_with(self, game, work):
+        for patch in game.patches():
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.logs = []
+        return work(lambda m: self.logs.append(m))
+
+
+class SplitTests(_Fake):
+    def apply(self, game, target, **kw):
+        return self.run_with(game, lambda log: act.apply_split(
+            game.screen, game.tap, lambda _s: None, target, log, **kw))
+
+    def test_points_are_freed_before_they_are_spent(self):
+        game = FakeList()
+        target = {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23}
+        record = self.apply(game, target)
+        self.assertEqual(game.split, target)
+        self.assertEqual(record["after"], target)
+        self.assertEqual(record["failed"], [])
+        self.assertTrue(record["changed"])
+        self.assertEqual(record["taps"], 12)        # 2 + 2 + 2 down, 6 up
+        first_plus = next(i for i, (x, _y) in enumerate(game.taps) if x == act.PLUS_X)
+        self.assertTrue(all(x == act.MINUS_X for x, _y in game.taps[:first_plus]))
+
+    def test_a_plan_needing_more_points_than_the_account_has_is_refused(self):
+        game = FakeList()
+        record = self.apply(game, {"Str": 30, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
+        self.assertEqual(game.taps, [])
+        self.assertIn("the account has 50", record["skipped"])
+
+    def test_nothing_to_do(self):
+        game = FakeList()
+        record = self.apply(game, dict(game.split))
+        self.assertEqual(game.taps, [])
+        self.assertEqual(record["skipped"], "already set")
+
+    def test_a_dark_minus_stops_that_stat(self):
+        game = FakeList(dead_minus={"Str"})
+        record = self.apply(game, {"Str": 18, "Agi": 2, "Per": 3, "Int": 0, "Luck": 25})
+        self.assertEqual(game.taps, [])
+        self.assertIn("minus button is dark", record["failed"][0])
+
+    def test_a_tap_that_changes_nothing_stops_after_one(self):
+        game = FakeList(stuck_stats={"Str"})
+        record = self.apply(game, {"Str": 18, "Agi": 2, "Per": 3, "Int": 0, "Luck": 25})
+        self.assertEqual(len(game.taps), 1)
+        self.assertIn("changed nothing", record["failed"][0])
+
+    def test_dry_run_taps_nothing(self):
+        game = FakeList()
+        target = {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23}
+        record = self.apply(game, target, dry_run=True)
+        self.assertEqual(game.taps, [])
+        self.assertEqual(record["skipped"], "dry run")
+        self.assertEqual(game.split, FakeList().split)
+
+    def test_the_stat_points_line_must_be_at_the_top(self):
+        game = FakeList()
+        game.STAT_TOP = 900         # the list has scrolled away from the stat panels
+        with self.assertRaises(act.ApplyError):
+            self.apply(game, {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
+
+
+class BuyTests(_Fake):
+    def apply(self, game, wanted, **kw):
+        return self.run_with(game, lambda log: act.apply_buys(
+            game.screen, game.tap, game.swipe, lambda _s: None, wanted, log, **kw))
+
+    def test_rows_are_bought_up_to_the_planned_level(self):
+        game = FakeList(rows={22: [5, 10], 29: [0, 10]})
+        out = self.apply(game, {22: 8, 29: 3})
+        self.assertEqual(game.rows, {22: [8, 10], 29: [3, 10]})
+        self.assertEqual([(r["row"], r["bought"]) for r in out], [(22, 3), (29, 3)])
+
+    def test_a_row_that_cannot_be_afforded_is_left_alone(self):
+        game = FakeList(rows={20: [16, 25], 22: [5, 10]}, affordable={22})
+        out = self.apply(game, {20: 20, 22: 6})
+        self.assertEqual(game.rows[20], [16, 25])
+        self.assertEqual([r["stopped"] for r in out if r["row"] == 20], ["cost not affordable"])
+        self.assertEqual(game.rows[22], [6, 10])
+
+    def test_a_buy_that_does_not_take_stops_that_row(self):
+        game = FakeList(rows={22: [5, 10]}, stuck_rows={22})
+        out = self.apply(game, {22: 8})
+        self.assertEqual(len(game.taps), 1)
+        self.assertIn("changed nothing", out[0]["stopped"])
+
+    def test_the_run_budget_is_kept(self):
+        game = FakeList(rows={22: [0, 10]})
+        out = self.apply(game, {22: 10}, max_buys=4)
+        self.assertEqual(game.rows[22], [4, 10])
+        self.assertEqual(out[0]["stopped"], "run budget spent")
+
+    def test_a_row_maxed_by_the_last_buy_counts_as_bought(self):
+        game = FakeList(rows={22: [9, 10]})
+        out = self.apply(game, {22: 10})
+        self.assertEqual(game.rows[22], [10, 10])       # the row is hidden from now on
+        self.assertEqual(out[0]["bought"], 1)
+
+    def test_a_row_that_is_not_in_the_list_is_reported(self):
+        game = FakeList(rows={22: [5, 10]})
+        out = self.apply(game, {36: 20})
+        self.assertEqual(game.taps, [])
+        self.assertEqual(out[0]["stopped"], "row not found in the list")
+
+    def test_dry_run_taps_nothing(self):
+        game = FakeList(rows={22: [5, 10]})
+        out = self.apply(game, {22: 8}, dry_run=True)
+        self.assertEqual(game.taps, [])
+        self.assertEqual(game.rows[22], [5, 10])
+        self.assertEqual(out[0]["stopped"], "dry run")
+
+    def test_the_list_is_only_scrolled_while_rows_are_missing(self):
+        game = FakeList(rows={22: [5, 10]})
+        self.apply(game, {22: 8})
+        self.assertEqual(game.swipes, [])
+
+
+class DueTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def plan(self, **kw):
+        return arch_plan.with_defaults(dict(GOOD, **kw))
+
+    def test_an_affordable_row_means_the_shortest_wait(self):
+        plan = self.plan()
+        result = {"ts": 1000, "balances": {"epic": 100}, "buys": [{"row": 22, "from": 5, "bought": 0}]}
+        when, why = act.next_due(plan, result, None, 1000)
+        self.assertEqual(when, 1000 + plan["min_interval_s"])
+        self.assertIn("affordable now", why)
+
+    def test_the_wait_comes_from_the_measured_income(self):
+        plan = self.plan(min_interval_s=60)
+        prev = {"ts": 0, "balances": {"epic": 8}}
+        result = {"ts": 3600, "balances": {"epic": 44}, "buys": [{"row": 22, "from": 5, "bought": 0}]}
+        when, why = act.next_due(plan, result, prev, 3600)
+        self.assertAlmostEqual(when - 3600, (68 - 44) / (36 / 3600), places=0)
+        self.assertIn("36/h", why)
+
+    def test_without_income_it_falls_back_to_an_hour(self):
+        plan = self.plan(min_interval_s=60)
+        result = {"ts": 100, "balances": {"epic": 1}, "buys": [{"row": 22, "from": 5, "bought": 0}]}
+        when, _why = act.next_due(plan, result, None, 100)
+        self.assertEqual(when, 100 + 3600)
+
+    def test_a_finished_plan_waits_the_longest(self):
+        plan = self.plan(buys=[{"row": 22, "level": 8}])
+        result = {"ts": 0, "balances": {}, "buys": [{"row": 22, "from": 5, "bought": 3}]}
+        when, why = act.next_due(plan, result, None, 0)
+        self.assertEqual(when, plan["max_interval_s"])
+        self.assertIn("done", why)
+
+    def test_due_needs_a_switched_on_plan(self):
+        with mock.patch.object(arch_plan, "current", lambda: self.plan(enabled=False)):
+            self.assertEqual(act.due(now=0, out_dir=self.out)[0], False)
+        with mock.patch.object(arch_plan, "current", lambda: self.plan(buys=[], split=None)):
+            self.assertEqual(act.due(now=0, out_dir=self.out)[0], False)
+
+    def test_due_waits_for_the_time_the_last_run_worked_out(self):
+        plan = self.plan()
+        act.save({"revision": arch_plan.revision(plan), "next_due_ts": 5000,
+                  "next_due_reason": "row 22 needs 24 more epic"}, now=0, out_dir=self.out)
+        with mock.patch.object(arch_plan, "current", lambda: plan):
+            self.assertFalse(act.due(now=4000, out_dir=self.out)[0])
+            self.assertTrue(act.due(now=5001, out_dir=self.out)[0])
+
+    def test_a_changed_plan_is_due_at_once(self):
+        plan = self.plan()
+        act.save({"revision": "stale", "next_due_ts": 1e12}, now=0, out_dir=self.out)
+        with mock.patch.object(arch_plan, "current", lambda: plan):
+            ok, why = act.due(now=0, out_dir=self.out)
+        self.assertTrue(ok)
+        self.assertEqual(why, "the plan changed")
+
+    def test_results_are_kept_but_not_for_ever(self):
+        for i in range(act.RESULTS_KEEP + 5):
+            act.save({"ts": i}, now=time.time() + i * 86400, out_dir=self.out)
+        self.assertEqual(len(list(self.out.glob("apply_2*.json"))), act.RESULTS_KEEP)
+        self.assertTrue((self.out / "apply_latest.json").is_file())
+
+
+class PlanRunTests(unittest.TestCase):
+    """apply_plan as a whole, with the navigation stubbed out."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_a_switched_off_plan_taps_nothing(self):
+        taps = []
+        out = act.apply_plan(lambda: "frame", lambda x, y: taps.append((x, y)),
+                             lambda *a: None, lambda _s: None, lambda _m: None,
+                             plan={"enabled": False}, now=0, out_dir=self.out)
+        self.assertTrue(out["ok"])
+        self.assertEqual(taps, [])
+        self.assertIsNone(out["path"])
+
+    def test_an_empty_plan_taps_nothing(self):
+        taps = []
+        out = act.apply_plan(lambda: "frame", lambda x, y: taps.append((x, y)),
+                             lambda *a: None, lambda _s: None, lambda _m: None,
+                             plan={"enabled": True}, now=0, out_dir=self.out)
+        self.assertTrue(out["ok"])
+        self.assertEqual(taps, [])
+
+    def test_not_on_the_mine_is_an_error(self):
+        from features import ui_nav
+        with mock.patch.object(ui_nav, "where", lambda _i: "shop"), \
+                mock.patch.object(ui_nav, "back_to_mine", lambda *a, **k: "shop"):
+            out = act.apply_plan(lambda: "frame", lambda x, y: None, lambda *a: None,
+                                 lambda _s: None, lambda _m: None, plan=dict(GOOD),
+                                 now=0, out_dir=self.out)
+        self.assertFalse(out["ok"])
+        self.assertIn("not on the mine", out["error"])
+
+    def test_a_whole_run_buys_sets_and_saves(self):
+        from features import ui_nav
+        game = FakeList(rows={22: [5, 10], 36: [3, 20]})
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", lambda *a, **k: ("frame", True)),
+            mock.patch.object(arch, "_scroll_to_top", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "read_header", lambda _i: ({"epic": 100.0, "mythic": 2.0}, [])),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        plan = dict(GOOD, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23},
+                    buys=[{"row": 22, "level": 8, "cost": {"currency": "epic", "amount": 68}},
+                          {"row": 36, "level": 5}])
+        out = act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                             plan=plan, now=0, out_dir=self.out)
+        self.assertTrue(out["ok"], out["error"])
+        self.assertEqual(game.rows, {22: [8, 10], 36: [5, 20]})
+        self.assertEqual(game.split, plan["split"])
+        saved = json.loads((self.out / "apply_latest.json").read_text())
+        self.assertEqual(saved["ended_on"], "mine")
+        self.assertEqual([(b["row"], b["bought"]) for b in saved["buys"]], [(22, 3), (36, 2)])
+        self.assertEqual(saved["failed"], [])
+        self.assertEqual(saved["revision"], arch_plan.revision(plan))
+        self.assertGreater(saved["next_due_ts"], 0)
+
+
+class ApiTests(unittest.TestCase):
+    """/api/arch/plan: what an agent uses to read and write the plan."""
+
+    def setUp(self):
+        from flask import Flask
+        from web import arch_api
+        self._tmp = tempfile.TemporaryDirectory()
+        arch_plan.PATH = str(Path(self._tmp.name) / "arch_plan.json")
+        arch_plan._cache.update(stamp=None, plan=None, error="")
+        app = Flask(__name__)
+        app.register_blueprint(arch_api.arch_bp)
+        self.client = app.test_client()
+        patch = mock.patch.object(arch_api, "_log", lambda _t: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+        out = mock.patch.object(act, "OUT_DIR", Path(self._tmp.name))
+        out.start()
+        self.addCleanup(out.stop)
+
+    def tearDown(self):
+        arch_plan.PATH = None
+        arch_plan._cache.update(stamp=None, plan=None, error="")
+        self._tmp.cleanup()
+
+    def get(self):
+        answer = self.client.get("/api/arch/plan")
+        self.assertEqual(answer.status_code, 200, answer.data)
+        return answer.get_json()
+
+    def test_get_describes_an_empty_plan(self):
+        body = self.get()
+        self.assertTrue(body["ok"])
+        self.assertFalse(body["plan"]["enabled"])
+        self.assertFalse(body["due"])
+        self.assertEqual(body["error"], "")
+
+    def test_put_replaces_and_patch_changes(self):
+        answer = self.client.put("/api/arch/plan", json={"plan": GOOD})
+        self.assertEqual(answer.status_code, 200, answer.data)
+        body = answer.get_json()
+        self.assertEqual(body["plan"]["split"], GOOD["split"])
+        self.assertEqual(len(body["plan"]["buys"]), 2)
+        self.assertTrue(body["due"])            # a switched-on plan with no run yet
+        body = self.client.patch("/api/arch/plan", json={"enabled": False}).get_json()
+        self.assertFalse(body["plan"]["enabled"])
+
+    def test_a_refused_plan_changes_nothing(self):
+        self.client.put("/api/arch/plan", json=GOOD)
+        answer = self.client.put("/api/arch/plan", json={"buys": [{"row": 3, "level": 9}]})
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("allow_gems", answer.get_json()["error"])
+        self.assertEqual(len(self.get()["plan"]["buys"]), 2)
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_the_workflow_is_off_by_default_and_valid(self):
+        import config.config_workflows as cfg_wf
+        from config.validation import validate_workflows
+        wf = cfg_wf._DEFAULT_WORKFLOWS["arch_apply"]
+        self.assertFalse(wf["enabled_default"])
+        self.assertEqual(wf["triggers"], [{"every_s": 1800}])
+        self.assertTrue(any(step.get("type") == "arch_apply" and step.get("accrual")
+                            for step in wf["steps"]))
+        validate_workflows({"arch_apply": wf})
+
+    def test_the_step_is_registered(self):
+        from features import workflows
+        self.assertIn("arch_apply", workflows._STEP_EXECUTORS)
+
+    def test_the_accrual_gate_skips_without_touching_the_game(self):
+        from features import workflows
+        with mock.patch.object(act, "due", lambda: (False, "20 min to go")), \
+                mock.patch.object(workflows, "_current_run_origin", lambda *a, **k: "timer"), \
+                mock.patch.object(workflows, "_game_io",
+                                  side_effect=AssertionError("the game must not be touched")):
+            self.assertTrue(workflows._step_arch_apply({"accrual": True}, {"name": "w"}))
+
+    def test_a_manual_run_ignores_the_gate(self):
+        from features import workflows
+        seen = {}
+        with mock.patch.object(act, "due", lambda: (False, "20 min to go")), \
+                mock.patch.object(workflows, "_current_run_origin", lambda *a, **k: "manual"), \
+                mock.patch.object(act, "apply_plan",
+                                  lambda *a, **k: seen.setdefault("ran", True) and None or
+                                  {"ok": True, "path": "p", "ended_on": "mine",
+                                   "result": {"buys": [], "split": None, "failed": [],
+                                              "balances": {}}}), \
+                mock.patch.object(workflows, "_game_io",
+                                  return_value=(lambda: None, lambda x, y: None, lambda s: None)):
+            self.assertTrue(workflows._step_arch_apply({"accrual": True}, {"name": "w"}))
+        self.assertTrue(seen.get("ran"))
+
+    def test_a_failed_run_fails_the_step_unless_optional(self):
+        from features import workflows
+        answer = {"ok": False, "error": "not on the mine (shop)", "path": None,
+                  "ended_on": "shop", "result": {"buys": [], "split": None, "failed": [], "balances": {}}}
+        with mock.patch.object(act, "apply_plan", lambda *a, **k: answer), \
+                mock.patch.object(workflows, "_game_io",
+                                  return_value=(lambda: None, lambda x, y: None, lambda s: None)):
+            self.assertFalse(workflows._step_arch_apply({}, {"name": "w"}))
+            self.assertTrue(workflows._step_arch_apply({"optional": True}, {"name": "w"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
