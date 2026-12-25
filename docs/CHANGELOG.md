@@ -91,6 +91,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   reaches 24 in World 2, an upgrade row scan of about 8 s. Both are bounded,
   but the pass takes the action lock, so the duty cycle roughly doubles.
   Worth watching if star taps or auto-fire start being crowded out.
+- `tests/test_dashboard_state.py` pins the shipped dashboard trigger text
+  literally, so the cadence change turned `craft_and_buy` from "every 5 min"
+  into "every 2 min" and failed CI on PR #179. Expectation updated. The miss
+  is instructive: every local run today was a named suite, and this test sits
+  in a module none of them touched, so only the full `unittest discover` in CI
+  caught it (same class of miss as the `test_econ` positional-index break
+  earlier today).
 
 ### Folded the duplicate 2026-12-26 heading (docs only)
 
