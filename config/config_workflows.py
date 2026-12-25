@@ -733,8 +733,10 @@ WORKFLOWS = {
     # wf_run:arch_apply enacts the plan at once, and the half-hourly tick
     # does nothing until the last run's income estimate says the next
     # planned buy can be afforded ("accrual"). Inert while the plan's
-    # `enabled` is false, and a shipped plan has no buys, so Auto being on
-    # changes nothing until someone writes a plan. On since 2026-12-25:
+    # `enabled` is false, and while it has neither buys nor a split; a
+    # shipped plan has neither, so Auto being on changes nothing until
+    # someone writes a plan. A split-only plan is not inert: it still sets
+    # the split. On since 2026-12-25:
     # the owner asked for the accrual mode once a live buy was proven, and
     # the 21:16 and 21:22 runs proved it (14 levels, no failures).
     'arch_apply': {

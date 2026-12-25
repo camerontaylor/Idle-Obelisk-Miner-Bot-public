@@ -633,6 +633,35 @@ class PlanRunTests(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual(taps, [])
 
+    def test_a_plan_with_a_split_and_no_buys_still_sets_the_split(self):
+        # The "inert" shorthand is only true when the plan has neither buys
+        # nor a split: apply_plan returns early on both being empty, so a
+        # split-only plan does go to the Upgrades screen and move points
+        # (review of PR #171).
+        from features import ui_nav
+        game = FakeList(rows={}, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 24},
+                        unspent=1)
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", lambda *a, **k: ("frame", True)),
+            mock.patch.object(arch, "_scroll_to_top", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "read_header", lambda _i: ({}, [])),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        out = act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None,
+                             lambda _m: None,
+                             plan={"enabled": True, "buys": [],
+                                   "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
+                             now=0, out_dir=self.out)
+        self.assertTrue(out["ok"], out.get("error"))
+        saved = json.loads((self.out / "apply_latest.json").read_text())
+        self.assertTrue(saved["split"]["changed"])
+        self.assertEqual(saved["split"]["after"]["Luck"], 25)
+        self.assertNotEqual(saved["next_due_reason"], "the plan is empty")
+
     def test_not_on_the_mine_is_an_error(self):
         from features import ui_nav
         with mock.patch.object(ui_nav, "where", lambda _i: "shop"), \
@@ -734,7 +763,8 @@ class WorkflowTests(unittest.TestCase):
         from config.validation import validate_workflows
         wf = cfg_wf._DEFAULT_WORKFLOWS["arch_apply"]
         # On since 2026-12-25, once a live buy was proven: the step is still
-        # inert while the plan is off or empty, which is how it ships.
+        # inert while the plan is off, or has neither buys nor a split,
+        # which is how it ships. A split-only plan still sets the split.
         self.assertTrue(wf["enabled_default"])
         self.assertEqual(wf["triggers"], [{"every_s": 1800}])
         self.assertTrue(any(step.get("type") == "arch_apply" and step.get("accrual")

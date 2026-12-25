@@ -44,8 +44,9 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `arch_apply` is `enabled_default` **True**. The owner asked for the
   accrual mode on 2026-12-25 ("On demand + accrual check", "Arm fully") and
   it was shipped off only until a live buy was proven. The step is still
-  inert while the plan is switched off or has no buys, which is how it
-  ships, so the switch alone changes nothing.
+  inert while the plan is switched off, or while it has **neither** buys nor
+  a stat split — which is how it ships, so the switch alone changes nothing.
+  A plan with no buys but a split set is not inert: it still sets the split.
 - Verified: 72 tests in `tests/test_arch_plan.py` (4 new, covering the
   reservation, the purse-limited allowance, the mythic slot and an unknown
   purse), 128 across `test_arch_plan`, `test_config_safety` and
