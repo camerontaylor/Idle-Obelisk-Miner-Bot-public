@@ -681,8 +681,16 @@ class Cli(unittest.TestCase):
         self.assertEqual(sent["why"], "new rows")
         self.assertEqual([step["type"] for step in sent["steps"]],
                          ["goto", "capture", "tap_named", "capture", "scroll_capture"])
-        # whatever the CLI builds must pass the bot's own validator
-        aj.validate({k: v for k, v in sent.items() if k != "id"})
+        # The CLI names nothing but the taps: the bot names a capture after
+        # where the job is, and a name sent from here would override that
+        # (the second live run, PR #163).
+        self.assertEqual([step.get("name") for step in sent["steps"]],
+                         [None, None, "idols", None, None])
+        # whatever the CLI builds must pass the bot's own validator, and come
+        # back named after the tab
+        checked = aj.validate({k: v for k, v in sent.items() if k != "id"})
+        self.assertEqual([step.get("name") for step in checked["steps"]],
+                         [None, "archaeology", "idols", "idols", "idols"])
 
 
 class Api(JobTestCase):
