@@ -3209,6 +3209,13 @@ def _cond_exp_gain_pending(cond, kind, ctx):
     return econ.exp_gain_pending(), False
 
 
+@condition("exp_bomb_gate_unmet")
+def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
+    # Owner 2026-12-26: the Exp Bomb waits for the strategy's Exp Gain level.
+    from features import econ
+    return econ.exp_bomb_gate_unmet(), False
+
+
 @condition("exp_gain_rush")
 def _cond_exp_gain_rush(cond, kind, ctx):
     # Owner 2026-12-09 21:45: Exp Gain pending and Sandcasium floors reached.

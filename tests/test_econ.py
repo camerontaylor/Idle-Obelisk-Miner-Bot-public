@@ -155,6 +155,35 @@ class EconStateTest(unittest.TestCase):
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
             self.assertIsNone(econ.exp_gain_level())
 
+    def test_the_exp_bomb_gate_is_unmet_in_world2_until_its_level(self):
+        # owner 2026-12-26: the Exp Bomb fired before the Exp Gain upgrades
+        from types import SimpleNamespace
+        from config import strategies
+        from features import workflows
+
+        def unmet():
+            return workflows._eval_condition({"kind": "exp_bomb_gate_unmet"}, {}, True, "false")[0]
+
+        def record(after):
+            return SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=after)))
+        for name in ("prestige", "pets"):
+            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 24, name)
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True), \
+                mock.patch("features.policy.strategy.current", return_value=record(24)) as current:
+            floors._max_floor = 42
+            self.assertFalse(unmet())        # World 1: the row may not be listed, no scan
+            floors._max_floor = 43
+            self.assertTrue(unmet())         # not read yet
+            econ.note_exp_gain(23)
+            self.assertTrue(unmet())
+            econ.note_exp_gain(24)
+            self.assertFalse(unmet())        # met: no more scans this run
+            econ.reset_after_prestige()
+            floors._max_floor = 43
+            self.assertTrue(unmet())
+            current.return_value = record(0)
+            self.assertFalse(unmet())        # no gate (Happy-Bot)
+
     def test_exp_gain_rush_from_the_sandcasium_floors(self):
         # owner 2026-12-09 21:45: Craft + Buy every 2 min from floor 49 until the target
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):

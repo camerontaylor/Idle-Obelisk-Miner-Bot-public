@@ -11,6 +11,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The Exp Bomb switched on before the Exp Gain upgrades (branch `runtime`)
+
+- Owner 2026-12-26: "The exp bomb appears to be switching on prior to the exp
+  upgrades threshold, resolve." Live at 08:46:25: `switched to exp` in World 1,
+  Exp Gain unread, before any World 2 upgrade was bought.
+- Cause: `1e8b656b` set `after_exp_gain` to 0 on `prestige` (inherited by `pets`)
+  because the level always stayed unread, so only the floor tiers (44, 38 in
+  excess) gated the bomb. The level was unread because Craft + Buy's row scan,
+  its only source while `EXP_GAIN_TARGET` is 0, was off since 2026-12-16; the
+  remaining scan runs right before the prestige that resets the level.
+- Change: `after_exp_gain` is 24 again on both presets. Craft + Buy runs the row
+  scan (~8 s) after buying, only while the new condition `exp_bomb_gate_unmet`
+  holds: World 2 reached and Exp Gain not known to be at the gate level.
+  The bomb order (resource bombs before the Veinmorpher) is unchanged. With the
+  gate closed, World 2 floors fire Plenty (`_exp_gain_plenty_row`).
+- Evidence for the scan: in the saved scans from floor 43 on, the Exp Gain row
+  was nearly always read, and it passes 24 around floors 48-50. Below 43 it is
+  often not listed, and three such scans release the gate, hence World 2 only.
+- Verified: named tests (`test_econ`, `test_upgrade_rows`, `test_policy_autofire`,
+  `test_policy_buy`, `test_strategy_store`, `test_workflow_engine` and others),
+  except `test_econ` `test_prestige_order_is_unchanged` (KeyError `strict_order`),
+  which fails the same way without this change. Not yet confirmed in game.
+
 ### The last World 1 contract row was skipped, not unaffordable (branch `runtime`)
 
 - Owner 2026-12-26: "There are 875 contracts complete and 21k contract

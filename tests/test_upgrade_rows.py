@@ -883,10 +883,14 @@ class StepTest(unittest.TestCase):
                 for br in st.get("branches", []) or []:
                     yield from walk(br.get("steps", []))
                 yield from walk(st.get("else_steps", []) or [])
-        # craft_and_buy's scan is off on `runtime` for the long run (owner 2026-12-16)
-        for slug, labels in (("craft_and_buy", []), ("prestige", ["before_prestige"])):
+        for slug, labels in (("craft_and_buy", ["craft_and_buy"]), ("prestige", ["before_prestige"])):
             found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
             self.assertEqual([st.get("label") for st in found], labels, slug)
+        # owner 2026-12-26: in the buy cycle only while the Exp Bomb's gate is unmet
+        gated = [br for st in walk(cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"])
+                 for br in st.get("branches", []) or []
+                 if br["condition"] == {"kind": "exp_bomb_gate_unmet"}]
+        self.assertEqual([[st["type"] for st in br["steps"]] for br in gated], [["read_upgrade_rows"]])
 
 
 if __name__ == "__main__":

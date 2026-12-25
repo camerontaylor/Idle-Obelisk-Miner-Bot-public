@@ -437,11 +437,16 @@ WORKFLOWS = {
                           'kind': 'gold', 'label': 'after_buy_all'},
                      ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
-                    # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data).
-                    # Off on `runtime` for the long never-prestige run (owner 2026-12-16): the
-                    # scan scrolls the page for ~8 s each pass. Restore the step to turn it back on.
-                    # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
-                    #  'label': 'craft_and_buy'},
+                    # World 2 upgrade levels (owner 2026-12-14, Dwarf quest data). The scan scrolls
+                    # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
+                    # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
+                    # opens the Exp Bomb's gate (owner 2026-12-26).
+                    {'type': 'if', 'on_missing_template': 'false',
+                     'note': 'only while the Exp Bomb waits for its Exp Gain level (features/econ.exp_bomb_gate_unmet)',
+                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
+                         {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
+                          'label': 'craft_and_buy'},
+                     ]}]},
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],
