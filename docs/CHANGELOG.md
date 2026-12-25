@@ -12,6 +12,49 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Agent jobs: tap a rectangle an earlier capture shows (branch `feat/agent-jobs-tap-seen`, PR 2)
+
+- Owner 2026-12-25, on the design's point-and-patch sketch: "Perhaps allow
+  specifying the target by image rectangle? I think we do that sort of thing
+  for safety elsewhere." They are right on both counts, and the rectangle also
+  removes the limit the design had called hard.
+- Built: the `tap_seen` step. The agent frames a rectangle in a capture it
+  already has (its own job's, or an earlier job's by `<job id>/<name>`), and
+  the bot cuts that rectangle out, takes a fresh frame and taps it only when it
+  is still there (0.9, within 40 px of where it was), is the only place on the
+  frame matching within 0.05 of the best, sits outside the page's no-tap boxes,
+  and the page proved which page it is. `at` may move the tap inside the
+  rectangle; the tap follows the rectangle when the list has scrolled.
+- Why a rectangle beats the point-plus-fixed-crop it replaces, on
+  `tests/data/archaeology/upgrades_open.png`: a row cut out bare (180x70)
+  matches a second place at 0.99 and is refused, while the same row framed with
+  its surroundings (280x140) has its runner-up at 0.77, is tapped, and follows
+  an 8 px scroll. The agent can see the capture, so it is the one that can
+  frame what makes a target unique.
+- `core/vision.find_template_detail` and `find_template` now take a template
+  already in memory as well as a path, which is what matching a runtime crop
+  needs; `features/upgrade_rows._blurred_match` had the same idiom locally.
+- Every job now reads the HUD gem count before and after and reports
+  `gems_before`, `gems_after`, `gems_delta`; a fall is logged as GEMS FELL.
+  The count is only on the mine, so a job that ended elsewhere, or whose count
+  would not read, reports `gems_after` and `gems_delta` as null rather than a
+  guess: a null delta means "not measured", not "nothing was spent". A job
+  that gave way and ran again keeps its first attempt's baseline. Each
+  `tap_seen` is recorded with its `why`, where it landed and how far the
+  rectangle had moved.
+- Review (CodeRabbit on PR #169) found five, all fixed with tests: a refused
+  tap returned no picture of why (it now saves the frame as the capture
+  `refused`); a tap point on the rectangle's right or bottom edge sat outside
+  the pixels the crop had checked; a lookalike inside the search window could
+  be tapped while the real target sat elsewhere (the match must now be the
+  whole frame's best); a retry after giving way overwrote the gem baseline;
+  and the changelog overstated when the count is read.
+- Verified: 79 tests in `tests/test_agent_jobs.py` (`OBELISK_NO_DEVICE=1`),
+  including the ambiguous row refused, the framed row tapped through a scroll,
+  a covered rectangle stopping the job, prices refused at submit, an unmapped
+  page limited to its header and tab strip, and the gem accounting.
+- **Unverified: the live game.** No `tap_seen` has run against the emulator.
+
 ### Event ores: a wasted visit is retried, and a near-full field is no longer silent (branch `fix/event-missed-visit`)
 
 Two residual causes of lost event ore, found while verifying the 100 s
@@ -72,7 +115,6 @@ Neither was the interval.
   and `features/currency_panel._wait_frame` are both hand-rolled copies of it,
   so a `close_and_confirm` in `features/ui_nav` built on `poll_frames` would
   replace three implementations at once. Proposed, not built.
-
 
 ### Archaeology plan: the first live buy did not take; a longer retry and frames (branch `fix/arch-buy-tap`)
 
