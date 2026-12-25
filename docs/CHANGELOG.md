@@ -38,6 +38,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   opened for Libra and Aquarius, both levels had just been bought by hand, so it
   read Aquarius 10/11 off the page, found no Libra row (capped), bought nothing
   and closed the page in 6 s. Not seen live yet: a purchase by the bot itself.
+- Fix the same day: at 15:24 Aquarius had 64470 of 61983, but the bot reported
+  "no row on the page". Two equal frames were wanted including the balance, and
+  auto-catch raises that many times a second on the star's own floor. The
+  balance is no longer compared. Reproduced by a test; every star is capped
+  since, so the fix is not seen live yet.
 - Not covered: stars after Ophiuchus (no label yet; they are skipped), and the
   far more expensive levels above base cap + 2.
 

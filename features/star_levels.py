@@ -243,12 +243,16 @@ def _settled_rows(screen, sleep, cancelled=None):
     """The rows once two fresh frames in a row read the same with every number
     read: a purchase flashes its row. After SETTLE_S rows that stand still are
     taken as they are, so one unreadable row does not stop the others
-    (`affordable` wants every number of the row it buys). [] when they move."""
+    (`affordable` wants every number of the row it buys). [] when they move.
+    The balance is not compared: auto-catch raises it many times a second."""
     seen, still = [None], [False]
+
+    def fixed(rows):
+        return [{k: v for k, v in r.items() if k != "have"} for r in rows or ()]
 
     def same(img):
         rows = read_rows(img)
-        still[0] = bool(rows) and rows == seen[0]
+        still[0] = bool(rows) and fixed(rows) == fixed(seen[0])
         seen[0] = rows
         return still[0] and all(None not in (r["level"], r["have"], r["cost"]) for r in rows)
     poll_frames(screen, same, SETTLE_S, step_s=0.15, sleep=sleep, cancelled=cancelled)
