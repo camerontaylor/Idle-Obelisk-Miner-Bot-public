@@ -2770,8 +2770,10 @@ def pick_sign(usable, prefer=None):
 
     Owner 2026-12-25: STAR_PREFER_ZONE "most_left" / "least_level" rank the
     usable floors by the star's own level (star_rank_mode), after STAR_SIGN
-    and instead of the zone; the deepest floor breaks a tie and an unreadable
-    glyph falls through to the rules above."""
+    and instead of the zone; the deepest floor breaks a tie. A floor whose
+    glyph is unread is skipped by the ranking, and only when NO usable floor
+    can be ranked do the rules above pick instead. An explicit `prefer`
+    (platinize, stone_lowest) wins over the level order."""
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
@@ -2784,7 +2786,10 @@ def pick_sign(usable, prefer=None):
         if mine:
             return mine[-1]
     mode = star_rank_mode()
-    if mode:
+    if mode and not prefer:
+        # Only when nothing stronger asked for a range. platinize returns its
+        # own StarPrefer(lowest=True) from star_prefer() whatever the setting
+        # says, and the level order must not drag it off the Stone floors.
         ranked = _rank_by_level(usable, mode)
         if ranked is not None:
             return ranked

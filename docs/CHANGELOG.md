@@ -32,11 +32,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The live setting is unchanged: `deepest` stays selected, so this ships with
   no behaviour change until the owner switches it. The key is already in
   `LIVE_KEYS`, so switching needs no restart.
-- Verified: 516 tests pass (`test_zodiac`, `test_policy_activities`,
+- Review (CodeRabbit): the level order could drag `platinize` off the Stone
+  floors, because `star_prefer()` returns platinize's own
+  `StarPrefer(lowest=True)` whatever the setting says while `pick_sign()`
+  ranked first. The ranking now runs only when nothing stronger asked for a
+  range (`if mode and not prefer`). Also corrected the tooltip (an unread
+  glyph is skipped by the ranking; the old rules pick only when NO floor can
+  be ranked) and made the new tests patch `maxed_signs` too, so they do not
+  depend on whatever stats export happens to sit on the machine.
+- Verified: 553 tests pass (`test_zodiac`, `test_policy_activities`,
   `test_veinmorph`, `test_autoplay`, `test_registry`, `test_settings_patch_api`,
-  `test_targets`, `test_build_targets`), including six new cases covering both
-  orders, the tie-break, `STAR_SIGN` still winning, and the fallbacks. Not
-  verified in the live game: neither order has been selected yet.
+  `test_targets`, `test_build_targets`, `test_drone_pause`), including seven
+  new cases covering both orders, the tie-break, `STAR_SIGN` still winning,
+  platinize keeping its Stone floors, and the fallbacks. The platinize case
+  fails without the fix (`40 != 4`). Not verified in the live game: neither
+  order has been selected yet.
 >>>>>>> b95fb62e (feat(stars): rank star floors by the star's own level)
 >>>>>>> 6898b86a (feat(stars): rank star floors by the star's own level)
 

@@ -91,7 +91,8 @@ class PickSignTest(unittest.TestCase):
         with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
              mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
              mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1):
+             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
             self.assertEqual(floors.pick_sign([22, 40, 59]), 40)
             # without scorpio the two 1-left signs tie, so the deepest wins
             self.assertEqual(floors.pick_sign([22, 59]), 59)
@@ -102,7 +103,8 @@ class PickSignTest(unittest.TestCase):
         with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
              mock.patch.object(s, "STAR_PREFER_ZONE", "least_level", create=True), \
              mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1):
+             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
             self.assertEqual(floors.pick_sign([22, 40, 59]), 59)
             # without sagittarius, aries (20) is lower than scorpio (40)
             self.assertEqual(floors.pick_sign([22, 40]), 22)
@@ -112,19 +114,38 @@ class PickSignTest(unittest.TestCase):
         with mock.patch.object(s, "STAR_SIGN", "aries", create=True), \
              mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
              mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1):
+             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
             self.assertEqual(floors.pick_sign([22, 40, 59]), 22)
 
     def test_level_order_falls_back_when_nothing_can_be_ranked(self):
         # no export at all, and an unread glyph: both fall through to deepest
         with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
              mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1):
+             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
             with mock.patch.object(zodiac, "levels", lambda: {}):
                 self.assertEqual(floors.pick_sign([22, 40, 59]), 59)
             with mock.patch.object(zodiac, "levels", lambda: {"aries": 20}):
                 # only floor 22 can be ranked, so it wins over the deeper two
                 self.assertEqual(floors.pick_sign([22, 40, 59]), 22)
+
+    def test_platinize_keeps_its_stone_floors_over_the_level_order(self):
+        """The level order must not drag platinize off Stone: star_prefer()
+        returns its own StarPrefer(lowest=True) whatever the setting says."""
+        levels = {"aries": 20, "scorpio": 40, "sagittarius": 15}
+        prefer = floors.StarPrefer((1, 8), lowest=True)
+        floors._sign_names = {4: "aries", 40: "scorpio", 59: "sagittarius"}
+        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
+             mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
+             mock.patch.object(zodiac, "levels", lambda: levels), \
+             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
+            # scorpio (floor 40) has by far the most levels left, but floor 4
+            # is the one inside the Stone range: an explicit prefer wins
+            self.assertEqual(floors.pick_sign([4, 40, 59], prefer), 4)
+            # and without the prefer the level order does choose scorpio
+            self.assertEqual(floors.pick_sign([4, 40, 59]), 40)
 
     def test_level_order_asks_for_no_zone_range(self):
         for mode in ("most_left", "least_level"):
