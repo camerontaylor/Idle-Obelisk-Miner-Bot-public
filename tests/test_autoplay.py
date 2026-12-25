@@ -1408,6 +1408,38 @@ class BuyRowsTest(unittest.TestCase):
         self.assertEqual(len(taps), 1, logs)
         self.assertTrue(any("not shown (maxed, hidden)" in m for m in logs), logs)
 
+    def test_the_last_entry_hidden_does_not_burn_the_scroll_budget(self):
+        """Live 2026-12-26: once the ladder unlocked and Base Game Speed hit
+        its cap it vanished from the list, and because it is the LAST entry
+        the hidden-maxed rule had no later label to anchor on
+        (`entries[i + 1:]` is empty). Every pass then spent all 15 scrolls on
+        it and bought nothing. The end-of-list test cannot save it here: it
+        compares a pixel band over the animated mine the list is drawn on, so
+        alternating frames never settle - which is what this test reproduces.
+        """
+        # Two top-of-list frames, neither showing Base Game Speed, alternating
+        # so the band never repeats and the end-of-list branch never fires.
+        pair = [cv2.imread(str(DATA / "contracts" / f))
+                for f in ("contracts_after_prestige_locked.png", "contracts_first_row_bought.png")]
+        gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in pair]
+        for g in gray:                       # the premise the test rests on
+            self.assertFalse(workflows.find_template(g, "workflows/" + self.C + "base_game_speed_tpl.png",
+                                           roi=(0, 500, 900, 1390), threshold=0.85)["found"])
+        frames = [pair[i % 2] for i in range(40)]
+        scrolls, logs = [], []
+        step = {"templates": self.C + "base_game_speed_tpl", "wait_s": 0, "max_scrolls": 15,
+                "strict_order": True, "locked_template": self.C + "need_previous_tpl",
+                "hidden_maxed": True}
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=AssertionError("no tap expected")), \
+                patch.object(workflows, "scroll", side_effect=lambda *a, **k: scrolls.append(1)), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertLessEqual(len(scrolls), 4, logs)          # was 15
+        self.assertTrue(any("last in the list" in m for m in logs), logs)
+        self.assertNotIn("stopped", logs[-1])                # handled, not a strict stop
+
     def test_maxed_row_is_skipped(self):
         taps, logs = self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
         self.assertEqual(taps, [])

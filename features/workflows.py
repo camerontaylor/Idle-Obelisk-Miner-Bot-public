@@ -2450,6 +2450,16 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
     seen = set()        # entries whose label was on screen since the last scroll-free tap
+    looked_at = {}      # entry -> the scroll count when we first looked for it
+    # The hidden-maxed rule anchors on a LATER entry's label, so it can never
+    # fire for the last entry: `entries[i + 1:]` is empty. The end-of-list test
+    # below should catch that, but it compares a pixel band over the animated
+    # mine, which the list is drawn on top of. Live 2026-12-26, once the ladder
+    # unlocked and Base Game Speed reached its cap and vanished, every pass
+    # burned all 15 scrolls looking for it and bought nothing. Give the last
+    # entry a small budget of its own, then treat it like any other hidden
+    # maxed row. Bounded by construction, with no pixel threshold to tune.
+    LAST_ENTRY_SCROLLS = 3
     backs = {}          # entry -> drags back down so far (at most 2)
     short = False       # the current entry was seen too low: next scroll is half length
     while i < len(entries) and not _cancelled():
@@ -2460,6 +2470,7 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 break
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         name, unlock = entries[i]
+        looked_at.setdefault(i, scrolls)
         m = find_template(gray, tpl(name), roi=(rx1, ry1, rx2, ry2), threshold=thr)
         low = ry2 - (next_row[1] if unlock else 20)
         if m["found"]:
@@ -2520,9 +2531,13 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             _interruptible_sleep(0.8)
             img = None
             continue
-        if hidden_maxed and not m["found"] and any(find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
-                                for later, _u in entries[i + 1:]):
-            _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden)", wf)
+        spent = scrolls - looked_at.get(i, scrolls)
+        last_entry_done = i == len(entries) - 1 and spent >= LAST_ENTRY_SCROLLS
+        if hidden_maxed and not m["found"] and (last_entry_done or any(
+                find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
+                for later, _u in entries[i + 1:])):
+            why = f" after {spent} scroll(s), last in the list" if last_entry_done else ""
+            _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden){why}", wf)
             i, row_taps = i + 1, 0
             continue
         band = gray[ry1:ry2, rx1:rx2].astype(float)

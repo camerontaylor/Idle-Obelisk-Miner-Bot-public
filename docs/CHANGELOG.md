@@ -11,6 +11,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The last contract row, once maxed, burned the whole scroll budget (branch `runtime`)
+
+- Exposed by the `@unlock` fix above: once the ladder actually completed,
+  Base Game Speed reached its cap and the game hid the row. Confirmed by a
+  read-only agent job (`1226-0924-965`): Super Star Spawn Rate 1/10 is
+  followed directly by Rainbow Floor Multi, with no Base Game Speed between
+  them.
+- `hidden_maxed` anchors on a *later* entry's label, so it can never fire for
+  the last entry - `entries[i + 1:]` is empty. The end-of-list test should
+  have caught it, but it compares a pixel band over the animated mine the
+  list is drawn on top of, so it does not settle below its threshold of 2.0.
+  Every pass therefore spent all 15 scrolls looking for a row that is not
+  there and bought nothing: `09:17:26` and `09:23:35`, roughly 25 s of action
+  lock each, every 120 s.
+- Change: the last entry gets a budget of 3 scrolls of its own, after which
+  it counts as hidden maxed like any other row. Bounded by construction,
+  with no pixel threshold to tune. The log says so:
+  `'base_game_speed_tpl' not shown (maxed, hidden) after 3 scroll(s), last in
+  the list`.
+- Deliberately not changed: the band threshold. The frames available were
+  mid-scroll, so they cannot say what the animation alone contributes, and a
+  guessed threshold on a live bot is worse than a bounded budget.
+- Verified: a regression test alternates two top-of-list frames so the band
+  never repeats - reproducing the live condition - and asserts at most 4
+  scrolls (was 15) with no strict stop. It first asserts its own premise,
+  that Base Game Speed is absent from both frames. Tests: 255 OK, plus
+  `BuyRowsTest` 10 OK. The `tests.test_autoplay` EventSlots timing flake is
+  unrelated and pre-existing.
+
 ### Craft All + Buy All every 2 minutes (branch `runtime`)
 
 - Owner 2026-12-26: "Craft and buy all to 120s period". `craft_and_buy`
