@@ -187,7 +187,15 @@ and the star sign read (PR #168).
   including the ambiguous row refused, the framed row tapped through a scroll,
   a covered rectangle stopping the job, prices refused at submit, an unmapped
   page limited to its header and tab strip, and the gem accounting.
-- **Unverified: the live game.** No `tap_seen` has run against the emulator.
+- **Live** since 22:10 (runtime b580bc00, restart by the automator, pid 36237).
+  First taps 22:42: a `tap_seen` on the Idols tab matched 1.00 and tapped it
+  (the next capture shows the tab open, 1.5 s of lock), and a `tap_seen` on a
+  rectangle that only exists on that tab, run while the job was on Upgrades,
+  scored 0.25, was refused, saved its `refused` frame and came back to the
+  mine (0.8 s). Both `gems_delta` 0. The first job was submitted at 22:32
+  during an owner pause, waited 588 s and started itself at the auto-resume,
+  which is the pause rule working as the owner asked. These runs are also what
+  exercised the in-memory template path of `core/vision.find_template` live.
 
 ### Event ores: a wasted visit is retried, and a near-full field is no longer silent (branch `fix/event-missed-visit`)
 
