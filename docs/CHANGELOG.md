@@ -12,6 +12,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Every two-line contract row label was mis-cut, not just the first (branch `fix/contract-two-line-templates`)
+
+- Owner 2026-12-26: "Do the updated captures for all the contracts."
+  Scoring all 19 contract row templates against a fresh capture found four
+  below the 0.85 `buy_rows` threshold: `super_crit_chance` 0.667,
+  `bomb_damage_per_contract` 0.557, `ultra_crit_chance` 0.665 and
+  `base_game_speed` 0.568.
+- Two hypotheses were tested and rejected before the right one. Brightness:
+  locked rows render dim (text maxes at 102, not 255), but every template is
+  cut bright (glyph means 177-192) and 15 of them still match dim rows at
+  0.906-0.998, so `TM_CCOEFF_NORMED` absorbs it. Absence: only
+  `base_game_speed` was genuinely absent - its 0.568 was a false peak on
+  Super Star Spawn Rate's row, so it needs no fix.
+- The real split is **line count**. Every failing row has a two-line label
+  (`Pickaxe Super / Crit Chance`, `Bomb Damage Per / Contract Complete`,
+  `Pickaxe and Bomb / Ultra Crit Chance`); every single-line label matches.
+  The game renders the two lines at a different spacing than when the
+  templates were cut, so no rigid two-line crop aligns both - the same
+  defect already fixed for `pickaxe_damage_per_contract`, present in all
+  four two-line rows at once.
+- All three are re-cut to their second label line only, excluding the
+  variable `+0% > +N%` line. Verified in **both** renderings, which is what
+  caught the previous attempt: live 1.000 for each, and against the test
+  fixtures 0.973, 0.913 and 0.916. `tests.test_autoplay` and the other
+  template-sensitive modules stay green (266 tests).
+- Also this session, applied live with no restart (local config, git does
+  not track `config/user_settings.json`): `PRESTIGE_HOLD_MAX_MIN` 8 -> 4 ->
+  **0**, the owner disabling the prestige buff hold outright.
+
 ### Shorter prestige cycles: min_run_s 300 and the buff hold 4 min (branch `tweak/min-run-300`)
 
 - Owner 2026-12-26, confirmed directly: lower `min_run_s`, and lower the
