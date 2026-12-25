@@ -55,6 +55,22 @@ Local, unversioned changes (`config/user_workflows.json`,
   log. Unknowns it will settle: whether a stat minus refunds a point with no
   dialog, and whether a buy tap ever opens a confirmation.
 
+### Design: agent jobs (docs only, nothing built)
+
+- Owner request: agents should queue ad hoc clicks and captures in the bot's
+  normal queue and lock instead of asking for a pause.
+- Added [AGENT_JOBS.md](AGENT_JOBS.md): one `agent_jobs` workflow working through
+  a job list, a CLI that waits and prints capture paths, page list, tap rules,
+  build plan and a skill draft. The owner accepted it the same day and answered
+  its three decisions with yes (submit without asking, `tap_seen` on new tabs,
+  jobs wait out a pause instead of running through it).
+- A page with no marker of its own is reported `page_confirmed: false` and may
+  only be captured, never tapped: the tile tap proves a menu page is open, not
+  which one (CodeRabbit on PR #155).
+- Checked offline: patch matching for `tap_seen` and `targets.buy_lit` as a tap
+  guard, on recorded frames (`tests/data`); queue waits and pauses from the live
+  `bot.log`. The design itself is unverified until built.
+
 ### Star levels are bought once enough stars are collected (branch `feat/star-levels`)
 
 - Owner: "Add the ability to collect the star upgrades when a star had collected
@@ -81,6 +97,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   opened for Libra and Aquarius, both levels had just been bought by hand, so it
   read Aquarius 10/11 off the page, found no Libra row (capped), bought nothing
   and closed the page in 6 s. Not seen live yet: a purchase by the bot itself.
+- Fix the same day: at 15:24 Aquarius had 64470 of 61983, but the bot reported
+  "no row on the page". Two equal frames were wanted including the balance, and
+  auto-catch raises that many times a second on the star's own floor. The
+  balance is no longer compared. Reproduced by a test; every star is capped
+  since, so the fix is not seen live yet.
 - Not covered: stars after Ophiuchus (no label yet; they are skipped), and the
   far more expensive levels above base cap + 2.
 
