@@ -161,3 +161,78 @@ class TargetsCloseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseAndConfirmTests(unittest.TestCase):
+    """close_and_confirm: the shared close that reports instead of assuming.
+
+    2026-12-24/25: three places believed a close without confirming it - the
+    currency panel's close (PR #160), event_collect's close (PR #167) and the
+    sign read (PR #168). Every one of them already polled; what was missing was
+    a shared decision about what to do when the predicate never comes true.
+    """
+
+    @staticmethod
+    def _noop_sleep(_s):
+        return None
+
+    def test_a_close_that_takes_is_confirmed_with_one_tap(self):
+        frames = iter(["panel", "mine", "mine", "mine"])
+        taps = []
+        ok, img, count = ui_nav.close_and_confirm(
+            lambda: next(frames, "mine"), lambda x, y: taps.append((x, y)),
+            self._noop_sleep, (10, 20), lambda f: f == "mine", 1.0)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [(10, 20)])
+        self.assertEqual(count, 1)
+        self.assertEqual(img, "mine")
+
+    def test_a_close_that_does_not_take_is_tapped_again(self):
+        # The first attempt never shows the mine; the second does.
+        state = {"taps": 0}
+
+        def tap(_x, _y):
+            state["taps"] += 1
+
+        def screen():
+            return "mine" if state["taps"] >= 2 else "panel"
+
+        ok, _img, count = ui_nav.close_and_confirm(
+            screen, tap, self._noop_sleep, (10, 20), lambda f: f == "mine", 0.3)
+        self.assertTrue(ok)
+        self.assertEqual(count, 2)
+
+    def test_a_close_that_never_takes_is_reported_not_assumed(self):
+        taps = []
+        logged = []
+        ok, img, count = ui_nav.close_and_confirm(
+            lambda: "panel", lambda x, y: taps.append((x, y)), self._noop_sleep,
+            (10, 20), lambda f: f == "mine", 0.3, log=logged.append, what="the panel")
+        self.assertFalse(ok)                      # the caller must handle it
+        self.assertEqual(count, 2)                # one try plus one retry
+        self.assertEqual(img, "panel")            # and it can still say where it ended
+        self.assertTrue([m for m in logged if "did not close after 2 tap(s)" in m], logged)
+
+    def test_a_dropped_frame_is_never_read_as_a_closed_screen(self):
+        # None must not satisfy the predicate: a failed capture is not a mine.
+        ok, _img, count = ui_nav.close_and_confirm(
+            lambda: None, lambda _x, _y: None, self._noop_sleep,
+            (10, 20), lambda f: f == "mine", 0.3)
+        self.assertFalse(ok)
+        self.assertEqual(count, 2)
+
+    def test_retries_zero_taps_once_and_still_reports(self):
+        ok, _img, count = ui_nav.close_and_confirm(
+            lambda: "panel", lambda _x, _y: None, self._noop_sleep,
+            (10, 20), lambda f: f == "mine", 0.3, retries=0)
+        self.assertFalse(ok)
+        self.assertEqual(count, 1)
+
+    def test_a_cancelled_close_stops_without_tapping(self):
+        taps = []
+        ok, _img, count = ui_nav.close_and_confirm(
+            lambda: "panel", lambda x, y: taps.append((x, y)), self._noop_sleep,
+            (10, 20), lambda f: f == "mine", 1.0, cancelled=lambda: True)
+        self.assertFalse(ok)
+        self.assertEqual(taps, [])
+        self.assertEqual(count, 0)

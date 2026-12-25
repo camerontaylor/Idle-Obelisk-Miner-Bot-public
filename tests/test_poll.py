@@ -134,5 +134,48 @@ class PollFramesTests(unittest.TestCase):
         self.assertEqual((frame, matched, sleeps), ("a", False, [0.25, 0.25]))
 
 
+class CheckFirstTests(unittest.TestCase):
+    """`check_first` (2026-12-25): one frame judged before the first sleep.
+
+    features/currency_panel._wait_frame was a second hand-rolled copy of this
+    loop whose only real difference was answering from the very first frame.
+    Collapsing the two onto the sleep-first default would have added a step_s
+    to every tab and title wait, so the behaviour became a flag instead.
+    """
+
+    def _poll(self, frames, timeout_s=1.0, check_first=True):
+        frames = iter(frames)
+        sleeps = []
+        clock = {"t": 0.0}
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock["t"] += seconds
+
+        frame, matched = poll_frames(lambda: next(frames, None), lambda f: f == "hit",
+                                     timeout_s, step_s=0.25, sleep=sleep,
+                                     now=lambda: clock["t"], check_first=check_first)
+        return frame, matched, sleeps
+
+    def test_an_already_true_screen_answers_without_sleeping(self):
+        self.assertEqual(self._poll(["hit"]), ("hit", True, []))
+
+    def test_the_default_still_sleeps_before_it_looks(self):
+        # Unchanged for every existing caller: the first frame is not judged.
+        self.assertEqual(self._poll(["hit", "hit"], check_first=False), ("hit", True, [0.25]))
+
+    def test_a_zero_timeout_still_looks_once(self):
+        # The regression this caught: poll_frames returned (None, False) on a
+        # zero timeout without capturing, so a caller that pins its timeout to
+        # 0 lost the frame it needed to say where it had ended.
+        self.assertEqual(self._poll(["hit"], timeout_s=0.0), ("hit", True, []))
+
+    def test_a_zero_timeout_returns_the_frame_it_looked_at_even_on_a_miss(self):
+        self.assertEqual(self._poll(["other"], timeout_s=0.0), ("other", False, []))
+
+    def test_a_first_frame_that_fails_to_capture_falls_through_to_the_poll(self):
+        self.assertEqual(self._poll([None, "hit"]), ("hit", True, [0.25]))
+
+
 if __name__ == "__main__":
     unittest.main()

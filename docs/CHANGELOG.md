@@ -12,6 +12,68 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### A close is confirmed instead of assumed, and the three poll loops become one (branch `fix/close-and-confirm`)
+
+Owner: "Consolidate and fix close." Three incidents over 2026-12-24/25 shared a
+cause: the currency panel's close (PR #160), `event_collect`'s close (PR #167)
+and the star sign read (PR #168).
+
+- The defect was not "it judged one frame". Every site already polled. The
+  close steps use the workflow engine's `settle`, which is documented as read
+  only: it polls a condition, logs `not seen ... (continuing)` and carries on.
+  So on 2026-12-25 at 20:33:35 an `event_collect` run tapped the menu X at
+  score 0.985, **logged that the page was still open**, then looked for the
+  Event button behind the still-open menu (score 0.228) and collected nothing.
+  The frames were never the gap; the result of looking was thrown away.
+  `_settle_after` literally calls `_settle_wait(...)` and discards its bool.
+- Change 1, the close now expects rather than settles. `_close_click` uses the
+  engine's `expect` contract, which already does the right thing and needed no
+  new machinery: it re-locates the template on a fresh frame and taps again
+  (`expect_retries` 1), then fails the step and files a flight-recorder
+  incident. The timeout is the old settle timeout, so a close that works is no
+  slower except for the coarser poll (`EXPECT_POLL_S` 0.3 vs `SETTLE_POLL_S`
+  0.1). Measured before changing it: of 63 close settles in a 1.5 h log, 59
+  settled and **4 did not**, and those 4 were the only settle failures of any
+  condition in the whole log. So the retry costs about four extra taps, and
+  buys the frames that explain them.
+- Change 2, `features/ui_nav.close_and_confirm` is the shared close: tap, poll
+  with `core.poll.poll_frames` until the thing is gone, retry, and **return
+  the outcome** rather than let the caller infer it. The point is not a shared
+  way to look but a shared decision about what to do when the predicate never
+  becomes true. `features/currency_panel._close_panel` now uses it, so its
+  close is retried where before it tapped once and read whatever the next
+  frame said.
+- Change 3, the duplicate poll loops. `core.poll.poll_frames` is the canonical
+  helper; `features/currency_panel._wait_frame` was a second hand-rolled copy.
+  They were **not** redundant: `_wait_frame` judged the first frame before any
+  sleep ("is the tab selected yet"), while `poll_frames` sleeps first (correct
+  after a tap, since a frame taken in the same instant shows the screen before
+  it). Collapsing them onto either default would have been a regression, so
+  `poll_frames` gained `check_first` and `_wait_frame` is now a wrapper. Every
+  existing caller keeps the sleep-first default unchanged.
+- A regression this surfaced, caught by an existing test: `poll_frames`
+  returned `(None, False)` on a zero timeout without capturing at all, so a
+  caller that pins its timeout to 0 lost the frame it needed to report *where*
+  it had ended ("the panel did not close (ended on no screenshot)" instead of
+  "...(ended on currency_panel)"). `check_first` now runs before the timeout
+  guard, and `close_and_confirm` takes a final frame when the poll returns
+  none.
+- Verified: 11 new tests (6 for `close_and_confirm`: confirmed in one tap,
+  retried when the first does not take, reported rather than assumed when it
+  never takes, a dropped frame never read as a closed screen, `retries=0`, and
+  a cancelled close that never taps; 5 for `check_first`). Two existing
+  contract tests were updated from `settle` to `expect` rather than deleted.
+  With the retry and the zero-timeout fix reverted, 4 of the new tests fail.
+  Full set, 18 modules.
+- Not done here, by agreement: `features/archaeology._poll` is a third copy of
+  the same loop. The archaeology session asked to convert `arch_actions` and
+  `arch_read` themselves once the helper existed, and they have unmerged work
+  in those files, so converting it here would have conflicted with it.
+- Not yet verified live: that a failed close now recovers on its retry. The
+  trigger is roughly 4 in 63 closes, so the check is a `tap not taken: retry`
+  line followed by the workflow continuing normally.
+
+
 ### Agent jobs: tap a rectangle an earlier capture shows (branch `feat/agent-jobs-tap-seen`, PR 2)
 
 - Owner 2026-12-25, on the design's point-and-patch sketch: "Perhaps allow

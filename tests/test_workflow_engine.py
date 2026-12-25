@@ -582,15 +582,21 @@ class BuiltInSettleTests(unittest.TestCase):
             self.assertIn("settle_timeout_s", step, step.get("note"))
             self.assertNotIn("sleep_after", step, step.get("note"))
 
-    def test_the_close_helper_states_its_condition(self):
+    def test_the_close_helper_expects_its_condition_rather_than_settling_for_it(self):
+        """2026-12-25: the close used `settle`, which polls and then continues
+        whatever it saw, so a close known to have failed was tapped past. It
+        now uses `expect`, which taps again on a fresh frame and then fails the
+        step, so the condition must be an expectation and not a settle."""
         from config import config_workflows as cw
         step = cw._close_menu("x")
         self.assertEqual(step["branches"][0]["condition"]["template"], "menu/close_menu_tpl")
         for click in (step["branches"][0]["steps"][0], step["else_steps"][0]):
-            self.assertEqual(click["settle"]["kind"], "not")
-            self.assertEqual([c["template"] for c in click["settle"]["condition"]["conditions"]],
+            self.assertNotIn("settle", click)           # read-only waiting is the bug
+            self.assertEqual(click["expect"]["kind"], "not")
+            self.assertEqual([c["template"] for c in click["expect"]["condition"]["conditions"]],
                              ["menu/close_menu_tpl", "hud/panel_close_tpl"])
-            self.assertEqual(click["settle_timeout_s"], 0.8)
+            self.assertEqual(click["expect_timeout_s"], 0.8)
+            self.assertGreaterEqual(click["expect_retries"], 1)
         self.assertEqual(cw._menu_page_open()["template"], "menu/close_menu_tpl")
         self.assertEqual(cw._panel_open()["template"], "hud/panel_close_tpl")
 

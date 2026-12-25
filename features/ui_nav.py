@@ -118,3 +118,51 @@ def back_to_mine(screen, tap, sleep, log=None, max_steps=4, settle_s=0.8):
     if page != "mine" and (close is None or max_steps > 1):
         log(f"[NAV] back to mine: stopped on {page} ({'not tapping blindly' if close is None else 'out of steps'})")
     return page
+
+
+# A close that is believed without being confirmed is the shared cause behind
+# three 2026-12-24/25 incidents: the currency panel stayed open and the next
+# workflow tapped into it (PR #160), and an event_collect close left a menu
+# over the mine so the visit collected nothing (PR #167). The frames were
+# never the gap - every site already polled. What they lacked was a shared
+# decision about what to do when the predicate never becomes true, so this
+# returns the outcome and makes the caller handle a failed close explicitly
+# instead of hiding the wait.
+CLOSE_RETRIES = 1
+CLOSE_POLL_S = 0.15
+
+
+def close_and_confirm(screen, tap, sleep, point, closed, timeout_s,
+                      retries=CLOSE_RETRIES, cancelled=None, log=None, what="the panel"):
+    """Tap `point` to close something and confirm from frames that it went.
+
+    `closed(img)` says the thing is gone. The tap is retried up to `retries`
+    times, each retry judged from a frame captured after it, and the result is
+    returned rather than assumed: (ok, img, taps). `ok` False means the close
+    never took, which is the caller's problem to handle - continuing to tap is
+    what turned a stuck panel into a workflow that aborted.
+
+    A failed capture is never treated as a closed screen (poll_frames skips it
+    and `closed` is re-checked on a real frame), so a dropped frame cannot be
+    read as success.
+    """
+    taps = 0
+    img = None
+    for attempt in range(max(1, int(retries) + 1)):
+        if cancelled is not None and cancelled():
+            return False, img, taps
+        tap(*point)
+        taps += 1
+        img, matched = poll_frames(screen, closed, timeout_s, step_s=CLOSE_POLL_S,
+                                   sleep=sleep, cancelled=cancelled)
+        if matched:
+            return True, img, taps
+        if log is not None and attempt < max(1, int(retries) + 1) - 1:
+            log(f"[NAV] {what} did not close within {timeout_s:.1f}s -> tapping again")
+    if img is None:
+        # poll_frames returns no frame at all when the timeout is zero, and the
+        # caller needs one to say *where* it ended rather than "no screenshot".
+        img = screen()
+    if log is not None:
+        log(f"[NAV] {what} did not close after {taps} tap(s): reporting rather than tapping on")
+    return False, img, taps

@@ -18,17 +18,25 @@ Why this module exists:
 
 API:
     poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep,
-                now=time.monotonic, cancelled=None)
+                now=time.monotonic, cancelled=None, check_first=False)
         -> (last_frame, matched)
         `cancelled` (an optional callable) ends the wait early: a caller whose
         sleep was cancel-aware before keeps that exit.
+        `check_first` captures and judges one frame before the first sleep, for
+        a caller asking "is it already so, and if not wait" rather than "act,
+        then wait for the result". The default sleeps first, which is what a
+        wait after a tap wants: a frame taken in the same instant as the tap
+        shows the screen before it. 2026-12-25: the two shapes were separate
+        hand-rolled loops (features/currency_panel._wait_frame answered from
+        the first frame, this answered no sooner than step_s), and collapsing
+        them onto one default would have added a step_s to every wait.
 """
 import math
 import time
 
 
 def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=time.monotonic,
-                cancelled=None):
+                cancelled=None, check_first=False):
     """Fresh frames every `step_s` until `predicate(frame)` is true.
 
     `screen()` returns a frame or None (a failed capture is skipped, never
@@ -45,10 +53,21 @@ def poll_frames(screen, predicate, timeout_s, step_s=0.1, sleep=time.sleep, now=
     """
     timeout_s = max(0.0, float(timeout_s))
     step_s = max(0.01, float(step_s))
-    if timeout_s <= 0:
-        return None, False
-    deadline = now() + timeout_s
     last = None
+    if check_first:
+        # Before the timeout guard on purpose: "look once, then wait up to
+        # timeout" still looks once when the timeout is zero, which is what
+        # the loop this replaced did (a test pins CLOSE_TIMEOUT_S to 0).
+        if cancelled is not None and cancelled():
+            return None, False
+        frame = screen()
+        if frame is not None:
+            last = frame
+            if predicate(frame):
+                return frame, True
+    if timeout_s <= 0:
+        return last, False
+    deadline = now() + timeout_s
     for _ in range(max(1, math.ceil(timeout_s / step_s)) + 1):
         if cancelled is not None and cancelled():
             break                      # cancelled: return what was read, the caller decides

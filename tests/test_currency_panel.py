@@ -546,9 +546,13 @@ class CloseHelperTests(unittest.TestCase):
         for click in (menu_click, panel_click):
             self.assertTrue(click["optional"])
             self.assertTrue(click["use_prev_screenshot"])
-            self.assertEqual(click["settle"]["kind"], "not")
-            self.assertEqual(click["settle_timeout_s"], 0.5)
-            any_open = click["settle"]["condition"]
+            # 2026-12-25: expect, not settle - a close that does not take is
+            # retried and reported instead of being continued past.
+            self.assertNotIn("settle", click)
+            self.assertEqual(click["expect"]["kind"], "not")
+            self.assertEqual(click["expect_timeout_s"], 0.5)
+            self.assertGreaterEqual(click["expect_retries"], 1)
+            any_open = click["expect"]["condition"]
             self.assertEqual(any_open["kind"], "any")
             self.assertEqual([c["template"] for c in any_open["conditions"]],
                              ["menu/close_menu_tpl", "hud/panel_close_tpl"])
