@@ -106,10 +106,15 @@ afterwards:
   dark button is left alone, so the bot never taps a purchase it cannot pay
   for;
 * a row that does not take is pressed once more, longer (`BUY_RETRY_HOLD_MS`,
-  320 ms against the adb minimum of 100 ms), and then left alone. The frames
-  of both attempts are kept under `temp/archaeology/apply_frames/<time>/`
-  with a note, because the first live run showed that "the press was too
-  short" and "something opened" look identical without them;
+  320 ms; the first press is the adb minimum of 100 ms, since `TAP_HOLD_MS`
+  30 is raised to it), and then left alone. The frames of both attempts are
+  kept under `temp/archaeology/apply_frames/<time>/` with a note — when the
+  longer press is what bought it, too, because that is the answer to the
+  first live run. Each attempt has its own frame budget and always keeps the
+  frame that decided it;
+* if the screen after a press is not the Upgrades list any more — a popup, or
+  anything the reader does not know — the run stops there with its frames
+  saved, rather than pressing on across a dialog;
 * after a buy the level box must show one more (or the row must have vanished
   from the frame at its cap, which is how the game hides a maxed row — a row
   still on screen whose level cannot be read is never counted as bought). A

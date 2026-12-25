@@ -55,13 +55,13 @@ STAT_TAP_BUDGET = 400              # a whole respec is ~100 taps; a runaway loop
 RESULTS_KEEP = 20
 
 
-def _tap(tap, x, y, hold_ms=None):
-    """Tap, asking for a longer press where the caller's tap supports one
-    (features/workflows._game_io does; the test fakes need not)."""
-    if hold_ms is None:
-        return tap(x, y)
+def _tap(tap, x, y, hold_ms=None, name=None):
+    """Tap, asking for a longer press and naming the button where the
+    caller's tap supports it (features/workflows passes both through to
+    core/tapper, which keys the stuck guard by `name`; the test fakes need
+    not take either)."""
     try:
-        return tap(x, y, hold_ms=hold_ms)
+        return tap(x, y, hold_ms=hold_ms, name=name)
     except TypeError:
         return tap(x, y)
 
@@ -192,27 +192,44 @@ def _rows_by_id(img):
     return {r["row"]: r for r in arch.read_rows(img) if r.get("row") is not None}
 
 
+FRAMES_PER_ATTEMPT = 8          # each attempt keeps its own, so neither crowds the other out
+
+
 def _wait_for_level(screen, sleep, row, want, cap, cancelled, frames=None, label=""):
     """True once the row shows `want`, or vanished because `want` is its cap
     (a maxed row is hidden; a row still on screen whose level cannot be read
-    is never counted as bought). None when the frame is no longer the list."""
+    is never counted as bought). None when the frame is no longer the
+    Upgrades list: a popup or anything else the reader does not know, which
+    must stop the plan rather than let it tap on across a dialog.
+    `frames` collects this attempt's frames; the frame that decides the
+    outcome is always kept, however many were taken before it."""
     deadline = time.time() + BUY_WAIT_S
     while time.time() < deadline:
         sleep(TAP_GAP_S)
         if cancelled and cancelled():
             raise ApplyError("cancelled")
         img = screen()
-        if frames is not None and len(frames) < 12:
-            frames.append((f"{label}_{len(frames):02d}", img))
-        if not arch._on_arch(img) or arch.popup_open(img):
+
+        def keep(why):
+            if frames is not None:
+                if len(frames) >= FRAMES_PER_ATTEMPT:
+                    frames.pop(len(frames) - 1)     # the deciding frame wins the last slot
+                frames.append((f"{label}_{len(frames):02d}{why}", img))
+
+        left = not (arch._on_arch(img) and arch._upgrades_visible(img)) or arch.popup_open(img)
+        if left:
+            keep("_left")
             return None
         rows = _rows_by_id(img)
+        bought = False
         if row in rows:
             level = rows[row].get("level")
-            if level is not None and level >= want:
-                return True
+            bought = level is not None and level >= want
         elif cap is not None and want >= cap:
-            return True             # bought to the cap: the game hides the row
+            bought = True           # bought to the cap: the game hides the row
+        keep("_bought" if bought else "")
+        if bought:
+            return True
     return False
 
 
@@ -328,20 +345,22 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
                     rec["stopped"] = "cost not affordable"      # the balance ran out while buying
                     allowance.pop(row)
                     continue
-                frames = [(f"row{row}_before", img)]
-                ok = None
+                frames, ok, tries = [(f"row{row}_before", img)], None, 0
                 for attempt, hold in enumerate((None, BUY_RETRY_HOLD_MS)):
-                    _tap(tap, BUY_X, r["top"] + BUY_DY, hold)
+                    own = []
+                    tries = attempt + 1
+                    _tap(tap, BUY_X, r["top"] + BUY_DY, hold, name=f"arch_buy_row{row}")
                     ok = _wait_for_level(screen, sleep, row, r["level"] + 1,
-                                         specs.get(row, {}).get("cap"), cancelled, frames,
-                                         f"row{row}_try{attempt + 1}")
+                                         specs.get(row, {}).get("cap"), cancelled, own,
+                                         f"row{row}_try{tries}")
+                    frames += own
                     if ok is not False:
                         break
                     log(f"[ARCHPLAN] row {row}: a {hold or 'normal'} ms press at level "
                         f"{r['level']} changed nothing")
                 if ok is None:
-                    save_frames(frames, f"row {row}: left the list after the buy tap", out_dir=out_dir,
-                                log=log)
+                    save_frames(frames, f"row {row}: the screen was not the Upgrades list after the "
+                                        f"buy press at level {r['level']}", out_dir=out_dir, log=log)
                     raise ApplyError(f"left the Archaeology Upgrades list after buying row {row}")
                 if not ok:
                     rec["stopped"] = f"a tap at level {r['level']} changed nothing"
@@ -350,6 +369,13 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
                                 out_dir=out_dir, log=log)
                     log(f"[ARCHPLAN] row {row}: buy did not take at level {r['level']}, left alone")
                     continue
+                if tries > 1:
+                    # The longer press is what bought it: keep the evidence,
+                    # it is the answer to the first live run (review of #166).
+                    save_frames(frames, f"row {row}: the {BUY_RETRY_HOLD_MS} ms press bought level "
+                                        f"{r['level'] + 1} after the normal one did not",
+                                out_dir=out_dir, log=log)
+                    log(f"[ARCHPLAN] row {row}: the longer press bought level {r['level'] + 1}")
                 rec["bought"] += 1
                 bought_total[0] += 1
                 if rec["bought"] >= allowance[row]:

@@ -1379,9 +1379,10 @@ def _step_arch_apply(step: dict, wf: dict) -> bool:
         if not scroll(direction, area=area, distance=distance, duration_ms=duration_ms):
             raise arch_actions.ApplyError("scroll failed")
 
-    def tap_buy(x, y, hold_ms=None):
-        """The plan's taps, with the longer press its retry asks for."""
-        return tap(int(x), int(y), jitter=3, hold_ms=hold_ms)
+    def tap_buy(x, y, hold_ms=None, name=None):
+        """The plan's taps: the longer press its retry asks for, and the
+        button's name for the stuck guard instead of a bare coordinate."""
+        return tap(int(x), int(y), jitter=3, hold_ms=hold_ms, name=name)
 
     out = arch_actions.apply_plan(screen, tap_buy, swipe, sleep, lambda m: _log_step(m, wf),
                                   cancelled=_cancelled)
