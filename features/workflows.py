@@ -1690,8 +1690,9 @@ def _saved_target_enabled() -> str:
     Turning the workflow, the step or the target off frees prestige."""
     from features import target_queue, targets
     name = targets._armed_saved()
-    runs = any((state.workflows.get(slug) or {}).get("enabled") for slug in target_queue.workflows_running_it())
-    if not name or not runs:
+    # `workflows_running_it` applies the enabled toggle itself (one rule, one
+    # place): an empty list means no workflow runs the target list.
+    if not name or not target_queue.workflows_running_it():
         return ""
     try:
         return name if target_queue.find(name) else ""

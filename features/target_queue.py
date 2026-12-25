@@ -8,6 +8,7 @@ import json
 import os
 import time
 
+import config.app_state as state
 from config import build_targets as store
 from config import config_workflows
 from features import targets
@@ -175,10 +176,27 @@ def stale_hold(cfgs):
 
 
 def workflows_running_it():
-    """The workflows with a `build_targets` step that is not switched off."""
-    return [slug for slug, workflow in (config_workflows.WORKFLOWS or {}).items()
-            if any(isinstance(step, dict) and step.get("type") == "build_targets" and not step.get("_disabled")
-                   for step in workflow.get("steps") or [])]
+    """The workflows with a `build_targets` step that is not switched off.
+
+    Both halves of "switched off" count: the step's own `_disabled` flag and
+    the workflow's `enabled` toggle. This is the one place the rule lives,
+    because every caller asks the same question - may a saved target still
+    hold the floor and the prestige? Reading only the step left a target
+    holding the prestige after its workflow had been switched off, which
+    refused every Auto-Prestige run (`prestige_check: held - targeted
+    upgrade ...`, live 2026-12-25 23:04).
+
+    An empty runtime registry means the workflow engine has not started yet,
+    not that the workflows are off: then the definitions alone decide, so a
+    cold start never disarms a target that is still wanted.
+    """
+    slugs = [slug for slug, workflow in (config_workflows.WORKFLOWS or {}).items()
+             if any(isinstance(step, dict) and step.get("type") == "build_targets" and not step.get("_disabled")
+                    for step in workflow.get("steps") or [])]
+    runtime = getattr(state, "workflows", None) or {}
+    if not runtime:
+        return slugs
+    return [slug for slug in slugs if (runtime.get(slug) or {}).get("enabled")]
 
 
 def idle():
