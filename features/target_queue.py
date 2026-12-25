@@ -186,17 +186,18 @@ def workflows_running_it():
     refused every Auto-Prestige run (`prestige_check: held - targeted
     upgrade ...`, live 2026-12-25 23:04).
 
-    An empty runtime registry means the workflow engine has not started yet,
-    not that the workflows are off: then the definitions alone decide, so a
-    cold start never disarms a target that is still wanted.
+    Only a workflow the runtime registry knows and reports as off is dropped.
+    A slug the registry does not carry is unknown, not off - the engine may
+    not have started, or a test may define a workflow it never registers - and
+    unknown keeps the hold, the same way an unreadable target list does.
     """
-    slugs = [slug for slug, workflow in (config_workflows.WORKFLOWS or {}).items()
-             if any(isinstance(step, dict) and step.get("type") == "build_targets" and not step.get("_disabled")
-                    for step in workflow.get("steps") or [])]
-    runtime = getattr(state, "workflows", None) or {}
-    if not runtime:
-        return slugs
-    return [slug for slug in slugs if (runtime.get(slug) or {}).get("enabled")]
+    def off(slug):
+        entry = (getattr(state, "workflows", None) or {}).get(slug)
+        return isinstance(entry, dict) and "enabled" in entry and not entry["enabled"]
+
+    return [slug for slug, workflow in (config_workflows.WORKFLOWS or {}).items()
+            if any(isinstance(step, dict) and step.get("type") == "build_targets" and not step.get("_disabled")
+                   for step in workflow.get("steps") or []) and not off(slug)]
 
 
 def idle():
