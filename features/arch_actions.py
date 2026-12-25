@@ -650,8 +650,17 @@ def _rates(prev, result):
 
 
 def since_prestige(now=None):
-    """Seconds since the game last prestiged, or None when that is unknown or
-    nothing has prestiged yet. None means "no reason to wait", not "wait"."""
+    """Seconds since the game last prestiged, or None when that cannot be
+    answered. None means "no reason to wait", never "wait": an unreadable or
+    nonsensical run state must not hold the plan back for ever.
+
+    Three things count as unanswerable, and the last one was a real bug
+    (review of PR #175). `prestiged_at` documents 0.0 as "none was seen", and
+    run_tracker may raise. A timestamp in the *future* is the third: the
+    elapsed time used to be clamped with max(0.0, ...), which turned a
+    negative into "a prestige 0 seconds ago" and deferred — failing closed on
+    nonsense, the opposite of this contract. Clock skew or a restored run
+    state would have blocked the tick with nothing to explain why."""
     try:
         from features import run_tracker
         at = float(run_tracker.prestiged_at() or 0.0)
@@ -659,7 +668,8 @@ def since_prestige(now=None):
         return None
     if at <= 0:
         return None
-    return max(0.0, (now if now is not None else time.time()) - at)
+    gap = (now if now is not None else time.time()) - at
+    return gap if gap >= 0 else None
 
 
 def due(now=None, out_dir=None):

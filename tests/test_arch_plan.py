@@ -571,6 +571,18 @@ class DueTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.out = Path(self._tmp.name)
+        # due() consults run_tracker.prestiged_at() on EVERY path, including
+        # the two that return True unconditionally, so without this these
+        # tests depend on whether the machine has temp/run_tracker.json. CI
+        # has none and the real tracker answers 0.0, which is why CI cannot
+        # see the difference; the live saturn checkout answers with a real
+        # prestige time and these go red (review of PR #175). Patched at the
+        # class level so a new test here cannot acquire the dependency by
+        # forgetting. PrestigeGuardTests is where the guard itself is tested.
+        from features import run_tracker
+        quiet = mock.patch.object(run_tracker, "prestiged_at", lambda: 0.0)
+        quiet.start()
+        self.addCleanup(quiet.stop)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -739,6 +751,18 @@ class ApiTests(unittest.TestCase):
     def setUp(self):
         from flask import Flask
         from web import arch_api
+        # due() consults run_tracker.prestiged_at() on EVERY path, including
+        # the two that return True unconditionally, so without this these
+        # tests depend on whether the machine has temp/run_tracker.json. CI
+        # has none and the real tracker answers 0.0, which is why CI cannot
+        # see the difference; the live saturn checkout answers with a real
+        # prestige time and these go red (review of PR #175). Patched at the
+        # class level so a new test here cannot acquire the dependency by
+        # forgetting. PrestigeGuardTests is where the guard itself is tested.
+        from features import run_tracker
+        quiet = mock.patch.object(run_tracker, "prestiged_at", lambda: 0.0)
+        quiet.start()
+        self.addCleanup(quiet.stop)
         self._tmp = tempfile.TemporaryDirectory()
         arch_plan.PATH = str(Path(self._tmp.name) / "arch_plan.json")
         arch_plan._cache.update(stamp=None, plan=None, error="")
@@ -833,8 +857,8 @@ class PrestigeGuardTests(unittest.TestCase):
         # run_tracker that cannot answer must not block the plan for ever.
         with self._at(None):
             ok, why = act.due(now=10_000.0, out_dir=self.out)
-        self.assertTrue(ok, why)
-        self.assertIsNone(act.since_prestige(now=10_000.0))
+            self.assertTrue(ok, why)
+            self.assertIsNone(act.since_prestige(now=10_000.0))
 
     def test_an_unreadable_run_tracker_does_not_hold_the_tick(self):
         from features import run_tracker

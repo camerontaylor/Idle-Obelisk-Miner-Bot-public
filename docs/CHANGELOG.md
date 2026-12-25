@@ -34,9 +34,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `since_prestige()` returns None - "no reason to wait", never "wait" - when
   no prestige has been seen or `run_tracker` cannot answer, so a fresh install
   or an unreadable run state can never hold the plan for ever.
+- A future `prestiged_at` is unanswerable too, and that was a real bug the
+  review found: the elapsed time was clamped with `max(0.0, ...)`, which
+  turned a negative into "a prestige 0 seconds ago" and deferred - failing
+  **closed** on nonsense, the opposite of this guard's contract. Clock skew
+  or a restored run state would have held the tick back with nothing to
+  explain why. It now returns None.
+- The guard's ordering gave every existing `due()` test a new dependency on
+  machine state, because `due()` now consults `run_tracker.prestiged_at()`
+  on every path including the two unconditional ones. CI cannot see it: a
+  runner has no `temp/run_tracker.json`, so the real tracker answers 0.0 and
+  an unpatched call looks patched. On the live saturn checkout, which is also
+  a development host, four tests went red with no obvious cause. `DueTests`
+  and `ApiTests` now patch `prestiged_at` in `setUp`, at class level so a new
+  test cannot acquire the dependency by forgetting.
 - Verified: 80 tests in `tests/test_arch_plan.py`, five new, 113 with
-  `test_archaeology`. Two of the new tests fail with the guard removed,
-  including the one that pins the ordering against a changed plan.
+  `test_archaeology`, green **both** with and without a real
+  `temp/run_tracker.json` in place - the second condition is the one CI runs
+  and the first is the one that found this. Two of the new tests fail with
+  the guard removed, including the one that pins the ordering against a
+  changed plan.
 
 ## 2026-12-25
 
