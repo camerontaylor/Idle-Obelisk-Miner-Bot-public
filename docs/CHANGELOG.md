@@ -32,10 +32,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   there is no raw tap step, buy columns are no-tap boxes, and Cloud, the
   obelisk and the event are out of reach. A page without a marker of its own
   is reported `page_confirmed: false` and never tapped.
-- Two things found while building: an empty trigger-queue entry is falsy, so
-  `pump()` compared the wrong way and would have queued a second run; and a
-  tab template proves the page, not which tab is selected, so the Archaeology
-  tab taps carry no marker.
+- Found while building: an empty trigger-queue entry is falsy, so `pump()`
+  compared the wrong way and would have queued a second run; and a tab template
+  proves the page, not which tab is selected, so the Archaeology tab taps carry
+  no marker.
+- Found in review (CodeRabbit on PR #159): restart recovery read "a result file
+  exists" as "it finished", but `submit` writes one as soon as it queues, so a
+  job interrupted by a restart stayed `queued` for ever; a repeated submit of
+  an id that had already run started it again; and the workflow's Auto switch
+  did not stop jobs, because a feature-origin trigger skips the engine's Auto
+  check. All three are fixed, with tests.
 - Verified: 46 tests in `tests/test_agent_jobs.py` on recorded frames
   (`OBELISK_NO_DEVICE=1`), plus `test_workflow*`, `test_triggers`,
   `test_settings_patch_api`, `test_dashboard_security` and `test_config_safety`

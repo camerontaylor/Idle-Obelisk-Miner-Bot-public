@@ -248,7 +248,14 @@ Details the implementer must get right:
   memory. Copying the slot's file would race with gRPC's deferred publishing.
 - **`user_workflows.json`** replaces the shipped workflows when it exists (it
   does not on saturn today). Submit must then answer "workflow missing".
-- **After a bot restart** unfinished jobs are marked `lost`, not run again.
+- **After a bot restart** a job that had not finished is marked `lost`, not run
+  again: `submit` writes `result.json` as soon as it queues, so the file's own
+  status decides, not its existence. A repeated submit of an id that already
+  ran answers with what it did.
+- **The workflow's Auto switch is the off switch** for the whole mechanism, so
+  `agent_jobs` reads it itself: a feature-origin trigger does not pass the
+  engine's Auto check. Off refuses a new job at submit (the agent sees the
+  reason at once) and leaves a queued one waiting until it expires.
 
 If a job cannot get back to the mine, `status` is still what the steps achieved,
 but `ended_on` names the screen, the log line says ERROR and the existing overlay

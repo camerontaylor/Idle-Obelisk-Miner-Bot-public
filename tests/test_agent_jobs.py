@@ -357,6 +357,34 @@ class Store(JobTestCase):
         for name in ("job.json", "../job.json", "../../bot.log", "nope"):
             self.assertIsNone(aj.capture_path(job_id, name), name)
 
+    def test_a_job_that_was_queued_when_the_bot_restarted_is_marked_lost(self):
+        """submit() writes result.json as soon as it queues, so the file alone
+        does not mean the job finished (CodeRabbit, PR #159)."""
+        job_id = self.queue([{"type": "capture"}])
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_recovered", False):
+            aj._recover()
+            self.assertEqual(aj.result(job_id)["status"], "lost")
+            self.assertEqual(aj.describe(), [])
+
+    def test_a_finished_job_keeps_its_result_over_a_restart(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_recovered", False):
+            aj._recover()
+            after = aj.result(job_id)
+        self.assertEqual(after["status"], "done")
+        self.assertEqual(len(after["captures"]), 1)
+
+    def test_the_same_id_after_a_restart_answers_and_does_not_run_again(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        job = {"by": "test", "why": "a test", "steps": [{"type": "capture"}]}
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_queue_run") as queue_run:
+            again = aj.submit(job, job_id)
+        self.assertEqual(again["status"], "done")
+        queue_run.assert_not_called()
+        self.assertEqual(aj.result(job_id)["status"], "done")
+
     def test_a_job_left_by_a_restart_is_marked_lost_and_not_run(self):
         folder = Path(self.tmp.name) / "1225-0951-k3f"
         folder.mkdir()
@@ -380,6 +408,45 @@ class Store(JobTestCase):
                 mock.patch("features.workflows.queue_run") as queue_run:
             aj.pump()
         queue_run.assert_not_called()
+
+
+class AutoSwitch(JobTestCase):
+    """The workflow's Auto switch is the owner's off switch for the whole
+    mechanism. A feature-origin trigger skips the engine's own Auto check, so
+    agent_jobs reads it itself (CodeRabbit, PR #159)."""
+
+    def runtime(self, enabled):
+        import config.app_state as state
+        return mock.patch.object(state, "workflows", {aj.SLUG: {"enabled": enabled}}, create=True)
+
+    def test_a_job_is_refused_while_the_workflow_is_off(self):
+        with self.runtime(False):
+            with self.assertRaisesRegex(ValueError, "switched off"):
+                self.queue([{"type": "capture"}])
+
+    def test_a_queued_job_waits_while_the_switch_goes_off(self):
+        job_id = self.queue([{"type": "capture"}])
+        game = FakeGame()
+        with self.runtime(False):
+            self.run_job(game)
+        self.assertEqual(aj.result(job_id)["status"], "queued")
+        self.assertEqual(game.taps, [])                 # nothing was touched
+        with self.runtime(True):                        # and it runs once it is back on
+            self.run_job(game)
+        self.assertEqual(aj.result(job_id)["status"], "done")
+
+    def test_pump_queues_nothing_while_the_workflow_is_off(self):
+        self.queue([{"type": "capture"}])
+        with self.runtime(False), \
+                mock.patch("features.workflows.trigger_snapshot", return_value={}), \
+                mock.patch("features.workflows.queue_run") as queue_run:
+            aj.pump()
+        queue_run.assert_not_called()
+
+    def test_without_a_runtime_entry_nothing_is_refused(self):
+        import config.app_state as state
+        with mock.patch.object(state, "workflows", {}, create=True):
+            self.assertEqual(aj.switched_off(), "")
 
 
 class Workflow(unittest.TestCase):

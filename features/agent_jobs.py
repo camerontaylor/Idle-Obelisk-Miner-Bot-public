@@ -198,14 +198,28 @@ def _recover():
     _recovered = True
     try:
         for path in sorted(JOBS_DIR.glob("*/")) if JOBS_DIR.is_dir() else ():
-            if (path / "result.json").exists() or not (path / "job.json").exists():
+            if not (path / "job.json").exists():
+                continue
+            stored = _stored_result(path.name) or {}
+            # A finished job keeps its result; one that was queued or running
+            # has no record left to run or finish it (submit writes "queued"
+            # before the run, so the file alone proves nothing: CodeRabbit).
+            if stored.get("status") not in (None,) + RUNNING_STATES:
                 continue
             atomic_write_json(path / "result.json",
-                              {"id": path.name, "status": "lost",
-                               "error": "the bot restarted before this job ran"})
-            bot_log(f"[JOB {path.name}] lost: the bot restarted before it ran", "TXT")
+                              {**stored, "id": path.name, "status": "lost",
+                               "error": "the bot restarted before this job finished"})
+            bot_log(f"[JOB {path.name}] lost: the bot restarted before it finished", "TXT")
     except Exception as exc:
         bot_log(f"[JOB] recovery failed: {type(exc).__name__}: {exc}", "TXT")
+
+
+def _stored_result(job_id):
+    """The result.json of a job, or None."""
+    try:
+        return json.loads((_job_dir(job_id) / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _prune():
@@ -233,12 +247,32 @@ def new_id(now=None):
     return f"{stamp}-{os.urandom(2).hex()[:3]}"
 
 
+def switched_off():
+    """Why jobs may not run now, else "". The workflow's Auto switch is the
+    owner's off switch for the whole mechanism; a feature-origin trigger does
+    not pass the engine's own Auto check (CodeRabbit), so it is read here."""
+    try:
+        import config.app_state as state
+        with state.workflows_lock:
+            runtime = (getattr(state, "workflows", {}) or {}).get(SLUG)
+        if runtime is None:                  # not started yet: nothing to refuse
+            return ""
+        if not runtime.get("enabled", False):
+            return "the 'Agent jobs' workflow is switched off (dashboard: Workflows)"
+    except Exception:
+        return ""
+    return ""
+
+
 def submit(job, job_id=None):
     """Validate, store and queue a job. Returns its public record.
     ValueError means nothing was stored. The caller chooses the id, so a
     repeated POST of the same id answers with the job already queued."""
     _recover()
     checked = validate(job)
+    off = switched_off()
+    if off:
+        _fail(off + "; ask the owner to switch it on")
     job_id = str(job_id or new_id()).strip().lower()
     if not ID_RE.match(job_id):
         _fail("id: expected the form 1225-0951-k3f")
@@ -246,6 +280,11 @@ def submit(job, job_id=None):
     with _lock:
         if job_id in _jobs:
             return _public(_jobs[job_id])
+        stored = _stored_result(job_id)
+        if stored is not None:
+            # The same id after a restart: answer with what it did, never run
+            # it a second time (CodeRabbit).
+            return stored
         waiting = [r for r in _jobs.values() if r["status"] in RUNNING_STATES]
         if len(waiting) >= MAX_PENDING:
             _fail(f"{len(waiting)} jobs are already waiting (limit {MAX_PENDING})")
@@ -279,7 +318,7 @@ def pump():
         return
     with _lock:
         waiting = [r for r in _jobs.values() if r["status"] == "queued"]
-    if not waiting:
+    if not waiting or switched_off():
         return
     from features import workflows
     if SLUG in workflows.trigger_snapshot():
@@ -315,11 +354,7 @@ def result(job_id):
         record = _jobs.get(job_id)
         if record is not None:
             return _public(record)
-    path = _job_dir(job_id) / "result.json"
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return _stored_result(job_id)
 
 
 def capture_path(job_id, name):
@@ -580,6 +615,10 @@ def run_one(io, log):
     if not waiting:
         return True
     record = waiting[0]
+    off = switched_off()
+    if off:
+        log(f"[JOB {record['id']}] waiting: {off}")
+        return True                  # it waits, as it would during a pause, and expires
     age = now - record["queued_at"]
     if age > float(record["job"]["expires_s"]):
         _finish(record, "expired", f"waited {age:.0f}s without a free moment")
