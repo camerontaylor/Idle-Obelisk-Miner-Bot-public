@@ -123,6 +123,7 @@ BASE_CAPS = {"aries": 20, "taurus": 20, "gemini": 20, "cancer": 20, "leo": 3, "v
 # 2 Experience Gain, 3 Item Duration, 4 Base Game Speed, 5 Star Level Caps.
 CAP_BONUS_INDEX = 5
 _levels_cache = {"mtime": None, "levels": {}}
+_noted = {}      # {sign: level} read off the Stars page since (features/star_levels.py)
 
 
 def levels_from_export(data):
@@ -154,7 +155,37 @@ def _read_levels():
         return {}
     if _levels_cache["mtime"] != mtime:
         _levels_cache.update(mtime=mtime, levels=levels_from_export(data))
-    return _levels_cache["levels"]
+    return _with_noted(_levels_cache["levels"])
+
+
+def note_level(name, level):
+    """A level seen on the Stars page: newer than the hourly export, so a star
+    bought to its cap is skipped by star chasing at once."""
+    if name in SIGNS:
+        _noted[name] = int(level)
+
+
+def _with_noted(levels):
+    return {name: max(level, _noted.get(name, 0)) for name, level in levels.items()}
+
+
+def permanent_levels():
+    """{sign: level} like levels(), but an export from before the last prestige
+    counts too (star levels survive it); {} without any export."""
+    from features import game_data
+    out = {}
+    for i, name in enumerate(SIGNS):
+        value = game_data.export_value(f"stars_star_level_array[{i}]", permanent=True)
+        if value is not None:
+            out[name] = int(value)
+    return _with_noted(out)
+
+
+def permanent_cap_bonus():
+    """cap_bonus(), also from an export from before the last prestige."""
+    from features import game_data
+    value = game_data.export_value(f"stars_super_star_upgrades_array[{CAP_BONUS_INDEX}]", permanent=True)
+    return max(0, int(value)) if value is not None else 0
 
 
 def levels():

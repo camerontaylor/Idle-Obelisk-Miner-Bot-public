@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Star levels are bought once enough stars are collected (branch `feat/star-levels`)
+
+- Owner: "Add the ability to collect the star upgrades when a star had collected
+  enough for a level. Don't poll/check the page. Base the calculation off the
+  resources and open when needed."
+- Change: new workflow **Star Levels** (`star_levels`, on by default, step
+  `star_levels`, `features/star_levels.py`). Every minute it only calculates:
+  level from the stats export, cap from `zodiac`, cost from the new
+  `game/star_costs.py`, balance from the Currencies panel's stars tab. The
+  Stargazing page is opened only when a balance covers a cost. The balance tab
+  is read again when a star is expected to have enough at its measured rate,
+  5 to 30 minutes after the last read (`min_read_s` / `max_read_s` of the
+  step), and not at all while every star is capped.
+- On the page each tap needs two equal fresh frames, the row's own name, a lit
+  button and have >= cost; a purchase counts once the level rose (or the capped
+  star's row is gone). Rows under the fixed header are ignored: its "Discover
+  New Star" button costs gems. A star that looks affordable but is not sold is
+  left for an hour.
+- Also: a level seen on the page reaches star chasing at once
+  (`zodiac.note_level`), and the Currencies panel names the Ophiuchus row.
+- Verified: `tests/test_star_levels.py` on frames taken in game 2026-12-25 14:26
+  (one Libra level bought by hand to see the page's reaction). Live run: see
+  the entry's last line once deployed.
+- Not covered: stars after Ophiuchus (no label yet; they are skipped), and the
+  far more expensive levels above base cap + 2.
+
 ### Archaeology: level 50 splits, the stage-26 damage row, the push question (docs only)
 
 - `docs/ARCHAEOLOGY.md`: new section "Level 50, Stage 27". The 2026-12-25

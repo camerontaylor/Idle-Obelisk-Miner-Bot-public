@@ -1355,6 +1355,27 @@ def _step_arch_read(step: dict, wf: dict) -> bool:
     return False
 
 
+def _step_star_levels(step: dict, wf: dict) -> bool:
+    """Buy the next level of every star that has collected enough of its stars
+    (features/star_levels.py). Calculates from the Currencies panel's balances
+    and the stats export; opens the Stargazing page only for a purchase and
+    the panel at the earliest `min_read_s`, at the latest `max_read_s` after
+    the last read. Never fails."""
+    from features import star_levels
+    screen, tap_, sleep = _game_io()
+
+    def _opt(key, default):
+        v = step.get(key)
+        return default if v in (None, "") else float(v)
+
+    bought = star_levels.tick(screen, tap_, sleep, lambda m: _log_step(m, wf),
+                              min_read_s=_opt("min_read_s", star_levels.MIN_READ_S),
+                              max_read_s=_opt("max_read_s", star_levels.MAX_READ_S), cancelled=_cancelled)
+    if bought:
+        _note_hit("star levels: " + ", ".join(bought))
+    return True
+
+
 def _step_prestige_check(step: dict, wf: dict) -> bool:
     """Decide whether a prestige pays off now (features/run_tracker.py).
     Never fails: last_step_ok is true when a prestige is due."""
@@ -2934,6 +2955,7 @@ _STEP_EXECUTORS = {
     "event_collect": _step_event_collect,
     "stats_export": _step_stats_export,
     "arch_read": _step_arch_read,
+    "star_levels": _step_star_levels,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
     "floor_auto": _step_floor_auto,
@@ -2946,7 +2968,7 @@ _STEP_EXECUTORS = {
 _SELF_HIT_STEPS = frozenset({
     "claim_founders", "buy_lootbug", "claim_freebies", "dismiss_notices",
     "prestige_check", "exp_autofire", "grainbow", "farm_pulse",
-    "build_targets", "star_floor",
+    "build_targets", "star_floor", "star_levels",
 })
 
 

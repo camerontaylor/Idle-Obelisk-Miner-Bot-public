@@ -57,6 +57,7 @@ const STEP_TYPES = [
   {value:'dismiss_notices', label:'Dismiss Notices (save, then dismiss)'},
   {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
   {value:'arch_read',       label:'Archaeology Read (stats, upgrades, cards -> temp/archaeology)'},
+  {value:'star_levels',     label:'Star Levels (buy what the collected stars pay for)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},
@@ -202,6 +203,10 @@ const STEP_FIELDS = {
   'arch_read': [
     {k:'cards',               label:'Read Cards',                     type:'bool', default:true, hint:'Also open the Cards page and read the four Archaeology cards (default on).'},
     {k:'optional',            label:'Optional',                       type:'bool', hint:'A failed read (nothing saved) skips the step instead of failing the workflow. A partial read is saved with its failures listed.'},
+  ],
+  'star_levels': [
+    {k:'min_read_s',          label:'Read Balances at Most Every (s)', type:'num', step:60, hint:'The star balances (Currencies panel) are read again when a star is expected to have enough for its next level, but not sooner than this (default 300).'},
+    {k:'max_read_s',          label:'Read Balances at Least Every (s)', type:'num', step:60, hint:'Longest time between two reads while any star is below its cap (default 1800). With every star capped nothing is read.'},
   ],
   'read_currency_panel': [
     {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), ores_w3 (World 3 ores), stars (Super Stars and the zodiac). Blank = all five. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},

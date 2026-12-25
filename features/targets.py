@@ -90,12 +90,13 @@ TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
          "construct_platinize": "workflows/menu/permanent/construct_tpl.png",
          "construct_monuments": "workflows/menu/permanent/construct_tpl.png",
          "upgrades": "workflows/menu/this_prestige/upgrades_tpl.png",
-         "stargazing_upgrades": "workflows/menu/permanent/stargazing_tpl.png"}
+         "stargazing_upgrades": "workflows/menu/permanent/stargazing_tpl.png",
+         "stargazing_stars": "workflows/menu/permanent/stargazing_tpl.png"}   # features/star_levels.py
 TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405),
         "construct_platinize": (450, 1405), "construct_monuments": (666, 1405),
         # Stargazing opens on the tab used last (2026-12-21: Upgrades); the tab
         # bar is Stars / Upgrades / Super Stars / ?????.
-        "stargazing_upgrades": (366, 1400)}
+        "stargazing_upgrades": (366, 1400), "stargazing_stars": (200, 1400)}
 TILE_ROI = (10, 100, 890, 770)
 TILE_ROIS = {"upgrades": (10, 769, 890, 1400)}
 # The Upgrades page is ready when its Buy All button is shown (the same check
