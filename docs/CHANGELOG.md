@@ -12,6 +12,45 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Star chasing parked on maxed stars, because a star's level was read as run data (branch `fix/star-maxed-permanent`)
+
+- Owner 2026-12-26: "Look into star tracking behaviour. Seems to be chasing a
+  maxed out star. There is only 1 new star to be tracked." Correct on both
+  counts. Floor 41 carried Cancer at 21/21 and the bot parked on it at
+  02:31:14 (`[DECIDE] pets | star park floor 41`); of the fourteen stars only
+  Orion (level 2 of 21) still had levels to gain.
+- Cause: `zodiac.maxed_signs()` and `cap_bonus()` read the star levels through
+  `game_data.export_with_mtime()`, and `export()` withholds any export taken
+  before the last prestige (owner 2026-12-19: data from before it counts as
+  missing). That rule is right for run values and wrong for a star's level,
+  which a prestige does not reset. With the export withheld, `maxed_signs()`
+  returned an empty set, `pick_sign()` filtered nothing, and every star floor
+  looked worth parking on.
+- A latent trap that the prestige work made permanent: the export is hourly
+  and the pets runs to level 180 prestige every 15-30 minutes, so the filter
+  was off for most of every run. Before those runs the account went 9.9 days
+  without a prestige and the filter always worked. Confirmed against the live
+  00:50 export and the 02:25:50 prestige: `maxed_signs()` empty, while the
+  permanent read named all thirteen maxed signs and left only Orion.
+- `levels()` and `cap_bonus()` now read through the new
+  `game_data.export_permanent()`, which counts a pre-prestige export. Star
+  *buying* was never affected: `features/star_levels.py` already read
+  `permanent_levels()`, which is why it kept collecting for Orion correctly
+  throughout. Those two functions stay as the names that feature reads, now
+  thin wrappers, so the two paths can no longer disagree.
+- `web/resources.py` shows star levels from the same reader, so the dashboard
+  stops blanking them after every prestige as well.
+- Verified: `tests/test_zodiac.py` gains `PreviousRunsExportTest`, which
+  writes the real 00:50 array behind a pre-prestige export and asserts the
+  thirteen are maxed, floor 41 is skipped and Orion's floor 67 is taken. It
+  fails without the change (`sign_maxed(41)` returns False, 2 failures and 1
+  error). `tools/run_tests.sh tests.test_zodiac tests.test_game_data
+  tests.test_star_levels` (90 tests) and ten further files covering floors,
+  targets, archaeology and resources (436 tests) are green.
+- Not verified yet: that the live bot stops parking on maxed floors. It needs
+  the deploy, and then a run where a star floor and an Orion floor are both in
+  reach.
+
 ### Archaeology: the accrual tick defers while the game is resetting after a prestige (branch `fix/arch-prestige-guard`)
 
 - Live 2026-12-26 both timer ticks landed in the seconds after a prestige and

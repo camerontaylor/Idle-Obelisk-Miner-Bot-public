@@ -152,9 +152,15 @@ def cap_bonus_from_export(data):
 def _read_levels():
     """{sign: level} from the latest stats export (the hourly export, shared
     through features/game_data.py and re-read when it changes); {} without
-    an export and under OBELISK_NO_DEVICE."""
+    an export and under OBELISK_NO_DEVICE.
+
+    A prestige does not reset a star's level, so an export from before the
+    last one still counts (game_data.export_permanent). Reading these through
+    the run-scoped export() instead left star chasing with no maxed signs to
+    skip for most of a pets run, and it parked on maxed stars (floor 41
+    Cancer 21/21, 2026-12-26 02:31)."""
     from features import game_data
-    data, mtime = game_data.export_with_mtime()
+    data, mtime = game_data.export_permanent_with_mtime()
     if data is None:
         return {}
     if _levels_cache["mtime"] != mtime:
@@ -174,26 +180,19 @@ def _with_noted(levels):
 
 
 def permanent_levels():
-    """{sign: level} like levels(), but an export from before the last prestige
-    counts too (star levels survive it); {} without any export."""
-    from features import game_data
-    out = {}
-    for i, name in enumerate(SIGNS):
-        value = game_data.export_value(f"stars_star_level_array[{i}]", permanent=True)
-        if value is not None:
-            out[name] = int(value)
-    return _with_noted(out)
+    """{sign: level}. Kept as the name features/star_levels.py reads: levels()
+    itself now counts a pre-prestige export, so the two are the same."""
+    return levels()
 
 
 def permanent_cap_bonus():
-    """cap_bonus(), also from an export from before the last prestige."""
-    from features import game_data
-    value = game_data.export_value(f"stars_super_star_upgrades_array[{CAP_BONUS_INDEX}]", permanent=True)
-    return max(0, int(value)) if value is not None else 0
+    """cap_bonus() under the name star_levels.py reads; see permanent_levels."""
+    return cap_bonus()
 
 
 def levels():
-    """{sign: level} from the latest stats export; {} without one."""
+    """{sign: level} from the latest stats export, including one taken before
+    the last prestige (star levels survive it); {} without one."""
     return _read_levels()
 
 
@@ -202,7 +201,7 @@ def cap_bonus():
     the levels come from; 0 without one (so the base caps are used, which is
     what the bot did before the bonus was read at all)."""
     from features import game_data
-    data, _mtime = game_data.export_with_mtime()
+    data = game_data.export_permanent()
     return cap_bonus_from_export(data) if data is not None else 0
 
 

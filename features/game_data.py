@@ -143,14 +143,28 @@ def export_mtime():
     return export_with_mtime()[1]
 
 
+def export_permanent_with_mtime():
+    """(export, mtime) for values a prestige does not reset (star levels, the
+    bought level caps): an export taken before the last prestige still counts,
+    where export() withholds it. (None, None) when none was read at all."""
+    data = export()
+    if data is None and not (_EXPORT_PATH is None and os.environ.get("OBELISK_NO_DEVICE")):
+        data = _export_cache["data"]     # just read by export(), only too old for run values
+    return (data, _export_cache["mtime"]) if data is not None else (None, None)
+
+
+def export_permanent():
+    """The export even when it predates the last prestige; see
+    export_permanent_with_mtime."""
+    return export_permanent_with_mtime()[0]
+
+
 def export_value(key, permanent=False):
     """One value of the export's `stats`: "name" or "name[index]" for an
     array entry. A number (float) or None when absent or not a number.
     `permanent`: a prestige does not reset the value, so an export from before
     the last one still counts."""
-    data = export()
-    if data is None and permanent and not (_EXPORT_PATH is None and os.environ.get("OBELISK_NO_DEVICE")):
-        data = _export_cache["data"]     # just read by export(), only too old for run values
+    data = export_permanent() if permanent else export()
     if not data:
         return None
     name, index = str(key).strip(), None
