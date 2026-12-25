@@ -33,8 +33,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Also: a level seen on the page reaches star chasing at once
   (`zodiac.note_level`), and the Currencies panel names the Ophiuchus row.
 - Verified: `tests/test_star_levels.py` on frames taken in game 2026-12-25 14:26
-  (one Libra level bought by hand to see the page's reaction). Live run: see
-  the entry's last line once deployed.
+  (one Libra level bought by hand to see the page's reaction). PR #156, live
+  since 14:53 (runtime `4a4227d8`). First live run 15:08:49: balances read, page
+  opened for Libra and Aquarius, both levels had just been bought by hand, so it
+  read Aquarius 10/11 off the page, found no Libra row (capped), bought nothing
+  and closed the page in 6 s. Not seen live yet: a purchase by the bot itself.
 - Not covered: stars after Ophiuchus (no label yet; they are skipped), and the
   far more expensive levels above base cap + 2.
 
