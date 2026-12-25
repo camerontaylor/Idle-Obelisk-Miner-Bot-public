@@ -181,7 +181,9 @@ def main(argv=None):
         last = state.get("last_apply") or {}
         if last and last.get("at") != before.get("at"):
             show(state, verbose=True)
-            return 0
+            # An agent reads the exit status: a run that recorded problems is
+            # not a success (review of PR #157).
+            return 1 if last.get("failed") else 0
     print(f"no new result within {args.wait:g}s; the run may still be queued (the bot may be paused)")
     return 1
 

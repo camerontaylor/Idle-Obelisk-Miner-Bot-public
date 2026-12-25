@@ -164,9 +164,13 @@ def with_defaults(plan):
 
 
 def revision(plan):
-    """A short hash of what the plan asks for. The accrual check runs again as
-    soon as this changes, however long it meant to wait."""
-    wanted = {k: with_defaults(plan)[k] for k in ("enabled", "allow_gems", "split", "buys")}
+    """A short hash of what the plan asks for and when. The accrual check runs
+    again as soon as this changes, however long it meant to wait: arming a dry
+    run or shortening an interval must not be held back by the deadline the
+    previous run worked out (review of PR #157)."""
+    wanted = {k: with_defaults(plan)[k] for k in
+              ("enabled", "dry_run", "allow_gems", "split", "buys",
+               "min_interval_s", "max_interval_s")}
     text = json.dumps(wanted, sort_keys=True, ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 

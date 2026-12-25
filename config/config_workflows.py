@@ -713,9 +713,11 @@ WORKFLOWS = {
         'name': 'Archaeology: enact the plan',
         'order': 97,
         'steps': [
-            _close_menu('close a menu left open'),
+            # No close_menu step: that would capture the screen and tap before
+            # the accrual gate had a say (review of PR #157). The step itself
+            # gets back to the mine, after its guards.
             {'type': 'arch_apply', 'accrual': True,
-             'note': 'set the split and buy the planned rows; ends on the mine'},
+             'note': 'set the split and buy the planned rows; starts and ends on the mine'},
         ],
     },
     # Owner 2026-12-18: the mine HUD's "Currencies" panel (the cart button,
@@ -2109,6 +2111,14 @@ WORKER_AUTO_SEEDS = {
     "notices": ("NOTICES_ENABLED", False),
 }
 
+# Shipped workflows load_workflow_definitions puts back when a saved
+# user_workflows.json lacks them: the converted workers above, plus
+# workflows added after a collection was last saved, which would otherwise
+# never reach an existing install (review of PR #157). Their Auto switch
+# still comes from the saved choice, and a saved definition is left alone.
+# web/static/js/dashboard-workflow-editor-core.js mirrors this set.
+RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply",)
+
 
 def max_if_depth():
     """settings.WORKFLOWS_MAX_IF_DEPTH (levels of nested if steps), default 3."""
@@ -2210,7 +2220,7 @@ def load_workflow_definitions():
         data = read_json(p)
         restored = []
         if isinstance(data, dict):
-            for slug in WORKER_AUTO_SEEDS:
+            for slug in RESTORED_WORKFLOWS:
                 if slug not in data and slug in _DEFAULT_WORKFLOWS:
                     data[slug] = copy.deepcopy(_DEFAULT_WORKFLOWS[slug])
                     restored.append(slug)
@@ -2227,7 +2237,7 @@ def load_workflow_definitions():
                     workflow["triggers"] = []   # what `inactive` meant until 2026-12-23
             if restored:
                 warnings.warn(
-                    "user_workflows.json lacked converted worker workflows; restored "
+                    "user_workflows.json lacked shipped workflows; restored "
                     + ", ".join(restored), RuntimeWarning)
     else:
         data = copy.deepcopy(_DEFAULT_WORKFLOWS)

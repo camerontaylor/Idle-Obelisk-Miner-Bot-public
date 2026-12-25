@@ -94,15 +94,18 @@ def _read_split(screen):
     return img, top, split, unspent
 
 
-def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False):
+def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False, record=None):
     """Tap the stat minus and plus buttons until the split matches `target`.
     Points are freed first, then spent, so the plan never needs more points
-    than the account has. Returns a record of what happened; raises
+    than the account has. `record` is filled as the taps happen, so a run cut
+    short still reports what it changed. Returns that record; raises
     ApplyError only when the screen is not the one expected."""
+    record = record if record is not None else {}
+    record.update({"target": dict(target), "taps": 0, "changed": False,
+                   "skipped": None, "failed": record.get("failed") or []})
     img, top, split, unspent = _read_split(screen)
-    record = {"before": dict(split), "unspent_before": unspent, "target": dict(target),
-              "taps": 0, "after": dict(split), "unspent_after": unspent, "changed": False,
-              "skipped": None, "failed": []}
+    record.update({"before": dict(split), "unspent_before": unspent,
+                   "after": dict(split), "unspent_after": unspent})
     if target == split:
         record["skipped"] = "already set"
         return record
@@ -147,6 +150,8 @@ def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False):
                 if now_split != split:          # something else moved: re-plan from what is there
                     split = now_split
                     break
+            record["after"], record["unspent_after"] = dict(split), unspent
+            record["changed"] = record["after"] != record["before"]
             if not moved:
                 record["failed"].append(f"stat {key}: a tap at {split[key]} changed nothing")
                 break
@@ -162,16 +167,15 @@ def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False):
 # --- buying rows --------------------------------------------------------------
 
 def _rows_by_id(img):
-    out = {}
-    for r in arch.read_rows(img):
-        if r.get("row") is not None and r.get("level") is not None:
-            out[r["row"]] = r
-    return out
+    """{engine row: the row as read} for every identified panel in the frame,
+    whether or not its level box could be read."""
+    return {r["row"]: r for r in arch.read_rows(img) if r.get("row") is not None}
 
 
 def _wait_for_level(screen, sleep, row, want, cap, cancelled):
     """True once the row shows `want`, or vanished because `want` is its cap
-    (a maxed row is hidden). None when the frame is no longer the list."""
+    (a maxed row is hidden; a row still on screen whose level cannot be read
+    is never counted as bought). None when the frame is no longer the list."""
     deadline = time.time() + BUY_WAIT_S
     while time.time() < deadline:
         sleep(TAP_GAP_S)
@@ -182,88 +186,152 @@ def _wait_for_level(screen, sleep, row, want, cap, cancelled):
             return None
         rows = _rows_by_id(img)
         if row in rows:
-            if rows[row]["level"] >= want:
+            level = rows[row].get("level")
+            if level is not None and level >= want:
                 return True
         elif cap is not None and want >= cap:
             return True             # bought to the cap: the game hides the row
     return False
 
 
-def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=False,
-               max_buys=25):
-    """Walk the Upgrades list from the top and buy every row the plan wants
-    higher, while its buy button is lit. `wanted` is {engine row: level}.
-    Returns [{row, from, to, bought, stopped}] in the order the rows were met."""
-    specs = arch_plan.row_specs()
-    records, done, bought_total, scrolls = {}, set(), 0, 0
-
-    def record(row, level):
-        rec = records.get(row)
-        if rec is None:
-            rec = records[row] = {"row": row, "from": level, "to": wanted[row],
-                                  "bought": 0, "stopped": None}
-        return rec
-
+def _walk(screen, swipe, sleep, cancelled, visit):
+    """Walk the Upgrades list from where it stands to its end, calling
+    `visit(img, rows)` on each frame. `visit` returns True to stay where it is
+    (the frame changed and must be looked at again), False to scroll on, or
+    "stop" when there is nothing left to look for, so a plan whose rows are
+    all near the top costs no further drags. Returns the number of scrolls."""
+    scrolls = 0
     while True:
         if cancelled and cancelled():
             raise ApplyError("cancelled")
         img = screen()
         if not arch._on_arch(img) or arch.popup_open(img):
             raise ApplyError("left the Archaeology Upgrades list")
-        acted = False
-        for r in sorted(arch.read_rows(img), key=lambda r: r["top"]):
-            row = r.get("row")
-            if row is None or row not in wanted or row in done or r.get("level") is None:
-                continue
-            rec = record(row, r["level"])
-            if r["level"] >= wanted[row]:
-                rec["stopped"] = rec["stopped"] or "already at the planned level"
-                done.add(row)
-                continue
-            if bought_total >= max_buys:
-                rec["stopped"] = "run budget spent"
-                done.add(row)
-                continue
-            if not buy_lit(img, r["top"]):
-                rec["stopped"] = "cost not affordable"
-                done.add(row)
-                continue
-            if dry_run:
-                rec["stopped"] = "dry run"
-                log(f"[ARCHPLAN] dry run: would buy row {row} {r['level']} -> {wanted[row]} "
-                    f"(tap {BUY_X},{r['top'] + BUY_DY})")
-                done.add(row)
-                continue
-            tap(BUY_X, r["top"] + BUY_DY)
-            ok = _wait_for_level(screen, sleep, row, r["level"] + 1, specs.get(row, {}).get("cap"), cancelled)
-            if ok is None:
-                raise ApplyError(f"left the Archaeology Upgrades list after buying row {row}")
-            if not ok:
-                rec["stopped"] = f"a tap at level {r['level']} changed nothing"
-                done.add(row)
-                log(f"[ARCHPLAN] row {row}: buy did not take at level {r['level']}, left alone")
-                continue
-            rec["bought"] += 1
-            bought_total += 1
-            acted = True
-            break                   # the list may have shifted: look at a fresh frame
-        if acted:
+        answer = visit(img, sorted(arch.read_rows(img), key=lambda r: r["top"]))
+        if answer == "stop":
+            return scrolls
+        if answer:
             continue
-        if all(row in done for row in wanted) or scrolls >= MAX_LIST_SCROLLS:
-            break
+        if scrolls >= MAX_LIST_SCROLLS:
+            return scrolls
         sig = arch._signature(img)
         swipe("up", arch.LIST_SCROLL_AREA, arch.SCROLL_DISTANCE, arch.SCROLL_MS)
         scrolls += 1
-        img = arch._settled(screen, sleep, cancelled)
-        if arch._signature(img) == sig:
-            break                   # the end of the list
+        if arch._signature(arch._settled(screen, sleep, cancelled)) == sig:
+            return scrolls          # the end of the list
+
+
+def scan_rows(screen, swipe, sleep, wanted, cancelled=None):
+    """One pass down the list without a tap: {row: (level, cap, affordable)}
+    for the planned rows that are in it."""
+    found = {}
+
+    def visit(img, rows):
+        for r in rows:
+            if r["row"] in wanted and r["row"] not in found and r.get("level") is not None:
+                found[r["row"]] = (r["level"], r.get("max"), buy_lit(img, r["top"]))
+        return "stop" if len(found) == len(wanted) else False
+
+    _walk(screen, swipe, sleep, cancelled, visit)
+    return found
+
+
+def allocate(wanted, order, found, max_buys):
+    """How many levels of each row this run may buy, handing the run budget
+    out in plan order so a cheap row higher up the list cannot spend it
+    (review of PR #157). Returns ({row: levels}, {row: why not})."""
+    allowance, why, left = {}, {}, max_buys
+    for row in order:
+        if row not in found:
+            why[row] = "row not found in the list"
+            continue
+        level, _cap, lit = found[row]
+        if level >= wanted[row]:
+            why[row] = "already at the planned level"
+        elif not lit:
+            why[row] = "cost not affordable"
+        elif left <= 0:
+            why[row] = "run budget spent"
+        else:
+            allowance[row] = min(wanted[row] - level, left)
+            left -= allowance[row]
+    return allowance, why
+
+
+def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=False,
+               max_buys=25, order=None, records=None):
+    """Buy the planned rows: one pass to see what is there and affordable,
+    the run budget handed out in plan order, then one pass that buys. `wanted`
+    is {engine row: level}, `order` the plan's own order. `records` is filled
+    as the work happens, so a run cut short still reports what it did.
+    Returns [{row, from, to, bought, stopped}]."""
+    specs = arch_plan.row_specs()
+    order = list(order or sorted(wanted))
+    records = records if records is not None else {}
+
+    def record(row, level=None):
+        rec = records.get(row)
+        if rec is None:
+            rec = records[row] = {"row": row, "from": level, "to": wanted[row],
+                                  "bought": 0, "stopped": None}
+        elif rec["from"] is None:
+            rec["from"] = level
+        return rec
+
+    found = scan_rows(screen, swipe, sleep, wanted, cancelled)
+    for row, (level, _cap, _lit) in found.items():
+        record(row, level)
+    allowance, why = allocate(wanted, order, found, max_buys)
+    for row, reason in why.items():
+        record(row)["stopped"] = reason
+    if dry_run:
+        for row, levels in allowance.items():
+            record(row)["stopped"] = "dry run"
+            log(f"[ARCHPLAN] dry run: would buy {levels} level(s) of row {row} "
+                f"from {found[row][0]}")
+    scrolls = 0
+    if allowance and not dry_run:
+        arch._scroll_to_top(screen, swipe, sleep, cancelled)
+        bought_total = [0]
+
+        def visit(img, rows):
+            for r in rows:
+                row = r["row"]
+                if row not in allowance or r.get("level") is None:
+                    continue
+                rec = record(row, r["level"])
+                if rec["bought"] >= allowance[row]:
+                    continue
+                if not buy_lit(img, r["top"]):
+                    rec["stopped"] = "cost not affordable"      # the balance ran out while buying
+                    allowance.pop(row)
+                    continue
+                tap(BUY_X, r["top"] + BUY_DY)
+                ok = _wait_for_level(screen, sleep, row, r["level"] + 1,
+                                     specs.get(row, {}).get("cap"), cancelled)
+                if ok is None:
+                    raise ApplyError(f"left the Archaeology Upgrades list after buying row {row}")
+                if not ok:
+                    rec["stopped"] = f"a tap at level {r['level']} changed nothing"
+                    allowance.pop(row)
+                    log(f"[ARCHPLAN] row {row}: buy did not take at level {r['level']}, left alone")
+                    continue
+                rec["bought"] += 1
+                bought_total[0] += 1
+                if rec["bought"] >= allowance[row]:
+                    allowance.pop(row)
+                return True         # the list may have shifted: look at a fresh frame
+            return False if allowance else "stop"
+
+        scrolls = _walk(screen, swipe, sleep, cancelled, visit)
     for row in wanted:
         if row not in records:
             records[row] = {"row": row, "from": None, "to": wanted[row], "bought": 0,
                             "stopped": "row not found in the list"}
     out = sorted(records.values(), key=lambda r: r["row"])
     moved = ", ".join(f"row {r['row']} +{r['bought']}" for r in out if r["bought"])
-    log(f"[ARCHPLAN] bought {bought_total} level(s) over {scrolls} scroll(s): {moved or 'none'}")
+    log(f"[ARCHPLAN] bought {sum(r['bought'] for r in out)} level(s) over {scrolls} scroll(s): "
+        f"{moved or 'none'}")
     return out
 
 
@@ -282,23 +350,37 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
               "balances": {}, "failed": [], "ended_on": None, "next_due_ts": None,
               "next_due_reason": ""}
     out = {"ok": False, "path": None, "result": result, "error": None, "ended_on": None}
+
+    def finish():
+        """Every attempt leaves a record, so apply_latest.json is never an
+        older run (review of PR #157)."""
+        result["next_due_ts"], result["next_due_reason"] = (
+            next_due(plan, result, previous(out_dir), when)
+            if result["next_due_reason"] == "" else (when + plan["max_interval_s"],
+                                                     result["next_due_reason"]))
+        out["path"] = str(save(result, now=when, out_dir=out_dir))
+        return out
+
     if not plan["enabled"]:
-        out["ok"], out["error"] = True, None
+        out["ok"] = True
         result["next_due_reason"] = "the plan is switched off"
         log("[ARCHPLAN] the plan is switched off: nothing to do")
-        return out
+        return finish()
     if not plan["buys"] and plan["split"] is None:
         out["ok"] = True
         result["next_due_reason"] = "the plan is empty"
         log("[ARCHPLAN] the plan asks for nothing")
-        return out
+        return finish()
 
     page = ui_nav.where(screen())
     if page != "mine":
         page = ui_nav.back_to_mine(screen, tap, sleep, log)
         if page != "mine":
             out["error"] = f"not on the mine ({page})"
-            return out
+            result["failed"].append(out["error"])
+            result["ended_on"] = out["ended_on"] = page
+            return finish()
+    split_record, buy_records = {}, {}
     try:
         img = arch._open_from_menu(screen, tap, sleep, arch.ARCH_TILE_TPL, arch._on_arch,
                                    "Archaeology", cancelled)
@@ -317,13 +399,14 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
         balances, bal_failed = arch.read_header(img)
         result["balances"], result["failed"] = balances, list(bal_failed)
         if plan["split"] is not None:
-            result["split"] = apply_split(screen, tap, sleep, plan["split"], log,
-                                          cancelled=cancelled, dry_run=plan["dry_run"])
-            result["failed"] += result["split"]["failed"]
+            result["split"] = split_record
+            apply_split(screen, tap, sleep, plan["split"], log, cancelled=cancelled,
+                        dry_run=plan["dry_run"], record=split_record)
         if plan["buys"]:
             wanted = {b["row"]: b["level"] for b in plan["buys"]}
-            result["buys"] = apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=cancelled,
-                                        dry_run=plan["dry_run"], max_buys=plan["max_buys_per_run"])
+            apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=cancelled,
+                       dry_run=plan["dry_run"], max_buys=plan["max_buys_per_run"],
+                       order=[b["row"] for b in plan["buys"]], records=buy_records)
             img = screen()
             if arch._on_arch(img) and not arch.popup_open(img):
                 after, after_failed = arch.read_header(img)
@@ -335,6 +418,9 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
         out["error"] = str(exc) if isinstance(exc, ApplyError) else f"{type(exc).__name__}: {exc}"
         result["failed"].append(f"aborted: {out['error']}")
     finally:
+        # Whatever happened, the result keeps the work that was done.
+        result["buys"] = sorted(buy_records.values(), key=lambda r: r["row"])
+        result["failed"] += list(split_record.get("failed") or [])
         try:
             page = ui_nav.where(screen())
             if page != "mine":
@@ -344,9 +430,7 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
         out["ended_on"] = result["ended_on"] = page
         if page != "mine":
             log(f"[ARCHPLAN] did not get back to the mine (ended on {page})")
-    result["next_due_ts"], result["next_due_reason"] = next_due(plan, result, previous(out_dir), when)
-    out["path"] = str(save(result, now=when, out_dir=out_dir))
-    return out
+    return finish()
 
 
 # --- when to look again -------------------------------------------------------

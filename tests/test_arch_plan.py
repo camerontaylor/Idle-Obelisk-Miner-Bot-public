@@ -78,10 +78,14 @@ class PlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "min_interval_s"):
             arch_plan.validate({"min_interval_s": 7200, "max_interval_s": 3600})
 
-    def test_revision_follows_what_is_asked_for(self):
+    def test_revision_follows_what_is_asked_for_and_when(self):
         first = arch_plan.revision(GOOD)
         self.assertEqual(first, arch_plan.revision(dict(GOOD, note="a note")))
         self.assertNotEqual(first, arch_plan.revision(dict(GOOD, buys=[{"row": 22, "level": 9}])))
+        # Arming a dry run or shortening an interval must make the plan due.
+        self.assertNotEqual(first, arch_plan.revision(dict(GOOD, dry_run=True)))
+        self.assertNotEqual(first, arch_plan.revision(dict(GOOD, min_interval_s=60)))
+        self.assertNotEqual(first, arch_plan.revision(dict(GOOD, max_interval_s=3600)))
 
 
 class PlanFileTests(unittest.TestCase):
@@ -180,6 +184,10 @@ class FakeList:
         self.affordable = set(self.rows) if affordable is None else set(affordable)
         self.dead_minus, self.stuck_rows, self.stuck_stats = set(dead_minus), set(stuck_rows), set(stuck_stats)
         self.taps, self.swipes, self.scrolled = [], [], 0
+        self.poor_at = None      # the balance runs out at this level
+        self.hide_level = False  # the level box cannot be read
+        self.leave_after = None  # the list is left after this many buys
+        self.bought = 0
 
     # --- what the readers see
     def screen(self):
@@ -194,13 +202,16 @@ class FakeList:
             level, cap = self.rows[row]
             if level >= cap:
                 continue                        # the game hides a maxed row
-            out.append({"top": top, "row": row, "level": level, "max": cap, "kind": "fragment"})
+            out.append({"top": top, "row": row, "level": None if self.hide_level else level,
+                        "max": cap, "kind": "fragment"})
             top += 190
         return out
 
     def buy_lit(self, _img, top):
         for r in self.read_rows(None):
             if r["top"] == top:
+                if self.poor_at is not None and self.rows[r["row"]][0] >= self.poor_at:
+                    return False
                 return r["row"] in self.affordable
         raise AssertionError(f"lit test on a panel that is not there: {top}")
 
@@ -231,6 +242,7 @@ class FakeList:
                     if r["row"] in self.stuck_rows or r["row"] not in self.affordable:
                         return
                     self.rows[r["row"]][0] += 1
+                    self.bought += 1
                     return
             raise AssertionError(f"buy tap on a panel that is not there: {(x, y)}")
         raise AssertionError(f"unexpected tap {(x, y)}")
@@ -245,10 +257,12 @@ class FakeList:
             mock.patch.object(arch, "read_split", self.read_split),
             mock.patch.object(arch, "read_rows", self.read_rows),
             mock.patch.object(arch, "stat_points_top", lambda _i: self.STAT_TOP),
-            mock.patch.object(arch, "_on_arch", lambda _i: True),
+            mock.patch.object(arch, "_on_arch",
+                              lambda _i: self.leave_after is None or self.bought < self.leave_after),
             mock.patch.object(arch, "popup_open", lambda _i: False),
             mock.patch.object(arch, "_signature", lambda _i: tuple(sorted(self.rows)) + (self.scrolled,)),
             mock.patch.object(arch, "_settled", lambda s, _sl, _c=None: s()),
+            mock.patch.object(arch, "_scroll_to_top", lambda s, *a, **k: s()),
             mock.patch.object(act, "buy_lit", self.buy_lit),
             mock.patch.object(act, "stat_button_lit", self.stat_button_lit),
         ]
@@ -324,6 +338,12 @@ class BuyTests(_Fake):
         return self.run_with(game, lambda log: act.apply_buys(
             game.screen, game.tap, game.swipe, lambda _s: None, wanted, log, **kw))
 
+    def test_allocation_follows_the_plan_order(self):
+        found = {22: (5, 10, True), 29: (0, 10, True), 20: (16, 25, False)}
+        allowance, why = act.allocate({22: 8, 29: 3, 20: 20, 36: 5}, [29, 22, 20, 36], found, 4)
+        self.assertEqual(allowance, {29: 3, 22: 1})
+        self.assertEqual(why, {20: "cost not affordable", 36: "row not found in the list"})
+
     def test_rows_are_bought_up_to_the_planned_level(self):
         game = FakeList(rows={22: [5, 10], 29: [0, 10]})
         out = self.apply(game, {22: 8, 29: 3})
@@ -347,7 +367,39 @@ class BuyTests(_Fake):
         game = FakeList(rows={22: [0, 10]})
         out = self.apply(game, {22: 10}, max_buys=4)
         self.assertEqual(game.rows[22], [4, 10])
-        self.assertEqual(out[0]["stopped"], "run budget spent")
+        self.assertIsNone(out[0]["stopped"])
+
+    def test_the_budget_goes_to_the_plan_order_not_the_screen_order(self):
+        # row 22 is higher up the list, but the plan asks for 29 first.
+        game = FakeList(rows={22: [5, 10], 29: [0, 10]})
+        out = self.apply(game, {22: 8, 29: 3}, max_buys=1, order=[29, 22])
+        self.assertEqual(game.rows, {22: [5, 10], 29: [1, 10]})
+        self.assertEqual({r["row"]: r["stopped"] for r in out}[22], "run budget spent")
+
+    def test_a_row_whose_fragments_run_out_while_buying_stops(self):
+        game = FakeList(rows={22: [5, 10]})
+        game.poor_at = 7                # the balance runs out after two levels
+        out = self.apply(game, {22: 10})
+        self.assertEqual(game.rows[22], [7, 10])
+        self.assertEqual(out[0]["stopped"], "cost not affordable")
+
+    def test_a_row_still_on_screen_with_an_unreadable_level_is_not_counted(self):
+        game = FakeList(rows={22: [9, 10]}, stuck_rows={22})
+        game.hide_level = True          # the level box cannot be read
+        out = self.apply(game, {22: 10})
+        self.assertEqual(out[0]["bought"], 0)
+
+    def test_what_was_bought_survives_an_abort(self):
+        game = FakeList(rows={22: [5, 10]})
+        game.leave_after = 2            # the list is gone after two buys
+        records = {}
+        with self.assertRaises(act.ApplyError):
+            self.run_with(game, lambda log: act.apply_buys(
+                game.screen, game.tap, game.swipe, lambda _s: None, {22: 10}, log,
+                records=records))
+        # The second tap's level was never confirmed, so it is not counted;
+        # what the first tap did survives the abort.
+        self.assertEqual(records[22]["bought"], 1)
 
     def test_a_row_maxed_by_the_last_buy_counts_as_bought(self):
         game = FakeList(rows={22: [9, 10]})
@@ -459,7 +511,8 @@ class PlanRunTests(unittest.TestCase):
                              plan={"enabled": False}, now=0, out_dir=self.out)
         self.assertTrue(out["ok"])
         self.assertEqual(taps, [])
-        self.assertIsNone(out["path"])
+        saved = json.loads((self.out / "apply_latest.json").read_text())
+        self.assertEqual(saved["next_due_reason"], "the plan is switched off")
 
     def test_an_empty_plan_taps_nothing(self):
         taps = []
@@ -478,6 +531,8 @@ class PlanRunTests(unittest.TestCase):
                                  now=0, out_dir=self.out)
         self.assertFalse(out["ok"])
         self.assertIn("not on the mine", out["error"])
+        saved = json.loads((self.out / "apply_latest.json").read_text())
+        self.assertIn("not on the mine (shop)", saved["failed"])      # every attempt is recorded
 
     def test_a_whole_run_buys_sets_and_saves(self):
         from features import ui_nav
@@ -572,6 +627,37 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(any(step.get("type") == "arch_apply" and step.get("accrual")
                             for step in wf["steps"]))
         validate_workflows({"arch_apply": wf})
+
+    def test_it_has_no_step_before_the_accrual_gate(self):
+        import config.config_workflows as cfg_wf
+        steps = cfg_wf._DEFAULT_WORKFLOWS["arch_apply"]["steps"]
+        self.assertEqual([step["type"] for step in steps], ["arch_apply"])
+
+    def test_a_saved_collection_without_it_gets_it_back(self):
+        import config.config_workflows as cfg_wf
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            saved = {slug: wf for slug, wf in cfg_wf._DEFAULT_WORKFLOWS.items()
+                     if slug != "arch_apply"}
+            (root / "config" / "user_workflows.json").write_text(json.dumps(saved))
+            with mock.patch.object(cfg_wf, "BASE_DIR", root):
+                with self.assertWarnsRegex(RuntimeWarning, "arch_apply"):
+                    loaded = cfg_wf.load_workflow_definitions()
+        self.assertIn("arch_apply", loaded)
+        self.assertIn("arch_apply", cfg_wf.RESTORED_WORKFLOWS)
+
+    def test_a_saved_definition_is_left_alone(self):
+        import config.config_workflows as cfg_wf
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            saved = {slug: wf for slug, wf in cfg_wf._DEFAULT_WORKFLOWS.items()}
+            saved["arch_apply"] = dict(saved["arch_apply"], triggers=[])
+            (root / "config" / "user_workflows.json").write_text(json.dumps(saved))
+            with mock.patch.object(cfg_wf, "BASE_DIR", root):
+                loaded = cfg_wf.load_workflow_definitions()
+        self.assertEqual(loaded["arch_apply"]["triggers"], [])
 
     def test_the_step_is_registered(self):
         from features import workflows

@@ -70,13 +70,28 @@ Two ways in, one workflow:
   `tools/arch_plan.py run`. The plan is enacted at once.
 * **The accrual tick** — the workflow's half-hourly trigger. It does nothing
   until the income measured between the last two runs says the cheapest
-  unfinished buy can be afforded by now; a changed plan is always due. The
+  unfinished buy can be afforded by now; a changed plan is always due — the
+  revision hashes the schedule fields too, so arming a dry run or shortening
+  an interval is not held back by the deadline the previous run worked out. The
   gate costs no screenshot and no lock: when it is not due the step returns
   before it touches the game.
 
 A run: mine → main menu → Archaeology → Upgrades → scroll to the top → set
-the split → walk down the list buying → back to the mine. It takes the
-in-game action lock like any workflow and gives way to "Pause after current".
+the split → one pass down the list that only looks (what is there, at what
+level, affordable or not) → the run budget handed out **in plan order**, so a
+cheap row near the top cannot spend a budget the plan meant for a row further
+down → a second pass that buys → back to the mine. It takes the in-game
+action lock like any workflow and gives way to "Pause after current". Either
+pass stops as soon as there is nothing left to look for, so a plan whose rows
+sit near the top costs no further drags.
+
+The workflow has no `close_menu` step before the `arch_apply` step: that
+would capture the screen and tap before the accrual gate had a say. The step
+gets back to the mine itself, after its guards.
+
+`arch_apply` is in `config_workflows.RESTORED_WORKFLOWS`, so an install whose
+saved `user_workflows.json` predates it gets the shipped definition back at
+load time (a saved definition is left exactly as saved).
 
 ### Why it cannot run away
 
@@ -91,8 +106,9 @@ afterwards:
   dark button is left alone, so the bot never taps a purchase it cannot pay
   for;
 * after a buy the level box must show one more (or the row must have vanished
-  at its cap, which is how the game hides a maxed row). A tap that changes
-  nothing **stops that row** instead of being repeated;
+  from the frame at its cap, which is how the game hides a maxed row — a row
+  still on screen whose level cannot be read is never counted as bought). A
+  tap that changes nothing **stops that row** instead of being repeated;
 * stats: points are freed with the minus buttons before any are spent, a plan
   asking for more points than the account has is refused whole, each tap must
   move the value by one, and a dark button or a tap that does nothing stops
@@ -102,6 +118,12 @@ afterwards:
 
 Worst case for a wrong assumption is therefore one wasted tap on a known
 button, and a failure line in the result file.
+
+Every attempt saves a result — including a switched-off plan, an empty one
+and a run that never reached the Archaeology page — so `apply_latest.json` is
+never an older run in disguise, and the records of what was already bought or
+set survive a run that is cut short. `tools/arch_plan.py run` exits non-zero
+when the result lists failures.
 
 ## Using it from an agent
 
