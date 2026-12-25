@@ -472,7 +472,9 @@ class EventSlotsTest(unittest.TestCase):
 
 
 class EventTimingTest(unittest.TestCase):
-    """2026-12-14 (owner): visits every 150 s with an error on a full field,
+    """2026-12-25: visits every 100 s with an error on a full field (150 s from
+    2026-12-14 let the field reach the cap of 20 and lose ores: the measured
+    spawn rate of 0.088 /s put 13.1 of 20 on the field per visit),
     and the visit's timing reduced for gRPC (fresh-frame arrival poll,
     measured capture time, no adb overhead in the path estimate)."""
 
@@ -486,10 +488,10 @@ class EventTimingTest(unittest.TestCase):
         event_collect._capture_s = None
         event_collect._set_layout(0)
 
-    def test_workflow_visits_every_150_s_and_polls_for_the_page(self):
+    def test_workflow_visits_every_100_s_and_polls_for_the_page(self):
         from config import config_workflows as cw
         wf = cw.WORKFLOWS["event_collect"]
-        self.assertEqual(wf["triggers"], [{"every_s": 150}])
+        self.assertEqual(wf["triggers"], [{"every_s": 100}])
         templates = [st.get("template") for st in wf["steps"]]
         self.assertNotIn("event/event_fight_tab_tpl", templates)
         self.assertNotIn("event/event_away_popup_tpl", templates)

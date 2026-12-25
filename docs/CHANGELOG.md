@@ -35,10 +35,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   The interval is also the only lever - `temp/workflow_auto.json` stores on/off
   only, and this install has no `config/user_workflows.json`, so the shipped
   definition is what runs and a restart is required.
+- `tests/test_autoplay.py` pinned the old interval by name
+  (`test_workflow_visits_every_150_s_and_polls_for_the_page`); it is now
+  `..._every_100_s_...` and asserts 100, with the measurement in the class
+  docstring. CI caught this, not the local run: the assertion lives in
+  `test_autoplay`, not in any `test_workflow_*` module.
 - Verified: `load_workflow_definitions()` returns `[{'every_s': 100}]` for
-  `event_collect` with its 4 steps intact; tests `test_workflow_engine`,
-  `test_workflow_safety`, `test_workflow_auto_seed`,
-  `test_workflow_hit_accounting`, `test_registry`.
+  `event_collect` with its 4 steps intact; tests `test_autoplay`,
+  `test_agent_jobs`, `test_workflow_engine`, `test_workflow_safety`,
+  `test_workflow_auto_seed`, `test_workflow_hit_accounting`, `test_registry`
+  (341 tests). Live after the deploy: `/api/state` interval_s 100.0 and the
+  first three visits at 7, 11 and 10 of 20 on arrival (gaps 99, 110, 111 s),
+  no full field, 0 tracebacks.
 - Not yet verified: that no full field is logged again. At 100 s the model puts
   a full field at roughly one per 12 h, where the old interval gave one per
   1.5 h observed, so a long quiet stretch in the log is the real check.
