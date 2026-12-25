@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Look at a game page without pausing the bot (docs/AGENT_JOBS.md).
+
+The job goes into the bot's normal workflow queue, runs under the same action
+lock as everything else, and this command waits for it and prints where the
+captures are. Standard library only, so plain `python3` works everywhere.
+
+    python3 tools/agent_job.py pages [PAGE]
+    python3 tools/agent_job.py look PAGE [--tap NAME ...] [--scroll] [--why TEXT]
+    python3 tools/agent_job.py read READER            arch_read | currency_panel | stats_export
+    python3 tools/agent_job.py run FILE | -           a job as JSON
+    python3 tools/agent_job.py wait ID | list | cancel ID
+
+Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
+3 still queued or running when the wait ran out (run `wait ID` later; do NOT
+submit it again), 4 the bot could not be reached or answered with an error.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DEFAULT_URL = os.environ.get("OBELISK_URL", "http://localhost:6001")
+DEFAULT_TIMEOUT_S = 100.0          # under the usual 120 s shell limit
+WAIT_CHUNK_S = 20.0
+DONE = ("done", "failed", "cancelled", "expired", "lost")
+
+OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
+
+
+def note(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def call(url, path, body=None, method=None):
+    """One request. Returns (status, parsed body); raises Unreachable."""
+    data = None
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(url.rstrip("/") + path, data=data, headers=headers,
+                                     method=method or ("POST" if body is not None else "GET"))
+    try:
+        with urllib.request.urlopen(request, timeout=WAIT_CHUNK_S + 15) as answer:
+            return answer.status, json.loads(answer.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+        except ValueError:
+            return exc.code, {"error": exc.reason}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise Unreachable(f"{url}: {exc}") from exc
+
+
+class Unreachable(Exception):
+    pass
+
+
+class ServerError(Exception):
+    """The bot answered, but not with an answer: a 500, a proxy page, a 503
+    while it restarts. Without this a `pages` call printed nothing and exited
+    0, and `wait` kept asking for a job it would never get (CodeRabbit)."""
+
+
+def ask(url, path, allow=(), **kwargs):
+    """A request whose status must be usable. `allow` lists statuses the
+    caller handles itself (404 for an unknown job)."""
+    status, body = call(url, path, **kwargs)
+    if status >= 400 and status not in allow:
+        raise ServerError(f"{path}: {status} {body.get('error', '')}".strip())
+    return status, body
+
+
+def new_id():
+    return time.strftime("%m%d-%H%M") + "-" + os.urandom(2).hex()[:3]
+
+
+# ------------------------------------------------------------------ commands
+
+def cmd_pages(args):
+    _status, body = ask(args.url, "/api/agent_jobs/pages")
+    pages = body.get("pages", {})
+    readers = body.get("readers", {})
+    wanted = [args.page] if args.page else sorted(pages)
+    for name in wanted:
+        page = pages.get(name)
+        if page is None:
+            note(f"unknown page '{name}'")
+            return REFUSED
+        marks = [] if page["confirmed"] else ["capture only: no marker, never tapped"]
+        if page["capture_only"]:
+            marks.append("capture only")
+        if page["taps"]:
+            marks.append("taps: " + ", ".join(page["taps"]))
+        if page["scrollable"] and not page["capture_only"]:
+            marks.append("scrollable")
+        reader = readers.get(name)
+        if reader:
+            marks.append(f"reader: {reader['workflow']} -> {reader['file']}")
+        if page["note"]:
+            marks.append(page["note"])
+        print(f"{name:14} {'; '.join(marks)}")
+    if not args.page:
+        for name, why in body.get("forbidden", {}).items():
+            print(f"{name:14} NOT REACHABLE: {why}")
+    return OK
+
+
+def cmd_look(args):
+    steps = [{"type": "goto", "page": args.page}, {"type": "capture", "name": args.page}]
+    for tap in args.tap or []:
+        steps.append({"type": "tap_named", "name": tap})
+        steps.append({"type": "capture", "name": tap})
+    if args.scroll:
+        steps.append({"type": "scroll_capture", "name": args.page,
+                      "max_frames": args.max_frames})
+    return submit_and_wait(args, {"steps": steps})
+
+
+def cmd_read(args):
+    return submit_and_wait(args, {"steps": [{"type": "call_workflow", "target": args.reader}]})
+
+
+def cmd_run(args):
+    text = sys.stdin.read() if args.file == "-" else open(args.file, encoding="utf-8").read()
+    try:
+        job = json.loads(text)
+    except ValueError as exc:
+        note(f"not JSON: {exc}")
+        return REFUSED
+    if not isinstance(job, dict) or "steps" not in job:
+        note("expected an object with a \"steps\" list")
+        return REFUSED
+    return submit_and_wait(args, job)
+
+
+def cmd_list(args):
+    _status, body = ask(args.url, "/api/agent_jobs")
+    for job in body.get("jobs", []):
+        print(f"{job['id']}  {job['status']:9} {job.get('by', ''):28} {job.get('why', '')[:48]}")
+    return OK
+
+
+def cmd_wait(args):
+    return wait_for(args, args.id)
+
+
+def cmd_cancel(args):
+    status, body = ask(args.url, f"/api/agent_jobs/{args.id}/cancel", allow=(404,), body={})
+    if status == 404:
+        note(body.get("error", "no such job"))
+        return REFUSED
+    print(json.dumps(body.get("job", body), indent=1))
+    return OK
+
+
+# --------------------------------------------------------------------- flow
+
+def submit_and_wait(args, job):
+    job = dict(job)
+    job.setdefault("by", args.by)
+    job.setdefault("why", args.why or "")
+    if args.max_s:
+        job["max_s"] = args.max_s
+    job.setdefault("id", new_id())
+    status, body = call(args.url, "/api/agent_jobs", body=job)
+    if status >= 400:
+        note(body.get("error", f"refused ({status})"))
+        return REFUSED
+    # The bot's own id wins: a job file may carry one, and then the generated
+    # id would be waited on for ever (CodeRabbit).
+    job_id = body.get("job", {}).get("id") or job["id"]
+    note(f"queued {job_id}; waiting up to {args.timeout:.0f}s "
+         f"(the bot keeps playing until the job's turn)")
+    return wait_for(args, job_id)
+
+
+def wait_for(args, job_id):
+    deadline = time.monotonic() + args.timeout
+    job = None
+    while True:
+        left = deadline - time.monotonic()
+        status, body = ask(args.url, f"/api/agent_jobs/{job_id}"
+                           f"?wait={max(0.0, min(WAIT_CHUNK_S, left)):.0f}", allow=(404,))
+        if status == 404:
+            note(body.get("error", "no such job"))
+            return REFUSED
+        job = body.get("job", {})
+        if job.get("status") in DONE or left <= 0:
+            break
+    print(json.dumps(job, indent=1))
+    state = job.get("status")
+    if state == "done":
+        return OK
+    if state in ("failed", "cancelled", "expired", "lost"):
+        return FAILED
+    note(f"still {state} after {args.timeout:.0f}s: run "
+         f"`agent_job.py wait {job_id}` later; do not submit it again")
+    return WAITING
+
+
+def _shared(parser, defaults):
+    """The options that make sense on every command. They are added twice, to
+    the main parser and to each command, so `look PAGE --why ...` works as
+    well as `--why ... look PAGE`: an agent should not have to know which.
+    On a command they default to SUPPRESS, so an option given before the
+    command is not overwritten by the command's own default."""
+    hidden = argparse.SUPPRESS
+    parser.add_argument("--url", default=DEFAULT_URL if defaults else hidden,
+                        help=f"the bot (default {DEFAULT_URL})" if defaults else hidden)
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S if defaults else hidden,
+                        help="seconds to wait for the job" if defaults else hidden)
+    parser.add_argument("--by", default=f"agent:{os.environ.get('USER', 'cli')}" if defaults else hidden,
+                        help="who is asking; it goes in the log" if defaults else hidden)
+    parser.add_argument("--why", default="" if defaults else hidden,
+                        help="what the job is for; it goes in the log" if defaults else hidden)
+    parser.add_argument("--max-s", dest="max_s", type=float, default=None if defaults else hidden,
+                        help="longest the job may hold the action lock" if defaults else hidden)
+    return parser
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    _shared(parser, defaults=True)
+    common = _shared(argparse.ArgumentParser(add_help=False), defaults=False)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("pages", help="pages, their taps and readers", parents=[common])
+    p.add_argument("page", nargs="?")
+    p.set_defaults(run=cmd_pages)
+
+    p = sub.add_parser("look", help="go to a page and capture it", parents=[common])
+    p.add_argument("page")
+    p.add_argument("--tap", action="append", help="a named tap; repeatable, in order")
+    p.add_argument("--scroll", action="store_true", help="capture the whole list")
+    p.add_argument("--max-frames", dest="max_frames", type=int, default=6)
+    p.set_defaults(run=cmd_look)
+
+    p = sub.add_parser("read", help="run a reader the bot already has", parents=[common])
+    p.add_argument("reader")
+    p.set_defaults(run=cmd_read)
+
+    p = sub.add_parser("run", help="submit a job written as JSON", parents=[common])
+    p.add_argument("file")
+    p.set_defaults(run=cmd_run)
+
+    p = sub.add_parser("wait", help="wait for a job", parents=[common])
+    p.add_argument("id")
+    p.set_defaults(run=cmd_wait)
+
+    p = sub.add_parser("list", help="recent jobs", parents=[common])
+    p.set_defaults(run=cmd_list)
+
+    p = sub.add_parser("cancel", help="cancel a job", parents=[common])
+    p.add_argument("id")
+    p.set_defaults(run=cmd_cancel)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if not args.why and args.command in ("look", "read", "run"):
+        args.why = "not said"
+    try:
+        return args.run(args)
+    except Unreachable as exc:
+        note(f"the bot did not answer ({exc}). Is it running?")
+        return UNREACHABLE
+    except ServerError as exc:
+        note(f"the bot answered with an error: {exc}")
+        return UNREACHABLE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -157,6 +157,9 @@ SETTLE_TIMEOUT_S = 1.5   # the tab shown to the row list standing still
 OPEN_TIMEOUT_S = 1.5     # the cart tap to show the panel
 TAB_TIMEOUT_S = 1.2      # a tab tap to select that tab
 CLOSE_TIMEOUT_S = 1.5    # the X tap to close the panel and show the mine
+# ui_nav.locate() names for a frame that shows no known page: a transition
+# frame reads like this, so it must not be taken as the final answer.
+_UNREADABLE = ("unknown", "no screenshot")
 
 _label_templates = None
 _label_lock = threading.Lock()
@@ -412,6 +415,16 @@ def _close_panel(screen, tap, sleep, log, cancelled=None):
     Returns the page seen after the attempt."""
     img = screen()
     page, close = ui_nav.locate(img)
+    if page in _UNREADABLE:
+        # A frame caught while the panel fades reads "unknown". Giving up on it
+        # left the panel open, and the next workflow then tapped into the panel
+        # instead of the menu and aborted (2026-12-24 20:13, 2026-12-25 14:34).
+        # Wait for a frame that names a page, then close it as usual.
+        later = _wait_frame(screen, lambda i: ui_nav.locate(i)[0] not in _UNREADABLE,
+                            CLOSE_TIMEOUT_S, sleep, cancelled)
+        if later is not None and ui_nav.locate(later)[0] not in _UNREADABLE:
+            img = later
+            page, close = ui_nav.locate(img)
     if page in ("currency_panel", "stat_pages") and close:
         tap(*close)
         img = _wait_frame(screen, lambda i: ui_nav.where(i) == "mine",

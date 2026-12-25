@@ -1,0 +1,724 @@
+"""Agent jobs (features/agent_jobs.py, docs/AGENT_JOBS.md).
+
+The job steps run against a fake game built from recorded frames: a tap at a
+known place changes which frame `screen()` returns, exactly as the real menu
+does. No device, no workflow engine, no web server.
+"""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cv2
+
+os.environ.setdefault("OBELISK_NO_DEVICE", "1")
+
+from config import screens  # noqa: E402
+from features import agent_jobs as aj  # noqa: E402
+
+DATA = Path(__file__).resolve().parent / "data"
+
+
+def frame(name):
+    img = cv2.imread(str(DATA / name))
+    assert img is not None, name
+    return img
+
+
+MINE = "currency_panel/mine_hud.png"
+MAIN_MENU = "archaeology/main_menu.png"
+ARCH = "archaeology/upgrades_open.png"
+ARCH_POPUP = "archaeology/popup.png"
+ARCH_BOTTOM = "archaeology/upgrades_bottom.png"
+CARDS = "archaeology/cards_mid.png"
+
+
+class FakeGame:
+    """Frames and taps. `screen()` answers with the current frame; a tap near
+    a known button moves to the next one. Everything else is ignored, which is
+    what a wrong tap looks like to a job: nothing happens."""
+
+    BUTTONS = {("mine", (450, 1508)): MAIN_MENU,        # main menu button
+               ("main_menu", (167, 700)): ARCH,         # Archaeology tile
+               ("main_menu", (167, 550)): CARDS,        # Cards tile
+               ("archaeology", (147, 155)): ARCH_POPUP,  # the stats popup icon
+               ("main_menu", (550, 1512)): MINE,        # the shared X closes the menu
+               ("archaeology", (550, 1512)): MINE,      # ... and every page
+               ("cards", (550, 1512)): MINE,
+               ("popup", (147, 155)): ARCH}
+
+    PLACES = {MINE: "mine", MAIN_MENU: "main_menu", ARCH: "archaeology",
+              ARCH_BOTTOM: "archaeology", ARCH_POPUP: "popup", CARDS: "cards"}
+
+    def __init__(self, start=MINE, deaf=False, scroll_frames=None):
+        self.name = start
+        self.taps, self.scrolls, self.slept = [], [], 0.0
+        self.deaf = deaf                 # taps do nothing: a page that will not open
+        self.scroll_frames = list(scroll_frames or [])   # what each scroll up brings into view
+        self.captures = 0
+
+    def screen(self):
+        self.captures += 1
+        return frame(self.name)
+
+    def scroll(self, direction, **kwargs):
+        self.scrolls.append(direction)
+        if direction == "up" and self.scroll_frames:
+            self.name = self.scroll_frames.pop(0)        # the list moved
+        return True
+
+    def tap(self, x, y):
+        self.taps.append((int(x), int(y)))
+        if self.deaf:
+            return True
+        place = self.PLACES[self.name]
+        for (where, (bx, by)), goes_to in self.BUTTONS.items():
+            if where == place and abs(bx - x) <= 45 and abs(by - y) <= 45:
+                self.name = goes_to
+                return True
+        return True
+
+    def sleep(self, seconds):
+        self.slept += float(seconds)
+
+    def io(self, **extra):
+        out = {"screen": self.screen, "tap": self.tap, "sleep": self.sleep,
+               "call_workflow": lambda target: True, "cancelled": lambda: False}
+        out.update(extra)
+        return out
+
+
+class JobTestCase(unittest.TestCase):
+    """A clean job store in a temporary folder for every test."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patches = [mock.patch.object(aj, "JOBS_DIR", Path(self.tmp.name)),
+                   mock.patch.object(aj, "_jobs", {}),
+                   mock.patch.object(aj, "_recovered", True),
+                   # the step takes the action lock through the engine; here it is a no-op
+                   mock.patch("features.workflows.take_lock", lambda: None),
+                   mock.patch("core.scroll.scroll", self.scroll)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.tmp.cleanup)
+        self.scrolled = []
+        self.game = None
+
+    def scroll(self, direction, **kwargs):
+        self.scrolled.append(direction)
+        return self.game.scroll(direction, **kwargs) if self.game else True
+
+    def queue(self, steps, **fields):
+        job = {"by": "test", "why": "a test", "steps": steps, **fields}
+        with mock.patch.object(aj, "_queue_run"):
+            return aj.submit(job)["id"]
+
+    def run_job(self, game, **io):
+        self.logged = []
+        self.game = game
+        aj.run_one(game.io(**io), self.logged.append)
+        with mock.patch.object(aj, "_jobs", aj._jobs):
+            return aj.describe()[-1]
+
+
+class Validation(unittest.TestCase):
+    def test_a_look_at_a_page_is_accepted_and_filled_in(self):
+        job = aj.validate({"by": "claude", "why": "new rows",
+                           "steps": [{"type": "goto", "page": "archaeology"},
+                                     {"type": "scroll_capture"}]})
+        self.assertEqual(job["max_s"], aj.DEFAULT_MAX_S)
+        self.assertEqual(job["steps"][1], {"type": "scroll_capture", "name": "archaeology",
+                                           "max_frames": 6})
+
+    def test_an_unconfirmed_page_may_not_be_tapped(self):
+        with self.assertRaisesRegex(ValueError, "no marker of its own"):
+            aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": "pets"},
+                                                          {"type": "tap_named", "name": "x"}]})
+
+    def test_capture_only_pages_are_not_scrolled(self):
+        for page in ("store", "prestige", "options"):
+            with self.assertRaisesRegex(ValueError, "not scrolled by jobs"):
+                aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": page},
+                                                              {"type": "scroll_capture"}]})
+
+    def test_the_forbidden_pages_stay_out_of_reach(self):
+        for page in screens.FORBIDDEN:
+            with self.assertRaises(ValueError):
+                aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": page}]})
+
+    def test_only_reading_workflows_may_be_called(self):
+        with self.assertRaises(ValueError):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "call_workflow", "target": "auto_prestige"}]})
+        aj.validate({"by": "a", "why": "b", "steps": [{"type": "call_workflow", "target": "arch_read"}]})
+
+    def test_there_is_no_raw_tap_and_no_other_step(self):
+        for step in ({"type": "tap_xy", "x": 1, "y": 2}, {"type": "click_template", "template": "x"},
+                     {"type": "buy_rows"}, {"type": "prestige_check"}):
+            with self.assertRaisesRegex(ValueError, "expected one of"):
+                aj.validate({"by": "a", "why": "b", "steps": [step]})
+
+    def test_a_tap_needs_a_page_and_a_known_name(self):
+        with self.assertRaisesRegex(ValueError, "needs a `goto`"):
+            aj.validate({"by": "a", "why": "b", "steps": [{"type": "tap_named", "name": "idols"}]})
+        with self.assertRaisesRegex(ValueError, "is not a tap of page"):
+            aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": "archaeology"},
+                                                          {"type": "tap_named", "name": "buy"}]})
+
+    def test_who_and_why_are_required(self):
+        for job in ({"why": "b", "steps": [{"type": "capture"}]},
+                    {"by": "a", "steps": [{"type": "capture"}]}):
+            with self.assertRaises(ValueError):
+                aj.validate(job)
+
+    def test_limits(self):
+        with self.assertRaisesRegex(ValueError, "at most"):
+            aj.validate({"by": "a", "why": "b", "steps": [{"type": "capture"}] * (aj.MAX_STEPS + 1)})
+        with self.assertRaisesRegex(ValueError, "max_s"):
+            aj.validate({"by": "a", "why": "b", "max_s": aj.MAX_S_LIMIT + 1,
+                         "steps": [{"type": "capture"}]})
+
+    def test_every_listed_tap_is_outside_the_no_tap_boxes(self):
+        for name, page in screens.PAGES.items():
+            for tap_name, tap in page["taps"].items():
+                if tap[0] == "xy":
+                    self.assertEqual(screens.in_no_tap(name, tap[1], tap[2]), "",
+                                     f"{name}.{tap_name} sits in a no-tap box")
+
+    def test_every_page_template_file_exists(self):
+        root = Path(__file__).resolve().parent.parent / "images"
+        for name, page in screens.PAGES.items():
+            paths = [page["open"][3]] + [page["marker"][0] if page["marker"] else None]
+            paths += [tap[1] for tap in page["taps"].values() if tap[0] == "template"]
+            paths += [tap[-1][0] for tap in page["taps"].values() if tap[-1]]
+            for path in [p for p in paths if p]:
+                self.assertTrue((root / path).is_file(), f"{name}: {path} is missing")
+
+
+class Running(JobTestCase):
+    def test_a_look_captures_the_page_and_ends_on_the_mine(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "capture", "name": "archaeology"}])
+        game = FakeGame()
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(record["ended_on"], "mine")
+        self.assertEqual(len(record["captures"]), 1)
+        capture = record["captures"][0]
+        self.assertEqual((capture["page"], capture["page_confirmed"]), ("archaeology", True))
+        self.assertTrue(Path(capture["path"]).is_file())
+        self.assertEqual(cv2.imread(capture["path"]).shape, (1600, 900, 3))
+
+    def test_a_named_tap_waits_for_what_it_opens(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "tap_named", "name": "stats_popup"},
+                    {"type": "capture", "name": "popup"}])
+        record = self.run_job(FakeGame())
+        self.assertEqual(record["status"], "done")
+        self.assertEqual([c["name"] for c in record["captures"]], ["popup"])
+
+    def test_a_page_that_does_not_open_fails_and_says_where(self):
+        self.queue([{"type": "goto", "page": "archaeology"}, {"type": "capture"}])
+        record = self.run_job(FakeGame(deaf=True))
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("did not open", record["error"])
+        self.assertEqual(record["failed_step"], "1 (goto)")
+        self.assertEqual(record["captures"], [])
+
+    def test_a_page_without_a_marker_is_reported_unconfirmed(self):
+        """A tile tap proves a menu page is open, not which one (CodeRabbit,
+        PR #155). The Cards frame stands in for the page the tile opened."""
+        self.queue([{"type": "goto", "page": "pets"}, {"type": "capture", "name": "pets"}])
+        game = FakeGame()
+        game.BUTTONS = dict(game.BUTTONS)
+        game.BUTTONS[("main_menu", screens.PAGES["pets"]["open"][1:3])] = CARDS
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "done")
+        self.assertFalse(record["captures"][0]["page_confirmed"])
+        self.assertEqual(record["captures"][0]["page"], "pets")
+
+    def test_the_job_returns_to_the_mine_after_a_failure(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "tap_named", "name": "stats_popup"},
+                    {"type": "capture"}])
+        game = FakeGame()
+        game.BUTTONS = {k: v for k, v in game.BUTTONS.items() if k[1] != (147, 155)}
+        record = self.run_job(game)                        # the popup never opens
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("did not open what it should", record["error"])
+        self.assertEqual(record["ended_on"], "mine")       # the page is closed all the same
+
+    def test_scroll_capture_stops_when_the_list_stops_moving(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "scroll_capture", "name": "list", "max_frames": 5}])
+        # The list moves once, then stays: the second still frame is its end.
+        game = FakeGame(scroll_frames=[ARCH_BOTTOM, ARCH_BOTTOM])
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual([c["name"] for c in record["captures"]], ["list-1", "list-2"])
+        self.assertTrue(record["captures"][-1]["end_of_list"])
+        self.assertIn("down", self.scrolled)               # to the top first
+
+    def test_cancel_stops_a_running_job_and_closes_the_page(self):
+        job_id = self.queue([{"type": "goto", "page": "archaeology"},
+                             {"type": "wait", "seconds": 0.05},
+                             {"type": "capture"}])
+
+        game = FakeGame()
+        original = game.tap
+
+        def tap(x, y):                      # cancel arrives while the job is on the page
+            if (int(x), int(y)) == (167, 700):
+                aj.cancel(job_id)
+            return original(x, y)
+
+        game.tap = tap
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "cancelled")
+        self.assertEqual(record["ended_on"], "mine")
+
+    def test_a_job_that_runs_too_long_is_stopped(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "wait", "seconds": 1},
+                    {"type": "capture"}], max_s=1)
+        clock = iter([0, 0, 0])          # then the job is long past its deadline
+        with mock.patch("time.monotonic", lambda: next(clock, 500.0)):
+            record = self.run_job(FakeGame())
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("out of time", record["error"])
+        self.assertEqual(record["ended_on"], "mine")
+
+    def test_an_urgent_workflow_sends_the_job_back_to_the_queue(self):
+        self.queue([{"type": "goto", "page": "archaeology"}, {"type": "capture"}])
+        record = self.run_job(FakeGame(), urgent=lambda: True)
+        self.assertEqual(record["status"], "queued")       # it runs again later
+        self.assertEqual(record["attempts"], 1)
+        self.assertEqual(record["captures"], [])           # a restart starts clean
+
+    def test_a_job_that_keeps_yielding_gives_up(self):
+        self.queue([{"type": "capture"}])
+        for _ in range(3):
+            record = self.run_job(FakeGame(), urgent=lambda: True)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("3 attempts", record["error"])
+
+    def test_a_job_that_waited_too_long_expires(self):
+        job_id = self.queue([{"type": "capture"}], expires_s=30)
+        aj._jobs[job_id]["queued_at"] -= 31
+        game = FakeGame()
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "expired")
+        self.assertEqual(game.taps, [])                    # nothing was tapped
+
+    def test_one_job_per_run_in_the_order_they_came(self):
+        first = self.queue([{"type": "capture", "name": "one"}])
+        second = self.queue([{"type": "capture", "name": "two"}])
+        self.run_job(FakeGame())
+        self.assertEqual(aj.result(first)["status"], "done")
+        self.assertEqual(aj.result(second)["status"], "queued")
+        self.run_job(FakeGame())
+        self.assertEqual(aj.result(second)["status"], "done")
+
+    def test_nothing_to_do_is_not_a_failure(self):
+        game = FakeGame()
+        self.assertTrue(aj.run_one(game.io(), lambda m: None))
+        self.assertEqual(game.taps, [])
+
+
+class Limits(JobTestCase):
+    def test_a_failed_scroll_is_not_the_end_of_the_list(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "scroll_capture", "name": "list", "max_frames": 4}])
+        game = FakeGame(scroll_frames=[ARCH_BOTTOM, ARCH_BOTTOM])
+        calls = []
+
+        def failing(direction, **kwargs):     # the first scroll up does not go out
+            calls.append(direction)
+            if direction == "up":
+                return False
+            return game.scroll(direction, **kwargs)
+
+        self.game = game
+        with mock.patch("core.scroll.scroll", failing):
+            self.logged = []
+            aj.run_one(game.io(), self.logged.append)
+        record = aj.describe()[-1]
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("scroll failed", record["error"])
+        self.assertFalse(record["captures"][-1].get("end_of_list"))
+
+    def test_a_wait_cannot_outlast_the_jobs_own_limit(self):
+        self.queue([{"type": "wait", "seconds": 5}], max_s=5)
+        game = FakeGame()
+        clock = iter([0.0, 0.0])              # the deadline has passed by the wait
+        with mock.patch("time.monotonic", lambda: next(clock, 99.0)):
+            self.run_job(game)
+        self.assertEqual(game.slept, 0.0)     # nothing is slept away past the deadline
+
+    def test_a_job_whose_waits_cannot_fit_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "add up to"):
+            aj.validate({"by": "a", "why": "b", "max_s": 2,
+                         "steps": [{"type": "wait", "seconds": 5}]})
+
+
+class Store(JobTestCase):
+    def test_a_repeated_submit_of_one_id_queues_once(self):
+        job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        with mock.patch.object(aj, "_queue_run") as queue_run:
+            first = aj.submit(job, "1225-0951-k3f")
+            again = aj.submit(job, "1225-0951-k3f")
+        self.assertEqual(first["id"], again["id"])
+        self.assertEqual(queue_run.call_count, 1)
+
+    def test_too_many_waiting_jobs_are_refused(self):
+        job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        with mock.patch.object(aj, "_queue_run"):
+            for n in range(aj.MAX_PENDING):          # fixed ids: a random one could repeat
+                aj.submit(job, f"1225-0951-{n:03d}")
+            with self.assertRaisesRegex(ValueError, "already waiting"):
+                aj.submit(job, "1225-0951-zzz")
+
+    def test_the_job_and_its_result_are_on_disk(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        folder = Path(self.tmp.name) / job_id
+        self.assertEqual(json.loads((folder / "job.json").read_text())["by"], "test")
+        result = json.loads((folder / "result.json").read_text())
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(Path(result["captures"][0]["path"]).parent, folder)
+
+    def test_only_a_capture_the_result_lists_is_served(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        self.assertIsNotNone(aj.capture_path(job_id, "mine"))
+        for name in ("job.json", "../job.json", "../../bot.log", "nope"):
+            self.assertIsNone(aj.capture_path(job_id, name), name)
+
+    def test_a_job_that_was_queued_when_the_bot_restarted_is_marked_lost(self):
+        """submit() writes result.json as soon as it queues, so the file alone
+        does not mean the job finished (CodeRabbit, PR #159)."""
+        job_id = self.queue([{"type": "capture"}])
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_recovered", False):
+            aj._recover()
+            self.assertEqual(aj.result(job_id)["status"], "lost")
+            self.assertEqual(aj.describe(), [])
+
+    def test_a_finished_job_keeps_its_result_over_a_restart(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_recovered", False):
+            aj._recover()
+            after = aj.result(job_id)
+        self.assertEqual(after["status"], "done")
+        self.assertEqual(len(after["captures"]), 1)
+
+    def test_the_same_id_after_a_restart_answers_and_does_not_run_again(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        job = {"by": "test", "why": "a test", "steps": [{"type": "capture"}]}
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_queue_run") as queue_run:
+            again = aj.submit(job, job_id)
+        self.assertEqual(again["status"], "done")
+        queue_run.assert_not_called()
+        self.assertEqual(aj.result(job_id)["status"], "done")
+
+    def test_a_job_left_by_a_restart_is_marked_lost_and_not_run(self):
+        folder = Path(self.tmp.name) / "1225-0951-k3f"
+        folder.mkdir()
+        (folder / "job.json").write_text('{"by": "a", "why": "b", "steps": []}')
+        with mock.patch.object(aj, "_recovered", False):
+            aj._recover()
+        result = json.loads((folder / "result.json").read_text())
+        self.assertEqual(result["status"], "lost")
+        self.assertEqual(aj.describe(), [])
+
+    def test_pump_queues_a_run_for_a_waiting_job(self):
+        self.queue([{"type": "capture"}])
+        with mock.patch("features.workflows.trigger_snapshot", return_value={}), \
+                mock.patch("features.workflows.queue_run") as queue_run:
+            aj.pump()
+        self.assertEqual(queue_run.call_args[0][0], aj.SLUG)
+
+    def test_pump_does_not_queue_twice(self):
+        self.queue([{"type": "capture"}])
+        with mock.patch("features.workflows.trigger_snapshot", return_value={aj.SLUG: {}}), \
+                mock.patch("features.workflows.queue_run") as queue_run:
+            aj.pump()
+        queue_run.assert_not_called()
+
+
+class AutoSwitch(JobTestCase):
+    """The workflow's Auto switch is the owner's off switch for the whole
+    mechanism. A feature-origin trigger skips the engine's own Auto check, so
+    agent_jobs reads it itself (CodeRabbit, PR #159)."""
+
+    def runtime(self, enabled):
+        import config.app_state as state
+        return mock.patch.object(state, "workflows", {aj.SLUG: {"enabled": enabled}}, create=True)
+
+    def test_a_job_is_refused_while_the_workflow_is_off(self):
+        with self.runtime(False):
+            with self.assertRaisesRegex(ValueError, "switched off"):
+                self.queue([{"type": "capture"}])
+
+    def test_a_queued_job_waits_while_the_switch_goes_off(self):
+        job_id = self.queue([{"type": "capture"}])
+        game = FakeGame()
+        with self.runtime(False):
+            self.run_job(game)
+        self.assertEqual(aj.result(job_id)["status"], "queued")
+        self.assertEqual(game.taps, [])                 # nothing was touched
+        with self.runtime(True):                        # and it runs once it is back on
+            self.run_job(game)
+        self.assertEqual(aj.result(job_id)["status"], "done")
+
+    def test_pump_queues_nothing_while_the_workflow_is_off(self):
+        self.queue([{"type": "capture"}])
+        with self.runtime(False), \
+                mock.patch("features.workflows.trigger_snapshot", return_value={}), \
+                mock.patch("features.workflows.queue_run") as queue_run:
+            aj.pump()
+        queue_run.assert_not_called()
+
+    def test_without_a_runtime_entry_nothing_is_refused(self):
+        import config.app_state as state
+        with mock.patch.object(state, "workflows", {}, create=True):
+            self.assertEqual(aj.switched_off(), "")
+
+
+class Workflow(unittest.TestCase):
+    def test_the_shipped_workflow_runs_the_step_and_never_triggers_itself(self):
+        from config.config_workflows import load_workflow_definitions
+        workflow = load_workflow_definitions()[aj.SLUG]
+        self.assertEqual(workflow["triggers"], [])
+        self.assertEqual([step["type"] for step in workflow["steps"]], ["agent_job"])
+        self.assertTrue(workflow["yield_urgent"])
+
+    def test_the_engine_knows_the_step(self):
+        from features import workflows
+        self.assertIn("agent_job", workflows._STEP_EXECUTORS)
+        from config.validation import STEPS
+        self.assertIn("agent_job", STEPS)
+
+
+
+
+class Cli(unittest.TestCase):
+    """tools/agent_job.py against a fake bot: the exit codes an agent reads.
+    3 ("still waiting") is the one that matters: without it a slow queue looks
+    like a failure and the job gets submitted twice."""
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+
+        cls.answers = {}        # path prefix -> (status, body)
+        cls.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def respond(self):
+                cls.seen.append((self.command, self.path))
+                for prefix, (status, body) in cls.answers.items():
+                    if self.path.startswith(prefix):
+                        break
+                else:
+                    status, body = 404, {"error": "not found"}
+                payload = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = respond
+
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def run_cli(self, *argv):
+        import io as _io
+        from contextlib import redirect_stdout, redirect_stderr
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "agent_job_cli", Path(__file__).resolve().parent.parent / "tools" / "agent_job.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out, err = _io.StringIO(), _io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["--url", self.url, "--timeout", "0", *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_finished_job_exits_zero_and_prints_the_capture_paths(self):
+        done = {"id": "1225-0951-k3f", "status": "done", "ended_on": "mine",
+                "captures": [{"name": "archaeology", "path": "/tmp/01_archaeology.png"}]}
+        type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": done}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": done})}
+        code, out, _err = self.run_cli("look", "archaeology", "--why", "test")
+        self.assertEqual(code, 0)
+        self.assertIn("01_archaeology.png", out)
+
+    def test_a_job_that_failed_exits_one(self):
+        failed = {"id": "x", "status": "failed", "error": "page did not open", "ended_on": "mine"}
+        type(self).answers = {"/api/agent_jobs/": (200, {"ok": True, "job": failed}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": failed})}
+        code, out, _err = self.run_cli("look", "archaeology")
+        self.assertEqual(code, 1)
+        self.assertIn("page did not open", out)
+
+    def test_a_refused_job_exits_two_and_says_why(self):
+        type(self).answers = {"/api/agent_jobs": (400, {"ok": False, "error": "unknown page 'nope'"})}
+        code, _out, err = self.run_cli("look", "nope")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown page", err)
+
+    def test_a_job_still_waiting_exits_three_and_warns_against_resubmitting(self):
+        queued = {"id": "1225-0951-k3f", "status": "queued"}
+        type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": queued}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": queued})}
+        code, _out, err = self.run_cli("look", "archaeology")
+        self.assertEqual(code, 3)
+        self.assertIn("do not submit it again", err)
+
+    def test_a_server_error_is_not_read_as_an_empty_answer(self):
+        type(self).answers = {"/api/agent_jobs": (503, {"error": "restarting"})}
+        for argv in (["pages"], ["list"], ["wait", "1225-0951-k3f"]):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 4, argv)
+            self.assertIn("answered with an error", err)
+            self.assertEqual(out, "")
+
+    def test_a_job_file_with_its_own_id_is_waited_for_by_that_id(self):
+        import tempfile as _tempfile
+        done = {"id": "1225-0951-own", "status": "done", "captures": []}
+        type(self).answers = {"/api/agent_jobs/1225-0951-own": (200, {"ok": True, "job": done}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": done})}
+        with _tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"id": "1225-0951-own", "by": "a", "why": "b",
+                       "steps": [{"type": "capture"}]}, handle)
+        code, _out, _err = self.run_cli("run", handle.name)
+        self.assertEqual(code, 0)
+        self.assertIn(("GET", "/api/agent_jobs/1225-0951-own?wait=0"), type(self).seen)
+
+    def test_a_bot_that_does_not_answer_exits_four(self):
+        import io as _io
+        import importlib.util
+        from contextlib import redirect_stdout, redirect_stderr
+        spec = importlib.util.spec_from_file_location(
+            "agent_job_cli", Path(__file__).resolve().parent.parent / "tools" / "agent_job.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out, err = _io.StringIO(), _io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["--url", "http://127.0.0.1:9", "list"])
+        self.assertEqual(code, 4)
+        self.assertIn("Is it running?", err.getvalue())
+
+    def test_the_job_it_sends_is_the_one_asked_for(self):
+        import io as _io
+        from contextlib import redirect_stdout, redirect_stderr
+        sent = {}
+
+        def record(url, path, body=None, method=None):
+            if body and "steps" in body:
+                sent.update(body)
+            return 202, {"ok": True, "job": {"id": body.get("id", "x") if body else "x",
+                                             "status": "done"}}
+
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "agent_job_cli", Path(__file__).resolve().parent.parent / "tools" / "agent_job.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = _io.StringIO()
+        with mock.patch.object(cli, "call", record), redirect_stdout(out), redirect_stderr(_io.StringIO()):
+            cli.main(["--url", self.url, "--why", "new rows", "look", "archaeology",
+                      "--tap", "idols", "--scroll"])
+        self.assertEqual(sent["why"], "new rows")
+        self.assertEqual([step["type"] for step in sent["steps"]],
+                         ["goto", "capture", "tap_named", "capture", "scroll_capture"])
+        # whatever the CLI builds must pass the bot's own validator
+        aj.validate({k: v for k, v in sent.items() if k != "id"})
+
+
+class Api(JobTestCase):
+    """The routes, on a bare Flask app with only this blueprint: the real
+    dashboard's origin and LAN checks are tested in test_dashboard_security."""
+
+    def setUp(self):
+        super().setUp()
+        from flask import Flask
+        from web.agent_jobs_api import agent_jobs_bp
+        app = Flask(__name__)
+        app.register_blueprint(agent_jobs_bp)
+        self.client = app.test_client()
+        self.queued = mock.patch.object(aj, "_queue_run")
+        self.queued.start()
+        self.addCleanup(self.queued.stop)
+
+    def test_pages_lists_what_a_job_may_do(self):
+        body = self.client.get("/api/agent_jobs/pages").get_json()
+        self.assertTrue(body["ok"])
+        self.assertIn("idols", body["pages"]["archaeology"]["taps"])
+        self.assertFalse(body["pages"]["pets"]["confirmed"])
+        self.assertIn("cloud", body["forbidden"])
+        self.assertEqual(body["readers"]["archaeology"]["workflow"], "arch_read")
+
+    def test_a_good_job_is_accepted_with_its_id(self):
+        answer = self.client.post("/api/agent_jobs", json={
+            "id": "1225-0951-k3f", "by": "claude", "why": "new rows",
+            "steps": [{"type": "goto", "page": "archaeology"}, {"type": "capture"}]})
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(answer.get_json()["job"]["id"], "1225-0951-k3f")
+        self.assertEqual(self.client.get("/api/agent_jobs").get_json()["jobs"][0]["status"], "queued")
+
+    def test_a_bad_job_is_refused_with_the_reason_and_stores_nothing(self):
+        answer = self.client.post("/api/agent_jobs", json={
+            "by": "claude", "why": "x", "steps": [{"type": "tap_xy", "x": 1, "y": 2}]})
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("expected one of", answer.get_json()["error"])
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
+
+    def test_an_unknown_job_is_a_404(self):
+        self.assertEqual(self.client.get("/api/agent_jobs/1225-0000-xxx").status_code, 404)
+        self.assertEqual(self.client.post("/api/agent_jobs/1225-0000-xxx/cancel").status_code, 404)
+
+    def test_waiting_answers_as_soon_as_the_job_ends(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        body = self.client.get(f"/api/agent_jobs/{job_id}?wait=5").get_json()["job"]
+        self.assertEqual(body["status"], "done")
+
+    def test_a_capture_is_served_and_nothing_else_is(self):
+        job_id = self.queue([{"type": "capture", "name": "mine"}])
+        self.run_job(FakeGame())
+        answer = self.client.get(f"/api/agent_jobs/{job_id}/files/mine")
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer.mimetype, "image/png")
+        answer.close()                      # the file handle send_file opened
+        for name in ("job.json", "result.json", "..%2Fjob.json", "nope"):
+            self.assertEqual(self.client.get(f"/api/agent_jobs/{job_id}/files/{name}").status_code,
+                             404, name)
+
+    def test_cancel_reports_what_happened(self):
+        job_id = self.queue([{"type": "capture"}])
+        body = self.client.post(f"/api/agent_jobs/{job_id}/cancel").get_json()
+        self.assertTrue(body["cancelled"])
+        self.assertEqual(body["job"]["status"], "cancelled")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -26,6 +26,7 @@ from web.arch_api import arch_bp
 from web.notices_api import notices_bp
 from web.incidents_api import incidents_bp
 from web.inspector_api import inspector_bp
+from web.agent_jobs_api import agent_jobs_bp
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -44,6 +45,7 @@ app.register_blueprint(arch_bp)
 app.register_blueprint(notices_bp)
 app.register_blueprint(incidents_bp)
 app.register_blueprint(inspector_bp)
+app.register_blueprint(agent_jobs_bp)
 
 _bot_thread = None
 _bot_started = False

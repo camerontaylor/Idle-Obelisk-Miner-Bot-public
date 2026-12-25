@@ -55,6 +55,74 @@ Local, unversioned changes (`config/user_workflows.json`,
   log. Unknowns it will settle: whether a stat minus refunds a point with no
   dialog, and whether a buy tap ever opens a confirmation.
 
+### Currencies panel: a fade frame at close time is waited out (branch `fix/currency-panel-close`)
+
+- Problem: twice (2026-12-24 20:13:33, 2026-12-25 14:34:29) a read ended
+  "the panel did not close (ended on unknown)" and the panel was left open.
+  `craft_and_buy` then tapped the main-menu button, hit the still-open panel
+  instead, and aborted with an incident bundle; the bot was off the mine for
+  about 30 s and lost one craft_and_buy cycle.
+- Cause: `_close_panel()` read a single frame. A frame caught while the panel
+  fades matches no page template, so `ui_nav.locate()` named it "unknown" and
+  the function returned that at once, without tapping anything. The incident's
+  last frame shows the panel still open on ores_w2 with all 20 rows drawn and
+  the whole panel dimmed under the fade. ores_w2 is the fullest tab (20 of 20
+  slots), so it takes the longest to draw and is the likeliest to be sampled
+  mid-animation, which is why both occurrences were that tab.
+- Change: when the first frame names no page, wait up to `CLOSE_TIMEOUT_S` for
+  one that does, then close as before. It still never taps on an unknown
+  screen, and a fade that never clears reports "unknown" exactly as before
+  instead of hanging. `ui_nav.back_to_mine()` already learned this lesson in
+  December ("a transition frame reads 'unknown' and ended it early"); this is
+  the same fix in the one place that opens the panel most often.
+- The read itself was never at fault: refusing a frame whose rows have not
+  settled is PR #151 working as intended, and is kept.
+- Verified: the new test reproduces the production symptom, failing with
+  `'unknown' != 'mine'` without the fix. 225 tests pass (`test_currency_panel`,
+  `test_resources`, `test_ui_nav`, `test_targets`, `test_workflow_engine`,
+  `test_workflow_safety`).
+
+### Agent jobs: agents look at a game page through the normal queue (branch `feat/agent-jobs`, PR 1)
+
+- Owner 2026-12-25 accepted [AGENT_JOBS.md](AGENT_JOBS.md) and its three
+  decisions: agents may submit jobs without asking, may tap new tabs ("can
+  adjust and experiment as needed"), and a job waits out an owner pause
+  instead of running through it ("paused operation would be separate").
+- Built: `config/screens.py` (22 pages: how to open each, its marker, named
+  taps, scroll strip and no-tap boxes), `features/agent_jobs.py` (the job list,
+  files and the step interpreter), the shipped workflow **Agent jobs**
+  (`agent_jobs`, on, no triggers, `yield_urgent`) with its `agent_job` step,
+  `web/agent_jobs_api.py` and the standard-library CLI `tools/agent_job.py`
+  (`pages`, `look`, `read`, `run`, `wait`, `list`, `cancel`). The skill is
+  `skills/obelisk-agent-jobs/SKILL.md`.
+- A job runs as an ordinary workflow run: it takes the action lock through
+  `take_lock`, holds it for at most `max_s` (45 s by default), gives way to an
+  urgent workflow between its steps, always returns to the mine, and writes
+  its captures and `result.json` to `temp/agent_jobs/<id>/`. Jobs look only:
+  there is no raw tap step, buy columns are no-tap boxes, and Cloud, the
+  obelisk and the event are out of reach. A page without a marker of its own
+  is reported `page_confirmed: false` and never tapped.
+- Found while building: an empty trigger-queue entry is falsy, so `pump()`
+  compared the wrong way and would have queued a second run; and a tab template
+  proves the page, not which tab is selected, so the Archaeology tab taps carry
+  no marker.
+- Found in review (CodeRabbit on PR #159): restart recovery read "a result file
+  exists" as "it finished", but `submit` writes one as soon as it queues, so a
+  job interrupted by a restart stayed `queued` for ever; a repeated submit of
+  an id that had already run started it again; and the workflow's Auto switch
+  did not stop jobs, because a feature-origin trigger skips the engine's Auto
+  check. Also: a failed scroll read as "the end of the list", `max_s` was only
+  checked between steps (a `wait` or a poll could overrun it), the CLI treated
+  a 500 or 503 as an empty answer, and `run FILE` waited for the wrong id when
+  the file carried its own. All fixed, with tests.
+- Verified: 46 tests in `tests/test_agent_jobs.py` on recorded frames
+  (`OBELISK_NO_DEVICE=1`), plus `test_workflow*`, `test_triggers`,
+  `test_settings_patch_api`, `test_dashboard_security` and `test_config_safety`
+  green, and the routes against the real Flask app.
+- **Unverified: the live game.** No job has run against the emulator yet; that
+  is the remaining acceptance step for PR 1, and it needs a deploy.
+
+
 ### Design: agent jobs (docs only, nothing built)
 
 - Owner request: agents should queue ad hoc clicks and captures in the bot's

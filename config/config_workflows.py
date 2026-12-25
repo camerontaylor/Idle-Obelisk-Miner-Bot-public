@@ -668,6 +668,20 @@ WORKFLOWS = {
     # keeps it off the timer whatever its Auto switch says; run it with the
     # dashboard's Run button (wf_run:arch_read). tools/arch_optimizer.py
     # --from-game reads the result.
+    'agent_jobs': {
+        'description': "Runs the jobs agents submit through /api/agent_jobs (tools/agent_job.py, docs/AGENT_JOBS.md): a short visit to a game page with captures, so an agent can see what is on a screen without the bot being paused. One job per run; jobs look and never buy. Off switches the whole mechanism off",
+        'enabled_default': True,
+        'triggers': [],
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Agent jobs',
+        'order': 97,
+        'yield_urgent': True,
+        'steps': [
+            {'type': 'agent_job', 'note': 'the oldest waiting job; ends on the mine'},
+        ],
+    },
     'arch_read': {
         'description': 'Main menu -> Archaeology: read the stats popup (level, highest stage, damage, stamina, chances), the stat split, every upgrade row level and the fragment balances; then main menu -> Cards: the four Archaeology cards. Saved to temp/archaeology/latest.json (+ a timestamped copy) for tools/arch_optimizer.py --from-game. On demand only; never taps a buy, stat or card button',
         'enabled_default': False,
