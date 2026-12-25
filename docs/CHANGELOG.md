@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Contracts bought nothing: the first row's label template no longer matched (branch `fix/contract-row-template`)
+
+- Owner 2026-12-26: "Contracts purchasing seems to not be occurring."
+  Every `contracts_buy` run logged the same pair:
+  `buy_rows: 'pickaxe_damage_per_contract_tpl' not shown (maxed, hidden)`
+  then `0 purchase(s), 0 scroll(s); stopped: 'triple_craft_chance_tpl'
+  locked`. 15 occurrences, no successful contract purchase in any log.
+- Read live (agent job, read-only): Contract 1127 with **30,090 points**
+  banked, and row 1 "Pickaxe Damage Per Contract Complete" sitting at
+  **0/6 for 4 points**. Every row below it read "Need 1 of Previous
+  Upgrade", so the whole ladder was locked behind one 4-point purchase.
+- The row was on screen; the template scored **0.697** against it, under
+  `buy_rows`' 0.85. Same glyphs and brightness, but the live row's two
+  label lines sit at a slightly different spacing, so no rigid alignment
+  fits both. `hidden_maxed: True` then turned the miss into "maxed", which
+  silently skipped the one row that unlocks everything.
+- Lowering the threshold cannot fix this and was rejected on measurement:
+  the true match is 0.697 while noise peaks from other row templates reach
+  0.706 and 0.712 at the same position, so no threshold separates them.
+- The template is re-cut from the current rendering, label lines only (the
+  variable `+0% > +1126%` line is excluded). It scores **1.000** where the
+  row is and <=0.50 elsewhere. Checked against both game states: 1.000 when
+  the row is present and buyable, 0.390 when it is genuinely maxed and
+  hidden, so `hidden_maxed` still reads correctly.
+- No restart needed: `core/vision._load_template_gray` calls
+  `core/image_io.read_image` on every match with no cache, so a template
+  file change takes effect on the next match.
+- Not verified yet: that the next `contracts_buy` run actually buys the row
+  and unlocks the ladder. `super_crit_chance_tpl` also scores below
+  threshold (0.667) but only because that row is greyed while locked; it
+  should match once it unlocks, and is being watched rather than changed.
+
 ### Star chasing parked on maxed stars, because a star's level was read as run data (branch `fix/star-maxed-permanent`)
 
 - Owner 2026-12-26: "Look into star tracking behaviour. Seems to be chasing a
