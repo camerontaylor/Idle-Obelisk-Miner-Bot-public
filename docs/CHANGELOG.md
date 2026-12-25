@@ -55,6 +55,40 @@ Local, unversioned changes (`config/user_workflows.json`,
   the guard removed, including the one that pins the ordering against a
   changed plan.
 
+## 2026-12-26
+
+### Agent jobs are the advice now, not a pause (docs only)
+
+- Owner 2026-12-26: "Replace the advice to using this mechanic as needed for
+  information."
+- Every place that told an agent to pause the bot in order to *look* at a
+  screen now points at an agent job first: `AGENTS.md` (the live-checks rule
+  agents read before touching the bot), `docs/PROJECT_CONTEXT.md` (feature
+  list and the verification guidance), `docs/DEVELOPMENT_NOTES.md` (the
+  verification methods list, where a pause is now named as the last resort
+  rather than the first move), `docs/ARCHAEOLOGY.md` (the optimizer re-run
+  recipe, which told the reader to pause and send adb taps at coordinates;
+  it now runs `arch_read` through a job, or asks for the screens with
+  `look archaeology --tap ...`), and `docs/GRPC_MODE.md` (where pausing was
+  advised only because scrcpy clicks are dropped during a gRPC touch).
+- Left alone on purpose: the places where a pause is the right answer anyway
+  (a rollback, a deploy, the restart script), and the dated records of
+  readings that were taken with the bot paused, which are history and not
+  advice.
+- `docs/PROJECT_CONTEXT.md` also gained an "Agent jobs" entry in the feature
+  list, which it was missing.
+- Review (CodeRabbit on PR #176) found the Archaeology recipe disagreeing with
+  itself, which predates this change: steps 4-6 ran the optimizer on the
+  hand-edited profile block while step 2 said the read file was what it used,
+  and nothing told the reader to check that the read job had actually
+  succeeded (`--from-game` loads the previous read without noticing). The
+  steps now pass `--from-game`, step 3 covers only what a read cannot see
+  (`CARDS`, `AXOLOTL`, `BLOCK_BONKER`, `ARCH_ABILITY_CARD`), and step 2 says
+  to check the job said `done` first. Verified against the tool by running
+  `--from-game check` on saturn: it prints `profile from <path>` and
+  `profile read <timestamp> (game): ...`, which is the line the recipe now
+  tells the reader to check.
+
 ## 2026-12-25
 
 ### A target held the prestige after its workflow was switched off (branch `fix/target-hold-toggle`)

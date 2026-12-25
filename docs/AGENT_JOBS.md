@@ -373,7 +373,8 @@ state, last run and log. A list of recent jobs with thumbnails could follow.
 | --- | --- | --- |
 | 1 | `config/screens.py`, `features/agent_jobs.py`, the `agent_jobs` workflow and its `agent_job` step, `web/agent_jobs_api.py`, `tools/agent_job.py`, the skill, 59 tests | **live** (PR #159, deployed 16:29, first job 16:30) |
 | 2 | `tap_seen` (a rectangle, not a point), the place rules and `gems_delta` | **live** (PR #169, deployed 22:10, first taps 22:42) |
-| 3 | Replace the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md; a dashboard list of recent jobs | not started |
+| 3 | Replace the "ask the user to pause" advice wherever it is the advice for *looking* | **done** (AGENTS.md, PROJECT_CONTEXT.md, DEVELOPMENT_NOTES.md, ARCHAEOLOGY.md, GRPC_MODE.md) |
+| 4 | A dashboard list of recent jobs with their captures | not started |
 
 PR 1 covers both of the owner's examples: "what is new on the Archaeology
 screen" and reading a stat page.
