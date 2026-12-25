@@ -393,6 +393,7 @@ const CONDITION_KINDS = [
   {value:'buy_action_exp_gain',  label:'Buy table: pickaxe + Exp Gain'},
   {value:'buy_action_buy_all',   label:'Buy table: Buy All'},
   {value:'exp_gain_pending',     label:'Exp Gain still pending'},
+  {value:'exp_bomb_gate_unmet',  label:'Exp Bomb waits for its Exp Gain level (World 2)'},
   {value:'exp_gain_rush',        label:'Exp Gain rush (pending and deepest floor reached)'},
   {value:'buy_all_spent',        label:'Buy All passes spent'},
   {value:'sell_surplus_on',      label:'Sell surplus on (settings)'},

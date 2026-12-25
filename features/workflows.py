@@ -1485,7 +1485,7 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         return default if v in (None, "") else float(v)
 
     from features import targets
-    held = getattr(state, "target_hold", "") or _saved_target_enabled()
+    held = _live_target_hold() or _saved_target_enabled()
     if held:
         _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
         _prestige_shadow(False, f"held - targeted upgrade {held}", step, wf, held=held)
@@ -1677,6 +1677,28 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     else:
         _note_hit("prestige due")
     return True
+
+
+def _live_target_hold() -> str:
+    """The hold this process set (`state.target_hold`), if a workflow that runs
+    the list is still switched on.
+
+    `_saved_target_enabled` below has applied that rule since PR #173, but the
+    live hold was honoured unconditionally, so switching the workflow off left
+    it holding: nothing clears `state.target_hold` except targets.release /
+    yield_floor, and a workflow that no longer runs cannot call either. Live
+    2026-12-26: the owner switched target_upgrade off at 08:33:55
+    ("[WORKFLOWS] 'target_upgrade' Auto off (strategy)") and prestige_check
+    still logged "held - targeted upgrade triple_contract_chance" twelve more
+    times until a restart wiped the in-process state at 08:42:25, with no
+    "[TARGET] released" line anywhere. That made the documented contract -
+    "Turning the workflow, the step or the target off frees prestige" - true
+    only across a restart.
+    """
+    from features import target_queue
+    name = getattr(state, "target_hold", "") or ""
+    # Same rule, same place: an empty list means no workflow runs the list.
+    return name if name and target_queue.workflows_running_it() else ""
 
 
 def _saved_target_enabled() -> str:
@@ -2415,10 +2437,29 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
     strict = bool(step.get("strict_order", False))
     hidden_maxed = bool(step.get("hidden_maxed", False))
-    next_row = (60, 290)  # where the next row's button sits, relative to a row centre
+    # Where the next row's locked label sits, relative to a row centre. The
+    # normal row pitch on the Contracts page is 189 px, but a section header
+    # ('World 2 Upgrades') between two rows pushes the next label to dy=270,
+    # and need_previous_tpl is 61 px tall, so it spans 816..876 below a label
+    # at 576 and did not fit a window ending at cy+290. An @unlock row read
+    # 'below = False' as 'the next row is open already' and was walked past
+    # untapped: that is why 10x Craft Chance, the last World 1 row, stayed at
+    # 0/6 with 21k contract points banked (owner 2026-12-26). 340 clears the
+    # header gap and still excludes the row after next (dy 378, bottom 408).
+    next_row = (60, 340)
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
     seen = set()        # entries whose label was on screen since the last scroll-free tap
+    looked_at = {}      # entry -> the scroll count when we first looked for it
+    # The hidden-maxed rule anchors on a LATER entry's label, so it can never
+    # fire for the last entry: `entries[i + 1:]` is empty. The end-of-list test
+    # below should catch that, but it compares a pixel band over the animated
+    # mine, which the list is drawn on top of. Live 2026-12-26, once the ladder
+    # unlocked and Base Game Speed reached its cap and vanished, every pass
+    # burned all 15 scrolls looking for it and bought nothing. Give the last
+    # entry a small budget of its own, then treat it like any other hidden
+    # maxed row. Bounded by construction, with no pixel threshold to tune.
+    LAST_ENTRY_SCROLLS = 3
     backs = {}          # entry -> drags back down so far (at most 2)
     short = False       # the current entry was seen too low: next scroll is half length
     while i < len(entries) and not _cancelled():
@@ -2429,6 +2470,7 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 break
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         name, unlock = entries[i]
+        looked_at.setdefault(i, scrolls)
         m = find_template(gray, tpl(name), roi=(rx1, ry1, rx2, ry2), threshold=thr)
         low = ry2 - (next_row[1] if unlock else 20)
         if m["found"]:
@@ -2454,7 +2496,14 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             if state_ == "lit" and row_taps < max_taps:
                 _log_step(f"[WF] buy_rows: '{name}'{' (unlock)' if unlock else ''} -> tap", wf)
                 x, y = _lit_buttons(img, (bx1, cy - 60, bx2, cy + 60), min_red)[0]
-                if tap(x, y, jitter=4, name=f"buy_rows:{name}"):
+                # Owner 2026-12-26: exempt from the stuck-click detector. Buying
+                # a row up to max_taps_per_row is 15-25 taps on one button by
+                # design, which is what EXCLUDED_SCOPES is for; the step bounds
+                # itself, so it cannot hammer a dead button. The taps are still
+                # recorded for the flight recorder, just not counted.
+                with stuck_guard.scope("buy_rows"):
+                    bought = tap(x, y, jitter=4, name=f"buy_rows:{name}")
+                if bought:
                     taps += 1
                 row_taps += 1
                 # 2026-12-09 20:09: a row bought to its max vanishes at once
@@ -2476,15 +2525,24 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             backs[i] = backs.get(i, 0) + 1
             # seen before, now scrolled past (under the header): back down
             _log_step(f"[WF] buy_rows: '{name}' scrolled out of view -> back down", wf)
-            scroll("down", area=area, distance=distance // 2, duration_ms=duration)
+            if not scroll("down", area=area, distance=distance // 2, duration_ms=duration):
+                # A failed drag must never count: `scrolls` feeds both the
+                # budget and LAST_ENTRY_SCROLLS below, so counting one would
+                # let three broken swipes declare an unbought row maxed.
+                stop = f"scroll down failed before '{name}'"
+                break
             scrolls += 1
             prev = None
             _interruptible_sleep(0.8)
             img = None
             continue
-        if hidden_maxed and not m["found"] and any(find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
-                                for later, _u in entries[i + 1:]):
-            _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden)", wf)
+        spent = scrolls - looked_at.get(i, scrolls)
+        last_entry_done = i == len(entries) - 1 and spent >= LAST_ENTRY_SCROLLS
+        if hidden_maxed and not m["found"] and (last_entry_done or any(
+                find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
+                for later, _u in entries[i + 1:])):
+            why = f" after {spent} scroll(s), last in the list" if last_entry_done else ""
+            _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden){why}", wf)
             i, row_taps = i + 1, 0
             continue
         band = gray[ry1:ry2, rx1:rx2].astype(float)
@@ -2498,7 +2556,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             stop = f"{max_scrolls} scrolls before '{name}'"
             break
         prev = band
-        scroll("up", area=area, distance=distance // 2 if short else distance, duration_ms=duration)
+        if not scroll("up", area=area, distance=distance // 2 if short else distance,
+                      duration_ms=duration):
+            # Same rule as the recovery drag: a drag that never reached the
+            # device moved nothing, so it is not evidence about the list.
+            stop = f"scroll up failed before '{name}'"
+            break
         scrolls += 1
         _interruptible_sleep(0.8)
         img = None
@@ -3198,6 +3261,13 @@ def _cond_exp_gain_pending(cond, kind, ctx):
     # settings EXP_GAIN_TARGET (owner 2026-12-09): World 2 reached, Exp Gain below target.
     from features import econ
     return econ.exp_gain_pending(), False
+
+
+@condition("exp_bomb_gate_unmet")
+def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
+    # Owner 2026-12-26: the Exp Bomb waits for the strategy's Exp Gain level.
+    from features import econ
+    return econ.exp_bomb_gate_unmet(), False
 
 
 @condition("exp_gain_rush")

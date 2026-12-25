@@ -165,6 +165,16 @@ def exp_gain_at_least(level):
     return _exp_gain_level is not None and _exp_gain_level >= n
 
 
+def exp_bomb_gate_unmet():
+    """World 2 reached and this run's Exp Gain not yet known to be at the
+    strategy's bombs.exp.after_exp_gain: Craft + Buy then reads the upgrade
+    rows after buying, the only reading that opens the Exp Bomb's gate while
+    EXP_GAIN_TARGET is 0. World 1 is excluded: the row is often not listed
+    there, and EXP_GAIN_GIVE_UP such scans would release the gate."""
+    from features.policy import strategy
+    return in_world2() and not exp_gain_at_least(strategy.current().bombs.exp.after_exp_gain)
+
+
 def note_floor(floor):
     """An exact floor reading (the level scan, about once a minute)."""
     global _run_deepest
