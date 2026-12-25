@@ -55,6 +55,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   the guard removed, including the one that pins the ordering against a
   changed plan.
 
+## 2026-12-26
+
+### Agent jobs are the advice now, not a pause (docs only)
+
+- Owner 2026-12-26: "Replace the advice to using this mechanic as needed for
+  information."
+- Every place that told an agent to pause the bot in order to *look* at a
+  screen now points at an agent job first: `AGENTS.md` (the live-checks rule
+  agents read before touching the bot), `docs/PROJECT_CONTEXT.md` (feature
+  list and the verification guidance), `docs/DEVELOPMENT_NOTES.md` (the
+  verification methods list, where a pause is now named as the last resort
+  rather than the first move), `docs/ARCHAEOLOGY.md` (the optimizer re-run
+  recipe, which told the reader to pause and send adb taps at coordinates;
+  it now runs `arch_read` through a job, or asks for the screens with
+  `look archaeology --tap ...`), and `docs/GRPC_MODE.md` (where pausing was
+  advised only because scrcpy clicks are dropped during a gRPC touch).
+- Left alone on purpose: the places where a pause is the right answer anyway
+  (a rollback, a deploy, the restart script), and the dated records of
+  readings that were taken with the bot paused, which are history and not
+  advice.
+- `docs/PROJECT_CONTEXT.md` also gained an "Agent jobs" entry in the feature
+  list, which it was missing.
+
 ## 2026-12-25
 
 ### A target held the prestige after its workflow was switched off (branch `fix/target-hold-toggle`)

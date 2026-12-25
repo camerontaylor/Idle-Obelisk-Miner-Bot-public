@@ -1231,14 +1231,18 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    to `~/scratch/IoM-Arch-Optimizer-Web` (or pass `--engine` / set
    `ARCH_OPTIMIZER`). Pure Python, no install. Last used at commit 7de0f2d;
    after a `git pull`, re-check step 4.
-2. **Read the game** (owner asks, or the owner sends screenshots). On saturn,
-   pause the bot first (dashboard "Pause after current", or
-   `POST /api/command {"cmd": "automation_pause_toggle"}`), wait until
-   `/api/state` shows `automation_paused` true and the action lock free, then
-   navigate with adb taps on `emulator-5554` and capture with
-   `adb exec-out screencap -p`. Resume the bot afterwards. Path (900x1600):
-   bottom menu grid (450,1512) -> Archaeology (168,690) -> tabs at y 1400:
-   Digsite x 236, Upgrades x 375, Idols x 525.
+2. **Read the game** (owner asks, or the owner sends screenshots). Do not
+   pause the bot: `python3 tools/agent_job.py read arch_read --why "..."`
+   queues the reader in the bot's own queue and lock, and it writes the whole
+   profile to `temp/archaeology/latest.json`, which is what `--from-game`
+   below takes. For something the reader does not cover, ask for the screen
+   itself: `python3 tools/agent_job.py look archaeology --tap idols --scroll
+   --why "..."` (`--tap digsite | upgrades | idols | stats_popup`), then read
+   the captures it prints. Both run while the bot keeps playing; a job waits
+   out an owner pause rather than interrupting it. docs/AGENT_JOBS.md.
+   The screens, if you are reading captures by hand (900x1600): bottom menu
+   grid (450,1512) -> Archaeology (168,690) -> tabs at y 1400: Digsite x 236,
+   Upgrades x 375, Idols x 525.
    - Digsite: small number left of "Stage:" = highest stage; small number
      left of the XP bar = Archaeology level; fragments in the header.
    - Upgrades tab, top: Stat Points left, Str/Agi/Per/Int/Luck. Scroll down:

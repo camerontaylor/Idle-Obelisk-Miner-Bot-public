@@ -1829,11 +1829,16 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   `read_floor_panel`, `read_sell_rows`). This caught the missing Demonite icon.
 - Live checks: never send own ADB taps or swipes while the bot runs, even
   when `/api/state` shows the lock free; a check is not a lock (a stray tap hit
-  "Setup Pins" twice on 2026-11-23). Screenshots are fine. To look at a page,
-  submit an agent job (`python3 tools/agent_job.py look PAGE --why ...`,
-  docs/AGENT_JOBS.md): it navigates and captures inside the bot's own queue and
-  lock, so the bot need not be paused. For other taps use a workflow run
-  (`wf_run:<slug>`) or ask the user to pause the bot.
+  "Setup Pins" twice on 2026-11-23). Screenshots are fine. **To look at a page,
+  submit an agent job** (`python3 tools/agent_job.py look PAGE --why "..."`,
+  docs/AGENT_JOBS.md): it navigates, captures and comes back to the mine inside
+  the bot's own queue and action lock, so nothing is paused and the bot keeps
+  playing; `pages` first, because a reader may already save what you want.
+  `--seen` taps something that has no name yet, if the rectangle you framed in
+  an earlier capture is still there. For a tap a job cannot make, use a
+  workflow run (`wf_run:<slug>`). Asking the owner to pause is the last
+  resort, not the first move: a pause stops automation until someone resumes
+  it, while a job holds the lock for a few seconds.
 - Workflow dry run: load the edited definitions and run `_run_workflow` from `features/workflows.py` with the test fixture of `tests/test_screenshot_consumers.py` and a `find_template` mock that decides per template name; this checks branches and aborts without ADB.
 - Watching a run: poll `/api/screenshot` (read-only) once a second after the run's `starting` log line.
 - Logs: `bot.log` in the project root, rotated to `bot.log.1..3` at 5 MB (2 MB until 2026-11-24 held only about 1.5 h, 63% of it screenshot lines).
