@@ -183,6 +183,19 @@ class PageFlowTest(Clean):
         self.assertEqual(zodiac._noted["aries"], 21)
         self.assertLessEqual({"aries", "libra"}, seen)
 
+    def test_a_balance_that_keeps_rising_does_not_hide_the_row(self):
+        """Live 2026-12-25 15:24: Aquarius could pay, but auto-catch raised its
+        balance between any two frames and the row never counted as settled."""
+        real, count = sl.read_rows, [0]
+
+        def rising(img):
+            count[0] += 1
+            return [{**r, "have": r["have"] + count[0]} for r in real(img)]
+        with mock.patch.object(sl, "read_rows", side_effect=rising):
+            rows = sl._settled_rows(lambda: frame("scrolled"), lambda _s: None)
+        self.assertEqual([r["sign"] for r in rows], ["aquarius"])
+        self.assertTrue(sl.affordable(rows[0]))
+
     def test_a_page_that_does_not_open_leaves_no_menu_behind(self):
         with mock.patch.object(sl.targets, "_open_page", return_value=None), \
                 mock.patch.object(sl.ui_nav, "back_to_mine") as closed:
