@@ -352,7 +352,8 @@ WORKFLOWS = {
     'craft_and_buy': {
         'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps); the Buy part only with settings CRAFT_BUY_UPGRADES on',
         'enabled_default': True,
-        'triggers': [{'every_s': 300}],
+        # Owner 2026-12-26: "Craft and buy all to 120s period" (was 300).
+        'triggers': [{'every_s': 120}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,

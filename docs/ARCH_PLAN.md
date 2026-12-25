@@ -58,7 +58,7 @@ stays active and the error shows in `GET /api/arch/plan` and in the log.
 | `allow_gems` | Required before a gem row (3, 4, 5) may be listed at all: gems are a currency the rest of the bot spends too, so a plan that wants them says so explicitly (owner 2026-12-25). |
 | `split` | The five stats, or `null` to leave the stat points alone. |
 | `buys` | Ordered `{row, level}`: buy that engine row up to that level. The order is a **priority** order: `allocate()` reserves each row's fragments before the rows below it, so the first row in the list gets the currency. `row` is the engine numbering of `features/archaeology.ROWS`, the same numbers `tools/arch_optimizer.py` uses; `level` may not exceed the row's cap. |
-| `cost` | Optional: what the remaining levels are expected to take altogether. It is **never** used to decide what to pay — the game's own buy button decides that — but it is used for two things: working out when to look again, and reserving that currency for this row ahead of the rows below it. A row with no `cost`, a zero `amount`, or a currency the Upgrades header does not show (gems) takes part in neither: it bypasses the reservation and is limited only by the run budget and its own lit button. |
+| `cost` | Optional: what the remaining levels are expected to take **altogether**, not per level; the bot splits it across the levels along the row's own 1.2x (gem rows 1.05x) ladder. It is **never** used to decide what to pay — the game's own buy button decides that — but it is used for two things: working out when to look again, and reserving that currency for this row ahead of the rows below it. A row with no `cost`, a zero `amount`, or a currency the Upgrades header does not show (gems) takes part in neither: it bypasses the reservation and is limited only by the run budget and its own lit button. |
 | `max_buys_per_run` | Levels bought in one run, default 25. |
 | *(the prestige guard)* | Not a plan field: the accrual tick also defers for `arch_actions.PRESTIGE_QUIET_S` (150 s) after a prestige, because the game resets to floor 1 and the menus are unreachable while it happens. A manual Run ignores it. |
 | `min/max_interval_s` | The floor and ceiling on the wait between accrual checks (30 min and 12 h by default). |
@@ -70,8 +70,12 @@ Two ways in, one workflow:
 * **On demand** — the dashboard's Run button, `wf_run:arch_apply`, or
   `tools/arch_plan.py run`. The plan is enacted at once.
 * **The accrual tick** — the workflow's half-hourly trigger. It does nothing
-  until the income measured between the last two runs says the cheapest
-  unfinished buy can be afforded by now; a changed plan is always due — the
+  until the income measured since the last run that actually read the
+  balances says the cheapest unfinished buy can be afforded by now. That is
+  `baseline()`, not simply the last run: a run that failed before it could
+  read the header saves `balances: {}`, and comparing against that yields no
+  rates at all, so the 00:49 failure on 2026-12-26 left the 02:35 run timing
+  itself off a flat hour instead of its income. A changed plan is always due — the
   revision hashes the schedule fields too, so arming a dry run or shortening
   an interval is not held back by the deadline the previous run worked out. The
   gate costs no screenshot and no lock: when it is not due the step returns
@@ -114,7 +118,15 @@ afterwards:
   are spoken for by a row higher up the plan". A row without a positive
   estimate, or one whose currency the header cannot report, is not reserved
   for and does not reserve — it is held back only by the run budget and its
-  own lit button, exactly as before. Without this the
+  own lit button, exactly as before. The estimate covers the row's whole
+  remaining ladder, and a level costs **1.2x** the one before it (1.05x on a
+  gem row), so `level_costs()` recovers the individual levels from it rather
+  than splitting it evenly: the allocator only ever asks "can I afford the
+  next single level", and on row 30's five levels for 1040 legendary the
+  average of 208 is nowhere near level 16's real 140. The even split refused
+  that row at 123 legendary on 2026-12-26 02:35 with its button nearly
+  within reach, and overstated row 36's next level by 2.1x, the distortion
+  growing with the length of the ladder. Without this the
   order did nothing: the buying pass walks the list top to bottom, so on
   2026-12-25 21:22 row 20 (last in the plan) spent 230 of the 308 epic and
   row 21, which the plan put first and which would have maxed the row for
