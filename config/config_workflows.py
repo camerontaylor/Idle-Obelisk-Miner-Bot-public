@@ -147,11 +147,24 @@ def _page_open_any():
 
 
 def _close_click(note, template, roi, timeout_s):
-    """The optional close tap and its settle (the page or panel X is gone)."""
+    """The optional close tap, retried and then reported when it does not take.
+
+    2026-12-25: this used `settle`, which is read only - it polls, logs
+    "not seen ... (continuing)" and carries on. So a close that had failed was
+    known to have failed and the next step tapped anyway: on 2026-12-25 at
+    20:33:35 an event_collect run tapped the X at score 0.985, logged that the
+    page was still open, and then looked for the Event button behind the menu
+    (score 0.228) and collected nothing. `expect` is the engine's contract for
+    exactly this: it re-locates the template on a fresh frame and taps again,
+    then fails the step and files a flight-recorder incident. The timeout is
+    the old settle timeout, so a close that works is no slower than before
+    apart from the coarser poll (EXPECT_POLL_S 0.3 vs SETTLE_POLL_S 0.1); over
+    the 63 closes in a 1.5 h log, 59 settled and 4 did not, so the retry costs
+    about four extra taps and the frames to explain them."""
     return {'type': 'click_template', 'note': note, 'template': template, 'roi': list(roi),
             'threshold': 0.9, 'optional': True, 'use_prev_screenshot': True,
-            'settle': {'kind': 'not', 'condition': _page_open_any()},
-            'settle_timeout_s': timeout_s}
+            'expect': {'kind': 'not', 'condition': _page_open_any()},
+            'expect_timeout_s': timeout_s, 'expect_retries': 1}
 
 
 # A template only the named page shows, at the roi/threshold it is used with in

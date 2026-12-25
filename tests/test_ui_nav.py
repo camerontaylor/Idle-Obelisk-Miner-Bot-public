@@ -161,3 +161,125 @@ class TargetsCloseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseAndConfirmTests(unittest.TestCase):
+    """close_and_confirm: the shared close that reports instead of assuming.
+
+    2026-12-24/25: three places believed a close without confirming it - the
+    currency panel's close (PR #160), event_collect's close (PR #167) and the
+    sign read (PR #168). Every one of them already polled; what was missing was
+    a shared decision about what to do when the predicate never comes true.
+    """
+
+    @staticmethod
+    def _noop_sleep(_s):
+        return None
+
+    def _close(self, screen, tap, **kw):
+        kw.setdefault("timeout_s", 0.3)
+        return ui_nav.close_and_confirm(screen, tap, self._noop_sleep, (10, 20),
+                                        lambda f: f == "mine", kw.pop("timeout_s"), **kw)
+
+    def test_a_close_that_takes_is_confirmed_with_one_tap(self):
+        taps = []
+        ok, img, count = self._close(lambda: "mine", lambda x, y: taps.append((x, y)),
+                                     timeout_s=1.0)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [(10, 20)])
+        self.assertEqual(count, 1)
+        self.assertEqual(img, "mine")
+
+    def test_a_retry_taps_the_point_a_fresh_frame_shows_not_the_stale_one(self):
+        """CodeRabbit on PR #170: a retry that reuses the saved point can land
+        on whatever is showing. The point must come from a frame taken now."""
+        state = {"taps": 0}
+        taps = []
+
+        def tap(x, y):
+            state["taps"] += 1
+            taps.append((x, y))
+
+        def screen():
+            return "mine" if state["taps"] >= 2 else "panel"
+
+        ok, _img, count = self._close(screen, tap,
+                                      relocate=lambda f: (99, 98) if f == "panel" else None)
+        self.assertTrue(ok)
+        self.assertEqual(count, 2)
+        self.assertEqual(taps, [(10, 20), (99, 98)])    # the second from the fresh frame
+
+    def test_without_a_relocate_there_is_no_second_tap(self):
+        """No way to tell a still-open panel from a mine with a button under
+        the point, so one tap only."""
+        taps = []
+        ok, _img, count = self._close(lambda: "panel", lambda x, y: taps.append((x, y)))
+        self.assertFalse(ok)
+        self.assertEqual(count, 1)
+        self.assertEqual(taps, [(10, 20)])
+
+    def test_a_target_that_has_gone_is_not_tapped_again(self):
+        taps = []
+        logged = []
+        ok, _img, count = self._close(lambda: "something_else",
+                                      lambda x, y: taps.append((x, y)),
+                                      relocate=lambda _f: None, log=logged.append)
+        self.assertFalse(ok)
+        self.assertEqual(count, 1)
+        self.assertTrue([m for m in logged if "close target is gone" in m], logged)
+
+    def test_a_failed_capture_before_the_retry_never_taps_again(self):
+        """back_to_mine's rule: a failed capture is not a page."""
+        frames = iter(["panel", None, None, None, None, None, None, None])
+        taps = []
+        logged = []
+        ok, _img, count = self._close(lambda: next(frames, None),
+                                      lambda x, y: taps.append((x, y)),
+                                      relocate=lambda _f: (99, 98), log=logged.append)
+        self.assertFalse(ok)
+        self.assertEqual(count, 1)
+        self.assertTrue([m for m in logged if "no frame before the retry" in m], logged)
+
+    def test_a_close_that_never_takes_is_reported_not_assumed(self):
+        logged = []
+        ok, img, count = self._close(lambda: "panel", lambda _x, _y: None,
+                                     relocate=lambda _f: (10, 20), log=logged.append)
+        self.assertFalse(ok)                      # the caller must handle it
+        self.assertEqual(count, 2)                # one try plus one confirmed retry
+        self.assertEqual(img, "panel")            # and it can still say where it ended
+        self.assertTrue([m for m in logged if "did not close after 2 tap(s)" in m], logged)
+
+    def test_a_dropped_frame_is_never_read_as_a_closed_screen(self):
+        ok, _img, count = self._close(lambda: None, lambda _x, _y: None,
+                                      relocate=lambda _f: (10, 20))
+        self.assertFalse(ok)
+        self.assertEqual(count, 1)                # the failed capture stopped the retry
+
+    def test_a_zero_timeout_still_judges_the_frame_it_has(self):
+        """CodeRabbit on PR #170: the fallback frame was captured and then
+        ignored, reporting failure with the confirmation in hand."""
+        ok, img, count = self._close(lambda: "mine", lambda _x, _y: None,
+                                     timeout_s=0.0, retries=0)
+        self.assertTrue(ok)
+        self.assertEqual(img, "mine")
+        self.assertEqual(count, 1)
+
+    def test_a_zero_timeout_that_is_still_open_reports_where_it_ended(self):
+        ok, img, _count = self._close(lambda: "panel", lambda _x, _y: None,
+                                      timeout_s=0.0, retries=0)
+        self.assertFalse(ok)
+        self.assertEqual(img, "panel")
+
+    def test_retries_zero_taps_once_and_still_reports(self):
+        ok, _img, count = self._close(lambda: "panel", lambda _x, _y: None,
+                                      relocate=lambda _f: (10, 20), retries=0)
+        self.assertFalse(ok)
+        self.assertEqual(count, 1)
+
+    def test_a_cancelled_close_stops_without_tapping(self):
+        taps = []
+        ok, _img, count = self._close(lambda: "panel", lambda x, y: taps.append((x, y)),
+                                      timeout_s=1.0, cancelled=lambda: True)
+        self.assertFalse(ok)
+        self.assertEqual(taps, [])
+        self.assertEqual(count, 0)

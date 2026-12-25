@@ -36,6 +36,7 @@ import numpy as np
 import config.app_state as state
 from core.digit_reader import parse_amount, read_cost_text
 from core.file_logger import bot_log
+from core.poll import poll_frames
 from core.vision import find_template
 from features import ui_nav
 
@@ -400,14 +401,15 @@ def read_rows(img, tab):
 
 
 def _wait_frame(screen, want, timeout_s, sleep, cancelled=None):
-    """Poll fresh frames until want(img) or the timeout; the last frame."""
-    deadline = time.monotonic() + timeout_s
-    img = screen()
-    while img is None or not want(img):
-        if time.monotonic() >= deadline or (cancelled and cancelled()):
-            return img
-        sleep(POLL_S)
-        img = screen()
+    """Poll fresh frames until want(img) or the timeout; the last frame.
+
+    2026-12-25: this was a hand-rolled copy of core.poll.poll_frames. It is now
+    that helper with check_first, which keeps the one behaviour that differed -
+    an answer from the very first frame, with no leading sleep - because these
+    callers ask "is the tab selected / the title up yet" rather than waiting on
+    a tap of their own."""
+    img, _matched = poll_frames(screen, want, timeout_s, step_s=POLL_S,
+                                sleep=sleep, cancelled=cancelled, check_first=True)
     return img
 
 
@@ -427,9 +429,22 @@ def _close_panel(screen, tap, sleep, log, cancelled=None):
             img = later
             page, close = ui_nav.locate(img)
     if page in ("currency_panel", "stat_pages") and close:
-        tap(*close)
-        img = _wait_frame(screen, lambda i: ui_nav.where(i) == "mine",
-                          CLOSE_TIMEOUT_S, sleep, cancelled)
+        # 2026-12-25: one tap, and whatever the next frame said was taken as the
+        # answer. The close now goes through ui_nav.close_and_confirm, which
+        # taps again on a frame captured after the first attempt and reports
+        # whether it ever took, rather than leaving the caller to infer it.
+        def _still_open(img):
+            # The retry's point comes from this frame, never from the stale one:
+            # if the panel has gone, there is no X and no tap.
+            page_now, close_now = ui_nav.locate(img)
+            return close_now if page_now in ("currency_panel", "stat_pages") else None
+
+        ok, img, taps = ui_nav.close_and_confirm(
+            screen, tap, sleep, close, lambda i: ui_nav.where(i) == "mine",
+            CLOSE_TIMEOUT_S, relocate=_still_open, cancelled=cancelled,
+            log=lambda m: _log(m, log), what="the currency panel")
+        if not ok:
+            _log(f"[CURRENCY] the panel was still open after {taps} close tap(s)", log)
     elif page not in ("currency_panel", "stat_pages"):
         return page
     else:
