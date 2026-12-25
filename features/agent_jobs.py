@@ -1,0 +1,718 @@
+"""Agent jobs: short, read-only visits to a game page, run in the normal queue.
+
+docs/AGENT_JOBS.md is the design. An agent writes a job (go to a page, open a
+tab, capture it), submits it through /api/agent_jobs (tools/agent_job.py does
+that and waits), and the shipped workflow `agent_jobs` runs one job per run:
+the same trigger queue, the same action lock and the same pause rule as every
+other workflow. The bot keeps playing before and after it.
+
+What a job may do, and why that is the whole list:
+
+- It **looks**. Captures, scrolls, named taps that open a tab or a popup, and
+  the readers the bot already has. There is no raw "tap x y" and nothing that
+  spends: buying stays with the build targets, the workflows and the owner.
+- It may only tap a page that proves itself with a marker of its own
+  (`config/screens.py`). A tile tap shows that *some* menu page is open, not
+  which one, so a page without a marker is captured and reported
+  `page_confirmed: false` (CodeRabbit on PR #155).
+- It always ends on the mine, or says in `ended_on` where it stopped.
+
+Everything a job leaves behind is under temp/agent_jobs/<id>/: the job as
+submitted, the captures in order, and result.json, which is what the CLI
+prints. The newest JOBS_KEPT jobs are kept.
+"""
+import json
+import os
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from config import screens
+from config.json_store import atomic_write_json
+from core.file_logger import bot_log
+
+SLUG = "agent_jobs"                  # the workflow that runs jobs
+BASE_DIR = Path(__file__).resolve().parent.parent
+JOBS_DIR = BASE_DIR / "temp" / "agent_jobs"
+
+MAX_PENDING = 10                     # jobs waiting at once
+MAX_STEPS = 20                       # steps in one job
+MAX_S_LIMIT = 120.0                  # longest a job may hold the lock
+DEFAULT_MAX_S = 45.0
+DEFAULT_EXPIRES_S = 900.0            # dropped if it could not start in this long
+MAX_FRAMES = 12                      # scroll_capture frames
+JOBS_KEPT = 200
+BYTES_KEPT = 500 * 1024 * 1024
+ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
+RUNNING_STATES = ("queued", "running")
+
+# Readers a job may call. Each is an existing workflow that reads and saves.
+CALLABLE_WORKFLOWS = ("arch_read", "currency_panel", "stats_export")
+
+STEP_TYPES = ("goto", "tap_named", "capture", "scroll_capture", "call_workflow", "wait", "wait_stable")
+
+_lock = threading.Lock()
+_jobs = {}                           # id -> record (newest last)
+_recovered = False
+
+
+# ---------------------------------------------------------------- validation
+
+def _fail(message):
+    raise ValueError(message)
+
+
+def _text(value, field, pattern=NAME_RE):
+    if not isinstance(value, str) or not pattern.match(value.strip().lower()):
+        _fail(f"{field}: expected a short name of letters, digits, - or _")
+    return value.strip().lower()
+
+
+def _number(value, field, low, high, default=None):
+    if value in (None, ""):
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        _fail(f"{field}: expected a number")
+    if not low <= float(value) <= high:
+        _fail(f"{field}: expected {low} to {high}")
+    return float(value)
+
+
+def validate(job):
+    """The job as it will be stored, or ValueError with the reason. Pure: it
+    starts nothing and touches no files, so the API can answer 400 at once."""
+    if not isinstance(job, dict):
+        _fail("expected a JSON object")
+    unknown = set(job) - {"by", "why", "steps", "max_s", "expires_s"}
+    if unknown:
+        _fail(f"unknown field(s): {', '.join(sorted(unknown))}")
+    by = str(job.get("by") or "").strip()[:60]
+    why = str(job.get("why") or "").strip()[:200]
+    if not by:
+        _fail("by: name yourself, e.g. \"claude: archaeology planning\"")
+    if not why:
+        _fail("why: say what the job is for; it goes in the log")
+    steps = job.get("steps")
+    if not isinstance(steps, list) or not steps:
+        _fail("steps: expected a nonempty list")
+    if len(steps) > MAX_STEPS:
+        _fail(f"steps: at most {MAX_STEPS} per job")
+    page = None
+    checked = []
+    for i, step in enumerate(steps):
+        page = _validate_step(step, f"steps[{i}]", page, checked)
+    waits = sum(step.get("seconds", step.get("timeout_s", 0.0)) or 0.0 for step in checked)
+    max_s = _number(job.get("max_s"), "max_s", 1, MAX_S_LIMIT, DEFAULT_MAX_S)
+    if waits > max_s:
+        _fail(f"the job's own waits add up to {waits:.1f}s, more than max_s {max_s:.0f}s")
+    return {"by": by, "why": why,
+            "max_s": max_s,
+            "expires_s": _number(job.get("expires_s"), "expires_s", 30, 86400, DEFAULT_EXPIRES_S),
+            "steps": checked}
+
+
+def _validate_step(step, where, page, out):
+    """One step; returns the page the job is on after it."""
+    if not isinstance(step, dict):
+        _fail(f"{where}: expected an object")
+    kind = str(step.get("type") or "").strip()
+    if kind not in STEP_TYPES:
+        _fail(f"{where}.type: expected one of {', '.join(STEP_TYPES)}")
+    clean = {"type": kind}
+    if kind == "goto":
+        name = str(step.get("page") or "").strip().lower()
+        why_not = screens.why_not(name)
+        if why_not:
+            _fail(f"{where}.page: {why_not}")
+        clean["page"] = page = name
+    elif kind == "tap_named":
+        if page is None:
+            _fail(f"{where}: a tap needs a `goto` before it")
+        if not screens.confirmable(page):
+            _fail(f"{where}: page '{page}' has no marker of its own, so a job may only "
+                  "capture it (docs/AGENT_JOBS.md 'Pages')")
+        name = _text(step.get("name"), f"{where}.name")
+        if screens.tap_point(page, name) is None:
+            known = ", ".join(sorted(screens.get(page)["taps"])) or "none"
+            _fail(f"{where}.name: '{name}' is not a tap of page '{page}' (known: {known})")
+        clean["name"] = name
+    elif kind == "capture":
+        clean["name"] = _text(step.get("name") or page or "frame", f"{where}.name")
+    elif kind == "scroll_capture":
+        if page is None:
+            _fail(f"{where}: a scroll needs a `goto` before it")
+        entry = screens.get(page)
+        if not entry["scroll"] or entry["capture_only"]:
+            _fail(f"{where}: page '{page}' is not scrolled by jobs"
+                  + (f" ({entry['note']})" if entry["note"] else ""))
+        clean["name"] = _text(step.get("name") or page, f"{where}.name")
+        clean["max_frames"] = int(_number(step.get("max_frames"), f"{where}.max_frames",
+                                          1, MAX_FRAMES, 6))
+    elif kind == "call_workflow":
+        target = str(step.get("target") or "").strip()
+        if target not in CALLABLE_WORKFLOWS:
+            _fail(f"{where}.target: expected one of {', '.join(CALLABLE_WORKFLOWS)}")
+        clean["target"] = target
+        page = None                  # a reader navigates on its own and ends on the mine
+    elif kind == "wait":
+        clean["seconds"] = _number(step.get("seconds"), f"{where}.seconds", 0.05, 10, 0.5)
+    elif kind == "wait_stable":
+        clean["timeout_s"] = _number(step.get("timeout_s"), f"{where}.timeout_s", 0.1, 10, 2.0)
+    out.append(clean)
+    return page
+
+
+# ------------------------------------------------------------------- storage
+
+def _job_dir(job_id):
+    return JOBS_DIR / job_id
+
+
+def _record(job_id, job, now):
+    return {"id": job_id, "by": job["by"], "why": job["why"], "status": "queued",
+            "queued_at": now, "started_at": None, "ended_at": None, "attempts": 0,
+            "waited_s": None, "lock_held_s": None, "ended_on": None, "error": None,
+            "failed_step": None, "captures": [], "steps_done": 0,
+            "job": job, "cancel": False}
+
+
+def _public(record):
+    out = {k: v for k, v in record.items() if k not in ("job", "cancel")}
+    out["steps"] = len(record["job"]["steps"])
+    return out
+
+
+def _write_result(record):
+    try:
+        _job_dir(record["id"]).mkdir(parents=True, exist_ok=True)
+        atomic_write_json(_job_dir(record["id"]) / "result.json", _public(record))
+    except Exception as exc:
+        bot_log(f"[JOB {record['id']}] could not write result.json: {type(exc).__name__}: {exc}", "TXT")
+
+
+def _recover():
+    """After a restart: a job dir without result.json never finished. It is
+    marked lost and never run again (its submitter is long gone)."""
+    global _recovered
+    if _recovered:
+        return
+    _recovered = True
+    try:
+        for path in sorted(JOBS_DIR.glob("*/")) if JOBS_DIR.is_dir() else ():
+            if not (path / "job.json").exists():
+                continue
+            stored = _stored_result(path.name) or {}
+            # A finished job keeps its result; one that was queued or running
+            # has no record left to run or finish it (submit writes "queued"
+            # before the run, so the file alone proves nothing: CodeRabbit).
+            if stored.get("status") not in (None,) + RUNNING_STATES:
+                continue
+            atomic_write_json(path / "result.json",
+                              {**stored, "id": path.name, "status": "lost",
+                               "error": "the bot restarted before this job finished"})
+            bot_log(f"[JOB {path.name}] lost: the bot restarted before it finished", "TXT")
+    except Exception as exc:
+        bot_log(f"[JOB] recovery failed: {type(exc).__name__}: {exc}", "TXT")
+
+
+def _stored_result(job_id):
+    """The result.json of a job, or None."""
+    try:
+        return json.loads((_job_dir(job_id) / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _prune():
+    """Keep the newest JOBS_KEPT job folders and at most BYTES_KEPT."""
+    try:
+        dirs = sorted((p for p in JOBS_DIR.iterdir() if p.is_dir()),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    except (OSError, FileNotFoundError):
+        return
+    total = 0
+    for index, path in enumerate(dirs):
+        size = sum(f.stat().st_size for f in path.glob("*") if f.is_file())
+        total += size
+        if index >= JOBS_KEPT or total > BYTES_KEPT:
+            shutil.rmtree(path, ignore_errors=True)
+            with _lock:
+                _jobs.pop(path.name, None)
+
+
+# -------------------------------------------------------------------- submit
+
+def new_id(now=None):
+    now = time.time() if now is None else now
+    stamp = time.strftime("%m%d-%H%M", time.localtime(now))
+    return f"{stamp}-{os.urandom(2).hex()[:3]}"
+
+
+def switched_off():
+    """Why jobs may not run now, else "". The workflow's Auto switch is the
+    owner's off switch for the whole mechanism; a feature-origin trigger does
+    not pass the engine's own Auto check (CodeRabbit), so it is read here."""
+    try:
+        import config.app_state as state
+        with state.workflows_lock:
+            runtime = (getattr(state, "workflows", {}) or {}).get(SLUG)
+        if runtime is None:                  # not started yet: nothing to refuse
+            return ""
+        if not runtime.get("enabled", False):
+            return "the 'Agent jobs' workflow is switched off (dashboard: Workflows)"
+    except Exception:
+        return ""
+    return ""
+
+
+def submit(job, job_id=None):
+    """Validate, store and queue a job. Returns its public record.
+    ValueError means nothing was stored. The caller chooses the id, so a
+    repeated POST of the same id answers with the job already queued."""
+    _recover()
+    checked = validate(job)
+    off = switched_off()
+    if off:
+        _fail(off + "; ask the owner to switch it on")
+    job_id = str(job_id or new_id()).strip().lower()
+    if not ID_RE.match(job_id):
+        _fail("id: expected the form 1225-0951-k3f")
+    now = time.time()
+    with _lock:
+        if job_id in _jobs:
+            return _public(_jobs[job_id])
+        stored = _stored_result(job_id)
+        if stored is not None:
+            # The same id after a restart: answer with what it did, never run
+            # it a second time (CodeRabbit).
+            return stored
+        waiting = [r for r in _jobs.values() if r["status"] in RUNNING_STATES]
+        if len(waiting) >= MAX_PENDING:
+            _fail(f"{len(waiting)} jobs are already waiting (limit {MAX_PENDING})")
+        record = _record(job_id, checked, now)
+        _jobs[job_id] = record
+    _job_dir(job_id).mkdir(parents=True, exist_ok=True)
+    atomic_write_json(_job_dir(job_id) / "job.json", checked)
+    _write_result(record)
+    bot_log(f"[JOB {job_id}] queued by \"{checked['by']}\": {checked['why']}", "TXT")
+    _queue_run(record)
+    return _public(record)
+
+
+def _queue_run(record):
+    from features import workflows
+    if not workflows.queue_run(SLUG, source=f"agent job {record['id']}",
+                               expires_s=record["job"]["expires_s"]):
+        with _lock:
+            record["status"] = "failed"
+            record["error"] = (f"the workflow '{SLUG}' is not loaded; a saved "
+                               "config/user_workflows.json may predate it")
+        _write_result(record)
+        bot_log(f"[JOB {record['id']}] refused: workflow '{SLUG}' is not loaded", "TXT")
+
+
+def pump():
+    """Scheduler tick: make sure waiting jobs have a run coming. The trigger
+    queue keeps one entry per workflow with one expiry, so a job queued behind
+    another would be forgotten when that entry expires or is used up."""
+    if not _jobs:
+        return
+    with _lock:
+        waiting = [r for r in _jobs.values() if r["status"] == "queued"]
+    if not waiting or switched_off():
+        return
+    from features import workflows
+    if SLUG in workflows.trigger_snapshot():
+        return                       # a run is already on the queue
+    workflows.queue_run(SLUG, source=f"agent job {waiting[0]['id']}",
+                        expires_s=waiting[0]["job"]["expires_s"])
+
+
+def cancel(job_id):
+    """Cancel a queued job, or ask a running one to stop at its next step."""
+    with _lock:
+        record = _jobs.get(job_id)
+        if record is None or record["status"] not in RUNNING_STATES:
+            return False
+        record["cancel"] = True
+        if record["status"] == "queued":
+            record["status"] = "cancelled"
+            record["ended_at"] = time.time()
+    _write_result(_jobs[job_id])
+    bot_log(f"[JOB {job_id}] cancelled", "TXT")
+    return True
+
+
+def describe():
+    _recover()
+    with _lock:
+        return [_public(r) for r in list(_jobs.values())[-50:]]
+
+
+def result(job_id):
+    """The newest result of a job, from memory or from its folder."""
+    with _lock:
+        record = _jobs.get(job_id)
+        if record is not None:
+            return _public(record)
+    return _stored_result(job_id)
+
+
+def capture_path(job_id, name):
+    """The file of one capture, only if the result lists it (no path games)."""
+    data = result(job_id) or {}
+    for capture in data.get("captures", []):
+        if capture.get("name") == name or os.path.basename(capture.get("path", "")) == name:
+            path = Path(capture["path"])
+            if path.parent == _job_dir(job_id).resolve() or path.parent == _job_dir(job_id):
+                return path
+    return None
+
+
+# ----------------------------------------------------------------- execution
+
+class JobStop(Exception):
+    """A job ended early: cancelled, out of time, or a step could not run."""
+
+
+def _save_png(record, index, name, img):
+    from core.screen_cache import encode_png_srgb
+    path = _job_dir(record["id"]) / f"{index:02d}_{name}.png"
+    tmp = path.with_suffix(".part")
+    tmp.write_bytes(encode_png_srgb(img))
+    os.replace(tmp, path)
+    return path
+
+
+def _facts():
+    """Floor and level for a capture, from what the bot already knows."""
+    out = {}
+    try:
+        from features import floors
+        out["floor"] = floors.current_floor()
+    except Exception:
+        pass
+    try:
+        from features import detect_level
+        out["level"] = detect_level.current_level()
+    except Exception:
+        pass
+    return {k: v for k, v in out.items() if v is not None}
+
+
+class _Run:
+    """One job against one io set. Keeps where it thinks it is."""
+
+    def __init__(self, record, io, log):
+        self.record, self.io, self.log = record, io, log
+        self.page = None             # page name after a goto
+        self.confirmed = False       # its marker was seen
+        self.index = 0
+
+    # -- helpers ----------------------------------------------------------
+    def screen(self):
+        img = self.io["screen"]()
+        if img is None:
+            raise JobStop("no screenshot")
+        return img
+
+    def left(self):
+        """Seconds the job may still spend."""
+        return max(0.0, self.deadline - time.monotonic())
+
+    def check(self):
+        if self.io.get("cancelled") and self.io["cancelled"]():
+            raise JobStop("cancelled")
+        if self.record["cancel"]:
+            raise JobStop("cancelled")
+        if time.monotonic() > self.deadline:
+            raise JobStop(f"out of time (max_s {self.record['job']['max_s']:.0f})")
+
+    def found(self, img, marker):
+        from core.vision import find_template
+        template, roi, threshold = marker
+        return find_template(img, template, roi=tuple(roi), threshold=threshold)
+
+    def poll(self, predicate, timeout_s):
+        from core.poll import poll_frames
+        self.check()
+        img, matched = poll_frames(self.io["screen"], predicate, min(timeout_s, self.left()),
+                                   step_s=0.15, sleep=self.io["sleep"],
+                                   cancelled=self.io.get("cancelled"))
+        if not matched:
+            # A deadline that passed while polling is the reason, not "the page
+            # did not open": the job gets the message that explains it.
+            self.check()
+        return img, matched
+
+    # -- steps ------------------------------------------------------------
+    def goto(self, step):
+        from features import ui_nav
+        name = step["page"]
+        entry = screens.get(name)
+        self.page, self.confirmed = None, False
+        page_now = ui_nav.where(self.screen())
+        if page_now != "mine":
+            page_now = ui_nav.back_to_mine(self.io["screen"], self.io["tap"], self.io["sleep"], self.log)
+            if page_now != "mine":
+                raise JobStop(f"could not start from the mine (on {page_now})")
+        kind, x, y, template = entry["open"]
+        if kind == "menu":
+            self._open_menu()
+            img = self.screen()
+            if template:
+                match = self.found(img, (template, screens.MENU_TILE_ROI, 0.85))
+                if match["found"]:
+                    x, y = match["cx"], match["cy"]
+                else:
+                    self.log(f"[JOB] {name}: tile template not matched, tapping its place ({x},{y})")
+            self.io["tap"](x, y)
+        else:
+            self.io["tap"](x, y)
+        self._confirm(name, entry)
+
+    def _open_menu(self):
+        from features import ui_nav
+        img = self.screen()
+        if self.found(img, ("workflows/menu/main_menu_tpl.png", (375, 1451, 528, 1574), 0.85))["found"]:
+            self.io["tap"](*screens.MENU_BUTTON)
+        else:
+            raise JobStop("the main menu button is not on this screen")
+        _img, ok = self.poll(lambda i: ui_nav.where(i) == "main_menu", 2.5)
+        if not ok:
+            raise JobStop("the main menu did not open")
+
+    def _confirm(self, name, entry):
+        """After the opening tap: the page's own marker, else "a menu page is
+        open" - which never counts as this page (docs/AGENT_JOBS.md 'Pages')."""
+        from features import ui_nav
+        if entry["marker"]:
+            _img, ok = self.poll(lambda i: self.found(i, entry["marker"])["found"], 3.0)
+            if not ok:
+                raise JobStop(f"page '{name}' did not open (its marker was not found)")
+            self.page, self.confirmed = name, True
+            self.log(f"[JOB] on {name}")
+            return
+        _img, ok = self.poll(lambda i: ui_nav.where(i) in ("menu_page", "currency_panel", "stat_pages"), 3.0)
+        if not ok:
+            raise JobStop(f"nothing opened where page '{name}' was expected")
+        self.page, self.confirmed = name, False
+        self.log(f"[JOB] a page opened where {name} was tapped; it has no marker, "
+                 "so it is reported unconfirmed and never tapped")
+
+    def tap_named(self, step):
+        entry = screens.get(self.page) if self.page else None
+        if entry is None or not self.confirmed:
+            raise JobStop(f"not on a confirmed page, so '{step['name']}' is not tapped")
+        tap = entry["taps"][step["name"]]
+        kind, marker = tap[0], tap[-1]
+        if kind == "template":
+            _k, template, roi = tap[0], tap[1], tap[2]
+            match = self.found(self.screen(), (template, roi, 0.85))
+            if not match["found"]:
+                raise JobStop(f"'{step['name']}' is not on this page (score {match['score']:.2f})")
+            x, y = match["cx"], match["cy"]
+        else:
+            x, y = tap[1], tap[2]
+            box = screens.in_no_tap(self.page, x, y)
+            if box:                 # a listed tap must never sit in a no-tap box
+                raise JobStop(f"'{step['name']}' sits in the no-tap box {box} of '{self.page}'")
+            if not self.found(self.screen(), entry["marker"])["found"]:
+                raise JobStop(f"left page '{self.page}' before the tap")
+        self.io["tap"](x, y)
+        if marker:
+            _img, ok = self.poll(lambda i: self.found(i, marker)["found"], 2.5)
+            if not ok:
+                raise JobStop(f"'{step['name']}' did not open what it should")
+        else:
+            self.io["sleep"](0.5)
+        self.log(f"[JOB] tapped {step['name']} on {self.page}")
+
+    def capture(self, step, img=None, suffix=""):
+        self.index += 1
+        img = self.screen() if img is None else img
+        name = f"{step['name']}{suffix}"
+        path = _save_png(self.record, self.index, name, img)
+        self.record["captures"].append({"name": name, "path": str(path), "page": self.page,
+                                        "page_confirmed": self.confirmed,
+                                        "at": time.strftime("%H:%M:%S"), **_facts()})
+        self.log(f"[JOB] capture {name} -> {path}")
+        return path
+
+    def scroll_capture(self, step):
+        from core.scroll import scroll
+        entry = screens.get(self.page)
+        area = entry["scroll"]
+        for _ in range(6):           # to the top first: finger down = list up
+            self.check()
+            if not scroll("down", area=area, speed="fast"):
+                raise JobStop("a scroll failed on the way to the top of the list")
+            self.io["sleep"](0.25)
+        previous = None
+        for frame_no in range(1, step["max_frames"] + 1):
+            self.check()
+            self.io["sleep"](0.4)    # the list coasts after the release
+            img = self.screen()
+            if previous is not None and _same_view(previous, img):
+                self.record["captures"][-1]["end_of_list"] = True
+                self.log(f"[JOB] scroll_capture: the list stopped after {frame_no - 1} frame(s)")
+                return
+            self.capture(step, img, suffix=f"-{frame_no}")
+            previous = img
+            if frame_no < step["max_frames"]:
+                # A failed scroll must not read as "the list ended": the next
+                # unchanged frame would close the scan as complete (CodeRabbit).
+                if not scroll("up", area=area, speed="mid"):
+                    raise JobStop(f"a scroll failed after {frame_no} frame(s); the scan is partial")
+        self.record["captures"][-1]["end_of_list"] = False
+        self.log(f"[JOB] scroll_capture: stopped at max_frames {step['max_frames']}")
+
+    def call_workflow(self, step):
+        # A reader runs to its own end: `max_s` binds before and after it, not
+        # inside it (arch_read takes ~20 s; docs/AGENT_JOBS.md).
+        if not self.io["call_workflow"](step["target"]):
+            raise JobStop(f"the reader '{step['target']}' failed; see the log above")
+        self.page, self.confirmed = None, False
+
+    def wait(self, step):
+        self.io["sleep"](min(step["seconds"], self.left()))
+
+    def wait_stable(self, step):
+        previous = [self.screen()]
+
+        def still(img):
+            same = _same_view(previous[0], img)
+            previous[0] = img
+            return same
+
+        self.poll(still, min(step["timeout_s"], self.left()))
+
+    # -- the run ----------------------------------------------------------
+    def go(self):
+        self.deadline = time.monotonic() + float(self.record["job"]["max_s"])
+        doers = {"goto": self.goto, "tap_named": self.tap_named, "capture": self.capture,
+                 "scroll_capture": self.scroll_capture, "call_workflow": self.call_workflow,
+                 "wait": self.wait, "wait_stable": self.wait_stable}
+        for number, step in enumerate(self.record["job"]["steps"], 1):
+            self.check()
+            if self.io.get("urgent") and self.io["urgent"]():
+                raise _Yield(number)
+            try:
+                doers[step["type"]](step)
+            except JobStop as stop:
+                self.record["failed_step"] = f"{number} ({step['type']})"
+                raise stop
+            self.record["steps_done"] = number
+            self.check()             # also after the last step: the lock is given back on time
+
+
+class _Yield(Exception):
+    """An urgent workflow is waiting: the job stops and is run again later."""
+
+
+SAME_VIEW_DIFF = 12.0            # as STUCK_GUARD_SAME_DIFF: "nothing moved"
+
+
+def _same_view(a, b):
+    """Two frames show the same thing (the 18x32 signature of the stuck guard)."""
+    from core import stuck_guard
+    sig_a, sig_b = stuck_guard.signature(a), stuck_guard.signature(b)
+    if sig_a is None or sig_b is None:
+        return False
+    return stuck_guard.signature_diff(sig_a, sig_b) < SAME_VIEW_DIFF
+
+
+def run_one(io, log):
+    """Run the oldest waiting job, if there is one. Called by the workflow step
+    `agent_job`, so the action lock, cancel and the pause rule are the engine's.
+    Returns True (the step never fails the workflow: a bad job is the agent's
+    problem, not the bot's)."""
+    _recover()
+    now = time.time()
+    with _lock:
+        waiting = [r for r in _jobs.values() if r["status"] == "queued"]
+    if not waiting:
+        return True
+    record = waiting[0]
+    off = switched_off()
+    if off:
+        log(f"[JOB {record['id']}] waiting: {off}")
+        return True                  # it waits, as it would during a pause, and expires
+    age = now - record["queued_at"]
+    if age > float(record["job"]["expires_s"]):
+        _finish(record, "expired", f"waited {age:.0f}s without a free moment")
+        return True
+
+    # The lock before anything else: a busy lock postpones the whole run
+    # (_LockAtInput passes through), and the job stays first in the queue.
+    from features import workflows
+    workflows.take_lock()
+
+    with _lock:
+        record["status"] = "running"
+        record["started_at"] = time.time()
+        record["attempts"] += 1
+        record["waited_s"] = round(record["started_at"] - record["queued_at"], 1)
+    log(f"[JOB {record['id']}] started after {record['waited_s']:.1f} s"
+        + (f" (attempt {record['attempts']})" if record["attempts"] > 1 else ""))
+    run = _Run(record, io, lambda m: log(f"[JOB {record['id']}] {m[6:] if m.startswith('[JOB] ') else m}"))
+    status, error = "done", None
+    try:
+        run.go()
+    except _Yield as yielded:
+        status, error = "queued", f"gave way to an urgent workflow at step {yielded.args[0]}"
+    except JobStop as stop:
+        status, error = ("cancelled" if str(stop) == "cancelled" else "failed"), str(stop)
+    except Exception as exc:         # never let a job break the workflow engine
+        status, error = "failed", f"{type(exc).__name__}: {exc}"
+    finally:
+        record["ended_on"] = _back_to_mine(io, run.log)
+        record["lock_held_s"] = round(time.time() - record["started_at"], 1)
+    if status == "queued":           # try again on a later run, up to three times
+        if record["attempts"] >= 3:
+            status, error = "failed", (error or "") + "; gave up after 3 attempts"
+        else:
+            with _lock:
+                record["status"] = "queued"
+                record["captures"] = []
+            _write_result(record)
+            log(f"[JOB {record['id']}] {error}; queued again")
+            return True
+    _finish(record, status, error)
+    return True
+
+
+def _back_to_mine(io, log):
+    from features import ui_nav
+    try:
+        page = ui_nav.where(io["screen"]())
+        if page != "mine":
+            page = ui_nav.back_to_mine(io["screen"], io["tap"], lambda s: time.sleep(min(s, 1.0)), log)
+        return page
+    except Exception as exc:
+        return f"unknown ({type(exc).__name__}: {exc})"
+
+
+def _finish(record, status, error):
+    with _lock:
+        record["status"] = status
+        record["error"] = error
+        record["ended_at"] = time.time()
+    _write_result(record)
+    held = record["lock_held_s"]
+    where = record["ended_on"]
+    bot_log(f"[JOB {record['id']}] {status}"
+            + (f": {error}" if error else "")
+            + (f" in {held} s" if held is not None else "")
+            + (f", back on the mine" if where == "mine" else f", ENDED ON {where}" if where else "")
+            + f", {len(record['captures'])} capture(s)", "TXT")
+    if where not in (None, "mine"):
+        try:
+            from core import flight_recorder
+            flight_recorder.dump_incident(f"agent_job_{record['id']}", f"ended on {where}", auto=True)
+        except Exception:
+            pass
+    _prune()
