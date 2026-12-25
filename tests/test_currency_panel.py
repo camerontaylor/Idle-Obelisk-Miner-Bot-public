@@ -41,7 +41,7 @@ FIXTURES = {
     "stars": "panel_stars.png",
 }
 EXPECTED = {
-    "chests": [   # frames of 2026-12-23 18:05 for chests, ores_w3 and stars
+    "chests": [   # frames of 2026-12-23 18:05 for chests and ores_w3
         ("item_chests", "11109"), ("relic_chests", "2"), ("mythic_chests", "0"),
         ("divine_chests", "0"), ("drone_points", "765e6"), ("skill_points", "9"),
         ("stone_veins", "276e6"), ("magma_veins", "87.0e6"), ("virtual_veins", "40.8e6"),
@@ -84,14 +84,14 @@ EXPECTED = {
         ("cognite", ("492", "15.2e9")), ("telophite", ("87", "13.0e9")),
         ("steamstone", ("35", "5.76e9")), ("equinine", ("167", "753e6")),
     ],
-    "stars": [
-        ("super_stars", "218"), ("aries", "621"), ("taurus", "1472"), ("gemini", "5273"),
-        ("cancer", "20489"), ("leo", "15608"), ("virgo", "28949"), ("libra", "10535"),
-        ("scorpio", "14889"), ("sagittarius", "39898"), ("capricorn", "471"),
-        ("aquarius", "6279"), ("pisces", "144e3"),
+    "stars": [    # frame of 2026-12-25 14:26, the first with Ophiuchus
+        ("super_stars", "827"), ("aries", "17163"), ("taurus", "25133"), ("gemini", "14881"),
+        ("cancer", "20843"), ("leo", "22759"), ("virgo", "14158"), ("libra", "64289"),
+        ("scorpio", "339e3"), ("sagittarius", "43321"), ("capricorn", "35699"),
+        ("aquarius", "75850"), ("pisces", "128e3"), ("ophiuchus", "90568"),
     ],
 }
-SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 13)}
+SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 14)}
 
 
 class ReadRowsTests(unittest.TestCase):
@@ -322,7 +322,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(state.currency_panel_tabs, list(cp.READABLE))
         self.assertGreater(state.currency_panel_ts, 0.0)
         self.assertEqual(state.currency_panel_last_error, "")
-        self.assertEqual(cp.value("stars", "leo"), num("15608"))
+        self.assertEqual(cp.value("stars", "leo"), num("22759"))
         self.assertEqual(cp.value("ores_w2", "rafflenium", "ore"), num("128"))
 
     def test_the_logged_duration_is_the_scan_time(self):

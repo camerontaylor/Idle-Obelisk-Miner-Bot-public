@@ -682,6 +682,20 @@ WORKFLOWS = {
             {'type': 'arch_read', 'note': 'read Archaeology and its cards, save; ends on the mine'},
         ],
     },
+    # Owner 2026-12-25: "collect the star upgrades when a star had collected
+    # enough for a level. Don't poll/check the page. Base the calculation off
+    # the resources and open when needed." The minute timer only calculates.
+    'star_levels': {
+        'description': 'Buys the next level of a star (Stargazing -> Stars) once enough of its stars are collected. Calculated from the star balances of the Currencies panel, the levels of the stats export and the known costs; the Stargazing page is opened only for a purchase. Never taps "Discover New Star" (gems)',
+        'enabled_default': True,
+        'triggers': [{'every_s': 60}],
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Star Levels',
+        'order': 17,
+        'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800}],
+    },
     # Owner 2026-12-18: the mine HUD's "Currencies" panel (the cart button,
     # features/currency_panel.py; run live 2026-12-18: 74 of 74 rows read,
     # 3 s). Off by default: run it from the dashboard, or switch it on for a

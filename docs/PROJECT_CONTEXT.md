@@ -126,6 +126,12 @@ conditions read these values.
   The workflow has `triggers: []` (on demand only, no timer even with Auto
   on); only the Run button or a feature trigger starts it. Details in
   ARCHAEOLOGY.md "Reading the Game Automatically".
+- **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
+  `features/star_levels.py`) buys a star's next level once its collected stars
+  cover the cost. It calculates from the stats export (level, cap), the
+  Currencies panel's stars tab (balance, read every 5 to 30 min depending on
+  the income) and `game/star_costs.py`; the Stargazing page is opened only to
+  buy. The page's own numbers decide each tap.
 - **Shared game data** (2026-12-19, `features/game_data.py`): the one reader
   of the latest stats export and of the Currencies panel balances (one
   timestamp per tab), so one grab serves every user: the targets (cost

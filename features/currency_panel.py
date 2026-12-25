@@ -11,10 +11,10 @@ numbers. Measured live 2026-12-18 (fixtures in tests/data/currency_panel/):
     tab 4  ores_w3   the World 3 ores found so far (12 of 20 on 2026-12-23):
                      ore count and bar count. Locked before World 3
     tab 5            locked: a dark button, a tap selects nothing
-    tab 6  stars     Super Stars and the 12 zodiac signs (24 slots)
+    tab 6  stars     Super Stars and the 13 signs found so far (24 slots)
 
 The panel draws a slot for every entry the tab holds; entries not found yet
-are empty slots without text (tab 1: 18 filled of 27 on 2026-12-23, tab 6: 13 of 24), so a
+are empty slots without text (tab 1: 18 filled of 27 on 2026-12-23, tab 6: 14 of 24 on 2026-12-25), so a
 smaller filled count is not a shorter list. The panel is opened by the cart
 button and closed only by its own X at the bottom of the panel (about
 (450,1362), features/ui_nav.py PANEL_CLOSE_*); the shared menu X is not on it.
@@ -148,7 +148,7 @@ TAB_ROWS = {
         ("gemini", "Gemini"), ("cancer", "Cancer"), ("leo", "Leo"), ("virgo", "Virgo"),
         ("libra", "Libra"), ("scorpio", "Scorpio"), ("sagittarius", "Sagittarius"),
         ("capricorn", "Capricorn"), ("aquarius", "Aquarius"),
-        ("pisces", "Pisces"),
+        ("pisces", "Pisces"), ("ophiuchus", "Ophiuchus"),   # Ophiuchus seen 2026-12-24
     ],
 }
 
