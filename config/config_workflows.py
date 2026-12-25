@@ -583,8 +583,13 @@ WORKFLOWS = {
         'description': 'Open the seasonal event, tap every ore on its Fight page, return to the mine (skips itself when no event button is shown)',
         'enabled_default': True,
         # owner 2026-12-14: 150 (Auto Mine 78.5 %: hand-collected spawns slowed right down; was 60
-        # from 2026-12-06, when 18-20 of ~22 slots were full after ~130 s); a full field on arrival logs an error
-        'triggers': [{'every_s': 150}],
+        # from 2026-12-06, when 18-20 of ~22 slots were full after ~130 s); a full field on arrival logs an error.
+        # 2026-12-25: back to 100. The spawn rate had risen again, measured from 21 live visits as
+        # 0.088 ores/s (13.1 per 150 s against the cap of 20), so an ordinary upward fluctuation filled
+        # the field and lost ores; it was logged 6 times over two days. Spawns behave like a Poisson
+        # count, so the interval has to leave headroom rather than just fit the mean: 100 s puts the
+        # mean at 8.8 of 20, and the +WF_INTERVAL_VARIANCE_PCT worst case (115 s) at 10.1.
+        'triggers': [{'every_s': 100}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,

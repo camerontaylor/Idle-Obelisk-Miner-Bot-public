@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### The event ore field no longer fills up: collect every 100 s (branch `tweak/event-collect-interval`)
+
+- Problem: `[EVENT] ERROR: the field was full on arrival (20 occupied, cap 20)
+  ... ores were lost` was logged six times over 2026-12-24 and 2026-12-25. The
+  field holds 20 (Max On Field) and anything spawned past that is lost.
+- Cause: not a one-off. Measured from the 21 visits in the live log, the event
+  spawns ore at 0.088 /s, which is 13.1 per the old 150 s interval against a
+  cap of 20 - the field was designed to arrive about two thirds full. Spawns
+  behave like a Poisson count, so an ordinary upward fluctuation reached 20.
+  `WF_INTERVAL_VARIANCE_PCT` (15 % globally) made the real gap 127-173 s, and
+  the worst case is what overflows, not the mean. The owner had raised the
+  interval 60 -> 150 on 2026-12-14 because spawns had slowed; they have since
+  risen again, so this returns it to the middle of the two known rates.
+- Change: `event_collect` trigger `every_s` 150 -> 100 in
+  `config/config_workflows.py`. That puts the mean at 8.8 of 20 and the +15 %
+  worst case at 10.1, so the headroom absorbs a burst instead of just fitting
+  the average. Cost is 36 visits an hour instead of 24; a visit takes about
+  2 s under the workflow lock, so lock use rises from ~1.7 % to ~2.5 %.
+- No watcher can replace the interval: the ore grid is only visible inside the
+  event's Fight page, so nothing on the mine HUD can signal "nearly full".
+  The interval is also the only lever - `temp/workflow_auto.json` stores on/off
+  only, and this install has no `config/user_workflows.json`, so the shipped
+  definition is what runs and a restart is required.
+- Verified: `load_workflow_definitions()` returns `[{'every_s': 100}]` for
+  `event_collect` with its 4 steps intact; tests `test_workflow_engine`,
+  `test_workflow_safety`, `test_workflow_auto_seed`,
+  `test_workflow_hit_accounting`, `test_registry`.
+- Not yet verified: that no full field is logged again. At 100 s the model puts
+  a full field at roughly one per 12 h, where the old interval gave one per
+  1.5 h observed, so a long quiet stretch in the log is the real check.
+
 ### The bot enacts an Archaeology plan: stats and upgrade buys (branch `feat/arch-plan`)
 
 - Owner: "Create the ability to adjust stats and do upgrades according to a
