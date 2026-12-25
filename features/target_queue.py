@@ -8,6 +8,7 @@ import json
 import os
 import time
 
+import config.app_state as state
 from config import build_targets as store
 from config import config_workflows
 from features import targets
@@ -175,10 +176,38 @@ def stale_hold(cfgs):
 
 
 def workflows_running_it():
-    """The workflows with a `build_targets` step that is not switched off."""
+    """The workflows with a `build_targets` step that is not switched off.
+
+    Both halves of "switched off" count: the step's own `_disabled` flag and
+    the workflow's `enabled` toggle. This is the one place the rule lives,
+    because every caller asks the same question - may a saved target still
+    hold the floor and the prestige? Reading only the step left a target
+    holding the prestige after its workflow had been switched off, which
+    refused every Auto-Prestige run (`prestige_check: held - targeted
+    upgrade ...`, live 2026-12-25 23:04).
+
+    The toggle read here is the runtime mirror, which is what the owner's
+    dashboard switch writes and what `workflows._saved_target_enabled` has
+    always read. It is deliberately not the strategy store, although the
+    scheduler reads the store for the six `POLICY_SWITCHES` and
+    `target_upgrade` is one of them (`activities.target_farm`). The two can
+    diverge after a store edit the mirror has not received, but `activities`
+    does not carry `target_farm` by default, so answering from the store
+    would leave a default install unable to hold a target at all - a wider
+    failure than the hand-edit it would fix (CodeRabbit on PR 173).
+
+    Only a workflow the runtime registry knows and reports as off is dropped.
+    A slug the registry does not carry is unknown, not off - the engine may
+    not have started, or a test may define a workflow it never registers - and
+    unknown keeps the hold, the same way an unreadable target list does.
+    """
+    def off(slug):
+        entry = (getattr(state, "workflows", None) or {}).get(slug)
+        return isinstance(entry, dict) and "enabled" in entry and not entry["enabled"]
+
     return [slug for slug, workflow in (config_workflows.WORKFLOWS or {}).items()
             if any(isinstance(step, dict) and step.get("type") == "build_targets" and not step.get("_disabled")
-                   for step in workflow.get("steps") or [])]
+                   for step in workflow.get("steps") or []) and not off(slug)]
 
 
 def idle():

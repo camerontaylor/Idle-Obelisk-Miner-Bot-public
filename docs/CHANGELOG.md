@@ -12,6 +12,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### A target held the prestige after its workflow was switched off (branch `fix/target-hold-toggle`)
+
+- The owner switched the pets prestige on. Auto-Prestige fired on every
+  timer tick and every `prestige_level` watcher hit, and refused all of
+  them: `[WF] prestige_check: held - targeted upgrade
+  workshop_w3_morph_chance`, about 40 refusals an hour from 23:04, with
+  `target_upgrade` and `build_targets` both switched off in the dashboard.
+- `target_queue.workflows_running_it()` read the `build_targets` step's own
+  `_disabled` flag and never the workflow's `enabled` toggle, although its
+  docstring and `targets._still_wanted`'s both say "switched off" means
+  either. So `targets.restore_after_restart()` republished
+  `state.target_hold` from `temp/targets.json` at the 23:01 restart, and
+  `workflows._step_prestige_check` reads that in-memory hold *before*
+  `_saved_target_enabled()`, the one function that did apply the toggle.
+- The rule now lives in `workflows_running_it()` alone: a workflow counts
+  only while its step is enabled *and* its toggle is on.
+  `_saved_target_enabled()` drops its duplicate check. An empty runtime
+  registry still means "the engine has not started", not "everything is
+  off", so a cold start never disarms a target that is still wanted.
+- Verified: 194 tests in `test_build_targets`, `test_upgrade_targets` and
+  `test_targets`, plus 384 in `test_prestige_safety`, `test_prestige_hold`,
+  `test_policy_prestige`, `test_veinmorph`, `test_autoplay`,
+  `test_workflow_engine` and `test_registry`. With the two source files
+  reverted the new tests fail with the live symptom
+  (`AssertionError: 'omega_crit' != ''`, the hold republished). Not yet
+  verified in game: that the first prestige after the restart runs its
+  Craft All / Sell All / Buy All / drone-point chain cleanly.
+
 ### Archaeology: a locked row in the Upgrades list aborted the run (branch `fix/arch-locked-row`)
 
 - Live 2026-12-25 23:08 the plan run came back `aborted: KeyError: 'row'`

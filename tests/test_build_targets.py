@@ -363,6 +363,56 @@ class QueueTest(_Files):
             step["_disabled"] = True
             self.assertEqual(workflows._saved_target_enabled(), "")
 
+    def test_the_saved_hold_follows_the_workflow_switch(self):
+        """Live 2026-12-25 23:04: `target_upgrade` was switched off, yet the
+        saved target still held, and Auto-Prestige refused every run with
+        `prestige_check: held - targeted upgrade workshop_w3_morph_chance`.
+        The step was enabled; only the workflow was off."""
+        self.listed({"upgrade": "omega_crit"})
+        targets._set_armed_saved("omega_crit")
+        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS",
+                               {"target_upgrade": {"steps": [{"type": "build_targets"}]}}):
+            with mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}):
+                self.assertEqual(workflows._saved_target_enabled(), "omega_crit")
+                self.assertTrue(targets._still_wanted("omega_crit"))
+            with mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": False}}):
+                self.assertEqual(workflows._saved_target_enabled(), "")
+                self.assertFalse(targets._still_wanted("omega_crit"))
+
+    def test_a_switched_off_workflow_restores_no_hold_after_a_restart(self):
+        """The in-memory hold is what prestige_check reads first, so the
+        restore - not only `_saved_target_enabled` - has to apply the toggle."""
+        self.listed({"upgrade": "omega_crit"})
+        targets._set_armed_saved("omega_crit")
+        targets._set_saved("_farm_floor", 78)
+        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS",
+                               {"target_upgrade": {"steps": [{"type": "build_targets"}]}}), \
+                mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": False}}):
+            self.assertTrue(targets.restore_after_restart())
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+        self.assertEqual(targets._armed_saved(), None)       # disarmed, so no hold comes back
+
+    def test_only_a_workflow_the_registry_calls_off_loses_the_hold(self):
+        """Absent from the runtime registry is unknown, not off: the engine
+        may not have started, or a caller may never have registered it.
+        Unknown keeps the hold, as an unreadable target list does. Pinning
+        this matters - reading absent as off broke six unrelated tests that
+        exercise holds without building a registry."""
+        self.listed({"upgrade": "omega_crit"})
+        targets._set_armed_saved("omega_crit")
+        for registry, kept in (({}, True),                            # engine not started
+                               ({"other": {"enabled": False}}, True),  # slug absent
+                               ({"target_upgrade": {}}, True),         # no enabled key
+                               ({"target_upgrade": {"enabled": True}}, True),
+                               ({"target_upgrade": {"enabled": False}}, False)):
+            with self.subTest(registry=registry):
+                with mock.patch.object(workflows.cfg_wf, "WORKFLOWS",
+                                       {"target_upgrade": {"steps": [{"type": "build_targets"}]}}), \
+                        mock.patch.object(state, "workflows", registry):
+                    self.assertEqual(target_queue.workflows_running_it(),
+                                     ["target_upgrade"] if kept else [])
+                    self.assertIs(targets._still_wanted("omega_crit"), kept)
+
     def test_buy_only_finishes_when_the_maxed_row_is_hidden(self):
         cap = catalog.BY_ID["omega_crit"].cap
         for level, wanted, done in ((cap - 1, cap, True), (cap - 2, cap, False), (3, 4, False)):
