@@ -84,14 +84,14 @@ EXPECTED = {
         ("cognite", ("492", "15.2e9")), ("telophite", ("87", "13.0e9")),
         ("steamstone", ("35", "5.76e9")), ("equinine", ("167", "753e6")),
     ],
-    "stars": [    # frame of 2026-12-25 14:26, the first with Ophiuchus
-        ("super_stars", "827"), ("aries", "17163"), ("taurus", "25133"), ("gemini", "14881"),
-        ("cancer", "20843"), ("leo", "22759"), ("virgo", "14158"), ("libra", "64289"),
+    "stars": [    # frame of 2026-12-25 16:26, the first with Orion
+        ("super_stars", "1115"), ("aries", "18539"), ("taurus", "25133"), ("gemini", "14881"),
+        ("cancer", "20843"), ("leo", "22759"), ("virgo", "14170"), ("libra", "22507"),
         ("scorpio", "339e3"), ("sagittarius", "43321"), ("capricorn", "35699"),
-        ("aquarius", "75850"), ("pisces", "128e3"), ("ophiuchus", "90568"),
+        ("aquarius", "8261"), ("pisces", "128e3"), ("ophiuchus", "90573"), ("orion", "0"),
     ],
 }
-SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 14)}
+SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 15)}
 
 
 class ReadRowsTests(unittest.TestCase):

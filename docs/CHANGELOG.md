@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Orion, the fourteenth star (branch `feat/star-orion`)
+
+- Owner: "There is a new star unlocked. Do what is necessary to incorporate. +
+  Add to bot drop down."
+- Orion joined the signs: *Star sign* choice (`STAR_SIGN`), floor panel glyph,
+  base cap 20 ("Lvl 1/21" with one cap bonus), level costs (from 125e3, x1.27),
+  Currencies panel row and Resources icon. Star chasing and Star Levels use it
+  without further settings.
+- Its floors are 65, 67, 69, 73 and 75, so the sign read now also looks at the
+  World 3 tab once this run is known to have reached floor 73 and
+  `veins_unlocked_to` allows it. An unread glyph counts as a possible Orion only
+  on those five floors, else every smudged sign would stop looking capped.
+- Verified on frames taken in game 16:26-16:30 (Stars page, Currencies panel,
+  World 2 tab with Orion on 67, World 3 tab up to 91). Orion beside a World 3
+  floor is tested with a pasted icon, not seen yet.
+- `tests/test_zodiac.py` now checks that every sign has a glyph, a cap, costs, a
+  panel row and a choice: add a new star to `zodiac.SIGNS` and it lists what is missing.
+
 ### Star chasing: two orders that rank by the star's own level (branch `feat/star-prefer-levels`)
 
 - Owner 2026-12-25: "Add most levels remaining and least curent levels as two

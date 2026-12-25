@@ -42,7 +42,7 @@ class RefreshSignFloorsTest(unittest.TestCase):
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
                 mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
-                mock.patch.object(floors, "_world2_signs", return_value=[]):
+                mock.patch.object(floors, "_world_signs", return_value=[]):
             out = floors.refresh_sign_floors(
                 _mine_frame,
                 lambda *xy: taps.append(xy),
@@ -526,7 +526,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
                 mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
-                mock.patch.object(floors, "_world2_signs", return_value=[]), \
+                mock.patch.object(floors, "_world_signs", return_value=[]), \
                 mock.patch("features.actuators.floor.reconcile",
                            side_effect=lambda claim, *a, **k: seen.append(claim) or "moved to floor 55"):
             self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))

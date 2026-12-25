@@ -45,6 +45,10 @@ class ReadRowsTest(Clean):
         self.assertEqual(brief(frame("scrolled")), [("aquarius", 622, 9, 11, 75850, 44274, True)])
         self.assertEqual(brief(frame("libra_bought"))[1], ("libra", 885, 19, 21, 50966, 16653, True))
 
+    def test_orion_row_that_cannot_be_paid_yet(self):
+        self.assertEqual(brief(frame("orion")), [("orion", 478, 1, 21, 0, 125000, False)])
+        self.assertFalse(sl.affordable(sl.read_rows(frame("orion"))[0]))
+
     def test_a_row_flashing_after_its_purchase_is_not_offered(self):
         self.assertEqual([r["sign"] for r in sl.read_rows(frame("flash")) if sl.affordable(r)], ["aquarius"])
 
