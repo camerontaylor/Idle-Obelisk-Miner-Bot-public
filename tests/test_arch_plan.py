@@ -426,6 +426,19 @@ class BuyTests(_Fake):
         self.assertEqual(act.affordable_levels(ladder, 307.0), (1, 140.0))
         self.assertEqual(act.affordable_levels(ladder, 308.0), (2, 308.0))
 
+    def test_an_exact_fit_is_affordable_despite_the_float_error(self):
+        # level_costs builds the ladder by multiplication, so three levels for
+        # 90 sum to 90.00000000000001 and a strict test refused the third on a
+        # pocket of exactly 90 - a regression against the even split, which
+        # allowed it (CodeRabbit on PR #178).
+        ladder = act.level_costs(90.0, 3, act.COST_GROWTH)
+        self.assertGreater(sum(ladder), 90.0)          # the error is real
+        self.assertEqual(act.affordable_levels(ladder, 90.0)[0], 3)
+        self.assertEqual(act.affordable_levels(ladder, 90.01)[0], 3)
+        self.assertEqual(act.affordable_levels(ladder, 89.99)[0], 2)
+        # A pocket genuinely short of the first level is still refused.
+        self.assertEqual(act.affordable_levels(ladder, ladder[0] * 0.999)[0], 0)
+
     def test_the_row_the_even_split_held_back_is_now_allowed(self):
         # The live row 30 (15 -> 20, 1040 legendary). The even split reserved
         # 208 a level, so 140 in the purse bought nothing; the real level 16

@@ -49,6 +49,7 @@ STAT_PITCH = arch.STAT_PITCH
 # remaining ladder, so the per-level costs have to be recovered from it.
 COST_GROWTH = 1.2                  # fragment rows
 GEM_COST_GROWTH = 1.05             # gem rows
+AFFORD_TOLERANCE = 1e-9            # relative, for the ladder's own float error
 
 BUY_WAIT_S = 2.5                   # how long a bought level may take to show
 # First live run, 2026-12-25 20:21: a tap 3 px from the centre of a lit buy
@@ -356,10 +357,18 @@ def level_costs(amount, to_go, factor):
 
 def affordable_levels(ladder, pocket):
     """How many levels off the front of `ladder` fit in `pocket`, and what
-    they take. Levels are bought cheapest first, so this is a running sum."""
+    they take. Levels are bought cheapest first, so this is a running sum.
+
+    The comparison carries a relative tolerance because `level_costs` builds
+    the ladder by multiplication: three levels for 90 sum to
+    90.00000000000001, and a strict test then refused the third level on a
+    pocket of exactly 90 where the old even split allowed it (CodeRabbit on
+    PR #178). An exact fit has to count as affordable; a pocket genuinely
+    under the cost still does not."""
     taken, spent = 0, 0.0
+    slack = abs(pocket) * AFFORD_TOLERANCE
     for step in ladder:
-        if spent + step > pocket:
+        if spent + step > pocket + slack:
             break
         spent += step
         taken += 1
