@@ -88,7 +88,7 @@ These instructions apply to the entire project and our ongoing collaboration.
 
 After every completed task, before reporting back, keep the agent documentation current so the next session can continue without the conversation:
 
-- [docs/CHANGELOG.md](docs/CHANGELOG.md): add a dated entry (problem, change, commit, how it was verified, what is still unverified). Record local `config/user_*.json` changes in its table, because git ignores them.
+- [docs/CHANGELOG.md](docs/CHANGELOG.md): add a dated entry (problem, change, commit, how it was verified, what is still unverified). Record local `config/user_*.json` changes in its table, because git ignores them. With several sessions merging in one day every PR conflicts here, so the last step before `git add` is `grep -n '^<<<<<<<\|^=======$\|^>>>>>>>\|^|||||||' docs/CHANGELOG.md` with zero hits, and a block sliced out of a conflicted copy has its marker lines stripped before it is inserted: slicing heading-to-heading swallows the `>>>>>>> <sha>` line that sits before the next heading, which is how four of them reached `main` on 2026-12-25 (automator, #158 and #160). A pure-insertion diff and a heading count both pass with a marker in place; only the grep catches it.
 - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): add game facts learned in game, pitfalls, the local workflow table, and open items; remove items that are resolved.
 - Wiki and research: add every wiki page or external source used to the wiki table in the development notes, with what it was used for and the date read. Mark user observations and unverified inferences as such.
 - Update [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md), [README.md](README.md) and this file when behavior, settings, or working rules change.

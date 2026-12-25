@@ -1,6 +1,6 @@
 # Design: agent jobs (ad hoc game reads through the workflow queue)
 
-Status 2026-12-25: **PR 1 built, not yet run live.** Requested by the owner
+Status 2026-12-25: **live.** PR 1 is deployed and its first job ran against the game at 16:30. Requested by the owner
 2026-12-25: agents should queue their own clicks and captures in the bot's
 normal queue and lock, instead of asking for a pause and tapping by hand. The
 owner answered all three decisions below with yes the same day ("submit when
@@ -207,6 +207,12 @@ the job reads the gem count on the mine before and after and returns
 Spending is out of scope. Purchases stay with build targets, workflows and the
 owner.
 
+**A tap allowlist, if one is ever added, must keep the Archaeology cost
+buttons and the stat "-"/"+" out of it.** PR #157 gives that authority to a
+plan file that someone writes and switches on, with its own verification per
+tap (noted by its author, 2026-12-25). Two paths to the same buttons, one of
+them general-purpose, is how an agent spends fragments by accident.
+
 ## How it runs in the bot
 
 New module `features/agent_jobs.py` (list, files, step) and one shipped workflow:
@@ -307,7 +313,7 @@ state, last run and log. A list of recent jobs with thumbnails could follow.
 
 | PR | Content | State |
 | --- | --- | --- |
-| 1 | `config/screens.py`, `features/agent_jobs.py`, the `agent_jobs` workflow and its `agent_job` step, `web/agent_jobs_api.py`, `tools/agent_job.py`, the skill, 46 tests | **built** (branch `feat/agent-jobs`); not yet run against the live game |
+| 1 | `config/screens.py`, `features/agent_jobs.py`, the `agent_jobs` workflow and its `agent_job` step, `web/agent_jobs_api.py`, `tools/agent_job.py`, the skill, 59 tests | **live** (PR #159, deployed 16:29, first job 16:30) |
 | 2 | `tap_seen`, `gems_delta`; the no-tap zones are already in `config/screens.py` | not started |
 | 3 | Replace the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md; a dashboard list of recent jobs | not started |
 
@@ -347,8 +353,29 @@ fake server; and the page table (every template file exists, no listed tap sits
 in a no-tap box). The `/api/agent_jobs` routes were also exercised against the
 real Flask app.
 
-**Not verified:** anything in the live game. The first live run is the
-remaining acceptance step for PR 1.
+### The first live run (2026-12-25 16:30)
+
+`look archaeology --tap idols --scroll --max-frames 4`, on a running bot that
+was mining floor 67 at level 234:
+
+| | |
+| --- | --- |
+| Waited for its turn | 0.0 s |
+| Held the action lock | 9.1 s |
+| Captures | 6, all `page_confirmed: true`, each with floor and level |
+| Ended on | the mine |
+| The bot afterwards | `star_levels` and `floor_manager` ran their next turn in the same second |
+
+The Idols tab opened and its capture shows the idol balances, the "N To
+Unlock" rows and the Epic idols — the question the mechanism was built for,
+answered without pausing the bot. The four scroll frames differ by 94 to 144
+in the frame signature (12 is "nothing moved"), so the list really scrolled.
+
+One thing the run exposed: those frames were named `archaeology-1..4` while
+the job was on the Idols tab. A capture or scroll is now named after the last
+tab tapped, and keeps that name across the steps in between — the CLI puts a
+capture between the tap and the scroll, so a rule that only looked at the
+previous step would have missed this very command (CodeRabbit on PR #162).
 
 Tests (`OBELISK_NO_DEVICE=1`, recorded frames): each step type; return to the
 mine after failure, cancel, timeout and yield; no tap when the lock is busy or
