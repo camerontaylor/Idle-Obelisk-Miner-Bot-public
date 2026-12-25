@@ -11,6 +11,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Buy All runs a second arm+buy pass (branch `runtime`)
+
+- Owner 2026-12-26: "When the workflows run a buy all for upgrades, have them
+  send the command twice consecutively. It seems like not all are purchased in
+  a single click."
+- The existing `clicks: 2` is one buy, not two: the first tap arms the button
+  (it turns orange) and the second confirms. So a second full arm+buy cycle was
+  added after the first, at both Buy All sites in `config/config_workflows.py`:
+  `craft_and_buy` (the periodic buy) and `prestige` (the last buy before the
+  gold is wiped).
+- Added as a repeated `click_template` step rather than `clicks: 4`, because the
+  repeat re-matches the template and so confirms the page is still the Upgrades
+  page before tapping again; four blind taps at a remembered point would arm and
+  buy regardless of what had moved under them. The second pass is `optional` at
+  both sites: the first pass is the one that must land, and a missed bonus pass
+  must not fail the workflow.
+- The `before_buy_all` / `after_buy_all` gold metrics bracket both passes, so
+  `gold_spent_buy_all` now measures the pair.
+- Verified: `load_workflow_definitions()` loads both workflows and each shows two
+  Buy All taps; 335 tests green (`test_workflow_engine`, `test_workflow_safety`,
+  `test_autoplay`, `test_prestige_safety`, `test_config_safety`,
+  `test_workflow_auto_seed`). Not yet verified in game that the second pass buys
+  anything the first missed - that needs a live gold reading over a few cycles.
+
 
 ### Every two-line contract row label was mis-cut, not just the first (branch `fix/contract-two-line-templates`)
 

@@ -423,6 +423,15 @@ WORKFLOWS = {
                          {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
                           'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
                           'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+                         # Owner 2026-12-26: "have them send the command twice consecutively. It seems
+                         # like not all are purchased in a single click." One arm+buy does not always
+                         # clear every affordable row, so a second full cycle follows. Optional: the
+                         # first pass is the one that must land, and a missed bonus pass must not fail
+                         # the workflow. The gold metrics below bracket both passes.
+                         {'type': 'click_template', 'note': 'Buy All again (second arm+buy pass)',
+                          'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                          'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True,
+                          'sleep_after': 0.8},
                          {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
                          {'type': 'read_metrics', 'note': 'HUD gold after Buy All (metrics gold_spent_buy_all; counts the pass for BUY_ALL_PASSES)',
                           'kind': 'gold', 'label': 'after_buy_all'},
@@ -886,6 +895,11 @@ WORKFLOWS = {
                  {'type': 'read_metrics', 'note': 'HUD gold before the last Buy All (metrics)', 'kind': 'gold',
                   'label': 'before_prestige_buy'},
                  {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
+                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
+                 # Owner 2026-12-26: a second arm+buy pass, as in craft_and_buy above. This is the
+                 # last buy before the prestige wipes the gold, so an incomplete pass is pure loss.
+                 {'type': 'click_template', 'note': 'Buy All again (second arm+buy pass)',
                   'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
                   'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
                  {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
