@@ -601,9 +601,21 @@ class ContractPlanTest(unittest.TestCase):
             [("triple_craft_chance", None), ("craft_10x_chance", None)]])
         self.assertTrue(else_steps[0]["strict_order"])
         self.assertEqual(else_steps[1]["branches"][0]["condition"], {"kind": "last_step_ok"})
-        self.assertTrue(else_steps[1]["branches"][0]["steps"][1]["strict_order"])
+        pass2 = else_steps[1]["branches"][0]["steps"]
+        # Located by type, not by index: the back-off below is step 0, and a
+        # positional [1] broke when it was added (2026-12-26).
+        self.assertTrue(self.only(pass2, "buy_rows")["strict_order"])
+        # Owner 2026-12-26 "run once per 2m, unless buys are complete": reaching
+        # pass 2 means pass 1 walked the whole list, so back off to 10 minutes.
+        self.assertEqual(self.only(pass2, "defer")["seconds"], 600)
         self.assertEqual(else_steps[2]["branches"][0]["condition"], {"kind": "target_farming"})
-        self.assertFalse(else_steps[2]["branches"][0]["steps"][1]["strict_order"])
+        self.assertFalse(self.only(else_steps[2]["branches"][0]["steps"], "buy_rows")["strict_order"])
+
+    def only(self, steps, kind):
+        """The one step of `kind` in `steps`, so assertions survive insertions."""
+        found = [st for st in steps if st.get("type") == kind]
+        self.assertEqual(len(found), 1, f"{kind}: {len(found)}")
+        return found[0]
 
     DEEP = [
         [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", None), ("super_crit_chance", None),
