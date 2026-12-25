@@ -10,6 +10,51 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-26
+
+### Archaeology: the accrual tick defers while the game is resetting after a prestige (branch `fix/arch-prestige-guard`)
+
+- Live 2026-12-26 both timer ticks landed in the seconds after a prestige and
+  neither did its job: 00:18:24 came 18 s after one, completed, but read both
+  fragment balances as `'?'`; 00:49:26 came 14 s after one and failed with
+  "Archaeology Upgrades list did not show". A prestige resets the game to
+  floor 1 and the menus are not reachable while it happens.
+- New, because the account had not prestiged for 9.9 days: a 1800 s timer
+  never collided with anything. Pets prestige cycles are now 21-31 minutes,
+  close enough to 30 that the tick keeps landing just after one. The automator
+  found it from the timings and it is their prestige work that created the
+  conditions.
+- `due()` now defers for `PRESTIGE_QUIET_S` (150 s) after
+  `run_tracker.prestiged_at()`. The check sits **before** the accrual checks,
+  because "no run yet" and "the plan changed" return True unconditionally -
+  the 00:49 tick was due on "the plan changed" and walked straight into a
+  resetting game, so a guard placed after them would have left that path open.
+- A manual Run is unaffected: the step only consults `due()` on the timer
+  path, so an operator asking explicitly still goes ahead.
+- `since_prestige()` returns None - "no reason to wait", never "wait" - when
+  no prestige has been seen or `run_tracker` cannot answer, so a fresh install
+  or an unreadable run state can never hold the plan for ever.
+- A future `prestiged_at` is unanswerable too, and that was a real bug the
+  review found: the elapsed time was clamped with `max(0.0, ...)`, which
+  turned a negative into "a prestige 0 seconds ago" and deferred - failing
+  **closed** on nonsense, the opposite of this guard's contract. Clock skew
+  or a restored run state would have held the tick back with nothing to
+  explain why. It now returns None.
+- The guard's ordering gave every existing `due()` test a new dependency on
+  machine state, because `due()` now consults `run_tracker.prestiged_at()`
+  on every path including the two unconditional ones. CI cannot see it: a
+  runner has no `temp/run_tracker.json`, so the real tracker answers 0.0 and
+  an unpatched call looks patched. On the live saturn checkout, which is also
+  a development host, four tests went red with no obvious cause. `DueTests`
+  and `ApiTests` now patch `prestiged_at` in `setUp`, at class level so a new
+  test cannot acquire the dependency by forgetting.
+- Verified: 80 tests in `tests/test_arch_plan.py`, five new, 113 with
+  `test_archaeology`, green **both** with and without a real
+  `temp/run_tracker.json` in place - the second condition is the one CI runs
+  and the first is the one that found this. Two of the new tests fail with
+  the guard removed, including the one that pins the ordering against a
+  changed plan.
+
 ## 2026-12-25
 
 ### A target held the prestige after its workflow was switched off (branch `fix/target-hold-toggle`)

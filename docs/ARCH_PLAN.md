@@ -60,6 +60,7 @@ stays active and the error shows in `GET /api/arch/plan` and in the log.
 | `buys` | Ordered `{row, level}`: buy that engine row up to that level. The order is a **priority** order: `allocate()` reserves each row's fragments before the rows below it, so the first row in the list gets the currency. `row` is the engine numbering of `features/archaeology.ROWS`, the same numbers `tools/arch_optimizer.py` uses; `level` may not exceed the row's cap. |
 | `cost` | Optional: what the remaining levels are expected to take altogether. It is **never** used to decide what to pay — the game's own buy button decides that — but it is used for two things: working out when to look again, and reserving that currency for this row ahead of the rows below it. A row with no `cost`, a zero `amount`, or a currency the Upgrades header does not show (gems) takes part in neither: it bypasses the reservation and is limited only by the run budget and its own lit button. |
 | `max_buys_per_run` | Levels bought in one run, default 25. |
+| *(the prestige guard)* | Not a plan field: the accrual tick also defers for `arch_actions.PRESTIGE_QUIET_S` (150 s) after a prestige, because the game resets to floor 1 and the menus are unreachable while it happens. A manual Run ignores it. |
 | `min/max_interval_s` | The floor and ceiling on the wait between accrual checks (30 min and 12 h by default). |
 
 ## How it runs

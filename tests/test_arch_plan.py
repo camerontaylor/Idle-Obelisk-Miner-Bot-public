@@ -571,6 +571,18 @@ class DueTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.out = Path(self._tmp.name)
+        # due() consults run_tracker.prestiged_at() on EVERY path, including
+        # the two that return True unconditionally, so without this these
+        # tests depend on whether the machine has temp/run_tracker.json. CI
+        # has none and the real tracker answers 0.0, which is why CI cannot
+        # see the difference; the live saturn checkout answers with a real
+        # prestige time and these go red (review of PR #175). Patched at the
+        # class level so a new test here cannot acquire the dependency by
+        # forgetting. PrestigeGuardTests is where the guard itself is tested.
+        from features import run_tracker
+        quiet = mock.patch.object(run_tracker, "prestiged_at", lambda: 0.0)
+        quiet.start()
+        self.addCleanup(quiet.stop)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -739,6 +751,18 @@ class ApiTests(unittest.TestCase):
     def setUp(self):
         from flask import Flask
         from web import arch_api
+        # due() consults run_tracker.prestiged_at() on EVERY path, including
+        # the two that return True unconditionally, so without this these
+        # tests depend on whether the machine has temp/run_tracker.json. CI
+        # has none and the real tracker answers 0.0, which is why CI cannot
+        # see the difference; the live saturn checkout answers with a real
+        # prestige time and these go red (review of PR #175). Patched at the
+        # class level so a new test here cannot acquire the dependency by
+        # forgetting. PrestigeGuardTests is where the guard itself is tested.
+        from features import run_tracker
+        quiet = mock.patch.object(run_tracker, "prestiged_at", lambda: 0.0)
+        quiet.start()
+        self.addCleanup(quiet.stop)
         self._tmp = tempfile.TemporaryDirectory()
         arch_plan.PATH = str(Path(self._tmp.name) / "arch_plan.json")
         arch_plan._cache.update(stamp=None, plan=None, error="")
@@ -785,6 +809,64 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(answer.status_code, 400)
         self.assertIn("allow_gems", answer.get_json()["error"])
         self.assertEqual(len(self.get()["plan"]["buys"]), 2)
+
+
+class PrestigeGuardTests(unittest.TestCase):
+    """The accrual tick defers while the game is still resetting after a
+    prestige (live 2026-12-26: two ticks landed 18 s and 14 s after one)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        patch = mock.patch.object(arch_plan, "current",
+                                  lambda: arch_plan.with_defaults(dict(GOOD)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _at(self, seconds_ago, now=10_000.0):
+        from features import run_tracker
+        at = 0.0 if seconds_ago is None else now - seconds_ago
+        return mock.patch.object(run_tracker, "prestiged_at", lambda: at)
+
+    def test_a_tick_just_after_a_prestige_is_not_due(self):
+        with self._at(14):
+            ok, why = act.due(now=10_000.0, out_dir=self.out)
+        self.assertFalse(ok)
+        self.assertIn("prestige", why)
+
+    def test_the_guard_beats_a_changed_plan(self):
+        # "the plan changed" returns True unconditionally, which is how the
+        # 00:49 tick got through. The guard has to come first.
+        act.save({"version": 1, "ts": 9_000.0, "revision": "stale",
+                  "next_due_ts": 0, "next_due_reason": ""}, now=9_000.0, out_dir=self.out)
+        with self._at(5):
+            ok, _why = act.due(now=10_000.0, out_dir=self.out)
+        self.assertFalse(ok)
+        with self._at(act.PRESTIGE_QUIET_S + 1):
+            ok, why = act.due(now=10_000.0, out_dir=self.out)
+        self.assertTrue(ok, why)
+
+    def test_a_tick_well_after_a_prestige_is_due(self):
+        with self._at(act.PRESTIGE_QUIET_S + 1):
+            ok, why = act.due(now=10_000.0, out_dir=self.out)
+        self.assertTrue(ok, why)
+
+    def test_no_prestige_ever_seen_does_not_hold_the_tick(self):
+        # None means "no reason to wait", never "wait": a fresh install and a
+        # run_tracker that cannot answer must not block the plan for ever.
+        with self._at(None):
+            ok, why = act.due(now=10_000.0, out_dir=self.out)
+            self.assertTrue(ok, why)
+            self.assertIsNone(act.since_prestige(now=10_000.0))
+
+    def test_an_unreadable_run_tracker_does_not_hold_the_tick(self):
+        from features import run_tracker
+        with mock.patch.object(run_tracker, "prestiged_at",
+                               side_effect=RuntimeError("no state")):
+            self.assertIsNone(act.since_prestige(now=10_000.0))
+            ok, why = act.due(now=10_000.0, out_dir=self.out)
+        self.assertTrue(ok, why)
 
 
 class WorkflowTests(unittest.TestCase):
