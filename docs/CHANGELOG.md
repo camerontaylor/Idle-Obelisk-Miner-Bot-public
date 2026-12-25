@@ -116,8 +116,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`OBELISK_NO_DEVICE=1`), plus `test_workflow*`, `test_triggers`,
   `test_settings_patch_api`, `test_dashboard_security` and `test_config_safety`
   green, and the routes against the real Flask app.
-- **Unverified: the live game.** No job has run against the emulator yet; that
-  is the remaining acceptance step for PR 1, and it needs a deploy.
+- **Live** since 16:29 (runtime fast-forwarded to `22d227ec`, bot restarted,
+  pid 40936; deployed together with #158, #160 and #161 from other sessions,
+  no dependency change). First job 16:30:37, `look archaeology --tap idols
+  --scroll`: 0.0 s wait, 9.1 s of action lock, 6 captures, every one
+  `page_confirmed`, ended on the mine, and `star_levels` and `floor_manager`
+  took their next turn in the same second. The Idols capture shows the idol
+  balances and unlock rows. The scroll frames were named after the page
+  instead of the tab (`archaeology-1` on the Idols tab); fixed since.
 
 
 ### Design: agent jobs (docs only, nothing built)

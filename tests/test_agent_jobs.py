@@ -134,6 +134,17 @@ class Validation(unittest.TestCase):
         self.assertEqual(job["steps"][1], {"type": "scroll_capture", "name": "archaeology",
                                            "max_frames": 6})
 
+    def test_a_scroll_after_a_tab_tap_is_named_after_the_tab(self):
+        job = aj.validate({"by": "a", "why": "b",
+                           "steps": [{"type": "goto", "page": "archaeology"},
+                                     {"type": "tap_named", "name": "idols"},
+                                     {"type": "scroll_capture"}]})
+        self.assertEqual(job["steps"][2]["name"], "idols")
+        job = aj.validate({"by": "a", "why": "b",
+                           "steps": [{"type": "goto", "page": "archaeology"},
+                                     {"type": "scroll_capture"}]})
+        self.assertEqual(job["steps"][1]["name"], "archaeology")
+
     def test_an_unconfirmed_page_may_not_be_tapped(self):
         with self.assertRaisesRegex(ValueError, "no marker of its own"):
             aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": "pets"},

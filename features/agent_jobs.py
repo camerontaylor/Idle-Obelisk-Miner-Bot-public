@@ -144,11 +144,14 @@ def _validate_step(step, where, page, out):
     elif kind == "scroll_capture":
         if page is None:
             _fail(f"{where}: a scroll needs a `goto` before it")
+        # Named after where the job is: after `tap_named idols` the frames are
+        # "idols-1", not "archaeology-1" (seen in the first live run).
+        page_or_tap = out[-1]["name"] if out and out[-1]["type"] == "tap_named" else page
         entry = screens.get(page)
         if not entry["scroll"] or entry["capture_only"]:
             _fail(f"{where}: page '{page}' is not scrolled by jobs"
                   + (f" ({entry['note']})" if entry["note"] else ""))
-        clean["name"] = _text(step.get("name") or page, f"{where}.name")
+        clean["name"] = _text(step.get("name") or page_or_tap, f"{where}.name")
         clean["max_frames"] = int(_number(step.get("max_frames"), f"{where}.max_frames",
                                           1, MAX_FRAMES, 6))
     elif kind == "call_workflow":
