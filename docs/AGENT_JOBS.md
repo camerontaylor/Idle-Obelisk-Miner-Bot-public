@@ -221,6 +221,22 @@ recognition inspector.
 (`targets.buy_lit`) was tried on the same frames: it calls the harmless Drones
 and Relics tiles and Card Odds "lit".
 
+### The first live taps (2026-12-25 22:42)
+
+Two jobs, on a bot that had just come back from an owner pause:
+
+| | |
+| --- | --- |
+| `tap_seen` on the Idols tab, from the job's own capture | matched 1.00, moved 0 px, tapped; the next capture shows the Idols tab open. 1.5 s of lock |
+| `tap_seen` on a rectangle that only exists on the Idols tab, while the job was on Upgrades | best 0.25, refused, frame saved as the capture `refused`, back on the mine. 0.8 s of lock |
+
+Both ended on the mine with `gems_delta` 0. The first job also showed the pause
+rule working: it was submitted at 22:32 while the owner was playing, waited
+588 s in the queue, and started itself when auto-resume came at 22:42.
+
+These runs are also what exercised `core/vision.find_template` with a template
+held in memory rather than loaded from a file, live.
+
 ### The place rules
 
 1. Never on the mine: a tap there acts on the miner or a rock.
@@ -356,7 +372,7 @@ state, last run and log. A list of recent jobs with thumbnails could follow.
 | PR | Content | State |
 | --- | --- | --- |
 | 1 | `config/screens.py`, `features/agent_jobs.py`, the `agent_jobs` workflow and its `agent_job` step, `web/agent_jobs_api.py`, `tools/agent_job.py`, the skill, 59 tests | **live** (PR #159, deployed 16:29, first job 16:30) |
-| 2 | `tap_seen` (a rectangle, not a point), the place rules and `gems_delta` | **built** (PR #169); not yet used against the live game |
+| 2 | `tap_seen` (a rectangle, not a point), the place rules and `gems_delta` | **live** (PR #169, deployed 22:10, first taps 22:42) |
 | 3 | Replace the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md; a dashboard list of recent jobs | not started |
 
 PR 1 covers both of the owner's examples: "what is new on the Archaeology
