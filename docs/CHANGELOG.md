@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Plenty ahead of the Veinmorpher on pets runs, and the contract template matches both renderings (branch `tweak/pets-plenty-bomb`)
+
+- Owner 2026-12-26: "Why is veinseeker the bomb currently? Set to plenty.
+  Plenty is the needed bomb currently, until exp starts." The reason it was
+  not: after a prestige the run restarts on World 1, and the
+  `Plenty until Exp Gain` row only applies from `WORLD2_FIRST`. Below that
+  the inherited `PRESTIGE_BOMB_ORDER` put `resource` last, behind
+  `veinmorph`, so an in-excess Veinmorpher (22.6k charges) took the slot:
+  `[DECIDE] pets | vein spend floor 3 | veinmorph`.
+- The `pets` preset now sets its own `bombs.order`:
+  `(exp, resource@excess, veinmorph, destruct)`. Exp stays first, so Plenty
+  yields the moment Exp can fire ("until exp starts"), and Plenty in excess
+  now outranks the Veinmorpher instead of trailing it. `happybot` extends
+  `pets` and inherits it; Exp is first in both, so only the no-Exp case
+  changes. `PLENTY_FIRST` cannot do this: `_plenty_first` requires
+  `not f.prestige`, so it never applies to a pets run.
+- The contract row template is re-cut again, to the second label line only
+  (`Contract Complete +1%`). The first fix matched the live game but not the
+  stored fixtures - the game renders the row's two label lines at a
+  different spacing than when the fixtures were captured, so a two-line
+  template can only match one of them (0.697 live with the old file, 0.701
+  against the fixture with the new one). The second line is identical in
+  both, so a line-2 template scores 1.000 on the live game AND 1.000 on
+  `contracts_after_prestige_locked.png` and `contracts_first_row_bought.png`,
+  while still scoring 0.521 when the row is genuinely maxed and hidden.
+  That restores `tests.test_autoplay` (194 OK), which the two-line fix broke.
+- Verified live before this change: the template fix produced the first
+  contract purchases in any log - `pickaxe_damage_per_contract (unlock) ->
+  tap`, `triple_craft_chance (unlock) -> tap`, `2 purchase(s)`. The ladder
+  now stops at `super_crit_chance`, whose template has the same
+  bright-vs-grey mismatch and is next.
+
 ### Contracts bought nothing: the first row's label template no longer matched (branch `fix/contract-row-template`)
 
 - Owner 2026-12-26: "Contracts purchasing seems to not be occurring."

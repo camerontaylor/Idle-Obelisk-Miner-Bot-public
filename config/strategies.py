@@ -438,6 +438,15 @@ PRESETS = {
             "floor_mode": "pets",
             "buy.buy_all_passes": 0,
             "buy.prestige_bomb": "plenty",   # owner 2026-12-14: Plenty, not the Transmuter
+            # Owner 2026-12-26: "Plenty is the needed bomb currently, until exp
+            # starts" - for the polychrome ores and to finish contracts for the
+            # pet quest. Exp keeps the slot first, so Plenty yields the moment
+            # Exp can fire; Plenty in excess then outranks the Veinmorpher
+            # instead of trailing it. Without this the inherited prestige order
+            # put Plenty last and an in-excess Veinmorpher (22.6k charges) took
+            # every World 1 floor after a prestige.
+            "bombs.order": (("exp", None), ("resource", "excess"),
+                            ("veinmorph", None), ("destruct", None)),
         },
     },
     "happybot": {
