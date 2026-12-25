@@ -200,11 +200,15 @@ class EconStateTest(unittest.TestCase):
 
     def test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor(self):
         # owner 2026-12-14: "Increase the craft/buy timer to once per 2m when in W2"
+        # Off by default since 2026-12-26: craft_and_buy's own cadence became
+        # 120 s, so this workflow would only duplicate it on World 2 floors.
+        # The steps stay pinned so re-enabling it from the dashboard still works.
         from config.config_workflows import WORKFLOWS as W
         from game.zones import WORLD2_FIRST
         from features import workflows
         wf = W["world2_craft_buy"]
-        self.assertTrue(wf["enabled_default"])
+        self.assertFalse(wf["enabled_default"])
+        self.assertEqual(W["craft_and_buy"]["triggers"], [{"every_s": 120}])
         self.assertEqual(wf["triggers"], [{"every_s": 120, "variance_pct": 0}])
         branch = wf["steps"][0]["branches"][0]
         self.assertEqual(branch["condition"], {"kind": "floor_gte", "value": WORLD2_FIRST})

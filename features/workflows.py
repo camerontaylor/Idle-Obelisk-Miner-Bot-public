@@ -2525,7 +2525,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             backs[i] = backs.get(i, 0) + 1
             # seen before, now scrolled past (under the header): back down
             _log_step(f"[WF] buy_rows: '{name}' scrolled out of view -> back down", wf)
-            scroll("down", area=area, distance=distance // 2, duration_ms=duration)
+            if not scroll("down", area=area, distance=distance // 2, duration_ms=duration):
+                # A failed drag must never count: `scrolls` feeds both the
+                # budget and LAST_ENTRY_SCROLLS below, so counting one would
+                # let three broken swipes declare an unbought row maxed.
+                stop = f"scroll down failed before '{name}'"
+                break
             scrolls += 1
             prev = None
             _interruptible_sleep(0.8)
@@ -2551,7 +2556,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             stop = f"{max_scrolls} scrolls before '{name}'"
             break
         prev = band
-        scroll("up", area=area, distance=distance // 2 if short else distance, duration_ms=duration)
+        if not scroll("up", area=area, distance=distance // 2 if short else distance,
+                      duration_ms=duration):
+            # Same rule as the recovery drag: a drag that never reached the
+            # device moved nothing, so it is not evidence about the list.
+            stop = f"scroll up failed before '{name}'"
+            break
         scrolls += 1
         _interruptible_sleep(0.8)
         img = None

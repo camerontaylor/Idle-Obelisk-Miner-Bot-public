@@ -99,6 +99,30 @@ Local, unversioned changes (`config/user_workflows.json`,
   caught it (same class of miss as the `test_econ` positional-index break
   earlier today).
 
+### Two CodeRabbit findings on PR #179 (branch `runtime`)
+
+- **A failed drag counted as evidence.** `scroll()` returns False when
+  `send_input` raises, and `_step_buy_rows` incremented `scrolls` without
+  looking. Since `LAST_ENTRY_SCROLLS` (added earlier today) counts drags,
+  three broken swipes could declare an unbought last row "maxed, hidden" and
+  report a clean pass. The pixel-band guard could not catch it: it sits
+  *after* the hidden-maxed test, and over the animated mine the band differs
+  anyway. Both the forward and the recovery drag now stop the pass with
+  `scroll up/down failed before '<row>'` instead of counting. Regression test
+  `test_a_failed_drag_is_not_evidence_that_the_last_row_is_maxed`.
+  Side effect worth knowing: the existing scroll mocks that returned `None`
+  now read as failures - one in `tests/test_autoplay.py` needed `or True`,
+  which is why its siblings already had it.
+- **`world2_craft_buy` is off by default.** Its only purpose was running
+  Craft + Buy every 2 min on World 2 while the base was 5 min (owner
+  2026-12-14). The owner's 120 s base cadence absorbed that differential, and
+  the two timers are independent - `call_workflow` does not reschedule
+  `craft_and_buy`'s own timer - so both on means two lock-holding passes per
+  interval on World 2 for no extra purchases. It was already off on the live
+  bot, so this only aligns the shipped default. `tests/test_econ.py` now
+  asserts the base cadence alongside it, so moving `craft_and_buy` back to
+  300 s fails the test that points at this decision.
+
 ### Folded the duplicate 2026-12-26 heading (docs only)
 
 - `fork/main` carried two `## 2026-12-26` headings after PR #178 merged: one

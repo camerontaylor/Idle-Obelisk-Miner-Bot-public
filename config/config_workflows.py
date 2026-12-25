@@ -470,8 +470,18 @@ WORKFLOWS = {
         ],
     },
     'world2_craft_buy': {
-        'description': 'On World 2 floors (43 and deeper), run Craft + Buy every 2 minutes instead of every 5 (owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
-        'enabled_default': True,
+        'description': 'Superseded 2026-12-26: craft_and_buy itself now runs every 2 minutes everywhere, so this World 2 duplicate is off by default (it was the 2 min vs 5 min differential, owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
+        # Off by default since 2026-12-26. This workflow existed only to make
+        # World 2 faster than the base cadence; the owner's "Craft and buy all
+        # to 120s period" moved the base to the same 120 s, so the differential
+        # it provided is gone. The two timers are independent - call_workflow
+        # does not reschedule craft_and_buy's own timer - so leaving both on
+        # would run Craft + Buy twice per interval on World 2 floors, taking
+        # the action lock twice for no extra purchases (CodeRabbit, PR #179).
+        # It is already off on the live bot, so this only aligns the shipped
+        # default; re-enable it from the dashboard if World 2 ever needs a
+        # faster cadence than the base again.
+        'enabled_default': False,
         'triggers': [{'every_s': 120, 'variance_pct': 0}],
         'log_level': None,
         'log_level_busy': None,
