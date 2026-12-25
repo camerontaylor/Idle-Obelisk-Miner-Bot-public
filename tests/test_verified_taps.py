@@ -291,10 +291,24 @@ class BuiltinWorkflowTests(unittest.TestCase):
         # 03:19 the climb from a contract floor (36) dropped taps for ~12 s
         self.assertGreaterEqual(tries * st["expect_timeout_s"], 15.0)
 
-    def test_only_main_menu_open_steps_have_expect(self):
+    # 2026-12-25: the close steps carry expect as well. The rule this widens is
+    # "no confirm or other destructive tap is ever re-tapped", and a close X is
+    # not destructive: closing is the safe direction. The three guards in
+    # click_template's retry are what make it safe in practice - it re-locates
+    # the template on a fresh frame, re-checks the expectation immediately
+    # before the re-tap ("a menu that opened just after the timeout must not be
+    # toggled closed again" -> "expectation met late, no retry"), and refuses to
+    # tap at all when the template has gone. So a close retry cannot tap a
+    # stale coordinate, and cannot undo a close that landed late. Before this,
+    # the close used settle and continued past a close it knew had failed,
+    # which is how an event_collect visit came to tap behind an open menu.
+    RETAPPABLE = ("menu/main_menu_tpl", "menu/close_menu_tpl", "hud/panel_close_tpl")
+
+    def test_only_main_menu_opens_and_closes_have_expect(self):
         """No confirm or other destructive tap is ever re-tapped: in the
-        built-in workflows only the main-menu open steps carry expect, and
-        the Prestige workflow has exactly one (open the main menu)."""
+        built-in workflows only the main-menu open steps and the close X's
+        carry expect, and the Prestige workflow has exactly one main-menu
+        open per branch."""
         def walk(steps):
             for st in steps or []:
                 yield st
@@ -306,11 +320,32 @@ class BuiltinWorkflowTests(unittest.TestCase):
             for st in walk(wf.get("steps")):
                 if any(k.startswith("expect") for k in st):
                     with self.subTest(slug=slug, note=st.get("note")):
-                        self.assertEqual(st.get("template"), "menu/main_menu_tpl")
-        # owner 2026-12-09: Sell -> Drones -> back to the main menu for the Prestige tile;
-        # owner 2026-12-10: the pets branch (Craft) comes first; owner 2026-12-14: its
-        # Buy All (Upgrades) runs after the Sell All
-        prestige = [st for st in walk(self.cw._DEFAULT_WORKFLOWS["prestige"]["steps"]) if "expect" in st]
+                        self.assertIn(st.get("template"), self.RETAPPABLE)
+
+    def test_no_other_template_becomes_retappable_by_accident(self):
+        """The widening above must stay exactly three templates: a confirm, a
+        Buy or a Prestige tile gaining expect would make it re-tappable."""
+        self.assertEqual(self.RETAPPABLE,
+                         ("menu/main_menu_tpl", "menu/close_menu_tpl", "hud/panel_close_tpl"))
+        close = self.cw._close_menu("x")["branches"][0]["steps"][0]
+        self.assertEqual(close["expect_retries"], 1)       # one retry, not a loop
+        self.assertTrue(close["optional"])                 # a stuck close never aborts a workflow
+
+    def test_the_prestige_main_menu_taps_are_still_exactly_four(self):
+        """owner 2026-12-09: Sell -> Drones -> back to the main menu for the
+        Prestige tile; owner 2026-12-10: the pets branch (Craft) comes first;
+        owner 2026-12-14: its Buy All (Upgrades) runs after the Sell All.
+        Filtered to the main-menu template since 2026-12-25, because the close
+        steps in the same workflow now carry expect too."""
+        def walk(steps):
+            for st in steps or []:
+                yield st
+                if st.get("type") == "if":
+                    for br in st.get("branches") or []:
+                        yield from walk(br.get("steps"))
+                    yield from walk(st.get("else_steps"))
+        prestige = [st for st in walk(self.cw._DEFAULT_WORKFLOWS["prestige"]["steps"])
+                    if "expect" in st and st.get("template") == "menu/main_menu_tpl"]
         self.assertEqual([st["note"] for st in prestige],
                          ["open the main menu",       # pets: Craft
                           "open the main menu",       # Sell

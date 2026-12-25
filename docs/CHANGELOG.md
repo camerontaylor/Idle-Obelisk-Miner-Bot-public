@@ -65,6 +65,18 @@ and the star sign read (PR #168).
   contract tests were updated from `settle` to `expect` rather than deleted.
   With the retry and the zero-timeout fix reverted, 4 of the new tests fail.
   Full set, 18 modules.
+- A safety policy was narrowed, deliberately, and the owner should know:
+  `tests/test_verified_taps.py` enforced "only the main-menu open steps carry
+  expect", under the rule *no confirm or other destructive tap is ever
+  re-tapped*. The close templates now carry it too. A close X is not
+  destructive - closing is the safe direction - and `click_template`'s retry
+  has three guards that make it safe in practice: it re-locates the template on
+  a fresh frame, re-checks the expectation immediately before the re-tap ("a
+  menu that opened just after the timeout must not be toggled closed again" ->
+  "expectation met late, no retry"), and refuses to tap at all when the
+  template has gone. So the retry cannot tap a stale coordinate or undo a close
+  that landed late. The allowance is exactly three templates and a second test
+  pins that list, so a confirm or a Buy cannot become re-tappable by accident.
 - Not done here, by agreement: `features/archaeology._poll` is a third copy of
   the same loop. The archaeology session asked to convert `arch_actions` and
   `arch_read` themselves once the helper existed, and they have unmerged work
