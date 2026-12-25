@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Archaeology: a locked row in the Upgrades list aborted the run (branch `fix/arch-locked-row`)
+
+- Live 2026-12-25 23:08 the plan run came back `aborted: KeyError: 'row'`
+  and bought nothing. `features/archaeology.read_rows` appends a locked row
+  as `{"top", "locked_stage", "text"}` with **no `row` key at all**, and
+  both passes of `features/arch_actions` indexed `r["row"]` directly, so any
+  frame holding a wholly visible locked row raised `KeyError`.
+- It had been latent through every earlier run, including the 14 levels
+  bought at 21:22, because the buying walk stops as soon as the allowance is
+  spent: row 36 was the last planned row and was affordable, so the walk
+  ended there and never scrolled to the locked row below. At 23:08 row 36
+  sat at 12/20 with 2.68 mythic, got no allowance, and the walk ran to the
+  bottom of the list for the first time. The owner's own buying is what
+  unmasked it.
+- Both call sites now ask with `r.get("row")` and skip a row without one. An
+  unidentified row (`row` is None) is skipped explicitly too, rather than
+  relying on `None not in allowance`.
+- The stat half of that run was unaffected and did its work: Agility 8 -> 13
+  in 5 verified taps, no failures.
+- Verified: 75 tests in `tests/test_arch_plan.py`, two new. `FakeList` can
+  now put a locked row and unidentified rows in the list, the way the real
+  reader does. **Both new tests fail with the fix reverted and pass with it**,
+  so they exercise the change and not the fixture.
+
 ### Archaeology: the buy press that works, the plan order that binds, the timer on (branch `fix/arch-ladder`)
 
 - The first live plan run (2026-12-25 20:21) bought nothing: a lit button,
