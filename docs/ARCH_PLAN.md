@@ -105,6 +105,16 @@ afterwards:
   125 that `features/targets.py` uses for the game's other Buy buttons. A
   dark button is left alone, so the bot never taps a purchase it cannot pay
   for;
+* a row that does not take is pressed once more, longer (`BUY_RETRY_HOLD_MS`,
+  320 ms; the first press is the adb minimum of 100 ms, since `TAP_HOLD_MS`
+  30 is raised to it), and then left alone. The frames of both attempts are
+  kept under `temp/archaeology/apply_frames/<time>/` with a note — when the
+  longer press is what bought it, too, because that is the answer to the
+  first live run. Each attempt has its own frame budget and always keeps the
+  frame that decided it;
+* if the screen after a press is not the Upgrades list any more — a popup, or
+  anything the reader does not know — the run stops there with its frames
+  saved, rather than pressing on across a dialog;
 * after a buy the level box must show one more (or the row must have vanished
   from the frame at its cap, which is how the game hides a maxed row — a row
   still on screen whose level cannot be read is never counted as bought). A
@@ -154,6 +164,30 @@ The scheduled loop an agent runs is:
 `GET /api/arch/plan` answers with the plan, its revision, whether the tick is
 due and why, the last read and the last run; `PUT` replaces the plan, `PATCH`
 changes single fields (`null` restores a default).
+
+## The first live run (2026-12-25 20:21)
+
+One level of row 22 (Flurry), 19 epic against 222 on hand, `max_buys_per_run`
+1, no split change. **The buy did not take**, and the design held: zero levels
+bought, nothing else touched, ended on the mine, and the result file said why.
+An agent-job capture straight afterwards confirmed row 22 still at 5/10 and
+its neighbours (21 at 19/20, 28 at 10/15) untouched, so the press did not land
+on another row either.
+
+Ruled out from that capture: the coordinate (the tap went to 730,490; the
+button's red box was x 658-801, y 445-541, centre 729,493), the lit test (mean
+red 141, and epic 222 against a cost of 18.66), and the list still moving (it
+had been still for ~1.5 s). Navigation taps in the same run worked, so it is
+specific to that button. An Archaeology run was in progress at the time (Stage 21, abilities on Auto),
+but that is not a candidate: the owner confirms a dig is always running and
+buys these rows by hand while it is.
+
+Still unknown, and what the next run's saved frames should settle: whether the
+press was simply too short (the adb minimum is 100 ms; a hold-to-buy button
+would want more) or whether the press opened something the reader does not
+know. Note that a plain tap does buy on other screens — `star_levels` buys a
+star level with one — so whatever this is, it is particular to these rows. Until a live buy is confirmed, treat the buy path as unproven; the stat
+path has not been tried at all.
 
 ## Open items
 

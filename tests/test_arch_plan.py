@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
 
@@ -183,7 +184,10 @@ class FakeList:
         self.rows = dict(rows or {})            # row -> [level, cap]
         self.affordable = set(self.rows) if affordable is None else set(affordable)
         self.dead_minus, self.stuck_rows, self.stuck_stats = set(dead_minus), set(stuck_rows), set(stuck_stats)
-        self.taps, self.swipes, self.scrolled = [], [], 0
+        self.taps, self.swipes, self.scrolled, self.names = [], [], 0, []
+        self.list_visible = True  # False = something is over the Upgrades list
+        self.min_hold_ms = None  # the game ignores a press shorter than this
+        self.holds = []
         self.poor_at = None      # the balance runs out at this level
         self.hide_level = False  # the level box cannot be read
         self.leave_after = None  # the list is left after this many buys
@@ -191,7 +195,8 @@ class FakeList:
 
     # --- what the readers see
     def screen(self):
-        return "frame"
+        """A real frame, so the diagnostics write real PNGs."""
+        return np.zeros((1600, 900, 3), dtype=np.uint8)
 
     def read_split(self, _img):
         return dict(self.split), self.unspent, []
@@ -222,8 +227,12 @@ class FakeList:
         return self.split[key] > 0 and key not in self.dead_minus
 
     # --- what the taps do
-    def tap(self, x, y):
+    def tap(self, x, y, hold_ms=None, name=None):
+        self.names.append(name)
         self.taps.append((int(x), int(y)))
+        self.holds.append((int(x), int(y), hold_ms))
+        if self.min_hold_ms is not None and (hold_ms or 0) < self.min_hold_ms and x == act.BUY_X:
+            return
         if x in (act.MINUS_X, act.PLUS_X):
             index = (y - act.STAT_BUTTON_DY - self.STAT_TOP) // act.STAT_PITCH
             key = arch.STAT_KEYS[int(index)]
@@ -260,6 +269,7 @@ class FakeList:
             mock.patch.object(arch, "_on_arch",
                               lambda _i: self.leave_after is None or self.bought < self.leave_after),
             mock.patch.object(arch, "popup_open", lambda _i: False),
+            mock.patch.object(arch, "_upgrades_visible", lambda _i: self.list_visible),
             mock.patch.object(arch, "_signature", lambda _i: tuple(sorted(self.rows)) + (self.scrolled,)),
             mock.patch.object(arch, "_settled", lambda s, _sl, _c=None: s()),
             mock.patch.object(arch, "_scroll_to_top", lambda s, *a, **k: s()),
@@ -360,8 +370,62 @@ class BuyTests(_Fake):
     def test_a_buy_that_does_not_take_stops_that_row(self):
         game = FakeList(rows={22: [5, 10]}, stuck_rows={22})
         out = self.apply(game, {22: 8})
-        self.assertEqual(len(game.taps), 1)
+        # Two presses at most: the normal one, then the longer one the first
+        # live run showed is worth trying (2026-12-25).
+        self.assertEqual(len(game.taps), 2)
         self.assertIn("changed nothing", out[0]["stopped"])
+
+    def test_the_second_press_is_longer_and_can_take(self):
+        game = FakeList(rows={22: [5, 10]})
+        game.min_hold_ms = 200          # the game ignores a short press
+        out = self.apply(game, {22: 6})
+        self.assertEqual(game.rows[22], [6, 10])
+        self.assertEqual(out[0]["bought"], 1)
+        self.assertEqual([h for _x, _y, h in game.holds], [None, act.BUY_RETRY_HOLD_MS])
+
+    def test_frames_are_kept_when_a_buy_does_not_take(self):
+        game = FakeList(rows={22: [5, 10]}, stuck_rows={22})
+        with tempfile.TemporaryDirectory() as folder:
+            self.apply(game, {22: 8}, out_dir=folder)
+            sets = list((Path(folder) / "apply_frames").iterdir())
+            self.assertEqual(len(sets), 1)
+            note = json.loads((sets[0] / "note.json").read_text())
+            pngs = sorted(p.name for p in sets[0].glob("*.png"))
+        self.assertIn("row 22", note["note"])
+        # The frames of both attempts are on disk, not just named in the note.
+        self.assertTrue(any(n.startswith("row22_before") for n in pngs), pngs)
+        self.assertTrue(any("try1" in n for n in pngs), pngs)
+        self.assertTrue(any("try2" in n for n in pngs), pngs)
+        self.assertEqual(sorted(note["frames"]), sorted(n[:-4] for n in pngs))
+
+    def test_the_frames_of_a_successful_longer_press_are_kept(self):
+        game = FakeList(rows={22: [5, 10]})
+        game.min_hold_ms = 200
+        with tempfile.TemporaryDirectory() as folder:
+            out = self.apply(game, {22: 6}, out_dir=folder)
+            sets = list((Path(folder) / "apply_frames").iterdir())
+            note = json.loads((sets[0] / "note.json").read_text())
+        self.assertEqual(out[0]["bought"], 1)
+        self.assertIn(f"{act.BUY_RETRY_HOLD_MS} ms press bought", note["note"])
+
+    def test_a_press_that_opens_something_stops_the_run(self):
+        game = FakeList(rows={22: [5, 10]})
+
+        def tap_opens(x, y, hold_ms=None, name=None):
+            game.taps.append((int(x), int(y)))
+            game.list_visible = False       # a dialog the reader does not know
+        game.tap = tap_opens
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(act.ApplyError, "left the Archaeology"):
+                self.apply(game, {22: 8}, out_dir=folder)
+            note = json.loads(next((Path(folder) / "apply_frames").iterdir()).joinpath("note.json").read_text())
+        self.assertEqual(len(game.taps), 1)          # it does not press on across the dialog
+        self.assertIn("not the Upgrades list", note["note"])
+
+    def test_the_buy_tap_is_named_for_the_stuck_guard(self):
+        game = FakeList(rows={22: [5, 10]})
+        self.apply(game, {22: 6})
+        self.assertEqual(game.names[-1], "arch_buy_row22")
 
     def test_the_run_budget_is_kept(self):
         game = FakeList(rows={22: [0, 10]})

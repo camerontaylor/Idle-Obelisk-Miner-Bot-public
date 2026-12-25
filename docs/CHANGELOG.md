@@ -12,6 +12,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Archaeology plan: the first live buy did not take; a longer retry and frames (branch `fix/arch-buy-tap`)
+
+- First live `arch_apply` run, 20:21: one level of row 22 (Flurry), 19 epic
+  against 222 on hand. **The buy did not take.** The design held: zero levels
+  bought, nothing else touched, ended on the mine, and the result file said
+  why. An agent-job capture (1225-2022-e1f) confirmed row 22 still 5/10 and
+  rows 21 and 28 untouched, so the press did not land on a neighbour.
+- Ruled out: the coordinate (tap at 730,490; the live button box is
+  x 658-801, y 445-541, centre 729,493), the lit test (mean red 141, cost
+  18.66 against 222 epic), the list still moving (still for ~1.5 s) and the
+  tap mechanism (navigation taps in the same run worked). An Archaeology run
+  was in progress (Stage 21), but the owner confirms a dig always is and buys
+  these rows by hand during one, so that is not a candidate. A plain tap does
+  buy elsewhere (`star_levels`), so it is particular to these rows.
+- Change: a row that does not take is pressed once more at
+  `BUY_RETRY_HOLD_MS` 320 ms (the adb minimum is 100 ms) and then left alone,
+  and the frames of both attempts are saved to
+  `temp/archaeology/apply_frames/<time>/` with a note. Without the frames,
+  "the press was too short" and "the press opened something" are
+  indistinguishable. `features/workflows._step_arch_apply` now passes a tap
+  that takes `hold_ms`.
+- Nothing else changes: at most two presses per row instead of one, both
+  verified by reading the level box, and the plan stays inert while switched
+  off.
+- Verified: `tools/run_tests.sh tests.test_arch_plan` 64 tests OK (3 new: the
+  two-press limit, a game that ignores the short press, and the frames being
+  kept). **Not verified in game**: whether the longer press buys. That is
+  what the next live run is for.
+
 ### The event ore field no longer fills up: collect every 100 s (branch `tweak/event-collect-interval`)
 
 - Problem: `[EVENT] ERROR: the field was full on arrival (20 occupied, cap 20)
