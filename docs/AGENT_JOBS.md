@@ -207,6 +207,12 @@ the job reads the gem count on the mine before and after and returns
 Spending is out of scope. Purchases stay with build targets, workflows and the
 owner.
 
+**A tap allowlist, if one is ever added, must keep the Archaeology cost
+buttons and the stat "-"/"+" out of it.** PR #157 gives that authority to a
+plan file that someone writes and switches on, with its own verification per
+tap (noted by its author, 2026-12-25). Two paths to the same buttons, one of
+them general-purpose, is how an agent spends fragments by accident.
+
 ## How it runs in the bot
 
 New module `features/agent_jobs.py` (list, files, step) and one shipped workflow:

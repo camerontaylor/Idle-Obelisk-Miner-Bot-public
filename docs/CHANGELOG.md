@@ -47,8 +47,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   platinize keeping its Stone floors, and the fallbacks. The platinize case
   fails without the fix (`40 != 4`). Not verified in the live game: neither
   order has been selected yet.
->>>>>>> b95fb62e (feat(stars): rank star floors by the star's own level)
->>>>>>> 6898b86a (feat(stars): rank star floors by the star's own level)
 
 ### Currencies panel: a fade frame at close time is waited out (branch `fix/currency-panel-close`)
 
@@ -76,8 +74,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   `'unknown' != 'mine'` without the fix. 225 tests pass (`test_currency_panel`,
   `test_resources`, `test_ui_nav`, `test_targets`, `test_workflow_engine`,
   `test_workflow_safety`).
->>>>>>> a38b2575 (fix(currency): wait out a fade frame instead of giving up on the close)
->>>>>>> e41f3cf3 (fix(currency): wait out a fade frame instead of giving up on the close)
 
 ### Agent jobs: agents look at a game page through the normal queue (branch `feat/agent-jobs`, PR 1)
 
