@@ -372,10 +372,21 @@ answered without pausing the bot. The four scroll frames differ by 94 to 144
 in the frame signature (12 is "nothing moved"), so the list really scrolled.
 
 One thing the run exposed: those frames were named `archaeology-1..4` while
-the job was on the Idols tab. A capture or scroll is now named after the last
-tab tapped, and keeps that name across the steps in between — the CLI puts a
-capture between the tap and the scroll, so a rule that only looked at the
-previous step would have missed this very command (CodeRabbit on PR #162).
+the job was on the Idols tab. It took three goes to fix, and the detour is
+worth recording:
+
+1. The bot named a scroll after the page. Fixed to use the previous step's
+   tap — which missed this very command, because the CLI puts a capture
+   between the tap and the scroll (CodeRabbit on PR #162).
+2. The page and the tab are now carried through the whole job, so any later
+   capture or scroll is named after the tab.
+3. The second live run *still* showed `archaeology-1`: the CLI was sending
+   `name` on those steps itself, and an explicit name wins over the rule
+   (PR #163). The CLI now names only its taps and leaves the rest to the bot.
+
+The lesson for this design: the naming rule lives in one place, the bot, and
+a client that helpfully fills in a default defeats it. The first two fixes
+passed their tests and the live game still disagreed.
 
 Tests (`OBELISK_NO_DEVICE=1`, recorded frames): each step type; return to the
 mine after failure, cancel, timeout and yield; no tap when the lock is busy or

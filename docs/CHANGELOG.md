@@ -180,7 +180,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   `page_confirmed`, ended on the mine, and `star_levels` and `floor_manager`
   took their next turn in the same second. The Idols capture shows the idol
   balances and unlock rows. The scroll frames were named after the page
-  instead of the tab (`archaeology-1` on the Idols tab); fixed since.
+  instead of the tab (`archaeology-1` on the Idols tab); fixed in #162 and
+  #163 — the bot's rule needed the tab carried through the job, and the CLI
+  had to stop sending a name of its own, which overrode the rule and kept the
+  old name visible in a second live run.
 
 
 ### Design: agent jobs (docs only, nothing built)

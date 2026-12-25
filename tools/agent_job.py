@@ -112,13 +112,16 @@ def cmd_pages(args):
 
 
 def cmd_look(args):
-    steps = [{"type": "goto", "page": args.page}, {"type": "capture", "name": args.page}]
+    """Build the job. Names are left to the bot, which knows where the job
+    actually is: after `--tap idols` its captures and scroll frames are
+    "idols...", not "archaeology..." (the second live run still showed the
+    page name, because this CLI was sending one and an explicit name wins)."""
+    steps = [{"type": "goto", "page": args.page}, {"type": "capture"}]
     for tap in args.tap or []:
         steps.append({"type": "tap_named", "name": tap})
-        steps.append({"type": "capture", "name": tap})
+        steps.append({"type": "capture"})
     if args.scroll:
-        steps.append({"type": "scroll_capture", "name": args.page,
-                      "max_frames": args.max_frames})
+        steps.append({"type": "scroll_capture", "max_frames": args.max_frames})
     return submit_and_wait(args, {"steps": steps})
 
 
