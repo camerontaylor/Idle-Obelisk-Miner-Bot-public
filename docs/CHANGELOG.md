@@ -11,6 +11,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The contract ladder now continues past Base Game Speed (branch `runtime`)
+
+- Owner 2026-12-26, asked once the ladder started completing and Base Game
+  Speed maxed out with contract points piling up: "Add both. First ensure
+  bomb recharged done and sell ore maxed."
+- Context from agent job `1226-0924-965`: Super Star Spawn Rate 1/10 (cost
+  88) and Rainbow Floor Multi 0/15 (cost 89) were both affordable against
+  7102 points, but the buy list ended at Base Game Speed so the bot never
+  touched them. Rainbow Floor Multi is a ~12.45k point sink
+  (docs/CONTRACTS.md), so it absorbs the surplus for a long time.
+- Change: pass 2 of `contracts_buy` (the `last_step_ok` branch, which runs
+  only when pass 1 walked the whole list without a strict stop) goes from
+  `vein_income, golden_vein_chance` to `bomb_recharge_rate, ore_sell_price,
+  vein_income, golden_vein_chance, super_star_spawn, rainbow_floor_multi`,
+  all uncapped and in on-screen order as `buy_rows` requires.
+- Why pass 2 and not pass 1: Bomb Recharge Rate is `@unlock` there (one
+  level) and Ore Sell Price is `@7`, both deliberately, because pass 1 is
+  the unlock ladder and uncapping a row in it would spend the whole balance
+  before the rows below unlock. Pass 2 is the established place to buy a row
+  up, and it only runs when the ladder is already complete.
+- The owner's "first" is satisfied by `strict_order`, which was already on:
+  an unaffordable row ends the pass, so bomb recharge and ore sell always
+  take the points before the two new rows.
+- Verified: the loaded definition lists the six rows in that order. Tests:
+  234 OK (`tests.test_econ tests.test_workflow_engine
+  tests.test_workflow_safety tests.test_upgrade_rows tests.test_config_safety
+  tests.test_workflow_auto_seed`), with the pinned prestige order updated.
+- Not yet verified in game: that a live pass buys Super Star Spawn Rate and
+  Rainbow Floor Multi.
+
 ### The last contract row, once maxed, burned the whole scroll budget (branch `runtime`)
 
 - Exposed by the `@unlock` fix above: once the ladder actually completed,

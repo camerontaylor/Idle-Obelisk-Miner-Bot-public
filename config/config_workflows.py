@@ -552,9 +552,26 @@ WORKFLOWS = {
                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                           'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'vein rows (vein resources survive prestige)',
-                          'templates': 'menu/this_prestige/contracts/vein_income_tpl, '
-                                       'menu/this_prestige/contracts/golden_vein_chance_tpl',
+                         # Owner 2026-12-26, asked once the ladder started completing and
+                         # Base Game Speed maxed out with points still piling up: "Add both.
+                         # First ensure bomb recharged done and sell ore maxed." Bomb Recharge
+                         # Rate and Ore Sell Price are capped in pass 1 (@unlock and @7), so
+                         # they are bought up here instead; Super Star Spawn Rate and Rainbow
+                         # Floor Multi are the new rows. On-screen order, which buy_rows
+                         # requires: bomb recharge (4th), ore sell (12th), vein income (13th),
+                         # golden vein (16th), super star spawn (17th), base game speed (18th,
+                         # already maxed and not listed here), rainbow floor multi (19th).
+                         # strict_order gives the owner's priority for free: an unaffordable
+                         # row ends the pass, so the two "first" rows always get the points
+                         # before the new ones. Rainbow Floor Multi is a ~12.45k point sink
+                         # (docs/CONTRACTS.md), so it will absorb the surplus for a long time.
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'bomb recharge and ore sell to max first, then the vein rows and the new Super Star / Rainbow Floor rows',
+                          'templates': 'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
+                                       'menu/this_prestige/contracts/ore_sell_price_tpl, '
+                                       'menu/this_prestige/contracts/vein_income_tpl, '
+                                       'menu/this_prestige/contracts/golden_vein_chance_tpl, '
+                                       'menu/this_prestige/contracts/super_star_spawn_tpl, '
+                                       'menu/this_prestige/contracts/rainbow_floor_multi_tpl',
                           'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
                           'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
                           'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,

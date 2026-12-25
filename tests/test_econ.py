@@ -597,7 +597,13 @@ class ContractPlanTest(unittest.TestCase):
              ("ore_sell_price", "7"), ("vein_income", "unlock"), ("ultra_crit_chance", "unlock"),
              ("golden_floor", "unlock"), ("golden_vein_chance", "unlock"), ("super_star_spawn", "unlock"),
              ("base_game_speed", None)],
-            [("vein_income", None), ("golden_vein_chance", None)],
+            # Owner 2026-12-26 "Add both. First ensure bomb recharged done and
+            # sell ore maxed": bomb recharge and ore sell are capped in pass 1
+            # (@unlock, @7) and bought up here, ahead of the two new rows.
+            # On-screen order, which buy_rows requires.
+            [("bomb_recharge_rate", None), ("ore_sell_price", None),
+             ("vein_income", None), ("golden_vein_chance", None),
+             ("super_star_spawn", None), ("rainbow_floor_multi", None)],
             [("triple_craft_chance", None), ("craft_10x_chance", None)]])
         self.assertTrue(else_steps[0]["strict_order"])
         self.assertEqual(else_steps[1]["branches"][0]["condition"], {"kind": "last_step_ok"})
