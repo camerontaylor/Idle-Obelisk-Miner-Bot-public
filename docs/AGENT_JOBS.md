@@ -84,7 +84,7 @@ Stdout is one JSON object. Progress goes to stderr.
 | 1 | The job ran and failed; `error`, `failed_step` and a capture of the failing screen are included | Look at that capture, fix the job |
 | 2 | Refused before queueing (unknown page, invalid step) | Fix the job |
 | 3 | Still queued or running after `--timeout` (default 100 s, below the usual 120 s shell limit); `reason` says why, e.g. "paused by the owner" | `wait ID` later. Do not submit it again |
-| 4 | Bot not reachable | Report it |
+| 4 | Bot not reachable, or it answered with an error (500, 503 while it restarts) | Report it |
 
 Exit 3 matters most: without it an agent reads a slow queue as a failure and
 submits the job twice.
@@ -119,7 +119,10 @@ submits the job twice.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.
-`max_s` is at most 120; at most 10 jobs may be pending.
+`max_s` is at most 120 and binds between steps, inside a scroll and inside
+every wait; a job whose own waits add up to more than it is refused. The one
+step it cannot cut short is `call_workflow`: a reader runs to its own end
+(`arch_read` takes about 20 s). At most 10 jobs may be pending.
 
 ## Pages
 

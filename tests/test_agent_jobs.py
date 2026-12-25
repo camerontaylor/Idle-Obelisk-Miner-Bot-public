@@ -44,7 +44,8 @@ class FakeGame:
                ("main_menu", (167, 700)): ARCH,         # Archaeology tile
                ("main_menu", (167, 550)): CARDS,        # Cards tile
                ("archaeology", (147, 155)): ARCH_POPUP,  # the stats popup icon
-               ("archaeology", (550, 1512)): MINE,      # the shared X
+               ("main_menu", (550, 1512)): MINE,        # the shared X closes the menu
+               ("archaeology", (550, 1512)): MINE,      # ... and every page
                ("cards", (550, 1512)): MINE,
                ("popup", (147, 155)): ARCH}
 
@@ -284,7 +285,8 @@ class Running(JobTestCase):
         self.queue([{"type": "goto", "page": "archaeology"},
                     {"type": "wait", "seconds": 1},
                     {"type": "capture"}], max_s=1)
-        with mock.patch("time.monotonic", side_effect=[0, 0, 0, 500, 500, 500, 500]):
+        clock = iter([0, 0, 0])          # then the job is long past its deadline
+        with mock.patch("time.monotonic", lambda: next(clock, 500.0)):
             record = self.run_job(FakeGame())
         self.assertEqual(record["status"], "failed")
         self.assertIn("out of time", record["error"])
@@ -307,9 +309,10 @@ class Running(JobTestCase):
     def test_a_job_that_waited_too_long_expires(self):
         job_id = self.queue([{"type": "capture"}], expires_s=30)
         aj._jobs[job_id]["queued_at"] -= 31
-        record = self.run_job(FakeGame())
+        game = FakeGame()
+        record = self.run_job(game)
         self.assertEqual(record["status"], "expired")
-        self.assertEqual(FakeGame().taps, [])              # nothing was tapped
+        self.assertEqual(game.taps, [])                    # nothing was tapped
 
     def test_one_job_per_run_in_the_order_they_came(self):
         first = self.queue([{"type": "capture", "name": "one"}])
@@ -326,6 +329,42 @@ class Running(JobTestCase):
         self.assertEqual(game.taps, [])
 
 
+class Limits(JobTestCase):
+    def test_a_failed_scroll_is_not_the_end_of_the_list(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "scroll_capture", "name": "list", "max_frames": 4}])
+        game = FakeGame(scroll_frames=[ARCH_BOTTOM, ARCH_BOTTOM])
+        calls = []
+
+        def failing(direction, **kwargs):     # the first scroll up does not go out
+            calls.append(direction)
+            if direction == "up":
+                return False
+            return game.scroll(direction, **kwargs)
+
+        self.game = game
+        with mock.patch("core.scroll.scroll", failing):
+            self.logged = []
+            aj.run_one(game.io(), self.logged.append)
+        record = aj.describe()[-1]
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("scroll failed", record["error"])
+        self.assertFalse(record["captures"][-1].get("end_of_list"))
+
+    def test_a_wait_cannot_outlast_the_jobs_own_limit(self):
+        self.queue([{"type": "wait", "seconds": 5}], max_s=5)
+        game = FakeGame()
+        clock = iter([0.0, 0.0])              # the deadline has passed by the wait
+        with mock.patch("time.monotonic", lambda: next(clock, 99.0)):
+            self.run_job(game)
+        self.assertEqual(game.slept, 0.0)     # nothing is slept away past the deadline
+
+    def test_a_job_whose_waits_cannot_fit_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "add up to"):
+            aj.validate({"by": "a", "why": "b", "max_s": 2,
+                         "steps": [{"type": "wait", "seconds": 5}]})
+
+
 class Store(JobTestCase):
     def test_a_repeated_submit_of_one_id_queues_once(self):
         job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
@@ -336,10 +375,12 @@ class Store(JobTestCase):
         self.assertEqual(queue_run.call_count, 1)
 
     def test_too_many_waiting_jobs_are_refused(self):
-        for _ in range(aj.MAX_PENDING):
-            self.queue([{"type": "capture"}])
-        with self.assertRaisesRegex(ValueError, "already waiting"):
-            self.queue([{"type": "capture"}])
+        job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        with mock.patch.object(aj, "_queue_run"):
+            for n in range(aj.MAX_PENDING):          # fixed ids: a random one could repeat
+                aj.submit(job, f"1225-0951-{n:03d}")
+            with self.assertRaisesRegex(ValueError, "already waiting"):
+                aj.submit(job, "1225-0951-zzz")
 
     def test_the_job_and_its_result_are_on_disk(self):
         job_id = self.queue([{"type": "capture", "name": "mine"}])
@@ -464,8 +505,6 @@ class Workflow(unittest.TestCase):
         self.assertIn("agent_job", STEPS)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Cli(unittest.TestCase):
@@ -553,6 +592,26 @@ class Cli(unittest.TestCase):
         code, _out, err = self.run_cli("look", "archaeology")
         self.assertEqual(code, 3)
         self.assertIn("do not submit it again", err)
+
+    def test_a_server_error_is_not_read_as_an_empty_answer(self):
+        type(self).answers = {"/api/agent_jobs": (503, {"error": "restarting"})}
+        for argv in (["pages"], ["list"], ["wait", "1225-0951-k3f"]):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 4, argv)
+            self.assertIn("answered with an error", err)
+            self.assertEqual(out, "")
+
+    def test_a_job_file_with_its_own_id_is_waited_for_by_that_id(self):
+        import tempfile as _tempfile
+        done = {"id": "1225-0951-own", "status": "done", "captures": []}
+        type(self).answers = {"/api/agent_jobs/1225-0951-own": (200, {"ok": True, "job": done}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": done})}
+        with _tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"id": "1225-0951-own", "by": "a", "why": "b",
+                       "steps": [{"type": "capture"}]}, handle)
+        code, _out, _err = self.run_cli("run", handle.name)
+        self.assertEqual(code, 0)
+        self.assertIn(("GET", "/api/agent_jobs/1225-0951-own?wait=0"), type(self).seen)
 
     def test_a_bot_that_does_not_answer_exits_four(self):
         import io as _io
@@ -659,3 +718,7 @@ class Api(JobTestCase):
         body = self.client.post(f"/api/agent_jobs/{job_id}/cancel").get_json()
         self.assertTrue(body["cancelled"])
         self.assertEqual(body["job"]["status"], "cancelled")
+
+
+if __name__ == "__main__":
+    unittest.main()

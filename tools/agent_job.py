@@ -13,7 +13,7 @@ captures are. Standard library only, so plain `python3` works everywhere.
 
 Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
 3 still queued or running when the wait ran out (run `wait ID` later; do NOT
-submit it again), 4 the bot could not be reached.
+submit it again), 4 the bot could not be reached or answered with an error.
 """
 import argparse
 import json
@@ -61,6 +61,21 @@ class Unreachable(Exception):
     pass
 
 
+class ServerError(Exception):
+    """The bot answered, but not with an answer: a 500, a proxy page, a 503
+    while it restarts. Without this a `pages` call printed nothing and exited
+    0, and `wait` kept asking for a job it would never get (CodeRabbit)."""
+
+
+def ask(url, path, allow=(), **kwargs):
+    """A request whose status must be usable. `allow` lists statuses the
+    caller handles itself (404 for an unknown job)."""
+    status, body = call(url, path, **kwargs)
+    if status >= 400 and status not in allow:
+        raise ServerError(f"{path}: {status} {body.get('error', '')}".strip())
+    return status, body
+
+
 def new_id():
     return time.strftime("%m%d-%H%M") + "-" + os.urandom(2).hex()[:3]
 
@@ -68,7 +83,7 @@ def new_id():
 # ------------------------------------------------------------------ commands
 
 def cmd_pages(args):
-    _status, body = call(args.url, "/api/agent_jobs/pages")
+    _status, body = ask(args.url, "/api/agent_jobs/pages")
     pages = body.get("pages", {})
     readers = body.get("readers", {})
     wanted = [args.page] if args.page else sorted(pages)
@@ -125,7 +140,7 @@ def cmd_run(args):
 
 
 def cmd_list(args):
-    _status, body = call(args.url, "/api/agent_jobs")
+    _status, body = ask(args.url, "/api/agent_jobs")
     for job in body.get("jobs", []):
         print(f"{job['id']}  {job['status']:9} {job.get('by', ''):28} {job.get('why', '')[:48]}")
     return OK
@@ -136,7 +151,7 @@ def cmd_wait(args):
 
 
 def cmd_cancel(args):
-    status, body = call(args.url, f"/api/agent_jobs/{args.id}/cancel", body={})
+    status, body = ask(args.url, f"/api/agent_jobs/{args.id}/cancel", allow=(404,), body={})
     if status == 404:
         note(body.get("error", "no such job"))
         return REFUSED
@@ -152,11 +167,14 @@ def submit_and_wait(args, job):
     job.setdefault("why", args.why or "")
     if args.max_s:
         job["max_s"] = args.max_s
-    job_id = new_id()
-    status, body = call(args.url, "/api/agent_jobs", body={"id": job_id, **job})
+    job.setdefault("id", new_id())
+    status, body = call(args.url, "/api/agent_jobs", body=job)
     if status >= 400:
         note(body.get("error", f"refused ({status})"))
         return REFUSED
+    # The bot's own id wins: a job file may carry one, and then the generated
+    # id would be waited on for ever (CodeRabbit).
+    job_id = body.get("job", {}).get("id") or job["id"]
     note(f"queued {job_id}; waiting up to {args.timeout:.0f}s "
          f"(the bot keeps playing until the job's turn)")
     return wait_for(args, job_id)
@@ -167,8 +185,8 @@ def wait_for(args, job_id):
     job = None
     while True:
         left = deadline - time.monotonic()
-        status, body = call(args.url, f"/api/agent_jobs/{job_id}"
-                            f"?wait={max(0.0, min(WAIT_CHUNK_S, left)):.0f}")
+        status, body = ask(args.url, f"/api/agent_jobs/{job_id}"
+                           f"?wait={max(0.0, min(WAIT_CHUNK_S, left)):.0f}", allow=(404,))
         if status == 404:
             note(body.get("error", "no such job"))
             return REFUSED
@@ -252,6 +270,9 @@ def main(argv=None):
         return args.run(args)
     except Unreachable as exc:
         note(f"the bot did not answer ({exc}). Is it running?")
+        return UNREACHABLE
+    except ServerError as exc:
+        note(f"the bot answered with an error: {exc}")
         return UNREACHABLE
 
 

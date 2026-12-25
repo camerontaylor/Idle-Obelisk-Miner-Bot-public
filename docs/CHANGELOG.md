@@ -41,7 +41,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   job interrupted by a restart stayed `queued` for ever; a repeated submit of
   an id that had already run started it again; and the workflow's Auto switch
   did not stop jobs, because a feature-origin trigger skips the engine's Auto
-  check. All three are fixed, with tests.
+  check. Also: a failed scroll read as "the end of the list", `max_s` was only
+  checked between steps (a `wait` or a poll could overrun it), the CLI treated
+  a 500 or 503 as an empty answer, and `run FILE` waited for the wrong id when
+  the file carried its own. All fixed, with tests.
 - Verified: 46 tests in `tests/test_agent_jobs.py` on recorded frames
   (`OBELISK_NO_DEVICE=1`), plus `test_workflow*`, `test_triggers`,
   `test_settings_patch_api`, `test_dashboard_security` and `test_config_safety`

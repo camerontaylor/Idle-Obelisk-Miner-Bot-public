@@ -104,8 +104,12 @@ def validate(job):
     checked = []
     for i, step in enumerate(steps):
         page = _validate_step(step, f"steps[{i}]", page, checked)
+    waits = sum(step.get("seconds", step.get("timeout_s", 0.0)) or 0.0 for step in checked)
+    max_s = _number(job.get("max_s"), "max_s", 1, MAX_S_LIMIT, DEFAULT_MAX_S)
+    if waits > max_s:
+        _fail(f"the job's own waits add up to {waits:.1f}s, more than max_s {max_s:.0f}s")
     return {"by": by, "why": why,
-            "max_s": _number(job.get("max_s"), "max_s", 1, MAX_S_LIMIT, DEFAULT_MAX_S),
+            "max_s": max_s,
             "expires_s": _number(job.get("expires_s"), "expires_s", 30, 86400, DEFAULT_EXPIRES_S),
             "steps": checked}
 
@@ -415,6 +419,10 @@ class _Run:
             raise JobStop("no screenshot")
         return img
 
+    def left(self):
+        """Seconds the job may still spend."""
+        return max(0.0, self.deadline - time.monotonic())
+
     def check(self):
         if self.io.get("cancelled") and self.io["cancelled"]():
             raise JobStop("cancelled")
@@ -430,8 +438,15 @@ class _Run:
 
     def poll(self, predicate, timeout_s):
         from core.poll import poll_frames
-        return poll_frames(self.io["screen"], predicate, timeout_s, step_s=0.15,
-                           sleep=self.io["sleep"], cancelled=self.io.get("cancelled"))
+        self.check()
+        img, matched = poll_frames(self.io["screen"], predicate, min(timeout_s, self.left()),
+                                   step_s=0.15, sleep=self.io["sleep"],
+                                   cancelled=self.io.get("cancelled"))
+        if not matched:
+            # A deadline that passed while polling is the reason, not "the page
+            # did not open": the job gets the message that explains it.
+            self.check()
+        return img, matched
 
     # -- steps ------------------------------------------------------------
     def goto(self, step):
@@ -533,7 +548,8 @@ class _Run:
         area = entry["scroll"]
         for _ in range(6):           # to the top first: finger down = list up
             self.check()
-            scroll("down", area=area, speed="fast")
+            if not scroll("down", area=area, speed="fast"):
+                raise JobStop("a scroll failed on the way to the top of the list")
             self.io["sleep"](0.25)
         previous = None
         for frame_no in range(1, step["max_frames"] + 1):
@@ -547,17 +563,22 @@ class _Run:
             self.capture(step, img, suffix=f"-{frame_no}")
             previous = img
             if frame_no < step["max_frames"]:
-                scroll("up", area=area, speed="mid")
+                # A failed scroll must not read as "the list ended": the next
+                # unchanged frame would close the scan as complete (CodeRabbit).
+                if not scroll("up", area=area, speed="mid"):
+                    raise JobStop(f"a scroll failed after {frame_no} frame(s); the scan is partial")
         self.record["captures"][-1]["end_of_list"] = False
         self.log(f"[JOB] scroll_capture: stopped at max_frames {step['max_frames']}")
 
     def call_workflow(self, step):
+        # A reader runs to its own end: `max_s` binds before and after it, not
+        # inside it (arch_read takes ~20 s; docs/AGENT_JOBS.md).
         if not self.io["call_workflow"](step["target"]):
             raise JobStop(f"the reader '{step['target']}' failed; see the log above")
         self.page, self.confirmed = None, False
 
     def wait(self, step):
-        self.io["sleep"](step["seconds"])
+        self.io["sleep"](min(step["seconds"], self.left()))
 
     def wait_stable(self, step):
         previous = [self.screen()]
@@ -567,7 +588,7 @@ class _Run:
             previous[0] = img
             return same
 
-        self.poll(still, step["timeout_s"])
+        self.poll(still, min(step["timeout_s"], self.left()))
 
     # -- the run ----------------------------------------------------------
     def go(self):
@@ -585,6 +606,7 @@ class _Run:
                 self.record["failed_step"] = f"{number} ({step['type']})"
                 raise stop
             self.record["steps_done"] = number
+            self.check()             # also after the last step: the lock is given back on time
 
 
 class _Yield(Exception):

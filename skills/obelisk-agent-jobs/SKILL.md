@@ -42,7 +42,7 @@ its way in, so there is no session to keep open.
 ## 3. Read the answer
 
 - `status` `done` (exit 0), `failed` (1), refused before queueing (2),
-  **still waiting (3)**, bot unreachable (4).
+  **still waiting (3)**, bot unreachable or answering with an error (4).
 - **Exit 3 is not a failure.** Run `python3 tools/agent_job.py wait <id>`
   later. Never submit the job again: it is still in the queue. If the bot is
   paused, the owner is probably playing by hand — leave it queued and say so.
