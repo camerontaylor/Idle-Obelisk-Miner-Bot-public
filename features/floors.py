@@ -638,6 +638,49 @@ def sign_map(img_bgr, offset=0, unknown=None):
     return out
 
 
+# The floor panel's tab content animates in: the tab button turns green (and
+# `_show_tab` returns) before the list has finished drawing. On such a frame
+# another element overlaps a sign box, a box is clipped to a sliver, or a box
+# is missing altogether. Live 2026-12-25: 10 of 43 sign reads had unread
+# glyphs, the overlaid ones scoring 0.61-0.76 against the right sign where a
+# settled glyph scores >= 0.97, and two of those reads listed 13 star floors
+# instead of 14. The Currencies panel behaves the same way and already waits
+# for a settled frame (features/currency_panel.py settled_frame).
+SIGN_SCAN_Y = (int(FLOOR_ROW0_Y) - 25, int(FLOOR_ROW0_Y + FLOOR_ROWS * FLOOR_PITCH) + 25)
+SIGN_SETTLE_S = 1.0        # at most; then the last frame is read as before
+SIGN_SETTLE_STEP_S = 0.12
+
+
+def sign_columns_same(a, b):
+    """True when two frames draw the sign columns identically (the strips the
+    zodiac boxes live in, not the whole panel: the zone banners next to them
+    hold animated artwork)."""
+    if a is None or b is None or a.shape != b.shape:
+        return False
+    y1, y2 = SIGN_SCAN_Y
+    return all(np.array_equal(a[y1:y2, x1:x2], b[y1:y2, x1:x2]) for x1, x2 in SIGN_X)
+
+
+def settled_sign_frame(screen, sleep, first=None):
+    """A frame of the open floor panel tab whose sign columns are unchanged
+    from the frame before, so its boxes are fully drawn.
+
+    Falls back to the last frame seen (or `first`) when nothing settles within
+    SIGN_SETTLE_S, so a panel that never stands still is read exactly as it
+    was before this wait existed. READ ONLY: never taps."""
+    last = [first]
+
+    def same(img):
+        before, last[0] = last[0], img
+        return sign_columns_same(before, img)
+    img, settled = poll_frames(screen, same, SIGN_SETTLE_S, step_s=SIGN_SETTLE_STEP_S, sleep=sleep)
+    if settled:
+        return img
+    bot_log(f"[FLOORS] the panel's sign columns were still being drawn after "
+            f"{SIGN_SETTLE_S:.1f}s; reading them anyway", "TXT")
+    return last[0] if last[0] is not None else first
+
+
 def _blobs(mask, roi, w=(60, 130), h=(30, 50), area=1500):
     x1, y1, x2, y2 = roi
     sub = np.zeros(mask.shape, np.uint8)
@@ -2891,6 +2934,7 @@ def _world_signs(screen, tap, sleep, world, names=None):
     img = _show_tab(screen, tap, sleep, world)
     if img is None:
         return None
+    img = settled_sign_frame(screen, sleep, img)
     if not world_has_floors(img):
         return []
     try:   # the latest panel, for checking the sign read by eye
@@ -2931,6 +2975,7 @@ def _read_sign_panel(screen, tap, sleep):
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return None, 1
+    img = settled_sign_frame(screen, sleep, img)
     floors = sign_floors(img)
     names = sign_map(img)
     # World 2 too, unless it is known not to be reached (a locked tab reads as

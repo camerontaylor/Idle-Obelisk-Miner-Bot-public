@@ -19,6 +19,25 @@ def frame(name):
     return img
 
 
+
+def _mid_animation(img):
+    """`img` with two cells replaced by crops the live bot saved while the tab
+    was still being drawn (tests/data/floors/sign_*.png): floor 51's aquarius
+    box clipped to a sliver, floor 58's leo box overlapped by another element.
+    """
+    out = img.copy()
+    for floor, name in ((51, "sign_clipped_aquarius.png"), (58, "sign_overlaid_leo.png")):
+        row, col = (floor - 43) // 2, (floor - 43) % 2
+        y = int(round(floors.FLOOR_ROW0_Y + row * floors.FLOOR_PITCH))
+        x1, x2 = floors.SIGN_X[col]
+        cell = np.s_[y - 25:y + 25, x1:x2]
+        ys, xs = np.nonzero(zodiac.teal_mask(out[cell]))
+        top, left = y - 25 + ys.min(), x1 + xs.min()
+        out[cell] = out[y - 25, x1]                      # the panel behind the box
+        crop = frame("floors/" + name)
+        out[top:top + crop.shape[0], left:left + crop.shape[1]] = crop
+    return out
+
 class SignReadTest(unittest.TestCase):
     def test_world1_signs(self):
         img = frame("floors/floor_panel_world1_signs_3_9_22.png")
@@ -328,6 +347,46 @@ class MaxedSignTest(unittest.TestCase):
         self.assertTrue(floors._floor_maxed(46, maxed))
         self.assertFalse(floors._floor_maxed(69, maxed))
 
+    def test_a_frame_caught_while_the_tab_draws_loses_signs(self):
+        """The defect, from two crops the live bot saved on 2026-12-25: an
+        element overlapping the box (leo, scored 0.73) and a box clipped to a
+        9 px sliver (aquarius). Both read as "?"."""
+        good = frame("floors/floor_panel_world2_orion_67.png")
+        mid = _mid_animation(good)
+        self.assertEqual(floors.sign_map(good, 42)[51], "aquarius")
+        self.assertEqual(floors.sign_map(good, 42)[58], "leo")
+        drawing = floors.sign_map(mid, 42)
+        self.assertIsNone(drawing[51])
+        self.assertIsNone(drawing.get(58))
+        self.assertFalse(floors.sign_columns_same(good, mid))
+        self.assertTrue(floors.sign_columns_same(good, good.copy()))
+
+    def test_the_sign_read_waits_for_the_tab_to_finish_drawing(self):
+        good = frame("floors/floor_panel_world2_orion_67.png")
+        frames = iter([good, good.copy()])
+        names = {}
+        with mock.patch.object(floors, "_show_tab", return_value=_mid_animation(good)), \
+                mock.patch.object(floors.cv2, "imwrite"):
+            out = floors._world_signs(lambda: next(frames), None, lambda _s: None, 2, names)
+        self.assertEqual(names, {45: "ophiuchus", 50: "pisces", 51: "aquarius", 58: "leo",
+                                 59: "scorpio", 67: "orion"})
+        self.assertIn(67, out)
+
+    def test_a_panel_that_never_stands_still_is_still_read(self):
+        """The wait must never cost a read: it falls back to the last frame,
+        which is what the reader used before the wait existed."""
+        good = frame("floors/floor_panel_world2_orion_67.png")
+        mid = _mid_animation(good)
+        frames = iter([mid, good] * 12)
+        names, logged = {}, []
+        with mock.patch.object(floors, "_show_tab", return_value=good), \
+                mock.patch.object(floors, "bot_log", lambda m, *a: logged.append(m)), \
+                mock.patch.object(floors.cv2, "imwrite"):
+            out = floors._world_signs(lambda: next(frames), None, lambda _s: None, 2, names)
+        self.assertTrue(out)
+        self.assertEqual(names[67], "orion")
+        self.assertTrue(any("still being drawn" in m for m in logged), logged)
+
     def test_world3_signs_are_read_with_their_floor_numbers(self):
         """Orion also shows on 73 and 75. No frame with it there yet: its icon
         is pasted beside floor 73 of a real World 3 tab."""
@@ -340,7 +399,7 @@ class MaxedSignTest(unittest.TestCase):
         names = {}
         with mock.patch.object(floors, "_show_tab", return_value=panel), \
                 mock.patch.object(floors.cv2, "imwrite"):
-            self.assertEqual(floors._world_signs(None, None, None, 3, names), [73])
+            self.assertEqual(floors._world_signs(lambda: panel, None, lambda _s: None, 3, names), [73])
         self.assertEqual(names, {73: "orion"})
 
     def test_world3_is_read_only_when_reached_and_allowed(self):
