@@ -173,14 +173,15 @@ Ruled out from that capture: the coordinate (the tap went to 730,490; the
 button's red box was x 658-801, y 445-541, centre 729,493), the lit test (mean
 red 141, and epic 222 against a cost of 18.66), and the list still moving (it
 had been still for ~1.5 s). Navigation taps in the same run worked, so it is
-specific to that button. An Archaeology run was in progress at the time
-(Stage 21, abilities on Auto), which is not known to block a purchase but is
-worth recording.
+specific to that button. An Archaeology run was in progress at the time (Stage 21, abilities on Auto),
+but that is not a candidate: the owner confirms a dig is always running and
+buys these rows by hand while it is.
 
 Still unknown, and what the next run's saved frames should settle: whether the
 press was simply too short (the adb minimum is 100 ms; a hold-to-buy button
 would want more) or whether the press opened something the reader does not
-know. Until a live buy is confirmed, treat the buy path as unproven; the stat
+know. Note that a plain tap does buy on other screens — `star_levels` buys a
+star level with one — so whatever this is, it is particular to these rows. Until a live buy is confirmed, treat the buy path as unproven; the stat
 path has not been tried at all.
 
 ## Open items

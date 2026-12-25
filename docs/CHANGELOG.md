@@ -23,7 +23,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   x 658-801, y 445-541, centre 729,493), the lit test (mean red 141, cost
   18.66 against 222 epic), the list still moving (still for ~1.5 s) and the
   tap mechanism (navigation taps in the same run worked). An Archaeology run
-  was in progress (Stage 21); whether that blocks a purchase is not known.
+  was in progress (Stage 21), but the owner confirms a dig always is and buys
+  these rows by hand during one, so that is not a candidate. A plain tap does
+  buy elsewhere (`star_levels`), so it is particular to these rows.
 - Change: a row that does not take is pressed once more at
   `BUY_RETRY_HOLD_MS` 320 ms (the adb minimum is 100 ms) and then left alone,
   and the frames of both attempts are saved to
