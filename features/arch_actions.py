@@ -58,6 +58,15 @@ BUY_WAIT_S = 2.5                   # how long a bought level may take to show
 # (temp/archaeology/apply_frames/20261225_211639/note.json). So the proven
 # hold is now the first press, and the retry is longer still. The stat +/-
 # buttons are not affected: the 21:34 run moved a point on one plain press.
+# A prestige resets the game to floor 1 and the menus are unreachable while
+# it happens, so a tick that lands in the seconds after one reads a page in
+# transition. Live 2026-12-26: the 00:18:24 tick came 18 s after a prestige
+# and read both fragment balances as '?', and the 00:49:26 tick came 14 s
+# after one and failed with "Archaeology Upgrades list did not show". Before
+# tonight the account had not prestiged for 9.9 days, so a 1800 s timer never
+# collided with anything; pets cycles of 21-31 minutes sit close enough to 30
+# that the tick keeps landing just after one.
+PRESTIGE_QUIET_S = 150
 BUY_HOLD_MS = 320
 BUY_RETRY_HOLD_MS = 640
 FRAMES_KEEP = 3
@@ -640,6 +649,19 @@ def _rates(prev, result):
     return out
 
 
+def since_prestige(now=None):
+    """Seconds since the game last prestiged, or None when that is unknown or
+    nothing has prestiged yet. None means "no reason to wait", not "wait"."""
+    try:
+        from features import run_tracker
+        at = float(run_tracker.prestiged_at() or 0.0)
+    except Exception:
+        return None
+    if at <= 0:
+        return None
+    return max(0.0, (now if now is not None else time.time()) - at)
+
+
 def due(now=None, out_dir=None):
     """(True/False, why) for the accrual tick: has the plan work to do and is
     the time the last run worked out reached? A changed plan is always due."""
@@ -649,6 +671,15 @@ def due(now=None, out_dir=None):
         return False, "the plan is switched off"
     if not plan["buys"] and plan["split"] is None:
         return False, "the plan is empty"
+    # Before the accrual checks, because "no run yet" and "the plan changed"
+    # return True unconditionally: the 00:49:26 tick was due on "the plan
+    # changed" and walked straight into a game that had prestiged 14 s earlier.
+    # A manual Run is not affected, since the step only consults due() on the
+    # timer path.
+    since = since_prestige(now)
+    if since is not None and since < PRESTIGE_QUIET_S:
+        return False, (f"a prestige {since:.0f}s ago: the menus are not reachable "
+                       f"for {PRESTIGE_QUIET_S}s after one")
     last = previous(out_dir)
     if not last:
         return True, "no run yet"
