@@ -2415,7 +2415,16 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
     strict = bool(step.get("strict_order", False))
     hidden_maxed = bool(step.get("hidden_maxed", False))
-    next_row = (60, 290)  # where the next row's button sits, relative to a row centre
+    # Where the next row's locked label sits, relative to a row centre. The
+    # normal row pitch on the Contracts page is 189 px, but a section header
+    # ('World 2 Upgrades') between two rows pushes the next label to dy=270,
+    # and need_previous_tpl is 61 px tall, so it spans 816..876 below a label
+    # at 576 and did not fit a window ending at cy+290. An @unlock row read
+    # 'below = False' as 'the next row is open already' and was walked past
+    # untapped: that is why 10x Craft Chance, the last World 1 row, stayed at
+    # 0/6 with 21k contract points banked (owner 2026-12-26). 340 clears the
+    # header gap and still excludes the row after next (dy 378, bottom 408).
+    next_row = (60, 340)
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
     seen = set()        # entries whose label was on screen since the last scroll-free tap

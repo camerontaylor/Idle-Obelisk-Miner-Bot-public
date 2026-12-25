@@ -11,6 +11,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The last World 1 contract row was skipped, not unaffordable (branch `runtime`)
+
+- Owner 2026-12-26: "There are 875 contracts complete and 21k contract
+  currency. It just isn't buying the last row on w1 despite that." The
+  template re-cut in the entry below made `buy_rows` identify the row
+  correctly, but the walk still never bought 10x Craft Chance (0/6, cost 51),
+  so Bomb Damage Per Contract Complete stayed locked and `strict_order` ended
+  every pass there.
+- Cause, in `_step_buy_rows` (`features/workflows.py`): an `@unlock` entry is
+  only tapped while the row below it still shows `need_previous_tpl`, searched
+  in a window `cy+60 .. cy+290`. The normal Contracts row pitch is 189 px, but
+  the "World 2 Upgrades" section header between 10x Craft Chance and Bomb
+  Damage pushes the next locked label to dy=270; the template is 61 px tall,
+  so it spans 816..876 below a label at cy=576 and did not fit a window ending
+  at 866 — 10 px short. `below = False` reads as "the next row is open
+  already", so the row was walked past untapped even though `_row_state`
+  returned `lit`. The 21k balance was never the constraint.
+- Change: the window is now `cy+60 .. cy+340`. That clears the
+  header gap and still excludes the row after next, whose label sits at dy=378
+  and spans to 408.
+- Verified: measured on the live captures `temp/agent_jobs/1226-0847-71a` and
+  `1226-0833-efd`. Before, `craft_10x_chance` at cy=576 read `state=lit` with
+  `below290=False`; after, `below340=True dy=270`. The over-reach check also
+  passes: `upgrade_bar_costs` at cy=708 still reads `below340=False`, because
+  the row beneath it is unlocked and the next locked label is at dy=418.
+  Tests: 341 OK (`tests.test_upgrade_rows tests.test_workflow_engine
+  tests.test_workflow_safety tests.test_vision tests.test_autoplay`).
+- Not yet verified in game: that a live pass taps 10x Craft Chance and the
+  walk then reaches Base Game Speed.
+
 ### Contracts buying stopped at the first World 2 row (branch `runtime`)
 
 - Owner 2026-12-26: "Fix contracts purchasing. Seems to stop at w2 contract
