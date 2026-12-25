@@ -514,6 +514,20 @@ conditions read these values.
   uptime is a permanent sum even after hourly pruning. The amount per Freebie
   comes from configuration, not a measurement of the actual game balance.
   Lifecycle, legacy migration and verification: [Statistics](STATISTICS.md).
+- **Agent jobs:** a short, read-only visit to a game page that an agent
+  submits (`POST /api/agent_jobs`, `tools/agent_job.py`), run by the shipped
+  `agent_jobs` workflow one job per run: the same trigger queue, action lock
+  and pause rule as any other workflow, so the bot is not paused for it.
+  `config/screens.py` holds the page table (how to open each page, the marker
+  that proves it is open, its named taps, scroll strip and no-tap boxes).
+  Steps: `goto`, `tap_named`, `tap_seen` (tap a rectangle an earlier capture
+  shows, if it is still there and is the only one of its kind), `capture`,
+  `scroll_capture`, `call_workflow` (readers only), `wait`, `wait_stable`.
+  Jobs look and never spend: no raw tap step, buy columns are no-tap boxes,
+  Cloud, the obelisk and the event are out of reach, and the gem count is
+  recorded before and after. A page without a marker of its own is reported
+  `page_confirmed: false` and is never tapped. Captures and `result.json` go
+  to `temp/agent_jobs/<id>/`. Design and rules: [AGENT_JOBS.md](AGENT_JOBS.md).
 - **Operation:** ADB reconnection, screenshot viewer, log streaming/filtering,
   rotating file log, and restart through the dashboard or tray.
 
@@ -1565,6 +1579,11 @@ journal as the legacy reverse-shadow value.
   carry the new fields.
 
 ## Guidance for Future Development and Verification
+
+To see what a game screen looks like while the bot runs, submit an agent job
+(`python3 tools/agent_job.py look PAGE --why "..."`) rather than pausing the
+bot: it navigates and captures under the bot's own action lock and comes back
+to the mine. Pausing is for what a job cannot do.
 
 The screenshot layer was hardened on 2026-10-23. All captures remain full-device
 emulator screenshots. Each capture and retry uses its own Android file with a

@@ -155,6 +155,7 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - Archaeology fragment income, measured (2026-12-26, from the balances in three clean `temp/archaeology/apply_*.json` records at 23:08, 00:18 and 02:35): **legendary ~19.6/h** (55.2 -> 77.9 -> 123.0) and **mythic ~5.5/h** (2.7 -> 8.9 -> 21.6), each consistent to within 2% across both gaps. At level 52-57, stage 32-39 and the 18/13/1/0/25 split, so they are a before-figure if the split changes. On these rates row 30's next level (~140 legendary) is about an hour away and row 36's (~47 mythic) about four and a half hours; the full ladders are 47 h and 137 h. Earlier reads from the same files are not usable: the 21:16-21:34 ones predate the `KeyError: 'row'` fix and are not monotonic, and the 00:49 record has no balances at all because the run failed before the header could be read.
 - The floor panel's tab content animates in (2026-12-25, from crops the bot saved): the world tab button turns green before its list is drawn, and a frame caught in between shows a sign box overlapped by another element (the glyph still matches its own sign best, 0.61-0.76, against >= 0.97 settled), clipped to a 9-15 px sliver, or missing, so the floor is left out of the star floor list. The Currencies panel does the same (`currency_panel.settled_frame`). Any reader of either panel must wait for two frames that draw the same thing; `floors.settled_sign_frame` does it for the sign columns.
 - Buying star levels (in game 2026-12-25): the Stars tab row of a star below its cap has its balance and a red button with the cost of the next level, in stars of that sign only; one tap buys one level, the surplus stays, the level text changes at once and the row flashes for under a second. At the cap the row disappears and the rows below move up (rows are 407 px apart, the list drifts after a swipe and scrolls past its end). The header above the list is fixed and its "Discover New Star" button (3,500 gems that day) is in the same column as the Buy buttons. Costs grow by a fixed factor per level (Aries 1.25, Scorpio 1.15, Aquarius 1.4, Pisces 1.69, Ophiuchus 1.8, Leo 3) and match the wiki's Stars table (read 2026-12-25; `game/star_costs.py`). Above base cap + 2 the wiki's costs jump by orders of magnitude for most signs.
+- A star's level and the bought level caps are **permanent**: a prestige does not reset them, so an export taken before the last prestige still answers for them (`game_data.export_permanent`), while `export()` withholds it by design (owner 2026-12-19). Reading them the run-scoped way is what made star chasing park on maxed stars on 2026-12-26: between a prestige and the next hourly export - most of a 15-30 minute pets run - `maxed_signs()` was empty and `pick_sign()` had nothing to skip. The game-side cross-check is the one above: the Stars tab lists only the stars below their cap, so if the tab shows one star and the bot is parked on another, the bot's level data is missing rather than wrong.
 - Labelling a new sign glyph needs no capture of your own: the bot saves unmatched glyph crops to `temp/zodiac_unknown/f<floor>_<stamp>.png` in exactly the template format, so copying one into `images/floors/signs/<name>.png` labels it (Ophiuchus done this way 2026-12-24 from a floor-52 crop; it then matched a floor-48 crop at 0.983). A sign is only loaded as a template when it is also in `zodiac.SIGNS`.
 - Sagittarius (purple arrow, floor 46 on 2026-12-18) is at its base cap 15 and stayed there from 04:13 to 18:18 although parked on: maxed. No star reads above its base cap, so no cap bonus is seen yet. `zodiac.maxed_signs()` uses the base caps; a bought cap bonus would need `BASE_CAPS` raised.
 
@@ -1830,11 +1831,16 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   `read_floor_panel`, `read_sell_rows`). This caught the missing Demonite icon.
 - Live checks: never send own ADB taps or swipes while the bot runs, even
   when `/api/state` shows the lock free; a check is not a lock (a stray tap hit
-  "Setup Pins" twice on 2026-11-23). Screenshots are fine. To look at a page,
-  submit an agent job (`python3 tools/agent_job.py look PAGE --why ...`,
-  docs/AGENT_JOBS.md): it navigates and captures inside the bot's own queue and
-  lock, so the bot need not be paused. For other taps use a workflow run
-  (`wf_run:<slug>`) or ask the user to pause the bot.
+  "Setup Pins" twice on 2026-11-23). Screenshots are fine. **To look at a page,
+  submit an agent job** (`python3 tools/agent_job.py look PAGE --why "..."`,
+  docs/AGENT_JOBS.md): it navigates, captures and comes back to the mine inside
+  the bot's own queue and action lock, so nothing is paused and the bot keeps
+  playing; `pages` first, because a reader may already save what you want.
+  `--seen` taps something that has no name yet, if the rectangle you framed in
+  an earlier capture is still there. For a tap a job cannot make, use a
+  workflow run (`wf_run:<slug>`). Asking the owner to pause is the last
+  resort, not the first move: a pause stops automation until someone resumes
+  it, while a job holds the lock for a few seconds.
 - Workflow dry run: load the edited definitions and run `_run_workflow` from `features/workflows.py` with the test fixture of `tests/test_screenshot_consumers.py` and a `find_template` mock that decides per template name; this checks branches and aborts without ADB.
 - Watching a run: poll `/api/screenshot` (read-only) once a second after the run's `starting` log line.
 - Logs: `bot.log` in the project root, rotated to `bot.log.1..3` at 5 MB (2 MB until 2026-11-24 held only about 1.5 h, 63% of it screenshot lines).

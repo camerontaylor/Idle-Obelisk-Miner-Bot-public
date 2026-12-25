@@ -424,7 +424,9 @@ BlueStacks, which has no such API).
 - The scrcpy viewers (`obelisk-screen`, `saturn-scrcpy`) still show the
   screen, but Android drops their clicks while the bot holds a gRPC touch,
   for example the transmute hold ("Dropping event because a pointer for
-  device 3 is already down" in logcat, 2026-12-22). Pause the bot first.
+  device 3 is already down" in logcat, 2026-12-22). Pause the bot first - or,
+  if you only want to see a screen, submit an agent job instead and leave the
+  bot running (docs/AGENT_JOBS.md).
 
 ## Settings
 

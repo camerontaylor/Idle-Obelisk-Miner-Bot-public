@@ -12,7 +12,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
-
 ### Archaeology: a level's cost comes off the ladder, and a failed run no longer blinds the next one
 
 * **Problem.** Two defects found while reporting the plan's status on
@@ -38,7 +37,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   newest one that actually read the balances, and `apply_plan` times itself
   off that instead of off `previous()`. The "no estimate" reason is now one
   of two distinct sentences rather than an "or" covering both.
-* **Commit.** `6a5f4311`, PR #178.
+* **Commit.** `COMMIT`, PR #PR.
 * **Verified.** 92 tests in `tests/test_arch_plan.py`, 222 across
   `test_arch_plan`, `test_archaeology`, `test_config_safety`,
   `test_workflow_engine` and `test_workflow_safety`. The ladder was checked
@@ -50,6 +49,45 @@ Local, unversioned changes (`config/user_workflows.json`,
 * **Not verified.** No live run has exercised either path yet: row 30 needs
   ~140 legendary and held 123 at 02:35, so the first buy is about an hour of
   accrual away at the measured 19.6/h.
+
+### Star chasing parked on maxed stars, because a star's level was read as run data (branch `fix/star-maxed-permanent`)
+
+- Owner 2026-12-26: "Look into star tracking behaviour. Seems to be chasing a
+  maxed out star. There is only 1 new star to be tracked." Correct on both
+  counts. Floor 41 carried Cancer at 21/21 and the bot parked on it at
+  02:31:14 (`[DECIDE] pets | star park floor 41`); of the fourteen stars only
+  Orion (level 2 of 21) still had levels to gain.
+- Cause: `zodiac.maxed_signs()` and `cap_bonus()` read the star levels through
+  `game_data.export_with_mtime()`, and `export()` withholds any export taken
+  before the last prestige (owner 2026-12-19: data from before it counts as
+  missing). That rule is right for run values and wrong for a star's level,
+  which a prestige does not reset. With the export withheld, `maxed_signs()`
+  returned an empty set, `pick_sign()` filtered nothing, and every star floor
+  looked worth parking on.
+- A latent trap that the prestige work made permanent: the export is hourly
+  and the pets runs to level 180 prestige every 15-30 minutes, so the filter
+  was off for most of every run. Before those runs the account went 9.9 days
+  without a prestige and the filter always worked. Confirmed against the live
+  00:50 export and the 02:25:50 prestige: `maxed_signs()` empty, while the
+  permanent read named all thirteen maxed signs and left only Orion.
+- `levels()` and `cap_bonus()` now read through the new
+  `game_data.export_permanent()`, which counts a pre-prestige export. Star
+  *buying* was never affected: `features/star_levels.py` already read
+  `permanent_levels()`, which is why it kept collecting for Orion correctly
+  throughout. Those two functions stay as the names that feature reads, now
+  thin wrappers, so the two paths can no longer disagree.
+- `web/resources.py` shows star levels from the same reader, so the dashboard
+  stops blanking them after every prestige as well.
+- Verified: `tests/test_zodiac.py` gains `PreviousRunsExportTest`, which
+  writes the real 00:50 array behind a pre-prestige export and asserts the
+  thirteen are maxed, floor 41 is skipped and Orion's floor 67 is taken. It
+  fails without the change (`sign_maxed(41)` returns False, 2 failures and 1
+  error). `tools/run_tests.sh tests.test_zodiac tests.test_game_data
+  tests.test_star_levels` (90 tests) and ten further files covering floors,
+  targets, archaeology and resources (436 tests) are green.
+- Not verified yet: that the live bot stops parking on maxed floors. It needs
+  the deploy, and then a run where a star floor and an Orion floor are both in
+  reach.
 
 ### Archaeology: the accrual tick defers while the game is resetting after a prestige (branch `fix/arch-prestige-guard`)
 
@@ -93,6 +131,40 @@ Local, unversioned changes (`config/user_workflows.json`,
   and the first is the one that found this. Two of the new tests fail with
   the guard removed, including the one that pins the ordering against a
   changed plan.
+
+## 2026-12-26
+
+### Agent jobs are the advice now, not a pause (docs only)
+
+- Owner 2026-12-26: "Replace the advice to using this mechanic as needed for
+  information."
+- Every place that told an agent to pause the bot in order to *look* at a
+  screen now points at an agent job first: `AGENTS.md` (the live-checks rule
+  agents read before touching the bot), `docs/PROJECT_CONTEXT.md` (feature
+  list and the verification guidance), `docs/DEVELOPMENT_NOTES.md` (the
+  verification methods list, where a pause is now named as the last resort
+  rather than the first move), `docs/ARCHAEOLOGY.md` (the optimizer re-run
+  recipe, which told the reader to pause and send adb taps at coordinates;
+  it now runs `arch_read` through a job, or asks for the screens with
+  `look archaeology --tap ...`), and `docs/GRPC_MODE.md` (where pausing was
+  advised only because scrcpy clicks are dropped during a gRPC touch).
+- Left alone on purpose: the places where a pause is the right answer anyway
+  (a rollback, a deploy, the restart script), and the dated records of
+  readings that were taken with the bot paused, which are history and not
+  advice.
+- `docs/PROJECT_CONTEXT.md` also gained an "Agent jobs" entry in the feature
+  list, which it was missing.
+- Review (CodeRabbit on PR #176) found the Archaeology recipe disagreeing with
+  itself, which predates this change: steps 4-6 ran the optimizer on the
+  hand-edited profile block while step 2 said the read file was what it used,
+  and nothing told the reader to check that the read job had actually
+  succeeded (`--from-game` loads the previous read without noticing). The
+  steps now pass `--from-game`, step 3 covers only what a read cannot see
+  (`CARDS`, `AXOLOTL`, `BLOCK_BONKER`, `ARCH_ABILITY_CARD`), and step 2 says
+  to check the job said `done` first. Verified against the tool by running
+  `--from-game check` on saturn: it prints `profile from <path>` and
+  `profile read <timestamp> (game): ...`, which is the line the recipe now
+  tells the reader to check.
 
 ## 2026-12-25
 
