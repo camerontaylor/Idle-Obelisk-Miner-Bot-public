@@ -1231,12 +1231,20 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    to `~/scratch/IoM-Arch-Optimizer-Web` (or pass `--engine` / set
    `ARCH_OPTIMIZER`). Pure Python, no install. Last used at commit 7de0f2d;
    after a `git pull`, re-check step 4.
-2. **Read the game** (owner asks, or the owner sends screenshots). Do not
-   pause the bot: `python3 tools/agent_job.py read arch_read --why "..."`
-   queues the reader in the bot's own queue and lock, and it writes the whole
-   profile to `temp/archaeology/latest.json`, which is what `--from-game`
-   below takes. For something the reader does not cover, ask for the screen
-   itself: `python3 tools/agent_job.py look archaeology --tap idols --scroll
+2. **Read the game.** Do not pause the bot:
+   `python3 tools/agent_job.py read arch_read --why "..."` queues the reader
+   in the bot's own queue and lock, and it writes level, highest stage,
+   upgrade rows and the stat split to `temp/archaeology/latest.json`.
+   **Check that the job said `done` (exit 0) before trusting that file.** A
+   failed job leaves the previous read in place and `--from-game` will load
+   it without noticing, so the optimizer would run on an old profile; exit 3
+   means the job is still queued (the owner is probably playing), so
+   `agent_job.py wait <id>` and do not resubmit. Which read is in use is
+   visible at both ends: `read_at` in the file, and the optimizer's own
+   first lines, `profile from <path>` followed by
+   `profile read <timestamp> (game): level N, highest stage N, current ...`.
+   For something `arch_read` does not cover, ask for the screen itself:
+   `python3 tools/agent_job.py look archaeology --tap idols --scroll
    --why "..."` (`--tap digsite | upgrades | idols | stats_popup`), then read
    the captures it prints. Both run while the bot keeps playing; a job waits
    out an owner pause rather than interrupting it. docs/AGENT_JOBS.md.
@@ -1248,22 +1256,29 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    - Upgrades tab, top: Stat Points left, Str/Agi/Per/Int/Luck. Scroll down:
      gem rows (x/level+4), Unlock New Ability, then the fragment rows.
      Flat Damage +1 (common) disappears once it is 25/25.
-3. **Update the profile** block at the top of `tools/arch_optimizer.py`:
-   `ARCH_LEVEL`, `MAX_FLOOR`, `UPGRADES` (row numbers are commented),
-   `CARDS`, `CURRENT`, `READ_ON`.
-4. **Check** `python3 tools/arch_optimizer.py check`: damage, max stamina,
+3. **Fill in what the read cannot see.** With `--from-game` the tool takes
+   `ARCH_LEVEL`, `MAX_FLOOR`, `UPGRADES` and `CURRENT` from the file, so the
+   profile block at the top of `tools/arch_optimizer.py` only has to carry
+   the rest: `CARDS` (the read's card levels are positional and currently
+   wrong), `AXOLOTL`, `BLOCK_BONKER` and `ARCH_ABILITY_CARD`. Without
+   `--from-game` the whole block is hand-set, including `READ_ON`; that is
+   the path to use when the owner sends screenshots instead.
+4. **Check** `python3 tools/arch_optimizer.py --from-game check`: damage, max stamina,
    crit, fragment gain (1 + 4% per Perception) and exp gain must match the
    game's numbers. If fragment gain is off by a 3% step, set `AXOLOTL` (Axolotl skin rank, -1 = not owned); otherwise the pet-skin rows (6-7) are
    wrong; if damage differs, an upgrade row is wrong.
-5. **Search** `nice python3 tools/arch_optimizer.py search --jobs 6` (estimated
+5. **Search** `nice python3 tools/arch_optimizer.py --from-game search --jobs 6` (estimated
    5-6 minutes with 6 jobs, 28 minutes measured single-threaded; `--target common|epic|xp` for other goals).
    It runs every split at 60 runs, then the top 40 at 3,000 runs.
 6. **Confirm** the leaders and the current build at 20,000 runs:
-   `python3 tools/arch_optimizer.py compare 27/0/6/0/0 8/6/10/0/8`. Builds
+   `python3 tools/arch_optimizer.py --from-game compare 27/0/6/0/0 8/6/10/0/8`. Builds
    are Str/Agi/Per/Int/Luck. `--set 8=3` tries an upgrade first (here the
    third ability).
-7. **Read the result.** Differences under about 1% are ties (section "How
-   Reliable"). Look for breakpoints: one Strength point can move dirt from 2
+   (`--from-game` goes before the command, not after it.)
+7. **Read the result.** Check the `profile read ...` line first: it carries
+   the timestamp of the read the run used, and anything older than step 2's
+   job means that job did not land and the run is on a stale profile.
+   Differences under about 1% are ties (section "How Reliable"). Look for breakpoints: one Strength point can move dirt from 2
    hits to 1 (Str 26 vs 27 on 2026-12-11), so check the neighbours of a
    winner and, after a respec, the in-game damage. Record the run in a
    dated "Re-run" section above and in the changelog.

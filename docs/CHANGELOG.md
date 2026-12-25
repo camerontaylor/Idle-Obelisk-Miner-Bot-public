@@ -77,6 +77,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   advice.
 - `docs/PROJECT_CONTEXT.md` also gained an "Agent jobs" entry in the feature
   list, which it was missing.
+- Review (CodeRabbit on PR #176) found the Archaeology recipe disagreeing with
+  itself, which predates this change: steps 4-6 ran the optimizer on the
+  hand-edited profile block while step 2 said the read file was what it used,
+  and nothing told the reader to check that the read job had actually
+  succeeded (`--from-game` loads the previous read without noticing). The
+  steps now pass `--from-game`, step 3 covers only what a read cannot see
+  (`CARDS`, `AXOLOTL`, `BLOCK_BONKER`, `ARCH_ABILITY_CARD`), and step 2 says
+  to check the job said `done` first. Verified against the tool by running
+  `--from-game check` on saturn: it prints `profile from <path>` and
+  `profile read <timestamp> (game): ...`, which is the line the recipe now
+  tells the reader to check.
 
 ## 2026-12-25
 
