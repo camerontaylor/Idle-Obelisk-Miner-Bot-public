@@ -65,6 +65,17 @@ and the star sign read (PR #168).
   contract tests were updated from `settle` to `expect` rather than deleted.
   With the retry and the zero-timeout fix reverted, 4 of the new tests fail.
   Full set, 18 modules.
+- Two review findings (CodeRabbit), both valid and both fixed. The first
+  exposed an inconsistency in the reasoning above: the retry is safe for the
+  workflow step *because click_template re-locates the template on a fresh
+  frame*, but `close_and_confirm` tapped a saved point without re-locating, so
+  if the first tap closed the panel and every capture then failed, the second
+  tap could land on the mine. It now takes a `relocate(img)` callback, taps
+  only the point a frame captured *now* shows, and does not retry at all
+  without one - a failed capture or a vanished target ends the attempt, which
+  is the rule `back_to_mine` already follows. The second: the fallback frame
+  taken when the poll never looked (a zero timeout) was captured and then
+  ignored, so a confirmed close was reported as a failure; it is now judged.
 - A safety policy was narrowed, deliberately, and the owner should know:
   `tests/test_verified_taps.py` enforced "only the main-menu open steps carry
   expect", under the rule *no confirm or other destructive tap is ever

@@ -132,37 +132,70 @@ CLOSE_RETRIES = 1
 CLOSE_POLL_S = 0.15
 
 
-def close_and_confirm(screen, tap, sleep, point, closed, timeout_s,
+def close_and_confirm(screen, tap, sleep, point, closed, timeout_s, relocate=None,
                       retries=CLOSE_RETRIES, cancelled=None, log=None, what="the panel"):
     """Tap `point` to close something and confirm from frames that it went.
 
-    `closed(img)` says the thing is gone. The tap is retried up to `retries`
-    times, each retry judged from a frame captured after it, and the result is
-    returned rather than assumed: (ok, img, taps). `ok` False means the close
-    never took, which is the caller's problem to handle - continuing to tap is
-    what turned a stuck panel into a workflow that aborted.
+    `closed(img)` says the thing is gone. The result is returned rather than
+    assumed: (ok, img, taps). `ok` False means the close never took, which is
+    the caller's problem to handle - continuing to tap is what turned a stuck
+    panel into a workflow that aborted.
 
-    A failed capture is never treated as a closed screen (poll_frames skips it
-    and `closed` is re-checked on a real frame), so a dropped frame cannot be
-    read as success.
+    A retry never reuses `point`. It re-reads the screen through
+    `relocate(img)`, which returns the close point that frame shows or None,
+    and taps only what a fresh frame confirms is there. A failed capture, or a
+    frame that no longer shows the target, ends the attempt instead of tapping
+    blind - the rule back_to_mine follows ("a failed capture is not a page").
+    Without `relocate` there is no retry, because there would be no way to tell
+    a panel that is still open from a mine that has a button under `point`.
+
+    A failed capture is never read as a closed screen either: poll_frames skips
+    it and `closed` is re-checked on a real frame.
     """
     taps = 0
     img = None
+    target = tuple(point)
     for attempt in range(max(1, int(retries) + 1)):
         if cancelled is not None and cancelled():
             return False, img, taps
-        tap(*point)
+        tap(*target)
         taps += 1
+        # Sleep-first on purpose (the poll_frames default): a frame captured in
+        # the same instant as the tap still shows the screen before it.
         img, matched = poll_frames(screen, closed, timeout_s, step_s=CLOSE_POLL_S,
                                    sleep=sleep, cancelled=cancelled)
         if matched:
             return True, img, taps
-        if log is not None and attempt < max(1, int(retries) + 1) - 1:
-            log(f"[NAV] {what} did not close within {timeout_s:.1f}s -> tapping again")
+        if attempt >= max(1, int(retries) + 1) - 1:
+            break
+        if relocate is None:
+            break                      # no way to confirm the target: never tap twice
+        if cancelled is not None and cancelled():
+            return False, img, taps
+        fresh = screen()
+        if fresh is None:
+            if log is not None:
+                log(f"[NAV] {what}: no frame before the retry, not tapping again")
+            return False, img, taps
+        img = fresh
+        again = relocate(fresh)
+        if again is None:
+            # The target is gone. Either it closed and `closed` cannot see it,
+            # or another screen is up; tapping the old point would hit whatever
+            # is there now.
+            if log is not None:
+                log(f"[NAV] {what}: the close target is gone, not tapping again")
+            return False, img, taps
+        target = tuple(again)
+        if log is not None:
+            log(f"[NAV] {what} did not close within {timeout_s:.1f}s -> tapping {target} again")
     if img is None:
-        # poll_frames returns no frame at all when the timeout is zero, and the
-        # caller needs one to say *where* it ended rather than "no screenshot".
+        # poll_frames returns no frame when the timeout is zero, and the caller
+        # needs one to say *where* it ended rather than "no screenshot".
         img = screen()
+    if img is not None and closed(img):
+        # The fallback frame is the answer when the poll never got to look.
+        return True, img, taps
     if log is not None:
         log(f"[NAV] {what} did not close after {taps} tap(s): reporting rather than tapping on")
     return False, img, taps

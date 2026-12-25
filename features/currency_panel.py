@@ -433,10 +433,16 @@ def _close_panel(screen, tap, sleep, log, cancelled=None):
         # answer. The close now goes through ui_nav.close_and_confirm, which
         # taps again on a frame captured after the first attempt and reports
         # whether it ever took, rather than leaving the caller to infer it.
+        def _still_open(img):
+            # The retry's point comes from this frame, never from the stale one:
+            # if the panel has gone, there is no X and no tap.
+            page_now, close_now = ui_nav.locate(img)
+            return close_now if page_now in ("currency_panel", "stat_pages") else None
+
         ok, img, taps = ui_nav.close_and_confirm(
             screen, tap, sleep, close, lambda i: ui_nav.where(i) == "mine",
-            CLOSE_TIMEOUT_S, cancelled=cancelled, log=lambda m: _log(m, log),
-            what="the currency panel")
+            CLOSE_TIMEOUT_S, relocate=_still_open, cancelled=cancelled,
+            log=lambda m: _log(m, log), what="the currency panel")
         if not ok:
             _log(f"[CURRENCY] the panel was still open after {taps} close tap(s)", log)
     elif page not in ("currency_panel", "stat_pages"):
