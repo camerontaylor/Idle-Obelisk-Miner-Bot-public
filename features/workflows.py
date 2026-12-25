@@ -2463,7 +2463,14 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             if state_ == "lit" and row_taps < max_taps:
                 _log_step(f"[WF] buy_rows: '{name}'{' (unlock)' if unlock else ''} -> tap", wf)
                 x, y = _lit_buttons(img, (bx1, cy - 60, bx2, cy + 60), min_red)[0]
-                if tap(x, y, jitter=4, name=f"buy_rows:{name}"):
+                # Owner 2026-12-26: exempt from the stuck-click detector. Buying
+                # a row up to max_taps_per_row is 15-25 taps on one button by
+                # design, which is what EXCLUDED_SCOPES is for; the step bounds
+                # itself, so it cannot hammer a dead button. The taps are still
+                # recorded for the flight recorder, just not counted.
+                with stuck_guard.scope("buy_rows"):
+                    bought = tap(x, y, jitter=4, name=f"buy_rows:{name}")
+                if bought:
                     taps += 1
                 row_taps += 1
                 # 2026-12-09 20:09: a row bought to its max vanishes at once

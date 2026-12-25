@@ -66,6 +66,7 @@ EXCLUDED_SCOPES = frozenset({
     "farm_pulse",               # floors.farm_pulse (also inside exp_autofire / target_upgrade)
     "hold_and_wiggle",          # workflow step: deliberate repeated holds
     "step_repeat",              # taps 2..n of a workflow step's own count/clicks (e.g. tap_xy count=20)
+    "buy_rows",                 # workflow step: buying a row up to max_taps_per_row (owner 2026-12-26)
     "stuck_guard",              # our own recovery taps
 })
 MODES = ("off", "observe", "act")

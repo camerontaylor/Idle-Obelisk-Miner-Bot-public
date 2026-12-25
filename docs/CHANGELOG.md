@@ -11,6 +11,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### buy_rows no longer trips the stuck-click detector (branch `runtime`)
+
+- Owner 2026-12-26, asked after the fix below landed and immediately produced
+  another bundle: exempt `buy_rows` from the detector.
+- Buying a row up to `max_taps_per_row` is 15-25 taps on one button by design,
+  and the detector cannot tell that from a real stuck loop. It had fired 20
+  times today from `contracts_buy` (487 MB in `temp/incidents`, roughly 24 MB
+  a bundle), and the 120 s cadence plus the unblocked ladder would have made it
+  roughly five times more frequent: `08:59:48 stuck_click_loop:buy_rows:
+  ...ore_sell_price`.
+- Change: the tap runs inside `stuck_guard.scope("buy_rows")` and `buy_rows`
+  joins `EXCLUDED_SCOPES` in `core/stuck_guard.py` -- the existing mechanism
+  for taps "whose repeats are the design" (star catcher, Grainbow holds,
+  `step_repeat`). The taps are still recorded for the flight recorder, just
+  not counted. The step bounds itself with `max_taps_per_row`, so it cannot
+  hammer a dead button indefinitely, and the detector still guards every other
+  step.
+- `tests/test_stuck_guard.py` pins the exclusion set exactly so one can never
+  be added silently; the new scope is listed there, which also exercises it
+  (40 taps on one spot, static screen, nothing fired, all recorded uncounted).
+  Tests: 236 OK (`tests.test_stuck_guard tests.test_upgrade_rows
+  tests.test_workflow_engine tests.test_econ tests.test_workflow_safety`).
+- Not done: the existing 487 MB in `temp/incidents` is untouched, pending the
+  owner's word.
+
 ### The Exp Bomb switched on before the Exp Gain upgrades (branch `runtime`)
 
 - Owner 2026-12-26: "The exp bomb appears to be switching on prior to the exp
