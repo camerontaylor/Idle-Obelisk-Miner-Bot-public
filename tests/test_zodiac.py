@@ -430,9 +430,6 @@ class MaxedSignTest(unittest.TestCase):
             self.levels.start()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class PreviousRunsExportTest(unittest.TestCase):
     """A star's level survives a prestige, so an export taken before the last
@@ -485,3 +482,6 @@ class PreviousRunsExportTest(unittest.TestCase):
         # with no Orion floor in reach there is no star floor worth parking on
         self.assertIsNone(floors.pick_sign([8, 28, 41]))
 
+
+if __name__ == "__main__":
+    unittest.main()
