@@ -502,6 +502,7 @@ STEPS = {
                        "min_run_s": optional(N), "min_stall_s": optional(N), "max_stall_s": optional(POS),
                        "final_ratio": optional(N), "final_min_stall_s": optional(N),
                        "rule": optional(choice("stall", "xp"))},
+    "agent_job": {},
     "mark_prestige": {},
     "floor_auto": {},
     "tap_lit_buttons": {"roi": optional_roi, "max_taps": optional(number(1, 100, integer=True)),

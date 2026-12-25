@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Agent jobs: agents look at a game page through the normal queue (branch `feat/agent-jobs`, PR 1)
+
+- Owner 2026-12-25 accepted [AGENT_JOBS.md](AGENT_JOBS.md) and its three
+  decisions: agents may submit jobs without asking, may tap new tabs ("can
+  adjust and experiment as needed"), and a job waits out an owner pause
+  instead of running through it ("paused operation would be separate").
+- Built: `config/screens.py` (22 pages: how to open each, its marker, named
+  taps, scroll strip and no-tap boxes), `features/agent_jobs.py` (the job list,
+  files and the step interpreter), the shipped workflow **Agent jobs**
+  (`agent_jobs`, on, no triggers, `yield_urgent`) with its `agent_job` step,
+  `web/agent_jobs_api.py` and the standard-library CLI `tools/agent_job.py`
+  (`pages`, `look`, `read`, `run`, `wait`, `list`, `cancel`). The skill is
+  `skills/obelisk-agent-jobs/SKILL.md`.
+- A job runs as an ordinary workflow run: it takes the action lock through
+  `take_lock`, holds it for at most `max_s` (45 s by default), gives way to an
+  urgent workflow between its steps, always returns to the mine, and writes
+  its captures and `result.json` to `temp/agent_jobs/<id>/`. Jobs look only:
+  there is no raw tap step, buy columns are no-tap boxes, and Cloud, the
+  obelisk and the event are out of reach. A page without a marker of its own
+  is reported `page_confirmed: false` and never tapped.
+- Two things found while building: an empty trigger-queue entry is falsy, so
+  `pump()` compared the wrong way and would have queued a second run; and a
+  tab template proves the page, not which tab is selected, so the Archaeology
+  tab taps carry no marker.
+- Verified: 46 tests in `tests/test_agent_jobs.py` on recorded frames
+  (`OBELISK_NO_DEVICE=1`), plus `test_workflow*`, `test_triggers`,
+  `test_settings_patch_api`, `test_dashboard_security` and `test_config_safety`
+  green, and the routes against the real Flask app.
+- **Unverified: the live game.** No job has run against the emulator yet; that
+  is the remaining acceptance step for PR 1, and it needs a deploy.
+
+
 ### Design: agent jobs (docs only, nothing built)
 
 - Owner request: agents should queue ad hoc clicks and captures in the bot's

@@ -1,0 +1,73 @@
+---
+name: obelisk-agent-jobs
+description: Look at any screen of the live Idle Obelisk Miner game without pausing the bot. Use when you need a screenshot, a stat, a price or "what is new" from a game page (Archaeology, Cards, Stats, Pets, Drones, ...), or before asking the owner to pause the bot.
+---
+
+The bot can run your clicks and captures for you. A job joins its normal queue
+and takes the same action lock as everything else, so the bot keeps playing
+before and after; it is not paused. Design and internals: `docs/AGENT_JOBS.md`.
+
+Work from the bot's checkout (`~/repos/Idle-Obelisk-Miner-Bot` on saturn).
+Plain `python3` is enough; the CLI uses no third-party packages.
+
+## 1. Has the bot already got it?
+
+```bash
+python3 tools/agent_job.py pages archaeology
+```
+
+It prints the page's named taps, whether it may be tapped at all, and any
+reader that already saves this data. The hourly stats export alone has 283
+values (`temp/stats_export/latest.json`), and Archaeology is read into
+`temp/archaeology/latest.json`. Read the file instead of taking new pictures
+when it is fresh enough; `read` re-runs a reader:
+
+```bash
+python3 tools/agent_job.py read arch_read --why "level 50 rows"
+```
+
+## 2. Otherwise, look
+
+```bash
+python3 tools/agent_job.py look archaeology --tap idols --scroll \
+    --why "what is new on the Idols tab"
+```
+
+It waits and prints JSON with a path per capture. Open those paths with your
+image reader. `--tap` repeats and runs in order, with a capture after each.
+
+Going deeper is a second `look`: every job starts from the mine and replays
+its way in, so there is no session to keep open.
+
+## 3. Read the answer
+
+- `status` `done` (exit 0), `failed` (1), refused before queueing (2),
+  **still waiting (3)**, bot unreachable (4).
+- **Exit 3 is not a failure.** Run `python3 tools/agent_job.py wait <id>`
+  later. Never submit the job again: it is still in the queue. If the bot is
+  paused, the owner is probably playing by hand — leave it queued and say so.
+- `ended_on` must be `mine`. Anything else means the bot was left in a menu:
+  tell the owner at once.
+- `page_confirmed: false` means the page has no marker of its own, so the bot
+  can only say that *a* menu page opened where it tapped. Treat the capture as
+  evidence, not proof, and do not plan taps on it.
+
+## Rules
+
+- **Plan the captures and put them in one job.** The bot mines poorly while a
+  job holds the lock; a job may hold it for at most 45 s by default.
+- **Jobs look, they do not spend.** There is no raw `tap x y`, and buy
+  buttons, the Store, Cloud and the obelisk are out of reach by design. If you
+  want something bought, say so to the owner or use the build targets.
+- **Never send adb taps or swipes of your own while the bot runs**, even with
+  the lock free. That is what this tool is for. A pause is only for what a job
+  cannot do.
+- Say who you are and why in `--why`: it goes in `bot.log` beside the captures.
+
+## When a page or tap is missing
+
+`pages` lists what exists. A page with no marker cannot be tapped, and a tab
+that is not listed cannot be named. Both are entries in `config/screens.py`:
+add the page's marker (cut it from your own capture) or its tap, with a test
+in `tests/test_agent_jobs.py`, and the next job can use it. Record game facts
+you learn in `docs/DEVELOPMENT_NOTES.md`.

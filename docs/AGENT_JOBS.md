@@ -1,6 +1,6 @@
 # Design: agent jobs (ad hoc game reads through the workflow queue)
 
-Status 2026-12-25: **accepted, being built.** Requested by the owner
+Status 2026-12-25: **PR 1 built, not yet run live.** Requested by the owner
 2026-12-25: agents should queue their own clicks and captures in the bot's
 normal queue and lock, instead of asking for a pause and tapping by hand. The
 owner answered all three decisions below with yes the same day ("submit when
@@ -295,13 +295,50 @@ state, last run and log. A list of recent jobs with thumbnails could follow.
 
 ## Build plan
 
-| PR | Content | Done when |
+| PR | Content | State |
 | --- | --- | --- |
-| 1 | `config/screens.py`, `features/agent_jobs.py`, workflow, API, CLI with `pages`, `look`, `read`, `run`, `wait`, `list`, `cancel`; steps except `tap_seen` | `look archaeology --tap idols --scroll` works live and ends on the mine |
-| 2 | `tap_seen`, no-tap zones, `gems_delta` | A page without an entry is explored live by its tabs |
-| 3 | Skill, documentation; the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md replaced | An agent with only the skill answers the Archaeology question |
+| 1 | `config/screens.py`, `features/agent_jobs.py`, the `agent_jobs` workflow and its `agent_job` step, `web/agent_jobs_api.py`, `tools/agent_job.py`, the skill, 46 tests | **built** (branch `feat/agent-jobs`); not yet run against the live game |
+| 2 | `tap_seen`, `gems_delta`; the no-tap zones are already in `config/screens.py` | not started |
+| 3 | Replace the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md; a dashboard list of recent jobs | not started |
 
-PR 1 is already useful: it covers both of the owner's examples.
+PR 1 covers both of the owner's examples: "what is new on the Archaeology
+screen" and reading a stat page.
+
+### What PR 1 does differently from the sketch above
+
+- **The job steps are interpreted in `features/agent_jobs.py`**, not translated
+  into engine steps and handed to `_run_step_list`. The step list a job may use
+  is short and page-aware (`goto` has to know the page table), and
+  `features/archaeology.py` already reads screens this way. The engine still
+  owns what matters: the step runs inside a normal workflow run, so the action
+  lock, cancel, the pause rule and the stuck guard are unchanged.
+- **Giving way to an urgent workflow** is checked between the job's own steps.
+  The job is then put back in the queue and starts again from its first step,
+  at most three attempts in total; the workflow run itself ends normally. This
+  avoids a second yield mechanism beside the trigger queue's.
+- **Tab taps have no marker.** The Archaeology tab strip is drawn on every tab
+  of that page, so a tab template proves the page, not which tab is selected
+  (found while testing). Those taps settle and the next capture shows what came
+  up. `stats_popup` has a real marker, because the popup only exists when open.
+- **The skill is tracked in this repo** at `skills/obelisk-agent-jobs/SKILL.md`
+  (`.gitignore` excludes `.claude/` and `.agents/`), and the host links it into
+  `~/.claude/skills`.
+- **`agent_job.py` takes its options before or after the command**, so both
+  `look archaeology --why x` and `--why x look archaeology` work.
+
+### Verified so far
+
+Offline only, 46 tests in `tests/test_agent_jobs.py` (recorded frames, no
+device): each step type; the return to the mine after a failure, a cancel, a
+timeout and a yield; one job per run and in order; a job that waited too long;
+a restart marking a job lost; refused steps, pages and zones; the file route
+refusing anything the result does not list; the six CLI exit codes against a
+fake server; and the page table (every template file exists, no listed tap sits
+in a no-tap box). The `/api/agent_jobs` routes were also exercised against the
+real Flask app.
+
+**Not verified:** anything in the live game. The first live run is the
+remaining acceptance step for PR 1.
 
 Tests (`OBELISK_NO_DEVICE=1`, recorded frames): each step type; return to the
 mine after failure, cancel, timeout and yield; no tap when the lock is busy or
@@ -309,38 +346,13 @@ the bot is paused; two jobs where the first expires; restart marks `lost`;
 refused steps, pages and zones; `tap_seen` against moved and missing targets;
 file route path checks; CLI exit codes against a fake server.
 
-## Skill (draft, PR 3)
+## Skill
 
-Tracked in this repo, so it changes together with the CLI:
-`.agents/skills/obelisk-agent-jobs/SKILL.md`, with a link from `.claude/skills/`
-(`.gitignore` ignores all of `.claude/` today and needs an exception).
-
-```markdown
----
-name: obelisk-agent-jobs
-description: Look at any screen of the live Idle Obelisk Miner game without pausing the bot. Use when you need a screenshot, a stat, a price or "what is new" from a game page (Archaeology, Cards, Stats, Pets, ...), or before asking the owner to pause.
----
-
-1. Check whether the bot already has it: `python3 tools/agent_job.py pages PAGE`
-   shows readers and how old their data is. The hourly stats export has 283 values.
-2. Otherwise: `python3 tools/agent_job.py look PAGE [--tap NAME] [--scroll] --why "..."`.
-   It waits, then prints the capture paths. Open them with your image reader.
-3. Going deeper: submit the next `look`. Every job starts from the mine, so
-   repeat the way in. For something without a name, use
-   `--seen CAPTURE X,Y --why "..."` with a point from your last capture.
-4. Exit 3 means still waiting: run `wait ID`, do not submit again. If the reason
-   is a pause, the owner is probably playing. Leave the job queued and say so.
-
-Rules
-- Plan the captures and put them in one job; the bot does not mine well meanwhile.
-- Only tap what opens or shows something. Never a button with a price. If you are
-  not sure what a button does, ask the owner.
-- Check `ended_on` and `gems_delta`. If it is not "mine", or gems fell, tell the
-  owner at once.
-- Never use adb input beside the bot. A pause is only for what a job cannot do.
-- Found something lasting? Record it in docs/DEVELOPMENT_NOTES.md, and add new
-  pages or taps to config/screens.py.
-```
+`skills/obelisk-agent-jobs/SKILL.md` in this repo, so it changes with the CLI.
+It tells an agent to look for an existing reader first, then `look`, how to
+read the exit codes (especially 3, "still waiting": wait, never resubmit), and
+the rules: one job rather than many, jobs never spend, never send adb taps
+beside the bot, and check `ended_on`.
 
 ## Decisions (owner, 2026-12-25)
 

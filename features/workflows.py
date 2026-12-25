@@ -1376,6 +1376,25 @@ def _step_star_levels(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_agent_job(step: dict, wf: dict) -> bool:
+    """Run the oldest waiting agent job (features/agent_jobs.py,
+    docs/AGENT_JOBS.md): an agent's short, read-only visit to a game page.
+    One job per run, so other work gets its turn in between. The job takes
+    the action lock through `take_lock` before it starts, gives way to an
+    urgent trigger between its own steps, and always tries to end on the
+    mine. Never fails: a bad job is the agent's problem, and the workflow
+    keeps running for the next one."""
+    from features import agent_jobs
+    screen, tap_, sleep = _game_io()
+
+    def call_workflow(target):
+        return _step_call_workflow({"type": "call_workflow", "target": target}, wf)
+
+    io = {"screen": screen, "tap": tap_, "sleep": sleep, "call_workflow": call_workflow,
+          "cancelled": _cancelled, "urgent": lambda: bool(_urgent_waiting(wf))}
+    return agent_jobs.run_one(io, lambda message: _log_step(message, wf))
+
+
 def _step_prestige_check(step: dict, wf: dict) -> bool:
     """Decide whether a prestige pays off now (features/run_tracker.py).
     Never fails: last_step_ok is true when a prestige is due."""
@@ -2956,6 +2975,7 @@ _STEP_EXECUTORS = {
     "stats_export": _step_stats_export,
     "arch_read": _step_arch_read,
     "star_levels": _step_star_levels,
+    "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
     "floor_auto": _step_floor_auto,
@@ -4724,6 +4744,11 @@ def _scheduler_tick():
     _apply_pending_reload()
     _track_pause(time.time())
     _sync_waiting()                       # keep urgent triggers fresh for Smart Craft
+    try:
+        from features import agent_jobs    # a waiting job needs a queue entry of its own
+        agent_jobs.pump()
+    except Exception as exc:
+        _log(f"[WORKFLOWS] agent jobs pump failed: {type(exc).__name__}: {exc}")
     if _reload_evt.is_set():
         return  # another reload arrived while the candidate was being loaded
     if _automation_paused():
