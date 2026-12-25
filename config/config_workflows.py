@@ -732,12 +732,16 @@ WORKFLOWS = {
     # docs/ARCH_PLAN.md). Two ways in: the dashboard's Run button or
     # wf_run:arch_apply enacts the plan at once, and the half-hourly tick
     # does nothing until the last run's income estimate says the next
-    # planned buy can be afforded ("accrual"). Off by default and inert
-    # while the plan's `enabled` is false, so switching Auto on alone
-    # changes nothing.
+    # planned buy can be afforded ("accrual"). Inert while the plan's
+    # `enabled` is false, and while it has neither buys nor a split; a
+    # shipped plan has neither, so Auto being on changes nothing until
+    # someone writes a plan. A split-only plan is not inert: it still sets
+    # the split. On since 2026-12-25:
+    # the owner asked for the accrual mode once a live buy was proven, and
+    # the 21:16 and 21:22 runs proved it (14 levels, no failures).
     'arch_apply': {
         'description': 'Main menu -> Archaeology -> Upgrades: set the stat split and buy the upgrade rows of config/arch_plan.json (docs/ARCH_PLAN.md), then back to the mine. Every tap is verified by reading the value again, and a tap that changes nothing stops that row or stat. Gem rows are bought only when the plan sets allow_gems. On the timer it waits until the planned buys are affordable; the Run button enacts at once',
-        'enabled_default': False,
+        'enabled_default': True,
         'triggers': [{'every_s': 1800}],
         'log_level': None,
         'log_level_busy': None,

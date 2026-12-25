@@ -57,8 +57,8 @@ stays active and the error shows in `GET /api/arch/plan` and in the log.
 | `dry_run` | Read and log what it would tap, tap nothing. |
 | `allow_gems` | Required before a gem row (3, 4, 5) may be listed at all: gems are a currency the rest of the bot spends too, so a plan that wants them says so explicitly (owner 2026-12-25). |
 | `split` | The five stats, or `null` to leave the stat points alone. |
-| `buys` | Ordered `{row, level}`: buy that engine row up to that level. `row` is the engine numbering of `features/archaeology.ROWS`, the same numbers `tools/arch_optimizer.py` uses; `level` may not exceed the row's cap. |
-| `cost` | Optional, informational: what the remaining levels are expected to take altogether. It is **never** used to decide what to pay (the game's own buy button decides that) — only to work out when to look again. |
+| `buys` | Ordered `{row, level}`: buy that engine row up to that level. The order is a **priority** order: `allocate()` reserves each row's fragments before the rows below it, so the first row in the list gets the currency. `row` is the engine numbering of `features/archaeology.ROWS`, the same numbers `tools/arch_optimizer.py` uses; `level` may not exceed the row's cap. |
+| `cost` | Optional: what the remaining levels are expected to take altogether. It is **never** used to decide what to pay — the game's own buy button decides that — but it is used for two things: working out when to look again, and reserving that currency for this row ahead of the rows below it. A row with no `cost`, a zero `amount`, or a currency the Upgrades header does not show (gems) takes part in neither: it bypasses the reservation and is limited only by the run budget and its own lit button. |
 | `max_buys_per_run` | Levels bought in one run, default 25. |
 | `min/max_interval_s` | The floor and ceiling on the wait between accrual checks (30 min and 12 h by default). |
 
@@ -105,13 +105,36 @@ afterwards:
   125 that `features/targets.py` uses for the game's other Buy buttons. A
   dark button is left alone, so the bot never taps a purchase it cannot pay
   for;
-* a row that does not take is pressed once more, longer (`BUY_RETRY_HOLD_MS`,
-  320 ms; the first press is the adb minimum of 100 ms, since `TAP_HOLD_MS`
-  30 is raised to it), and then left alone. The frames of both attempts are
-  kept under `temp/archaeology/apply_frames/<time>/` with a note — when the
-  longer press is what bought it, too, because that is the answer to the
-  first live run. Each attempt has its own frame budget and always keeps the
-  frame that decided it;
+* the plan's **order binds for any row that carries a `cost` in a currency
+  the header shows**, because `allocate()` reserves the fragments as well as
+  the run budget. It walks the plan in order and takes each row's cost
+  estimate out of that currency's purse, so a row further down gets only the
+  levels the purse still covers and is otherwise recorded as "the fragments
+  are spoken for by a row higher up the plan". A row without a positive
+  estimate, or one whose currency the header cannot report, is not reserved
+  for and does not reserve — it is held back only by the run budget and its
+  own lit button, exactly as before. Without this the
+  order did nothing: the buying pass walks the list top to bottom, so on
+  2026-12-25 21:22 row 20 (last in the plan) spent 230 of the 308 epic and
+  row 21, which the plan put first and which would have maxed the row for
+  160, came back "cost not affordable". The estimates only reserve — the lit
+  button is still the only thing that spends — so a high one delays a row to
+  a later run and a low one only returns the old behaviour;
+* the buy press is held for `BUY_HOLD_MS`, **320 ms**. These buttons do not
+  take the adb minimum of 100 ms, which is what `TAP_HOLD_MS` 30 is raised
+  to: the first live run pressed a lit button with 222 epic against a cost
+  of 19 and bought nothing, and the 21:16 run bought on the 320 ms retry
+  after the normal press had again done nothing
+  (`temp/archaeology/apply_frames/20261225_211639/note.json`). So the proven
+  hold is the first press and no level pays for one that cannot work. The
+  **stat +/- buttons are not affected** — the 21:34 run moved a point on one
+  plain press;
+* a row that still does not take is pressed once more, longer again
+  (`BUY_RETRY_HOLD_MS`, 640 ms), and then left alone. The frames of both
+  attempts are kept under `temp/archaeology/apply_frames/<time>/` with a
+  note — when the longer press is what bought it, too, because that is the
+  answer to the first live run. Each attempt has its own frame budget and
+  always keeps the frame that decided it;
 * if the screen after a press is not the Upgrades list any more — a popup, or
   anything the reader does not know — the run stops there with its frames
   saved, rather than pressing on across a dialog;

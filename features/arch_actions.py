@@ -32,7 +32,12 @@ OUT_DIR = arch.OUT_DIR
 # Buy button: x 658-801, y top+39 to top+128 on the 900x1600 frames.
 BUY_X, BUY_DY = 730, 83
 BUY_BOX = (685, 45, 780, 120)      # (dx1, dy1, dx2, dy2) around the button, for the lit test
-LIT_MIN_RED = 125                  # lit buy/minus 144-166, dark 78-93 (frames 2026-12-25)
+LIT_MIN_RED = 125
+# config/arch_plan.CURRENCIES -> the keys features/archaeology.read_header
+# returns. Gems are deliberately absent: the Archaeology header does not show
+# them, so their balance is unknown rather than zero.
+BALANCE_KEYS = {"common": "common", "rare": "rare", "epic": "epic",
+                "legendary": "legendary", "mythic": "slot5"}                  # lit buy/minus 144-166, dark 78-93 (frames 2026-12-25)
 
 # Stat panels: minus and plus beside the value box, 200 px apart down the list.
 MINUS_X, PLUS_X, STAT_BUTTON_DY = 190, 310, 157
@@ -46,7 +51,15 @@ BUY_WAIT_S = 2.5                   # how long a bought level may take to show
 # minimum of 100 ms. So a row that does not take is tried once more with a
 # longer press, and the frames are kept either way: without them there is
 # nothing to tell "the press was too short" from "something opened".
-BUY_RETRY_HOLD_MS = 320
+# The Archaeology buy buttons do not take the adb minimum press (100 ms):
+# the first live run on 2026-12-25 20:21 pressed a lit button with 222 epic
+# against a cost of 19 and bought nothing, and the 21:16 run bought on the
+# 320 ms retry after the normal press had again done nothing
+# (temp/archaeology/apply_frames/20261225_211639/note.json). So the proven
+# hold is now the first press, and the retry is longer still. The stat +/-
+# buttons are not affected: the 21:34 run moved a point on one plain press.
+BUY_HOLD_MS = 320
+BUY_RETRY_HOLD_MS = 640
 FRAMES_KEEP = 3
 STAT_WAIT_S = 1.5
 TAP_GAP_S = 0.25
@@ -275,30 +288,80 @@ def scan_rows(screen, swipe, sleep, wanted, cancelled=None):
     return found
 
 
-def allocate(wanted, order, found, max_buys):
-    """How many levels of each row this run may buy, handing the run budget
-    out in plan order so a cheap row higher up the list cannot spend it
-    (review of PR #157). Returns ({row: levels}, {row: why not})."""
+def have(balances, currency):
+    """What the Upgrades header says is in the purse for a plan currency, or
+    None when it cannot say. The header names the fifth tier `slot5`, so a
+    plain balances[currency] reads 0 for mythic and the accrual gate then
+    believes a mythic row can never be afforded; gems are not in the header
+    at all, and None keeps them out of the estimate instead of reading 0."""
+    key = BALANCE_KEYS.get(currency)
+    if key is None:
+        return None
+    value = (balances or {}).get(key)
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def allocate(wanted, order, found, max_buys, costs=None, balances=None):
+    """How many levels of each row this run may buy, handing out both budgets
+    in plan order: the run budget (review of PR #157) and the fragments
+    themselves. `costs` is {row: (currency, amount)} from the plan, `amount`
+    being what the row's remaining levels are expected to take altogether.
+
+    The fragment budget is what makes the plan's order bind. Without it the
+    allowance only limited how many taps each row got, and the buying pass
+    walks the list top to bottom, so on 2026-12-25 21:22 row 20 (last in the
+    plan) spent 230 of the 308 epic on one level and row 21, which the plan
+    put ahead of it and which would have maxed the row, was left at "cost not
+    affordable". The lit button is still the only thing that spends: these
+    costs are estimates, so a high one only delays a row to a later run and a
+    low one only returns the old behaviour.
+
+    Returns ({row: levels}, {row: why not})."""
     allowance, why, left = {}, {}, max_buys
+    purse = {}
     for row in order:
         if row not in found:
             why[row] = "row not found in the list"
             continue
         level, _cap, lit = found[row]
-        if level >= wanted[row]:
+        to_go = wanted[row] - level
+        if to_go <= 0:
             why[row] = "already at the planned level"
-        elif not lit:
+            continue
+        if not lit:
             why[row] = "cost not affordable"
-        elif left <= 0:
+            continue
+        if left <= 0:
             why[row] = "run budget spent"
-        else:
-            allowance[row] = min(wanted[row] - level, left)
-            left -= allowance[row]
+            continue
+        room, each, currency = to_go, None, None
+        cost = (costs or {}).get(row)
+        if cost:
+            currency, amount = cost
+            if currency not in purse:
+                purse[currency] = have(balances, currency)
+            pocket = purse[currency]
+            if pocket is not None and amount and amount > 0:
+                each = float(amount) / to_go
+                room = min(to_go, int(pocket // each))
+                if room <= 0:
+                    why[row] = "the fragments are spoken for by a row higher up the plan"
+                    continue
+        allowance[row] = take = min(room, left)
+        left -= take
+        if each is not None:
+            purse[currency] = max(0.0, purse[currency] - each * take)
     return allowance, why
 
 
 def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=False,
-               max_buys=25, order=None, records=None, out_dir=None):
+               max_buys=25, order=None, records=None, out_dir=None, costs=None,
+               balances=None):
     """Buy the planned rows: one pass to see what is there and affordable,
     the run budget handed out in plan order, then one pass that buys. `wanted`
     is {engine row: level}, `order` the plan's own order. `records` is filled
@@ -320,7 +383,7 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
     found = scan_rows(screen, swipe, sleep, wanted, cancelled)
     for row, (level, _cap, _lit) in found.items():
         record(row, level)
-    allowance, why = allocate(wanted, order, found, max_buys)
+    allowance, why = allocate(wanted, order, found, max_buys, costs, balances)
     for row, reason in why.items():
         record(row)["stopped"] = reason
     if dry_run:
@@ -346,7 +409,7 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
                     allowance.pop(row)
                     continue
                 frames, ok, tries = [(f"row{row}_before", img)], None, 0
-                for attempt, hold in enumerate((None, BUY_RETRY_HOLD_MS)):
+                for attempt, hold in enumerate((BUY_HOLD_MS, BUY_RETRY_HOLD_MS)):
                     own = []
                     tries = attempt + 1
                     _tap(tap, BUY_X, r["top"] + BUY_DY, hold, name=f"arch_buy_row{row}")
@@ -356,7 +419,7 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
                     frames += own
                     if ok is not False:
                         break
-                    log(f"[ARCHPLAN] row {row}: a {hold or 'normal'} ms press at level "
+                    log(f"[ARCHPLAN] row {row}: a {hold} ms press at level "
                         f"{r['level']} changed nothing")
                 if ok is None:
                     save_frames(frames, f"row {row}: the screen was not the Upgrades list after the "
@@ -373,7 +436,7 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
                     # The longer press is what bought it: keep the evidence,
                     # it is the answer to the first live run (review of #166).
                     save_frames(frames, f"row {row}: the {BUY_RETRY_HOLD_MS} ms press bought level "
-                                        f"{r['level'] + 1} after the normal one did not",
+                                        f"{r['level'] + 1} after the {BUY_HOLD_MS} ms one did not",
                                 out_dir=out_dir, log=log)
                     log(f"[ARCHPLAN] row {row}: the longer press bought level {r['level'] + 1}")
                 rec["bought"] += 1
@@ -464,9 +527,12 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
                         dry_run=plan["dry_run"], record=split_record)
         if plan["buys"]:
             wanted = {b["row"]: b["level"] for b in plan["buys"]}
+            costs = {b["row"]: (b["cost"]["currency"], b["cost"]["amount"])
+                     for b in plan["buys"] if b.get("cost")}
             apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=cancelled,
                        dry_run=plan["dry_run"], max_buys=plan["max_buys_per_run"],
                        order=[b["row"] for b in plan["buys"]], records=buy_records,
+                       costs=costs, balances=balances,
                        out_dir=out_dir)
             img = screen()
             if arch._on_arch(img) and not arch.popup_open(img):
@@ -528,12 +594,14 @@ def next_due(plan, result, prev, now):
         cost = buy.get("cost")
         if not cost:
             continue
-        have = float(balances.get(cost["currency"], 0) or 0)
-        short = float(cost["amount"]) - have
+        pocket = have(balances, cost["currency"])
+        if pocket is None:              # gems are not in the Archaeology header
+            continue
+        short = float(cost["amount"]) - pocket
         if short <= 0:
             best, why = 0.0, f"row {buy['row']} is affordable now"
             break
-        rate = rates.get(cost["currency"])
+        rate = rates.get(BALANCE_KEYS.get(cost["currency"], cost["currency"]))
         if not rate or rate <= 0:
             continue
         wait = short / rate
