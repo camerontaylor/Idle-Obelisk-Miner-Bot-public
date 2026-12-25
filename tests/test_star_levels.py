@@ -45,6 +45,9 @@ class ReadRowsTest(Clean):
         self.assertEqual(brief(frame("scrolled")), [("aquarius", 622, 9, 11, 75850, 44274, True)])
         self.assertEqual(brief(frame("libra_bought"))[1], ("libra", 885, 19, 21, 50966, 16653, True))
 
+    def test_a_row_flashing_after_its_purchase_is_not_offered(self):
+        self.assertEqual([r["sign"] for r in sl.read_rows(frame("flash")) if sl.affordable(r)], ["aquarius"])
+
     def test_nothing_to_tap_elsewhere(self):
         for name in ("past_end", "super_stars_tab"):
             self.assertEqual(sl.read_rows(frame(name)), [], name)
