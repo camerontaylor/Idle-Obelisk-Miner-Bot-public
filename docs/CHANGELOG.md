@@ -102,6 +102,34 @@ Neither was the interval.
   two-press limit, a game that ignores the short press, and the frames being
   kept). **Not verified in game**: whether the longer press buys. That is
   what the next live run is for.
+### Star signs: wait for the floor panel tab to finish drawing (branch `fix/sign-read-settle`)
+
+- Problem (seen live 2026-12-25 after Orion went in): the sign read reported
+  unread glyphs, e.g. 17:49:24 `signs on [...] (6 ?, 8 ?, 17 ?, 23 ?, 50 ?,
+  51 ?, 58 ?, 59 ?)`. 10 of 43 reads that day had at least one "?", 7 of them
+  in the 23 reads that follow a rotation within 30 s.
+- Cause: `_show_tab` returns the first frame whose tab button is green, but the
+  tab's list is still being drawn. On such a frame the saved crops show the
+  right glyph with another element drawn over the box (best score 0.61-0.76
+  against the right sign, where a settled glyph scores >= 0.97), or the box
+  clipped to a 9-15 px sliver, and sometimes a box missing altogether: two of
+  those reads listed 13 star floors instead of 14. The Currencies panel has the
+  same behaviour and already waits (`currency_panel.settled_frame`).
+- Change: `floors.settled_sign_frame` takes fresh frames until the two sign
+  columns are drawn identically twice in a row, before `sign_floors` and
+  `sign_map` read them; used for every tab. After `SIGN_SETTLE_S` (1 s) it logs
+  and reads the last frame anyway, so a panel that never stands still is read
+  exactly as before.
+- Impact while it was broken: a "?" floor counts as maxed only when every sign
+  that could be on it is maxed (`_floor_maxed`, plus `zodiac.SIGHTING_FLOORS`),
+  which is what kept the bot parking on the uncapped star. What it could still
+  cost: a clipped box drops the floor out of the star floor list altogether,
+  and a "?" on one of the uncapped star's own sighting floors can send the
+  miner to a floor that carries a capped star.
+- Verified: `tests/test_zodiac.py` replays two crops the live bot saved (a
+  clipped Aquarius, an overlaid Leo) pasted into a real World 2 panel; the
+  three new tests fail without the change (51 and 58 read `None`) and pass with
+  it. Not seen live yet.
 
 ### The event ore field no longer fills up: collect every 100 s (branch `tweak/event-collect-interval`)
 
