@@ -12,6 +12,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Star chasing: two orders that rank by the star's own level (branch `feat/star-prefer-levels`)
+
+- Owner 2026-12-25: "Add most levels remaining and least curent levels as two
+  more options on the list. But leave deepest set."
+- Change: `STAR_PREFER_ZONE` gains `most_left` (the sign with the most levels
+  still to gain, cap minus level) and `least_level` (the sign at the lowest
+  level). Every other choice selects by floor range; these two ignore the zone
+  and rank the usable star floors by the stats export instead. The deepest
+  floor breaks a tie. `features/floors.py` `star_rank_mode()` and
+  `_rank_by_level()`, hooked into `pick_sign()` after the `STAR_SIGN` check;
+  `star_prefer()` returns no range for them, so no zone is preferred.
+- Order of precedence, unchanged apart from the new step: a star at its cap is
+  dropped first, then `STAR_SIGN` wins if a usable floor carries it, then the
+  level order, then the zone, then the deepest.
+- Falls back rather than failing: a floor whose glyph is unread, a sign with no
+  base cap, or no export at all leaves the floor unrankable, and when nothing
+  can be ranked the old zone and deepest rules pick as before.
+- The live setting is unchanged: `deepest` stays selected, so this ships with
+  no behaviour change until the owner switches it. The key is already in
+  `LIVE_KEYS`, so switching needs no restart.
+- Review (CodeRabbit): the level order could drag `platinize` off the Stone
+  floors, because `star_prefer()` returns platinize's own
+  `StarPrefer(lowest=True)` whatever the setting says while `pick_sign()`
+  ranked first. The ranking now runs only when nothing stronger asked for a
+  range (`if mode and not prefer`). Also corrected the tooltip (an unread
+  glyph is skipped by the ranking; the old rules pick only when NO floor can
+  be ranked) and made the new tests patch `maxed_signs` too, so they do not
+  depend on whatever stats export happens to sit on the machine.
+- Verified: 553 tests pass (`test_zodiac`, `test_policy_activities`,
+  `test_veinmorph`, `test_autoplay`, `test_registry`, `test_settings_patch_api`,
+  `test_targets`, `test_build_targets`, `test_drone_pause`), including seven
+  new cases covering both orders, the tie-break, `STAR_SIGN` still winning,
+  platinize keeping its Stone floors, and the fallbacks. The platinize case
+  fails without the fix (`40 != 4`). Not verified in the live game: neither
+  order has been selected yet.
+>>>>>>> b95fb62e (feat(stars): rank star floors by the star's own level)
+>>>>>>> 6898b86a (feat(stars): rank star floors by the star's own level)
+
 ### Currencies panel: a fade frame at close time is waited out (branch `fix/currency-panel-close`)
 
 - Problem: twice (2026-12-24 20:13:33, 2026-12-25 14:34:29) a read ended

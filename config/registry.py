@@ -388,8 +388,16 @@ SETTINGS = (
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
                  'zone a waiting target is short of, else the deepest; deepest: no zone, the '
                  'deepest star floor up to veins_unlocked_to; stone_lowest: the LOWEST Stone floor (1-8); '
-                 'stone_2_7: the deepest star floor 2-7 first, else the deepest (as any zone)',
-            choices=("auto", "deepest", "stone", "stone_lowest", "stone_2_7", "magma", "virtual", "space", "cloud", "atomic",
+                 'stone_2_7: the deepest star floor 2-7 first, else the deepest (as any zone); '
+                 'most_left: the star floor whose sign has the most levels still to gain (cap minus level); '
+                 'least_level: the star floor whose sign is at the lowest level. Those two ignore the zone '
+                 'and rank by the stats export instead; the deepest floor breaks a tie. A floor whose glyph '
+                 'is unread is skipped by the ranking, and only when no usable floor can be ranked do the '
+                 'zone and deepest rules pick instead',
+            # most_left / least_level rank by star level, not by floor range:
+            # features/floors.py star_rank_mode() and pick_sign() (owner 2026-12-25).
+            choices=("auto", "deepest", "most_left", "least_level",
+                     "stone", "stone_lowest", "stone_2_7", "magma", "virtual", "space", "cloud", "atomic",
                      "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-13: "Change star chasing to a new mode that chases a
     # particular star. In this case scorpio." features/zodiac.py reads the sign.
