@@ -725,7 +725,7 @@ test('changing a condition kind to bomb_count_gt seeds and shows the Bomb', () =
 test('restored worker workflows show a hint and cannot be deleted in the editor', () => {
   const h = workflowEditorHarness();
   const seeds = JSON.parse(runPython(pythonRunner(),
-    'import json; from config import config_workflows as c; print(json.dumps(sorted(c.WORKER_AUTO_SEEDS)))'));
+    'import json; from config import config_workflows as c; print(json.dumps(sorted(c.RESTORED_WORKFLOWS)))'));
   assert.deepEqual(JSON.parse(h.run('JSON.stringify([...WFE_RESTORED_WORKFLOWS].sort())')), seeds);
   const defs = Object.fromEntries([...seeds, 'custom'].map((slug, i) =>
     [slug, {name: slug, order: (i + 1) * 10, steps: []}]));

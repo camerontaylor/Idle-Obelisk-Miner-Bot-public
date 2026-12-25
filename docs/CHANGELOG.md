@@ -12,6 +12,49 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### The bot enacts an Archaeology plan: stats and upgrade buys (branch `feat/arch-plan`)
+
+- Owner: "Create the ability to adjust stats and do upgrades according to a
+  plan or schedule. This should allow an occasional check for resources,
+  perhaps based on estimated accrual time. ... It should be able to be
+  configured or run by an agent simply." Decisions the same day: fragment
+  buys, stat reassignment and gem buys are all in scope, but a plan must set
+  `allow_gems` before it may name a gem row and none does yet; armed from the
+  first run (no shadow period); on demand **and** an accrual-gated tick.
+- New: `config/arch_plan.py` (+ the local `config/arch_plan.json`) holds the
+  plan — target split, ordered `{row, level}` buys, optional costs, caps,
+  intervals — with the same validate-or-keep-the-last-good-one contract as
+  `build_targets.py`. `features/arch_actions.py` enacts it on the screens
+  `features/archaeology.py` already reads: buy button at
+  `(730, panel top + 83)`, stat minus/plus at `(190|310, stat base + 157)`,
+  and the button's mean red (lit >= 125) says whether the cost is affordable,
+  so an unaffordable row is never tapped. Every tap is verified by reading the
+  level box or the stat value again; a tap that changes nothing stops that row
+  or stat.
+- New workflow `arch_apply` ("Archaeology: enact the plan"), off by default
+  and inert while the plan's `enabled` is false. Its half-hourly trigger does
+  nothing until the income measured between the last two runs says the
+  cheapest unfinished buy is affordable (a changed plan is due at once); the
+  gate returns before any screenshot or lock. A manual Run enacts immediately.
+- For agents: `GET/PUT/PATCH /api/arch/plan` (`web/arch_api.py`) and
+  `tools/arch_plan.py show|set|run`. Each run saves
+  `temp/archaeology/apply_latest.json` with what it bought, what it skipped
+  and why, the balances and the next worthwhile check.
+- Docs: new [ARCH_PLAN.md](ARCH_PLAN.md), linked from AGENTS.md and
+  ARCHAEOLOGY.md.
+- Verified: `tools/run_tests.sh tests.test_arch_plan tests.test_archaeology
+  tests.test_workflow_engine tests.test_workflow_safety
+  tests.test_workflow_auto_seed tests.test_settings_patch_api
+  tests.test_targets tests.test_build_targets` — 334 tests, OK. The 54 new
+  tests cover the plan file and its refusals, the lit/dark reading of real
+  buy and stat buttons on the frames of 2026-12-25 (rows 20/21/28 dark,
+  22/29/30 lit, Intellect's minus dark at 0), the tap loops on a fake list
+  that follows the taps, the accrual arithmetic and the API.
+- **Not verified in game**: no plan has been enacted on the live account yet.
+  The first live run should be a short plan (one cheap row) watched in the
+  log. Unknowns it will settle: whether a stat minus refunds a point with no
+  dialog, and whether a buy tap ever opens a confirmation.
+
 ### Orion, the fourteenth star (branch `feat/star-orion`)
 
 - Owner: "There is a new star unlocked. Do what is necessary to incorporate. +
@@ -65,8 +108,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   platinize keeping its Stone floors, and the fallbacks. The platinize case
   fails without the fix (`40 != 4`). Not verified in the live game: neither
   order has been selected yet.
->>>>>>> b95fb62e (feat(stars): rank star floors by the star's own level)
->>>>>>> 6898b86a (feat(stars): rank star floors by the star's own level)
 
 ### Currencies panel: a fade frame at close time is waited out (branch `fix/currency-panel-close`)
 
@@ -94,8 +135,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   `'unknown' != 'mine'` without the fix. 225 tests pass (`test_currency_panel`,
   `test_resources`, `test_ui_nav`, `test_targets`, `test_workflow_engine`,
   `test_workflow_safety`).
->>>>>>> a38b2575 (fix(currency): wait out a fade frame instead of giving up on the close)
->>>>>>> e41f3cf3 (fix(currency): wait out a fade frame instead of giving up on the close)
 
 ### Agent jobs: agents look at a game page through the normal queue (branch `feat/agent-jobs`, PR 1)
 

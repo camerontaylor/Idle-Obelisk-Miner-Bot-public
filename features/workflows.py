@@ -1355,6 +1355,54 @@ def _step_arch_read(step: dict, wf: dict) -> bool:
     return False
 
 
+def _step_arch_apply(step: dict, wf: dict) -> bool:
+    """Enact the Archaeology plan (config/arch_plan.json, docs/ARCH_PLAN.md):
+    set the stat split and buy the planned upgrade rows
+    (features/arch_actions.py). Starts and ends on the mine; nothing is
+    tapped while the plan is switched off. With `accrual` the run is skipped
+    unless the last run's estimate says the next buy can be afforded by now
+    (a manual Run always goes ahead, and so does a changed plan). Fails when
+    the run was cut short; with `optional` a failure is skipped instead."""
+    global _last_click_template_missed
+    from features import arch_actions
+    if bool(step.get("accrual", False)):
+        slug = _run_top[0] or "arch_apply"
+        if _current_run_origin(slug, "timer") != "manual":
+            ok, why = arch_actions.due()
+            if not ok:
+                _log_busy(f"[ARCHPLAN] not due: {why}", wf)
+                return True
+            _log_step(f"[ARCHPLAN] due: {why}", wf)
+    screen, tap_, sleep = _game_io()
+
+    def swipe(direction, area, distance, duration_ms):
+        if not scroll(direction, area=area, distance=distance, duration_ms=duration_ms):
+            raise arch_actions.ApplyError("scroll failed")
+
+    out = arch_actions.apply_plan(screen, tap_, swipe, sleep, lambda m: _log_step(m, wf),
+                                  cancelled=_cancelled)
+    if out.get("ended_on") not in (None, "mine"):
+        _log_step(f"[ARCHPLAN] ended on {out['ended_on']}, not the mine", wf)
+    result = out["result"]
+    if out["ok"]:
+        bought = sum(b["bought"] for b in result.get("buys", []))
+        split = result.get("split") or {}
+        if bought or split.get("changed"):
+            _note_hit(f"archaeology plan: {bought} level(s)"
+                      + (f", stats {split.get('after')}" if split.get("changed") else ""))
+        _log_step(f"[ARCHPLAN] done: {bought} level(s) bought, stats "
+                  f"{'changed' if split.get('changed') else 'unchanged'}, "
+                  f"balances {result.get('balances')} -> {out['path']}", wf)
+        for failure in result.get("failed", [])[:12]:
+            _log_step(f"[ARCHPLAN]   {failure}", wf)
+        return True
+    _log_step(f"[ARCHPLAN] failed: {out['error']}", wf)
+    if bool(step.get("optional", False)):
+        _last_click_template_missed = True
+        return True
+    return False
+
+
 def _step_star_levels(step: dict, wf: dict) -> bool:
     """Buy the next level of every star that has collected enough of its stars
     (features/star_levels.py). Calculates from the Currencies panel's balances
@@ -2974,6 +3022,7 @@ _STEP_EXECUTORS = {
     "event_collect": _step_event_collect,
     "stats_export": _step_stats_export,
     "arch_read": _step_arch_read,
+    "arch_apply": _step_arch_apply,
     "star_levels": _step_star_levels,
     "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,

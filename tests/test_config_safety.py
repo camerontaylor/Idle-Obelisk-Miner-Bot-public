@@ -196,7 +196,7 @@ class WorkflowValidationTests(unittest.TestCase):
                 path.write_text("{}")
                 with self.assertWarns(RuntimeWarning):
                     restored = module.load_workflow_definitions()
-                self.assertEqual(set(restored), set(module.WORKER_AUTO_SEEDS))
+                self.assertEqual(set(restored), set(module.RESTORED_WORKFLOWS))
                 for content in ("{broken", "[]", '{"a":{"steps":[{"type":"unknown"}]}}'):
                     path.write_text(content)
                     with warnings.catch_warnings():
