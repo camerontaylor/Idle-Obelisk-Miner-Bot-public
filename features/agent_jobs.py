@@ -100,10 +100,10 @@ def validate(job):
         _fail("steps: expected a nonempty list")
     if len(steps) > MAX_STEPS:
         _fail(f"steps: at most {MAX_STEPS} per job")
-    page = None
     checked = []
+    where = {"page": None, "tab": None}   # the page, and the tab tapped on it
     for i, step in enumerate(steps):
-        page = _validate_step(step, f"steps[{i}]", page, checked)
+        _validate_step(step, f"steps[{i}]", where, checked)
     waits = sum(step.get("seconds", step.get("timeout_s", 0.0)) or 0.0 for step in checked)
     max_s = _number(job.get("max_s"), "max_s", 1, MAX_S_LIMIT, DEFAULT_MAX_S)
     if waits > max_s:
@@ -114,58 +114,63 @@ def validate(job):
             "steps": checked}
 
 
-def _validate_step(step, where, page, out):
-    """One step; returns the page the job is on after it."""
+def _validate_step(step, where_text, where, out):
+    """Check one step and add it to `out`. `where` carries the page the job is
+    on and the tab it last tapped there, so a later step can be named after
+    the place it actually happens."""
+    page = where["page"]
     if not isinstance(step, dict):
-        _fail(f"{where}: expected an object")
+        _fail(f"{where_text}: expected an object")
     kind = str(step.get("type") or "").strip()
     if kind not in STEP_TYPES:
-        _fail(f"{where}.type: expected one of {', '.join(STEP_TYPES)}")
+        _fail(f"{where_text}.type: expected one of {', '.join(STEP_TYPES)}")
     clean = {"type": kind}
     if kind == "goto":
         name = str(step.get("page") or "").strip().lower()
         why_not = screens.why_not(name)
         if why_not:
-            _fail(f"{where}.page: {why_not}")
-        clean["page"] = page = name
+            _fail(f"{where_text}.page: {why_not}")
+        clean["page"] = name
+        where["page"], where["tab"] = name, None
     elif kind == "tap_named":
         if page is None:
-            _fail(f"{where}: a tap needs a `goto` before it")
+            _fail(f"{where_text}: a tap needs a `goto` before it")
         if not screens.confirmable(page):
-            _fail(f"{where}: page '{page}' has no marker of its own, so a job may only "
+            _fail(f"{where_text}: page '{page}' has no marker of its own, so a job may only "
                   "capture it (docs/AGENT_JOBS.md 'Pages')")
-        name = _text(step.get("name"), f"{where}.name")
+        name = _text(step.get("name"), f"{where_text}.name")
         if screens.tap_point(page, name) is None:
             known = ", ".join(sorted(screens.get(page)["taps"])) or "none"
-            _fail(f"{where}.name: '{name}' is not a tap of page '{page}' (known: {known})")
-        clean["name"] = name
+            _fail(f"{where_text}.name: '{name}' is not a tap of page '{page}' (known: {known})")
+        clean["name"] = where["tab"] = name
     elif kind == "capture":
-        clean["name"] = _text(step.get("name") or page or "frame", f"{where}.name")
+        clean["name"] = _text(step.get("name") or where["tab"] or page or "frame",
+                              f"{where_text}.name")
     elif kind == "scroll_capture":
         if page is None:
-            _fail(f"{where}: a scroll needs a `goto` before it")
-        # Named after where the job is: after `tap_named idols` the frames are
-        # "idols-1", not "archaeology-1" (seen in the first live run).
-        page_or_tap = out[-1]["name"] if out and out[-1]["type"] == "tap_named" else page
+            _fail(f"{where_text}: a scroll needs a `goto` before it")
         entry = screens.get(page)
         if not entry["scroll"] or entry["capture_only"]:
-            _fail(f"{where}: page '{page}' is not scrolled by jobs"
+            _fail(f"{where_text}: page '{page}' is not scrolled by jobs"
                   + (f" ({entry['note']})" if entry["note"] else ""))
-        clean["name"] = _text(step.get("name") or page_or_tap, f"{where}.name")
-        clean["max_frames"] = int(_number(step.get("max_frames"), f"{where}.max_frames",
+        # Named after where the job is, not where it came in: after
+        # `tap_named idols` the frames are "idols-1", not "archaeology-1"
+        # (the first live run). Steps in between do not lose the tab, which
+        # is what the CLI's capture-after-a-tap did (CodeRabbit, PR #162).
+        clean["name"] = _text(step.get("name") or where["tab"] or page, f"{where_text}.name")
+        clean["max_frames"] = int(_number(step.get("max_frames"), f"{where_text}.max_frames",
                                           1, MAX_FRAMES, 6))
     elif kind == "call_workflow":
         target = str(step.get("target") or "").strip()
         if target not in CALLABLE_WORKFLOWS:
-            _fail(f"{where}.target: expected one of {', '.join(CALLABLE_WORKFLOWS)}")
+            _fail(f"{where_text}.target: expected one of {', '.join(CALLABLE_WORKFLOWS)}")
         clean["target"] = target
-        page = None                  # a reader navigates on its own and ends on the mine
+        where["page"] = where["tab"] = None   # a reader navigates itself and ends on the mine
     elif kind == "wait":
-        clean["seconds"] = _number(step.get("seconds"), f"{where}.seconds", 0.05, 10, 0.5)
+        clean["seconds"] = _number(step.get("seconds"), f"{where_text}.seconds", 0.05, 10, 0.5)
     elif kind == "wait_stable":
-        clean["timeout_s"] = _number(step.get("timeout_s"), f"{where}.timeout_s", 0.1, 10, 2.0)
+        clean["timeout_s"] = _number(step.get("timeout_s"), f"{where_text}.timeout_s", 0.1, 10, 2.0)
     out.append(clean)
-    return page
 
 
 # ------------------------------------------------------------------- storage

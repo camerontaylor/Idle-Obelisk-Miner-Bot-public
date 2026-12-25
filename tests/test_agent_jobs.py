@@ -135,11 +135,31 @@ class Validation(unittest.TestCase):
                                            "max_frames": 6})
 
     def test_a_scroll_after_a_tab_tap_is_named_after_the_tab(self):
+        # exactly what `look archaeology --tap idols --scroll` sends: the CLI
+        # puts a capture between the tap and the scroll (CodeRabbit, PR #162)
+        job = aj.validate({"by": "a", "why": "b",
+                           "steps": [{"type": "goto", "page": "archaeology"},
+                                     {"type": "capture"},
+                                     {"type": "tap_named", "name": "idols"},
+                                     {"type": "capture"},
+                                     {"type": "wait", "seconds": 0.5},
+                                     {"type": "scroll_capture"}]})
+        self.assertEqual([s.get("name") for s in job["steps"]],
+                         [None, "archaeology", "idols", "idols", None, "idols"])
         job = aj.validate({"by": "a", "why": "b",
                            "steps": [{"type": "goto", "page": "archaeology"},
                                      {"type": "tap_named", "name": "idols"},
                                      {"type": "scroll_capture"}]})
         self.assertEqual(job["steps"][2]["name"], "idols")
+
+    def test_a_reader_and_a_new_page_clear_the_tab(self):
+        job = aj.validate({"by": "a", "why": "b",
+                           "steps": [{"type": "goto", "page": "archaeology"},
+                                     {"type": "tap_named", "name": "idols"},
+                                     {"type": "call_workflow", "target": "arch_read"},
+                                     {"type": "goto", "page": "cards"},
+                                     {"type": "capture"}]})
+        self.assertEqual(job["steps"][4]["name"], "cards")
         job = aj.validate({"by": "a", "why": "b",
                            "steps": [{"type": "goto", "page": "archaeology"},
                                      {"type": "scroll_capture"}]})

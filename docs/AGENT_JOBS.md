@@ -372,7 +372,10 @@ answered without pausing the bot. The four scroll frames differ by 94 to 144
 in the frame signature (12 is "nothing moved"), so the list really scrolled.
 
 One thing the run exposed: those frames were named `archaeology-1..4` while
-the job was on the Idols tab. A scroll is now named after the last tab tapped.
+the job was on the Idols tab. A capture or scroll is now named after the last
+tab tapped, and keeps that name across the steps in between — the CLI puts a
+capture between the tap and the scroll, so a rule that only looked at the
+previous step would have missed this very command (CodeRabbit on PR #162).
 
 Tests (`OBELISK_NO_DEVICE=1`, recorded frames): each step type; return to the
 mine after failure, cancel, timeout and yield; no tap when the lock is busy or
