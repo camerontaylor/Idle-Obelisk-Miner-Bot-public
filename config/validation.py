@@ -493,6 +493,7 @@ STEPS = {
                       "max_hold_ms": optional(number(1, 10000, integer=True)),
                       "arrive_s": optional(number(0, 30)),
                       "field_cap": optional(number(0, 100, integer=True)),
+                      "retry_on_miss": optional(boolean),
                       "snowflakes": optional(boolean)},
     "stats_export": {"optional": boolean, "max_age_s": optional(number(0, 604800))},
     "arch_read": {"optional": boolean, "cards": optional(boolean)},

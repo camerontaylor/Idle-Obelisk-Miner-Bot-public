@@ -84,6 +84,14 @@ _capture_s = None         # measured duration of the last capture, None before t
 CAPTURE_MARGIN_S = 0.02   # the frame ends this much before the action's estimated end (thread start, jitter)
 ADB_PATH_STOP_S, ADB_PATH_START_S = 0.03, 0.08   # adb shell overhead per path stop and per gesture (none over gRPC)
 FIELD_CAP = 20            # "Max On Field" (owner screenshot 2026-12-14; event upgrades raise it)
+# A field at or above this share of the cap, reached by a visit that arrived
+# late, is reported as a loss too. A 2026-12-25 visit read 19 of 20 after a
+# 1064 s gap: the field had certainly been sitting at the cap and shedding
+# ores for most of that time, yet "19 >= 20" was false and nothing was logged.
+NEAR_FULL_FRAC = 0.9
+# How much later than the workflow's own interval a visit must be before a
+# near-full field counts as evidence of loss rather than of a lucky burst.
+LATE_GAP_FACTOR = 1.5
 ARRIVE_POLL_S = 0.1       # frame poll while the event page opens (collect's arrive_s)
 ARRIVE_TAB_TAPS, ARRIVE_TAB_RETRY_S = 2, 0.8   # Fight tab taps per arrival, least time between them
 ARRIVE_MINE_S = 1.5       # still on the mine this long after the Event tap: the page is not opening
@@ -844,7 +852,8 @@ def _click_visit(img, win, threshold, max_passes, max_clicks, out_of_time, snowf
 
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             cancelled=lambda: False, log=print, mode="hold", dwell_ms=260,
-            max_holds=6, max_hold_ms=2000, snowflakes=True, arrive_s=0.0, field_cap=FIELD_CAP):
+            max_holds=6, max_hold_ms=2000, snowflakes=True, arrive_s=0.0, field_cap=FIELD_CAP,
+            expected_gap_s=0.0):
     """Run collection passes. `snowflakes` False: no snowflake taps (owner
     2026-12-09: the event's 100% auto-collect was bought). Returns (ok, held): ok is False when the Fight
     page was not visible or a screenshot failed. mode "click" (_click_visit)
@@ -856,7 +865,11 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     empties, it had max_holds holds this visit, or max_seconds is up.
     `arrive_s` > 0 waits up to that long for the Fight page (arrive); 0
     checks one frame. `field_cap` (Max On Field): an error is logged when at
-    least that many slots are occupied on arrival; 0 = no check."""
+    least that many slots are occupied on arrival; 0 = no check.
+    `expected_gap_s` (the workflow's own interval, 0 = unknown) additionally
+    reports a field at NEAR_FULL_FRAC of the cap when the visit arrived more
+    than LATE_GAP_FACTOR times later than that, which is the case the bare cap
+    check missed."""
     global _last_visit_end
     img, ts = arrive(float(arrive_s), cancelled, log) if arrive_s and arrive_s > 0 else _frame()
     if img is None:
@@ -870,12 +883,28 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     win = _Window()
     win.add(img, ts)
     arrived = len(occupied_slots(img, threshold))
-    if field_cap and arrived >= int(field_cap):
-        # Owner 2026-12-14: visits every 150 s; a full field means ores were
-        # lost since the last visit (the field holds field_cap, Max On Field).
+    cap = max(0, int(field_cap or 0))
+    gap_s = None if _last_visit_end is None else started - _last_visit_end
+    # ceil(cap * NEAR_FULL_FRAC) without importing math
+    near_full = -(-cap * int(NEAR_FULL_FRAC * 100) // 100) if cap else 0
+    expected = max(0.0, float(expected_gap_s or 0.0))
+    late = bool(gap_s is not None and expected and gap_s > LATE_GAP_FACTOR * expected)
+    if cap and arrived >= cap:
+        # Owner 2026-12-14: a full field means ores were lost since the last
+        # visit (the field holds field_cap, Max On Field).
         note = _save_rate_limited("eventfull_", [img])
-        bot_log(f"[EVENT] ERROR: the field was full on arrival ({arrived} occupied, cap {int(field_cap)})"
+        bot_log(f"[EVENT] ERROR: the field was full on arrival ({arrived} occupied, cap {cap})"
                 f"{gap}: ores were lost; shorten the event_collect interval{note}", "FULL")
+    elif cap and near_full and arrived >= near_full and late:
+        # 2026-12-25: the cap check alone under-reported. A saturated field
+        # that has shed a slot reads just under the cap, so a visit that
+        # arrived long after it was due logged nothing at all. Being late is
+        # what separates this from an ordinary burst on a punctual visit.
+        note = _save_rate_limited("eventfull_", [img])
+        bot_log(f"[EVENT] ERROR: the field was effectively full on arrival ({arrived} occupied, "
+                f"cap {cap}){gap}, {gap_s / expected:.1f}x the {expected:.0f}s interval: the field "
+                f"had almost certainly been at the cap, so ores were lost. The visit being late is "
+                f"the fault here, not the interval{note}", "FULL")
     max_holds = max(1, int(max_holds))
     holds = {}
     tally = {}

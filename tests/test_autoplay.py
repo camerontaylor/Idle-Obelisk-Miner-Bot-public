@@ -471,6 +471,80 @@ class EventSlotsTest(unittest.TestCase):
         self.assertTrue(ok)
 
 
+class EventMissedVisitTest(unittest.TestCase):
+    """2026-12-25: a visit that never reached the Fight page used to cost a
+    whole interval. A close that did not settle left a menu over the mine, and
+    the next visit 202 s later found 19 of 20 slots occupied."""
+
+    def setUp(self):
+        self._saved = workflows._event_missed_visits
+        workflows._event_missed_visits = 0
+
+    def tearDown(self):
+        workflows._event_missed_visits = self._saved
+
+    def _run(self, ok, step=None):
+        queued = []
+        with mock.patch.object(workflows, "queue_run",
+                               side_effect=lambda slug, **kw: queued.append((slug, kw)) or True), \
+                mock.patch("features.event_collect.collect", return_value=(ok, 0)):
+            handled = workflows._step_event_collect(
+                dict(step or {"optional": True}),
+                {"triggers": [{"every_s": 100}], "name": "Event: Collect Ores"})
+        return handled, queued
+
+    def test_a_missed_visit_queues_one_more_run(self):
+        handled, queued = self._run(ok=False)
+        self.assertTrue(handled)                       # optional: the run still completes
+        self.assertEqual(len(queued), 1, queued)
+        self.assertEqual(queued[0][0], "event_collect")
+        self.assertEqual(queued[0][1].get("expires_s"), 60.0)
+
+    def test_a_second_miss_in_a_row_does_not_queue_again(self):
+        self._run(ok=False)
+        _handled, queued = self._run(ok=False)
+        self.assertEqual(queued, [])
+
+    def test_a_reached_visit_resets_the_budget(self):
+        self._run(ok=False)
+        self.assertEqual(workflows._event_missed_visits, 1)
+        self._run(ok=True)
+        self.assertEqual(workflows._event_missed_visits, 0)
+        _handled, queued = self._run(ok=False)
+        self.assertEqual(len(queued), 1)
+
+    def test_retry_on_miss_false_never_queues(self):
+        _handled, queued = self._run(ok=False, step={"optional": True, "retry_on_miss": False})
+        self.assertEqual(queued, [])
+
+    def test_a_reached_visit_queues_nothing(self):
+        _handled, queued = self._run(ok=True)
+        self.assertEqual(queued, [])
+
+    def test_the_step_passes_the_workflow_interval_as_the_expected_gap(self):
+        seen = {}
+
+        def fake(**kw):
+            seen.update(kw)
+            return True, 0
+
+        with mock.patch("features.event_collect.collect", side_effect=fake):
+            workflows._step_event_collect({"optional": True},
+                                          {"triggers": [{"every_s": 100}]})
+        self.assertEqual(seen.get("expected_gap_s"), 100.0)
+
+    def test_a_workflow_without_a_timer_passes_no_expected_gap(self):
+        seen = {}
+
+        def fake(**kw):
+            seen.update(kw)
+            return True, 0
+
+        with mock.patch("features.event_collect.collect", side_effect=fake):
+            workflows._step_event_collect({"optional": True}, {"triggers": []})
+        self.assertEqual(seen.get("expected_gap_s"), 0.0)
+
+
 class EventTimingTest(unittest.TestCase):
     """2026-12-25: visits every 100 s with an error on a full field (150 s from
     2026-12-14 let the field reach the cap of 20 and lose ores: the measured
@@ -516,6 +590,63 @@ class EventTimingTest(unittest.TestCase):
             event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None, field_cap=20)
             event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None, field_cap=0)
         self.assertFalse([m for m in logged if "ERROR" in m])
+
+    def _collect(self, logged, cap, expected_gap_s=0.0, last_visit_ago=None):
+        if last_visit_ago is None:
+            event_collect._last_visit_end = None
+        else:
+            event_collect._last_visit_end = time.time() - last_visit_ago
+        with mock.patch.object(event_collect, "_screen", return_value=self.event), \
+                mock.patch.object(event_collect, "tap", return_value=True), \
+                mock.patch.object(event_collect, "CAPTURE_S", 1.0), \
+                mock.patch.object(event_collect, "_save_rate_limited", return_value=""), \
+                mock.patch.object(event_collect, "bot_log", side_effect=lambda m, *a: logged.append(m)), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None,
+                                  field_cap=cap, expected_gap_s=expected_gap_s)
+
+    def test_a_near_full_field_is_reported_when_the_visit_arrived_late(self):
+        # The fixture shows 16 ores. cap 17 makes that near full (ceil(0.9*17)
+        # = 16) without reaching the cap, which is the 19-of-20 case that the
+        # bare ">= cap" check let through silently on 2026-12-25.
+        logged = []
+        self._collect(logged, cap=17, expected_gap_s=100.0, last_visit_ago=400.0)
+        errors = [m for m in logged if "ERROR" in m]
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("effectively full", errors[0])
+        self.assertIn("16 occupied, cap 17", errors[0])
+        self.assertIn("4.0x the 100s interval", errors[0])
+
+    def test_a_near_full_field_on_a_punctual_visit_is_left_alone(self):
+        # Same field, arriving on time: a burst, not evidence that the field
+        # reached the cap, so it must not cry wolf.
+        logged = []
+        self._collect(logged, cap=17, expected_gap_s=100.0, last_visit_ago=100.0)
+        self.assertFalse([m for m in logged if "ERROR" in m])
+
+    def test_a_late_visit_to_a_half_empty_field_is_left_alone(self):
+        logged = []
+        self._collect(logged, cap=40, expected_gap_s=100.0, last_visit_ago=400.0)
+        self.assertFalse([m for m in logged if "ERROR" in m])
+
+    def test_without_an_expected_interval_only_the_cap_still_reports(self):
+        # expected_gap_s 0 = unknown: the near-full rule cannot judge lateness,
+        # so behaviour falls back to exactly what it was before.
+        logged = []
+        self._collect(logged, cap=17, expected_gap_s=0.0, last_visit_ago=400.0)
+        self.assertFalse([m for m in logged if "ERROR" in m])
+        logged.clear()
+        self._collect(logged, cap=16, expected_gap_s=0.0, last_visit_ago=400.0)
+        self.assertEqual([m for m in logged if "ERROR" in m and "was full on arrival" in m],
+                         [m for m in logged if "ERROR" in m])
+
+    def test_a_full_field_reports_the_cap_error_not_the_late_one(self):
+        logged = []
+        self._collect(logged, cap=16, expected_gap_s=100.0, last_visit_ago=400.0)
+        errors = [m for m in logged if "ERROR" in m]
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("was full on arrival", errors[0])
+        self.assertNotIn("effectively full", errors[0])
 
     def test_arrive_returns_on_the_first_fight_frame(self):
         frames = [self.mine, self.mine, self.event, self.mine]

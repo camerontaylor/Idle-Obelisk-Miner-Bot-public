@@ -1249,17 +1249,33 @@ def _cancelled() -> bool:
     return _cancel_evt.is_set() or _stop_evt.is_set()
 
 
+# The event_collect workflow that owns the `event_collect` step, and how many
+# missed visits in a row may ask for one extra run. 2026-12-25: a close that
+# did not settle left a menu over the mine, the Event button scored 0.228 and
+# the visit collected nothing; the next visit was 202 s later and found 19 of
+# 20 slots occupied. Waiting a whole interval after a wasted visit is what
+# costs the ores, so one more run is queued instead. The counter resets on a
+# visit that reached the page, so an event that has ended asks for one extra
+# run and then stops rather than polling for a button that will not come back.
+_EVENT_SLUG = "event_collect"
+_EVENT_MISS_RETRIES = 1
+_event_missed_visits = 0
+
+
 def _step_event_collect(step: dict, wf: dict) -> bool:
     """Tap the ores on the event's Fight page (features/event_collect.py).
     Fails when the Fight page is not visible; with `optional` it is skipped
-    instead (last_step_failed is then true)."""
-    global _last_click_template_missed
+    instead (last_step_failed is then true). A visit that never reached the
+    page queues one more run (see _EVENT_MISS_RETRIES) rather than leaving the
+    field to fill for a whole interval."""
+    global _last_click_template_missed, _event_missed_visits
     from features import event_collect
 
     def _opt(key, default):
         v = step.get(key)
         return default if v in (None, "") else v
 
+    timer = _timer_trigger(wf) or {}
     ok, held = event_collect.collect(
         hold_ms=int(_opt("hold_ms", 500)), max_passes=int(_opt("max_passes", 6)),
         max_seconds=float(_opt("max_seconds", 45.0)), threshold=float(_opt("threshold", 0.3)),
@@ -1267,9 +1283,19 @@ def _step_event_collect(step: dict, wf: dict) -> bool:
         mode=str(_opt("mode", "hold")), dwell_ms=int(_opt("dwell_ms", 260)),
         max_holds=int(_opt("max_holds", 6)), max_hold_ms=int(_opt("max_hold_ms", 2000)),
         snowflakes=bool(_opt("snowflakes", True)), arrive_s=float(_opt("arrive_s", 0.0)),
-        field_cap=int(_opt("field_cap", event_collect.FIELD_CAP)))
+        field_cap=int(_opt("field_cap", event_collect.FIELD_CAP)),
+        expected_gap_s=float(timer.get("every_s", 0.0) or 0.0))
     if ok:
+        _event_missed_visits = 0
         return True
+    _event_missed_visits += 1
+    if _event_missed_visits <= _EVENT_MISS_RETRIES and bool(_opt("retry_on_miss", True)):
+        # queue_run coalesces, waits its turn behind the lock and respects a
+        # pause, so this cannot outrun the queue or tap into whatever is open.
+        if queue_run(_EVENT_SLUG, expires_s=60.0,
+                     source="event_collect (the Fight page was not reached)"):
+            _log_step(f"[WF] [EVENT] the visit reached nothing ({_event_missed_visits} in a row) "
+                      f"-> one more run queued instead of waiting the interval", wf)
     if bool(step.get("optional", False)):
         _last_click_template_missed = True
         return True
