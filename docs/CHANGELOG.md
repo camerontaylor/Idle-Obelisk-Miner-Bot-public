@@ -11,6 +11,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The `prestige` preset put the Veinmorpher on auto-fire (branch `runtime`)
+
+- Owner 2026-12-26: "Veinmorpher should definitely not be on. Not only is plenty
+  prioritised, exp upgrade threshold is also met. So it should be exp and vein is
+  way off." Also, earlier: "Switch off the changing to exp bomb based off the
+  buff."
+- The active preset had changed from `pets` to `prestige` (`/api/strategy` ->
+  `active: prestige`, floor mode still `pets`) when the prestige target was
+  raised to 190/220. Every bomb setting tuned on `pets` earlier in the night was
+  scoped to that preset and so no longer applied. Three separate causes:
+  1. `activities.vein_spend: True` in the `prestige` preset fired the vein-spend
+     activity row, which sits ahead of the value order
+     (`vein spend: the Veinmorpher is in excess`). Set false live for `prestige`
+     via `/api/strategy/field`; the row stopped at once (`climb floor 68`).
+  2. `PRESTIGE_BOMB_ORDER` puts the Veinmorpher *second*, ahead of the resource
+     bombs, so the value order still chose it (`value order: veinmorph ->
+     veinmorph` at floor 68). The preset now uses the `pets` ordering: exp,
+     resource excess, veinmorph, destruct.
+  3. `EXP_ORDER_DEFAULT` carries `after_exp_gain: 24`, an Exp Gain upgrade gate
+     that cannot open: `EXP_GAIN_TARGET 0` makes `buy.decide()` always answer
+     `buy_all`, so the `exp_gain` step never runs, `note_exp_gain()` is never
+     called, `econ.exp_gain_level()` stays None and `_exp_gate` blocks on the
+     unknown level. Set to 0 so the preset's own floor tiers (44, 38 in excess)
+     gate the Exp Bomb instead. The owner reports the in-game threshold is met,
+     so the gate was blocking on unreadability rather than on the real level.
+- Separately, `EXP_BUFF_AUTOFIRE` set false live (registry `LIVE_KEYS`, no
+  restart): the 3x Experience buff no longer puts the Exp Bomb on auto-fire
+  (`features/policy/autofire.py` `_buff_row`, `features/policy/guards.py` guard 7).
+- Verified: 525 tests green (`test_strategy_store`, `test_strategy_api`,
+  `test_policy_autofire`, `test_veinmorph`, `test_policy_prestige`,
+  `test_policy_activities`, `test_autoplay`). The live effect of the order and
+  gate change is not yet confirmed in game - it needs the restart below.
+
 ### Buy All runs a second arm+buy pass (branch `runtime`)
 
 - Owner 2026-12-26: "When the workflows run a buy all for upgrades, have them

@@ -421,9 +421,27 @@ PRESETS = {
             "drones.switching": True,
             "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
-            "bombs.order": PRESTIGE_BOMB_ORDER,
+            # Owner 2026-12-26: "Veinmorpher should definitely not be on. Not
+            # only is plenty prioritised, exp upgrade threshold is also met. So
+            # it should be exp and vein is way off." Two changes to deliver that:
+            #
+            # 1. The resource bombs move ahead of the Veinmorpher, as on `pets`,
+            #    so Plenty carries the climb below the Exp start floor instead of
+            #    the Veinmorpher taking the slot (`value order: veinmorph ->
+            #    veinmorph`, live at floor 68 on 2026-12-26 08:2x).
+            # 2. `after_exp_gain` 0, so the floor tiers gate the Exp Bomb rather
+            #    than the Exp Gain upgrade level. The upgrade gate cannot open
+            #    here: EXP_GAIN_TARGET 0 makes `buy.decide()` always answer
+            #    `buy_all`, so the `exp_gain` step never runs, `note_exp_gain()`
+            #    is never called and `econ.exp_gain_level()` stays None for the
+            #    whole run - and `_exp_gate` blocks on an unknown level. The
+            #    owner reports the in-game threshold is met, so the gate was
+            #    blocking on unreadability, not on the real upgrade level. The
+            #    preset keeps its own start floors (44, 38 in excess).
+            "bombs.order": (("exp", None), ("resource", "excess"),
+                            ("veinmorph", None), ("destruct", None)),
             "bombs.park": PRESTIGE_BOMB_PARK,
-            "bombs.exp": dict(EXP_ORDER_DEFAULT),
+            "bombs.exp": dict(EXP_ORDER_DEFAULT, after_exp_gain=0),
         },
     },
     "pets": {
