@@ -12,6 +12,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Shorter prestige cycles: min_run_s 300 and the buff hold 4 min (branch `tweak/min-run-300`)
+
+- Owner 2026-12-26, confirmed directly: lower `min_run_s`, and lower the
+  buff hold too. Evidence was six measured pets cycles. Each prestige buys
+  permanent upgrades that speed the next climb, so durations fell
+  31.1 -> 15.4 -> 13.1 -> 11.9 min while level-ups above 100 rose
+  2.57 -> 6.80/min. Against the 9.9-day run that preceded them: ~300-700x
+  the level-ups above 100 per hour and ~120-320x the World 2 upgrade levels
+  per hour, which are the owner's actual pet-quest goals (PP/h is not).
+- `auto_prestige`'s `prestige_check` step: `min_run_s` 600 -> 300. At 600 the
+  floor was about to decide cycle length instead of the level-180 target,
+  since runs had reached 11.9 min. A run under 5 min now means the floor is
+  binding again and is worth reporting.
+- `PRESTIGE_HOLD_MAX_MIN` 8 -> 4, patched live (it is in `LIVE_KEYS`, so no
+  restart): a due prestige waited up to 8 min for a 3x Experience or star
+  buff, which was the other half of the delay. Recorded in the local config
+  table below because git does not track `config/user_settings.json`.
+- Not changed, deliberately: `prestige.mode_level` 163 vs `prestige.at_level`
+  180 stays as it is. The watcher wakes at 163 and the decision needs 180, so
+  every run passes through a band of correct refusals; the owner has been
+  told and chose to leave it.
+- Measurement caveat worth keeping: the run tracker does **not** discount
+  paused time. Run 01:45 ran 20.5 min with 15 of them paused, so its
+  4.15 levels/min understates by about 4x. Any run table needs that filter
+  or it will mix paused and unpaused durations - which would look exactly
+  like a plateau.
+
 ### Plenty ahead of the Veinmorpher on pets runs, and the contract template matches both renderings (branch `tweak/pets-plenty-bomb`)
 
 - Owner 2026-12-26: "Why is veinseeker the bomb currently? Set to plenty.

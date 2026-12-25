@@ -640,7 +640,13 @@ WORKFLOWS = {
         'order': 70,
         'steps': [
             # owner 2026-12-08: rule "xp" = the XP-bar prediction (stall rule only without a rate)
-            {'type': 'prestige_check', 'rule': 'xp', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 600,
+            # Owner 2026-12-26: min_run_s 600 -> 300. Runs had fallen to 12-16 min as
+            # each prestige bought upgrades that sped the next climb, so the
+            # 10-minute floor was about to decide cycle length instead of the
+            # level-180 target. 300 leaves the target in control for several
+            # more cycles of that compounding. A run under 5 min means the
+            # floor is binding again and is worth reporting.
+            {'type': 'prestige_check', 'rule': 'xp', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 300,
              'min_stall_s': 120, 'max_stall_s': 1800, 'final_ratio': 0.05, 'final_min_stall_s': 90},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'branches': [{'condition': {'kind': 'last_step_ok'},
