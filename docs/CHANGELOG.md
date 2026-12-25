@@ -38,8 +38,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   234 OK (`tests.test_econ tests.test_workflow_engine
   tests.test_workflow_safety tests.test_upgrade_rows tests.test_config_safety
   tests.test_workflow_auto_seed`), with the pinned prestige order updated.
-- Not yet verified in game: that a live pass buys Super Star Spawn Rate and
-  Rainbow Floor Multi.
+- Verified in game, first pass after the deploy (09:58:58): pass 1 ran the
+  ladder to the end with `0 purchase(s), 8 scroll(s)` and no stop, handing
+  over to pass 2, which logged `28 purchase(s), 2 scroll(s); stopped:
+  'rainbow_floor_multi_tpl' unaffordable`. In order: Bomb Recharge Rate 11
+  taps then maxed and hidden; Ore Sell Price, Vein Income and Golden Vein
+  Chance already maxed; Super Star Spawn Rate 9 taps, taking it from 1/10 to
+  its cap; Rainbow Floor Multi 2 taps, then the points ran out. Exactly the
+  owner's order - the two "first" rows took the balance before the new ones.
+- On that `unaffordable`: it is genuine here, unlike the misread earlier
+  today. Twenty-eight purchases preceded it, so the balance really was
+  spent. The word alone never settles it; the purchase count does.
+- Because pass 2 stopped, `last_step_ok` is false and the 10-minute back-off
+  does not fire, so the 120 s cadence continues - correct, since a row is
+  now waiting on a balance again.
 
 ### The last contract row, once maxed, burned the whole scroll budget (branch `runtime`)
 
