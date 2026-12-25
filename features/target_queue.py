@@ -186,6 +186,16 @@ def workflows_running_it():
     refused every Auto-Prestige run (`prestige_check: held - targeted
     upgrade ...`, live 2026-12-25 23:04).
 
+    The toggle read here is the runtime mirror, which is what the owner's
+    dashboard switch writes and what `workflows._saved_target_enabled` has
+    always read. It is deliberately not the strategy store, although the
+    scheduler reads the store for the six `POLICY_SWITCHES` and
+    `target_upgrade` is one of them (`activities.target_farm`). The two can
+    diverge after a store edit the mirror has not received, but `activities`
+    does not carry `target_farm` by default, so answering from the store
+    would leave a default install unable to hold a target at all - a wider
+    failure than the hand-edit it would fix (CodeRabbit on PR 173).
+
     Only a workflow the runtime registry knows and reports as off is dropped.
     A slug the registry does not carry is unknown, not off - the engine may
     not have started, or a test may define a workflow it never registers - and
