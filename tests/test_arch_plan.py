@@ -184,6 +184,8 @@ class FakeList:
         self.affordable = set(self.rows) if affordable is None else set(affordable)
         self.dead_minus, self.stuck_rows, self.stuck_stats = set(dead_minus), set(stuck_rows), set(stuck_stats)
         self.taps, self.swipes, self.scrolled = [], [], 0
+        self.min_hold_ms = None  # the game ignores a press shorter than this
+        self.holds = []
         self.poor_at = None      # the balance runs out at this level
         self.hide_level = False  # the level box cannot be read
         self.leave_after = None  # the list is left after this many buys
@@ -222,8 +224,11 @@ class FakeList:
         return self.split[key] > 0 and key not in self.dead_minus
 
     # --- what the taps do
-    def tap(self, x, y):
+    def tap(self, x, y, hold_ms=None):
         self.taps.append((int(x), int(y)))
+        self.holds.append((int(x), int(y), hold_ms))
+        if self.min_hold_ms is not None and (hold_ms or 0) < self.min_hold_ms and x == act.BUY_X:
+            return
         if x in (act.MINUS_X, act.PLUS_X):
             index = (y - act.STAT_BUTTON_DY - self.STAT_TOP) // act.STAT_PITCH
             key = arch.STAT_KEYS[int(index)]
@@ -360,8 +365,28 @@ class BuyTests(_Fake):
     def test_a_buy_that_does_not_take_stops_that_row(self):
         game = FakeList(rows={22: [5, 10]}, stuck_rows={22})
         out = self.apply(game, {22: 8})
-        self.assertEqual(len(game.taps), 1)
+        # Two presses at most: the normal one, then the longer one the first
+        # live run showed is worth trying (2026-12-25).
+        self.assertEqual(len(game.taps), 2)
         self.assertIn("changed nothing", out[0]["stopped"])
+
+    def test_the_second_press_is_longer_and_can_take(self):
+        game = FakeList(rows={22: [5, 10]})
+        game.min_hold_ms = 200          # the game ignores a short press
+        out = self.apply(game, {22: 6})
+        self.assertEqual(game.rows[22], [6, 10])
+        self.assertEqual(out[0]["bought"], 1)
+        self.assertEqual([h for _x, _y, h in game.holds], [None, act.BUY_RETRY_HOLD_MS])
+
+    def test_frames_are_kept_when_a_buy_does_not_take(self):
+        game = FakeList(rows={22: [5, 10]}, stuck_rows={22})
+        with tempfile.TemporaryDirectory() as folder:
+            self.apply(game, {22: 8}, out_dir=folder)
+            sets = list((Path(folder) / "apply_frames").iterdir())
+            self.assertEqual(len(sets), 1)
+            note = json.loads((sets[0] / "note.json").read_text())
+        self.assertIn("row 22", note["note"])
+        self.assertTrue(note["frames"])
 
     def test_the_run_budget_is_kept(self):
         game = FakeList(rows={22: [0, 10]})

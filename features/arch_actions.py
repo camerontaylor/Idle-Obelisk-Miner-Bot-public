@@ -18,6 +18,7 @@ The result of a run is saved to temp/archaeology/apply_latest.json (and a
 timestamped copy), which also carries the balances and the time of the next
 worthwhile check: `due()` reads it for the accrual tick.
 """
+import shutil
 import time
 from pathlib import Path
 
@@ -39,11 +40,30 @@ STAT_BUTTON_BOX = (-16, -14, 16, 14)
 STAT_PITCH = arch.STAT_PITCH
 
 BUY_WAIT_S = 2.5                   # how long a bought level may take to show
+# First live run, 2026-12-25 20:21: a tap 3 px from the centre of a lit buy
+# button, on a list still for 1.5 s, bought nothing (row 22 still 5/10 on an
+# agent-job capture afterwards, neighbours untouched). The press was the adb
+# minimum of 100 ms. So a row that does not take is tried once more with a
+# longer press, and the frames are kept either way: without them there is
+# nothing to tell "the press was too short" from "something opened".
+BUY_RETRY_HOLD_MS = 320
+FRAMES_KEEP = 3
 STAT_WAIT_S = 1.5
 TAP_GAP_S = 0.25
 MAX_LIST_SCROLLS = arch.MAX_LIST_SCROLLS
 STAT_TAP_BUDGET = 400              # a whole respec is ~100 taps; a runaway loop is not
 RESULTS_KEEP = 20
+
+
+def _tap(tap, x, y, hold_ms=None):
+    """Tap, asking for a longer press where the caller's tap supports one
+    (features/workflows._game_io does; the test fakes need not)."""
+    if hold_ms is None:
+        return tap(x, y)
+    try:
+        return tap(x, y, hold_ms=hold_ms)
+    except TypeError:
+        return tap(x, y)
 
 
 class ApplyError(RuntimeError):
@@ -172,7 +192,7 @@ def _rows_by_id(img):
     return {r["row"]: r for r in arch.read_rows(img) if r.get("row") is not None}
 
 
-def _wait_for_level(screen, sleep, row, want, cap, cancelled):
+def _wait_for_level(screen, sleep, row, want, cap, cancelled, frames=None, label=""):
     """True once the row shows `want`, or vanished because `want` is its cap
     (a maxed row is hidden; a row still on screen whose level cannot be read
     is never counted as bought). None when the frame is no longer the list."""
@@ -182,6 +202,8 @@ def _wait_for_level(screen, sleep, row, want, cap, cancelled):
         if cancelled and cancelled():
             raise ApplyError("cancelled")
         img = screen()
+        if frames is not None and len(frames) < 12:
+            frames.append((f"{label}_{len(frames):02d}", img))
         if not arch._on_arch(img) or arch.popup_open(img):
             return None
         rows = _rows_by_id(img)
@@ -259,7 +281,7 @@ def allocate(wanted, order, found, max_buys):
 
 
 def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=False,
-               max_buys=25, order=None, records=None):
+               max_buys=25, order=None, records=None, out_dir=None):
     """Buy the planned rows: one pass to see what is there and affordable,
     the run budget handed out in plan order, then one pass that buys. `wanted`
     is {engine row: level}, `order` the plan's own order. `records` is filled
@@ -306,14 +328,26 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
                     rec["stopped"] = "cost not affordable"      # the balance ran out while buying
                     allowance.pop(row)
                     continue
-                tap(BUY_X, r["top"] + BUY_DY)
-                ok = _wait_for_level(screen, sleep, row, r["level"] + 1,
-                                     specs.get(row, {}).get("cap"), cancelled)
+                frames = [(f"row{row}_before", img)]
+                ok = None
+                for attempt, hold in enumerate((None, BUY_RETRY_HOLD_MS)):
+                    _tap(tap, BUY_X, r["top"] + BUY_DY, hold)
+                    ok = _wait_for_level(screen, sleep, row, r["level"] + 1,
+                                         specs.get(row, {}).get("cap"), cancelled, frames,
+                                         f"row{row}_try{attempt + 1}")
+                    if ok is not False:
+                        break
+                    log(f"[ARCHPLAN] row {row}: a {hold or 'normal'} ms press at level "
+                        f"{r['level']} changed nothing")
                 if ok is None:
+                    save_frames(frames, f"row {row}: left the list after the buy tap", out_dir=out_dir,
+                                log=log)
                     raise ApplyError(f"left the Archaeology Upgrades list after buying row {row}")
                 if not ok:
                     rec["stopped"] = f"a tap at level {r['level']} changed nothing"
                     allowance.pop(row)
+                    save_frames(frames, f"row {row}: two presses at level {r['level']} did nothing",
+                                out_dir=out_dir, log=log)
                     log(f"[ARCHPLAN] row {row}: buy did not take at level {r['level']}, left alone")
                     continue
                 rec["bought"] += 1
@@ -406,7 +440,8 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
             wanted = {b["row"]: b["level"] for b in plan["buys"]}
             apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=cancelled,
                        dry_run=plan["dry_run"], max_buys=plan["max_buys_per_run"],
-                       order=[b["row"] for b in plan["buys"]], records=buy_records)
+                       order=[b["row"] for b in plan["buys"]], records=buy_records,
+                       out_dir=out_dir)
             img = screen()
             if arch._on_arch(img) and not arch.popup_open(img):
                 after, after_failed = arch.read_header(img)
@@ -549,6 +584,32 @@ def previous(out_dir=None):
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def save_frames(frames, note, now=None, out_dir=None, log=None) -> Path:
+    """Keep the frames of a buy that did not take, under
+    temp/archaeology/apply_frames/<time>/ with a note saying what was tried.
+    A diagnostic must never cost the run, so every failure here is swallowed."""
+    try:
+        import cv2
+        root = _dir(out_dir) / "apply_frames"
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now if now is not None else time.time()))
+        folder = root / stamp
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, img in frames:
+            if img is not None and getattr(img, "ndim", 0) == 3:
+                cv2.imwrite(str(folder / f"{name}.png"), img)
+        atomic_write_json(folder / "note.json", {"note": note, "at": stamp,
+                                                 "frames": [n for n, _i in frames]})
+        for old in sorted(p for p in root.iterdir() if p.is_dir())[:-FRAMES_KEEP]:
+            shutil.rmtree(old, ignore_errors=True)
+        if log:
+            log(f"[ARCHPLAN] frames of that attempt saved: {folder}")
+        return folder
+    except Exception as exc:        # noqa: BLE001 - a diagnostic never fails a run
+        if log:
+            log(f"[ARCHPLAN] could not save the frames: {type(exc).__name__}: {exc}")
+        return None
 
 
 def save(result, now=None, out_dir=None) -> Path:
