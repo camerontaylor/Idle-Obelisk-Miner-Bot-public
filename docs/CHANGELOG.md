@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Design: agent jobs (docs only, nothing built)
+
+- Owner request: agents should queue ad hoc clicks and captures in the bot's
+  normal queue and lock instead of asking for a pause.
+- Added [AGENT_JOBS.md](AGENT_JOBS.md): one `agent_jobs` workflow working through
+  a job list, a CLI that waits and prints capture paths, page list, tap rules,
+  build plan and a skill draft. The owner accepted it the same day and answered
+  its three decisions with yes (submit without asking, `tap_seen` on new tabs,
+  jobs wait out a pause instead of running through it).
+- A page with no marker of its own is reported `page_confirmed: false` and may
+  only be captured, never tapped: the tile tap proves a menu page is open, not
+  which one (CodeRabbit on PR #155).
+- Checked offline: patch matching for `tap_seen` and `targets.buy_lit` as a tap
+  guard, on recorded frames (`tests/data`); queue waits and pauses from the live
+  `bot.log`. The design itself is unverified until built.
+
 ### Star levels are bought once enough stars are collected (branch `feat/star-levels`)
 
 - Owner: "Add the ability to collect the star upgrades when a star had collected
