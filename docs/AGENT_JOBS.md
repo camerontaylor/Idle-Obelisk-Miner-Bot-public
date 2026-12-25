@@ -188,10 +188,13 @@ A tap goes out only when all of this holds:
 | --- | --- |
 | It is still there | the rectangle matches at 0.9 or better, within 40 px of where it was |
 | It is the only one | no second place on the whole frame scores within 0.05 of the best |
+| It is the same one | the match being tapped is the whole frame's best, so a nearer lookalike cannot stand in for it |
 | The place is allowed | the tap point is not in a no-tap box, and the page proved which page it is |
 | The job said why | `why` is required and goes in the log beside the tap |
 
-Anything else stops the job and hands back the frame it saw.
+Anything else stops the job, and the frame that caused the refusal is saved
+as a capture called `refused`, so the agent can see the page as it is now
+rather than guess.
 
 ### Why a rectangle and not a point
 
@@ -233,9 +236,14 @@ the place the rectangle moved to.
 
 **What remains possible:** a page whose entry lists no boxes could have a buy
 button in its header or tab strip, and `tap_seen` would press it. Every job
-therefore reads the HUD gem count on the mine before and after and returns
-`gems_before`, `gems_after` and `gems_delta`; a fall is logged as
-`GEMS FELL ... check what it touched`. Each `tap_seen` is recorded in the
+therefore reads the HUD gem count before and after and returns `gems_before`,
+`gems_after` and `gems_delta`; a fall is logged as
+`GEMS FELL ... check what it touched`. **The count only exists on the mine**,
+so a job that did not get back there reports `gems_after` and `gems_delta` as
+`null` rather than a guess, and an unreadable count does the same; a job that
+gave way and ran again keeps the baseline from its first attempt. A null delta
+is not "nothing was spent", it is "not measured" — and a job that did not end
+on the mine is worth looking at anyway. Each `tap_seen` is recorded in the
 result with its `why`, where it landed and how far the rectangle had moved.
 
 Spending is out of scope. Purchases stay with build targets, workflows and the

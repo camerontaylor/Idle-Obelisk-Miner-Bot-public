@@ -163,8 +163,11 @@ def _tap_point(value, rect, field):
             or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
         _fail(f"{field}: expected [x, y]")
     x, y = int(value[0]), int(value[1])
-    if not (rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]):
-        _fail(f"{field}: must be inside the rectangle, so the tap lands on what was checked")
+    # The crop is img[y1:y2, x1:x2], so the right and bottom edges are not in
+    # it: a tap there would land on pixels nobody checked (CodeRabbit).
+    if not (rect[0] <= x < rect[2] and rect[1] <= y < rect[3]):
+        _fail(f"{field}: must be inside the rectangle (x {rect[0]}-{rect[2] - 1}, "
+              f"y {rect[1]}-{rect[3] - 1}), so the tap lands on what was checked")
     return [x, y]
 
 
@@ -638,19 +641,30 @@ class _Run:
         window = (max(0, x1 - SEEN_PAD), max(0, y1 - SEEN_PAD),
                   min(900, x2 + SEEN_PAD), min(1600, y2 + SEEN_PAD))
         near = find_template_detail(frame, patch, roi=window, threshold=SEEN_THRESHOLD)
+        whole = find_template_detail(frame, patch, threshold=SEEN_THRESHOLD)
         if not near["found"]:
+            self._refused(frame, step)
             raise JobStop(f"the rectangle {step['rect']} is not there any more "
                           f"(best {near['score']:.2f} within {SEEN_PAD} px) — {step['why']}")
         # Unique on the whole screen, not just where it was: two identical rows
         # are how a tap lands on the wrong one (docs/AGENT_JOBS.md).
-        whole = find_template_detail(frame, patch, threshold=SEEN_THRESHOLD)
         second = whole.get("second") or {}
         if second.get("score", 0.0) >= whole["score"] - SEEN_UNIQUE_MARGIN:
+            self._refused(frame, step)
             raise JobStop(
                 f"the rectangle matches in two places ({whole['score']:.2f} and "
                 f"{second['score']:.2f}): frame it with something that tells them apart, "
                 f"such as the row's own label — {step['why']}")
         best = near["best"]
+        # The one being tapped must be the frame's own best, or a nearer
+        # lookalike could be tapped while the real target sits elsewhere
+        # (CodeRabbit).
+        winner = whole.get("best") or {}
+        if (winner.get("x"), winner.get("y")) != (best["x"], best["y"]):
+            self._refused(frame, step)
+            raise JobStop(
+                f"the rectangle is {near['score']:.2f} here but {whole['score']:.2f} at "
+                f"({winner.get('x')},{winner.get('y')}): it is not the one it was — {step['why']}")
         dx, dy = best["x"] - x1, best["y"] - y1
         x, y = step["at"][0] + dx, step["at"][1] + dy
         _check_place(self.page, [x, y], "tap_seen")       # and where it actually moved to
@@ -661,6 +675,14 @@ class _Run:
                  + (f", moved {dx:+d},{dy:+d} px" if (dx or dy) else "")
                  + f": {step['why']}")
         self.io["sleep"](0.5)
+
+    def _refused(self, frame, step):
+        """A refused tap hands back the frame that caused it, so the agent can
+        see what the page looks like now instead of guessing (CodeRabbit)."""
+        try:
+            self.keep("refused", frame)
+        except Exception as exc:
+            self.log(f"[JOB] could not save the refusal frame: {type(exc).__name__}: {exc}")
 
     def _patch(self, step):
         """The rectangle, cut out of the capture the agent named."""
@@ -676,9 +698,11 @@ class _Run:
         return img[y1:y2, x1:x2]
 
     def capture(self, step, img=None, suffix=""):
+        return self.keep(f"{step['name']}{suffix}", self.screen() if img is None else img)
+
+    def keep(self, name, img):
+        """Save a frame as a capture of this job."""
         self.index += 1
-        img = self.screen() if img is None else img
-        name = f"{step['name']}{suffix}"
         path = _save_png(self.record, self.index, name, img)
         self.record["captures"].append({"name": name, "path": str(path), "page": self.page,
                                         "page_confirmed": self.confirmed,
@@ -805,7 +829,8 @@ def run_one(io, log):
         + (f" (attempt {record['attempts']})" if record["attempts"] > 1 else ""))
     run = _Run(record, io, lambda m: log(f"[JOB {record['id']}] {m[6:] if m.startswith('[JOB] ') else m}"))
     status, error = "done", None
-    gems_before = _gems(io)
+    if "gems_before" not in record:      # kept across a yield retry (CodeRabbit)
+        record["gems_before"] = _gems(io)
     try:
         run.go()
     except _Yield as yielded:
@@ -817,7 +842,7 @@ def run_one(io, log):
     finally:
         record["ended_on"] = _back_to_mine(io, run.log)
         record["lock_held_s"] = round(time.time() - record["started_at"], 1)
-        _note_gems(record, gems_before, io, log)
+        _note_gems(record, record["gems_before"], io, log)
     if status == "queued":           # try again on a later run, up to three times
         if record["attempts"] >= 3:
             status, error = "failed", (error or "") + "; gave up after 3 attempts"
@@ -846,6 +871,8 @@ def _note_gems(record, before, io, log):
     """Gems before and after the job. A job cannot reach a price on purpose,
     so a fall is either the owner spending or a tap that should not have
     happened; either way it belongs in the result and in the log."""
+    # Only on the mine: the HUD count is not on a menu page, and a guess from
+    # one would be worse than "not read" (docs/AGENT_JOBS.md).
     after = _gems(io) if record["ended_on"] == "mine" else None
     record["gems_before"], record["gems_after"] = before, after
     if before is None or after is None:

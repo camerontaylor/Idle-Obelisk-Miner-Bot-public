@@ -446,6 +446,47 @@ class TapSeen(JobTestCase):
         self.assertIn("tells them apart", record["error"])
         self.assertEqual(game.taps.count((470, 685)), 0)
 
+    def test_a_refusal_hands_back_the_frame_that_caused_it(self):
+        reference = self.captured()
+        self.seen(capture=reference, rect=self.ROW_FRAMED, why="the row I was reading")
+        with mock.patch.object(FakeGame, "screen",
+                               lambda s: frame(ARCH_POPUP) if s.name == ARCH else frame(s.name)):
+            record = self.run_job(FakeGame())
+        self.assertEqual(record["status"], "failed")
+        refused = [c for c in record["captures"] if c["name"] == "refused"]
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(Path(refused[0]["path"]).is_file())
+
+    def test_a_match_that_is_not_the_frames_own_best_is_refused(self):
+        """A lookalike inside the search window must not be tapped while the
+        real one sits elsewhere (CodeRabbit, PR #169)."""
+        self.seen(rect=self.ROW_FRAMED, why="the row I was reading")
+        real = {"found": True, "score": 0.93, "best": {"x": 340, "y": 620, "w": 280, "h": 140,
+                                                       "cx": 480, "cy": 690, "score": 0.93},
+                "second": {"x": 340, "y": 900, "score": 0.40}}
+        elsewhere = dict(real, score=0.99,
+                         best={"x": 340, "y": 980, "w": 280, "h": 140, "cx": 480, "cy": 1050,
+                               "score": 0.99})
+        game = FakeGame()
+        with mock.patch("core.vision.find_template_detail", side_effect=[real, elsewhere]):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("not the one it was", record["error"])
+        self.assertEqual(game.taps.count((480, 690)), 0)
+
+    def test_the_tap_point_may_not_sit_on_the_far_edge(self):
+        """The crop is img[y1:y2, x1:x2], so the far edges were never checked."""
+        for at in ([570, 1400], [500, 1425]):
+            with self.assertRaisesRegex(ValueError, "inside the rectangle"):
+                aj.validate({"by": "a", "why": "b",
+                             "steps": [{"type": "goto", "page": "archaeology"},
+                                       {"type": "tap_seen", "capture": "c", "rect": self.IDOLS,
+                                        "at": at, "why": "x"}]})
+        aj.validate({"by": "a", "why": "b",
+                     "steps": [{"type": "goto", "page": "archaeology"},
+                               {"type": "tap_seen", "capture": "c", "rect": self.IDOLS,
+                                "at": [569, 1424], "why": "the last pixel that was checked"}]})
+
     def test_nothing_is_tapped_on_a_page_without_a_marker(self):
         with self.assertRaisesRegex(ValueError, "no marker of its own"):
             aj.validate({"by": "a", "why": "b",
@@ -520,6 +561,26 @@ class Gems(JobTestCase):
             record = self.run_job(FakeGame())
         self.assertEqual(record["gems_delta"], -100)
         self.assertTrue(any("GEMS FELL" in line for line in self.logged))
+
+    def test_a_retry_keeps_the_first_attempts_baseline(self):
+        """A job that gave way and ran again must still be measured from the
+        count before its first attempt (CodeRabbit, PR #169)."""
+        self.queue([{"type": "capture", "name": "mine"}])
+        with mock.patch("core.digit_reader.read_int", side_effect=[155, 55]):
+            self.run_job(FakeGame(), urgent=lambda: True)     # yields, queued again
+        with mock.patch("core.digit_reader.read_int", side_effect=[55]):
+            record = self.run_job(FakeGame())
+        self.assertEqual((record["gems_before"], record["gems_after"]), (155, 55))
+        self.assertEqual(record["gems_delta"], -100)
+
+    def test_gems_are_not_guessed_off_the_mine(self):
+        self.queue([{"type": "capture", "name": "mine"}])
+        game = FakeGame(start=MAIN_MENU, deaf=True)           # cannot get back to the mine
+        with mock.patch("core.digit_reader.read_int", side_effect=[155, 999]):
+            record = self.run_job(game)
+        self.assertNotEqual(record["ended_on"], "mine")
+        self.assertIsNone(record["gems_after"])
+        self.assertIsNone(record["gems_delta"])
 
     def test_an_unreadable_count_is_not_a_delta_of_zero(self):
         self.queue([{"type": "capture", "name": "mine"}])

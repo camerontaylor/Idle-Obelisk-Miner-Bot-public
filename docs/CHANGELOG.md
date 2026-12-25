@@ -36,9 +36,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   needs; `features/upgrade_rows._blurred_match` had the same idiom locally.
 - Every job now reads the HUD gem count before and after and reports
   `gems_before`, `gems_after`, `gems_delta`; a fall is logged as GEMS FELL.
-  Each `tap_seen` is recorded with its `why`, where it landed and how far the
+  The count is only on the mine, so a job that ended elsewhere, or whose count
+  would not read, reports `gems_after` and `gems_delta` as null rather than a
+  guess: a null delta means "not measured", not "nothing was spent". A job
+  that gave way and ran again keeps its first attempt's baseline. Each
+  `tap_seen` is recorded with its `why`, where it landed and how far the
   rectangle had moved.
-- Verified: 74 tests in `tests/test_agent_jobs.py` (`OBELISK_NO_DEVICE=1`),
+- Review (CodeRabbit on PR #169) found five, all fixed with tests: a refused
+  tap returned no picture of why (it now saves the frame as the capture
+  `refused`); a tap point on the rectangle's right or bottom edge sat outside
+  the pixels the crop had checked; a lookalike inside the search window could
+  be tapped while the real target sat elsewhere (the match must now be the
+  whole frame's best); a retry after giving way overwrote the gem baseline;
+  and the changelog overstated when the count is read.
+- Verified: 79 tests in `tests/test_agent_jobs.py` (`OBELISK_NO_DEVICE=1`),
   including the ambiguous row refused, the framed row tapped through a scroll,
   a covered rectangle stopping the job, prices refused at submit, an unmapped
   page limited to its header and tab strip, and the gem accounting.
