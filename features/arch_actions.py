@@ -280,8 +280,9 @@ def scan_rows(screen, swipe, sleep, wanted, cancelled=None):
 
     def visit(img, rows):
         for r in rows:
-            if r["row"] in wanted and r["row"] not in found and r.get("level") is not None:
-                found[r["row"]] = (r["level"], r.get("max"), buy_lit(img, r["top"]))
+            row = r.get("row")          # a locked row carries no "row" key at all
+            if row in wanted and row not in found and r.get("level") is not None:
+                found[row] = (r["level"], r.get("max"), buy_lit(img, r["top"]))
         return "stop" if len(found) == len(wanted) else False
 
     _walk(screen, swipe, sleep, cancelled, visit)
@@ -398,8 +399,14 @@ def apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=None, dry_run=F
 
         def visit(img, rows):
             for r in rows:
-                row = r["row"]
-                if row not in allowance or r.get("level") is None:
+                # read_rows gives a locked row as {"top", "locked_stage",
+                # "text"} with no "row" key, and an unidentified one with
+                # row None, so this must ask rather than index. The walk
+                # only reaches them when a planned row below got no
+                # allowance: before 2026-12-25 23:08 it always stopped at
+                # the last affordable row and the locked rows stayed unseen.
+                row = r.get("row")
+                if row is None or row not in allowance or r.get("level") is None:
                     continue
                 rec = record(row, r["level"])
                 if rec["bought"] >= allowance[row]:

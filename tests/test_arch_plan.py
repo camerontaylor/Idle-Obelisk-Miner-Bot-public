@@ -178,7 +178,7 @@ class FakeList:
     STAT_TOP = 235
 
     def __init__(self, split=None, unspent=0, rows=None, affordable=None, dead_minus=(),
-                 stuck_rows=(), stuck_stats=()):
+                 stuck_rows=(), stuck_stats=(), locked_stage=None, unidentified=0):
         self.split = dict(split or {"Str": 20, "Agi": 2, "Per": 3, "Int": 0, "Luck": 25})
         self.unspent = unspent
         self.rows = dict(rows or {})            # row -> [level, cap]
@@ -192,6 +192,10 @@ class FakeList:
         self.hide_level = False  # the level box cannot be read
         self.leave_after = None  # the list is left after this many buys
         self.bought = 0
+        # The real reader appends a locked row as {"top", "locked_stage",
+        # "text"} with NO "row" key, and an unidentified one with row None.
+        self.locked_stage = locked_stage
+        self.unidentified = unidentified
 
     # --- what the readers see
     def screen(self):
@@ -209,6 +213,14 @@ class FakeList:
                 continue                        # the game hides a maxed row
             out.append({"top": top, "row": row, "level": None if self.hide_level else level,
                         "max": cap, "kind": "fragment"})
+            top += 190
+        for _ in range(self.unidentified):
+            out.append({"top": top, "row": None, "level": 0, "max": 20,
+                        "kind": "fragment", "text": "something new", "tentative": False})
+            top += 190
+        if self.locked_stage is not None:
+            out.append({"top": top, "locked_stage": self.locked_stage,
+                        "text": f"Highest Stage {self.locked_stage} To Unlock"})
             top += 190
         return out
 
@@ -388,6 +400,24 @@ class BuyTests(_Fake):
                                       {22: ("gems", 400.0)}, {"epic": 10.0})
         self.assertEqual(allowance, {22: 1})
         self.assertEqual(why, {})
+
+    def test_a_locked_row_in_the_list_does_not_abort_the_run(self):
+        # Live 2026-12-25 23:08: "aborted: KeyError: 'row'". read_rows gives a
+        # locked row no "row" key at all, and both passes indexed it. It had
+        # stayed hidden because the walk used to stop at the last affordable
+        # planned row; once a planned row below got no allowance the walk ran
+        # to the bottom of the list and met the locked row.
+        game = FakeList(rows={22: [5, 10], 36: [3, 20]}, affordable={22},
+                        locked_stage=40, unidentified=2)
+        out = self.apply(game, {22: 6, 36: 6})
+        self.assertEqual(game.rows[22], [6, 10])
+        self.assertEqual([(r["row"], r["bought"]) for r in out], [(22, 1), (36, 0)])
+
+    def test_a_locked_row_is_skipped_by_the_no_tap_scan(self):
+        game = FakeList(rows={22: [5, 10]}, locked_stage=40, unidentified=1)
+        found = self.run_with(game, lambda _log: act.scan_rows(
+            game.screen, game.swipe, lambda _s: None, {22: 10}))
+        self.assertEqual(found, {22: (5, 10, True)})
 
     def test_rows_are_bought_up_to_the_planned_level(self):
         game = FakeList(rows={22: [5, 10], 29: [0, 10]})
