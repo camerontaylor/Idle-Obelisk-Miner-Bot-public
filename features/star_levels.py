@@ -145,7 +145,7 @@ def read_wait(stars, min_s, max_s, now):
             waits.append(FIRST_READ_S)
         elif rate > 0:
             waits.append(max(0.0, cost - _balance[sign][0]) / rate)
-    return min(max(min(waits, default=max_s), min_s), max_s)
+    return max(min(min(waits, default=max_s), max_s), min_s)      # inverted limits: the minimum wins
 
 
 # --- the page ----------------------------------------------------------------
@@ -296,6 +296,7 @@ def collect(wanted, screen, tap, sleep, log, cancelled=None):
     stop = cancelled or (lambda: False)
     img = targets._open_page(screen, tap, sleep, PAGE)
     if img is None:
+        ui_nav.back_to_mine(screen, tap, sleep, log)      # the main menu may still be open
         return None, set()
     bought, seen = [], set()
     try:

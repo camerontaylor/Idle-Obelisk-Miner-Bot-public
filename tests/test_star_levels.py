@@ -101,6 +101,7 @@ class CalculationTest(Clean):
         sl.note_balance("aries", 7000, 1600.0)         # 10 a second: 341 s to go
         self.assertAlmostEqual(sl.read_wait(stars, 300, 1800, 1600.0), 340.8)
         self.assertEqual(sl.read_wait(stars, 600, 1800, 1600.0), 600)
+        self.assertEqual(sl.read_wait(stars, 3600, 1800, 1600.0), 3600)      # inverted limits
         sl.note_balance("aries", 7000, 2200.0)         # its floors rotated away
         self.assertEqual(sl.read_wait(stars, 300, 1800, 2200.0), 1800)
 
@@ -181,6 +182,12 @@ class PageFlowTest(Clean):
         self.assertEqual(taps, [(683, 782), (683, 782)])
         self.assertEqual(zodiac._noted["aries"], 21)
         self.assertLessEqual({"aries", "libra"}, seen)
+
+    def test_a_page_that_does_not_open_leaves_no_menu_behind(self):
+        with mock.patch.object(sl.targets, "_open_page", return_value=None), \
+                mock.patch.object(sl.ui_nav, "back_to_mine") as closed:
+            self.assertEqual(sl.collect(["aries"], None, None, None, self.logs.append), (None, set()))
+        closed.assert_called_once()
 
     def test_a_tap_without_effect_is_not_a_purchase_and_not_repeated(self):
         (bought, _seen), taps, _ = self.run_page([frame("top")], ["aries"], {})
