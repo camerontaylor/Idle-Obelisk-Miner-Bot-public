@@ -111,7 +111,7 @@ submits the job twice.
 | --- | --- |
 | `goto` | Mine -> main menu (or HUD button) -> page. Waits for the page's marker; fails if it does not appear. A page with no marker opens unconfirmed (see Pages) |
 | `tap_named` | A tap listed for the current page. Waits for that tap's marker |
-| `tap_seen` | Taps what an earlier capture shows at a point (below) |
+| `tap_seen` | Taps a rectangle an earlier capture shows, if it is still there and is the only one of its kind (below) |
 | `capture` | Fresh full-colour frame to a file. Optional `crop` ROI |
 | `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames` |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
@@ -164,45 +164,79 @@ Special cases:
 ## Tapping something new
 
 New content has no template yet, so named taps alone would stop an agent at the
-first unknown tab. `tap_seen` covers that:
+first unknown tab. `tap_seen` covers that: **the agent frames a rectangle in a
+capture it already has, and the bot taps it if that rectangle is still there.**
 
 ```json
-{"type": "tap_seen", "capture": "1225-0951-k3f/archaeology", "at": [525, 1400],
- "why": "open the Idols tab"}
+{"type": "tap_seen", "capture": "1225-0951-k3f/archaeology",
+ "rect": [340, 620, 620, 760], "at": [480, 690],
+ "why": "the upgrade row I was reading"}
 ```
 
-The engine cuts an 80 x 60 px patch around the point from that capture, looks
-for it on a fresh frame within 30 px, and taps only on a match of 0.9 or more.
-This is the "fresh screenshot before every tap" rule, done by the engine. If the
-target moved, changed or was never there, the job stops with the current frame.
+`capture` is a capture of this job (`"archaeology"`) or of an earlier one
+(`"<job id>/<name>"`). `rect` is the thing to find, in screen pixels. `at` is
+where to tap and must lie inside the rectangle, so what was checked is what is
+tapped; it defaults to the centre. From the CLI:
+`--seen "archaeology:340,620,620,760 the row I was reading"`.
 
-It was tried on the repo's 274 full-size fixture frames (offline, 2026-12-25):
+The engine cuts that rectangle out of the capture, takes a fresh frame, and
+finds it again. This is the "fresh screenshot before every tap" rule, done by
+the engine; the tap follows the rectangle if the page has scrolled under it.
+A tap goes out only when all of this holds:
 
-| Patch from | Where the target is present | Best score elsewhere |
-| --- | --- | --- |
-| Idols tab | 1.00 on 12 of 12 | 0.38 |
-| Digsite tab | 1.00 on 12 of 12 | 0.54 |
-| Card Odds button | 1.00 on 3 of 3 | 0.50 |
-| Archaeology stats icon | 1.00 on 11 of 12; 0.53 with its popup open, where the icon looks different | 0.28 |
-| A gem cost button | 1.00 | **0.94 on other frames** |
+| | |
+| --- | --- |
+| It is still there | the rectangle matches at 0.9 or better, within 40 px of where it was |
+| It is the only one | no second place on the whole frame scores within 0.05 of the best |
+| The place is allowed | the tap point is not in a no-tap box, and the page proved which page it is |
+| The job said why | `why` is required and goes in the log beside the tap |
 
-The last row is the limit: a patch proves what the target *looks like*, not
-*which row* it belongs to. So `tap_seen` is also limited by place:
+Anything else stops the job and hands back the frame it saw.
 
-1. never on the mine (a tap there acts on the miner or a rock);
-2. never in a no-tap zone of a listed page;
-3. never on an unconfirmed page (above), and on a page whose entry lists no
-   no-tap zones, only in the header (y 100-215) and the tab strip
-   (y 1360-1470). To tap in the body, list the page's zones first.
+### Why a rectangle and not a point
 
-**A colour check cannot replace these rules.** The bot's lit-Buy test
+An earlier draft took a point and cut a fixed 80 x 60 px patch around it. That
+is the wrong way round: the crop then holds whatever happens to lie near the
+target, and for a row in a list that is nothing that says *which* row. Measured
+on `tests/data/archaeology/upgrades_open.png`:
+
+| Rectangle | Best | Second place | |
+| --- | --- | --- | --- |
+| A row cut out bare, 180 x 70 | 1.00 | **0.99** | refused: two of them |
+| The same row framed with its surroundings, 280 x 140 | 1.00 | 0.77 | tapped, and it follows an 8 px scroll |
+| The Idols tab | 1.00 | 0.36 | tapped |
+
+So the agent, which can see the capture, chooses what makes the target
+unique - and the engine refuses when nothing does, instead of tapping the
+wrong row. The owner proposed the rectangle (2026-12-25) on the grounds that
+the bot verifies taps this way everywhere else: `click_template` and the
+`expect` conditions are the same idea with a shipped template file, and
+`core/vision.find_template_detail` already measured the runner-up for the
+recognition inspector.
+
+**A colour check cannot replace the place rules.** The bot's lit-Buy test
 (`targets.buy_lit`) was tried on the same frames: it calls the harmless Drones
 and Relics tiles and Card Odds "lit".
 
-**What remains possible:** a page whose entry lists no zones could have a buy
-button in its header or tab strip, and `tap_seen` would press it. To make that visible,
-the job reads the gem count on the mine before and after and returns
-`gems_delta`; each `tap_seen` is logged with its `why`.
+### The place rules
+
+1. Never on the mine: a tap there acts on the miner or a rock.
+2. Never in a no-tap box of the page (`config/screens.py`): the buy columns,
+   the stat "-"/"+", the bottom button bars.
+3. Never on a page that could not prove which page it is.
+4. On a page whose entry lists no boxes yet, only the header (y 100-215) and
+   the tab strip (y 1360-1470). To tap its body, list the page's boxes first.
+
+Rules 2 and 4 are checked twice: when the job is submitted, so the agent is
+told at once, and again at the tap, against the page the job is really on and
+the place the rectangle moved to.
+
+**What remains possible:** a page whose entry lists no boxes could have a buy
+button in its header or tab strip, and `tap_seen` would press it. Every job
+therefore reads the HUD gem count on the mine before and after and returns
+`gems_before`, `gems_after` and `gems_delta`; a fall is logged as
+`GEMS FELL ... check what it touched`. Each `tap_seen` is recorded in the
+result with its `why`, where it landed and how far the rectangle had moved.
 
 Spending is out of scope. Purchases stay with build targets, workflows and the
 owner.
@@ -314,7 +348,7 @@ state, last run and log. A list of recent jobs with thumbnails could follow.
 | PR | Content | State |
 | --- | --- | --- |
 | 1 | `config/screens.py`, `features/agent_jobs.py`, the `agent_jobs` workflow and its `agent_job` step, `web/agent_jobs_api.py`, `tools/agent_job.py`, the skill, 59 tests | **live** (PR #159, deployed 16:29, first job 16:30) |
-| 2 | `tap_seen`, `gems_delta`; the no-tap zones are already in `config/screens.py` | not started |
+| 2 | `tap_seen` (a rectangle, not a point), the place rules and `gems_delta` | **built** (PR #169); not yet used against the live game |
 | 3 | Replace the "ask the user to pause" advice in DEVELOPMENT_NOTES.md and ARCHAEOLOGY.md; a dashboard list of recent jobs | not started |
 
 PR 1 covers both of the owner's examples: "what is new on the Archaeology

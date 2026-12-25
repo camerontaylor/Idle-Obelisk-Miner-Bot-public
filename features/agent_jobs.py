@@ -52,7 +52,20 @@ RUNNING_STATES = ("queued", "running")
 # Readers a job may call. Each is an existing workflow that reads and saves.
 CALLABLE_WORKFLOWS = ("arch_read", "currency_panel", "stats_export")
 
-STEP_TYPES = ("goto", "tap_named", "capture", "scroll_capture", "call_workflow", "wait", "wait_stable")
+STEP_TYPES = ("goto", "tap_named", "tap_seen", "capture", "scroll_capture", "call_workflow",
+              "wait", "wait_stable")
+
+# `tap_seen` (docs/AGENT_JOBS.md "Tapping something new"): tap a rectangle the
+# agent framed in an earlier capture, if that rectangle is still there.
+SEEN_MIN = (24, 16)                  # smaller than this matches half the screen
+SEEN_MAX = (460, 460)                # bigger drags in clocks and counters that always differ
+SEEN_THRESHOLD = 0.9
+SEEN_PAD = 40                        # how far from where it was the rectangle may have moved
+SEEN_UNIQUE_MARGIN = 0.05            # a second place this close to the best is "two of them"
+# Where a tap may land on a page with no no-tap boxes listed: the header and
+# the tab strip, never the body (rows and their prices live there).
+SEEN_SAFE_BANDS = ((100, 215), (1360, 1470))
+HUD_GEMS_ROI = (560, 40, 668, 72)    # as features/workflows read_metrics
 
 _lock = threading.Lock()
 _jobs = {}                           # id -> record (newest last)
@@ -114,6 +127,63 @@ def validate(job):
             "steps": checked}
 
 
+def _capture_ref(value, field):
+    """"<name>" (a capture of this job) or "<job-id>/<name>" (an earlier job's)."""
+    text = str(value or "").strip().lower()
+    job_id, _, name = text.rpartition("/")
+    if job_id and not ID_RE.match(job_id):
+        _fail(f"{field}: expected \"<name>\" or \"<job id>/<name>\"")
+    _text(name, field)
+    return text
+
+
+def _rect(value, field):
+    """The rectangle the agent framed, as [x1, y1, x2, y2] in screen pixels."""
+    if (not isinstance(value, (list, tuple)) or len(value) != 4
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        _fail(f"{field}: expected four whole numbers [x1, y1, x2, y2]")
+    x1, y1, x2, y2 = (int(v) for v in value)
+    width, height = x2 - x1, y2 - y1
+    if width < SEEN_MIN[0] or height < SEEN_MIN[1]:
+        _fail(f"{field}: at least {SEEN_MIN[0]}x{SEEN_MIN[1]} px, or it matches everywhere")
+    if width > SEEN_MAX[0] or height > SEEN_MAX[1]:
+        _fail(f"{field}: at most {SEEN_MAX[0]}x{SEEN_MAX[1]} px; a big rectangle catches a "
+              "counter or a timer and then never matches")
+    if x1 < 0 or y1 < 0 or x2 > 900 or y2 > 1600:
+        _fail(f"{field}: outside the 900x1600 screen")
+    return [x1, y1, x2, y2]
+
+
+def _tap_point(value, rect, field):
+    """Where inside the rectangle the tap lands; its centre by default. Inside,
+    so what was checked is what is tapped."""
+    if value in (None, ""):
+        return [(rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2]
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        _fail(f"{field}: expected [x, y]")
+    x, y = int(value[0]), int(value[1])
+    if not (rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]):
+        _fail(f"{field}: must be inside the rectangle, so the tap lands on what was checked")
+    return [x, y]
+
+
+def _check_place(page, point, field):
+    """The tap may not land on a price, and not in the body of a page nobody
+    has mapped (docs/AGENT_JOBS.md). Checked here so a bad job is refused at
+    once, and again at run time against the page the job is really on."""
+    x, y = point
+    box = screens.in_no_tap(page, x, y)
+    if box:
+        _fail(f"{field}: ({x},{y}) is in the no-tap box {box} of '{page}': jobs never tap a price")
+    if not screens.get(page)["no_tap"]:
+        if not any(low <= y <= high for low, high in SEEN_SAFE_BANDS):
+            bands = " or ".join(f"y {low}-{high}" for low, high in SEEN_SAFE_BANDS)
+            _fail(f"{field}: '{page}' has no no-tap boxes listed, so a job may only tap its "
+                  f"header or tab strip ({bands}). List the page's boxes in config/screens.py "
+                  "to tap its body.")
+
+
 def _validate_step(step, where_text, where, out):
     """Check one step and add it to `out`. `where` carries the page the job is
     on and the tab it last tapped there, so a later step can be named after
@@ -143,6 +213,19 @@ def _validate_step(step, where_text, where, out):
             known = ", ".join(sorted(screens.get(page)["taps"])) or "none"
             _fail(f"{where_text}.name: '{name}' is not a tap of page '{page}' (known: {known})")
         clean["name"] = where["tab"] = name
+    elif kind == "tap_seen":
+        if page is None:
+            _fail(f"{where_text}: a tap needs a `goto` before it")
+        if not screens.confirmable(page):
+            _fail(f"{where_text}: page '{page}' has no marker of its own, so a job may only "
+                  "capture it (docs/AGENT_JOBS.md 'Pages')")
+        clean["capture"] = _capture_ref(step.get("capture"), f"{where_text}.capture")
+        clean["rect"] = rect = _rect(step.get("rect"), f"{where_text}.rect")
+        clean["at"] = _tap_point(step.get("at"), rect, f"{where_text}.at")
+        clean["why"] = str(step.get("why") or "").strip()[:120]
+        if not clean["why"]:
+            _fail(f"{where_text}.why: say what this tap is meant to do; it goes in the log")
+        _check_place(page, clean["at"], where_text)
     elif kind == "capture":
         clean["name"] = _text(step.get("name") or where["tab"] or page or "frame",
                               f"{where_text}.name")
@@ -539,6 +622,59 @@ class _Run:
             self.io["sleep"](0.5)
         self.log(f"[JOB] tapped {step['name']} on {self.page}")
 
+    def tap_seen(self, step):
+        """Tap a rectangle the agent framed in an earlier capture, if it is
+        still there. The rectangle is the template: the engine re-finds it on
+        a fresh frame and taps the point inside it, so what was checked is
+        what is tapped. Refused when it is not there, has moved further than
+        SEEN_PAD, or is not the only one of its kind on the screen."""
+        from core.vision import find_template_detail
+        if not self.confirmed or not self.page:
+            raise JobStop(f"not on a confirmed page, so nothing is tapped ({step['why']})")
+        _check_place(self.page, step["at"], "tap_seen")   # again, against the page we are on
+        patch = self._patch(step)
+        frame = self.screen()
+        x1, y1, x2, y2 = step["rect"]
+        window = (max(0, x1 - SEEN_PAD), max(0, y1 - SEEN_PAD),
+                  min(900, x2 + SEEN_PAD), min(1600, y2 + SEEN_PAD))
+        near = find_template_detail(frame, patch, roi=window, threshold=SEEN_THRESHOLD)
+        if not near["found"]:
+            raise JobStop(f"the rectangle {step['rect']} is not there any more "
+                          f"(best {near['score']:.2f} within {SEEN_PAD} px) — {step['why']}")
+        # Unique on the whole screen, not just where it was: two identical rows
+        # are how a tap lands on the wrong one (docs/AGENT_JOBS.md).
+        whole = find_template_detail(frame, patch, threshold=SEEN_THRESHOLD)
+        second = whole.get("second") or {}
+        if second.get("score", 0.0) >= whole["score"] - SEEN_UNIQUE_MARGIN:
+            raise JobStop(
+                f"the rectangle matches in two places ({whole['score']:.2f} and "
+                f"{second['score']:.2f}): frame it with something that tells them apart, "
+                f"such as the row's own label — {step['why']}")
+        best = near["best"]
+        dx, dy = best["x"] - x1, best["y"] - y1
+        x, y = step["at"][0] + dx, step["at"][1] + dy
+        _check_place(self.page, [x, y], "tap_seen")       # and where it actually moved to
+        self.io["tap"](x, y)
+        self.record.setdefault("seen_taps", []).append(
+            {"why": step["why"], "at": [x, y], "moved": [dx, dy], "score": round(near["score"], 3)})
+        self.log(f"[JOB] tap_seen ({x},{y}) score {near['score']:.2f}"
+                 + (f", moved {dx:+d},{dy:+d} px" if (dx or dy) else "")
+                 + f": {step['why']}")
+        self.io["sleep"](0.5)
+
+    def _patch(self, step):
+        """The rectangle, cut out of the capture the agent named."""
+        import cv2
+        job_id, _, name = step["capture"].rpartition("/")
+        path = capture_path(job_id or self.record["id"], name)
+        if path is None or not path.is_file():
+            raise JobStop(f"no capture '{step['capture']}' to cut the rectangle from")
+        img = cv2.imread(str(path))
+        if img is None or img.shape[:2] != (1600, 900):
+            raise JobStop(f"capture '{step['capture']}' is not a 900x1600 frame")
+        x1, y1, x2, y2 = step["rect"]
+        return img[y1:y2, x1:x2]
+
     def capture(self, step, img=None, suffix=""):
         self.index += 1
         img = self.screen() if img is None else img
@@ -601,7 +737,8 @@ class _Run:
     # -- the run ----------------------------------------------------------
     def go(self):
         self.deadline = time.monotonic() + float(self.record["job"]["max_s"])
-        doers = {"goto": self.goto, "tap_named": self.tap_named, "capture": self.capture,
+        doers = {"goto": self.goto, "tap_named": self.tap_named, "tap_seen": self.tap_seen,
+                 "capture": self.capture,
                  "scroll_capture": self.scroll_capture, "call_workflow": self.call_workflow,
                  "wait": self.wait, "wait_stable": self.wait_stable}
         for number, step in enumerate(self.record["job"]["steps"], 1):
@@ -668,6 +805,7 @@ def run_one(io, log):
         + (f" (attempt {record['attempts']})" if record["attempts"] > 1 else ""))
     run = _Run(record, io, lambda m: log(f"[JOB {record['id']}] {m[6:] if m.startswith('[JOB] ') else m}"))
     status, error = "done", None
+    gems_before = _gems(io)
     try:
         run.go()
     except _Yield as yielded:
@@ -679,6 +817,7 @@ def run_one(io, log):
     finally:
         record["ended_on"] = _back_to_mine(io, run.log)
         record["lock_held_s"] = round(time.time() - record["started_at"], 1)
+        _note_gems(record, gems_before, io, log)
     if status == "queued":           # try again on a later run, up to three times
         if record["attempts"] >= 3:
             status, error = "failed", (error or "") + "; gave up after 3 attempts"
@@ -691,6 +830,31 @@ def run_one(io, log):
             return True
     _finish(record, status, error)
     return True
+
+
+def _gems(io):
+    """The HUD gem count, or None. Read only."""
+    try:
+        from core.digit_reader import read_int
+        img = io["screen"]()
+        return read_int(img, HUD_GEMS_ROI) if img is not None else None
+    except Exception:
+        return None
+
+
+def _note_gems(record, before, io, log):
+    """Gems before and after the job. A job cannot reach a price on purpose,
+    so a fall is either the owner spending or a tap that should not have
+    happened; either way it belongs in the result and in the log."""
+    after = _gems(io) if record["ended_on"] == "mine" else None
+    record["gems_before"], record["gems_after"] = before, after
+    if before is None or after is None:
+        record["gems_delta"] = None
+        return
+    record["gems_delta"] = after - before
+    if after < before:
+        log(f"[JOB {record['id']}] GEMS FELL {before} -> {after} during this job; "
+            "jobs never tap a price, so check what it touched")
 
 
 def _back_to_mine(io, log):

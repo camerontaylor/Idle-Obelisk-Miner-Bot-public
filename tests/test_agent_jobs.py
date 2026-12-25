@@ -360,6 +360,174 @@ class Running(JobTestCase):
         self.assertEqual(game.taps, [])
 
 
+class TapSeen(JobTestCase):
+    """`tap_seen`: tap a rectangle the agent framed in an earlier capture.
+    The rectangle is the template, so what was checked is what is tapped."""
+
+    IDOLS = [480, 1375, 570, 1425]          # the Idols tab on the Archaeology page
+    # A row framed with enough around it to tell it from its neighbours. The
+    # narrow crop below is the same row with nothing to tell it apart: it
+    # matches a second place at 0.99 and must be refused (the reason the
+    # agent frames the rectangle at all).
+    ROW_FRAMED = [340, 620, 620, 760]
+    ROW_BARE = [380, 650, 560, 720]
+
+    def seen(self, **fields):
+        step = {"type": "tap_seen", "capture": "archaeology", "rect": self.IDOLS,
+                "why": "open the Idols tab"}
+        step.update(fields)
+        return self.queue([{"type": "goto", "page": "archaeology"},
+                           {"type": "capture", "name": "archaeology"},
+                           step,
+                           {"type": "capture", "name": "after"}])
+
+    def captured(self):
+        """A first job that only captures the page, as an agent would have
+        run before deciding what to tap; returns "<job id>/archaeology"."""
+        job_id = self.queue([{"type": "goto", "page": "archaeology"},
+                             {"type": "capture", "name": "archaeology"}])
+        self.run_job(FakeGame())
+        self.assertEqual(aj.result(job_id)["status"], "done")
+        return f"{job_id}/archaeology"
+
+    @staticmethod
+    def list_scrolled(dy=8):
+        """The Archaeology frame with its list moved up `dy` px and its
+        header and tabs where they were, as a real scroll leaves it."""
+        img = frame(ARCH).copy()
+        img[214:1360 - dy] = img[214 + dy:1360]
+        return img
+
+    def test_the_rectangle_is_found_and_tapped_at_its_centre(self):
+        self.seen()
+        game = FakeGame()
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(record["ended_on"], "mine")
+        self.assertIn((525, 1400), game.taps)            # the centre of the rectangle
+        self.assertEqual(record["seen_taps"][0]["why"], "open the Idols tab")
+        self.assertEqual(record["seen_taps"][0]["moved"], [0, 0])
+
+    def test_the_tap_follows_the_rectangle_when_it_has_moved(self):
+        reference = self.captured()                      # captured before the list moved
+        self.seen(capture=reference, rect=self.ROW_FRAMED, why="the row I was reading")
+        game = FakeGame()
+        scrolled = self.list_scrolled(8)
+        with mock.patch.object(FakeGame, "screen",
+                               lambda s: scrolled if s.name == ARCH else frame(s.name)):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["seen_taps"][0]["moved"], [0, -8])
+        self.assertIn((480, 682), game.taps)             # the centre, 8 px up with the list
+
+    def test_a_rectangle_that_is_gone_stops_the_job(self):
+        reference = self.captured()
+        self.seen(capture=reference, rect=self.ROW_FRAMED, why="the row I was reading")
+        game = FakeGame()
+        # the stats popup now covers the list: the row is not there to tap
+        with mock.patch.object(FakeGame, "screen",
+                               lambda s: frame(ARCH_POPUP) if s.name == ARCH else frame(s.name)):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("not there any more", record["error"])
+        self.assertEqual(record["ended_on"], "mine")
+        self.assertEqual(game.taps.count((480, 690)), 0)
+
+    def test_a_rectangle_that_matches_twice_is_refused(self):
+        """Why the agent frames the rectangle: a row cut out with nothing
+        around it looks like its neighbours (0.99 against 0.99 on this
+        frame), so it is refused rather than tapped on the wrong row. The
+        same rectangle with context around it is accepted by the test above."""
+        self.seen(rect=self.ROW_BARE, why="a row with nothing to tell it apart")
+        game = FakeGame()
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("two places", record["error"])
+        self.assertIn("tells them apart", record["error"])
+        self.assertEqual(game.taps.count((470, 685)), 0)
+
+    def test_nothing_is_tapped_on_a_page_without_a_marker(self):
+        with self.assertRaisesRegex(ValueError, "no marker of its own"):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "goto", "page": "pets"},
+                                   {"type": "tap_seen", "capture": "p", "rect": self.IDOLS,
+                                    "why": "x"}]})
+
+    def test_a_price_is_refused_before_the_job_is_queued(self):
+        for page, rect in (("archaeology", [660, 700, 780, 760]),     # a gem cost button
+                           ("contracts", [700, 600, 820, 660])):      # a contracts buy button
+            with self.assertRaisesRegex(ValueError, "no-tap box"):
+                aj.validate({"by": "a", "why": "b",
+                             "steps": [{"type": "goto", "page": page},
+                                       {"type": "tap_seen", "capture": "c", "rect": rect,
+                                        "why": "x"}]})
+
+    def test_an_unmapped_page_allows_only_its_header_and_tabs(self):
+        body = [300, 700, 420, 780]
+        with self.assertRaisesRegex(ValueError, "header or tab strip"):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "goto", "page": "stat_pages"},
+                                   {"type": "tap_seen", "capture": "c", "rect": body,
+                                    "why": "x"}]})
+        aj.validate({"by": "a", "why": "b",
+                     "steps": [{"type": "goto", "page": "stat_pages"},
+                               {"type": "tap_seen", "capture": "c", "rect": [300, 140, 420, 200],
+                                "why": "a tab"}]})
+
+    def test_the_tap_point_must_sit_inside_the_rectangle(self):
+        with self.assertRaisesRegex(ValueError, "inside the rectangle"):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "goto", "page": "archaeology"},
+                                   {"type": "tap_seen", "capture": "c", "rect": self.IDOLS,
+                                    "at": [100, 1400], "why": "x"}]})
+
+    def test_a_tap_needs_a_reason(self):
+        with self.assertRaisesRegex(ValueError, "why"):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "goto", "page": "archaeology"},
+                                   {"type": "tap_seen", "capture": "c", "rect": self.IDOLS}]})
+
+    def test_a_capture_of_another_job_may_be_used(self):
+        job = aj.validate({"by": "a", "why": "b",
+                           "steps": [{"type": "goto", "page": "archaeology"},
+                                     {"type": "tap_seen", "capture": "1225-0951-k3f/archaeology",
+                                      "rect": self.IDOLS, "why": "x"}]})
+        self.assertEqual(job["steps"][1]["capture"], "1225-0951-k3f/archaeology")
+        with self.assertRaises(ValueError):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "goto", "page": "archaeology"},
+                                   {"type": "tap_seen", "capture": "../../etc/passwd",
+                                    "rect": self.IDOLS, "why": "x"}]})
+
+    def test_a_missing_capture_stops_the_job(self):
+        self.seen(capture="nope")
+        record = self.run_job(FakeGame())
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("no capture", record["error"])
+
+
+class Gems(JobTestCase):
+    def test_the_gem_count_is_recorded_around_the_job(self):
+        self.queue([{"type": "capture", "name": "mine"}])
+        with mock.patch("core.digit_reader.read_int", side_effect=[155, 155]):
+            record = self.run_job(FakeGame())
+        self.assertEqual((record["gems_before"], record["gems_after"], record["gems_delta"]),
+                         (155, 155, 0))
+
+    def test_a_fall_in_gems_is_shouted_about(self):
+        self.queue([{"type": "capture", "name": "mine"}])
+        with mock.patch("core.digit_reader.read_int", side_effect=[155, 55]):
+            record = self.run_job(FakeGame())
+        self.assertEqual(record["gems_delta"], -100)
+        self.assertTrue(any("GEMS FELL" in line for line in self.logged))
+
+    def test_an_unreadable_count_is_not_a_delta_of_zero(self):
+        self.queue([{"type": "capture", "name": "mine"}])
+        with mock.patch("core.digit_reader.read_int", side_effect=[None, 155]):
+            record = self.run_job(FakeGame())
+        self.assertIsNone(record["gems_delta"])
+
+
 class Limits(JobTestCase):
     def test_a_failed_scroll_is_not_the_end_of_the_list(self):
         self.queue([{"type": "goto", "page": "archaeology"},

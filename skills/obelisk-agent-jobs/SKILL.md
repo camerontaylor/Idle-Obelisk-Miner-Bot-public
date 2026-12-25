@@ -39,6 +39,19 @@ image reader. `--tap` repeats and runs in order, with a capture after each.
 Going deeper is a second `look`: every job starts from the mine and replays
 its way in, so there is no session to keep open.
 
+For something with no name of its own -- a tab or a row nobody has listed --
+frame it in a rectangle from your last capture:
+
+```bash
+python3 tools/agent_job.py look archaeology \
+    --seen "1225-0951-k3f/archaeology:340,620,620,760 the row I was reading"
+```
+
+The bot taps it only if that rectangle is still there and is the only one of
+its kind on the screen. Frame enough to tell it from its neighbours: a row cut
+out bare looks exactly like the row below it and is refused. Add `@x,y` inside
+the rectangle to tap somewhere other than its centre.
+
 ## 3. Read the answer
 
 - `status` `done` (exit 0), `failed` (1), refused before queueing (2),
@@ -47,7 +60,8 @@ its way in, so there is no session to keep open.
   later. Never submit the job again: it is still in the queue. If the bot is
   paused, the owner is probably playing by hand — leave it queued and say so.
 - `ended_on` must be `mine`. Anything else means the bot was left in a menu:
-  tell the owner at once.
+  tell the owner at once. `gems_delta` must not be negative; if it is, say so
+  at once and name what the job tapped.
 - `page_confirmed: false` means the page has no marker of its own, so the bot
   can only say that *a* menu page opened where it tapped. Treat the capture as
   evidence, not proof, and do not plan taps on it.
@@ -57,7 +71,9 @@ its way in, so there is no session to keep open.
 - **Plan the captures and put them in one job.** The bot mines poorly while a
   job holds the lock; a job may hold it for at most 45 s by default.
 - **Jobs look, they do not spend.** There is no raw `tap x y`, and buy
-  buttons, the Store, Cloud and the obelisk are out of reach by design. If you
+  buttons, the Store, Cloud and the obelisk are out of reach by design: a
+  `--seen` rectangle whose tap point lands on a price is refused when you
+  submit it. If you
   want something bought, say so to the owner or use the build targets.
 - **Never send adb taps or swipes of your own while the bot runs**, even with
   the lock free. That is what this tool is for. A pause is only for what a job

@@ -26,10 +26,22 @@ def to_gray(img):
     return cv2.cvtColor(img, code)
 
 
-def _load_template_gray(rel_path: str):
-    """Load a template from images/<rel_path> as grayscale. Returns None on failure."""
-    full = rel_path if os.path.isabs(rel_path) else os.path.join(IMG_DIR, rel_path)
-    return read_image(full, cv2.IMREAD_GRAYSCALE)
+def _load_template_gray(template):
+    """A grayscale template: a path under images/ (or absolute), or an image
+    already in memory. The in-memory form is for a template cut at runtime
+    rather than shipped as a file - an agent job matching a rectangle from
+    its own capture (features/agent_jobs.py). Returns None on failure.
+
+    (features/upgrade_rows._blurred_match has used the same idiom on its own
+    crops; this moves it to the one load point so find_template and
+    find_template_detail accept both.)"""
+    if template is None or isinstance(template, str):
+        rel_path = template
+        if not rel_path:
+            return None
+        full = rel_path if os.path.isabs(rel_path) else os.path.join(IMG_DIR, rel_path)
+        return read_image(full, cv2.IMREAD_GRAYSCALE)
+    return to_gray(template)
 
 
 def _crop_roi(img, roi):
@@ -44,7 +56,7 @@ def _crop_roi(img, roi):
     return img[y1:y2, x1:x2], (x1, y1)
 
 
-def find_template(img_gray, template_path: str, roi=None, threshold: float = 0.8):
+def find_template(img_gray, template_path, roi=None, threshold: float = 0.8):
     """Search for a template inside `img_gray` (optionally restricted to ROI).
 
     Returns dict:
@@ -91,7 +103,7 @@ def _box(x, y, w, h, score):
             "cx": int(x + w // 2), "cy": int(y + h // 2), "score": float(score)}
 
 
-def find_template_detail(img_gray, template_path: str, roi=None, threshold: float = 0.8):
+def find_template_detail(img_gray, template_path, roi=None, threshold: float = 0.8):
     """Like find_template, but explains the match (recognition inspector).
 
     Returns dict:

@@ -6,7 +6,7 @@ lock as everything else, and this command waits for it and prints where the
 captures are. Standard library only, so plain `python3` works everywhere.
 
     python3 tools/agent_job.py pages [PAGE]
-    python3 tools/agent_job.py look PAGE [--tap NAME ...] [--scroll] [--why TEXT]
+    python3 tools/agent_job.py look PAGE [--tap NAME ...] [--seen RECT ...] [--scroll] [--why TEXT]
     python3 tools/agent_job.py read READER            arch_read | currency_panel | stats_export
     python3 tools/agent_job.py run FILE | -           a job as JSON
     python3 tools/agent_job.py wait ID | list | cancel ID
@@ -111,6 +111,26 @@ def cmd_pages(args):
     return OK
 
 
+def parse_seen(value):
+    """--seen "CAPTURE x1,y1,x2,y2[@x,y] why" : tap a rectangle an earlier
+    capture shows, if it is still there. The capture is a name from this job
+    ("archaeology") or "<job id>/<name>" from an earlier one."""
+    head, _, why = value.strip().partition(" ")
+    capture, _, numbers = head.partition(":")
+    box, _, point = numbers.partition("@")
+    try:
+        rect = [int(n) for n in box.split(",")]
+        at = [int(n) for n in point.split(",")] if point else None
+    except ValueError:
+        raise SystemExit(f"--seen: expected CAPTURE:x1,y1,x2,y2[@x,y] with whole numbers, got {value!r}")
+    if len(rect) != 4 or (at is not None and len(at) != 2):
+        raise SystemExit(f"--seen: expected CAPTURE:x1,y1,x2,y2[@x,y], got {value!r}")
+    step = {"type": "tap_seen", "capture": capture, "rect": rect, "why": why.strip()}
+    if at:
+        step["at"] = at
+    return step
+
+
 def cmd_look(args):
     """Build the job. Names are left to the bot, which knows where the job
     actually is: after `--tap idols` its captures and scroll frames are
@@ -119,6 +139,11 @@ def cmd_look(args):
     steps = [{"type": "goto", "page": args.page}, {"type": "capture"}]
     for tap in args.tap or []:
         steps.append({"type": "tap_named", "name": tap})
+        steps.append({"type": "capture"})
+    for seen in args.seen or []:
+        step = parse_seen(seen)
+        step["why"] = step["why"] or args.why
+        steps.append(step)
         steps.append({"type": "capture"})
     if args.scroll:
         steps.append({"type": "scroll_capture", "max_frames": args.max_frames})
@@ -240,6 +265,9 @@ def build_parser():
     p = sub.add_parser("look", help="go to a page and capture it", parents=[common])
     p.add_argument("page")
     p.add_argument("--tap", action="append", help="a named tap; repeatable, in order")
+    p.add_argument("--seen", action="append", metavar="CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY",
+                   help="tap a rectangle an earlier capture shows, if it is still there; "
+                        "repeatable, in order. Frame enough to tell it from its neighbours")
     p.add_argument("--scroll", action="store_true", help="capture the whole list")
     p.add_argument("--max-frames", dest="max_frames", type=int, default=6)
     p.set_defaults(run=cmd_look)
