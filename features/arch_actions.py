@@ -44,6 +44,13 @@ MINUS_X, PLUS_X, STAT_BUTTON_DY = 190, 310, 157
 STAT_BUTTON_BOX = (-16, -14, 16, 14)
 STAT_PITCH = arch.STAT_PITCH
 
+# Upgrade costs grow by a fixed factor per level: cost(level n) = base x g^(n-1)
+# (game wiki, read 2026-12-25). A plan gives one `amount` for a row's whole
+# remaining ladder, so the per-level costs have to be recovered from it.
+COST_GROWTH = 1.2                  # fragment rows
+GEM_COST_GROWTH = 1.05             # gem rows
+AFFORD_TOLERANCE = 1e-9            # relative, for the ladder's own float error
+
 BUY_WAIT_S = 2.5                   # how long a bought level may take to show
 # First live run, 2026-12-25 20:21: a tap 3 px from the centre of a lit buy
 # button, on a list still for 1.5 s, bought nothing (row 22 still 5/10 on an
@@ -316,6 +323,58 @@ def have(balances, currency):
         return None
 
 
+def growth(row, specs=None):
+    """The cost factor per level for a row: gem rows climb more slowly than
+    fragment rows. An unknown row is assumed to be a fragment row, which is
+    the steeper of the two, so the estimate stays on the cautious side."""
+    try:
+        spec = (arch_plan.row_specs() if specs is None else specs).get(row) or {}
+    except Exception:              # noqa: BLE001 - an estimate never fails a run
+        return COST_GROWTH
+    return GEM_COST_GROWTH if spec.get("kind") == "gem" else COST_GROWTH
+
+
+def level_costs(amount, to_go, factor):
+    """Split a plan's single `amount` into what each of the `to_go` levels
+    actually costs, cheapest first.
+
+    An even split (`amount / to_go`, up to 2026-12-26) answers the wrong
+    question. The allocator only ever asks "can I afford the next single
+    level", and on a x1.2 ladder the average is nowhere near that level's
+    price: row 30's 1040 legendary over five levels averages 208, while
+    level 16 really costs about 140 and level 20 about 290. The row was
+    refused at 123 legendary on 2026-12-26 02:35 though its button was
+    nearly within reach. Overstating the next level only ever delays a buy,
+    so this never mis-bought - it just waited longer than it had to."""
+    if to_go <= 0:
+        return []
+    amount = float(amount)
+    if factor <= 1.0:              # no growth: the even split is correct
+        return [amount / to_go] * to_go
+    first = amount * (factor - 1.0) / (factor ** to_go - 1.0)
+    return [first * factor ** i for i in range(to_go)]
+
+
+def affordable_levels(ladder, pocket):
+    """How many levels off the front of `ladder` fit in `pocket`, and what
+    they take. Levels are bought cheapest first, so this is a running sum.
+
+    The comparison carries a relative tolerance because `level_costs` builds
+    the ladder by multiplication: three levels for 90 sum to
+    90.00000000000001, and a strict test then refused the third level on a
+    pocket of exactly 90 where the old even split allowed it (CodeRabbit on
+    PR #178). An exact fit has to count as affordable; a pocket genuinely
+    under the cost still does not."""
+    taken, spent = 0, 0.0
+    slack = abs(pocket) * AFFORD_TOLERANCE
+    for step in ladder:
+        if spent + step > pocket + slack:
+            break
+        spent += step
+        taken += 1
+    return taken, spent
+
+
 def allocate(wanted, order, found, max_buys, costs=None, balances=None):
     """How many levels of each row this run may buy, handing out both budgets
     in plan order: the run budget (review of PR #157) and the fragments
@@ -349,7 +408,7 @@ def allocate(wanted, order, found, max_buys, costs=None, balances=None):
         if left <= 0:
             why[row] = "run budget spent"
             continue
-        room, each, currency = to_go, None, None
+        room, ladder, currency = to_go, None, None
         cost = (costs or {}).get(row)
         if cost:
             currency, amount = cost
@@ -357,15 +416,15 @@ def allocate(wanted, order, found, max_buys, costs=None, balances=None):
                 purse[currency] = have(balances, currency)
             pocket = purse[currency]
             if pocket is not None and amount and amount > 0:
-                each = float(amount) / to_go
-                room = min(to_go, int(pocket // each))
+                ladder = level_costs(amount, to_go, growth(row))
+                room, _spent = affordable_levels(ladder, pocket)
                 if room <= 0:
                     why[row] = "the fragments are spoken for by a row higher up the plan"
                     continue
         allowance[row] = take = min(room, left)
         left -= take
-        if each is not None:
-            purse[currency] = max(0.0, purse[currency] - each * take)
+        if ladder is not None:
+            purse[currency] = max(0.0, purse[currency] - sum(ladder[:take]))
     return allowance, why
 
 
@@ -494,7 +553,7 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
         """Every attempt leaves a record, so apply_latest.json is never an
         older run (review of PR #157)."""
         result["next_due_ts"], result["next_due_reason"] = (
-            next_due(plan, result, previous(out_dir), when)
+            next_due(plan, result, baseline(out_dir), when)
             if result["next_due_reason"] == "" else (when + plan["max_interval_s"],
                                                      result["next_due_reason"]))
         out["path"] = str(save(result, now=when, out_dir=out_dir))
@@ -605,7 +664,10 @@ def next_due(plan, result, prev, now):
     if not pending:
         return now + high, "every planned buy is done"
     balances, rates = result.get("balances") or {}, _rates(prev, result)
-    best, why = None, "no cost in the plan, or no income measured yet"
+    # Why no estimate, said precisely: "no income measured yet" was printed on
+    # 2026-12-26 02:35 for a plan that plainly had costs, which sent the reader
+    # looking at the plan instead of at the failed run before it.
+    best, why, priced, weighed = None, "", 0, 0
     for buy, _level in pending:
         cost = buy.get("cost")
         if not cost:
@@ -613,6 +675,7 @@ def next_due(plan, result, prev, now):
         pocket = have(balances, cost["currency"])
         if pocket is None:              # gems are not in the Archaeology header
             continue
+        priced += 1
         short = float(cost["amount"]) - pocket
         if short <= 0:
             best, why = 0.0, f"row {buy['row']} is affordable now"
@@ -620,13 +683,25 @@ def next_due(plan, result, prev, now):
         rate = rates.get(BALANCE_KEYS.get(cost["currency"], cost["currency"]))
         if not rate or rate <= 0:
             continue
+        weighed += 1
         wait = short / rate
         if best is None or wait < best:
             best, why = wait, (f"row {buy['row']} needs {short:.4g} more {cost['currency']} "
                                f"at {rate * 3600:.3g}/h")
     if best is None:
-        return now + min(max(low, 3600), high), why
+        return now + min(max(low, 3600), high), why or _no_estimate(priced, weighed)
     return now + min(max(low, best), high), why
+
+
+def _no_estimate(priced, weighed):
+    """Why there is no arrival estimate, as one of two distinct reasons
+    rather than the old "or" that covered both and told the reader nothing."""
+    if priced == 0:
+        return "no planned row has a cost this run could price"
+    if weighed == 0:
+        return ("no income measured yet: no earlier run read the balances, "
+                "or none of them rose")
+    return "no planned row is close enough to time"
 
 
 def _rates(prev, result):
@@ -713,6 +788,35 @@ def _dir(out_dir=None):
 def latest_path(out_dir=None):
     path = _dir(out_dir) / "apply_latest.json"
     return path if path.is_file() else None
+
+
+BASELINE_SCAN = 12                 # how far back to look for a measured run
+
+
+def baseline(out_dir=None):
+    """The newest record that actually read the fragment balances, which is
+    what an income rate has to be measured against.
+
+    The last run is not always that record. A run that failed before the
+    header could be read saves `balances: {}`, and `_rates` then has nothing
+    to compare against and returns no rates at all: the 00:49 failure on
+    2026-12-26 left the 02:35 run with no measurable income, so it fell back
+    to a flat hour instead of timing its next look. Walking back past the
+    failures costs one or two small reads and keeps the estimate alive."""
+    from config.json_store import read_json
+    out = _dir(out_dir)
+    try:
+        paths = sorted(out.glob("apply_2*.json"))[-BASELINE_SCAN:]
+    except OSError:
+        return previous(out_dir)
+    for path in reversed(paths):
+        try:
+            data = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("balances") and data.get("ts") is not None:
+            return data
+    return previous(out_dir)
 
 
 def previous(out_dir=None):

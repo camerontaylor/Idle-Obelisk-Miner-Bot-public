@@ -12,6 +12,49 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Archaeology: a level's cost comes off the ladder, and a failed run no longer blinds the next one
+
+* **Problem.** Two defects found while reporting the plan's status on
+  2026-12-26. (a) `allocate()` split a row's `cost.amount` evenly across its
+  remaining levels, but Archaeology costs grow 1.2x per level (1.05x on gem
+  rows), so the reserve for the *next* level was far too high: row 30's 1040
+  legendary over five levels reserved 208 where level 16 really costs 140,
+  and the row was refused at 123 legendary at 02:35 with its button nearly
+  within reach. Row 36 was worse, 97.4 reserved against a real 47.2, because
+  the distortion grows with the length of the ladder. The error was
+  fail-safe, which is why fourteen successful buys never exposed it: it only
+  ever delays a buy, never makes a wrong one. (b) `next_due()` measured
+  income against the *last* run, and a run that fails before it can read the
+  header saves `balances: {}`; the 00:49 failure therefore left the 02:35 run
+  with no measurable income, falling back to a flat hour and logging
+  `no cost in the plan, or no income measured yet` for a plan that plainly
+  had costs, which points the reader at the plan instead of at the failure.
+* **Change.** `level_costs()` recovers the per-level costs from the plan's
+  single amount along the row's own growth factor, and `affordable_levels()`
+  counts levels off the cheap end of that ladder; `growth()` reads the factor
+  from the row's kind, defaulting to the steeper fragment rate for an unknown
+  row. `baseline()` walks back through the saved records (up to 12) for the
+  newest one that actually read the balances, and `apply_plan` times itself
+  off that instead of off `previous()`. The "no estimate" reason is now one
+  of two distinct sentences rather than an "or" covering both.
+* **Commit.** `6a5f4311` and `43f94452`, PR #178. CodeRabbit found one
+  regression against the even split on review: `level_costs` builds the
+  ladder by multiplication, so three levels for 90 sum to 90.00000000000001
+  and a strict comparison refused the third level on a pocket of exactly 90
+  where the even split allowed it. `affordable_levels` now carries a relative
+  tolerance; a pocket genuinely under the cost is still refused.
+* **Verified.** 92 tests in `tests/test_arch_plan.py`, 222 across
+  `test_arch_plan`, `test_archaeology`, `test_config_safety`,
+  `test_workflow_engine` and `test_workflow_safety`. The ladder was checked
+  against the live figures offline: row 30 splits to 139.8/167.7/201.2/241.5/
+  289.8, summing to 1040.0 exactly. Reverting each fix was confirmed to turn
+  its tests red — including a wiring test added after reverting the call site
+  alone broke nothing, because the first three baseline tests all called
+  `baseline()` directly.
+* **Not verified.** No live run has exercised either path yet: row 30 needs
+  ~140 legendary and held 123 at 02:35, so the first buy is about an hour of
+  accrual away at the measured 19.6/h.
+
 ### Star chasing parked on maxed stars, because a star's level was read as run data (branch `fix/star-maxed-permanent`)
 
 - Owner 2026-12-26: "Look into star tracking behaviour. Seems to be chasing a

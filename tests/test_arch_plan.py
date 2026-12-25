@@ -381,7 +381,7 @@ class BuyTests(_Fake):
         found = {30: (0, 20, True)}
         allowance, why = act.allocate({30: 3}, [30], found, 25,
                                       {30: ("legendary", 45.0)}, {"legendary": 31.0})
-        self.assertEqual(allowance, {30: 2})        # 15 each, 31 in the purse
+        self.assertEqual(allowance, {30: 2})        # 12.4 + 14.8 fits in 31
         self.assertEqual(why, {})
 
     def test_mythic_is_read_from_the_header_slot(self):
@@ -393,6 +393,72 @@ class BuyTests(_Fake):
         allowance, _why = act.allocate({36: 6}, [36], found, 25,
                                        {36: ("mythic", 38.0)}, {"slot5": 46.41})
         self.assertEqual(allowance, {36: 3})
+
+    def test_the_cost_of_a_level_follows_the_ladder_not_the_average(self):
+        # A plan gives one amount for the whole ladder, but a level costs 1.2x
+        # the one before it. Splitting evenly asked 208 legendary for row 30's
+        # next level when it really costs 140, so the row was refused at 123
+        # on 2026-12-26 02:35 with its button nearly lit.
+        ladder = act.level_costs(1040.0, 5, act.COST_GROWTH)
+        self.assertEqual([round(c) for c in ladder], [140, 168, 201, 241, 290])
+        self.assertAlmostEqual(sum(ladder), 1040.0, places=6)
+        for before, after in zip(ladder, ladder[1:]):
+            self.assertAlmostEqual(after / before, act.COST_GROWTH, places=9)
+
+    def test_a_gem_row_climbs_more_slowly_than_a_fragment_row(self):
+        self.assertEqual(act.growth(36), act.COST_GROWTH)
+        self.assertEqual(act.growth(3), act.GEM_COST_GROWTH)
+        self.assertEqual(act.growth(99999), act.COST_GROWTH)   # unknown: the steeper one
+        ladder = act.level_costs(100.0, 4, act.GEM_COST_GROWTH)
+        self.assertAlmostEqual(sum(ladder), 100.0, places=6)
+        self.assertAlmostEqual(ladder[1] / ladder[0], 1.05, places=9)
+
+    def test_a_single_level_ladder_is_the_whole_amount(self):
+        self.assertEqual(act.level_costs(779.0, 1, act.COST_GROWTH), [779.0])
+        self.assertEqual(act.level_costs(10.0, 0, act.COST_GROWTH), [])
+        self.assertEqual(act.level_costs(90.0, 3, 1.0), [30.0, 30.0, 30.0])
+
+    def test_levels_are_counted_off_the_cheap_end_of_the_ladder(self):
+        ladder = [140.0, 168.0, 201.0]
+        self.assertEqual(act.affordable_levels(ladder, 0.0), (0, 0.0))
+        self.assertEqual(act.affordable_levels(ladder, 139.0), (0, 0.0))
+        self.assertEqual(act.affordable_levels(ladder, 140.0), (1, 140.0))
+        self.assertEqual(act.affordable_levels(ladder, 307.0), (1, 140.0))
+        self.assertEqual(act.affordable_levels(ladder, 308.0), (2, 308.0))
+
+    def test_an_exact_fit_is_affordable_despite_the_float_error(self):
+        # level_costs builds the ladder by multiplication, so three levels for
+        # 90 sum to 90.00000000000001 and a strict test refused the third on a
+        # pocket of exactly 90 - a regression against the even split, which
+        # allowed it (CodeRabbit on PR #178).
+        ladder = act.level_costs(90.0, 3, act.COST_GROWTH)
+        self.assertGreater(sum(ladder), 90.0)          # the error is real
+        self.assertEqual(act.affordable_levels(ladder, 90.0)[0], 3)
+        self.assertEqual(act.affordable_levels(ladder, 90.01)[0], 3)
+        self.assertEqual(act.affordable_levels(ladder, 89.99)[0], 2)
+        # A pocket genuinely short of the first level is still refused.
+        self.assertEqual(act.affordable_levels(ladder, ladder[0] * 0.999)[0], 0)
+
+    def test_the_row_the_even_split_held_back_is_now_allowed(self):
+        # The live row 30 (15 -> 20, 1040 legendary). The even split reserved
+        # 208 a level, so 140 in the purse bought nothing; the real level 16
+        # costs 139.8.
+        found = {30: (15, 20, True)}
+        wanted, costs = {30: 20}, {30: ("legendary", 1040.0)}
+        held, _why = act.allocate(wanted, [30], found, 25, costs, {"legendary": 123.0})
+        self.assertEqual(held, {})                  # 123 is short of 139.8
+        allowed, why = act.allocate(wanted, [30], found, 25, costs, {"legendary": 140.0})
+        self.assertEqual(allowed, {30: 1})
+        self.assertEqual(why, {})
+        self.assertLess(140.0, 1040.0 / 5)          # the even split refused this
+
+    def test_a_long_ladder_is_where_the_even_split_hurt_most(self):
+        # Row 36 (12 -> 20, 779 mythic): 8 levels, so the average overstated
+        # the next level by 2.1x (97.4 against 47.2).
+        found = {36: (12, 20, True)}
+        allowance, _why = act.allocate({36: 20}, [36], found, 25,
+                                       {36: ("mythic", 779.0)}, {"slot5": 50.0})
+        self.assertEqual(allowance, {36: 1})
 
     def test_an_unknown_purse_does_not_block_a_row(self):
         found = {22: (5, 10, True)}
@@ -567,6 +633,12 @@ class BuyTests(_Fake):
         self.assertEqual(game.swipes, [])
 
 
+# save() names its files from the wall clock and both save() and baseline()
+# only ever look at apply_2*.json, so a record written at epoch 1000 lands in
+# 1970 and no scan can see it.
+EPOCH = 1798200000              # 2026-12-26
+
+
 class DueTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -640,6 +712,57 @@ class DueTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(why, "the plan changed")
 
+    def test_the_baseline_walks_back_past_a_failed_run(self):
+        # Live 2026-12-26: the 00:49 run failed before it could read the
+        # header and saved balances {}, so the 02:35 run had nothing to
+        # measure income against and fell back to a flat hour even though
+        # the 00:18 run before it held a perfectly good reading.
+        act.save({"ts": 1000, "balances": {"legendary": 55.0}}, now=EPOCH, out_dir=self.out)
+        act.save({"ts": 5000, "balances": {}}, now=EPOCH + 4000, out_dir=self.out)
+        self.assertEqual(act.previous(self.out)["ts"], 5000)
+        self.assertEqual(act.baseline(self.out)["ts"], 1000)
+        self.assertEqual(act.baseline(self.out)["balances"], {"legendary": 55.0})
+
+    def test_the_baseline_is_the_last_run_when_that_one_measured(self):
+        act.save({"ts": 1000, "balances": {"legendary": 55.0}}, now=EPOCH, out_dir=self.out)
+        act.save({"ts": 5000, "balances": {"legendary": 78.0}}, now=EPOCH + 4000, out_dir=self.out)
+        self.assertEqual(act.baseline(self.out)["ts"], 5000)
+
+    def test_with_no_measured_run_at_all_the_baseline_is_empty(self):
+        self.assertIsNone(act.baseline(self.out))
+        act.save({"ts": 5000, "balances": {}}, now=EPOCH, out_dir=self.out)
+        self.assertEqual(act.baseline(self.out)["balances"], {})   # falls back to the last run
+
+    def test_a_carried_baseline_gives_a_real_wait_where_the_last_run_gave_none(self):
+        plan = self.plan(min_interval_s=60)
+        stale = {"ts": 0, "balances": {"epic": 8}}
+        failed = {"ts": 3000, "balances": {}}
+        result = {"ts": 3600, "balances": {"epic": 44},
+                  "buys": [{"row": 22, "from": 5, "bought": 0}]}
+        flat, why = act.next_due(plan, result, failed, 3600)
+        self.assertEqual(flat, 3600 + 3600)
+        self.assertIn("no income measured yet", why)
+        timed, why = act.next_due(plan, result, stale, 3600)
+        self.assertLess(timed, flat)
+        self.assertIn("36/h", why)
+
+    def test_the_reason_says_which_of_the_two_things_is_missing(self):
+        plan = self.plan(min_interval_s=60)
+        # Costs that cannot be priced at all (gems are not in the header).
+        priceless = self.plan(min_interval_s=60, allow_gems=True,
+                              buys=[{"row": 3, "level": 5,
+                                     "cost": {"currency": "gems", "amount": 50.0}}])
+        result = {"ts": 100, "balances": {"epic": 1},
+                  "buys": [{"row": 3, "from": 1, "bought": 0}]}
+        _when, why = act.next_due(priceless, result, None, 100)
+        self.assertEqual(why, "no planned row has a cost this run could price")
+        # A cost that can be priced, but no income to time it with.
+        result = {"ts": 100, "balances": {"epic": 1},
+                  "buys": [{"row": 22, "from": 5, "bought": 0}]}
+        _when, why = act.next_due(plan, result, None, 100)
+        self.assertIn("no income measured yet", why)
+        self.assertNotIn("no cost in the plan", why)
+
     def test_results_are_kept_but_not_for_ever(self):
         for i in range(act.RESULTS_KEEP + 5):
             act.save({"ts": i}, now=time.time() + i * 86400, out_dir=self.out)
@@ -674,6 +797,34 @@ class PlanRunTests(unittest.TestCase):
                              plan={"enabled": True}, now=0, out_dir=self.out)
         self.assertTrue(out["ok"])
         self.assertEqual(taps, [])
+
+    def test_the_run_times_itself_off_the_last_measured_run(self):
+        # The wiring, not the helper: reverting the call site to previous()
+        # left every baseline test passing, because they all call baseline()
+        # directly. This one fails if finish() goes back to previous().
+        from features import ui_nav
+        game = FakeList(rows={}, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 24},
+                        unspent=1)
+        seen = []
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", lambda *a, **k: ("frame", True)),
+            mock.patch.object(arch, "_scroll_to_top", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "read_header", lambda _i: ({}, [])),
+            mock.patch.object(act, "baseline", lambda out_dir=None: seen.append("baseline")),
+            mock.patch.object(act, "previous",
+                              lambda out_dir=None: self.fail("timed off the last run, "
+                                                             "not the last measured one")),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                       plan={"enabled": True, "buys": [],
+                             "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
+                       now=0, out_dir=self.out)
+        self.assertEqual(seen, ["baseline"])
 
     def test_a_plan_with_a_split_and_no_buys_still_sets_the_split(self):
         # The "inert" shorthand is only true when the plan has neither buys
