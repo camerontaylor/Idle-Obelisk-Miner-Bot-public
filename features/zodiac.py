@@ -25,7 +25,7 @@ import config.settings as s
 
 SIGNS = ("aries", "taurus", "gemini", "cancer", "leo", "virgo",
          "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces",
-         "ophiuchus")
+         "ophiuchus", "orion")
 SIGN_DIR = Path(s.IMG_DIR) / "floors" / "signs"
 UNKNOWN_DIR = Path(s.TEMP_DIR) / "zodiac_unknown"
 UNKNOWN_KEEP = 24
@@ -117,7 +117,11 @@ def save_unknown(crop, floor):
 # Sagittarius 16, Capricorn 21, Pisces 3).
 BASE_CAPS = {"aries": 20, "taurus": 20, "gemini": 20, "cancer": 20, "leo": 3, "virgo": 25,
              "libra": 20, "scorpio": 50, "sagittarius": 15, "capricorn": 20, "aquarius": 10,
-             "pisces": 2, "ophiuchus": 2}
+             "pisces": 2, "ophiuchus": 2, "orion": 20}      # Orion: "Lvl 1/21" in game 2026-12-25
+# The five floors a star rotates through, from its row on the Stars page
+# ("Floors: 65 67 69 73 75", 2026-12-25). Only for a star that would make every
+# unread glyph a candidate (floors._floor_maxed); a sign not listed may be anywhere.
+SIGHTING_FLOORS = {"orion": (65, 67, 69, 73, 75)}
 # "Star Level Caps +1" in `stars_super_star_upgrades_array`. The tab's order
 # read in game 2026-12-24: 0 Rainbow Vein Chance, 1 Double Contract Points,
 # 2 Experience Gain, 3 Item Duration, 4 Base Game Speed, 5 Star Level Caps.
