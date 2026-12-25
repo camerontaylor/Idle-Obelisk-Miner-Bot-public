@@ -304,6 +304,51 @@ class MaxedSignTest(unittest.TestCase):
         self.assertEqual(zodiac.cap_bonus_from_export(
             {"stats": {"stars_super_star_upgrades_array": {str(i): 1 for i in range(8)}}}), 0)
 
+    def test_every_sign_is_labelled_priced_capped_and_selectable(self):
+        """What a newly discovered star needs (last: Orion, 2026-12-25)."""
+        from config import registry
+        from features import currency_panel
+        from game import star_costs
+        choices = next(x.choices for x in registry.SETTINGS if x.key == "STAR_SIGN")
+        self.assertEqual(choices, ("any",) + zodiac.SIGNS)
+        self.assertEqual([slug for slug, _name in currency_panel.TAB_ROWS["stars"][1:]], list(zodiac.SIGNS))
+        for known in (zodiac.BASE_CAPS, zodiac.templates(), star_costs.COSTS):
+            self.assertEqual(set(known), set(zodiac.SIGNS))
+
+    def test_orion_on_the_floor_panel(self):
+        named = floors.sign_map(frame("floors/floor_panel_world2_orion_67.png"), 42)
+        self.assertEqual(named, {45: "ophiuchus", 50: "pisces", 51: "aquarius", 58: "leo", 59: "scorpio",
+                                 67: "orion"})
+        self.assertEqual(zodiac.SIGNS[13], "orion")
+
+    def test_an_unread_glyph_may_be_orion_only_on_its_own_floors(self):
+        floors._sign_names = {46: None, 69: None}
+        self.addCleanup(setattr, floors, "_sign_names", {})
+        maxed = set(zodiac.SIGNS) - {"orion"}
+        self.assertTrue(floors._floor_maxed(46, maxed))
+        self.assertFalse(floors._floor_maxed(69, maxed))
+
+    def test_world3_signs_are_read_with_their_floor_numbers(self):
+        """Orion also shows on 73 and 75. No frame with it there yet: its icon
+        is pasted beside floor 73 of a real World 3 tab."""
+        panel = frame("floors/floor_panel_world3_73_91.png")
+        self.assertEqual(floors.sign_map(panel, 72), {})
+        x1, x2 = floors.SIGN_X[0]
+        y = int(round(floors.FLOOR_ROW0_Y + 12 * floors.FLOOR_PITCH))
+        top = int(round(floors.FLOOR_ROW0_Y))
+        panel[top - 25:top + 25, x1:x2] = frame("floors/floor_panel_world2_orion_67.png")[y - 25:y + 25, x1:x2]
+        names = {}
+        with mock.patch.object(floors, "_show_tab", return_value=panel), \
+                mock.patch.object(floors.cv2, "imwrite"):
+            self.assertEqual(floors._world_signs(None, None, None, 3, names), [73])
+        self.assertEqual(names, {73: "orion"})
+
+    def test_world3_is_read_only_when_reached_and_allowed(self):
+        for deepest, cap, want in ((None, 78, False), (72, 78, False), (91, 78, True), (91, 60, False), (91, 0, True)):
+            with mock.patch.object(floors, "_max_floor", deepest), \
+                    mock.patch.object(floors.s, "STAR_MAX_FLOOR", cap, create=True):
+                self.assertEqual(floors._world3_signs_wanted(), want, (deepest, cap))
+
     def test_ophiuchus_is_the_thirteenth_star(self):
         # Discovered in game 2026-12-24 (Stargazing "Lvl 1/3", sighting floor
         # 52); it is index 12 of the export array and needs a base cap, or a

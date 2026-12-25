@@ -2714,6 +2714,7 @@ def _floor_maxed(floor, maxed):
         return name in maxed
     from features import zodiac
     unnamed = set(zodiac.SIGNS) - {n for n in _sign_names.values() if n}
+    unnamed = {n for n in unnamed if floor in zodiac.SIGHTING_FLOORS.get(n, (floor,))}
     return bool(unnamed) and unnamed <= set(maxed)
 
 
@@ -2880,24 +2881,34 @@ def _show_tab(screen, tap, sleep, world):
     return None
 
 
-def _world2_signs(screen, tap, sleep, names=None):
-    """On the open floor panel: switch to the World 2 tab and read its sign
-    floors (+42). [] when World 2 is locked, None when the tab did not show
+def _world_signs(screen, tap, sleep, world, names=None):
+    """On the open floor panel: switch to the World 2 or 3 tab and read its
+    sign floors. [] when the world is locked, None when the tab did not show
     (the caller keeps the remembered list). Owner 2026-12-06: star tracking
-    in World 2 (the Deepsea veins for the Beach unlock). The tab has World
-    1's row layout (tests/data/floors/floor_panel_world2_current_44)."""
-    img = _show_tab(screen, tap, sleep, 2)
+    in World 2 (the Deepsea veins for the Beach unlock); World 3 since Orion
+    (2026-12-25: floors 65, 67, 69, 73 and 75). The tabs have World 1's row
+    layout (tests/data/floors/floor_panel_world2_current_44)."""
+    img = _show_tab(screen, tap, sleep, world)
     if img is None:
         return None
     if not world_has_floors(img):
         return []
-    try:   # the latest World 2 panel, for checking the sign read by eye
-        cv2.imwrite(str(s.TEMP_DIR / "floor_panel_world2_last.png"), img)
+    try:   # the latest panel, for checking the sign read by eye
+        cv2.imwrite(str(s.TEMP_DIR / f"floor_panel_world{world}_last.png"), img)
     except Exception:
         pass
+    offset = world_offset(world)
     if names is not None:
-        names.update(sign_map(img, WORLD1_LAST))
-    return [f + WORLD1_LAST for f in sign_floors(img)]
+        names.update(sign_map(img, offset))
+    return [f + offset for f in sign_floors(img)]
+
+
+def _world3_signs_wanted():
+    """World 3 is reached this run and star chasing may go there. Unlike World
+    2 it is not tried while the deepest floor is unknown (after a restart): a
+    tab that does not open would throw the other worlds' read away."""
+    first, cap = world_offset(3) + 1, star_max_floor()
+    return _max_floor is not None and _max_floor >= first and (cap is None or cap >= first)
 
 
 def _read_sign_panel(screen, tap, sleep):
@@ -2905,7 +2916,7 @@ def _read_sign_panel(screen, tap, sleep):
 
     Returns `(floors, tab)` with the panel still open (the caller closes it),
     or `(None, 1)` when the panel did not open. `_open_panel` validates the
-    panel title and `sign_floors`/`_world2_signs` validate their frames, so a
+    panel title and `sign_floors`/`_world_signs` validate their frames, so a
     failed capture never clears or replaces the remembered list.
     """
     global _sign_floors, _sign_floors_ts, _sign_names
@@ -2926,13 +2937,14 @@ def _read_sign_panel(screen, tap, sleep):
     # no floors; _max_floor is unknown after a restart).
     tab = 1
     if _max_floor is None or _max_floor > WORLD1_LAST:
-        more = _world2_signs(screen, tap, sleep, names)
-        tab = 2
-        if more is None:
-            tap(*PANEL_CLOSE)
-            sleep(0.5)
-            return None, 1
-        floors = floors + more
+        for world in (2, 3) if _world3_signs_wanted() else (2,):
+            more = _world_signs(screen, tap, sleep, world, names)
+            tab = world
+            if more is None:
+                tap(*PANEL_CLOSE)
+                sleep(0.5)
+                return None, 1
+            floors = floors + more
     # The activities read the star floors from the beliefs; this is a record
     # of the panel look. A verified read replaces the remembered list, even
     # when it found no star floor.
