@@ -3266,6 +3266,34 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Archaeology rows at stages 28 and 30 have no entry (live saturn,
+  2026-12-25): the account reached highest stage 32, and two upgrade rows
+  appeared that `features/archaeology.ROWS` does not know — "Super Crit
+  Chance +0.35%, Ultra Crit Chance +1%" and "Exp Mod Gain +0.10x, Exp Mod
+  Chance +0.10%", both cap 20, both at level 0. Every read since 21:21 is
+  therefore `complete: False`, and because the reader will not assume a row
+  is maxed while unidentified rows share the screen, 13 known rows come back
+  "not seen" as well. A plan also cannot name the new rows, so the bot
+  cannot buy them. Their engine row numbers come from the wiki table that
+  `tools/arch_optimizer.LATE_ROWS` was built from (the gaps at 32 and 34
+  show the numbering is not contiguous), so they were **not guessed**. Next
+  step: read the stage 28/30/32 rows off `shminer.miraheze.org`
+  (`Archaeology`, `Archaeology/Costs`) and add them with their caps and
+  currency tiers.
+
+- Archaeology depth: stamina or damage? (live saturn, 2026-12-25) Highest
+  stage went 27 -> 31 after max stamina rose 271 -> 409 from gem row 3, and
+  31 -> 32 after 14 upgrade levels took damage 274 -> 292 and armor pen 41
+  -> 53. Both moved, so neither is ruled out, and the marginal value of
+  Agility (+5 stamina, +1% crit) and Strength (+1 flat, +1% damage, +3% crit
+  damage) works out within ~15% of each other at the current numbers — too
+  close to justify a respec. The wiki's "Agility setup" (Strength only to
+  the Dirt one-shot threshold, the rest in Agility) claims +2 to +4 stages,
+  but the threshold at stage 32 is unknown and dropping below it is a cliff,
+  not a gradient. Measuring it needs the stage a dig *reaches*, which the
+  reader does not capture — it reads `Highest Stage`, a record that
+  ratchets and so cannot fall when a build gets worse.
+
 - Sign rotation false hits after Founders crate claims (live saturn, 2026-12-23):
   six `[FLOORS] the sign on floor F changed` hits occurred within 4 s of
   `[FOUNDERS] tap sent` or `claimed` in the rotated live logs: 01:56:42 floor

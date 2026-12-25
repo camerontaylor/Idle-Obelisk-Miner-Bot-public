@@ -12,6 +12,54 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-25
 
+### Archaeology: the buy press that works, the plan order that binds, the timer on (branch `fix/arch-ladder`)
+
+- The first live plan run (2026-12-25 20:21) bought nothing: a lit button,
+  222 epic against a cost of 19, the tap 3 px from the button centre, and
+  "a tap at level 5 changed nothing". PR 166 added a 320 ms retry to find
+  out why. The 21:16 run answered it:
+  `temp/archaeology/apply_frames/20261225_211639/note.json` reads "row 22:
+  the 320 ms press bought level 6 after the normal one did not". The
+  Archaeology buy buttons do not take the adb minimum press (100 ms), so
+  `BUY_HOLD_MS` 320 is now the **first** press and `BUY_RETRY_HOLD_MS` 640
+  the retry. No level now pays for a press that cannot work. The stat +/-
+  buttons are not affected: the 21:34 run moved a point on one plain press.
+- The plan's order did not bind. `allocate()` handed out the run budget in
+  plan order but nothing reserved the fragments, and the buying pass walks
+  the list top to bottom, so in the 21:22 run row 20 (last in the plan)
+  spent 230 of the 308 epic on one level of Flat Damage and row 21, which
+  the plan put ahead of it and which would have **maxed** a +3% Exp / +2%
+  Fragment row for 160, was recorded "cost not affordable". `allocate()` now
+  also reserves the fragments in plan order, from the plan's own cost
+  estimates and the balances the header was just read for. The lit button is
+  still the only thing that spends, so a high estimate only delays a row to
+  a later run and a low one only returns the old behaviour.
+- The accrual gate could not see mythic or gems. `features/archaeology`
+  names the fifth tier `slot5`, so `next_due()`'s `balances[currency]` read
+  0 for a mythic row and the gate believed one could never be afforded; the
+  income rates were keyed the same way and never matched either. New
+  `BALANCE_KEYS` and `have()` map the plan's currency names to the header's
+  keys, and return None (unknown, not zero) for gems, which the Archaeology
+  header does not show.
+- `arch_apply` is `enabled_default` **True**. The owner asked for the
+  accrual mode on 2026-12-25 ("On demand + accrual check", "Arm fully") and
+  it was shipped off only until a live buy was proven. The step is still
+  inert while the plan is switched off or has no buys, which is how it
+  ships, so the switch alone changes nothing.
+- Verified: 72 tests in `tests/test_arch_plan.py` (4 new, covering the
+  reservation, the purse-limited allowance, the mythic slot and an unknown
+  purse), 128 across `test_arch_plan`, `test_config_safety` and
+  `test_archaeology`. Live before the change: 14 levels bought with no
+  failures (rows 20 23->24, 22 6->9, 28 10->11, 29 0->3, 30 0->3, 36 3->6)
+  and Luck 24->25, highest stage 31 -> 32. **Not verified**: the reservation
+  and the single-press path have not yet run in game.
+- Still open: the two rows that appeared at stages 28 and 30 ("Super Crit
+  Chance +0.35%, Ultra Crit Chance +1%" and "Exp Mod Gain +0.10x, Exp Mod
+  Chance +0.10%", both 0/20) have no entry in `features/archaeology.ROWS`,
+  so every read since 21:21 is `complete: False` with 13 rows left
+  unidentified and a plan cannot name them. Their engine row numbers come
+  from the game wiki, which now answers HTTP 402, so they were not guessed.
+
 ### A close is confirmed instead of assumed, and the three poll loops become one (branch `fix/close-and-confirm`)
 
 Owner: "Consolidate and fix close." Three incidents over 2026-12-24/25 shared a

@@ -354,6 +354,41 @@ class BuyTests(_Fake):
         self.assertEqual(allowance, {29: 3, 22: 1})
         self.assertEqual(why, {20: "cost not affordable", 36: "row not found in the list"})
 
+    def test_the_fragments_are_reserved_in_plan_order(self):
+        # The 2026-12-25 21:22 run: row 20 was last in the plan but first on
+        # screen, and its one level spent the epic row 21 needed to max out.
+        found = {20: (23, 25, True), 21: (19, 20, True), 22: (6, 10, True)}
+        wanted = {22: 10, 21: 20, 20: 25}
+        costs = {22: ("epic", 122.0), 21: ("epic", 160.0), 20: ("epic", 510.0)}
+        balances = {"epic": 308.0}
+        allowance, why = act.allocate(wanted, [22, 21, 20], found, 25, costs, balances)
+        self.assertEqual(allowance, {22: 4, 21: 1})
+        self.assertEqual(why, {20: "the fragments are spoken for by a row higher up the plan"})
+
+    def test_a_row_gets_the_levels_its_purse_can_cover(self):
+        found = {30: (0, 20, True)}
+        allowance, why = act.allocate({30: 3}, [30], found, 25,
+                                      {30: ("legendary", 45.0)}, {"legendary": 31.0})
+        self.assertEqual(allowance, {30: 2})        # 15 each, 31 in the purse
+        self.assertEqual(why, {})
+
+    def test_mythic_is_read_from_the_header_slot(self):
+        # read_header names the fifth tier slot5, so a plain lookup read 0 and
+        # the gate believed a mythic row could never be afforded.
+        self.assertEqual(act.have({"slot5": 46.41}, "mythic"), 46.41)
+        self.assertIsNone(act.have({"slot5": 46.41}, "gems"))
+        found = {36: (3, 20, True)}
+        allowance, _why = act.allocate({36: 6}, [36], found, 25,
+                                       {36: ("mythic", 38.0)}, {"slot5": 46.41})
+        self.assertEqual(allowance, {36: 3})
+
+    def test_an_unknown_purse_does_not_block_a_row(self):
+        found = {22: (5, 10, True)}
+        allowance, why = act.allocate({22: 6}, [22], found, 25,
+                                      {22: ("gems", 400.0)}, {"epic": 10.0})
+        self.assertEqual(allowance, {22: 1})
+        self.assertEqual(why, {})
+
     def test_rows_are_bought_up_to_the_planned_level(self):
         game = FakeList(rows={22: [5, 10], 29: [0, 10]})
         out = self.apply(game, {22: 8, 29: 3})
@@ -375,13 +410,25 @@ class BuyTests(_Fake):
         self.assertEqual(len(game.taps), 2)
         self.assertIn("changed nothing", out[0]["stopped"])
 
-    def test_the_second_press_is_longer_and_can_take(self):
+    def test_the_first_press_is_the_hold_the_game_needs(self):
+        # Live 2026-12-25: the buy buttons ignore the adb minimum, so the
+        # proven 320 ms is the first press and nothing is wasted on a short one.
         game = FakeList(rows={22: [5, 10]})
         game.min_hold_ms = 200          # the game ignores a short press
         out = self.apply(game, {22: 6})
         self.assertEqual(game.rows[22], [6, 10])
         self.assertEqual(out[0]["bought"], 1)
-        self.assertEqual([h for _x, _y, h in game.holds], [None, act.BUY_RETRY_HOLD_MS])
+        self.assertEqual([h for _x, _y, h in game.holds], [act.BUY_HOLD_MS])
+
+    def test_the_second_press_is_longer_still_and_can_take(self):
+        game = FakeList(rows={22: [5, 10]})
+        game.min_hold_ms = act.BUY_HOLD_MS + 1      # even the proven hold is too short
+        out = self.apply(game, {22: 6})
+        self.assertEqual(game.rows[22], [6, 10])
+        self.assertEqual(out[0]["bought"], 1)
+        self.assertEqual([h for _x, _y, h in game.holds],
+                         [act.BUY_HOLD_MS, act.BUY_RETRY_HOLD_MS])
+        self.assertGreater(act.BUY_RETRY_HOLD_MS, act.BUY_HOLD_MS)
 
     def test_frames_are_kept_when_a_buy_does_not_take(self):
         game = FakeList(rows={22: [5, 10]}, stuck_rows={22})
@@ -400,7 +447,7 @@ class BuyTests(_Fake):
 
     def test_the_frames_of_a_successful_longer_press_are_kept(self):
         game = FakeList(rows={22: [5, 10]})
-        game.min_hold_ms = 200
+        game.min_hold_ms = act.BUY_HOLD_MS + 1
         with tempfile.TemporaryDirectory() as folder:
             out = self.apply(game, {22: 6}, out_dir=folder)
             sets = list((Path(folder) / "apply_frames").iterdir())
@@ -686,7 +733,9 @@ class WorkflowTests(unittest.TestCase):
         import config.config_workflows as cfg_wf
         from config.validation import validate_workflows
         wf = cfg_wf._DEFAULT_WORKFLOWS["arch_apply"]
-        self.assertFalse(wf["enabled_default"])
+        # On since 2026-12-25, once a live buy was proven: the step is still
+        # inert while the plan is off or empty, which is how it ships.
+        self.assertTrue(wf["enabled_default"])
         self.assertEqual(wf["triggers"], [{"every_s": 1800}])
         self.assertTrue(any(step.get("type") == "arch_apply" and step.get("accrual")
                             for step in wf["steps"]))
