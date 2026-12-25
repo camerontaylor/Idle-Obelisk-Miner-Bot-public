@@ -11,6 +11,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Switching the target workflow off did not free the prestige (branch `runtime`)
+
+- Found by the hourly watcher, whose standing rule is to escalate any
+  `prestige_check: held - targeted upgrade` after PR #173. It saw 14 of them,
+  08:31:18 to 08:41:58, on a 40-minute run.
+- What happened: `triple_contract_chance` armed at 08:29:48 ("armed
+  (Plenty+Transmuter 46070); prestige held"), the owner switched
+  `target_upgrade` off from the dashboard at 08:33:55 ("[STRATEGY] owner:
+  prestige activities.target_farm off", "[WORKFLOWS] 'target_upgrade' Auto off
+  (strategy)"), and prestige_check went on refusing every run for another
+  eight minutes. There is no `[TARGET] released` line anywhere in the window.
+  The restart at 08:42:25 wiped the in-process state, prestige completed at
+  08:43:26, and there have been 0 holds since.
+- Cause: `_step_prestige_check` read `state.target_hold or
+  _saved_target_enabled()`. PR #173 gated the second term by
+  `target_queue.workflows_running_it()`, and a later fix gated the restart
+  restore, but the hold this process had already set was honoured
+  unconditionally. Nothing clears `state.target_hold` except
+  `targets.release` / `yield_floor`, and a workflow that no longer runs calls
+  neither - so `_saved_target_enabled`'s documented contract, "Turning the
+  workflow, the step or the target off frees prestige", held only across a
+  restart. This is not a PR #173 regression; it is the third path to the same
+  symptom.
+- Change: a new `_live_target_hold()` applies the same rule in the same place
+  to the live hold. Absent from the runtime registry still counts as unknown,
+  not off, so it keeps the hold as before.
+- Verified: with `target_upgrade` enabled False, the old expression returns
+  `'triple_contract_chance'` and the new helper returns `''`
+  (`workflows_running_it()` is `[]`). A regression test pins all three cases
+  (on, off, absent). Tests: 292 OK (`tests.test_build_targets
+  tests.test_veinmorph tests.test_prestige_safety tests.test_prestige_hold
+  tests.test_targets tests.test_workflow_safety tests.test_floor_auto`).
+- Cost of the bug: roughly eight minutes of the 40-minute run, which reached
+  level 214 against a target of 190.
+
 ### buy_rows no longer trips the stuck-click detector (branch `runtime`)
 
 - Owner 2026-12-26, asked after the fix below landed and immediately produced

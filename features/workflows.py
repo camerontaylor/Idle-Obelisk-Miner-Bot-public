@@ -1485,7 +1485,7 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         return default if v in (None, "") else float(v)
 
     from features import targets
-    held = getattr(state, "target_hold", "") or _saved_target_enabled()
+    held = _live_target_hold() or _saved_target_enabled()
     if held:
         _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
         _prestige_shadow(False, f"held - targeted upgrade {held}", step, wf, held=held)
@@ -1677,6 +1677,28 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     else:
         _note_hit("prestige due")
     return True
+
+
+def _live_target_hold() -> str:
+    """The hold this process set (`state.target_hold`), if a workflow that runs
+    the list is still switched on.
+
+    `_saved_target_enabled` below has applied that rule since PR #173, but the
+    live hold was honoured unconditionally, so switching the workflow off left
+    it holding: nothing clears `state.target_hold` except targets.release /
+    yield_floor, and a workflow that no longer runs cannot call either. Live
+    2026-12-26: the owner switched target_upgrade off at 08:33:55
+    ("[WORKFLOWS] 'target_upgrade' Auto off (strategy)") and prestige_check
+    still logged "held - targeted upgrade triple_contract_chance" twelve more
+    times until a restart wiped the in-process state at 08:42:25, with no
+    "[TARGET] released" line anywhere. That made the documented contract -
+    "Turning the workflow, the step or the target off frees prestige" - true
+    only across a restart.
+    """
+    from features import target_queue
+    name = getattr(state, "target_hold", "") or ""
+    # Same rule, same place: an empty list means no workflow runs the list.
+    return name if name and target_queue.workflows_running_it() else ""
 
 
 def _saved_target_enabled() -> str:
