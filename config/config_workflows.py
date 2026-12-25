@@ -484,7 +484,7 @@ WORKFLOWS = {
         'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them (settings CONTRACT_PLAN prestige); CONTRACT_PLAN deep: the deep-farm build, fight: damage first, then deep (docs/CONTRACTS.md)',
         'enabled_default': True,
         # owner 2026-12-06: doubled (was 300)
-        'triggers': [{'every_s': 600}],
+        'triggers': [{'every_s': 120}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -535,6 +535,14 @@ WORKFLOWS = {
                     {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
                      'note': 'pass 2 only when pass 1 finished (Base Game Speed maxed): buy up the vein rows',
                      'branches': [{'condition': {'kind': 'last_step_ok'}, 'steps': [
+                         # Owner 2026-12-26: "make it run once per 2m, unless buys are
+                         # complete". The interval above is 120 s; reaching here means
+                         # pass 1 walked the whole list without a strict stop, so there
+                         # is nothing waiting on a balance and the 2-minute cadence has
+                         # nothing to do. Back off to the old 10 minutes until the next
+                         # prestige resets the ladder (contract upgrades, the counter and
+                         # the points all reset then, docs/CONTRACTS.md).
+                         {'type': 'defer', 'note': 'buys complete: back off to 10 min', 'seconds': 600},
                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                           'count_interval_s': 0.3, 'sleep_after': 1.0},

@@ -11,6 +11,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Contracts buying stopped at the first World 2 row (branch `runtime`)
+
+- Owner 2026-12-26: "Fix contracts purchasing. Seems to stop at w2 contract
+  purchases so doesn't reach speed. Also make it run once per 2m, unless buys
+  are complete."
+- Every run logged `buy_rows: 25 purchase(s), 4 scroll(s); stopped:
+  'bomb_damage_per_contract_tpl' locked`, and `strict_order` then skipped every
+  row below it, including Base Game Speed (the last entry).
+- Cause: a regression from this night's own template re-cut. Both
+  `pickaxe_damage_per_contract_tpl` (World 1) and `bomb_damage_per_contract_tpl`
+  (the first World 2 row) were cut to their second line only, and that line is
+  the same text on both rows - "Contract Complete +1%". Measured: the two
+  templates scored 0.925 against each other, and on the Bomb Damage row the
+  *pickaxe* template scored 0.929 against the bomb template's own 0.898. The
+  ordered walk therefore consumed the Bomb Damage row as the Pickaxe row and
+  misread its state.
+- Fix: both templates re-cut to their *first* line instead ("Pickaxe Damage Per"
+  vs "Bomb Damage Per"), which is the part that differs. Measured after the cut:
+  each matches its own row at 1.000 on the frame it came from, 0.884 (pickaxe)
+  and 0.929 (bomb) on independent frames, and each rejects the other row at
+  0.527-0.729, all below the 0.85 threshold. `contracts_after_prestige_locked`,
+  the fixture that failed the earlier two-line attempt at 0.701, now reads 0.884.
+- Interval: `contracts_buy` every_s 600 -> 120, with a `defer` of 600 s on the
+  path that only runs when pass 1 walked the whole list without a strict stop.
+  So it retries every 2 minutes while rows are still waiting on a balance, and
+  backs off to 10 minutes once the ladder is complete, until the next prestige
+  resets it.
+- Verified: 441 tests (`test_workflow_engine`, `test_workflow_safety`,
+  `test_workflow_auto_seed`, `test_autoplay`, `test_upgrade_rows`,
+  `test_config_safety`, `test_triggers`) with one unrelated failure,
+  `test_autoplay.EventSlotsTest.test_next_frame_is_taken_during_the_hold`, a
+  known clock-granularity flake that passed three consecutive re-runs.
+  Not yet confirmed in game that the walk now reaches Base Game Speed.
+
 ### The `prestige` preset put the Veinmorpher on auto-fire (branch `runtime`)
 
 - Owner 2026-12-26: "Veinmorpher should definitely not be on. Not only is plenty
