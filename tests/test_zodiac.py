@@ -1,4 +1,6 @@
 """STAR_SIGN: star chasing goes for one zodiac sign (owner 2026-12-13, Scorpio)."""
+import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -8,7 +10,7 @@ import numpy as np
 
 import config.settings as s
 from config import registry
-from features import floors, zodiac
+from features import floors, game_data, zodiac
 
 DATA = Path(__file__).parent / "data"
 
@@ -430,3 +432,56 @@ class MaxedSignTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreviousRunsExportTest(unittest.TestCase):
+    """A star's level survives a prestige, so an export taken before the last
+    one still says which signs are maxed.
+
+    Live defect 2026-12-26: these were read through the run-scoped export(),
+    which withholds a pre-prestige export. The export is hourly and the pets
+    runs to level 180 prestige every ~15 minutes, so maxed_signs() was empty
+    for most of every run; with nothing to skip, star chasing parked on floor
+    41 (Cancer 21/21) at 02:31 while only Orion still had levels to gain."""
+
+    # The 2026-12-26 00:50 export: everything at its cap but Orion, with the
+    # "Star Level Caps +1" upgrade bought (index 5 of the super star array).
+    STATS = {"stars_star_level_array": [21, 21, 21, 21, 4, 26, 21, 51, 16, 21, 11, 3, 3, 2] + [0] * 9,
+             "stars_super_star_upgrades_array": [10, 7, 6, 5, 10, 1] + [0] * 16}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "latest.json"
+        path.write_text(json.dumps({"stats": self.STATS, "time": 46010.4}))
+        for patcher in (mock.patch.object(game_data, "_EXPORT_PATH", path),
+                        mock.patch.object(s, "STAR_SIGN", "any", create=True),
+                        # taken before the last prestige, like every export the
+                        # live bot holds for most of a run
+                        mock.patch.object(game_data, "after_prestige", return_value=False)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        game_data.reset_export_cache()
+        zodiac._levels_cache.update(mtime=None, levels={})
+        self.addCleanup(game_data.reset_export_cache)
+        self.addCleanup(zodiac._levels_cache.update, mtime=None, levels={})
+        self._names = floors._sign_names
+        self.addCleanup(setattr, floors, "_sign_names", self._names)
+
+    def test_the_levels_and_the_cap_bonus_are_still_read(self):
+        self.assertEqual(zodiac.levels()["orion"], 2)
+        self.assertEqual(zodiac.cap_bonus(), 1)
+        self.assertEqual(zodiac.permanent_levels(), zodiac.levels())
+        self.assertEqual(zodiac.permanent_cap_bonus(), zodiac.cap_bonus())
+
+    def test_every_sign_but_the_new_one_is_maxed(self):
+        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion"})
+
+    def test_star_chasing_skips_the_maxed_floors_and_takes_orions(self):
+        floors._sign_names = {8: "aries", 28: "cancer", 41: "cancer", 67: "orion"}
+        self.assertEqual(floors.pick_sign([8, 28, 41, 67]), 67)
+        self.assertTrue(floors.sign_maxed(41))
+        self.assertFalse(floors.sign_maxed(67))
+        # with no Orion floor in reach there is no star floor worth parking on
+        self.assertIsNone(floors.pick_sign([8, 28, 41]))
+
