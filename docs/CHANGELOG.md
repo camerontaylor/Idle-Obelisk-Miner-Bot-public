@@ -11,6 +11,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### `assumed_max` recorded as an inference, with the row that contradicts it
+
+- Docs only. The 20:08 Archaeology read was the first with PR #190's row names
+  live: `engine_upgrades` 30 rows against 4 at 19:45, `assumed_max` 21 rows
+  against none, failures 28 -> 3 (two popup OCR slips plus
+  `upgrade row 20 not read`). The suppression cascade from five unidentified
+  rows is gone.
+- The same read asserts row 39 ("Ability Insta Chance +0.3% / Max Stamina +4")
+  is maxed at 20/20, and the stats popup disagrees: instacharge 3.90% is 13
+  levels, max stamina 463 is reproduced exactly only at level 3, and 13
+  overshoots stamina by 68. Unresolved; nothing buys row 39, and
+  `tools/arch_optimizer.py` is calibrated against the popup, not against
+  `assumed_max`.
+- [ARCHAEOLOGY.md](ARCHAEOLOGY.md) now says so where "Hidden rows" is
+  described, so a later reader does not take `complete: true` for ground truth.
+- The inference reaches `--from-game` (CodeRabbit on PR #202):
+  `engine_upgrades` does not separate read levels from assumed ones, so
+  importing the 20:08 read sets row 39 to 20 and overwrites the calibrated 3.
+  Verified: `--from-game-path` on that read reports a max stamina mismatch
+  (engine 579, game 463) and `--set 39=3` removes exactly that mismatch.
+- Also recorded: the stats popup can be captured mid-ability. Between the
+  19:45 and 20:08 reads only damage (342 -> 453), crit damage (3.01 -> 4.96)
+  and current stamina changed, with nothing bought in between, so a
+  mid-ability read shows those two as mismatches and nothing else.
+- Verified: the figures above are from
+  `temp/archaeology/arch_20261226_200822.json` on the live bot (read-only); no
+  code changed and no test was affected.
+
 ### The prestige records the run's final contract count
 
 - Owner 2026-12-26 ("Yes. Add it.", to the session that added
