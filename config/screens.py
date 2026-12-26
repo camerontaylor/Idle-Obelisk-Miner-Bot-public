@@ -24,7 +24,7 @@ One entry per page:
               taps only in the header (y 100-215) and tab strip (y 1360-1470),
               however many no_tap boxes it lists. "mapped" is a claim that
               someone looked at the page and every button in its body that
-              must not be pressed is in no_tap.
+              must not be pressed is in no_tap, on every tab of the page.
     note      one line for `agent_job.py pages`.
 
 Only markers that the bot already relies on elsewhere are listed, so a
@@ -93,8 +93,10 @@ PAGES = {
               "stats_popup": ("template", "workflows/archaeology/stats_button_tpl.png",
                               (95, 110, 200, 205),
                               ("workflows/archaeology/popup_tpl.png", (80, 212, 330, 262), 0.85))},
+        # Locked: the boxes were drawn from the Upgrades tab, and the page marker
+        # does not say which tab is up. On Idols the lit "Epic Idol" button
+        # (x 468-617, y 267-315, spends fragments) sits between them.
         scroll=LIST_STRIP, no_tap=_ARCH_NO_TAP,
-        body="mapped",
         note="opens on Upgrades; `arch_read` reads all of it into temp/archaeology/latest.json"),
     "cards": _page(
         _menu(0, 2, "workflows/archaeology/cards_tile_tpl.png"), _CARDS,

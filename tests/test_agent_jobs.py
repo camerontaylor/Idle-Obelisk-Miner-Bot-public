@@ -220,9 +220,9 @@ class Validation(unittest.TestCase):
                     self.assertEqual(screens.in_no_tap(name, tap[1], tap[2]), "",
                                      f"{name}.{tap_name} sits in a no-tap box")
 
-    def test_only_archaeology_and_cards_have_a_mapped_body(self):
+    def test_only_cards_has_a_mapped_body(self):
         mapped = sorted(name for name, page in screens.PAGES.items() if page["body"] == "mapped")
-        self.assertEqual(mapped, ["archaeology", "cards"])
+        self.assertEqual(mapped, ["cards"])
         for name, page in screens.PAGES.items():
             self.assertEqual(screens.describe()[name]["body"], page["body"])
         with self.assertRaises(ValueError):
@@ -389,6 +389,14 @@ class TapSeen(JobTestCase):
                            step,
                            {"type": "capture", "name": "after"}])
 
+    def open_body(self):
+        """Archaeology's body is locked; the matching tests below need a page
+        with rows, so they open it for themselves."""
+        entry = dict(screens.PAGES["archaeology"], body="mapped")
+        patch = mock.patch.dict(screens.PAGES, {"archaeology": entry})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def captured(self):
         """A first job that only captures the page, as an agent would have
         run before deciding what to tap; returns "<job id>/archaeology"."""
@@ -434,6 +442,7 @@ class TapSeen(JobTestCase):
         self.assertEqual(record["seen_taps"][0]["moved"], [0, 0])
 
     def test_the_tap_follows_the_rectangle_when_it_has_moved(self):
+        self.open_body()
         reference = self.captured()                      # captured before the list moved
         self.seen(capture=reference, rect=self.ROW_FRAMED, why="the row I was reading")
         game = FakeGame()
@@ -446,6 +455,7 @@ class TapSeen(JobTestCase):
         self.assertIn((480, 682), game.taps)             # the centre, 8 px up with the list
 
     def test_a_rectangle_that_is_gone_stops_the_job(self):
+        self.open_body()
         reference = self.captured()
         self.seen(capture=reference, rect=self.ROW_FRAMED, why="the row I was reading")
         game = FakeGame()
@@ -463,6 +473,7 @@ class TapSeen(JobTestCase):
         around it looks like its neighbours (0.99 against 0.99 on this
         frame), so it is refused rather than tapped on the wrong row. The
         same rectangle with context around it is accepted by the test above."""
+        self.open_body()
         self.seen(rect=self.ROW_BARE, why="a row with nothing to tell it apart")
         game = FakeGame()
         record = self.run_job(game)
@@ -472,6 +483,7 @@ class TapSeen(JobTestCase):
         self.assertEqual(game.taps.count((470, 685)), 0)
 
     def test_a_refusal_hands_back_the_frame_that_caused_it(self):
+        self.open_body()
         reference = self.captured()
         self.seen(capture=reference, rect=self.ROW_FRAMED, why="the row I was reading")
         with mock.patch.object(FakeGame, "screen",
@@ -485,6 +497,7 @@ class TapSeen(JobTestCase):
     def test_a_match_that_is_not_the_frames_own_best_is_refused(self):
         """A lookalike inside the search window must not be tapped while the
         real one sits elsewhere (CodeRabbit, PR #169)."""
+        self.open_body()
         self.seen(rect=self.ROW_FRAMED, why="the row I was reading")
         real = {"found": True, "score": 0.93, "best": {"x": 340, "y": 620, "w": 280, "h": 140,
                                                        "cx": 480, "cy": 690, "score": 0.93},
@@ -569,6 +582,9 @@ class TapSeen(JobTestCase):
             aj.validate(self.tap_at("sell", (80, 270)))
         with self.assertRaisesRegex(ValueError, r"body of 'stats' is locked"):
             aj.validate(self.tap_at("stats", (124, 1066)))
+        # Between Archaeology's boxes: the Idols tab's Epic Idol button.
+        with self.assertRaisesRegex(ValueError, r"body of 'archaeology' is locked"):
+            aj.validate(self.tap_at("archaeology", (542, 291)))
 
     def test_a_locked_body_stays_locked_even_when_boxes_are_listed(self):
         """One no-tap box is not a mapped page: a tap in the body outside

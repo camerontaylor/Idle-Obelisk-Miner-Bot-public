@@ -19,15 +19,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   rest of the page. On Cards the only box was the header, which left the
   "Gild" button (x 715-835, y 428-486, drawn once a card is selected; gilding
   costs gems) within reach of `tap_seen`. Open in the same way: the Contracts
-  floor button and Auto Complete, the Sell row locks, "Export Stats", and
-  Craft, for which there is no recorded frame. Found while reading the fixture
+  floor button and Auto Complete, the Sell row locks, "Export Stats", the
+  Archaeology Idols tab (its "Epic Idol" button spends fragments and lies
+  between boxes drawn for the Upgrades tab), and Craft, for which there is no
+  recorded frame. Found while reading the fixture
   frames for Agent Jobs v2; no log shows a job pressing any of them.
 * **Change.** Every page in `config/screens.py` has an explicit `body`:
   `locked` (the default: header and tab strip only, whatever boxes it lists)
-  or `mapped`. Only Archaeology and Cards are mapped. New boxes: the Gild
+  or `mapped`. Only Cards is mapped. New boxes: the Gild
   strip, three on Contracts, and the top of the Stats button row.
-  **Behaviour change:** `tap_seen` is refused in the body of Contracts, Craft,
-  Upgrades, Sell and Stats until someone maps them; captures, scrolls and
+  **Behaviour change:** `tap_seen` is refused in the body of Archaeology,
+  Contracts, Craft, Upgrades, Sell and Stats until someone maps them; captures, scrolls and
   named taps are unchanged. `look --help` now shows `--seen` as the one quoted
   argument it is.
 * **Verified.** `tools/run_tests.sh tests.test_agent_jobs
