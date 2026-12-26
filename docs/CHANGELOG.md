@@ -41,9 +41,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   exist; both are corrected.
 * **Verified.** `tests.test_agent_probe` (28 tests) and `tests.test_agent_jobs`
   OK; a test makes the lock, the queue and adb raise, and both questions still
-  answer. Load, simulated and not live: reading without a pause raised a 100 ms
-  frame loop's work from 3.4 to 6.9 ms (10.2 ms at the size limit, one frame
-  35.5 ms). **Needs a bot restart**: until then the CLI says so and exits 4.
+  answer. Load, simulated and not live: `--read` without a pause raised a
+  100 ms frame loop's median work from 3.4 to 6.9 ms (10.2 ms at the size
+  limit, worst single frame 12.6 ms at host load 4, 95 ms at load 11); `--find` left it at
+  3.5-3.6 ms up to its own limit of 460x460. **Needs a bot restart**: until then the CLI says so and exits 4.
 
 ### Text reader: `read_text` finds the label box and reports doubtful letters
 

@@ -99,7 +99,7 @@ answers while the bot is paused.
 $ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png --read 52,190,850,390
 {"op": "read", ..., "read": {"text": "Standard Tier 2 Legendary Arch Card\nCard Bonus:\n...",
  "worst_score": 0.93, "unknown": 0, "snapped": true, "lines": [...]},
- "crop": "/tmp/obelisk-probe/1226-1539-fac_05_cards_52-190-850-390.png"}
+ "crop": "/tmp/obelisk-probe-x7k2m/1226-1539-fac_05_cards_52-190-850-390.png"}
 ```
 
 - `CAPTURE` is `<job id>/<name>`. When a job used one name for several
@@ -113,11 +113,21 @@ $ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png --read 52,190,850,
 - **`--find`** cuts the rectangle out and looks for it in the same capture. The
   best match is the rectangle itself; `second` is the answer. `tap_seen`
   refuses a rectangle whose second place is within `unique_margin` (0.05).
-- The bot sends the pixels and the CLI writes the crop, to `--out` or a temp
-  folder. The bot itself writes nothing.
-- One probe runs at a time, on at most 300,000 px. In a simulated 100 ms frame
-  loop, reading without a pause raised the loop's work from 3.4 to 6.9 ms per
-  frame; one tooltip takes about 70 ms. Not measured in the live bot.
+- The bot sends the pixels and the CLI writes the crop, to `--out` or a new
+  private temp folder. The bot itself writes nothing.
+- One probe runs at a time. `--read` takes at most 300,000 px, `--find` at most
+  460x460.
+- Load, from a simulated 100 ms frame loop and **not measured in the live
+  bot**. Median work per frame without a probe: 3.4 ms. Reads without a pause:
+  6.9 ms, 10.2 ms at the size limit; one tooltip takes about 70 ms. Finds without a pause: 3.5-3.6 ms at
+  73x106, 230x230 and 460x460; one find takes 11-30 ms at any allowed size.
+  Reading costs more because it is mostly Python time.
+- **Do not plan on the median.** The worst single frame during tooltip reads was
+  12.6 ms in one run and 95 ms in another, with the host's load average near 4
+  and near 11. An idle run in the second session also had one frame at 16.8 ms.
+  The live bot shares its host with the emulator, so such load is normal there,
+  and a frame loop that stretches can miss a star. Avoid runs of reads while
+  stars matter.
 
 ### Example: what is new in Archaeology?
 
