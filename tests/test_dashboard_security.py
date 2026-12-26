@@ -117,7 +117,9 @@ class SocketIntegrationTests(unittest.TestCase):
             try:
                 self.assertTrue(socket.is_connected())
                 socket.emit("command", {"cmd": "reload_cfg"})
-                self.assertEqual(self.web.command_queue.get_nowait(), "reload_cfg")
+                cmd, source = self.web.command_queue.get_nowait()
+                self.assertEqual(cmd, "reload_cfg")
+                self.assertIn("dashboard button", source)
             finally:
                 if socket.is_connected():
                     socket.disconnect()
@@ -128,6 +130,24 @@ class SocketIntegrationTests(unittest.TestCase):
         with self.assertRaises(Empty):
             self.web.command_queue.get_nowait()
         self.assertIsNone(self.web._bot_thread)
+
+    def test_a_posted_command_is_tagged_as_an_api_request_not_a_button(self):
+        # Owner 2026-12-26: the log must say who paused the bot. The dashboard's
+        # buttons only ever emit over Socket.IO, so a POST is a script, a tool or
+        # an agent - the two paths are different endpoints, not a header guess.
+        # An unattributed pause at 21:30:40 cost four sessions an evening of
+        # guessing who had sent it.
+        client = self.web.app.test_client()
+        res = client.post("/api/command", base_url="http://192.168.178.50:6001",
+                          json={"cmd": "automation_pause"},
+                          headers={"Host": "192.168.178.50:6001"},
+                          environ_base={"REMOTE_ADDR": "192.168.178.23"})
+        self.assertEqual(res.status_code, 200)
+        cmd, source = self.web.command_queue.get_nowait()
+        self.assertEqual(cmd, "automation_pause")
+        self.assertIn("API request", source)
+        self.assertIn("192.168.178.23", source)
+        self.assertNotIn("dashboard", source)
 
     def test_page_carries_the_state_escaped_and_survives_a_state_error(self):
         client = self.web.app.test_client()
