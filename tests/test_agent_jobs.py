@@ -117,6 +117,26 @@ class SequenceGame(FakeGame):
         return img
 
 
+class CountingGame(FakeGame):
+    """FakeGame that answers with `frames_list` while on `state`, repeating
+    the last frame once the list runs out. `state` is the frame path the fake
+    game's `name` has while on that page (CARDS, ARCH, ...)."""
+
+    def __init__(self, state, frames_list, **kwargs):
+        super().__init__(**kwargs)
+        self.state = state
+        self.frames_list = list(frames_list)
+        self.seen = 0
+
+    def screen(self):
+        if self.name == self.state and self.frames_list:
+            self.captures += 1
+            img = self.frames_list[min(self.seen, len(self.frames_list) - 1)]
+            self.seen += 1
+            return img
+        return super().screen()
+
+
 class JobTestCase(unittest.TestCase):
     """A clean job store in a temporary folder for every test."""
 
@@ -724,6 +744,610 @@ class TapSeen(JobTestCase):
         record = self.run_job(FakeGame())
         self.assertEqual(record["status"], "failed")
         self.assertIn("no capture", record["error"])
+
+
+class TapTarget(JobTestCase):
+    """The `tap` step: anchor, at and verify (docs/AGENT_JOBS_V2.md 4.1)."""
+
+    SECTION = "cards_arch_section.png"
+    LOW = "cards_arch_section_low.png"
+    ANCHOR = [50, 708, 218, 736]          # the "Archaeology" section label on SECTION
+    CELL = [116, 851]                      # row 0, col 0 card centre on SECTION
+    CELL_TILE = [80, 798, 153, 904]        # that card tile
+    FLAT = [400, 220, 480, 280]            # plain red panel, grey std 0.00
+    FLAT_AT = [450, 250]
+
+    def setUp(self):
+        super().setUp()
+        self.section = frame(f"agent_jobs/{self.SECTION}")
+        self.low = frame(f"agent_jobs/{self.LOW}")
+
+    def cards(self, name):
+        return frame(f"agent_jobs/{name}")
+
+    def captured(self, image, page="cards", name="ref"):
+        """A first job that captures `image`, as an agent would before deciding
+        what to tap; returns "<job id>/<name>" for use as a source capture."""
+        img = self.cards(image) if isinstance(image, str) else image
+        state = CARDS if page == "cards" else ARCH
+        job_id = self.queue([{"type": "goto", "page": page},
+                             {"type": "capture", "name": name}])
+        record = self.run_job(CountingGame(state, [img]))
+        self.assertEqual(record["status"], "done", record["error"])
+        return f"{job_id}/{name}"
+
+    def run_with(self, steps, frames_list=None, state=CARDS, **kwargs):
+        job_id = self.queue(steps)
+        game = CountingGame(state, frames_list, **kwargs) if frames_list else FakeGame(**kwargs)
+        record = self.run_job(game)
+        return job_id, game, record
+
+    @staticmethod
+    def tap(**fields):
+        step = {"type": "tap", "why": "a test tap"}
+        step.update(fields)
+        return step
+
+    def refused(self, record):
+        return [c for c in record["captures"] if c["name"] == "refused"]
+
+    def moved_label(self, top):
+        """A Cards frame with the Archaeology label pasted at `top` instead of
+        where it was, so an anchor really moves."""
+        img = self.section.copy()
+        img[708:736, 50:218] = self.section[108:136, 50:218]
+        img[top:top + 28, 50:218] = self.section[708:736, 50:218]
+        return img
+
+    # -- the three forms --------------------------------------------------
+    def test_anchor_form_taps_the_moved_anchor_centre(self):
+        """The anchor search is the whole frame, not SEEN_PAD: the label moved
+        240 px with the scroll and is still found and tapped."""
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="the section label")],
+            frames_list=[self.low])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["verified"], "anchor")
+        self.assertNotIn("identity", result)
+        self.assertEqual(result["moved"], [0, 240])
+        self.assertEqual(result["at"], [134, 962])
+        self.assertIn((134, 962), game.taps)
+        self.assertGreater(result["score"], 0.99)
+
+    def test_anchor_plus_at_taps_a_grid_cell_from_the_section_label(self):
+        """Cards are near-identical, so the verify patch reports identity
+        position; it does not refuse the tap."""
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      at=self.CELL, why="the first Archaeology card")],
+            frames_list=[self.low])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["verified"], "patch")
+        self.assertEqual(result["identity"], "position")
+        self.assertEqual(result["moved"], [0, 240])
+        self.assertEqual(result["at"], [116, 1091])
+        self.assertGreater(result["score"], 0.99)
+        self.assertGreater(result["second"], 0.9)
+        self.assertIn((116, 1091), game.taps)
+
+    def test_anchor_plus_at_on_archaeology_reports_unique(self):
+        """The second page: the stats icon is the anchor, the tab strip is at."""
+        arch = frame(ARCH)
+        ref = self.captured(arch, page="archaeology")
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "archaeology"},
+             self.tap(anchor={"capture": ref, "rect": [95, 110, 200, 205]},
+                      at=[225, 1430], why="the Digsite tab")],
+            frames_list=[arch], state=ARCH)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["verified"], "patch")
+        self.assertEqual(result["identity"], "unique")
+        self.assertEqual(result["at"], [225, 1430])
+        self.assertIn((225, 1430), game.taps)
+
+    def test_anchor_form_on_archaeology_tab_strip(self):
+        arch = frame(ARCH)
+        ref = self.captured(arch, page="archaeology")
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "archaeology"},
+             self.tap(anchor={"capture": ref, "rect": [130, 1415, 320, 1475]},
+                      why="the tab strip")],
+            frames_list=[arch], state=ARCH)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["verified"], "anchor")
+        self.assertEqual(result["at"], [225, 1445])
+        self.assertIn((225, 1445), game.taps)
+
+    def test_capture_at_patch_form_taps_a_fixed_point(self):
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, why="the first card")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["verified"], "patch")
+        self.assertEqual(result["identity"], "position")
+        self.assertEqual(result["moved"], [0, 0])
+        self.assertEqual(result["at"], self.CELL)
+        self.assertIn(tuple(self.CELL), game.taps)
+
+    def test_bare_at_is_the_page_verified_form(self):
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], why="a bare point on a mapped page")])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["verified"], "page")
+        self.assertNotIn("identity", result)
+        self.assertIsNone(result["score"])
+        self.assertIsNone(result["second"])
+        self.assertEqual(result["moved"], [0, 0])
+        self.assertEqual(result["at"], [450, 800])
+        self.assertIn((450, 800), game.taps)
+
+    def test_bare_at_works_on_archaeology_header(self):
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "archaeology"},
+             self.tap(at=[450, 150], why="the header band")])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["verified"], "page")
+        self.assertIn((450, 150), game.taps)
+
+    # -- verify failures, flat, brightness ---------------------------------
+    def test_verify_fails_when_cell_content_differs(self):
+        ref = self.captured(self.SECTION)
+        changed = self.section.copy()
+        changed[821:881, 86:146] = self.section[821:881, 169:229]
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, why="the card changed")],
+            frames_list=[changed])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("verify failed", record["error"])
+        self.assertIn("0.78", record["error"])
+        self.assertNotIn(tuple(self.CELL), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    def test_verify_fails_when_a_rectangle_is_drawn_over_it(self):
+        ref = self.captured(self.SECTION)
+        covered = self.section.copy()
+        cv2.rectangle(covered, (86, 821), (146, 881), (0, 0, 255), -1)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, why="covered")],
+            frames_list=[covered])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("verify failed", record["error"])
+        self.assertNotIn(tuple(self.CELL), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    def test_a_point_outside_the_matched_patch_is_not_tapped(self):
+        """The content moved 2 px, which verify allows. A point on the edge of
+        the rectangle is then not on what was matched; one inside still is."""
+        import numpy as np
+        ref = self.captured(self.SECTION)
+        x, y = self.CELL
+        for shift, edge_at in ((2, [x - 30, y]), (-2, [x + 29, y])):
+            shown = np.roll(self.section, shift, axis=1)
+            for at, status in ((edge_at, "failed"), ([x, y], "done")):
+                with self.subTest(shift=shift, at=at):
+                    _job, game, record = self.run_with(
+                        [{"type": "goto", "page": "cards"},
+                         self.tap(capture=ref, at=at, why="an edge point",
+                                  verify={"rect": [x - 30, y - 30, x + 30, y + 30]})],
+                        frames_list=[self.section, shown])
+                    self.assertEqual(record["status"], status, record["error"])
+                    self.assertEqual(tuple(at) in game.taps, status == "done")
+                    if status == "failed":
+                        self.assertIn("outside the matched area", record["error"])
+
+    def test_flat_anchor_is_refused_and_detailed_anchor_passes(self):
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.FLAT},
+                      why="plain panel")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("flat", record["error"])
+        self.assertIn("frame something with detail", record["error"])
+        self.assertNotIn((440, 250), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="the detailed section label")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIn((134, 722), game.taps)
+
+    def test_flat_verify_is_refused_and_detailed_verify_passes(self):
+        ref = self.captured(self.SECTION)
+        # The default 60x60 patch is on the plain red panel: the message says
+        # to give a verify rect that includes detail.
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.FLAT_AT, why="default flat")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("flat", record["error"])
+        self.assertIn("give a `verify` rect that includes some detail", record["error"])
+        self.assertNotIn(tuple(self.FLAT_AT), game.taps)
+        # An explicit flat rect as well.
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.FLAT_AT, why="explicit flat",
+                      verify={"rect": [420, 220, 480, 280]})],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("flat", record["error"])
+        self.assertIn("frame something with detail", record["error"])
+        self.assertNotIn(tuple(self.FLAT_AT), game.taps)
+        # A detailed explicit verify twin passes.
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, why="detailed verify",
+                      verify={"rect": self.CELL_TILE})],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIn(tuple(self.CELL), game.taps)
+
+    def test_empty_cell_default_verify_is_also_flat(self):
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=[616, 976], why="the empty cell")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("flat", record["error"])
+        self.assertIn("give a `verify` rect that includes some detail", record["error"])
+        self.assertNotIn((616, 976), game.taps)
+
+    def test_dimmed_page_refuses_anchor_and_undimmed_passes(self):
+        ref = self.captured(self.SECTION)
+        dim = cv2.convertScaleAbs(self.section, alpha=0.7, beta=0)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="behind a dialog")],
+            frames_list=[dim])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("times the contrast", record["error"])
+        self.assertNotIn((134, 722), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="the same frame undimmed")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIn((134, 722), game.taps)
+
+    def test_dimmed_page_refuses_verify_and_undimmed_passes(self):
+        ref = self.captured(self.SECTION)
+        dim = cv2.convertScaleAbs(self.section, alpha=0.7, beta=0)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, why="behind a dialog")],
+            frames_list=[dim])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("times the contrast", record["error"])
+        self.assertNotIn(tuple(self.CELL), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, why="the same frame undimmed")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIn(tuple(self.CELL), game.taps)
+
+    def test_dimming_is_seen_on_dark_targets_too(self):
+        """Mean grey 33 and 44: a difference in brightness would miss these."""
+        arch = frame(ARCH)
+        ref = self.captured(arch, page="archaeology")
+        for at in ([450, 157], [375, 1400]):
+            for alpha, status in ((1.0, "done"), (0.7, "failed")):
+                with self.subTest(at=at, alpha=alpha):
+                    shown = cv2.convertScaleAbs(arch, alpha=alpha, beta=0)
+                    _job, game, record = self.run_with(
+                        [{"type": "goto", "page": "archaeology"},
+                         self.tap(capture=ref, at=at, why="a dark target")],
+                        frames_list=[arch, shown], state=ARCH)
+                    self.assertEqual(record["status"], status, record["error"])
+                    self.assertEqual(tuple(at) in game.taps, status == "done")
+                    if status == "failed":
+                        self.assertIn("times the contrast", record["error"])
+
+    def test_identity_compares_the_tapped_place_with_the_best_other_one(self):
+        """The tapped card is a little changed and an untouched copy sits
+        elsewhere: the copy must not lend its score to the tapped place."""
+        ref = self.captured(self.SECTION)
+        shown = self.section.copy()
+        x, y = self.CELL
+        shown[1101:1161, 586:646] = self.section[y - 30:y + 30, x - 30:x + 30]
+        shown[y - 30:y - 14, x - 30:x + 30] = 60
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(capture=ref, at=self.CELL, min_score=0.8, why="the changed card")],
+            frames_list=[shown])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertLess(result["score"], 0.95)
+        self.assertGreater(result["second"], 0.99)
+        self.assertEqual(result["identity"], "position")
+
+    # -- uniqueness, place, marker and stale frames ------------------------
+    def test_anchor_not_unique_is_refused_and_unique_anchor_passes(self):
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.CELL_TILE},
+                      why="a card tile that matches its neighbours")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("covered or not unique", record["error"])
+        self.assertIn("1.00", record["error"])
+        self.assertIn("0.98", record["error"])
+        self.assertNotIn(tuple(self.CELL), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="the unique label")],
+            frames_list=[self.section])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIn((134, 722), game.taps)
+
+    def test_a_moved_point_in_a_no_tap_box_is_refused_at_run_time(self):
+        ref = self.captured(self.SECTION)
+        moved = self.moved_label(638)       # label moved -70 px: at 510 -> 440
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      at=[360, 510], why="moved into the Gild strip")],
+            frames_list=[moved])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("no-tap box", record["error"])
+        self.assertNotIn((360, 440), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+        moved = self.moved_label(408)       # anchor alone: centre 722 -> 422
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="anchor-only moved into the Gild strip")],
+            frames_list=[moved])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("no-tap box", record["error"])
+        self.assertNotIn((134, 422), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    def test_every_tap_form_needs_the_marker_on_the_fresh_frame(self):
+        ref = self.captured(self.SECTION)
+        alt = frame(ARCH)                   # not the Cards page: no Cards marker
+        forms = [
+            self.tap(anchor={"capture": ref, "rect": self.ANCHOR}, why="anchor form"),
+            self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                     at=self.CELL, why="patch form with anchor"),
+            self.tap(capture=ref, at=self.CELL, why="patch form with capture"),
+            self.tap(at=[450, 800], why="bare at"),
+        ]
+        for step in forms:
+            with self.subTest(form=step["why"]):
+                _job, game, record = self.run_with(
+                    [{"type": "goto", "page": "cards"}, step],
+                    frames_list=[self.section, alt])
+                self.assertEqual(record["status"], "failed")
+                self.assertIn("left page 'cards' before the tap", record["error"])
+                self.assertEqual(len(self.refused(record)), 1)
+                self.assertFalse([tap for tap in game.taps
+                                  if tap in ((134, 722), tuple(self.CELL), (450, 800))])
+
+    def test_bare_at_on_the_mine_is_refused(self):
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], why="the mine is not a page")],
+            frames_list=[self.section, frame(MINE)])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("on the mine", record["error"])
+        self.assertNotIn((450, 800), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    def test_a_tap_never_uses_a_stale_frame(self):
+        """The capture step sees SECTION; the fresh frame inside tap is LOW.
+        Reusing the earlier frame would tap the old label position."""
+        ref = self.captured(self.SECTION)
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             {"type": "capture", "name": "before"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      why="moved after the capture")],
+            frames_list=[self.section, self.section, self.low])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["moved"], [0, 240])
+        self.assertEqual(result["at"], [134, 962])
+        self.assertIn((134, 962), game.taps)
+
+    # -- tap_named template guards (update B) ------------------------------
+    def test_tap_named_template_refuses_a_match_in_a_no_tap_box(self):
+        entry = dict(screens.PAGES["archaeology"], no_tap=((100, 100, 200, 200),))
+        with mock.patch.dict(screens.PAGES, {"archaeology": entry}):
+            _job, game, record = self.run_with(
+                [{"type": "goto", "page": "archaeology"},
+                 {"type": "tap_named", "name": "stats_popup"}])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("sits in the no-tap box", record["error"])
+        self.assertNotIn((147, 157), game.taps)
+
+    def test_tap_named_template_refuses_when_marker_is_gone(self):
+        from core.vision import find_template
+        arch = frame(ARCH)
+        blank = arch.copy()
+        blank[1415:1475, 130:320] = (0, 0, 0)   # the page marker only
+        tap = screens.PAGES["archaeology"]["taps"]["stats_popup"]
+        self.assertTrue(find_template(blank, tap[1], roi=tap[2], threshold=0.85)["found"])
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "archaeology"},
+             {"type": "tap_named", "name": "stats_popup"}],
+            frames_list=[arch, blank], state=ARCH)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("left page 'archaeology' before the tap", record["error"])
+        self.assertNotIn((147, 157), game.taps)
+
+    # -- validation --------------------------------------------------------
+    def test_validation_errors_are_named(self):
+        anchor = self.ANCHOR
+        cases = [
+            ("no goto", [self.tap(at=[450, 800])], "needs a `goto` before it"),
+            ("unconfirmed page", [{"type": "goto", "page": "pets"},
+                                  self.tap(at=[450, 800])], "no marker of its own"),
+            ("capture-only page", [{"type": "goto", "page": "prestige"},
+                                   self.tap(at=[450, 800])], "no marker of its own"),
+            ("missing why", [{"type": "goto", "page": "cards"},
+                             {"type": "tap", "at": [450, 800]}], "why"),
+            ("anchor and capture", [{"type": "goto", "page": "cards"},
+                                    self.tap(anchor={"capture": "c", "rect": anchor},
+                                             capture="d")], "top-level `capture`"),
+            ("verify without source", [{"type": "goto", "page": "cards"},
+                                       self.tap(at=[450, 800],
+                                                verify={"rect": [420, 750, 480, 810]})],
+             "source capture"),
+            ("verify without at", [{"type": "goto", "page": "cards"},
+                                   self.tap(anchor={"capture": "c", "rect": anchor},
+                                            verify={"rect": self.CELL_TILE})],
+             "`verify` needs `at`"),
+            ("at outside verify", [{"type": "goto", "page": "cards"},
+                                   self.tap(capture="c", at=[450, 800],
+                                            verify={"rect": [10, 10, 100, 100]})],
+             "must be inside the rectangle"),
+            ("unique_margin without anchor",
+             [{"type": "goto", "page": "cards"},
+              self.tap(capture="c", at=[450, 800], unique_margin=0.02)], "anchor"),
+            ("min_score too low", [{"type": "goto", "page": "cards"},
+                                   self.tap(at=[450, 800], min_score=0.79)], "0.8 to 1.0"),
+            ("min_score too high", [{"type": "goto", "page": "cards"},
+                                    self.tap(at=[450, 800], min_score=1.1)], "0.8 to 1.0"),
+            ("unique_margin too low",
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": "c", "rect": anchor}, unique_margin=0.009)],
+             "0.01 to 0.5"),
+            ("unique_margin too high",
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": "c", "rect": anchor}, unique_margin=0.6)],
+             "0.01 to 0.5"),
+            ("unknown key in tap",
+             [{"type": "goto", "page": "cards"},
+              self.tap(at=[450, 800], expect=[1])], "expect"),
+            ("unknown key in anchor",
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": "c", "rect": anchor, "junk": 1})], "junk"),
+            ("unknown key in verify",
+             [{"type": "goto", "page": "cards"},
+              self.tap(capture="c", at=self.CELL,
+                       verify={"rect": self.CELL_TILE, "junk": 1})], "junk"),
+            ("anchor not an object", [{"type": "goto", "page": "cards"},
+                                      {"type": "tap", "anchor": [1, 2, 3, 4],
+                                       "why": "x"}], "anchor.*expected an object"),
+            ("anchor missing rect", [{"type": "goto", "page": "cards"},
+                                     self.tap(anchor={"capture": "c"})],
+             "anchor.rect: required"),
+            ("anchor missing capture", [{"type": "goto", "page": "cards"},
+                                        self.tap(anchor={"rect": anchor})],
+             "anchor.capture: required"),
+            ("anchor bad capture ref",
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": "../../etc/passwd", "rect": anchor})],
+             'expected "<name>"'),
+            ("no at or anchor", [{"type": "goto", "page": "cards"},
+                                 self.tap(capture="c")], "needs `at` or an `anchor`"),
+            ("bare at off screen", [{"type": "goto", "page": "cards"},
+                                    self.tap(at=[900, 800])],
+             "outside the 900x1600 screen"),
+            ("bare at bad type", [{"type": "goto", "page": "cards"},
+                                  self.tap(at=[450])], r"expected \[x, y\]"),
+            ("verify not an object", [{"type": "goto", "page": "cards"},
+                                      {"type": "tap", "capture": "c", "at": self.CELL,
+                                       "verify": [1, 2, 3, 4], "why": "x"}],
+             "verify.*expected an object"),
+            ("verify missing rect", [{"type": "goto", "page": "cards"},
+                                     {"type": "tap", "capture": "c", "at": self.CELL,
+                                      "verify": {}, "why": "x"}],
+             "verify.rect: required"),
+            ("anchor rect too small",
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": "c", "rect": [50, 708, 150, 720]})],
+             "at least 24x16 px"),
+            ("anchor centre in no-tap box",
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": "c", "rect": [100, 120, 200, 160]})],
+             "no-tap box"),
+            ("anchor centre in locked body",
+             [{"type": "goto", "page": "archaeology"},
+              self.tap(anchor={"capture": "c", "rect": [400, 650, 500, 750]})],
+             "body of 'archaeology' is locked"),
+            ("bare at in no-tap box", [{"type": "goto", "page": "cards"},
+                                       self.tap(at=[450, 140])], "no-tap box"),
+            ("bare at in locked body",
+             [{"type": "goto", "page": "archaeology"},
+              self.tap(at=[450, 700])], "body of 'archaeology' is locked"),
+        ]
+        for label, steps, pattern in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    aj.validate({"by": "a", "why": "b", "steps": steps})
+
+    def test_quiet_says_where_a_tap_landed(self):
+        import contextlib
+        import importlib.util
+        import io
+        spec = importlib.util.spec_from_file_location(
+            "agent_job_cli_tap", Path(__file__).resolve().parent.parent / "tools" / "agent_job.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.print_quiet({"status": "done", "results": [
+                {"type": "tap", "at": [116, 1091], "verified": "patch", "identity": "position"},
+                {"type": "tap", "at": [450, 800], "verified": "page"},
+                {"type": "read_text", "name": "label", "text": "a\nb"}]})
+        self.assertEqual(out.getvalue().splitlines(),
+                         ["done", "tap\t116,1091 patch position", "tap\t450,800 page", "label\ta | b"])
+
+    def test_a_checked_job_passes_the_check_again(self):
+        anchor = {"capture": "c", "rect": self.ANCHOR}
+        for step in (self.tap(at=[450, 800]), self.tap(capture="c", at=self.CELL),
+                     self.tap(capture="c", at=self.CELL, verify={"rect": self.CELL_TILE}),
+                     self.tap(anchor=anchor), self.tap(anchor=anchor, at=self.CELL, unique_margin=0.02)):
+            with self.subTest(step=step):
+                once = aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": "cards"}, step]})
+                self.assertEqual(aj.validate(once), once)
+
+    def test_threshold_floors_and_max_steps(self):
+        job = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": "c", "rect": self.ANCHOR},
+                     at=self.CELL, min_score=0.8, unique_margin=0.01)]})
+        step = job["steps"][1]
+        self.assertEqual((step["min_score"], step["unique_margin"]), (0.8, 0.01))
+        default = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": "c", "rect": self.ANCHOR})]})["steps"][1]
+        self.assertEqual((default["min_score"], default["unique_margin"]),
+                         (aj.SEEN_THRESHOLD, aj.SEEN_UNIQUE_MARGIN))
+        self.assertEqual(aj.MAX_STEPS, 60)
+        aj.validate({"by": "a", "why": "b", "steps": [{"type": "capture"}] * 60})
+        with self.assertRaisesRegex(ValueError, "at most 60"):
+            aj.validate({"by": "a", "why": "b", "steps": [{"type": "capture"}] * 61})
 
 
 class ReadText(JobTestCase):

@@ -8,9 +8,10 @@ other workflow. The bot keeps playing before and after it.
 
 What a job may do, and why that is the whole list:
 
-- It **looks**. Captures, scrolls, named taps that open a tab or a popup, and
-  the readers the bot already has. There is no raw "tap x y" and nothing that
-  spends: buying stays with the build targets, the workflows and the owner.
+- It **looks**. Captures, scrolls, named taps that open a tab or a popup,
+  constrained `tap` steps (anchor, at, verify) and the readers the bot already
+  has. Nothing that spends: buying stays with the build targets, the workflows
+  and the owner.
 - It may only tap a page that proves itself with a marker of its own
   (`config/screens.py`). A tile tap shows that *some* menu page is open, not
   which one, so a page without a marker is captured and reported
@@ -38,7 +39,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 JOBS_DIR = BASE_DIR / "temp" / "agent_jobs"
 
 MAX_PENDING = 10                     # jobs waiting at once
-MAX_STEPS = 20                       # steps in one job
+MAX_STEPS = 60                       # steps in one job
 MAX_S_LIMIT = 120.0                  # longest a job may hold the lock
 DEFAULT_MAX_S = 45.0
 DEFAULT_EXPIRES_S = 900.0            # dropped if it could not start in this long
@@ -52,7 +53,7 @@ RUNNING_STATES = ("queued", "running")
 # Readers a job may call. Each is an existing workflow that reads and saves.
 CALLABLE_WORKFLOWS = ("arch_read", "currency_panel", "stats_export")
 
-STEP_TYPES = ("goto", "tap_named", "tap_seen", "capture", "read_text", "scroll_capture",
+STEP_TYPES = ("goto", "tap_named", "tap_seen", "tap", "capture", "read_text", "scroll_capture",
               "call_workflow", "wait", "wait_stable")
 
 # `tap_seen` (docs/AGENT_JOBS.md "Tapping something new"): tap a rectangle the
@@ -62,6 +63,19 @@ SEEN_MAX = (460, 460)                # bigger drags in clocks and counters that 
 SEEN_THRESHOLD = 0.9
 SEEN_PAD = 40                        # how far from where it was the rectangle may have moved
 SEEN_UNIQUE_MARGIN = 0.05            # a second place this close to the best is "two of them"
+# `tap` (docs/AGENT_JOBS_V2.md 4.1): an anchor finds a displacement, `at` is a
+# point in the source capture and `verify` is matched in place there.
+TAP_PATCH_MIN_STD = 12.0             # flat/noise floor: flat red panel 0.0, empty cell 0.2-10.1,
+                                     # card/label patches 54.3-69.1 (grey std measured 2026-12-26)
+TAP_CONTRAST = (0.8, 1.25)           # grey std of the matched area over the patch's: 1.00 on 75 normal
+                                     # matches, 0.70 on a page dimmed to 70 %, 1.78 on a tab that is
+                                     # selected in one frame only. A difference in mean grey misses dark
+                                     # targets (10-13 levels at 70 % in the Archaeology header and tabs)
+TAP_VERIFY_SLOP = 2                  # in-place verify may be rounded by this many px
+TAP_DEFAULT_VERIFY_HALF = 30         # default verify patch is 60x60 centred on `at`
+TAP_KEYS = {"type", "why", "anchor", "at", "verify", "capture", "min_score", "unique_margin"}
+ANCHOR_KEYS = {"capture", "rect"}
+VERIFY_KEYS = {"rect"}
 # Where a tap may land on a page whose body is locked: the header and the tab
 # strip, never the body (rows and their prices live there).
 SEEN_SAFE_BANDS = ((100, 215), (1360, 1470))
@@ -159,6 +173,31 @@ def _rect(value, field):
     return [x1, y1, x2, y2]
 
 
+def _point(value, field):
+    """A point on the 900x1600 screen, as [x, y]."""
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        _fail(f"{field}: expected [x, y]")
+    x, y = int(value[0]), int(value[1])
+    if not (0 <= x < 900 and 0 <= y < 1600):
+        _fail(f"{field}: outside the 900x1600 screen")
+    return [x, y]
+
+
+def _no_unknown_keys(obj, allowed, field):
+    unknown = sorted(set(obj) - set(allowed))
+    if unknown:
+        _fail(f"{field}: unknown key(s): {', '.join(unknown)}")
+
+
+def _tap_page(page, field):
+    if page is None:
+        _fail(f"{field}: a tap needs a `goto` before it")
+    if not screens.confirmable(page):
+        _fail(f"{field}: page '{page}' has no marker of its own, so a job may only "
+              "capture it (docs/AGENT_JOBS.md 'Pages')")
+
+
 def _read_rect(value, field):
     """The rectangle read_text reads, as [x1, y1, x2, y2]. The probe and the
     step share this check and its messages (docs/AGENT_JOBS_V2.md 4.3)."""
@@ -195,6 +234,14 @@ def _tap_point(value, rect, field):
     return [x, y]
 
 
+def _default_verify_rect(at):
+    """The 60x60 verify patch around `at`, clamped to the frame."""
+    x, y = at
+    half = TAP_DEFAULT_VERIFY_HALF
+    return [max(0, x - half), max(0, y - half),
+            min(900, x + half), min(1600, y + half)]
+
+
 def _check_place(page, point, field):
     """The tap may not land on a price, and not in the body of a page whose
     body is locked (docs/AGENT_JOBS.md). Checked here so a bad job is refused
@@ -209,6 +256,76 @@ def _check_place(page, point, field):
             _fail(f"{field}: the body of '{page}' is locked, so a job may only tap its "
                   f"header or tab strip ({bands}). To open the body, list its buttons in "
                   f"no_tap and set body=\"mapped\" in config/screens.py for '{page}'")
+
+
+def _validate_tap(step, where_text, page):
+    """One `tap` step (docs/AGENT_JOBS_V2.md 4.1): anchor, at and verify."""
+    _tap_page(page, where_text)
+    _no_unknown_keys(step, TAP_KEYS, where_text)
+    clean = {"type": "tap"}
+    clean["why"] = str(step.get("why") or "").strip()[:120]
+    if not clean["why"]:
+        _fail(f"{where_text}.why: say what this tap is meant to do; it goes in the log")
+    anchor = step.get("anchor")
+    anchor_clean = None
+    source_capture = None
+    if anchor not in (None, ""):
+        if not isinstance(anchor, dict):
+            _fail(f"{where_text}.anchor: expected an object")
+        _no_unknown_keys(anchor, ANCHOR_KEYS, f"{where_text}.anchor")
+        if "capture" not in anchor:
+            _fail(f"{where_text}.anchor.capture: required")
+        if "rect" not in anchor:
+            _fail(f"{where_text}.anchor.rect: required")
+        if step.get("capture") not in (None, ""):
+            _fail(f"{where_text}: an `anchor` and a top-level `capture` cannot both be given")
+        anchor_clean = {
+            "capture": _capture_ref(anchor.get("capture"), f"{where_text}.anchor.capture"),
+            "rect": _rect(anchor.get("rect"), f"{where_text}.anchor.rect"),
+        }
+        source_capture = anchor_clean["capture"]
+    elif step.get("capture") not in (None, ""):
+        source_capture = _capture_ref(step.get("capture"), f"{where_text}.capture")
+        clean["capture"] = source_capture
+    at = None
+    if step.get("at") not in (None, ""):
+        at = _point(step.get("at"), f"{where_text}.at")
+    verify_clean = None
+    verify = step.get("verify")
+    if verify not in (None, ""):
+        if not isinstance(verify, dict):
+            _fail(f"{where_text}.verify: expected an object")
+        _no_unknown_keys(verify, VERIFY_KEYS, f"{where_text}.verify")
+        if "rect" not in verify:
+            _fail(f"{where_text}.verify.rect: required")
+        verify_clean = {"rect": _rect(verify.get("rect"), f"{where_text}.verify.rect")}
+    if step.get("unique_margin") not in (None, "") and anchor_clean is None:
+        _fail(f"{where_text}.unique_margin: only makes sense with an `anchor`")
+    if verify_clean is not None:
+        if at is None:
+            _fail(f"{where_text}: `verify` needs `at`")
+        if source_capture is None:
+            _fail(f"{where_text}: `verify` needs a source capture (an `anchor` or `capture`)")
+        _tap_point(at, verify_clean["rect"], f"{where_text}.at")
+    if anchor_clean is None and at is None:
+        _fail(f"{where_text}: a `tap` needs `at` or an `anchor`")
+    if anchor_clean is not None:
+        clean["anchor"] = anchor_clean
+    if at is not None:
+        clean["at"] = at
+        target = at
+    else:
+        target = _tap_point(None, anchor_clean["rect"], f"{where_text}.at")
+    if verify_clean is not None:
+        clean["verify"] = verify_clean
+    clean["min_score"] = _number(step.get("min_score"), f"{where_text}.min_score",
+                                 0.8, 1.0, SEEN_THRESHOLD)
+    if anchor_clean is not None:         # absent otherwise, so a checked job passes the check again
+        clean["unique_margin"] = _number(step.get("unique_margin"),
+                                         f"{where_text}.unique_margin",
+                                         0.01, 0.5, SEEN_UNIQUE_MARGIN)
+    _check_place(page, target, where_text)
+    return clean
 
 
 def _validate_step(step, where_text, where, out):
@@ -230,22 +347,14 @@ def _validate_step(step, where_text, where, out):
         clean["page"] = name
         where["page"], where["tab"] = name, None
     elif kind == "tap_named":
-        if page is None:
-            _fail(f"{where_text}: a tap needs a `goto` before it")
-        if not screens.confirmable(page):
-            _fail(f"{where_text}: page '{page}' has no marker of its own, so a job may only "
-                  "capture it (docs/AGENT_JOBS.md 'Pages')")
+        _tap_page(page, where_text)
         name = _text(step.get("name"), f"{where_text}.name")
         if screens.tap_point(page, name) is None:
             known = ", ".join(sorted(screens.get(page)["taps"])) or "none"
             _fail(f"{where_text}.name: '{name}' is not a tap of page '{page}' (known: {known})")
         clean["name"] = where["tab"] = name
     elif kind == "tap_seen":
-        if page is None:
-            _fail(f"{where_text}: a tap needs a `goto` before it")
-        if not screens.confirmable(page):
-            _fail(f"{where_text}: page '{page}' has no marker of its own, so a job may only "
-                  "capture it (docs/AGENT_JOBS.md 'Pages')")
+        _tap_page(page, where_text)
         clean["capture"] = _capture_ref(step.get("capture"), f"{where_text}.capture")
         clean["rect"] = rect = _rect(step.get("rect"), f"{where_text}.rect")
         clean["at"] = _tap_point(step.get("at"), rect, f"{where_text}.at")
@@ -253,6 +362,8 @@ def _validate_step(step, where_text, where, out):
         if not clean["why"]:
             _fail(f"{where_text}.why: say what this tap is meant to do; it goes in the log")
         _check_place(page, clean["at"], where_text)
+    elif kind == "tap":
+        clean = _validate_tap(step, where_text, page)
     elif kind == "capture":
         clean["name"] = _text(step.get("name") or where["tab"] or page or "frame",
                               f"{where_text}.name")
@@ -572,6 +683,11 @@ class _Run:
         template, roi, threshold = marker
         return find_template(img, template, roi=tuple(roi), threshold=threshold)
 
+    def _page_marker_found(self, frame):
+        entry = screens.get(self.page) if self.page else None
+        marker = entry["marker"] if entry else None
+        return bool(marker) and self.found(frame, marker)["found"]
+
     def poll(self, predicate, timeout_s):
         from core.poll import poll_frames
         self.check()
@@ -645,19 +761,20 @@ class _Run:
             raise JobStop(f"not on a confirmed page, so '{step['name']}' is not tapped")
         tap = entry["taps"][step["name"]]
         kind, marker = tap[0], tap[-1]
+        frame = self.screen()
+        if not self._page_marker_found(frame):
+            raise JobStop(f"left page '{self.page}' before the tap")
         if kind == "template":
             _k, template, roi = tap[0], tap[1], tap[2]
-            match = self.found(self.screen(), (template, roi, 0.85))
+            match = self.found(frame, (template, roi, 0.85))
             if not match["found"]:
                 raise JobStop(f"'{step['name']}' is not on this page (score {match['score']:.2f})")
             x, y = match["cx"], match["cy"]
         else:
             x, y = tap[1], tap[2]
-            box = screens.in_no_tap(self.page, x, y)
-            if box:                 # a listed tap must never sit in a no-tap box
-                raise JobStop(f"'{step['name']}' sits in the no-tap box {box} of '{self.page}'")
-            if not self.found(self.screen(), entry["marker"])["found"]:
-                raise JobStop(f"left page '{self.page}' before the tap")
+        box = screens.in_no_tap(self.page, x, y)
+        if box:                     # a listed tap must never sit in a no-tap box
+            raise JobStop(f"'{step['name']}' sits in the no-tap box {box} of '{self.page}'")
         self.io["tap"](x, y)
         if marker:
             _img, ok = self.poll(lambda i: self.found(i, marker)["found"], 2.5)
@@ -677,7 +794,7 @@ class _Run:
         if not self.confirmed or not self.page:
             raise JobStop(f"not on a confirmed page, so nothing is tapped ({step['why']})")
         _check_place(self.page, step["at"], "tap_seen")   # again, against the page we are on
-        patch = self._patch(step)
+        patch = self._patch(step["capture"], step["rect"])
         frame = self.screen()
         x1, y1, x2, y2 = step["rect"]
         window = (max(0, x1 - SEEN_PAD), max(0, y1 - SEEN_PAD),
@@ -718,6 +835,144 @@ class _Run:
                  + f": {step['why']}")
         self.io["sleep"](0.5)
 
+    def tap(self, step):
+        """Locate with an anchor, aim at `at`, verify in place (4.1)."""
+        from core.vision import find_template_detail
+        if not self.confirmed or not self.page:
+            raise JobStop(f"not on a confirmed page, so nothing is tapped ({step['why']})")
+        anchor = step.get("anchor")
+        source_capture = anchor["capture"] if anchor else step.get("capture")
+        bare = not anchor and not source_capture and not step.get("verify")
+        frame = self.screen()
+        if bare:
+            from features import ui_nav
+            if ui_nav.where(frame) == "mine":
+                self._refused(frame, step)
+                raise JobStop(f"bare `at` is not tapped on the mine — {step['why']}")
+        if not self._page_marker_found(frame):
+            self._refused(frame, step)
+            raise JobStop(f"left page '{self.page}' before the tap")
+        min_score = float(step.get("min_score", SEEN_THRESHOLD))
+        unique_margin = float(step.get("unique_margin", SEEN_UNIQUE_MARGIN))
+        dx = dy = 0
+        score = second = None
+        if anchor:
+            patch, patch_gray = self._tap_patch(
+                anchor["capture"], anchor["rect"], "anchor", frame, step)
+            detail = find_template_detail(frame, patch, threshold=min_score)
+            if not detail["found"]:
+                self._refused(frame, step)
+                raise JobStop(f"anchor not found (best score {detail['score']:.2f} < "
+                              f"{min_score:.2f}) — {step['why']}")
+            runner = detail.get("second") or {}
+            second = float(runner.get("score", 0.0))
+            if second >= detail["score"] - unique_margin:
+                self._refused(frame, step)
+                raise JobStop(
+                    f"anchor is covered or not unique: matches {detail['score']:.2f} and "
+                    f"{second:.2f} (margin {unique_margin:.2f}) — {step['why']}")
+            self._tap_contrast(frame, detail["best"], patch_gray, "anchor", step)
+            dx = detail["best"]["x"] - anchor["rect"][0]
+            dy = detail["best"]["y"] - anchor["rect"][1]
+            score = detail["score"]
+            target = (step["at"] if step.get("at") is not None
+                      else _tap_point(None, anchor["rect"], "tap"))
+        else:
+            target = step["at"]
+        x, y = target[0] + dx, target[1] + dy
+        if not (0 <= x < 900 and 0 <= y < 1600):
+            self._refused(frame, step)
+            raise JobStop(f"the tap point ({x},{y}) is outside the 900x1600 screen — {step['why']}")
+        try:
+            _check_place(self.page, [x, y], "tap")
+        except ValueError as exc:
+            self._refused(frame, step)
+            raise JobStop(str(exc)) from exc
+        verified = "anchor" if anchor and step.get("at") is None else (
+            "patch" if source_capture else "page")
+        identity = None
+        if verified == "patch":
+            explicit = (step.get("verify") or {}).get("rect")
+            verify_rect = explicit or _default_verify_rect(step["at"])
+            patch, patch_gray = self._tap_patch(
+                source_capture, verify_rect, "verify", frame, step, default=explicit is None)
+            sx1, sy1, sx2, sy2 = (verify_rect[0] + dx, verify_rect[1] + dy,
+                                  verify_rect[2] + dx, verify_rect[3] + dy)
+            roi = [sx1 - TAP_VERIFY_SLOP, sy1 - TAP_VERIFY_SLOP,
+                   sx2 + TAP_VERIFY_SLOP, sy2 + TAP_VERIFY_SLOP]
+            check = find_template_detail(frame, patch, roi=roi, threshold=min_score)
+            if not check["found"]:
+                self._refused(frame, step)
+                raise JobStop(f"verify failed: best score {check['score']:.2f} < "
+                              f"{min_score:.2f} at the shifted position — {step['why']}")
+            here = check["best"]
+            # The match may sit TAP_VERIFY_SLOP px aside, so a point on the very
+            # edge of the rectangle can fall outside what was matched.
+            if not (here["x"] <= x < here["x"] + here["w"] and here["y"] <= y < here["y"] + here["h"]):
+                self._refused(frame, step)
+                raise JobStop(f"verify: the tap point ({x},{y}) is on the edge of the verify rect and "
+                              f"outside the matched area; give a rect with some room around it — {step['why']}")
+            self._tap_contrast(frame, here, patch_gray, "verify", step)
+            # `score` is the place that is tapped, `second` the best other
+            # place, which may score higher: then only the position says which
+            # of them this is.
+            whole = find_template_detail(frame, patch, threshold=min_score)
+            best = whole["best"]
+            other = (whole.get("second") if (best["x"], best["y"]) == (here["x"], here["y"]) else best) or {}
+            score, second = float(check["score"]), float(other.get("score", 0.0))
+            identity = "position" if second >= score - unique_margin else "unique"
+        self.io["tap"](x, y)
+        result = {"step": self.step_number, "type": "tap", "why": step["why"],
+                  "at": [x, y], "moved": [dx, dy], "verified": verified}
+        if verified == "patch":
+            result["identity"] = identity
+        result["score"] = round(score, 3) if score is not None else None
+        result["second"] = round(second, 3) if second is not None else None
+        self.record["results"].append(result)
+        line = f"[JOB] tap ({x},{y}) {verified}"
+        if verified == "patch":
+            line += f" identity {identity}"
+        if score is not None:
+            line += f" score {score:.2f}"
+        if second is not None:
+            line += f" second {second:.2f}"
+        if dx or dy:
+            line += f", moved {dx:+d},{dy:+d} px"
+        self.log(line + f": {step['why']}")
+        self.io["sleep"](0.5)
+
+    def _tap_patch(self, capture, rect, which, frame, step, default=False):
+        """Cut a patch and refuse one too flat to match meaningfully."""
+        import cv2
+        patch = self._patch(capture, rect)
+        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
+        std = float(gray.std())
+        if std < TAP_PATCH_MIN_STD:
+            self._refused(frame, step)
+            if default:
+                raise JobStop(
+                    f"verify: the default patch {rect} is flat (grey std {std:.2f} < "
+                    f"{TAP_PATCH_MIN_STD:.1f}); give a `verify` rect that includes some detail")
+            raise JobStop(
+                f"{which}: the patch {rect} is flat (grey std {std:.2f} < "
+                f"{TAP_PATCH_MIN_STD:.1f}); frame something with detail — {step['why']}")
+        return patch, gray
+
+    def _tap_contrast(self, frame, best, patch_gray, which, step):
+        """Refuse a match that is dimmer or stronger than the patch. The match
+        score ignores brightness and contrast, so a page dimmed behind a dialog
+        still scores 1.00."""
+        import cv2
+        area = frame[best["y"]:best["y"] + best["h"], best["x"]:best["x"] + best["w"]]
+        gray = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY) if area.ndim == 3 else area
+        ratio = float(gray.std()) / float(patch_gray.std())
+        if not TAP_CONTRAST[0] <= ratio <= TAP_CONTRAST[1]:
+            self._refused(frame, step)
+            raise JobStop(
+                f"{which}: the place matches but has {ratio:.2f} times the contrast of the capture "
+                f"(allowed {TAP_CONTRAST[0]}-{TAP_CONTRAST[1]}): the page is dimmed behind something, "
+                f"or the button is in another state (selected, disabled) — {step['why']}")
+
     def _refused(self, frame, step):
         """A refused tap hands back the frame that caused it, so the agent can
         see what the page looks like now instead of guessing (CodeRabbit)."""
@@ -726,20 +981,20 @@ class _Run:
         except Exception as exc:
             self.log(f"[JOB] could not save the refusal frame: {type(exc).__name__}: {exc}")
 
-    def _patch(self, step):
+    def _patch(self, capture, rect):
         """The rectangle, cut out of the capture the agent named."""
         import cv2
-        job_id, _, name = step["capture"].rpartition("/")
+        job_id, _, name = capture.rpartition("/")
         path = capture_path(job_id or self.record["id"], name, full_frame=True)
         if path is None and capture_path(job_id or self.record["id"], name) is not None:
-            raise JobStop(f"capture '{step['capture']}' is only the part a read_text step "
+            raise JobStop(f"capture '{capture}' is only the part a read_text step "
                           "saved; name a full capture to cut the rectangle from")
         if path is None or not path.is_file():
-            raise JobStop(f"no capture '{step['capture']}' to cut the rectangle from")
+            raise JobStop(f"no capture '{capture}' to cut the rectangle from")
         img = cv2.imread(str(path))
         if img is None or img.shape[:2] != (1600, 900):
-            raise JobStop(f"capture '{step['capture']}' is not a 900x1600 frame")
-        x1, y1, x2, y2 = step["rect"]
+            raise JobStop(f"capture '{capture}' is not a 900x1600 frame")
+        x1, y1, x2, y2 = rect
         return img[y1:y2, x1:x2]
 
     def capture(self, step, img=None, suffix=""):
@@ -833,7 +1088,7 @@ class _Run:
     def go(self):
         self.deadline = time.monotonic() + float(self.record["job"]["max_s"])
         doers = {"goto": self.goto, "tap_named": self.tap_named, "tap_seen": self.tap_seen,
-                 "capture": self.capture, "read_text": self.read_text,
+                 "tap": self.tap, "capture": self.capture, "read_text": self.read_text,
                  "scroll_capture": self.scroll_capture, "call_workflow": self.call_workflow,
                  "wait": self.wait, "wait_stable": self.wait_stable}
         for number, step in enumerate(self.record["job"]["steps"], 1):

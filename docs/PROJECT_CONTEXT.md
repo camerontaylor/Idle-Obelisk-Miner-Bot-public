@@ -536,9 +536,11 @@ conditions read these values.
   `config/screens.py` holds the page table (how to open each page, the marker
   that proves it is open, its named taps, scroll strip and no-tap boxes).
   Steps: `goto`, `tap_named`, `tap_seen` (tap a rectangle an earlier capture
-  shows, if it is still there and is the only one of its kind), `capture`,
+  shows, if it is still there and is the only one of its kind), `tap` (a point
+  found from a landmark, or a fixed one, checked in place), `capture`, `read_text`,
   `scroll_capture`, `call_workflow` (readers only), `wait`, `wait_stable`.
-  Jobs look and never spend: no raw tap step, buy columns are no-tap boxes,
+  Jobs look and never spend: buy columns are no-tap boxes, page bodies are
+  locked unless mapped,
   Cloud, the obelisk and the event are out of reach, and the gem count is
   recorded before and after. A page without a marker of its own is reported
   `page_confirmed: false` and is never tapped. Captures and `result.json` go

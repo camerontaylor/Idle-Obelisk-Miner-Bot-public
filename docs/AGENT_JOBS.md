@@ -17,7 +17,8 @@ below says what is built.
 - **One new workflow, `agent_jobs`, with one step that works through a list of
   jobs.** `target_upgrade` already works this way for the build targets.
 - **Jobs look; they do not buy.** An agent can tap named buttons, or "the thing
-  I saw at this spot in that capture". There is no raw `tap x y`.
+  I saw at this spot in that capture". The one exception is
+  `tap` with `at` alone, which checks only that the right page is open.
 - Every job always ends with the bot back on the mine, or says that it did not.
 
 ## Why not a pause
@@ -225,6 +226,7 @@ submits the job twice.
 | `goto` | Mine -> main menu (or HUD button) -> page. Waits for the page's marker; fails if it does not appear. A page with no marker opens unconfirmed (see Pages) |
 | `tap_named` | A tap listed for the current page. Waits for that tap's marker |
 | `tap_seen` | Taps a rectangle an earlier capture shows, if it is still there and is the only one of its kind (below) |
+| `tap` | Taps a point found from a landmark, or a fixed one, after checking it in place (below) |
 | `capture` | Fresh full-colour frame to a file |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
 | `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
@@ -314,6 +316,49 @@ A tap goes out only when all of this holds:
 Anything else stops the job, and the frame that caused the refusal is saved
 as a capture called `refused`, so the agent can see the page as it is now
 rather than guess.
+
+### `tap`: aim from a landmark, or at a fixed place
+
+`tap_seen` needs a rectangle that is unique, so it cannot press one card in a
+row of fifteen. `tap` (built 2026-12-26) splits the job into three parts:
+
+```json
+{"type": "tap", "why": "the first Archaeology card",
+ "anchor": {"capture": "1226-1539-fac/cards-5", "rect": [50, 708, 218, 736]},
+ "at": [116, 851], "verify": {"rect": [80, 798, 153, 904]}}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `anchor` | A landmark. It is searched in the whole frame, however far the page has scrolled, and must be the only one of its kind |
+| `at` | The point to press, in the capture's own pixels. It moves by as much as the anchor moved |
+| `verify` | A rectangle around `at`, compared **in place** just before the tap. Default: 60 x 60 px around `at` |
+
+Leave parts out for the simpler cases. The result says which form was used:
+
+| Form | Checked | `verified` |
+| --- | --- | --- |
+| `anchor` | the anchor; its centre is pressed | `anchor` |
+| `anchor` + `at`, or `capture` + `at` | the patch around `at` | `patch` |
+| `at` alone | only that the right page is open: **the weak form** | `page` |
+
+Every form takes one fresh frame, needs the page's marker on it, and obeys the
+place rules below at the final point. On top of that:
+
+- `min_score` (0.8 to 1.0, default 0.9) and, with an anchor, `unique_margin`
+  (0.01 to 0.5, default 0.05) can be set per tap.
+- A rectangle of nearly one grey value is refused: it matches everywhere.
+- A match with less than 0.8 or more than 1.25 times the contrast of the capture
+  is refused: the page is dimmed behind something, or the button is in another
+  state. The score alone cannot see this; a dimmed page still scores 1.00.
+- `identity: "position"` in the result means another place looks as much like the
+  target (`second`), so only its position says which one was pressed. Normal in a
+  grid. Read the page afterwards to be sure.
+- A tap is not proof that the game reacted; look at the next frame.
+
+Bare `at` means the old promise "there is no raw tap x y" no longer holds. It
+works only on a page that proved itself, never on the mine, and in the body only
+where that page is `mapped` (today: Cards).
 
 ### Why a rectangle and not a point
 

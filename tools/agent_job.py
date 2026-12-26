@@ -638,6 +638,10 @@ def wait_for(args, job_id):
 def print_quiet(job):
     print(job.get("status", ""))
     for result in job.get("results") or []:
+        if result.get("type") == "tap":
+            x, y = result.get("at") or ("?", "?")
+            print(f"tap\t{x},{y} {result.get('verified', '')} {result.get('identity', '')}".rstrip())
+            continue
         text = str(result.get("text", "")).replace("\n", " | ")
         print(f"{result.get('name', '')}\t{text}")
     for capture in job.get("captures") or []:
