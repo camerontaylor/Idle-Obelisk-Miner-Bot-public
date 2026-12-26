@@ -208,20 +208,38 @@ Returns `{"name": "card_name", "text": "...", "worst_score": 0.94,
   change to the reader and it came out of the review: a glyph that scores
   0.749 and a glyph with no template at all both read as `?` today, and they
   need opposite remedies. `read_text` should return, per unreadable glyph, the
-  two best candidates and their scores. Three times on 2026-12-26 a sub-0.80
-  near-miss presented as a total failure — the `6` at 0.796 that blocked every
-  plan run, and `d` at 0.749 and `C` at 0.774 in these tooltips — and each
-  diagnosis needed a bespoke script.
+  two best candidates and their scores. On 2026-12-26 a sub-0.80 near-miss
+  presented as a total failure three times — the `6` at 0.796 that blocked
+  every plan run, and `d` at 0.749 and `C` at 0.774 in these tooltips — and
+  each diagnosis needed a bespoke script.
+- **A confident wrong read is the worse failure, and it is silent.** On the
+  same frame `B` reads as `8` at 0.915 and `E` as `F` at 0.888: both clear
+  `MIN_SCORE`, so no `?` appears and the wrong character propagates into
+  whatever consumes the text. Report the runner-up and its margin for *every*
+  glyph, not only the unreadable ones; a 0.915-vs-0.911 pair is a coin toss
+  wearing a pass mark.
 - `rect` accepts the §4.1 target grammar.
 
-**Precondition for the acceptance test.** Measured against the real frame, the
-Cards tooltip is the `large` font and reads 25 of 30 glyphs:
-`'Stan?ar? Tier 2 Legen?ary Arch ?ar?'`. Only `d` (0.749, against `h` at
-0.745) and `C` (0.774, out-ranked by `L` at 0.784) fail. Cut both with
-`tools/cut_arch_glyphs.py` from the fixtures in
-`tests/data/agent_jobs/` — and note that new templates need a **bot restart**,
-because `mono_text.templates()` caches per font for the process lifetime
-(`core/mono_text.py:34`).
+**Precondition for the acceptance test: snap the rect to the label box, do
+not cut glyphs.** A loose rect over the Cards tooltip reads 25 of 30 glyphs
+(`'Stan?ar? Tier 2 Legen?ary Arch ?ar?'`, `d` 0.749, `C` 0.774) and the
+stakeholder read that as two missing templates. It is not: with the rect
+snapped to the dark label box the **existing** `large` font reads 30 of 30 at
+0.882. The cause is `mono_text._norm`, which takes `bg = median(area)` — a
+crop carrying a slab of the red panel lifts the ink threshold and eats thin
+strokes. So `read_text` must **snap the rect to the enclosing dark box**
+before reading, and the acceptance test needs no new glyphs.
+
+**The general lesson, which cost three diagnoses in one day: a `?` is reported
+at the glyph but is usually caused upstream** — the crop, the background, the
+threshold. Twice on 2026-12-26 a confident reading of the font (one by the
+reviewer, one by the stakeholder) was wrong, and only the morning's `6` was a
+genuine template gap. `read_text`'s docstring must say that a `?` more often
+means the crop than the font, and that the first move is to tighten the rect.
+When a template genuinely is missing, cut it with `tools/cut_arch_glyphs.py`
+from the fixtures in `tests/data/agent_jobs/` — and note that new templates
+need a **bot restart**, because `mono_text.templates()` caches per font for
+the process lifetime (`core/mono_text.py:34`).
 
 ### 4.4 `capture` — rectangles, names, contact sheets
 
@@ -271,10 +289,19 @@ here" is a normal outcome:
   finger movement by that word and the inversion is a trap.
 - **A dropped drag must not look like the end of the list.** This is the
   actual flakiness. Measure displacement by matching a band of the previous
-  frame in the new one; end-of-list is **two consecutive zero-movement
-  drags** or a positive end marker. The 18x32 signature has 50 px cells and
-  can miss a uniform list that moved one row pitch, so it is not sufficient.
-  Measured displacement also gives overlap-free stitching of scroll frames.
+  frame in the new one. The 18x32 signature has 50 px cells and can miss a
+  uniform list that moved one row pitch, so it is not sufficient. Measured
+  displacement also gives overlap-free stitching of scroll frames.
+- **Two consecutive zero-movement drags are not by themselves the end.** Two
+  dropped drags in a row look exactly like a list that has stopped, and the
+  two cases cannot be told apart from displacement alone. Only a positive end
+  marker (an `absent` predicate that became true, or the page's own
+  end-of-list sentinel) concludes `end_of_list`. Without one, stopping on two
+  zero drags returns **`stopped_by: "no_movement"` with status
+  `inconclusive`**, never `done`: a caller that reads "done, not found" will
+  conclude the target does not exist, and a dropped drag must not be allowed
+  to manufacture that answer. `inconclusive` is a third status beside `done`
+  and `failed`, and §5's result contract carries it.
 - **Re-check the page marker after every drag**, as the Archaeology reader
   does.
 - The job must be able to supply the drag strip, or take the page's.
@@ -283,8 +310,8 @@ here" is a normal outcome:
 Returns `{"found": true, "matched": "text:Archaeology", "box": [...],
 "stopped_by": null, "drags": 3, "displacement": [0, -412]}`.
 
-**When `found` is false the job stops there with status `done`**, the result
-says how many steps ran, and nothing later executes. Steps anchored on a
+**When `found` is false the job stops there with status `done`** (or
+`inconclusive`, per the rule above), the result says how many steps ran, and nothing later executes. Steps anchored on a
 match that did not happen cannot run, and this is the only implicit branch the
 flat format has; it is stated here rather than left to be discovered.
 
@@ -319,14 +346,28 @@ it, and an exit path can be skipped by a failure or a yield.
   as a confident duplicate — a wrong answer that looks right, which is worse
   than any refusal. Default `expect: {"changed": <the verify rect>}`, reported
   per tap.
+  **The default only covers taps whose result appears where they were
+  tapped.** A card tap opens its tooltip *above* the rows (§4.2) and leaves
+  the card patch unchanged, so the default check calls a tap that worked
+  dropped — and a caller that retries a "dropped" tap taps the card a second
+  time, which closes the tooltip it wanted. Any tap whose effect lands
+  somewhere else must name that region: `expect: {"changed": [tooltip
+  rect]}`, or an anchor-relative rect. `--dry-run` warns when a tap step on a
+  page known to answer elsewhere takes the default.
 - **`wait_until`** — a predicate plus timeout, sharing §4.5's predicates.
 - **`dismiss`** — `ui_nav.locate` never taps an unknown screen, so this is
   defined as a **per-page safe point in `config/screens.py`**, confirmed by
   the frame matching the one saved before the opening tap.
 - **`--dry-run`** — a `probe` endpoint (it needs `cv2`): step types, required
-  keys, referenced captures exist, rects inside the frame and outside the
-  page's `no_tap` zones, and `find` rectangles unique **in the capture they
-  came from**, which would have caught the card-grid refusal at the desk.
+  keys, referenced captures exist, rects inside the frame, every **tap point**
+  outside the page's `no_tap` zones, and `find` rectangles unique **in the
+  capture they came from**, which would have caught the card-grid refusal at
+  the desk. **`no_tap` constrains tap points only, not capture or read
+  rects**: a capture that overlaps a no-tap zone taps nothing, and rejecting
+  it would refuse read-only jobs over exactly the regions worth reading — the
+  Archaeology stat panel is a `no_tap` box and is also the thing the reader
+  reads. The one rule is `_tap_point`'s (`agent_jobs.py:157`): the point that
+  is tapped is inside the rect that was checked.
 
 ### 4.7 From investigation to template — the loop this serves
 
@@ -401,6 +442,13 @@ Additive to today's — `_public` already drops the job echo
  "refusals": []}
 ```
 
+- **`status` is `done`, `failed` or `inconclusive`.** `inconclusive` is new
+  and means the job ran without error but cannot answer: §4.5's two dropped
+  drags with no end marker is the case that forces it. It exists because the
+  alternative is to report a question as answered — `done` plus
+  `found: false` reads as "the target is not there", and an agent acts on
+  that. A status that says "I do not know" is the only honest result when the
+  mechanism cannot distinguish an absent target from a lost drag.
 - **Partial results survive a failure**: a job that fails at step 6 still
   returns what steps 1-5 produced.
 - `--quiet` prints `status`, then one `name<TAB>path` or `name<TAB>text` line
@@ -488,8 +536,17 @@ stronger and different thing.
 - a fresh frame immediately before every tap;
 - **no tap on an unconfirmed page**, and never on the mine;
 - `no_tap` zones and capture-only pages enforced on **every** target kind,
-  including bare `at`;
-- header and tab bands only where no boxes are listed;
+  including bare `at` — **as a constraint on tap points, not on capture or
+  read rects** (§4.6);
+- **a page's body is `locked` unless the page is explicitly `mapped`**,
+  whatever boxes it lists. v1 inferred this from the box list being empty
+  (`agent_jobs.py:182`), so listing one box *unlocked the rest of the page*:
+  a partial list was less safe than none, which is the opposite of what
+  adding a box looks like. Five pages were exposed this way — Cards (Gild),
+  Contracts (the floor button, Auto Complete, the top of Respec), Sell (the
+  row locks), Stats (Export Stats), and Craft, unchecked for want of a
+  recorded frame. Mapping is a decision someone makes per page, not a
+  side effect of editing a list;
 - refusals say why, in words, and save the frame;
 - a job yields to urgent work and must be **restart-safe** (it reruns from
   step 1);
@@ -498,7 +555,11 @@ stronger and different thing.
 - `why` required on every tap;
 - gem spend reported on every job;
 - **no code crosses the LAN API** (§7);
-- the CLI stays standard-library only;
+- the CLI stays standard-library only — **it writes the cut files and the bot
+  returns pixels**: every crop, stitch and glyph read happens bot-side where
+  `cv2` lives, and the CLI never decodes an image to decide anything;
+- **the bot returns pixels and text, never a decision**: a job reports what a
+  rect said and how confidently; what that means is the caller's to judge;
 - no new way to reach a page the owner has reserved.
 
 **v1's "there is no raw tap x y" no longer holds**: §4.1 adds bare `at`, under
@@ -513,15 +574,18 @@ prove the game.
 
 1. **The Archaeology card read is one job**: scroll to the section, tap all 15
    cards, return 15 names as text, plus one contact sheet. Today it is four
-   jobs, three PIL crops and seven frames read by eye. Preconditions: the `d`
-   and `C` glyphs cut (§4.3), `MAX_STEPS` raised, the scroll match exported as
-   an anchor. **Bound the lock time** and state it.
+   jobs, three PIL crops and seven frames read by eye. Preconditions: the
+   read rect snapped to the label box (§4.3), `MAX_STEPS` raised, the scroll
+   match exported as an anchor. **Bound the lock time** and state it.
 2. `--dry-run` on that job with a deliberately ambiguous rectangle refuses at
    the desk and names the ambiguity.
 3. `scroll_until` for a maxed-and-hidden row returns
-   `{"found": false, "stopped_by": "end_of_list"}` and not an error — **with
-   a twin test** that one dropped drag followed by movement does *not* report
-   `end_of_list`.
+   `{"found": false, "stopped_by": "end_of_list"}` with status `done` and not
+   an error, **because the job named an `absent` end marker** — with two twin
+   tests: one dropped drag followed by movement does *not* report
+   `end_of_list`, and the same job with no end marker returns
+   `stopped_by: "no_movement"` with status `inconclusive` instead of claiming
+   the row is absent.
 4. `tap` with `at` + `verify` taps when the patch matches in place and refuses
    when it does not, with no uniqueness requirement; and bare `at` inside a
    `no_tap` box is refused.
@@ -564,12 +628,30 @@ session does not relitigate:
 - **No `tap_grid` step (§4.2)** — reviewer's; it is control flow in JSON.
 - **`probe` (§4.3)** — reviewer's, and the best idea in the review: the
   stakeholder had forced pure image processing into the locked path.
-- **Glyph coverage** — reviewer claimed the `large` set lacks `T`, `N`, `O`,
-  `B`, `f`, `w`; it does not (that is the `small` set, mislabelled). The
-  measured result replaced both positions: the font is `large`, 25 of 30
-  glyphs read, `d` and `C` are sub-0.80 near-misses. **The conclusion stood,
-  the reason did not, and the remedy changed completely** — cut two glyphs
-  rather than build a set.
+- **Glyph coverage — three readings, two wrong.** The reviewer claimed the
+  `large` set lacks `T`, `N`, `O`, `B`, `f`, `w`; it does not (that is the
+  `small` set, mislabelled). The stakeholder then measured 25 of 30 and
+  blamed two sub-0.80 glyphs. The owning session's prototype settled it: a
+  rect snapped to the label box reads 30 of 30 at 0.882 on the unchanged
+  font, so the remedy is in the crop, not the templates (§4.3). Each round
+  kept the conclusion "the read fails" and changed the cause; **the symptom
+  names the glyph layer and the defect was never there.**
+- **Two dropped drags are `inconclusive`, not `end_of_list` (§4.5, §5)** —
+  CodeRabbit's, accepted: two consecutive zero-displacement drags are
+  indistinguishable from a stopped list, and reporting `done`/`found: false`
+  turns a lost drag into "the target does not exist".
+- **`expect` must watch where the answer appears, not where the tap landed
+  (§4.6)** — CodeRabbit's, accepted: the card tooltip opens above the rows,
+  so the default verify rect calls a working tap dropped, and the retry
+  closes the tooltip.
+- **`no_tap` bounds tap points only (§4.6, §9)** — CodeRabbit's, accepted:
+  the Archaeology stat panel is both a `no_tap` box and the thing the reader
+  reads, so checking capture rects against it would refuse read-only jobs over
+  the most valuable regions.
+- **A page body is `locked` unless `mapped` (§9)** — the owning session's
+  finding on its first pass, accepted and built as PR 0: v1 inferred the body
+  lockout from an *empty* box list, so listing one box unlocked the rest of
+  the page. Five pages were exposed, Cards' Gild button among them.
 - **`--why` bug** — withdrawn by the stakeholder; it was not reproducible and
   the original report came from a job that passed no `--why`.
 - **`expect` per tap (§4.6)** — reviewer's.
