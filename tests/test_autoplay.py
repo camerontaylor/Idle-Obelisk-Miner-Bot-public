@@ -1506,8 +1506,14 @@ class BuyRowsTest(unittest.TestCase):
         # Force the found-but-too-low case: the row matches, low in the frame.
         with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
                 patch.object(workflows, "find_template",
+                             # The locked badge must be VISIBLE, or the short circuit
+                             # cannot fire and the test passes with the bug restored
+                             # (CodeRabbit on PR #180). super_crit matches low in the
+                             # frame, which is the case under test.
                              side_effect=lambda g, t, **k: {"found": True, "cy": 1380, "cx": 400}
-                             if "super_crit" in t else {"found": False, "cy": 0, "cx": 0}), \
+                             if "super_crit" in t else
+                             ({"found": True, "cy": 900, "cx": 400} if "need_previous" in t
+                              else {"found": False, "cy": 0, "cx": 0})), \
                 patch.object(workflows, "tap", side_effect=AssertionError("no tap expected")), \
                 patch.object(workflows, "scroll", side_effect=lambda *a, **k: scrolls.append(1) or True), \
                 patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
