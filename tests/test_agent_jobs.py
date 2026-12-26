@@ -2429,7 +2429,7 @@ class Scrollbar(unittest.TestCase):
             ("contracts_top", "contracts", (445, 662)),
             ("contracts_mid", "contracts", (718, 969)),
             ("contracts_end", "contracts", (1180, 1377)),
-            ("cards_near_top", "cards", (540, 779)),
+            ("cards_top", "cards", (540, 779)),
             ("cards_mid", "cards", (832, 1071)),
             ("cards_end", "cards", (1145, 1359)),
             ("challenges_top", "challenges", (216, 364)),
@@ -2533,7 +2533,7 @@ class ScrollTop(JobTestCase):
             img = strip_frame(name, CARDS)
             img[500:1350, 100:800] = shade
             return img
-        top = strip_frame("cards_near_top", CARDS)
+        top = strip_frame("cards_top", CARDS)
         for name, frames, ended in (("cards_end", 2, True), ("cards_mid", 2, False)):
             with self.subTest(thumb=name):
                 game = ThumbGame([top], up_frames=[view(name, 40 + 150 * (n % 2)) for n in range(6)],
@@ -2561,11 +2561,11 @@ class ScrollTop(JobTestCase):
         mid = strip_frame("upgrades_mid", ARCH, shift=497 - 457)
         game = ThumbGame([mid, mid])
         result = self.run_top(game)["results"][0]
-        self.assertEqual((result["at_top"], result["why"], result["thumb"][0]), (False, "drag limit", 497))
+        self.assertEqual((result["at_top"], result["why"], result["thumb"][0]), (False, "not moving", 497))
 
     def test_dropped_drags_in_a_scan_are_tried_again(self):
         """Two of them, not in a row: the count starts again after a move."""
-        near, mid, end = (strip_frame(n, CARDS) for n in ("cards_near_top", "cards_mid", "cards_end"))
+        near, mid, end = (strip_frame(n, CARDS) for n in ("cards_top", "cards_mid", "cards_end"))
         game = ThumbGame([near], up_frames=[near, mid, mid, end, end], state=CARDS)
         self.queue([{"type": "goto", "page": "cards"},
                     {"type": "scroll_capture", "name": "list", "max_frames": 6}])
@@ -2616,18 +2616,30 @@ class ScrollTop(JobTestCase):
                 self.assertEqual(record["status"], "failed")
                 result = record["results"][0]
                 self.assertEqual((result["at_top"], result["why"], result["thumb"]),
-                                 (False, "drag limit", thumb))
-                self.assertEqual(result["drags"], 16)
+                                 (False, "not moving", thumb))
+                self.assertEqual(result["drags"], 3)
+
+    def test_the_cards_top_is_where_the_bar_stops_not_the_list_edge(self):
+        """Job 1227-0111-cb7: 16 drags at the top of Cards, never confirmed."""
+        end, mid, top = (strip_frame(n, CARDS) for n in ("cards_end", "cards_mid", "cards_top"))
+        game = ThumbGame([end, mid, top, top], state=CARDS)
+        result = self.run_top(game, [{"type": "goto", "page": "cards"}, {"type": "scroll_top"}])["results"][0]
+        self.assertEqual((result["at_top"], result["thumb"], result["drags"]), (True, [540, 779], 3))
+
+    def test_a_list_that_keeps_moving_ends_at_the_drag_limit(self):
+        views = [strip_frame("upgrades_mid", ARCH, shift=300 - 10 * n) for n in range(25)]
+        result = self.run_top(ThumbGame(views))["results"][0]
+        self.assertEqual((result["at_top"], result["why"], result["drags"]), (False, "drag limit", 16))
 
     def test_near_top_is_refused(self):
-        near = strip_frame("cards_near_top", CARDS)
+        near = strip_frame("cards_top", CARDS, shift=40)
         game = ThumbGame([near, near], state=CARDS)
         record = self.run_top(game, [{"type": "goto", "page": "cards"},
                                      {"type": "scroll_top"}])
         self.assertEqual(record["status"], "failed")
         result = record["results"][0]
         self.assertEqual((result["at_top"], result["why"], result["drags"], result["thumb"]),
-                         (False, "drag limit", 16, [540, 779]))
+                         (False, "not moving", 3, [580, 819]))
 
     def test_the_edge_tolerance_is_three_pixels(self):
         # The strip's thumb starts 3 px above the track (216, 1360), so a shift
@@ -2748,13 +2760,13 @@ class ScrollTop(JobTestCase):
                                      {"type": "capture"}])
         self.assertEqual(record["status"], "failed")
         self.assertEqual(record["failed_step"], "2 (scroll_top)")
-        self.assertIn("drag limit", record["error"])
+        self.assertIn("not moving", record["error"])
         self.assertEqual(record["captures"], [])      # the capture after it never ran
         self.assertEqual(record["results"][0]["at_top"], False)
 
     def test_the_same_keys_in_every_outcome(self):
         mid, top = strip_frame("upgrades_mid", ARCH), strip_frame("upgrades_top", ARCH)
-        near = strip_frame("cards_near_top", CARDS)
+        near = strip_frame("cards_top", CARDS, shift=40)
         stats = frame(STATS)
         cases = [
             ("true", ThumbGame([top, top, top]), None, True),
@@ -2781,7 +2793,7 @@ class ScrollTop(JobTestCase):
                                     and all(isinstance(v, int) for v in result["thumb"])))
 
     def test_scroll_capture_unconfirmed_still_captures_and_says_so(self):
-        near = strip_frame("cards_near_top", ARCH)      # thumb 540: not a list top
+        near = strip_frame("cards_top", ARCH)      # thumb 540: not a list top
         below = strip_frame("upgrades_mid", ARCH)      # the list scrolled on from there
         game = ThumbGame([near, near], up_frames=[below, below])
         record = self.run_top(game, [{"type": "goto", "page": "archaeology"},

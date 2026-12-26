@@ -104,6 +104,7 @@ DOUBTFUL_MARGIN = 0.10               # a glyph under this margin, or "?", is lis
 # drag the list to its top and confirm it with the scrollbar thumb
 # (core.scrollbar.thumb; the page's track and list_tops are in config/screens.py).
 SCROLL_TOP_DRAGS = 16                # most drags to reach the top
+SCROLL_TOP_STILL_DRAGS = 3           # drags in a row that do not move a thumb that is at no known top
 SCROLL_TOP_BLIND_DRAGS = 6           # most drags while no thumb has been seen
 SCROLL_TOP_DRAG_PX = 1000            # a slow drag: the list follows it ~1:1 (upgrades_nav.to_top)
 SCROLL_TOP_DRAG_MS = 900
@@ -1347,6 +1348,9 @@ class _Run:
         top alone reaches the edge slightly early).
         at_top False, why "drag limit": a thumb was seen but the top was not
         confirmed (a list that arrives with the last drag has none left for it).
+        at_top False, why "not moving": SCROLL_TOP_STILL_DRAGS drags left the
+        thumb where it was, but that is no known top. Ignored drags, or a wrong
+        list_tops: job 1227-0111-cb7 dragged 16 times at the top of Cards.
         at_top None, why "no scrollbar": the page has no track or no thumb was
         seen; two still views in a row end it, or SCROLL_TOP_BLIND_DRAGS (the
         mine moving behind the list can keep any view from being still), and it
@@ -1364,7 +1368,7 @@ class _Run:
             return any(abs(seen[0] - y) <= SCROLL_TOP_EDGE_PX and seen[1] - seen[0] >= height
                        for y, height in tops)
 
-        drags, candidate, still = 0, None, 0
+        drags, candidate, still, stuck = 0, None, 0, 0
         previous = self._list_frame()
         thumb = scrollbar.thumb(previous, track)
         if thumb is not None and at_a_top(thumb):
@@ -1379,10 +1383,14 @@ class _Run:
             img = self._list_frame()
             seen = scrollbar.thumb(img, track)
             if seen is not None:
+                stuck = stuck + 1 if _same_thumb(thumb, seen) else 0
                 thumb = seen
                 at_top = at_a_top(seen)
                 if at_top and _same_thumb(candidate, seen):
                     return {"at_top": True, "why": "thumb", "drags": drags,
+                            "thumb": [seen[0], seen[1]]}
+                if stuck >= SCROLL_TOP_STILL_DRAGS:
+                    return {"at_top": False, "why": "not moving", "drags": drags,
                             "thumb": [seen[0], seen[1]]}
                 candidate = seen if at_top else None
                 still, previous = 0, img

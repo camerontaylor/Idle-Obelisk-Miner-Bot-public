@@ -100,7 +100,7 @@ way to urgent work starts again, and only the last attempt's entries remain.
 
 A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
 (true, false, or null when the page has no scrollbar or no thumb was seen),
-`why` (`thumb`, `drag limit` or `no scrollbar`), `drags` and `thumb` (the
+`why` (`thumb`, `drag limit`, `not moving` or `no scrollbar`), `drags` and `thumb` (the
 thumb's top and bottom y, or null). The first capture of a `scroll_capture`
 also has `from_top` with the same true, false or null. Its last capture has
 `end_of_list`: true when the thumb stayed at the bottom of its track (on a page
