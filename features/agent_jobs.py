@@ -1014,11 +1014,17 @@ def _place_box(place):
     return [place["x"], place["y"], place["x"] + place["w"], place["y"] + place["h"]]
 
 
-def _until_places(detail, patch, frame, roi):
-    """(fits, rejected) of a grey match: the places inside the list area whose
-    colours fit too, best first, and the best one whose colours do not (or
-    None). Each place gets its `colour_diff`. Shared by the run and the dry run."""
+def _until_places(frame, gray, patch, roi):
+    """Where one `scroll_until` picture is in a frame: (detail, fits, rejected).
+    `fits` are the places inside the list area whose colours fit too, best first,
+    down to SEEN_UNIQUE_MARGIN under the limit: the weaker ones are no hits, but
+    they can make a hit ambiguous. `rejected` is the best place over the limit in
+    other colours, or None. Each place has its `colour_diff`. Shared by the run and
+    the dry run, like the two functions below."""
     from core.colour import colour_diff
+    from core.vision import find_template_detail
+    detail = find_template_detail(frame, gray, roi=roi, threshold=SCROLL_UNTIL_SCORE,
+                                  places_from=SCROLL_UNTIL_SCORE - SEEN_UNIQUE_MARGIN)
     x1, y1, x2, y2 = roi
     fits, rejected = [], None
     for place in detail["places"]:
@@ -1029,17 +1035,28 @@ def _until_places(detail, patch, frame, roi):
         place = {**place, "colour_diff": diff}
         if diff is not None and diff <= SCROLL_UNTIL_COLOUR:
             fits.append(place)
-        elif rejected is None:
+        elif rejected is None and float(place["score"]) >= SCROLL_UNTIL_SCORE:
             rejected = place
-    return fits, rejected
+    return detail, fits, rejected
 
 
-def _until_problem(fits, label, why):
-    """The refusal text when two places fit one `scroll_until` condition, or None.
+def _until_hit(fits):
+    """The place that counts as the match, or None."""
+    return fits[0] if fits and float(fits[0]["score"]) >= SCROLL_UNTIL_SCORE else None
+
+
+def _until_problem(detail, fits, label, why):
+    """The refusal text when a match cannot be told from another place, or None.
     The same uniqueness rule as an anchor, named by condition."""
-    detail = {"found": True, "score": float(fits[0]["score"]), "best": fits[0],
-              "second": fits[1] if len(fits) > 1 else None}
-    problem = _anchor_problem(detail, SCROLL_UNTIL_SCORE, SEEN_UNIQUE_MARGIN, why)
+    from core.vision import DETAIL_MAX_PLACES
+    if len(detail["places"]) >= DETAIL_MAX_PLACES:
+        return (f"{label}: the picture matches in {DETAIL_MAX_PLACES} places or more; "
+                f"frame something that repeats less — {why}")
+    if _until_hit(fits) is None:
+        return None
+    pair = {"found": True, "score": float(fits[0]["score"]), "best": fits[0],
+            "second": fits[1] if len(fits) > 1 else None}
+    problem = _anchor_problem(pair, SCROLL_UNTIL_SCORE, SEEN_UNIQUE_MARGIN, why)
     return f"{label}: {problem}" if problem else None
 
 
@@ -1644,26 +1661,23 @@ class _Run:
         does. `nearest` (a dict) keeps the best grey place a `found` picture
         reached without matching, not rounded: its score and colour difference
         are compared with the limits."""
-        from core.vision import find_template_detail
         for cond in conditions:
-            detail = find_template_detail(frame, cond["gray"], roi=roi,
-                                          threshold=SCROLL_UNTIL_SCORE)
+            detail, fits, rejected = _until_places(frame, cond["gray"], cond["patch"], roi)
             best = detail["best"]
             if best is None:
                 continue
-            fits, rejected = _until_places(detail, cond["patch"], frame, roi)
-            if fits:
-                problem = _until_problem(fits, cond["label"], step["why"])
-                if problem:
-                    self._refused(frame, step)
-                    raise JobStop(problem)
-                place = fits[0]
+            problem = _until_problem(detail, fits, cond["label"], step["why"])
+            if problem:
+                self._refused(frame, step)
+                raise JobStop(problem)
+            place = _until_hit(fits)
+            if place:
                 return {"group": cond["group"], "label": cond["label"], "box": _place_box(place),
                         "score": round(float(place["score"]), 3),
                         "colour_diff": round(place["colour_diff"], 1)}
             if cond["group"] != "found":
                 continue
-            place = rejected or (None if detail["found"] else best)
+            place = rejected or (fits[0] if fits else None if detail["found"] else best)
             score = float(place["score"]) if place else 0.0
             if score > nearest.get("score", 0):
                 nearest.update(condition=cond["label"], score=score, box=_place_box(place),
@@ -1727,7 +1741,7 @@ class _Run:
                      f" -> {path}: {step['why']}")
             if near():
                 line += f", nearest {best['condition']} {best['score']} at {best['box']}"
-                if best["colour_diff"] is not None:
+                if (nearest["colour_diff"] or 0) > SCROLL_UNTIL_COLOUR:
                     line += f" in other colours ({best['colour_diff']})"
             self.log(line)
             return result

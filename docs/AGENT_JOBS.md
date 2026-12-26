@@ -447,10 +447,10 @@ not recorded then; `moves` and the gap frames below are there for that.
   whole cards look alike too (up to 0.99). So the colours at the place must fit as
   well: `colour_diff` (of a hit, and in `nearest`) is the largest colour difference
   of any small patch, and 45 is the limit. Right places measured at most 30, wrong
-  ones at least 60. The right shape in other colours is no hit and no proof of
+  ones at least 60. A `found` picture seen in other colours is no hit and no proof of
   absence either (the card may be gilded or locked now), so the miss is
-  `inconclusive`.
-
+  `inconclusive`. An `absent` picture in other colours is simply not seen: it says
+  nothing about what you search for.
 - *One character is too little to tell two labels apart.* With one letter of
   "Archaeology" swapped, 86 of 108 labels were still a hit. Where that matters ("World 3" or
   "World 4"), read the text on the saved frame (`probe --read`) before you use the hit.

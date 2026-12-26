@@ -66,6 +66,12 @@ class FindTemplateDetail(unittest.TestCase):
         d = vision.find_template_detail(plain, smooth, threshold=0.8)
         self.assertEqual(sorted((p["x"], p["y"]) for p in d["places"]),
                          [(10, 10), (100, 60), (200, 150)])
+        # `places_from` lists weaker places too, without calling them found.
+        dim = plain.copy()
+        dim[150:174, 200:224] = cv2.addWeighted(smooth, 0.7, noise, 0.3, 0)
+        for kwargs, count in (({}, 2), ({"places_from": 0.5}, 3)):
+            d = vision.find_template_detail(dim, smooth, threshold=0.99, **kwargs)
+            self.assertEqual((d["found"], len(d["places"])), (True, count))
         # Nothing at the threshold, nothing in the list, though there is a best.
         d = vision.find_template_detail(scene, self.tpl, roi=(150, 100, 300, 200), threshold=0.99)
         self.assertEqual((d["places"], d["found"]), ([], False))

@@ -12,7 +12,7 @@ from core.image_io import read_image
 from config.settings import BASE_DIR
 
 IMG_DIR = os.path.join(str(BASE_DIR), "images")
-DETAIL_MAX_PLACES = 40                # most non-overlapping places find_template_detail lists
+DETAIL_MAX_PLACES = 100               # most non-overlapping places find_template_detail lists
 
 
 def to_gray(img):
@@ -104,15 +104,17 @@ def _box(x, y, w, h, score):
             "cx": int(x + w // 2), "cy": int(y + h // 2), "score": float(score)}
 
 
-def find_template_detail(img_gray, template_path, roi=None, threshold: float = 0.8):
+def find_template_detail(img_gray, template_path, roi=None, threshold: float = 0.8,
+                         places_from=None):
     """Like find_template, but explains the match (recognition inspector).
 
     Returns dict:
         {"found": bool, "score": float, "threshold": float,
          "best": {x, y, w, h, cx, cy, score} | None,
          "second": {...} | None,   # best candidate outside the best match's footprint
-         "places": [...],          # every non-overlapping place at or above the threshold,
-                                   # best first, at most DETAIL_MAX_PLACES ([] unless found)
+         "places": [...],          # every non-overlapping place at or above `places_from`
+                                   # (default: the threshold), best first; a list of
+                                   # DETAIL_MAX_PLACES may leave some out
          "roi": [x1, y1, x2, y2] | None,  # area actually searched (clamped to the image)
          "image_size": [w, h] | None, "template_size": [w, h] | None,
          "reason": None | "no_image" | "template_missing" | "roi_too_small" | "image_too_small"}
@@ -159,11 +161,12 @@ def find_template_detail(img_gray, template_path, roi=None, threshold: float = 0
     _, second_val, _, second_loc = cv2.minMaxLoc(masked)
     if second_val > -2.0:
         out["second"] = _box(second_loc[0] + ox, second_loc[1] + oy, tw, th, second_val)
-    if out["found"]:
+    floor = threshold if places_from is None else places_from
+    if max_val >= floor:
         places = [best]
         # Every place at or above the threshold, non-overlapping, best first:
         # the best grey match may be a look-alike in other colours.
-        while (second_val > -2.0 and second_val >= threshold
+        while (second_val > -2.0 and second_val >= floor
                and len(places) < DETAIL_MAX_PLACES):
             places.append(_box(second_loc[0] + ox, second_loc[1] + oy, tw, th, second_val))
             sx, sy = second_loc

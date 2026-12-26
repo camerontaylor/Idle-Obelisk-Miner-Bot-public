@@ -3677,7 +3677,8 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(result["nearest"]["condition"], "found[0]")
         self.assertGreater(result["nearest"]["score"], aj.SCROLL_UNTIL_NEAR)
         self.assertLess(result["nearest"]["score"], aj.SCROLL_UNTIL_SCORE)
-        self.assertIsNone(result["nearest"]["colour_diff"])
+        self.assertLess(result["nearest"]["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+        self.assertFalse(any("in other colours" in line for line in self.logged))
         self.assertIn(result["nearest"]["box"][:2], ([50, 1281], [50, 1181], [50, 1081]))
         self.assertNotIn("after", [c["name"] for c in record["captures"]])
         self.assertTrue(any("nearest found[0] 0.8" in line for line in self.logged))
@@ -3750,7 +3751,7 @@ class ScrollUntil(JobTestCase):
             answer = {"found": False, "score": raw, "places": [],
                       "best": {"x": 50, "y": y, "w": 100, "h": 30, "score": raw}}
             with mock.patch("core.vision.find_template_detail", return_value=answer):
-                aj._Run._until_match(None, None, [cond], (0, 0, 900, 1600), {}, nearest)
+                aj._Run._until_match(None, None, [cond], (0, 0, 900, 1600), {"why": "test"}, nearest)
         self.assertEqual(nearest["box"], [50, 500, 150, 530])
 
     def test_moves_are_recorded_and_the_first_gap_keeps_its_frames(self):
@@ -4293,6 +4294,41 @@ class ScrollUntil(JobTestCase):
                           result["drags"], result["stopped_by"]),
                          (True, "found[0]", self.SILVER, 1, None))
         self.assertEqual(result["colour_diff"], 0.0)
+
+    def places_answer(self, *scores, diff=0.0):
+        """What _until_match does with places of these scores, all in fitting colours."""
+        places = [{"x": 50, "y": 520 + 40 * (i % 20), "w": 100, "h": 30, "score": score}
+                  for i, score in enumerate(scores)]
+        detail = {"found": scores[0] >= aj.SCROLL_UNTIL_SCORE, "score": scores[0],
+                  "best": places[0], "places": places}
+        run, nearest = mock.Mock(), {}
+        cond = {"group": "found", "label": "found[0]", "gray": None, "patch": None}
+        with mock.patch("core.vision.find_template_detail", return_value=detail) as find, \
+                mock.patch("core.colour.colour_diff", return_value=diff):
+            try:
+                match = aj._Run._until_match(run, None, [cond], (0, 494, 888, 1360),
+                                             {"why": "test"}, nearest)
+            except aj.JobStop as stop:
+                return str(stop), nearest
+        self.assertAlmostEqual(find.call_args.kwargs["places_from"], 0.80)
+        return match, nearest
+
+    def test_a_weaker_place_in_the_right_colours_makes_a_hit_ambiguous(self):
+        self.assertIn("not unique", self.places_answer(0.87, 0.84)[0])
+        self.assertIn("not unique", self.places_answer(0.95, 0.91)[0])
+        self.assertEqual(self.places_answer(0.95, 0.84)[0]["score"], 0.95)
+        # Under the limit it is no hit itself, only near.
+        match, nearest = self.places_answer(0.84, 0.82)
+        self.assertIsNone(match)
+        self.assertEqual((nearest["score"], nearest["colour_diff"]), (0.84, 0.0))
+
+    def test_a_full_list_of_places_is_refused(self):
+        from core.vision import DETAIL_MAX_PLACES
+        for diff in (0.0, 99.0):             # also when no listed place has the right colours
+            with self.subTest(diff=diff):
+                full = self.places_answer(*[0.95] * DETAIL_MAX_PLACES, diff=diff)[0]
+                self.assertIn("matches in 100 places or more", full)
+        self.assertIsNone(self.places_answer(*[0.95] * (DETAIL_MAX_PLACES - 1), diff=99.0)[0])
 
     def test_the_colour_limit_uses_the_unrounded_difference(self):
         place = {"x": 50, "y": 700, "w": 100, "h": 30, "score": 0.95}
