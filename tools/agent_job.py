@@ -412,7 +412,11 @@ def cmd_probe_cut(args, value):
     cut_rect = body.get("rect") if isinstance(body.get("rect"), list) else rect
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(raw)
+        with open(target, "wb" if args.force else "xb") as out:
+            out.write(raw)
+    except FileExistsError:
+        note(f"--cut: 'images/{name}.png' was created meanwhile; use --force to replace it")
+        return REFUSED
     except OSError as exc:
         note(f"--cut: could not write '{target}': {exc}")
         return UNREACHABLE

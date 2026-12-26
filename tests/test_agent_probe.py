@@ -438,6 +438,21 @@ class UnknownValidation(ProbeTestCase):
         with mock.patch.object(ap, "MAX_SEARCH_PIXELS", 13_271_999):
             self.refused(dict(ARCH_GRID), templates, "13272000 px")
 
+    def test_a_flat_template_is_refused_because_it_matches_everything(self):
+        for value in (0, 90, 255):
+            ok, raw = cv2.imencode(".png", np.full((30, 30, 3), value, np.uint8))
+            self.assertTrue(ok)
+            self.refused(dict(ARCH_GRID), [png_template("ok"), png_template("flat", raw.tobytes())],
+                         "'flat': one flat colour")
+
+    def test_a_template_with_one_odd_pixel_is_still_matched(self):
+        img = np.full((30, 30, 3), 90, np.uint8)
+        img[5, 5] = 200
+        ok, raw = cv2.imencode(".png", img)
+        self.assertTrue(ok)
+        cells = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [png_template("dot", raw.tobytes())])["cells"]
+        self.assertLess(max(c["best"]["score"] for c in cells), 0.95)
+
     def test_every_template_limit_and_bad_png_is_named(self):
         too_many = [png_template(f"t{index}", seed=index) for index in range(101)]
         self.refused(dict(ARCH_GRID), too_many, "100")
@@ -591,6 +606,8 @@ class Api(ProbeTestCase):
             [],
             {**good, "extra": 1},
             {"op": "what", "capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410]},
+            {**good, "op": ["read"]},
+            {**good, "op": {"read": 1}},
             {"capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410]},
             {"op": "read", "capture": f"{JOB}/tooltip", "rect": [0, 0, 900, 400]},
             {"op": "read", "capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410],
@@ -1122,6 +1139,21 @@ class Cli(unittest.TestCase):
              f"{time.strftime('%Y-%m-%d')}"])
         self.assertIn("other.png\told1-0000-bbb\tother\t5,6,7,8\t2026-01-02",
                       lines)
+
+    def test_cut_does_not_replace_a_file_created_after_the_check(self):
+        root = self.checkout(name="repo-race")
+        target = root / "images" / "cards" / "leg2.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"other agent")
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("crop"))})
+        real = Path.exists
+        with chdir(root), mock.patch.object(          # the first check still sees no file
+                Path, "exists", lambda path, **kw: path.name != "leg2.png" and real(path, **kw)):
+            code, stdout, err = self.run_cli(
+                "probe", "j/cards", "--cut", "80,798,153,904", "--as", "cards/leg2")
+        self.assertEqual((code, stdout), (2, ""))
+        self.assertIn("created meanwhile", err)
+        self.assertEqual(target.read_bytes(), b"other agent")
 
     def test_cut_refuses_path_games_without_contacting_the_bot(self):
         root = self.checkout(name="repo-names")

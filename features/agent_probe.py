@@ -356,6 +356,9 @@ def unknown(ref, grid, templates):
                                    cv2.IMREAD_GRAYSCALE)
             if decoded is None:
                 raise ValueError(f"template '{template['name']}': not a readable PNG")
+            if decoded.min() == decoded.max():      # OpenCV scores these 1.0 on everything
+                raise ValueError(f"template '{template['name']}': one flat colour in grey, "
+                                 "it would match every cell")
             template["gray"] = decoded
         results = []
         for cell, area in zip(cells, areas):

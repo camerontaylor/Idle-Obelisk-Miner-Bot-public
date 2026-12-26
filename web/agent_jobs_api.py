@@ -73,7 +73,7 @@ def probe():
     if not isinstance(body, dict):
         return jsonify({"ok": False, "error": "expected a JSON object"}), 400
     op = body.get("op")
-    if op not in PROBE_FIELDS:
+    if not isinstance(op, str) or op not in PROBE_FIELDS:
         return jsonify({"ok": False,
                         "error": "op: expected 'read', 'find', 'unknown' or 'crop'"}), 400
     extra = sorted(set(body) - PROBE_FIELDS[op])
