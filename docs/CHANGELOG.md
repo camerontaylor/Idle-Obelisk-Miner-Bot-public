@@ -11,6 +11,52 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Prestige target raised to level 200, chosen from the per-run World 2 yield (local config)
+
+- Owner 2026-12-26: "Find a level that gives reliable W2 upgrade buys, time
+  efficiently. Switch configs to that."
+- Data: `temp/upgrade_rows.jsonl`, the 133 `before_prestige` scans. World 2
+  upgrade levels are per-prestige (the templates sit under
+  `menu/this_prestige/upgrades/`), so each scan's `w2_total` is what that run
+  bought, read on the Upgrades page just before the prestige. The
+  `craft_and_buy` scan is gated by `exp_bomb_gate_unmet` and stops mid-run,
+  so only the `before_prestige` scan measures a whole run.
+- Per-run World 2 levels against the run's peak level (runs 2-60 min):
+
+  | peak level | runs | median W2 | runs with 0 W2 | median min | median deepest | W2/hour |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 178-183 (last 20) | 20 | ~100 | 2 | 8.3 | 51 | ~670 |
+  | 186-191 | 4 | ~125 | 0 | 14.8 | 55 | ~470 |
+  | 198-204 | 11 | 250 | 0 | 16.4 | 65 | ~965 |
+  | 212-215 | 2 | 240 | 0 | 32.8 | 75 | ~440 |
+
+  Level 200 wins on all three counts the request names: the most World 2
+  levels per run (250 vs ~100), the most per hour (~965), and no run that
+  bought nothing. Past 200 the yield stops growing while the run doubles in
+  length, because the World 2 rows reach their per-run caps - the 11:26 scan
+  already showed eight rows maxed and hidden. The mechanism is floor depth:
+  the 200 band reaches floor 65 against 51, and World 2 buys are bar-limited,
+  not gold-limited (`upgrade_rows.shortfall` reports bars on those rows).
+- Change, applied live at 11:49:39 with no restart (local config, git does
+  not track `config/user_settings.json`): strategy `prestige` override
+  `prestige.at_level` 190 -> 200, via `POST /api/strategy/field`. The server
+  did not ask to confirm because the preset was already armed at a level.
+- This makes explicit what the config was already doing. With
+  `prestige.latest_level` 200 above a target of 190, `features/workflows.py`
+  (the `top > target` branch) deferred every prestige from 190 to 200 while
+  the Exp Bomb had charges, and it has ~23.5k charges, so no run under that
+  config ended below 198. Raising the target closes the one path that could
+  still end a run at 190-199, an Exp Bomb that empties mid-run - the case the
+  186-191 runs above measured at roughly half the World 2 yield.
+- `prestige.latest_level` stays at 200. It now equals the target, so the
+  Exp Bomb buffer branch is inert; left in place so the buffer can be
+  re-opened by raising that one field.
+- Verified: the store holds `prestige.at_level: 200`; the log shows
+  `[STRATEGY] owner: prestige prestige.at_level 200 (dashboard)` at 11:49:39
+  and `prestige_check: not due - target level 200 ... level 198` at 11:49:59,
+  with the buffer clause gone. Not yet verified: the World 2 yield of runs
+  under the new target, which needs the next few `before_prestige` scans.
+
 ### The contract ladder now continues past Base Game Speed (branch `runtime`)
 
 - Owner 2026-12-26, asked once the ladder started completing and Base Game
