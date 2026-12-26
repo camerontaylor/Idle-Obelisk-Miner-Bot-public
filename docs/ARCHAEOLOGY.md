@@ -1092,6 +1092,13 @@ Gilded is -20% block health and +20% exp/loot for that block, Polychrome
 badge is its **tier**, not its level; the level is the frame (gold = gilded,
 rainbow = polychrome).
 
+The -35%/+35% is the **base**. Upgrade row 41, "Polychrome Archaeology Card
+Bonus +15%", was bought on 2026-12-26 for 10,000 common, and the owner's
+tooltip then read -50%/+50% - exactly the engine's `0.35 + u('F41')`. So every
+polychrome card is worth 50% on this account, and `tools/arch_optimizer.py`
+carries `41: 1`. A profile that leaves row 41 at 0 undervalues all seven
+rainbow cards.
+
 At that time `features/archaeology.py` mapped positions 1-4 to dirt1, com1,
 rare1 and epic1, which was wrong for three of the four. Since 2026-12-26 (PR
 #198) `read_cards` names each card by its art. `tools/arch_optimizer.py` still
