@@ -4,10 +4,13 @@ The fixture frames are the ones from the first heavy agent-job use
 (tests/data/agent_jobs/README.md). No device, no workflow engine, no bot.
 """
 import base64
+import contextlib
 import json
 import os
 import shutil
+import struct
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -26,12 +29,45 @@ TOOLTIP_TEXT = ("Standard Tier 2 Legendary Arch Card\nCard Bonus:\n"
                 "-10% Health, +10% Exp/Loot\nGilded Bonus:\n-20% Health, +20% Exp/Loot")
 UPGRADES_TEXT = ("Max Stamina +2,\nStamina Mod Chance +0.05%\n"
                  "+2/+0.05% > +4/+0.10%")
+CARD_NAMES = ["dirt1", "dirt2", "dirt3", "com1", "com2", "com3", "rare1",
+              "rare2", "rare3", "epic1", "epic2", "leg1", "leg2", "myth1", "myth2"]
+ARCH_GRID = {"rect": [80, 798, 820, 1029], "cols": 9, "rows": 2,
+             "cell": [73, 106], "count": 15}
+ART_WINDOW = (10, 12, 64, 62)
+
+
+@contextlib.contextmanager
+def chdir(path):
+    old = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
 
 
 def decode_crop(encoded):
     raw = base64.b64decode(encoded)
     assert raw.startswith(b"\x89PNG\r\n\x1a\n")
     return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+
+
+def png_bytes(width, height, seed=0):
+    rng = np.random.default_rng(seed)
+    image = rng.integers(0, 256, (height, width), dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    return encoded.tobytes()
+
+
+def png_template(name, raw=None, width=8, height=8, seed=0):
+    raw = png_bytes(width, height, seed) if raw is None else raw
+    return {"name": name, "png": base64.b64encode(raw).decode("ascii")}
+
+
+def fake_png_header(width, height):
+    return (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
 
 
 class ProbeTestCase(unittest.TestCase):
@@ -67,6 +103,21 @@ class ProbeTestCase(unittest.TestCase):
     def set_captures(self, captures):
         (self.folder / "result.json").write_text(
             json.dumps({"id": JOB, "status": "done", "captures": captures}))
+
+    def cut_templates(self, indices, folder=None):
+        """Cut the art window of cards into folder through the real crop op."""
+        folder = Path(self.tmp.name) / "templates" if folder is None else Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        cells = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [])["cells"]
+        for index in indices:
+            x1, y1, _x2, _y2 = cells[index - 1]["rect"]
+            rect = [x1 + ART_WINDOW[0], y1 + ART_WINDOW[1],
+                    x1 + ART_WINDOW[2], y1 + ART_WINDOW[3]]
+            result = ap.crop(f"{JOB}/cards", rect)
+            (folder / f"{CARD_NAMES[index - 1]}.png").write_bytes(
+                base64.b64decode(result["crop_png"]))
+        return [png_template(path.stem, path.read_bytes())
+                for path in sorted(folder.glob("*.png"))]
 
 
 class Read(ProbeTestCase):
@@ -257,6 +308,146 @@ class Validation(ProbeTestCase):
         with self.assertRaisesRegex(ValueError, "outside capture '05_crop.png' \\(600x300\\)"):
             ap.read(f"{JOB}/crop", [10, 10, 700, 280])
 
+    def test_crop_uses_the_read_rect_rules(self):
+        with self.assertRaisesRegex(ValueError, "at least 8x8"):
+            ap.crop(f"{JOB}/tooltip", [10, 10, 17, 20])
+        with self.assertRaisesRegex(ValueError, "whole numbers"):
+            ap.crop(f"{JOB}/tooltip", [10, 10, 50, 50.5])
+        result = ap.crop(f"{JOB}/tooltip", [30, 170, 880, 410])
+        self.assertEqual(result["op"], "crop")
+        self.assertEqual(decode_crop(result["crop_png"]).shape[:2], (240, 850))
+
+
+class Unknown(ProbeTestCase):
+    def test_an_empty_template_list_reports_null_best_and_spread_cells(self):
+        result = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [])
+        self.assertEqual((result["op"], result["capture"], result["file"]),
+                         ("unknown", "cards", "01_cards.png"))
+        cells = result["cells"]
+        self.assertEqual([c["index"] for c in cells], list(range(1, 16)))
+        self.assertEqual(cells[0]["rect"], [80, 798, 153, 904])
+        self.assertEqual((cells[0]["row"], cells[0]["col"]), (0, 0))
+        self.assertEqual(cells[1]["rect"], [163, 798, 236, 904])
+        self.assertEqual(cells[4]["rect"], [414, 798, 487, 904])
+        self.assertEqual((cells[9]["row"], cells[9]["col"]), (1, 0))
+        self.assertEqual(cells[9]["rect"], [80, 923, 153, 1029])
+        for cell in cells:
+            self.assertIsNone(cell["best"])
+            self.assertIsNone(cell["second"])
+
+    def test_twelve_cut_cards_report_three_unknown_and_fifteen_close_the_loop(self):
+        folder = Path(self.tmp.name) / "card_templates"
+        templates = self.cut_templates(range(1, 13), folder)
+        self.assertEqual(len(templates), 12)
+        result = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), templates)
+        cells = result["cells"]
+        unknown = [c for c in cells
+                   if c["best"] is None or c["best"]["score"] < 0.95]
+        self.assertEqual([c["index"] for c in unknown], [13, 14, 15])
+        for index in range(1, 13):
+            self.assertEqual(cells[index - 1]["best"]["name"], CARD_NAMES[index - 1])
+            self.assertGreaterEqual(cells[index - 1]["best"]["score"], 0.95)
+        for cell in unknown:
+            self.assertIsNotNone(cell["best"])
+            self.assertIn(cell["best"]["name"], CARD_NAMES)
+            self.assertIsNotNone(cell["second"])
+        templates = self.cut_templates([13, 14, 15], folder)
+        self.assertEqual(len(templates), 15)
+        result = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), templates)
+        self.assertEqual(
+            [c for c in result["cells"]
+             if c["best"] is None or c["best"]["score"] < 0.95], [])
+        for cell, name in zip(result["cells"], CARD_NAMES):
+            self.assertEqual(cell["best"]["name"], name)
+            self.assertGreaterEqual(cell["best"]["score"], 0.95)
+
+    def test_the_same_fifteen_templates_find_all_cards_in_another_frame(self):
+        templates = self.cut_templates(range(1, 16))
+        result = ap.unknown(f"{JOB}/tooltip", dict(ARCH_GRID), templates)
+        for cell, name in zip(result["cells"], CARD_NAMES):
+            self.assertEqual(cell["best"]["name"], name)
+            self.assertGreaterEqual(cell["best"]["score"], 0.95)
+
+    def test_cards_on_a_gold_stray_frame_at_other_levels(self):
+        gold = self.copy("04_gold.png", "archaeology/cards_gold_stray.png")
+        self.set_captures([
+            {"name": "cards", "path": str(self.cards)},
+            {"name": "gold", "path": str(gold)},
+        ])
+        templates = self.cut_templates(range(1, 16))
+        grid = {"rect": [80, 923, 403, 1029], "cols": 4, "rows": 1,
+                "cell": [73, 106], "count": 4}
+        cells = ap.unknown(f"{JOB}/gold", grid, templates)["cells"]
+        self.assertEqual([c["best"]["name"] for c in cells],
+                         ["dirt1", "com1", "rare1", "epic1"])
+        self.assertLess(cells[1]["best"]["score"], 0.95)
+
+    def test_a_whole_tile_template_scores_high_against_another_card(self):
+        cell = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [])["cells"][0]
+        x1, y1, x2, y2 = cell["rect"]
+        crop = ap.crop(f"{JOB}/cards", [x1, y1, x2, y2])
+        template = {"name": "dirt1", "png": crop["crop_png"]}
+        cells = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [template])["cells"]
+        epic1 = cells[9]
+        self.assertEqual(epic1["best"]["name"], "dirt1")
+        self.assertGreater(epic1["best"]["score"], 0.95)
+        self.assertIsNone(epic1["second"])
+
+
+class UnknownValidation(ProbeTestCase):
+    def refused(self, grid, templates, needle):
+        with self.assertRaises(ValueError) as ctx:
+            ap.unknown(f"{JOB}/cards", grid, templates)
+        message = str(ctx.exception)
+        self.assertIn(needle, message)
+        return message
+
+    def test_grid_limits_and_whole_numbers_are_named(self):
+        base = dict(ARCH_GRID)
+        cases = [
+            ({**base, "cols": 10, "rows": 7}, "60"),
+            ({**base, "count": 61}, "60"),
+            ({**base, "count": 19}, "18"),
+            ({**base, "cell": [15, 16]}, "16x16"),
+            ({**base, "cols": 9.5}, "whole number"),
+            ({**base, "rows": True}, "whole number"),
+            ({**base, "cell": [73.0, 106]}, "whole numbers"),
+            ({**base, "rect": [80, 798, 820.5, 1029]}, "whole numbers"),
+            ({**base, "rect": [80, 798, 820]}, "four whole numbers"),
+            ({**base, "rect": [880, 1550, 910, 1580]}, "900x1600"),
+            ({**base, "extra": 1}, "unknown field(s)"),
+        ]
+        for grid, needle in cases:
+            self.refused(grid, [], needle)
+        with self.assertRaisesRegex(ValueError, "expected an object"):
+            ap.unknown(f"{JOB}/cards", [], [])
+
+    def test_every_template_limit_and_bad_png_is_named(self):
+        too_many = [png_template(f"t{index}", seed=index) for index in range(101)]
+        self.refused(dict(ARCH_GRID), too_many, "100")
+        base = fake_png_header(8, 8)
+        big = base + b"\0" * 1_100_000
+        message = self.refused(dict(ARCH_GRID),
+                               [png_template("a", big), png_template("b", big)], "2 MB")
+        self.assertIn("decoded PNG bytes", message)
+        self.refused(dict(ARCH_GRID), [{"name": "bad",
+                                        "png": base64.b64encode(b"not a png").decode()}],
+                     "not a PNG")
+        huge = fake_png_header(50000, 50000)
+        message = self.refused(dict(ARCH_GRID), [png_template("huge", huge)],
+                               "50000x50000")
+        self.assertIn("460x460", message)
+        self.assertIn("'huge'", message)
+        self.refused(dict(ARCH_GRID), [png_template("tiny", png_bytes(7, 7))],
+                     "8x8 to 460x460")
+        self.refused(dict(ARCH_GRID), [png_template("wide", fake_png_header(461, 461))],
+                     "461x461")
+        one_cell = {"rect": [80, 798, 96, 814], "cols": 1, "rows": 1,
+                    "cell": [16, 16], "count": 1}
+        message = self.refused(one_cell, [png_template("too_big", png_bytes(23, 23))],
+                               "too_big")
+        self.assertIn("22x22", message)
+
 
 class SideEffects(ProbeTestCase):
     def test_probe_takes_no_lock_makes_no_device_call_and_writes_nothing(self):
@@ -281,8 +472,13 @@ class SideEffects(ProbeTestCase):
             self.addCleanup(patch.stop)
         read = ap.read(f"{JOB}/tooltip", [30, 170, 880, 410])
         found = ap.find(f"{JOB}/cards", [50, 700, 220, 745])
+        cut = ap.crop(f"{JOB}/tooltip", [30, 170, 880, 410])
+        unmatched = ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [])
         self.assertEqual(read["read"]["text"], TOOLTIP_TEXT)
         self.assertGreater(found["margin"], 0.5)
+        self.assertEqual(cut["op"], "crop")
+        self.assertEqual(len(unmatched["cells"]), 15)
+        self.assertTrue(all(cell["best"] is None for cell in unmatched["cells"]))
         self.assertEqual(before, sorted(p.name for p in self.folder.iterdir()))
         self.assertEqual(result_before, (self.folder / "result.json").read_bytes())
 
@@ -296,6 +492,10 @@ class Busy(ProbeTestCase):
                     ap.read(f"{JOB}/tooltip", [30, 170, 880, 410])
                 with self.assertRaises(ap.Busy):
                     ap.find(f"{JOB}/cards", [50, 700, 220, 745])
+                with self.assertRaises(ap.Busy):
+                    ap.crop(f"{JOB}/tooltip", [30, 170, 880, 410])
+                with self.assertRaises(ap.Busy):
+                    ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [])
                 with self.assertRaises(ap.Busy):
                     ap.load(f"{JOB}/tooltip")
         finally:
@@ -334,6 +534,41 @@ class Api(ProbeTestCase):
         self.assertGreater(body["margin"], 0.5)
         self.assertEqual(body["unique_margin"], 0.05)
 
+    def test_unknown_and_crop_answer_with_ok_without_game_contact(self):
+        patches = [
+            mock.patch("features.workflows.take_lock",
+                       side_effect=AssertionError("took the action lock")),
+            mock.patch("features.workflows.queue_run",
+                       side_effect=AssertionError("queued a run")),
+            mock.patch("core.adb_helper.adb",
+                       side_effect=AssertionError("called adb")),
+            mock.patch("core.adb_helper.get_active_device",
+                       side_effect=AssertionError("asked for the device")),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        answer = self.post({"op": "crop", "capture": f"{JOB}/cards",
+                            "rect": [90, 810, 144, 860]})
+        self.assertEqual(answer.status_code, 200)
+        body = answer.get_json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["op"], "crop")
+        self.assertEqual(body["rect"], [90, 810, 144, 860])
+        self.assertEqual(decode_crop(body["crop_png"]).shape[:2], (50, 54))
+        answer = self.post({
+            "op": "unknown", "capture": f"{JOB}/cards",
+            "grid": {**ARCH_GRID, "count": 1},
+            "templates": [{"name": "dirt1", "png": body["crop_png"]}],
+        })
+        self.assertEqual(answer.status_code, 200)
+        body = answer.get_json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["op"], "unknown")
+        self.assertEqual(len(body["cells"]), 1)
+        self.assertEqual(body["cells"][0]["best"]["name"], "dirt1")
+        self.assertGreater(body["cells"][0]["best"]["score"], 0.95)
+
     def test_bad_requests_are_400_and_unknown_captures_are_404(self):
         good = {"op": "read", "capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410]}
         bad = [
@@ -346,6 +581,17 @@ class Api(ProbeTestCase):
              "font": "medium"},
             {"op": "read", "capture": "../../etc/passwd", "rect": [30, 170, 880, 410]},
             {"op": "find", "capture": f"{JOB}/cards", "rect": [10, 10, 500, 100]},
+            {"op": "find", "capture": f"{JOB}/cards", "rect": [50, 700, 220, 745],
+             "font": "auto"},
+            {"op": "read", "capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410],
+             "grid": dict(ARCH_GRID)},
+            {"op": "crop", "capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410],
+             "font": "auto"},
+            {"op": "unknown", "capture": f"{JOB}/cards", "rect": [80, 798, 153, 904],
+             "grid": dict(ARCH_GRID), "templates": []},
+            {"op": "unknown", "capture": f"{JOB}/cards", "grid": dict(ARCH_GRID),
+             "templates": [], "out": "x"},
+            {"op": "unknown", "capture": f"{JOB}/cards", "grid": dict(ARCH_GRID)},
         ]
         for payload in bad:
             answer = self.post(payload)
@@ -358,6 +604,15 @@ class Api(ProbeTestCase):
                                 "rect": [30, 170, 880, 410]})
             self.assertEqual(answer.status_code, 404, capture)
             self.assertFalse(answer.get_json()["ok"])
+
+    def test_an_oversized_body_is_400_before_json_is_parsed(self):
+        answer = self.client.post("/api/agent_jobs/probe",
+                                  data=b"x" * (4 * 1024 * 1024 + 1),
+                                  content_type="application/json")
+        self.assertEqual(answer.status_code, 400)
+        body = answer.get_json()
+        self.assertFalse(body["ok"])
+        self.assertIn("4 MB", body["error"])
 
     def test_a_failure_inside_probe_is_a_500_with_the_shape(self):
         with mock.patch.object(ap, "read", side_effect=RuntimeError("boom")):
@@ -434,9 +689,10 @@ class Cli(unittest.TestCase):
         type(self).seen = []
         type(self).bodies = []
 
-    def probe_answer(self, op="read", crop=b"\x89PNG\r\n\x1a\ncrop", rect=None):
+    def probe_answer(self, op="read", crop=b"\x89PNG\r\n\x1a\ncrop", rect=None,
+                     cells=None, capture="tooltip", file="02_tooltip.png"):
         rect = rect or [30, 170, 880, 410]
-        body = {"ok": True, "op": op, "capture": "tooltip", "file": "02_tooltip.png",
+        body = {"ok": True, "op": op, "capture": capture, "file": file,
                 "rect": rect, "crop_png": base64.b64encode(crop).decode("ascii")}
         if op == "read":
             body["read"] = {
@@ -451,14 +707,31 @@ class Cli(unittest.TestCase):
                         {"x": 3, "char": "B", "score": 0.9, "best": "B", "second": "8",
                          "second_score": 0.4, "margin": 0.5},
                     ]}]}
-        else:
+        elif op == "find":
             body["best"] = {"x": 50, "y": 700, "w": 170, "h": 45, "cx": 135, "cy": 722,
                             "score": 1.0}
             body["second"] = {"x": 589, "y": 110, "w": 170, "h": 45, "cx": 674,
                               "cy": 132, "score": 0.394}
             body["margin"] = 0.606
             body["unique_margin"] = 0.05
+        elif op == "unknown":
+            body["cells"] = cells or []
         return body
+
+    def checkout(self, branch="feat/test", name="repo", git="dir"):
+        root = Path(self.tmp.name) / name
+        (root / "images").mkdir(parents=True)
+        (root / "tools").mkdir()
+        (root / "tools" / "agent_job.py").write_text("")
+        if git == "dir":
+            (root / ".git").mkdir()
+            (root / ".git" / "HEAD").write_text(f"ref: refs/heads/{branch}\n")
+        elif git == "file":
+            gitdir = Path(self.tmp.name) / f"{name}-gitdir" / "worktrees" / "wt"
+            gitdir.mkdir(parents=True)
+            (gitdir / "HEAD").write_text(f"ref: refs/heads/{branch}\n")
+            (root / ".git").write_text(f"gitdir: {gitdir}\n")
+        return root
 
     def run_cli(self, *argv):
         import io as _io
@@ -587,6 +860,287 @@ class Cli(unittest.TestCase):
             self.assertIn("answered with an error", err)
             self.assertIn("boom or busy", err)
             self.assertFalse(out.exists())
+
+    def test_unknown_sends_the_png_folder_and_classifies_by_min_score(self):
+        folder = Path(self.tmp.name) / "templates"
+        folder.mkdir()
+        raw_a = b"\x89PNG\r\n\x1a\nA"
+        raw_b = b"\x89PNG\r\n\x1a\nB"
+        (folder / "dirt1.png").write_bytes(raw_a)
+        (folder / "epic1.png").write_bytes(raw_b)
+        (folder / "notes.txt").write_text("not a template")
+        cells = [
+            {"index": 1, "row": 0, "col": 0, "rect": [80, 798, 153, 904],
+             "best": {"name": "dirt1", "score": 0.98},
+             "second": {"name": "epic1", "score": 0.8}},
+            {"index": 2, "row": 0, "col": 1, "rect": [163, 798, 236, 904],
+             "best": {"name": "epic1", "score": 0.94},
+             "second": {"name": "dirt1", "score": 0.7}},
+            {"index": 3, "row": 0, "col": 2, "rect": [247, 798, 320, 904],
+             "best": None, "second": None},
+        ]
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "unknown", cells=cells, capture="cards", file="01_cards.png"))})
+        code, stdout, err = self.run_cli(
+            "probe", "1226-0715-pro/01_cards.png",
+            "--unknown", "80,798,820,1029:9x2", "--cell", "73x106",
+            "--count", "15", "--against", str(folder))
+        self.assertEqual(code, 0, err)
+        got = json.loads(stdout)
+        self.assertEqual(set(got), {"unknown", "known", "min_score"})
+        self.assertEqual(got["min_score"], 0.95)
+        self.assertEqual(got["known"],
+                         [{"index": 1, "name": "dirt1", "score": 0.98}])
+        self.assertEqual([cell["index"] for cell in got["unknown"]], [2, 3])
+        self.assertEqual(got["unknown"][0]["rect"], [163, 798, 236, 904])
+        self.assertEqual(got["unknown"][0]["second"]["name"], "dirt1")
+        self.assertIsNone(got["unknown"][1]["best"])
+        sent = json.loads(type(self).bodies[-1].decode())
+        self.assertEqual(sent["op"], "unknown")
+        self.assertEqual(sent["capture"], "1226-0715-pro/01_cards.png")
+        self.assertEqual(sent["grid"], {"rect": [80, 798, 820, 1029], "cols": 9,
+                                        "rows": 2, "cell": [73, 106], "count": 15})
+        self.assertEqual([t["name"] for t in sent["templates"]], ["dirt1", "epic1"])
+        for template, raw in zip(sent["templates"], (raw_a, raw_b)):
+            self.assertEqual(base64.b64decode(template["png"]), raw)
+        self.assertNotIn("font", sent)
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "unknown", cells=cells, capture="cards", file="01_cards.png"))})
+        code, stdout, err = self.run_cli(
+            "probe", "1226-0715-pro/01_cards.png",
+            "--unknown", "80,798,820,1029:9x2", "--cell", "73x106",
+            "--count", "15", "--against", str(folder), "--min-score", "0.9")
+        self.assertEqual(code, 0, err)
+        got = json.loads(stdout)
+        self.assertEqual(got["min_score"], 0.9)
+        self.assertEqual([cell["index"] for cell in got["known"]], [1, 2])
+        self.assertEqual([cell["index"] for cell in got["unknown"]], [3])
+
+    def test_unknown_refuses_a_missing_folder_and_accepts_an_empty_one(self):
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("unknown"))})
+        missing = Path(self.tmp.name) / "missing"
+        code, stdout, err = self.run_cli(
+            "probe", "j/cards", "--unknown", "80,798,820,1029:9x2",
+            "--cell", "73x106", "--against", str(missing))
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("no folder", err)
+        self.assertEqual(type(self).bodies, [])
+        notdir = Path(self.tmp.name) / "notdir.png"
+        notdir.write_bytes(b"\x89PNG\r\n\x1a\n")
+        code, stdout, err = self.run_cli(
+            "probe", "j/cards", "--unknown", "80,798,820,1029:9x2",
+            "--cell", "73x106", "--against", str(notdir))
+        self.assertEqual(code, 2)
+        self.assertIn("no folder", err)
+        empty = Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        cells = [{"index": 1, "row": 0, "col": 0, "rect": [80, 798, 153, 904],
+                  "best": None, "second": None}]
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "unknown", cells=cells, capture="cards", file="01_cards.png"))})
+        code, stdout, err = self.run_cli(
+            "probe", "j/cards", "--unknown", "80,798,820,1029:9x2",
+            "--cell", "73x106", "--against", str(empty))
+        self.assertEqual(code, 0, err)
+        got = json.loads(stdout)
+        self.assertEqual(got["known"], [])
+        self.assertEqual(len(got["unknown"]), 1)
+        sent = json.loads(type(self).bodies[-1].decode())
+        self.assertEqual(sent["templates"], [])
+
+    def test_probe_options_must_belong_to_the_chosen_mode(self):
+        folder = Path(self.tmp.name) / "templates"
+        folder.mkdir()
+        cases = [
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2", "--cell", "73x106",
+              "--against", str(folder), "--font", "auto"), "--font"),
+            (("probe", "j/x", "--find", "50,700,220,745", "--font", "auto"), "--font"),
+            (("probe", "j/x", "--find", "50,700,220,745", "--glyphs"), "--glyphs"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2", "--cell", "73x106",
+              "--against", str(folder), "--as", "cards/leg2"), "--as"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2", "--cell", "73x106",
+              "--against", str(folder), "--out", str(folder / "x.png")), "--out"),
+            (("probe", "j/x", "--cut", "50,700,220,745", "--as", "cards/leg2",
+              "--cell", "16x16"), "--cell"),
+            (("probe", "j/x", "--cut", "50,700,220,745", "--as", "cards/leg2",
+              "--glyphs"), "--glyphs"),
+            (("probe", "j/x", "--read", "30,170,880,410", "--force"), "--force"),
+            (("probe", "j/x", "--read", "30,170,880,410", "--against", str(folder)),
+             "--against"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2",
+              "--cell", "73x106"), "--against"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2",
+              "--against", str(folder)), "--cell"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2.5",
+              "--cell", "73x106", "--against", str(folder)),
+             "expected X1,Y1,X2,Y2:COLSxROWS"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2",
+              "--cell", "73", "--against", str(folder)), "expected WxH"),
+            (("probe", "j/x", "--unknown", "80,798,820,1029:9x2",
+              "--cell", "73x106", "--against", str(folder), "--min-score", "1.5"),
+             "--min-score"),
+            (("probe", "j/x", "--cut", "50,700,220,745", "--force"), "--as"),
+        ]
+        for argv, needle in cases:
+            self.serve({"/api/agent_jobs/probe": (200, self.probe_answer())})
+            code, stdout, err = self.run_cli(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(stdout, "", argv)
+            self.assertIn(needle, err, argv)
+            self.assertEqual(type(self).bodies, [], argv)
+        self.serve({})
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_cli("probe", "j/x", "--read", "30,170,880,410",
+                         "--cut", "50,700,220,745", "--as", "cards/leg2")
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertEqual(type(self).bodies, [])
+
+    def test_cut_writes_the_png_then_its_provenance_line(self):
+        root = self.checkout(name="repo-cut")
+        crop = b"\x89PNG\r\n\x1a\ncut-one"
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "crop", crop, rect=[80, 798, 153, 904], capture="cards",
+            file="01_cards.png"))})
+        with chdir(root):
+            code, stdout, err = self.run_cli(
+                "probe", "1226-0715-pro/01_cards.png", "--cut", "80,798,153,904",
+                "--as", "cards/leg2")
+        self.assertEqual(code, 0, err)
+        target = root / "images" / "cards" / "leg2.png"
+        self.assertEqual(target.read_bytes(), crop)
+        got = json.loads(stdout)
+        self.assertEqual(got["op"], "crop")
+        self.assertEqual(Path(got["written"]), target.resolve())
+        self.assertEqual(Path(got["provenance"]), (root / "images" / "cards" / "provenance.tsv").resolve())
+        lines = (target.parent / "provenance.tsv").read_text().splitlines()
+        self.assertEqual(lines[0], "file\tjob\tcapture\trect\tcut_on")
+        self.assertEqual(len(lines), 2)
+        columns = lines[1].split("\t")
+        self.assertEqual(columns, ["leg2.png", "1226-0715-pro", "01_cards.png",
+                                   "80,798,153,904", time.strftime("%Y-%m-%d")])
+        sent = json.loads(type(self).bodies[-1].decode())
+        self.assertEqual(sent, {"op": "crop", "capture": "1226-0715-pro/01_cards.png",
+                                "rect": [80, 798, 153, 904]})
+
+    def test_cut_refuses_an_existing_file_and_force_replaces_its_line(self):
+        root = self.checkout(name="repo-force")
+        visible = root / "images" / "cards"
+        visible.mkdir()
+        (visible / "leg2.png").write_bytes(b"old")
+        provenance = visible / "provenance.tsv"
+        provenance.write_text(
+            "file\tjob\tcapture\trect\tcut_on\n"
+            "leg2.png\told1-0000-aaa\told\t1,2,3,4\t2026-01-01\n"
+            "other.png\told1-0000-bbb\tother\t5,6,7,8\t2026-01-02\n")
+        before = provenance.read_text()
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "crop", b"\x89PNG\r\n\x1a\nnew", rect=[90, 800, 100, 810],
+            capture="cards", file="01_cards.png"))})
+        with chdir(root):
+            code, stdout, err = self.run_cli(
+                "probe", "1226-0715-pro/01_cards.png", "--cut", "90,800,100,810",
+                "--as", "cards/leg2")
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("already exists", err)
+        self.assertEqual(type(self).bodies, [])
+        self.assertEqual((visible / "leg2.png").read_bytes(), b"old")
+        self.assertEqual(provenance.read_text(), before)
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "crop", b"\x89PNG\r\n\x1a\nforced", rect=[90, 800, 100, 810],
+            capture="cards", file="01_cards.png"))})
+        with chdir(root):
+            code, stdout, err = self.run_cli(
+                "probe", "1226-0715-pro/01_cards.png", "--cut", "90,800,100,810",
+                "--as", "cards/leg2", "--force")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((visible / "leg2.png").read_bytes(),
+                         b"\x89PNG\r\n\x1a\nforced")
+        lines = provenance.read_text().splitlines()
+        self.assertEqual(lines[0], "file\tjob\tcapture\trect\tcut_on")
+        self.assertEqual(
+            [line for line in lines if line.startswith("leg2.png\t")],
+            [f"leg2.png\t1226-0715-pro\t01_cards.png\t90,800,100,810\t"
+             f"{time.strftime('%Y-%m-%d')}"])
+        self.assertIn("other.png\told1-0000-bbb\tother\t5,6,7,8\t2026-01-02",
+                      lines)
+
+    def test_cut_refuses_path_games_without_contacting_the_bot(self):
+        root = self.checkout(name="repo-names")
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("crop"))})
+        names = ("../evil", "/abs", "cards//x", "cards/", "bad name",
+                 "bad.name", "cards/../evil", "")
+        for name in names:
+            code, stdout, err = self.run_cli(
+                "probe", "j/cards", "--cut", "80,798,153,904", "--as", name)
+            self.assertEqual(code, 2, name)
+            self.assertEqual(stdout, "", name)
+            self.assertIn("--as", err, name)
+            self.assertEqual(type(self).bodies, [], name)
+        with chdir(root):
+            for name in names:
+                code, stdout, err = self.run_cli(
+                    "probe", "j/cards", "--cut", "80,798,153,904", "--as", name)
+                self.assertEqual(code, 2, name)
+                self.assertEqual(type(self).bodies, [], name)
+        self.assertEqual(list((root / "images").rglob("*.png")), [])
+        self.assertEqual(list(root.rglob("provenance.tsv")), [])
+        self.assertFalse((Path(self.tmp.name) / "evil.png").exists())
+
+    def test_cut_outside_a_checkout_is_refused_without_writing(self):
+        outside = Path(self.tmp.name) / "elsewhere"
+        outside.mkdir()
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("crop"))})
+        with chdir(outside):
+            code, stdout, err = self.run_cli(
+                "probe", "j/cards", "--cut", "80,798,153,904", "--as", "cards/leg2")
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("no checkout", err)
+        self.assertEqual(type(self).bodies, [])
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_cut_refuses_runtime_from_a_git_folder_and_a_worktree_file(self):
+        for kind in ("dir", "file"):
+            root = self.checkout(branch="runtime", name=f"repo-{kind}", git=kind)
+            self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("crop"))})
+            with chdir(root):
+                code, stdout, err = self.run_cli(
+                    "probe", "j/cards", "--cut", "80,798,153,904", "--as", "cards/leg2")
+            self.assertEqual(code, 2, kind)
+            self.assertEqual(stdout, "", kind)
+            self.assertIn("runtime", err, kind)
+            self.assertIn("worktree", err, kind)
+            self.assertEqual(type(self).bodies, [], kind)
+            self.assertEqual(list((root / "images").iterdir()), [], kind)
+            self.assertEqual(list(root.rglob("provenance.tsv")), [], kind)
+
+    def test_a_worktree_git_file_on_a_feature_branch_is_allowed(self):
+        root = self.checkout(branch="feat/test", name="repo-worktree", git="file")
+        crop = b"\x89PNG\r\n\x1a\nworktree"
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer(
+            "crop", crop, rect=[80, 798, 153, 904], capture="cards",
+            file="01_cards.png"))})
+        with chdir(root):
+            code, stdout, err = self.run_cli(
+                "probe", "1226-0715-pro/01_cards.png", "--cut", "80,798,153,904",
+                "--as", "cards/leg2")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((root / "images" / "cards" / "leg2.png").read_bytes(), crop)
+
+    def test_cut_writes_nothing_when_the_bot_refuses_the_crop(self):
+        root = self.checkout(name="repo-refused")
+        self.serve({"/api/agent_jobs/probe": (400, {"ok": False,
+                                                    "error": "rect: at least 8x8 px"})})
+        with chdir(root):
+            code, stdout, err = self.run_cli(
+                "probe", "j/cards", "--cut", "80,798,153,904", "--as", "cards/leg2")
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("at least 8x8", err)
+        self.assertEqual(list((root / "images").iterdir()), [])
+        self.assertEqual(list(root.rglob("provenance.tsv")), [])
 
 
 if __name__ == "__main__":

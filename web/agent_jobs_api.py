@@ -1,7 +1,7 @@
 """/api/agent_jobs: an agent's short, read-only visits to a game page.
 
   GET   /api/agent_jobs/pages           pages, their named taps and the readers
-  POST  /api/agent_jobs/probe           read or find in a capture already on disk
+  POST  /api/agent_jobs/probe           read, find, match a grid or crop a capture
   POST  /api/agent_jobs                 submit {"id"?, "by", "why", "steps": [...]}
   GET   /api/agent_jobs                 the recent jobs
   GET   /api/agent_jobs/<id>?wait=25    one job; answers early when it ends
@@ -25,6 +25,13 @@ agent_jobs_bp = Blueprint("agent_jobs_api", __name__)
 WAIT_MAX_S = 60.0
 POLL_S = 0.3
 DONE = ("done", "failed", "cancelled", "expired", "lost")
+PROBE_MAX_BODY = 4 * 1024 * 1024
+PROBE_FIELDS = {
+    "read": {"op", "capture", "rect", "font"},
+    "find": {"op", "capture", "rect"},
+    "unknown": {"op", "capture", "grid", "templates"},
+    "crop": {"op", "capture", "rect"},
+}
 
 
 @agent_jobs_bp.get("/api/agent_jobs/pages")
@@ -39,21 +46,30 @@ def pages():
 def probe():
     """A lock-free question about a capture already on disk."""
     from features import agent_probe
+    if (request.content_length or 0) > PROBE_MAX_BODY:
+        return jsonify({"ok": False, "error": "request body: at most 4 MB"}), 400
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"ok": False, "error": "expected a JSON object"}), 400
-    extra = sorted(set(body) - {"op", "capture", "rect", "font"})
-    if extra:
-        return jsonify({"ok": False, "error": f"unknown field(s): {', '.join(extra)}"}), 400
     op = body.get("op")
-    if op not in ("read", "find"):
-        return jsonify({"ok": False, "error": "op: expected 'read' or 'find'"}), 400
+    if op not in PROBE_FIELDS:
+        return jsonify({"ok": False,
+                        "error": "op: expected 'read', 'find', 'unknown' or 'crop'"}), 400
+    extra = sorted(set(body) - PROBE_FIELDS[op])
+    if extra:
+        return jsonify({"ok": False,
+                        "error": f"field(s) not allowed for op '{op}': {', '.join(extra)}"}), 400
     try:
         if op == "read":
             result = agent_probe.read(body.get("capture"), body.get("rect"),
                                       font=body.get("font", "auto"))
-        else:
+        elif op == "find":
             result = agent_probe.find(body.get("capture"), body.get("rect"))
+        elif op == "unknown":
+            result = agent_probe.unknown(body.get("capture"), body.get("grid"),
+                                         body.get("templates"))
+        else:
+            result = agent_probe.crop(body.get("capture"), body.get("rect"))
     except agent_probe.NotFound as exc:
         return jsonify({"ok": False, "error": str(exc)}), 404
     except agent_probe.Busy as exc:
