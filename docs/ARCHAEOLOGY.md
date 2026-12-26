@@ -1344,6 +1344,39 @@ as a per-hour yield. 6.2 million
 simulated digs at +-0.2% could not find that; three taps on a game screen
 did, in about 90 seconds. **Precision on a stale profile buys nothing.**
 
+### The four mega upgrades: one per fragment tier (read 2026-12-26)
+
+The owner spotted the pattern; the costs confirm it. Every fragment tier has
+exactly **one cap-1 upgrade**, and the common one is already bought.
+
+| Row | Effect | Cost | Tier | Held 18:01 | Short by |
+| --- | --- | --- | --- | --- | --- |
+| 41 | Polychrome Card Bonus +15% | 10,000 | common | 136 | **bought** |
+| 42 | Fragment Gain 1.25x | 9,000 | rare | 7,510 | 1,490 |
+| 43 | Stamina Mod Gain +2 | 8,000 | epic | 4,828 | 3,172 |
+| 44 | All Mod Chances +1.50% | 7,000 | legendary | 1,739 | 5,261 |
+| 45 | Exp Gain 2.00x, **All Stat Point Caps +5** | 5,000 | mythic | 121 | 4,879 |
+
+Three things follow.
+
+**There is nothing to choose.** The tiers do not convert, so each row is
+bought when its own currency reaches the number and never competes with the
+others. "Buy the mega, then everything else to Idols" is the whole policy.
+
+**Row 44 is the first cap-1 legendary purchase.** Legendary's other sink is
+row 30, and that is maxed at 20/20 - which is why 1,739 legendary had piled
+up against no purchase. That was an open question earlier today and this
+answers it.
+
+**Row 45 invalidates every split in this document.** All Stat Point Caps +5
+takes Luck's cap from 25 to 30, and every split here was computed against
+25 - including the Luck-25 result that the whole analysis turns on. Re-run
+the optimizer before writing a plan after that purchase: since PR #190
+`profile_from_game` reads row 45 and raises `CAP` itself, so a rerun on a
+fresh read picks the new bounds up without being told.
+Mythic is also the slowest tier (9.49/h on the farming split), so there is
+plenty of warning.
+
 Each banked stage is also worth +1% damage and +1% max stamina permanently
 through the Block Bonker nodes, so the record is a multiplier on everything
 after it, not a trophy.

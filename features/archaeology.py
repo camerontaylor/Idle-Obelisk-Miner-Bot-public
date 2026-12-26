@@ -152,6 +152,44 @@ ROWS = (
     {"row": 33, "kind": "fragment", "keys": ("perception",), "cap": 5, "hidden_max": True, "stage": 22},
     {"row": 35, "kind": "fragment", "keys": ("intellect",), "cap": 5, "hidden_max": True, "stage": 24},
     {"row": 36, "kind": "fragment", "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
+    # Rows 37-45, exact as read in game 2026-12-26 at highest stage 47, with
+    # the engine numbering confirmed one-to-one against the optimizer's
+    # UPGRADE_DEF (37 "Super Crit/Ultra Crit Chance", 39 "Ability Insta
+    # Chance/Max Sta", 42 "Frag Gain Mult", 43 "Sta Mod Gain", 44 "All Mod
+    # Chances", 45 "Exp Gain/All Stat Cap Inc."). Before this, five rows on
+    # every screen were unidentified, and that single fact made the whole
+    # read incomplete: `engine_upgrades` refuses to assume any hidden row is
+    # maxed while an unidentified row is on screen, because the unseen row
+    # could be that one. So naming these five also restored about twenty
+    # others.
+    #
+    # `stage` is still the unverified "every second stage" guess that
+    # tools/arch_optimizer.py LATE_ROWS already carries, and a test pins the
+    # two tables to each other. It is only used to decide "below this stage
+    # the row cannot exist, so it is 0"; the account is at 47, above all of
+    # them, so a wrong guess cannot affect a read today. The one real datum
+    # is that all four cap-1 rows were already on screen at stage 44.
+    {"row": 37, "kind": "fragment", "text": "SuperCritChance+0.35%,UltraCritChance+1%", "cap": 20,
+     "hidden_max": True, "stage": 28},
+    {"row": 39, "kind": "fragment", "text": "AbilityInstachargeCh.+0.30%,MaximumStamina+4", "cap": 20,
+     "hidden_max": True, "stage": 32},
+    # Rows 42-45 are the four cap-1 "mega" upgrades, one per fragment tier:
+    # 42 costs 9,000 rare, 43 8,000 epic, 44 7,000 legendary, 45 5,000
+    # mythic. Row 41 (Polychrome Card Bonus, 10,000 common) is the fifth and
+    # the owner has bought it; it vanished from the list afterwards, which is
+    # the evidence that a maxed cap-1 row hides like the others.
+    #
+    # Row 45 raises EVERY stat point cap by 5. Buying it invalidates any
+    # stat split calculated against the old caps (Luck 25 -> 30), so re-run
+    # tools/arch_optimizer.py before writing a plan after that purchase.
+    {"row": 42, "kind": "fragment", "text": "FragmentGain1.25x", "cap": 1,
+     "hidden_max": True, "stage": 38},
+    {"row": 43, "kind": "fragment", "text": "StaminaModGain+2", "cap": 1,
+     "hidden_max": True, "stage": 40},
+    {"row": 44, "kind": "fragment", "text": "AllModChances+1.50%", "cap": 1,
+     "hidden_max": True, "stage": 42},
+    {"row": 45, "kind": "fragment", "text": "ExpGain2.00x,AllStatPointCaps+5", "cap": 1,
+     "hidden_max": True, "stage": 44},
 )
 KEY_MIN_KNOWN = 0.6          # a key matches only when >= 60% of its characters read (not "?")
 TEXT_MAX_UNKNOWN = 0.3       # a description with more unknown glyphs than this is not matched by keys

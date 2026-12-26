@@ -163,6 +163,35 @@ class ReaderTests(unittest.TestCase):
             # the card colour of legendary/rare/mythic rows is unknown: not checked
             self.assertEqual(arch.identify("gem", text, mx), (row, True), text)
 
+    def test_identify_rows_37_to_45(self):
+        # Read in game 2026-12-26 at highest stage 47, exact wording, and the
+        # engine numbering confirmed against the optimizer's UPGRADE_DEF.
+        # Exact text, so not tentative - unlike the wiki-worded rows above.
+        for text, mx, row in (("Super Crit Chance +0.35%, Ultra Crit Chance +1%", 20, 37),
+                              ("Ability Instacharge Ch. +0.30%, Maximum Stamina +4", 20, 39),
+                              ("Fragment Gain 1.25x", 1, 42),
+                              ("Stamina Mod Gain +2", 1, 43),
+                              ("All Mod Chances +1.50%", 1, 44),
+                              ("Exp Gain 2.00x, All Stat Point Caps +5", 1, 45)):
+            self.assertEqual(arch.identify("fragment", text, mx), (row, False), text)
+            self.assertEqual(arch.identify("fragment", text), (row, False), text)
+
+    def test_the_five_rows_that_blocked_every_read_are_identified(self):
+        # The 18:01 read of 2026-12-26 returned five unidentified rows, and
+        # that alone made the read incomplete: engine_upgrades refuses to
+        # assume ANY hidden row is maxed while an unidentified row is on
+        # screen, because the unseen row could be that one. So these five
+        # cost about twenty other rows as well. This is the regression test
+        # for that read: the same five texts, all named, nothing unidentified.
+        texts = (("Super Crit Chance +0.35%, Ultra Crit Chance +1%", 20),
+                 ("Fragment Gain 1.25x", 1),
+                 ("Stamina Mod Gain +2", 1),
+                 ("All Mod Chances +1.50%", 1),
+                 ("Exp Gain 2.00x, All Stat Point Caps +5", 1))
+        got = [arch.identify("fragment", t, mx)[0] for t, mx in texts]
+        self.assertNotIn(None, got, got)
+        self.assertEqual(got, [37, 42, 43, 44, 45])
+
     def test_identify_with_unknown_glyphs(self):
         # the unseen rows' keys: "?" stands for any one character
         self.assertEqual(arch.identify("fragment", "Perception S?ill Buff", 5), (33, True))
@@ -464,9 +493,10 @@ class OptimizerProfileTests(unittest.TestCase):
             prof, _popup, notes = opt.profile_from_game(str(path))
         self.assertEqual({r: prof["UPGRADES"][r] for r in (28, 29, 30, 31, 33, 35, 36)},
                          {28: 4, 29: 2, 30: 1, 31: 3, 33: 0, 35: 0, 36: 0})
-        # Pinned so the table stays in step with the reader's own rows; the
-        # cross-check at the end of this test only covers the rows that are in
-        # both, and arch.ROWS does not know 37-45 yet (2026-12-26).
+        # Pinned so the table stays in step with the reader's own rows. The
+        # cross-check at the end of this test covers the rows in both, which
+        # since 2026-12-26 includes 37, 39 and the four cap-1 rows 42-45;
+        # 38, 40 and 41 are optimizer-only (41 is bought and now hidden).
         self.assertEqual(sorted(opt.LATE_ROWS),
                          [28, 29, 30, 31, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45])
         self.assertTrue(any(n.startswith("stage 17+ rows read: 28 ") and "31 Quake" in n for n in notes), notes)
