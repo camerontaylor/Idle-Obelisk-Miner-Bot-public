@@ -138,8 +138,8 @@ def _stretches(marks):
 def _paired(stretches):
     """Tapping stretch 1 against idle stretch 1, 2 against 2, and so on.
 
-    Consecutive stretches of opposite kind, so the two halves of a pair are
-    always neighbours in time. Three paired differences say much more than
+    Consecutive stretches of opposite kind with nothing excluded between them,
+    so the two halves of a pair are always neighbours in time. Three paired differences say much more than
     one pooled difference: drift
     from any source - a slower emulator, a different dig stage, CPU load that
     rises over the recording - falls on both halves of each pair, where in a
@@ -152,18 +152,28 @@ def _paired(stretches):
     # indices drifted apart until pair 11 compared stretches a minute apart,
     # which defeats the whole point of pairing. A clean 30/30 protocol hides
     # the bug, because there the two orderings agree.
-    runs = [r for r in stretches if r["kind"] in ("while_tapping", "while_idle")
-            and r["per_second"] is not None]
+    #
+    # An unusable stretch - a gain, a restart, a `dropped` run, or one with no
+    # rate - is a BARRIER and not a gap to close over. Filtering those out and
+    # then pairing neighbours in the filtered list re-creates the same defect
+    # in a new disguise: [tap A, idle A, gain, tap B, idle B] would yield an
+    # idle A / tap B comparison spanning the very interval that was excluded
+    # (CodeRabbit, PR #213). Two pairs is the right answer there, not three.
     pairs = []
-    for one, two in zip(runs, runs[1:]):
-        if one["kind"] == two["kind"]:
+    prev = None
+    for row in stretches:
+        if (row["kind"] not in ("while_tapping", "while_idle")
+                or row["per_second"] is None):
+            prev = None                 # the run of neighbours ends here
             continue
-        tap, idle = (one, two) if one["kind"] == "while_tapping" else (two, one)
-        pairs.append({"tapping_per_second": tap["per_second"],
-                      "idle_per_second": idle["per_second"],
-                      "extra_per_second": round(tap["per_second"] - idle["per_second"], 3),
-                      "apart_s": round(abs(tap["t_start"] - idle["t_start"]), 2),
-                      "tapping_from": tap["wall_start"], "idle_from": idle["wall_start"]})
+        if prev is not None and prev["kind"] != row["kind"]:
+            tap, idle = (prev, row) if prev["kind"] == "while_tapping" else (row, prev)
+            pairs.append({"tapping_per_second": tap["per_second"],
+                          "idle_per_second": idle["per_second"],
+                          "extra_per_second": round(tap["per_second"] - idle["per_second"], 3),
+                          "apart_s": round(abs(tap["t_start"] - idle["t_start"]), 2),
+                          "tapping_from": tap["wall_start"], "idle_from": idle["wall_start"]})
+        prev = row
     out = {"pairs": pairs, "count": len(pairs)}
     if pairs:
         extras = [p["extra_per_second"] for p in pairs]

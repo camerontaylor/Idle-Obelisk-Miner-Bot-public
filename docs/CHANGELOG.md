@@ -339,9 +339,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   stretches of opposite kind, so six alternating stretches give five adjacent
   pairs rather than three. A clean 30/30 protocol hides this bug entirely.
 * **Fix 2: a stamina rise is not always a dig restarting - it is usually
-  Flurry.** 35 of the 37 rises were mid-dig **gains of +6 or +7** (278 stamina
-  returned against 706 spent), stage and maximum unchanged, uncorrelated with
-  crosshairs. The owner identified the cause: upgrade **row 22
+  Flurry.** 35 of the 37 rises were mid-dig gains, **totalling 278 stamina
+  against 706 spent (39% returned), mostly +6 or +7** (30 of the 35, totalling
+  203; the +13s, +15 and +21 are two or three procs inside one 0.43 s frame),
+  stage and maximum unchanged, uncorrelated with crosshairs. The owner identified the cause: upgrade **row 22
   `FlurryStaminaGain+1,FlurryCooldown-1s`, 10/10 on this account**, a row the
   reader already reports. `summarise` now counts `restarts` and `gains`
   separately with `RESTART_FRACTION`. **Flurry fires on a kill**, not on a

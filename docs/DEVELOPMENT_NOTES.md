@@ -154,9 +154,10 @@ them. What was learned about the tiles:
   to one of the abilities (I think flurry). That's the occasional boost."
   The upgrade is **row 22 `FlurryStaminaGain+1,FlurryCooldown-1s`, cap 10, at
   10/10 on this account** - already reported by the reader, in `assumed_max`
-  on every read. In 340 s: **35 gains totalling 278 stamina** against 706
-  spent, about 28% returned. Almost all are **+6 or +7**; the +13, +15 and
-  +21 are two or three procs inside one 0.43 s frame. A dig restarting is a
+  on every read. In 340 s: **35 gains totalling 278 stamina** against **706
+  spent, so 39% of the spend was returned** (278/706; the dig's net drain was
+  428). **30 of the 35 are +6 or +7** and total 203; the three +13, one +15
+  and one +21 are two or three procs inside one 0.43 s frame. A dig restarting is a
   different thing: a refill to full with the stage reset (twice, e.g. stage
   39 -> 1 with stamina 1 -> 461). **They are not crosshair refunds:** 32%
   fell within 3 s of a crosshair disappearing against a 35% baseline.

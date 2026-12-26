@@ -204,6 +204,34 @@ class StretchTests(unittest.TestCase):
         self.assertTrue(out["paired"]["all_agree_on_sign"])
         self.assertGreater(out["paired"]["median_extra_per_second"], 0)
 
+    def test_an_excluded_stretch_is_a_barrier_and_not_a_gap_to_close_over(self):
+        """[tap, idle, gain, tap, idle] must give TWO pairs, not three.
+
+        Filtering the gain out and then pairing neighbours in what is left
+        manufactures an idle/tap comparison spanning the very interval that
+        was excluded - the non-neighbour pairing bug in a new disguise
+        (CodeRabbit, PR #213). The index-based pairing this replaced never
+        invented a new pair, so closing over the gap would be a regression.
+        """
+        spec, stamina, t = [], 500, 0
+        for block, rate in ((0, 3), (1, 1), (2, 3), (3, 1)):
+            if block == 2:                       # a Flurry gain between them
+                spec.append((float(t), stamina + 6, {0}))
+                stamina += 6
+                t += 1
+            for _ in range(12):
+                # A crosshair goes every other second while tapping, never
+                # while idle, which is what marks the stretches.
+                spec.append((float(t), stamina, {0} if (rate == 3 and t % 2) else set() if rate == 3 else {0}))
+                stamina -= rate
+                t += 1
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["gains"], 1)
+        self.assertIn("gain", [r["kind"] for r in out["stretches"]])
+        self.assertEqual(out["paired"]["count"], 2, out["paired"]["pairs"])
+        for pair in out["paired"]["pairs"]:
+            self.assertEqual(pair["extra_per_second"], 2.0)
+
     def test_free_taps_leave_every_pair_at_zero(self):
         out = dm.summarise(rows_from(protocol(tap_rate=1, idle_rate=1)))
         self.assertEqual(out["paired"]["count"], 5)
