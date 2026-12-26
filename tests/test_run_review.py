@@ -64,5 +64,60 @@ class ForeignLockTest(unittest.TestCase):
         self.assertIn("20 s (1 x agent_jobs, 1 x arch_read) = 2.0% of the run", out[0])
 
 
+class SampledVersusTrackedTest(unittest.TestCase):
+    """An exact invariant: a periodic maximum cannot exceed a continuous one."""
+
+    def _data(self, levels, t0, t1):
+        return {"level": [(ts, str(v)) for ts, v in levels],
+                "floor": [(t0, "1"), (t1, "40")]}
+
+    def test_a_sample_above_the_tracked_peak_is_rejected(self):
+        # 2026-12-27 02:32:32 read 197 against a tracked 186 with no [LEVEL]
+        # failure logged; `best - 100` turned 86 level-ups into 97.
+        t0, t1 = 1000.0, 1000.0 + 654
+        data = self._data([(t0 + 60, 98), (t0 + 480, 182), (t0 + 610, 197)], t0, t1)
+        ev = [(t1, "run_best", "186")]
+        out = run_review.review(data, t0, t1, "pets", 0, ev)
+        self.assertIn("best level 186 (tracked)", out[0])
+        self.assertTrue(any("best sampled 197 EXCEEDS tracked 186" in l for l in out))
+        # the derived figures must use the tracked peak, not the misread
+        self.assertTrue(any("level-ups at 100+: 86" in l for l in out))
+        self.assertFalse(any("level-ups at 100+: 97" in l for l in out))
+
+    def test_the_usual_case_is_untouched_and_silent(self):
+        # The sample is normally 1-2 levels low; that is expected, not a fault.
+        t0, t1 = 1000.0, 1000.0 + 600
+        data = self._data([(t0 + 60, 100), (t0 + 500, 186)], t0, t1)
+        ev = [(t1, "run_best", "187")]
+        out = run_review.review(data, t0, t1, "pets", 0, ev)
+        self.assertIn("best sampled level 186 (a floor; see [RUN] for the peak)", out[0])
+        self.assertFalse(any("EXCEEDS" in l for l in out))
+        self.assertTrue(any("level-ups at 100+: 86" in l for l in out))
+
+    def test_equal_values_are_not_a_rejection(self):
+        t0, t1 = 1000.0, 1000.0 + 600
+        data = self._data([(t0 + 60, 100), (t0 + 500, 186)], t0, t1)
+        out = run_review.review(data, t0, t1, "pets", 0, [(t1, "run_best", "186")])
+        self.assertFalse(any("EXCEEDS" in l for l in out))
+
+    def test_without_a_tracked_value_the_sample_is_still_reported(self):
+        # bot.log rotated away, or the [RUN] line absent: degrade, do not crash
+        # and do not silently drop the run's only level figure.
+        t0, t1 = 1000.0, 1000.0 + 600
+        data = self._data([(t0 + 60, 100), (t0 + 500, 197)], t0, t1)
+        out = run_review.review(data, t0, t1, "pets", 0, [])
+        self.assertIn("best sampled level 197", out[0])
+        self.assertFalse(any("EXCEEDS" in l for l in out))
+
+    def test_a_tracked_value_from_a_different_run_is_not_used(self):
+        # The [RUN] line is stamped at the ending run's t1; one two minutes away
+        # belongs to another run and must not gate this one.
+        t0, t1 = 1000.0, 1000.0 + 600
+        data = self._data([(t0 + 60, 100), (t0 + 500, 197)], t0, t1)
+        out = run_review.review(data, t0, t1, "pets", 0, [(t1 + 120, "run_best", "186")])
+        self.assertIn("best sampled level 197", out[0])
+        self.assertFalse(any("EXCEEDS" in l for l in out))
+
+
 if __name__ == "__main__":
     unittest.main()

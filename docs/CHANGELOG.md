@@ -12,6 +12,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### `run_review` enforces that a sampled peak cannot exceed the tracked one
+
+- **Problem:** `best sampled level` is the maximum of periodic `level` samples;
+  `[RUN] previous run: best level N` is run_tracker's continuously maintained
+  figure. The sample can only be lower, and the file already said so in a
+  comment -- but nothing checked it. On 2026-12-27 02:32:32 the HUD reader
+  returned **197** against a tracked **186** with **no `[LEVEL]` failure
+  logged**, and `best - 100` turned 86 level-ups into 97, recording a
+  below-average run (7.85/min) as an above-average one (8.86/min).
+- **How it was caught, and why that is the problem:** by comparing the two
+  numbers by hand at 02:40. The two sources agreed exactly on seven of the
+  eight most recent runs and diverged only on this one, which is what
+  identified the 197 as the error rather than the peak. That comparison lived
+  in one agent's head.
+- **Change:** `run_review` now parses the `[RUN]` line into a `run_best` event
+  and, when the sample exceeds it, prints `best sampled N EXCEEDS tracked M --
+  sampled value rejected as a misread` and uses the tracked peak for every
+  derived figure. This is an exact invariant, not a tuned outlier threshold:
+  it is calibrated to no particular value and would have fired unattended.
+- **Deliberately not silent.** The rejected value is what points at the cause --
+  this misread sat behind a 2.7 minute hole in a roughly 1/min sample series,
+  and swapping the number quietly would have hidden that.
+- **Deliberately not a change to `detect_level`.** A confident wrong HUD read
+  with no logged failure is worth fixing at the reader, but that is one
+  instance in that reader, and every wrong mechanism proposed tonight began
+  with one instance.
+- **Verified:** live, both directions -- fires on the 02:22 run (197 vs 186,
+  level-ups corrected 97 -> 86, 8.86 -> 7.85/min) and silent on 01:52, 02:02
+  and 02:12. Five tests in `tests.test_run_review` (reject, usual case silent,
+  equality not a rejection, no tracked value degrades gracefully, a tracked
+  value from another run is not used), mutation-checked four ways: disabling
+  the comparison, using `>=`, dropping the t1 window, and substituting
+  silently each fail a test. 10 tests pass.
+
 ### "a correlation of zero rules out a monotone effect" was itself an over-claim (docs)
 
 - **Problem:** CodeRabbit on PR #225 flagged the companion rule in
