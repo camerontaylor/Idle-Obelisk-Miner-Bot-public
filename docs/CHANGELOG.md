@@ -53,6 +53,33 @@ Local, unversioned changes (`config/user_workflows.json`,
   a digit and none in an area the bot reads. Offline only. **The new glyphs
   need a bot restart** (templates are cached per process).
 
+### Archaeology: an over-scrolled Upgrades list was an unrecoverable state the bot caused itself
+
+* **Problem.** Five `arch_apply` runs failed from 18:47 with "Archaeology
+  Upgrades list did not show", and an agent-job capture of the same screen
+  showed the page open and perfectly healthy - tab strip drawn, header
+  balances live, body empty. The list **keeps its scroll position between
+  visits**, and parked past its last row it shows no rows at all, so
+  `_upgrades_visible` was correctly false. `_scroll_to_top` existed and
+  would have fixed it in one call, but it ran **after** the visibility
+  check, so the one state the bot could not recover from was the one it had
+  caused itself: a `scroll_capture` agent job ends at the bottom of the
+  list. The same cause cost 40 minutes and four failed runs earlier the same
+  day, and the workaround then - running a job purely for its scroll side
+  effect - only worked by luck of where the scroll stopped.
+* **Change.** Both the actuator (`features/arch_actions.py`) and the reader
+  (`features/archaeology.py`) scroll to the top and look again before giving
+  up. The failure that remains says "even at the top", so a genuine problem
+  still reports as one and is no longer confused with a parked list.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan tests.test_archaeology`
+  -> 136 OK. Two new tests: an over-scrolled list is recovered and the run
+  succeeds, and a list still missing at the top fails with the new wording.
+  Revert-checked: restoring the old order turns the first one red.
+* **Note.** This is the defect the agent-jobs v2 spec named when it asked
+  for `scroll_top` as a first-class step. The step is still worth having;
+  this change means a plan run no longer depends on anyone remembering it.
+
+
 ### CI runs on pushes to `main` only, and on PRs
 
 - Owner 2026-12-26: turn CI off for branches except `main`, keep it for PRs.
