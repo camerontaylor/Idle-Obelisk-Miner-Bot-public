@@ -30,26 +30,41 @@ import time
 from multiprocessing import Pool
 
 # --- Account profile: update from the game screens before every run -----------
-READ_ON = "2026-12-18"
-ARCH_LEVEL = 42        # Digsite: small number left of the XP bar (= total stat points)
-MAX_FLOOR = 14         # Digsite: small number left of "Stage:" (highest stage)
+READ_ON = "2026-12-26"
+ARCH_LEVEL = 60        # Digsite: small number left of the XP bar (= total stat points)
+MAX_FLOOR = 44         # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
+# Calibrated 2026-12-26 against the stats popup of the level-60 read: the five
+# rows the reader identified (3, 4, 5, 30, 36) plus "every row the list does not
+# show is maxed" reproduces all 21 comparable popup values exactly. The reader
+# cannot name rows 37-45 yet, so their levels below come from the popup: super
+# crit 11.90% fixes row 20 + row 37 at 25 + 9, exp mod gain 3.20x / chance 5.50%
+# fixes row 38 at 2, ability instacharge 0.90% fixes row 39 at 3.
 UPGRADES = {
-    3: 0, 4: 0, 5: 1,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance
+    3: 23, 4: 6, 5: 12,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance (read)
     8: 3,              # Unlock New Ability (3/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
     10: 25,            # Armor Penetration +1
-    11: 25,            # Archaeology Exp Gain +2% (maxed; stats panel Exp Gain 1.50x)
+    11: 25,            # Archaeology Exp Gain +2%
     13: 25,            # Crit Chance +0.25% / Crit Damage +1%
     14: 20,            # Max Stamina +2 / Stamina Mod Chance
     15: 20,            # Flat Damage +2 (rare)
-    16: 10,            # Loot Mod Gain (stats panel Loot Mod Gain 5x = 2 + 0.3 x 10)
-    18: 11,            # Enrage Damage / Cooldown
-    20: 14,            # Flat Damage +2 / Super Crit Chance +0.35% (epic)
-    21: 7,             # Exp Gain +3% / Fragment Gain +2% (epic, stage 10)
-    22: 1,             # Flurry Stamina Gain / Cooldown (epic, stage 11)
-    23: 0,             # Max Stamina +4 / Stamina Mod Gain +1 (epic, stage 12)
-    25: 3,             # Strength Skill Buff (common, stage 13)
+    16: 10,            # Loot Mod Gain
+    18: 15,            # Enrage Damage / Cooldown
+    20: 25,            # Flat Damage +2 / Super Crit Chance +0.35% (epic)
+    21: 20,            # Exp Gain +3% / Fragment Gain +2% (epic, stage 10)
+    22: 10,            # Flurry Stamina Gain / Cooldown (epic, stage 11)
+    23: 5,             # Max Stamina +4 / Stamina Mod Gain +1 (epic, stage 12)
+    25: 5,             # Strength Skill Buff (common, stage 13)
+    26: 5,             # Agility Skill Buff (stage 15)
+    28: 15, 29: 10, 31: 10, 33: 5, 35: 5,   # stage 17-24 rows, all maxed and hidden
+    30: 19,            # Crit Damage / Super Crit Damage (read, 19/20)
+    36: 15,            # Damage +2% / Armor Penetration +3 (read, 15/20)
+    37: 9,             # Super Crit Chance +0.35% / Ultra Crit Chance +1% (stage 28)
+    38: 2,             # Exp Mod Gain +0.1 / Exp Mod Chance +0.1% (stage 30)
+    39: 3,             # Ability Insta Chance +0.3% / Max Stamina +4 (stage 32)
+    40: 0,             # Ultra Crit Damage / Stamina Mod Chance (stage 34)
+    41: 0, 42: 0, 43: 0, 44: 0, 45: 0,      # the cap-1 rows on screen at 0/1
 }
 # Rows unlocked from highest stage 17 (wiki Ascension 0 table, oldid 35056):
 # engine row -> (stage, cap, description). Not in UPGRADES above (level 0 in
@@ -63,6 +78,18 @@ LATE_ROWS = {
     33: (22, 5, 'Perception Skill Buff: Mod Chance +0.01% / Armor Pen +1 per Perception'),
     35: (24, 5, 'Intellect Skill Buff: Exp Gain +1% / Mod Chance +0.01% per Intellect'),
     36: (26, 20, 'Damage +2% / Armor Penetration +3'),
+    37: (28, 20, 'Super Crit Chance +0.35% / Ultra Crit Chance +1%'),
+    38: (30, 20, 'Exp Mod Gain +0.1 / Exp Mod Chance +0.1%'),
+    39: (32, 20, 'Ability Insta Chance +0.3% / Max Stamina +4'),
+    # Rows 40-45 were on the level-60 screen (the reader cannot name them yet);
+    # their descriptions are read off that screen, their unlock stages are a guess
+    # from the every-second-stage pattern and are NOT verified.
+    40: (34, 20, 'Ultra Crit Damage +2% / Stamina Mod Chance +0.03%'),
+    41: (36, 1, 'Polychrome Archaeology Card Bonus +15%'),
+    42: (38, 1, 'Fragment Gain 1.25x'),
+    43: (40, 1, 'Stamina Mod Gain +2'),
+    44: (42, 1, 'All Mod Chances +1.50%'),
+    45: (44, 1, 'Exp Gain 2.00x / All Stat Point Caps +5'),
 }
 AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: popup Fragment Gain 2.34x fits rank 8; 2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
 # Block cards: 1 = owned, 2 = gilded, 3 = polychrome, 4 = infernal (Ascension
@@ -81,12 +108,15 @@ BLOCK_BONKER = {12: 1, 13: 1, 14: 1}
 # at card level 1/2/3 (wiki Cards, Misc tab). -1 = not owned. Unverified: the
 # stats popup does not show cooldowns.
 ARCH_ABILITY_CARD = 2     # Gilded in game 2026-12-24 (-6%)
-CURRENT = {'Str': 14, 'Agi': 25, 'Per': 0, 'Int': 0, 'Luck': 3}
+CURRENT = {'Str': 18, 'Agi': 16, 'Per': 1, 'Int': 0, 'Luck': 25}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')
 CAP = {'Str': 50, 'Agi': 50, 'Per': 25, 'Int': 25, 'Luck': 25}
-TIER = {'common': 1, 'rare': 2, 'epic': 3}
+# Block fragment types (engine project_config.py 'ft'): 0 dirt, 1 common, 2 rare,
+# 3 epic, 4 legendary, 5 mythic, 6 divine. Legendary and mythic are what the
+# upgrade rows past stage 20 cost, so they are scored and reported as well.
+TIER = {'common': 1, 'rare': 2, 'epic': 3, 'legendary': 4, 'mythic': 5}
 
 
 GAME_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -267,18 +297,50 @@ def fmt(stats):
 def line(label, stats, r, upgrades=None):
     p = make(stats, upgrades)
     return (f"{label:16s} dmg {p.damage:4.0f} crit {p.crit_chance:.3f} sta {p.max_sta:4.0f}  "
-            f"rare {r['rare']:.4f}  common {r['common']:.4f}  epic {r['epic']:.5f}  xp {r['xp']:.2f}  "
+            f"rare {r['rare']:.4f}  common {r['common']:.4f}  epic {r['epic']:.5f}  "
+            f"leg {r['legendary']:.5f}  myth {r['mythic']:.5f}  xp {r['xp']:.2f}  "
             f"stage {r['floor']:.2f} >{MAX_FLOOR} {r['reach']:.2%} max {r['top']}")
 
 
-def grid(points):
-    for s in range(0, min(CAP['Str'], points) + 1):
-        for a in range(0, min(CAP['Agi'], points - s) + 1):
-            for p in range(0, min(CAP['Per'], points - s - a) + 1):
-                for i in range(0, min(CAP['Int'], points - s - a - p) + 1):
+def grid(points, step=1):
+    """Every split of `points`, or every `step`-th one (Luck takes the
+    remainder, so a coarse grid still reaches the cap boundary)."""
+    for s in range(0, min(CAP['Str'], points) + 1, step):
+        for a in range(0, min(CAP['Agi'], points - s) + 1, step):
+            for p in range(0, min(CAP['Per'], points - s - a) + 1, step):
+                for i in range(0, min(CAP['Int'], points - s - a - p) + 1, step):
                     luck = points - s - a - p - i
                     if luck <= CAP['Luck']:
                         yield dict(Str=s, Agi=a, Per=p, Int=i, Luck=luck)
+
+
+def neighbours(build, radius):
+    """Every split `radius` single-point moves or fewer from `build`, where a
+    move takes one point off one stat and puts it on another. The point total
+    is therefore unchanged. Used to re-walk a coarse grid's leaders at full
+    resolution: a step-N grid can sit up to N-1 points off the summit in each
+    stat, and damage breakpoints (a block dying in 4 hits instead of 5) do not
+    show up at all between coarse samples."""
+    seen = {fmt(build): dict(build)}
+    edge = [build]
+    for _ in range(radius):
+        nxt = []
+        for b in edge:
+            for give in STATS:
+                if b.get(give, 0) <= 0:
+                    continue
+                for take in STATS:
+                    if take == give or b.get(take, 0) >= CAP[take]:
+                        continue
+                    n = dict(b)
+                    n[give] -= 1
+                    n[take] = n.get(take, 0) + 1
+                    key = fmt(n)
+                    if key not in seen:
+                        seen[key] = n
+                        nxt.append(n)
+        edge = nxt
+    return list(seen.values())
 
 
 def _job(args):
@@ -304,9 +366,21 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
-    s.add_argument('--target', choices=list(TIER) + ['xp', 'floor', 'reach'], default='rare')
+    s.add_argument('--target', action='append', choices=list(TIER) + ['xp', 'floor', 'reach'],
+                   help='rank by this metric; repeat for several (default rare). The first\n'
+                        'pass is the same for all of them, so asking for two costs one pass')
     s.add_argument('--points', type=int, default=None, help='stat points (default ARCH_LEVEL)')
     s.add_argument('--runs', type=int, default=60, help='runs per split, first pass')
+    s.add_argument('--step', type=int, default=1, metavar='N',
+                   help='first pass walks every Nth point of each stat (default 1 = every split). '
+                        'A coarse pass needs --radius to find the summit between its samples')
+    s.add_argument('--radius', type=int, default=0, metavar='R',
+                   help='after a coarse first pass, re-walk every split within R single-point '
+                        'moves of its leaders, at full resolution (default 0 = no refine pass)')
+    s.add_argument('--refine-top', type=int, default=20, metavar='N',
+                   help='leaders per target whose neighbourhood the refine pass walks (default 20)')
+    s.add_argument('--refine-runs', type=int, default=200, metavar='N',
+                   help='runs per split in the refine pass (default 200)')
     s.add_argument('--top', type=int, default=40)
     s.add_argument('--final-runs', type=int, default=3000)
     s.add_argument('--jobs', type=int, default=4)
@@ -344,19 +418,46 @@ def main():
                     print(f"fragment gain fits AXOLOTL = {rank:.1f} (set {AXOLOTL}); update AXOLOTL if the rank changed")
         print(line('current', CURRENT, evaluate(CURRENT, 2000, 21, upg), upg))
     elif args.cmd == 'search':
+        targets = args.target or ['rare']
         points = args.points or ARCH_LEVEL
-        builds = list(grid(points))
+        builds = list(grid(points, args.step))
         t0 = time.time()
-        print(f"{len(builds)} splits of {points} points x {args.runs} runs, {args.jobs} jobs", flush=True)
+        step_note = f" (every {args.step}th point)" if args.step > 1 else ""
+        print(f"{len(builds)} splits of {points} points{step_note} x {args.runs} runs, "
+              f"{args.jobs} jobs", flush=True)
+
+        def leaders(scored, per_target, pool_seen=None):
+            """The union of each target's best `per_target` builds."""
+            out, seen = [], set(pool_seen or ())
+            for target in targets:
+                scored.sort(key=lambda x: -x[1][target])
+                for b, _ in scored[:per_target]:
+                    if fmt(b) not in seen:
+                        seen.add(fmt(b))
+                        out.append(b)
+            return out
+
         with Pool(args.jobs, load_engine, (args.engine, cards, args.abilities_ready, prof)) as pool:
             first = pool.map(_job, [(b, args.runs, 7, upg) for b in builds], chunksize=64)
-            first.sort(key=lambda x: -x[1][args.target])
-            top = [b for b, _ in first[:args.top]]
+            if args.radius:
+                near, seen = [], set()
+                for b in leaders(first, args.refine_top):
+                    for n in neighbours(b, args.radius):
+                        if fmt(n) not in seen:
+                            seen.add(fmt(n))
+                            near.append(n)
+                print(f"refine: {len(near)} splits within {args.radius} move(s) of the coarse "
+                      f"leaders x {args.refine_runs} runs ({time.time() - t0:.0f} s so far)", flush=True)
+                first = pool.map(_job, [(b, args.refine_runs, 9, upg) for b in near])
+            top = leaders(first, args.top)
             final = pool.map(_job, [(b, args.final_runs, 11, upg) for b in top])
-        final.sort(key=lambda x: -x[1][args.target])
-        print(f"done in {time.time() - t0:.0f} s; top {args.top} re-run with {args.final_runs} runs:")
-        for b, r in final[:15]:
-            print(line(fmt(b), b, r, upg))
+        print(f"done in {time.time() - t0:.0f} s; {len(top)} finalist(s) re-run with "
+              f"{args.final_runs} runs:")
+        for target in targets:
+            final.sort(key=lambda x: -x[1][target])
+            print(f"-- by {target}:")
+            for b, r in final[:15]:
+                print(line(fmt(b), b, r, upg))
         print("Confirm the leaders (and current) with: compare <builds> (20,000 runs each)")
     else:
         with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine,

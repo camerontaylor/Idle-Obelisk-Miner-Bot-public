@@ -12,6 +12,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Archaeology: the optimizer scores legendary and mythic, and a coarse search recipe
+
+* **Problem.** Owner 2026-12-26: "Calculate new best splits given new best
+  level and upgrades. Find both best farming split and best deep level split."
+  Two things were in the way. The tool's hand-set profile was still the
+  level-42 one (13 of 22 stats-popup values mismatched at level 60), and the
+  engine tracks seven fragment types but `tools/arch_optimizer.py` only ever
+  scored common, rare and epic - so **legendary and mythic, the currencies the
+  rows past stage 20 actually cost, were invisible to the search**.
+* **Change** (`COMMIT`, PR #PR, `tools/` and `docs/` only, no bot change).
+  `TIER` gains legendary (4) and mythic (5) and every result line prints them.
+  `--target` repeats, because the first pass does not depend on the target, so
+  farming and depth can be asked in one pass. New `--step N` (coarse grid) and
+  `--radius R` (re-walk every split within R single-point moves of the coarse
+  leaders at full resolution), with `--refine-top` and `--refine-runs`;
+  `--step 1` with no radius is the old behaviour exactly. The profile block is
+  the level-60 read, calibrated.
+* **Result.** Best farming split **12/7/16/0/25** (mythic 5.70/h, legendary
+  28.7/h) or **4/7/24/0/25** if only legendary matters (32.2/h); best depth
+  split **13/22/0/0/25** (mean stage 40.92), which the current 18/16/1/0/25 is
+  already within 1.3% of. No split passes stage 44 in more than 2 runs of
+  20,000, so the record is damage-limited now, not split-limited. Tables and
+  the reasoning in [ARCHAEOLOGY.md](ARCHAEOLOGY.md), "Level 60, Stage 44".
+* **Verified.** The calibrated profile reproduces 21 of 22 comparable popup
+  values exactly (Atk Speed is a display convention, see
+  [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)), and its predicted legendary
+  income, 19.6/h, equals the rate measured from the bot's own balance history.
+  Leaders confirmed at 20,000 runs. The coarse recipe was checked against the
+  exhaustive 413,986-split answer: same winner to the same decimal on
+  legendary, floor and reach; on mythic a 0.5% spread resolved by the
+  20,000-run confirmation. 950 s against 4,234 s.
+* **Not verified.** Nothing is enacted: `config/arch_plan.json` still holds the
+  18/16/1/0/25 split, and the choice of which split to run is the owner's.
+
 ### Archaeology: a level's cost comes off the ladder, and a failed run no longer blinds the next one
 
 * **Problem.** Two defects found while reporting the plan's status on

@@ -457,7 +457,11 @@ class OptimizerProfileTests(unittest.TestCase):
             prof, _popup, notes = opt.profile_from_game(str(path))
         self.assertEqual({r: prof["UPGRADES"][r] for r in (28, 29, 30, 31, 33, 35, 36)},
                          {28: 4, 29: 2, 30: 1, 31: 3, 33: 0, 35: 0, 36: 0})
-        self.assertEqual(sorted(opt.LATE_ROWS), [28, 29, 30, 31, 33, 35, 36])
+        # Pinned so the table stays in step with the reader's own rows; the
+        # cross-check at the end of this test only covers the rows that are in
+        # both, and arch.ROWS does not know 37-45 yet (2026-12-26).
+        self.assertEqual(sorted(opt.LATE_ROWS),
+                         [28, 29, 30, 31, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45])
         self.assertTrue(any(n.startswith("stage 17+ rows read: 28 ") and "31 Quake" in n for n in notes), notes)
         saved = dict(opt.UPGRADES)
         try:
