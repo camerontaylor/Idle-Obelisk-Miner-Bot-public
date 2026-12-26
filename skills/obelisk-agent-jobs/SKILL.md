@@ -177,7 +177,11 @@ again. Details: `docs/AGENT_JOBS.md`, "From a look to a template".
   arrives**, not only in where it ends: a different number of drags, a
   different start, or approaching the target from the other direction.
   `scroll_top` followed by the usual drags is the same path, and reproduces
-  the same pixels.
+  the same pixels. This is a rule about *static* screens, so do not carry it
+  blindly: repeating a measurement over fresh game state (one run per
+  prestige, say) is a real second sample. The test is the same either way —
+  could these two measurements have disagreed? — and a page that cannot
+  change answers no.
 - **Exit 3 is not a failure.** Run `python3 tools/agent_job.py wait <id>`
   later. Never submit the job again: it is still in the queue. If the bot is
   paused, the owner is probably playing by hand — leave it queued and say so.
