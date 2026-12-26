@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from config import arch_plan
+from core import stuck_guard
 from config.json_store import atomic_write_json
 from features import archaeology as arch
 from features import ui_nav
@@ -172,38 +173,45 @@ def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False, 
         record["plan"] = [{"stat": k, "from": split[k], "to": target[k]} for k, _d in order]
         log(f"[ARCHPLAN] dry run: stats {split} -> {target}")
         return record
-    for key, step in order:
-        index = arch.STAT_KEYS.index(key)
-        x = PLUS_X if step > 0 else MINUS_X
-        while split[key] != target[key]:
-            if cancelled and cancelled():
-                raise ApplyError("cancelled")
-            if record["taps"] >= STAT_TAP_BUDGET:
-                record["failed"].append(f"stat {key}: tap budget spent")
-                break
-            if not stat_button_lit(img, top, index, step > 0):
-                record["failed"].append(
-                    f"stat {key}: the {'plus' if step > 0 else 'minus'} button is dark at {split[key]}")
-                break
-            tap(x, stat_base(top, index) + STAT_BUTTON_DY)
-            record["taps"] += 1
-            want = split[key] + step
-            moved = False
-            deadline = time.time() + STAT_WAIT_S
-            while time.time() < deadline:
-                sleep(TAP_GAP_S)
-                img, top, now_split, unspent = _read_split(screen)
-                if now_split[key] == want:
-                    split, moved = now_split, True
+    # One tap moves one point, so a plan that moves Perception 18 -> 0 is
+    # 18 taps on one button and the click-loop detector reads it as a stuck
+    # click (it fired twice on the 16:32 run of 2026-12-26). The repetition
+    # is the design: the loop is bounded by STAT_TAP_BUDGET and every tap is
+    # confirmed by re-reading the split. The buy taps stay watched, because
+    # that is where a press that changes nothing can repeat.
+    with stuck_guard.scope("arch_split"):
+        for key, step in order:
+            index = arch.STAT_KEYS.index(key)
+            x = PLUS_X if step > 0 else MINUS_X
+            while split[key] != target[key]:
+                if cancelled and cancelled():
+                    raise ApplyError("cancelled")
+                if record["taps"] >= STAT_TAP_BUDGET:
+                    record["failed"].append(f"stat {key}: tap budget spent")
                     break
-                if now_split != split:          # something else moved: re-plan from what is there
-                    split = now_split
+                if not stat_button_lit(img, top, index, step > 0):
+                    record["failed"].append(
+                        f"stat {key}: the {'plus' if step > 0 else 'minus'} button is dark at {split[key]}")
                     break
-            record["after"], record["unspent_after"] = dict(split), unspent
-            record["changed"] = record["after"] != record["before"]
-            if not moved:
-                record["failed"].append(f"stat {key}: a tap at {split[key]} changed nothing")
-                break
+                tap(x, stat_base(top, index) + STAT_BUTTON_DY)
+                record["taps"] += 1
+                want = split[key] + step
+                moved = False
+                deadline = time.time() + STAT_WAIT_S
+                while time.time() < deadline:
+                    sleep(TAP_GAP_S)
+                    img, top, now_split, unspent = _read_split(screen)
+                    if now_split[key] == want:
+                        split, moved = now_split, True
+                        break
+                    if now_split != split:          # something else moved: re-plan from what is there
+                        split = now_split
+                        break
+                record["after"], record["unspent_after"] = dict(split), unspent
+                record["changed"] = record["after"] != record["before"]
+                if not moved:
+                    record["failed"].append(f"stat {key}: a tap at {split[key]} changed nothing")
+                    break
     record["after"], record["unspent_after"] = dict(split), unspent
     record["changed"] = record["after"] != record["before"]
     if record["after"] != target and not record["failed"]:

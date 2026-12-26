@@ -11,6 +11,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+
+### Archaeology: setting the stat split read as a stuck click
+
+* **Problem.** The 16:32 `arch_apply` run moved the split from 12/7/18/0/25 to
+  16/21/0/0/25 and tripped the click-loop detector twice:
+  `click_loop:arch_apply@180,780: 12 of the last 15 taps (mode observe)` and
+  again at `@300,540`, writing two incident bundles. Both points are stat
+  buttons (`MINUS_X` 190 and `PLUS_X` 310, floored onto the detector's 60 px
+  grid). One tap moves one point, so freeing Perception 18 -> 0 is 18 taps on
+  one button by design. Spotted by the automator; the run itself completed
+  `ok` and nothing was lost, but in `act` mode the guard would abort a
+  legitimate split change.
+* **Change** (`COMMIT`, PR #PR). `apply_split()`'s tap loop runs inside
+  `stuck_guard.scope("arch_split")`, and that scope joins `EXCLUDED_SCOPES`
+  beside `buy_rows`. The loop is bounded by `STAT_TAP_BUDGET` and every tap is
+  confirmed by re-reading the split, so the repetition is the design rather
+  than a symptom. **The buy taps stay watched**: that is where a press that
+  changes nothing can repeat, and it is the one place the detector earns its
+  keep on this screen.
+* **Verified.** `tools/run_tests.sh tests.test_stuck_guard tests.test_arch_plan
+  tests.test_archaeology tests.test_autoplay` -> 361 tests OK. Two new tests:
+  the taps happen with `current_scope() == "arch_split"` and that scope is
+  excluded, and the scope is left behind afterwards. Revert-checked both ways
+  - removing the `with` block, or removing the scope from the exclusion set,
+  each turns the first one red. `tests.test_stuck_guard` pins the exclusion
+  set and also proves 40 taps in the new scope fire nothing.
 ### The transmute pulse is active on every floor; the `long` hold is removed
 
 - Owner 2026-12-26 reported "Transmute pulse seems not to be firing". It was

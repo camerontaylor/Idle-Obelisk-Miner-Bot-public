@@ -316,6 +316,30 @@ class SplitTests(_Fake):
         first_plus = next(i for i, (x, _y) in enumerate(game.taps) if x == act.PLUS_X)
         self.assertTrue(all(x == act.MINUS_X for x, _y in game.taps[:first_plus]))
 
+    def test_the_stat_taps_run_in_a_scope_the_stuck_guard_ignores(self):
+        # One tap per point means a long move is many taps on one button, and
+        # the click-loop detector fired on exactly that twice on 2026-12-26
+        # (click_loop:arch_apply@180,780, 12 of the last 15 taps).
+        from core import stuck_guard
+        game, seen = FakeList(), []
+        tap = game.tap
+
+        def watched_tap(x, y, *a, **kw):
+            seen.append(stuck_guard.current_scope())
+            return tap(x, y, *a, **kw)
+
+        game.tap = watched_tap
+        self.apply(game, {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
+        self.assertTrue(seen, "no taps were made")
+        self.assertEqual(set(seen), {"arch_split"})
+        self.assertIn("arch_split", stuck_guard.EXCLUDED_SCOPES)
+
+    def test_the_scope_is_left_behind_when_the_split_is_done(self):
+        from core import stuck_guard
+        before = stuck_guard.current_scope()
+        self.apply(FakeList(), {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
+        self.assertEqual(stuck_guard.current_scope(), before)
+
     def test_a_plan_needing_more_points_than_the_account_has_is_refused(self):
         game = FakeList()
         record = self.apply(game, {"Str": 30, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
