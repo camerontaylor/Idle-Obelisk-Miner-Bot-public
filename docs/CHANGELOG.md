@@ -321,7 +321,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   per crosshair hit **-0.076, se 0.079, n=46, 95% interval -0.23 to +0.08**;
   a cost of 1 per hit is **13.6 se** away. Pooled passes agree and are weaker
   (loose -0.017/s, strict -0.19/s). Details and the supporting game facts are
-  in DEVELOPMENT_NOTES "Digsite crosshairs".
+  in DEVELOPMENT_NOTES "Digsite crosshairs". **No wiki discrepancy:** stamina
+  costs 1 per attack and the measured ~2.2/s is the attack rate (the stats
+  popup reads `Atk Speed: 2/sec`), which is the same fact in different units -
+  an earlier draft of this entry wrongly recorded it as a contradiction.
+  Possibly related and still open: `tools/arch_optimizer.py` reports `atk_spd`
+  1 against the game's 2.
 * **The designed comparison was reported as inapplicable, not fitted.** The
   owner tapped irregularly ("a bunch of clicks with some gap"), giving 104
   stretches of median 3.3 s instead of six of 30 s, and the paired signs did
@@ -333,10 +338,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   pair 11 compared stretches a minute apart. It now pairs consecutive
   stretches of opposite kind, so six alternating stretches give five adjacent
   pairs rather than three. A clean 30/30 protocol hides this bug entirely.
-* **Fix 2: a stamina rise is not always a dig restarting.** 35 of the 37 rises
-  were mid-dig **gains of +6 or +7** (278 stamina returned against 706 spent),
-  stage and maximum unchanged, uncorrelated with crosshairs. `summarise` now
-  reports `restarts` and `gains` separately with `RESTART_FRACTION`.
+* **Fix 2: a stamina rise is not always a dig restarting - it is usually
+  Flurry.** 35 of the 37 rises were mid-dig **gains of +6 or +7** (278 stamina
+  returned against 706 spent), stage and maximum unchanged, uncorrelated with
+  crosshairs. The owner identified the cause: upgrade **row 22
+  `FlurryStaminaGain+1,FlurryCooldown-1s`, 10/10 on this account**, a row the
+  reader already reports. `summarise` now counts `restarts` and `gains`
+  separately with `RESTART_FRACTION`. The gain *timing* does not fit a fixed
+  cooldown (gaps 0.2-49.5 s, cv 1.29, and the rate falls 9/12/7/1/5/1 per
+  minute while the attack rate holds at ~2.2/s), so Flurry explains what the
+  gains are but not when they arrive; recorded as unresolved rather than
+  assumed.
 * **Fix 3: the Digsite marker was conditional.** `banked_seconds_tpl.png`
   matches a label the owner says "shows there when there are more than 0
   seconds" - present in every fixture, absent unpredictably, and scoring 0.135

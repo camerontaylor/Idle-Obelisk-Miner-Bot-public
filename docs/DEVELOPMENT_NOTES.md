@@ -139,18 +139,37 @@ them. What was learned about the tiles:
 - These were taps rather than crosshairs expiring: **median crosshair lifetime
   0.9 s** (min 0.2, max 12.7). Even if only a quarter of the 46 events were
   real hits the bound would be +/-0.92 and a 1-stamina cost still excluded.
-- **The dig drains ~2.2 stamina/s, not the wiki's 1/s** (game speed 2.83 at the
-  time), so the "1 stamina per hit, 1 hit per second" line does not describe
-  this account's dig rate.
-- **The Digsite gives stamina back mid-dig, and nothing had written this
-  down.** In 340 s: **35 gains totalling 278 stamina** against 706 spent, so
-  the dig returns about 28% of what it spends. Almost all are **+6 or +7**,
-  with the stage and the maximum unchanged - not a dig restarting (that is a
-  refill to full with the stage reset, seen twice, e.g. stage 39 -> 1 with
-  stamina 1 -> 461). **They are not crosshair refunds:** 32% fell within 3 s
-  of a crosshair disappearing against a 35% baseline. `digsite_measure`
-  counts `restarts` and `gains` separately for this reason; calling both
-  "restart" hid the fact for a day.
+- **Stamina costs 1 per attack; the ~2.2/s drain is the attack rate.** The
+  owner (2026-12-26): "1/2.2 presumably indicates the attack speed", and the
+  stats popup reads `Atk Speed: 2/sec`. So the measured 2.2 stamina/s and the
+  wiki's "1 stamina per hit" are the same fact in different units and **there
+  is no discrepancy** - do not record one. Open and possibly related: the
+  engine in `tools/arch_optimizer.py` reports `atk_spd` 1 against the game's
+  2, one of only two popup values that have never reconciled; if the effective
+  rate really is ~2.2/s, the engine may be modelling the base rate while the
+  popup reports the effective one. Whoever looks at either should look at
+  both.
+- **Flurry returns stamina when it fires, so a rise mid-dig is an ability and
+  not a restart.** Owner 2026-12-26: "One of the upgrades added stamina gain
+  to one of the abilities (I think flurry). That's the occasional boost."
+  The upgrade is **row 22 `FlurryStaminaGain+1,FlurryCooldown-1s`, cap 10, at
+  10/10 on this account** - already reported by the reader, in `assumed_max`
+  on every read. In 340 s: **35 gains totalling 278 stamina** against 706
+  spent, about 28% returned. Almost all are **+6 or +7**; the +13, +15 and
+  +21 are two or three procs inside one 0.43 s frame. A dig restarting is a
+  different thing: a refill to full with the stage reset (twice, e.g. stage
+  39 -> 1 with stamina 1 -> 461). **They are not crosshair refunds:** 32%
+  fell within 3 s of a crosshair disappearing against a 35% baseline.
+  `digsite_measure` counts `restarts` and `gains` separately; calling both
+  "restart" discarded a third of the recording.
+- **The gain timing does not match a fixed cooldown, so Flurry explains what
+  they are but not when they come.** Gaps between gains: median 4.5 s, range
+  **0.2 s to 49.5 s**, cv **1.29** (a fixed cooldown would be near 0, random
+  near 1.0). Their rate also falls over the recording - 9, 12, 7, 1, 5, 1 per
+  minute - while the attack rate stays flat at ~2.2/s, so it is not simply
+  proportional to attacks either. Either the trigger is not a plain cooldown
+  or something else modulates it; unresolved, and worth knowing before anyone
+  models Flurry's contribution.
 - **"Banked Seconds:" is conditional furniture - do not use it as a marker.**
   The owner: "banked shows there when there are more than 0 seconds." It is
   therefore present in every frame anyone captures for a fixture and absent

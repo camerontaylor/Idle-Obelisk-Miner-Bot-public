@@ -204,12 +204,14 @@ def summarise(frames):
         drop = before["stamina"] - after["stamina"]
         if drop < 0:
             # Two different things raise the reading, and calling both
-            # "restart" hid a game fact for a day (measured 2026-12-26): an
-            # emptied dig refills to full and resets the stage, but the
-            # Digsite ALSO grants small amounts back mid-dig - 31 gains of
-            # +6 or +7 in one 340 s recording, stage and max unchanged. Those
-            # gains are not crosshair refunds; they fell within 3 s of a
-            # crosshair disappearing 32% of the time against a 35% baseline.
+            # "restart" discarded a third of one recording (2026-12-26): an
+            # emptied dig refills to full and resets the stage, but **Flurry
+            # returns stamina when it fires** (upgrade row 22,
+            # `FlurryStaminaGain+1,FlurryCooldown-1s`, 10/10 on this account),
+            # giving 35 gains of +6 or +7 in one 340 s recording with the
+            # stage and the maximum unchanged. Those gains are not crosshair
+            # refunds: they fell within 3 s of a crosshair disappearing 32%
+            # of the time against a 35% baseline.
             refill = (after["stamina"] >= RESTART_FRACTION * (after["stamina_max"] or 0)
                       or (before["stage"] or 0) > (after["stage"] or 0))
             kind = "restart" if refill else "gain"
