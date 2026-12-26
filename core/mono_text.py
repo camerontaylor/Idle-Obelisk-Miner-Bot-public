@@ -190,3 +190,198 @@ def read_block(img, roi, font, delta=INK_DELTA):
         text, score = read_line(img, (x1, y1, x2, y2), font, delta)
         out.append((text, score, (y1, y2)))
     return out
+
+
+# ---------------------------------------------------------------- read_text
+
+LABEL_COLOR = (25, 20, 15)        # BGR of the dark label panels
+LABEL_TOLERANCE = 6               # per channel
+LABEL_THIN_OPEN = (1, 9)          # rows x cols: removes the tooltip's thin frame
+LABEL_CLOSE = (5, 31)             # rows x cols: bridges glyphs into one label
+LABEL_MIN_SIZE = (40, 18)         # width x height below which a component is noise
+LABEL_INSET = (3, 1, 3, 1)        # left, top, right, bottom inset when reading a box
+FONTS = ("large", "small")
+
+
+def _clamped_roi(img, roi):
+    """roi clipped to img as (x1, y1, x2, y2), or None when it is empty."""
+    if img is None or roi is None:
+        return None
+    try:
+        x1, y1, x2, y2 = (int(v) for v in roi)
+    except (TypeError, ValueError):
+        return None
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return x1, y1, x2, y2
+
+
+def _rect_list(roi):
+    """The caller's roi as a plain list of ints for the result."""
+    if roi is None:
+        return []
+    try:
+        return [int(v) for v in roi]
+    except (TypeError, ValueError):
+        return []
+
+
+def label_boxes(img, roi):
+    """(x1, y1, x2, y2) boxes of the dark label panels inside roi, sorted top
+    to bottom then left to right. A label is background colour LABEL_COLOR
+    within LABEL_TOLERANCE; components smaller than LABEL_MIN_SIZE are noise.
+    """
+    box = _clamped_roi(img, roi)
+    if box is None or img.ndim != 3:
+        return []
+    x1, y1, x2, y2 = box
+    area = img[y1:y2, x1:x2]
+    diff = np.abs(area.astype(np.int16) - np.array(LABEL_COLOR, dtype=np.int16))
+    mask = (diff <= LABEL_TOLERANCE).all(axis=2).astype(np.uint8) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    # The tooltip's thin dark outer frame would be glued to the label beside
+    # it by the wide close below; a 1-row x 9-column opening removes it, while
+    # the solid label rows above and below the text keep their full width.
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones(LABEL_THIN_OPEN, np.uint8))
+    # Pad with zeros so closing cannot grow a box to the edge of roi.
+    pad = max(LABEL_CLOSE) // 2 + 1
+    padded = cv2.copyMakeBorder(mask, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+    closed = cv2.morphologyEx(padded, cv2.MORPH_CLOSE, np.ones(LABEL_CLOSE, np.uint8))
+    closed = closed[pad:pad + mask.shape[0], pad:pad + mask.shape[1]]
+    count, labels = cv2.connectedComponents(closed, connectivity=8)
+    boxes = []
+    for i in range(1, count):
+        # The box comes from the component's pixels in the original mask, not
+        # from the closed shape, so it is the label itself and not its growth.
+        ys, xs = np.where((mask > 0) & (labels == i))
+        if len(xs) == 0:
+            continue
+        bx1, by1 = int(xs.min()), int(ys.min())
+        bx2, by2 = int(xs.max()) + 1, int(ys.max()) + 1
+        if bx2 - bx1 < LABEL_MIN_SIZE[0] or by2 - by1 < LABEL_MIN_SIZE[1]:
+            continue
+        boxes.append((x1 + bx1, y1 + by1, x1 + bx2, y1 + by2))
+    return sorted(boxes, key=lambda b: (b[1], b[0]))
+
+
+def _ranked(glyph, tpls):
+    """(char, score, best, second, second_score, margin) for one glyph.
+
+    `best` is the best template's character even when it does not reach
+    MIN_SCORE (so `char` is "?"); `second` is the best character different
+    from `best`, or None. The same size and dy filters as classify apply.
+    """
+    h, w = glyph["h"], glyph["w"]
+    by_char = {}
+    for ch, tpl, dy in tpls:
+        th, tw = tpl.shape
+        if abs(h - th) > max(2, round(0.15 * th)) or abs(w - tw) > max(2, round(0.2 * tw)):
+            continue
+        if abs(glyph["dy"] - dy) > 2:
+            continue
+        patch = glyph["patch"]
+        if patch.shape != tpl.shape:
+            patch = cv2.resize(patch, (tw, th), interpolation=cv2.INTER_AREA)
+        score = 1.0 - float(np.mean(np.abs(patch - tpl)))
+        if score > by_char.get(ch, -1.0):
+            by_char[ch] = score
+    if not by_char:
+        return "?", 0.0, None, None, 0.0, 0.0
+    ranked = sorted(by_char.items(), key=lambda item: item[1], reverse=True)
+    best, score = ranked[0]
+    char = best if score >= MIN_SCORE else "?"
+    if len(ranked) > 1:
+        second, second_score = ranked[1]
+    else:
+        second, second_score = None, 0.0
+    return char, score, best, second, float(second_score), score - float(second_score)
+
+
+def _line_detail(img, roi, font, delta=INK_DELTA):
+    """One line, same text as read_line for `font`, with every glyph's score,
+    best/second candidates and margin."""
+    gs = glyphs(img, roi, delta)
+    tpls = templates(font)
+    pitch = PITCH[font]
+    parts, records, prev = [], [], None
+    total = 0.0
+    for g in gs:
+        char, score, best, second, second_score, margin = _ranked(g, tpls)
+        centre = g["x"] + g["w"] / 2.0
+        if prev is not None:
+            parts.append(" " * max(0, int(round((centre - prev) / pitch)) - 1))
+        parts.append(char)
+        records.append({"x": int(g["x"]), "char": char, "score": float(score),
+                        "best": best, "second": second,
+                        "second_score": float(second_score), "margin": float(margin)})
+        total += score
+        prev = centre
+    scores = [r["score"] for r in records]
+    return {"text": "".join(parts), "font": font,
+            "worst_score": float(min(scores)) if scores else 0.0,
+            "mean_score": float(total / len(scores)) if scores else 0.0,
+            "unknown": sum(1 for r in records if r["char"] == "?"),
+            "glyphs": records}
+
+
+def read_text(img, roi, font="auto", snap=True):
+    """Read the text lines in roi with the monospaced font, snapping to the
+    dark label boxes inside roi first (Cards tooltips and similar panels).
+
+    With snap, each label box found by label_boxes() is read inset by
+    LABEL_INSET; if no box is found, roi itself is read and `snapped` is
+    False. font is "large", "small" or "auto" (both, keeping the read with
+    fewer "?", then the higher mean glyph score). Anything else raises
+    ValueError.
+
+    Returns a dict: text (lines joined with "\\n"), worst_score, unknown (the
+    number of "?"), snapped, rect (roi as given), and lines; each line has
+    text, font, worst_score, box (the screen area read) and glyphs. Each
+    glyph record has x, char, score, best, second, second_score and margin
+    (score - second_score); `second` is the best different character.
+
+    A "?" usually means the crop, not the font, so tighten the rectangle
+    first. A wrong character can score above MIN_SCORE, so look at `margin`
+    as well, though a letter with no template at all can still win by a
+    clear margin.
+    """
+    if font not in ("auto",) + FONTS:
+        raise ValueError(f"font: expected 'auto', 'large' or 'small', got {font!r}")
+    rect = _rect_list(roi)
+    empty = {"text": "", "worst_score": 0.0, "unknown": 0, "snapped": False,
+             "rect": rect, "lines": []}
+    box = _clamped_roi(img, roi)
+    if box is None:
+        return empty
+    boxes = label_boxes(img, roi) if snap else []
+    regions = []
+    if boxes:
+        for bx1, by1, bx2, by2 in boxes:
+            x1, y1 = bx1 + LABEL_INSET[0], by1 + LABEL_INSET[1]
+            x2, y2 = bx2 - LABEL_INSET[2], by2 - LABEL_INSET[3]
+            if x2 <= x1 or y2 <= y1:
+                continue
+            for ly1, ly2 in text_lines(img, (x1, y1, x2, y2)):
+                regions.append((x1, ly1, x2, ly2))
+        snapped = True
+    else:
+        x1, y1, x2, y2 = box
+        for ly1, ly2 in text_lines(img, (x1, y1, x2, y2)):
+            regions.append((x1, ly1, x2, ly2))
+        snapped = False
+    fonts = FONTS if font == "auto" else (font,)
+    lines = []
+    for region in regions:
+        details = [_line_detail(img, region, f) for f in fonts]
+        picked = (details[0] if len(details) == 1
+                  else min(details, key=lambda d: (d["unknown"], -d["mean_score"])))
+        lines.append({"text": picked["text"], "font": picked["font"],
+                      "worst_score": picked["worst_score"],
+                      "box": [int(v) for v in region], "glyphs": picked["glyphs"]})
+    scores = [g["score"] for line in lines for g in line["glyphs"]]
+    return {"text": "\n".join(line["text"] for line in lines),
+            "worst_score": float(min(scores)) if scores else 0.0,
+            "unknown": sum(1 for line in lines for g in line["glyphs"] if g["char"] == "?"),
+            "snapped": snapped, "rect": rect, "lines": lines}
