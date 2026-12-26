@@ -27,6 +27,34 @@ Local, unversioned changes (`config/user_workflows.json`,
   `look options` was found in the bot logs still on disk. Not run live; needs a
   bot restart.
 
+### `assumed_max` recorded as an inference, with the row that contradicts it
+
+- Docs only. The 20:08 Archaeology read was the first with PR #190's row names
+  live: `engine_upgrades` 30 rows against 4 at 19:45, `assumed_max` 21 rows
+  against none, failures 28 -> 3 (two popup OCR slips plus
+  `upgrade row 20 not read`). The suppression cascade from five unidentified
+  rows is gone.
+- The same read asserts row 39 ("Ability Insta Chance +0.3% / Max Stamina +4")
+  is maxed at 20/20, and the stats popup disagrees: instacharge 3.90% is 13
+  levels, max stamina 463 is reproduced exactly only at level 3, and 13
+  overshoots stamina by 68. Unresolved; nothing buys row 39, and
+  `tools/arch_optimizer.py` is calibrated against the popup, not against
+  `assumed_max`.
+- [ARCHAEOLOGY.md](ARCHAEOLOGY.md) now says so where "Hidden rows" is
+  described, so a later reader does not take `complete: true` for ground truth.
+- The inference reaches `--from-game` (CodeRabbit on PR #202):
+  `engine_upgrades` does not separate read levels from assumed ones, so
+  importing the 20:08 read sets row 39 to 20 and overwrites the calibrated 3.
+  Verified: `--from-game-path` on that read reports a max stamina mismatch
+  (engine 579, game 463) and `--set 39=3` removes exactly that mismatch.
+- Also recorded: the stats popup can be captured mid-ability. Between the
+  19:45 and 20:08 reads only damage (342 -> 453), crit damage (3.01 -> 4.96)
+  and current stamina changed, with nothing bought in between, so a
+  mid-ability read shows those two as mismatches and nothing else.
+- Verified: the figures above are from
+  `temp/archaeology/arch_20261226_200822.json` on the live bot (read-only); no
+  code changed and no test was affected.
+
 ### The prestige records the run's final contract count
 
 - Owner 2026-12-26 ("Yes. Add it.", to the session that added
@@ -86,6 +114,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_archaeology`, `tests.test_arch_plan`, `tests.test_arch_optimizer`
   OK. No live `arch_read` yet; needs a bot restart.
 * **Not covered.** No card has been seen at silver and at another level.
+
+### Agent jobs: `probe --unknown` and `--cut` turn a look into templates
+
+* **Change.** `probe --unknown GRID --against DIR` lists the cells of a grid
+  that score under 0.95 against every template in a folder, with their two
+  nearest names. `probe --cut RECT --as NAME` saves a rectangle as
+  `images/NAME.png` with a line in `provenance.tsv` beside it. The caller's CLI
+  reads and writes the files, never the bot, so the LAN API cannot write into
+  the repo; the live bot's checkout is refused. This completes step 1 of
+  [Agent Jobs v2](AGENT_JOBS_V2.md).
+* **Limit, accepted by the Archaeology session.** A template belongs to one
+  card at one level. When a card is gilded it becomes unknown, with its own
+  name as the nearest in the cases measured, until it is cut again.
+* **Verified.** On the recorded card row: with 12 cards cut, exactly the other
+  3 are unknown; with all 15, none is, also on a second frame (lowest score
+  0.997). An older frame with com1 at another level scores 0.82 and stays
+  unknown. 15 cells against 15 templates take about 30 ms. Offline only; needs
+  a bot restart. No card templates are added here; `arch_read` gets its own
+  from `tools/cut_arch_cards.py` in a separate PR.
 
 ### Agent jobs: a job can read text, and `run` takes its steps directly
 
@@ -231,6 +278,40 @@ Local, unversioned changes (`config/user_workflows.json`,
   1.0 on Digsite frames and at most 0.454 on 29 frames of the other tabs -
   but the multi-tap window it pointed at was real and is what `TAP_WINDOW_S`
   now bounds.
+* **Follow-up, tools and tests only.** `summarise` also reports a `strict`
+  block: `TAP_GAP_S` counts the seconds just after a crosshair goes as
+  "tapping", so a few idle seconds land in the tapping bucket at every
+  boundary, which can only dilute the excess towards zero and therefore biases
+  towards "the taps are free" - the answer under test. The strict pass counts
+  an interval as tapping only when a crosshair went away inside it and as idle
+  only when none went away within `TAP_GAP_S`. On the 3/s-against-1/s fixture
+  the loose pass reads 1.54 and the strict pass the true 2.0. Disagreement
+  between the two passes on the live recording means the conclusion depends on
+  the windowing and neither number is the answer. The strict pass tests the
+  whole interval against each tap window rather than its end alone: a gap in
+  readable frames (a tooltip, a frame off the Digsite) makes one interval that
+  spans a boundary, and judging it by its end put tap-contaminated seconds in
+  the strict idle baseline - which shrinks the excess, biasing towards "free"
+  again (CodeRabbit on PR #201; revert-checked). (Prompted by the Archaeology
+  session's point that a load *transition* mid-recording lands as a rate
+  difference exactly where the cost of a tap is being looked for; the 30 s on /
+  30 s off interleaving already spreads any drift over both arms.)
+* **Per-stretch readings (before the recording, not after).** `summarise` also
+  reports `stretches`: one row per run of consecutive tapping or idle
+  intervals - the owner's 30 s on / 30 s off x 3 gives six - each with the
+  stamina and both clocks at its start and end, and `paired`, which compares
+  tapping stretch 1 against idle stretch 1, 2 against 2 and 3 against 3. Three
+  paired differences survive drift that one pooled difference does not, because
+  drift falls on both halves of a pair but on only one arm of a pool;
+  `all_agree_on_sign` false means the pairs contradict each other and the
+  pooled number never meant anything. Segmenting uses the loose
+  classification and the rates come from the strict one: segmenting strictly
+  would cut a tapping block into alternating slivers, since only the intervals
+  a crosshair actually vanished in count as strict tapping. On a simulated
+  3/s-against-1/s protocol the pooled loose reading is 1.78, the pooled strict
+  1.91 and the three pairs 2.0, 1.87 and 1.87 against a true 2.0. This could
+  not have been retrofitted: the stretch boundaries are unrecoverable from a
+  pooled total once the frames are captured.
 * **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
   tests.test_digsite_record tests.test_archaeology tests.test_arch_plan
   tests.test_stuck_guard tests.test_workflow_engine tests.test_workflow_safety

@@ -888,6 +888,46 @@ stats tell. Rows not seen yet are matched by a loose pattern and marked in
 "unidentified" with its text and level box, to be added to `ROWS` in
 `features/archaeology.py`.
 
+**`assumed_max` is an inference, not a reading, and row 39 is the first case
+where the game contradicts it** (2026-12-26 20:08, the first read with PR #190's
+row names live). That read carried 30 rows in `engine_upgrades` against 4 at
+19:45, 21 rows in `assumed_max` against none, and 3 failures against 28 (two
+popup OCR slips, `'Dltra Crit Chance'` and `'Hltra Crit Damage'`, plus
+`upgrade row 20 not read`). Among the 21 is row 39, "Ability Insta Chance
++0.3% / Max Stamina +4", at 20/20 - and the stats popup disagrees: instacharge
+3.90% is 13 levels, while max stamina 463 is reproduced exactly only with row 39
+at 3, and 13 overshoots it by 68. One of three things is wrong: the engine's
+effect for that row, the "unlocked but not on screen means maxed" inference for
+it, or which row supplies the instacharge. None is resolved. Nothing buys row
+39, so the bot is unaffected. Fixing the row naming did not make the inference
+true; it removed what had been suppressing a wrong answer, so read
+`complete: true` as "nothing failed", never as ground truth.
+
+**This reaches `--from-game`, which is the trap** (CodeRabbit on PR #202).
+`profile_from_game` builds `UPGRADES` from `engine_upgrades`, and
+`engine_upgrades` contains the assumed levels as well as the read ones - it does
+not distinguish them. `apply_profile` merges, so rows the read missed keep their
+hand-set value, but row 39 is *in* the read at 20 and therefore overwrites the
+calibrated 3. Any `--from-game` run on a read taken after 2026-12-26 20:08 thus
+simulates instacharge and max stamina at level 20, and `check` reports the
+stamina mismatch against the popup rather than the exact match the hand-set
+profile gives. Until the import can tell a read level from an inferred one,
+either use the hand-set profile for anything that depends on stamina, or pass
+`--set 39=3` alongside `--from-game`. The figures in this file's optimization
+sections were computed with the hand-set profile.
+
+**The popup can be read mid-ability, and then two of its values are inflated.**
+The 19:45 and 20:08 reads of 2026-12-26 differ in exactly three popup values:
+damage 342 -> 453 (x1.325), crit damage 3.01 -> 4.96 (+1.95) and current
+stamina. Max stamina, armour penetration, crit chance, every mod chance and
+gain and both crosshair values are identical. Nothing was bought between them,
+so the difference is an ability that was running when the second popup was
+captured (row 18 is Enrage, damage and cooldown). Calibrating against a read
+taken mid-ability therefore shows damage and crit damage as mismatches and
+nothing else; the 20 of 22 exact match recorded above comes from the 19:45
+read, which was taken with nothing active. Before concluding the engine is
+wrong, check whether only those two moved.
+
 **Rows from stage 17 on** (PR `arch-read-legendary`, 2026-12-20). The wiki's
 Ascension 0 table (oldid 35056) gives the unlocks. Rows 28-31 were read in
 game after stage 20 (live frames 2026-12-20 13:55; their cards read as
