@@ -57,7 +57,7 @@ RUNNING_STATES = ("queued", "running")
 CALLABLE_WORKFLOWS = ("arch_read", "currency_panel", "stats_export")
 
 STEP_TYPES = ("goto", "tap_named", "tap_seen", "tap", "capture", "read_text", "scroll_capture",
-              "scroll_top", "call_workflow", "wait", "wait_stable")
+              "scroll_top", "scroll_until", "call_workflow", "wait", "wait_stable")
 
 # `tap_seen` (docs/AGENT_JOBS.md "Tapping something new"): tap a rectangle the
 # agent framed in an earlier capture, if that rectangle is still there.
@@ -113,6 +113,18 @@ SCROLL_TOP_EDGE_PX = 3               # thumb top within this of a list top
 SCROLL_TOP_STILL_PX = 2              # both thumb ends within this after one more drag
 SCROLL_TOP_STILL_VIEWS = 2           # still views in a row without a thumb
 SCROLL_MARKER_S = 2.5                # the new-floor banner hides a page marker for about 1 s
+# `scroll_until` (docs/AGENT_JOBS_V2.md 4.5): drag a list until a condition
+# matches inside the list area, or the list is seen to its end.
+SCROLL_UNTIL_KEYS = {"type", "toward", "found", "absent", "max_drags", "name", "why"}
+UNTIL_CONDITION_KEYS = {"capture", "rect"}
+SCROLL_UNTIL_TOWARD = ("bottom", "top")
+SCROLL_UNTIL_DRAGS = 12                # default max_drags
+SCROLL_UNTIL_MAX_DRAGS = 20
+SCROLL_UNTIL_MAX_CONDITIONS = 4
+SCROLL_UNTIL_STILL_VIEWS = 2           # still views in a row stop as no_movement
+SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
+SCROLL_UNTIL_DRAG_PX = 500             # slow drag in both directions; travel not measured live
+SCROLL_UNTIL_DRAG_MS = 1500
 
 _lock = threading.Lock()
 _jobs = {}                           # id -> record (newest last)
@@ -161,7 +173,8 @@ def validate(job):
     if len(steps) > MAX_STEPS:
         _fail(f"steps: at most {MAX_STEPS} per job")
     checked = []
-    where = {"page": None, "tab": None}   # the page, and the tab tapped on it
+    where = {"page": None, "tab": None,
+             "capture_names": set(), "until_names": set()}   # the page, tab, and names already made
     for i, step in enumerate(steps):
         _validate_step(step, f"steps[{i}]", where, checked)
     waits = _job_waits(checked)
@@ -337,7 +350,7 @@ def _check_place(page, point, field):
                   f"no_tap and set body=\"mapped\" in config/screens.py for '{page}'")
 
 
-def _validate_tap(step, where_text, page):
+def _validate_tap(step, where_text, page, state=None):
     """One `tap` step (docs/AGENT_JOBS_V2.md 4.1): anchor, at and verify."""
     _tap_page(page, where_text)
     _no_unknown_keys(step, TAP_KEYS, where_text)
@@ -362,9 +375,12 @@ def _validate_tap(step, where_text, page):
             "capture": _capture_ref(anchor.get("capture"), f"{where_text}.anchor.capture"),
             "rect": _rect(anchor.get("rect"), f"{where_text}.anchor.rect"),
         }
+        _check_until_reference(anchor_clean["capture"],
+                               f"{where_text}.anchor.capture", state)
         source_capture = anchor_clean["capture"]
     elif step.get("capture") not in (None, ""):
         source_capture = _capture_ref(step.get("capture"), f"{where_text}.capture")
+        _check_until_reference(source_capture, f"{where_text}.capture", state)
         clean["capture"] = source_capture
     at = None
     if step.get("at") not in (None, ""):
@@ -410,6 +426,83 @@ def _validate_tap(step, where_text, page):
     return clean
 
 
+def _until_conditions(value, field, state=None):
+    """The found/absent conditions of one `scroll_until` step (4.5): 1 to 4
+    pictures, each a capture and a rectangle."""
+    if not isinstance(value, list):
+        _fail(f"{field}: expected a list of 1 to {SCROLL_UNTIL_MAX_CONDITIONS} conditions")
+    if not 1 <= len(value) <= SCROLL_UNTIL_MAX_CONDITIONS:
+        _fail(f"{field}: expected 1 to {SCROLL_UNTIL_MAX_CONDITIONS} conditions")
+    out = []
+    for index, cond in enumerate(value):
+        where = f"{field}[{index}]"
+        if not isinstance(cond, dict):
+            _fail(f"{where}: expected an object")
+        _no_unknown_keys(cond, UNTIL_CONDITION_KEYS, where)
+        if "capture" not in cond:
+            _fail(f"{where}.capture: required")
+        if "rect" not in cond:
+            _fail(f"{where}.rect: required")
+        capture = _capture_ref(cond.get("capture"), f"{where}.capture")
+        rect = _rect(cond.get("rect"), f"{where}.rect")
+        _check_until_reference(capture, f"{where}.capture", state)
+        from core import scrollbar
+        limit = scrollbar.THUMB_COLUMNS[0]
+        if rect[2] > limit:
+            _fail(f"{where}.rect: right edge x2={rect[2]} is beyond the list area "
+                  f"(x < {limit}); a match there never happens and would read as 'not there'")
+        out.append({"capture": capture, "rect": rect})
+    return out
+
+
+def _check_until_reference(ref, field, state):
+    """A bare name of an earlier scroll_until is its saved frame, not a condition."""
+    if (isinstance(state, dict) and "/" not in ref
+            and ref in state.get("until_names", ())):
+        _fail(f"{field}: '{ref}' is the scroll_until's saved frame name, not a condition "
+              "capture; use the capture of the condition")
+
+
+def _check_until_name(name, field, state):
+    """A scroll_until may not reuse an earlier capture name in the same job."""
+    if isinstance(state, dict) and name in state.get("capture_names", ()):
+        _fail(f"{field}: '{name}' is already a capture name in this job; the "
+              "scroll_until would save another capture under it and shadow it; "
+              "choose another name")
+
+
+def _register_names(kind, clean, state):
+    if kind in ("capture", "read_text"):
+        state["capture_names"].add(clean["name"])
+    elif kind == "scroll_until":
+        state["capture_names"].add(clean["name"])
+        state["until_names"].add(clean["name"])
+    elif kind == "scroll_capture":
+        for frame_no in range(1, clean["max_frames"] + 1):
+            state["capture_names"].add(f"{clean['name']}-{frame_no}")
+
+
+def _validate_scroll_until(step, where_text, clean, state=None):
+    """One `scroll_until` step (docs/AGENT_JOBS_V2.md 4.5)."""
+    _no_unknown_keys(step, SCROLL_UNTIL_KEYS, where_text)
+    toward = step.get("toward")
+    if not isinstance(toward, str) or toward.strip().lower() not in SCROLL_UNTIL_TOWARD:
+        _fail(f"{where_text}.toward: expected 'bottom' or 'top'")
+    clean["toward"] = toward.strip().lower()
+    why = str(step.get("why") or "").strip()[:120]
+    if not why:
+        _fail(f"{where_text}.why: say what this search is for; it goes in the log")
+    clean["why"] = why
+    if "found" not in step:
+        _fail(f"{where_text}.found: required")
+    clean["found"] = _until_conditions(step.get("found"), f"{where_text}.found", state)
+    if step.get("absent") not in (None, ""):
+        clean["absent"] = _until_conditions(step.get("absent"), f"{where_text}.absent", state)
+    clean["max_drags"] = int(_number(step.get("max_drags"), f"{where_text}.max_drags",
+                                     1, SCROLL_UNTIL_MAX_DRAGS, SCROLL_UNTIL_DRAGS))
+    return clean
+
+
 def _validate_step(step, where_text, where, out):
     """Check one step and add it to `out`. `where` carries the page the job is
     on and the tab it last tapped there, so a later step can be named after
@@ -438,6 +531,7 @@ def _validate_step(step, where_text, where, out):
     elif kind == "tap_seen":
         _tap_page(page, where_text)
         clean["capture"] = _capture_ref(step.get("capture"), f"{where_text}.capture")
+        _check_until_reference(clean["capture"], f"{where_text}.capture", where)
         clean["rect"] = rect = _rect(step.get("rect"), f"{where_text}.rect")
         clean["at"] = _tap_point(step.get("at"), rect, f"{where_text}.at")
         clean["why"] = str(step.get("why") or "").strip()[:120]
@@ -448,7 +542,7 @@ def _validate_step(step, where_text, where, out):
                                                anchor=False, kind="tap_seen")
         _check_place(page, clean["at"], where_text)
     elif kind == "tap":
-        clean = _validate_tap(step, where_text, page)
+        clean = _validate_tap(step, where_text, page, where)
     elif kind == "capture":
         clean["name"] = _text(step.get("name") or where["tab"] or page or "frame",
                               f"{where_text}.name")
@@ -463,7 +557,7 @@ def _validate_step(step, where_text, where, out):
         clean["font"] = font
         clean["name"] = _text(step.get("name") or where["tab"] or page or "text",
                               f"{where_text}.name")
-    elif kind in ("scroll_capture", "scroll_top"):
+    elif kind in ("scroll_capture", "scroll_top", "scroll_until"):
         if page is None:
             _fail(f"{where_text}: a scroll needs a `goto` before it")
         entry = screens.get(page)
@@ -472,6 +566,14 @@ def _validate_step(step, where_text, where, out):
                   + (f" ({entry['note']})" if entry["note"] else ""))
         if kind == "scroll_top":
             _no_unknown_keys(step, {"type"}, where_text)
+        elif kind == "scroll_until":
+            # Named after where the job is, like scroll_capture: its matched
+            # or last frame is saved under this name.
+            _validate_scroll_until(step, where_text, clean, where)
+            name = _text(step.get("name") or where["tab"] or page,
+                         f"{where_text}.name")
+            _check_until_name(name, f"{where_text}.name", where)
+            clean["name"] = name
         else:
             # Named after where the job is, not where it came in: after
             # `tap_named idols` the frames are "idols-1", not "archaeology-1"
@@ -491,6 +593,7 @@ def _validate_step(step, where_text, where, out):
     elif kind == "wait_stable":
         clean["timeout_s"] = _number(step.get("timeout_s"), f"{where_text}.timeout_s", 0.1, 10, 2.0)
     out.append(clean)
+    _register_names(kind, clean, where)
 
 
 # ------------------------------------------------------------------- storage
@@ -743,6 +846,16 @@ class JobStop(Exception):
     """A job ended early: cancelled, out of time, or a step could not run."""
 
 
+class _Stopped(Exception):
+    """A scroll_until answered the job: later steps do not run. `status` is
+    "done" (found false: the list was seen to its end) or "inconclusive"
+    (found null: the list was not seen to its end)."""
+
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
 def _save_png(record, index, name, img):
     from core.screen_cache import encode_png_srgb
     path = _job_dir(record["id"]) / f"{index:02d}_{name}.png"
@@ -843,6 +956,13 @@ def _anchor_problem(detail, min_score, unique_margin, why):
     return None
 
 
+def _until_problem(detail, label, why):
+    """The refusal text for one `scroll_until` condition's match, or None.
+    The same uniqueness and threshold rule as an anchor, named by condition."""
+    problem = _anchor_problem(detail, SEEN_THRESHOLD, SEEN_UNIQUE_MARGIN, why)
+    return f"{label}: {problem}" if problem else None
+
+
 def _seen_unique_problem(detail, unique_margin, why):
     """The refusal text when a tap_seen rectangle matches twice, or None."""
     second = detail.get("second") or {}
@@ -881,6 +1001,14 @@ class _Run:
             raise JobStop("cancelled")
         if time.monotonic() > self.deadline:
             raise JobStop(f"out of time (max_s {self.record['job']['max_s']:.0f})")
+
+    def _check_after_stop(self, number, step):
+        """A scroll_until answered, but the job still checks cancel and time."""
+        try:
+            self.check()
+        except JobStop:
+            self.record["failed_step"] = f"{number} ({step['type']})"
+            raise
 
     def _send_tap(self, x, y):
         """Every tap a step decides on. Checked again here: finding the place
@@ -1333,7 +1461,7 @@ class _Run:
         if self.confirmed and not self._page_marker_found(img):
             img, back = self.poll(self._page_marker_found, SCROLL_MARKER_S)
             if not back:
-                raise JobStop(f"left page '{self.page}' while scrolling to the top")
+                raise JobStop(f"left page '{self.page}' while scrolling")
         return img
 
     def _scroll_to_top(self):
@@ -1364,16 +1492,12 @@ class _Run:
         tops = entry.get("list_tops") or ()
         area = entry["scroll"]
 
-        def at_a_top(seen):
-            return any(abs(seen[0] - y) <= SCROLL_TOP_EDGE_PX and seen[1] - seen[0] >= height
-                       for y, height in tops)
-
-        drags, candidate, still, stuck = 0, None, 0, 0
+        drags, still, stuck = 0, 0, 0
         previous = self._list_frame()
         thumb = scrollbar.thumb(previous, track)
         last = thumb                 # the reading before this drag, None if unreadable
-        if thumb is not None and at_a_top(thumb):
-            candidate = thumb        # already there: one confirming drag is enough
+        seeker = _TopSeeker(tops)
+        seeker.see(thumb)            # already there: one confirming drag is enough
         while drags < SCROLL_TOP_DRAGS:
             self.check()         # cancel and the time limit before every drag
             if not scroll("down", area=area, distance=SCROLL_TOP_DRAG_PX,
@@ -1386,17 +1510,17 @@ class _Run:
             if seen is not None:
                 stuck = stuck + 1 if _same_thumb(last, seen) else 0
                 thumb = last = seen
-                at_top = at_a_top(seen)
-                if at_top and _same_thumb(candidate, seen):
+                at_top = _at_list_top(seen, tops)
+                if seeker.see(seen):
                     return {"at_top": True, "why": "thumb", "drags": drags,
                             "thumb": [seen[0], seen[1]]}
                 if stuck >= SCROLL_TOP_STILL_DRAGS and not at_top:
                     return {"at_top": False, "why": "not moving", "drags": drags,
                             "thumb": [seen[0], seen[1]]}
-                candidate = seen if at_top else None
                 still, previous = 0, img
                 continue      # a thumb seen: the still-view rule does not apply
-            candidate, last, stuck = None, None, 0
+            seeker.see(None)
+            last, stuck = None, 0
             still = still + 1 if _same_view(previous, img) else 0
             previous = img
             if still >= SCROLL_TOP_STILL_VIEWS or (thumb is None and drags >= SCROLL_TOP_BLIND_DRAGS):
@@ -1415,6 +1539,147 @@ class _Run:
         if result["at_top"] is not True:
             raise JobStop(f"the top of the list was not confirmed ({result['why']}); "
                           "what follows relies on it")
+
+    def _until_conditions(self, step, frame):
+        """Cut and check every scroll_until condition's patch once."""
+        conditions = []
+        for group in ("found", "absent"):
+            for index, cond in enumerate(step.get(group, ())):
+                label = f"{group}[{index}]"
+                patch = self._patch(cond["capture"], cond["rect"])
+                gray, problem = _tap_patch_gray(patch, cond["rect"], label, step["why"])
+                if problem:
+                    self._refused(frame, step)
+                    raise JobStop(problem)
+                conditions.append({"group": group, "label": label,
+                                   "rect": cond["rect"], "gray": gray})
+        return conditions
+
+    def _until_match(self, frame, conditions, roi, step):
+        """The first scroll_until condition matching in the list area, found
+        before absent. Not unique refuses, as an anchor does."""
+        from core.vision import find_template_detail
+        x1, y1, x2, y2 = roi
+        for cond in conditions:
+            detail = find_template_detail(frame, cond["gray"], roi=roi,
+                                          threshold=SEEN_THRESHOLD)
+            if not detail["found"]:
+                continue
+            best = detail["best"]
+            box = [best["x"], best["y"], best["x"] + best["w"], best["y"] + best["h"]]
+            if not (box[0] >= x1 and box[1] >= y1 and box[2] <= x2 and box[3] <= y2):
+                continue         # partly outside the list area does not count
+            problem = _until_problem(detail, cond["label"], step["why"])
+            if problem:
+                self._refused(frame, step)
+                raise JobStop(problem)
+            return {"group": cond["group"], "label": cond["label"], "box": box,
+                    "score": round(float(detail["score"]), 3)}
+        return None
+
+    def scroll_until(self, step):
+        """Drag a list toward one end until a condition matches on a frame, or
+        the list is seen to its end (docs/AGENT_JOBS_V2.md 4.5)."""
+        from core import scrollbar
+        from core.list_motion import list_motion
+        entry = screens.get(self.page)
+        track = entry.get("track")
+        tops = entry.get("list_tops") or ()
+        area = entry["scroll"]
+        toward = step["toward"]
+        roi = _list_area(self.page)
+        area_height = roi[3] - roi[1]
+        tallest = max((cond["rect"][3] - cond["rect"][1]
+                       for group in ("found", "absent")
+                       for cond in step.get(group, ())), default=0)
+
+        img = self._list_frame()
+        conditions = self._until_conditions(step, img)
+        first_thumb = scrollbar.thumb(img, track)
+        from_end = (_at_list_top(first_thumb, tops) if toward == "bottom"
+                    else _at_list_end(first_thumb, track))
+        covered = True
+        seeker = _TopSeeker(tops) if toward == "top" else None
+        if seeker is not None:
+            seeker.see(first_thumb)
+        previous, drags, still = img, 0, 0
+
+        def record_answer(found, matched, box, score, stopped_by, frame):
+            path = self.keep(step["name"], frame)
+            result = {"type": "scroll_until", "step": self.step_number,
+                      "name": step["name"], "found": found, "matched": matched,
+                      "box": box, "score": score, "stopped_by": stopped_by,
+                      "drags": drags, "from_end": from_end, "covered": covered}
+            self.record["results"].append(result)
+            line = f"[JOB] scroll_until {step['name']}: found {_json_word(found)}"
+            if matched:
+                line += f" ({matched} box {box} score {score})"
+            line += (f", stopped_by {_json_word(stopped_by)}, {drags} drag(s)"
+                     f", from_end {_json_word(from_end)}, covered {_json_word(covered)}"
+                     f" -> {path}: {step['why']}")
+            self.log(line)
+            return result
+
+        def answer_match(match, frame):
+            if match["group"] == "found":
+                record_answer(True, match["label"], match["box"], match["score"],
+                              None, frame)
+                return
+            record_answer(False, match["label"], match["box"], match["score"],
+                          "absent", frame)
+            raise _Stopped("done")    # absent: the list does not hold it
+
+        match = self._until_match(img, conditions, roi, step)    # before any drag
+        if match is not None:
+            answer_match(match, img)
+            return
+
+        while drags < step["max_drags"]:
+            self.check()         # cancel and the time limit before every scroll_until drag
+            from core.scroll import scroll
+            direction = "up" if toward == "bottom" else "down"
+            if not scroll(direction, area=area, distance=SCROLL_UNTIL_DRAG_PX,
+                          duration_ms=SCROLL_UNTIL_DRAG_MS):
+                raise JobStop(f"a scroll failed while moving toward the {toward} of the list")
+            drags += 1
+            self.io["sleep"](SCROLL_TOP_SETTLE_S)
+            img = self._list_frame()
+            state = _list_state(previous, img, track)
+            if state == "moved" and covered:
+                distance = list_motion(previous, img, roi, toward)
+                if (distance is None or distance <= 0
+                        or distance + tallest > area_height):
+                    covered = False
+            match = self._until_match(img, conditions, roi, step)
+            if match is not None:
+                answer_match(match, img)
+                return
+
+            stopped_by = None
+            if toward == "bottom" and track is not None and state == "end":
+                stopped_by = "end_of_list"
+            elif toward == "top" and seeker.see(
+                    scrollbar.thumb(img, track) if track is not None else None):
+                stopped_by = "end_of_list"
+            if stopped_by is None:
+                # On a page without a track, alike views are "end" in
+                # _list_state; here they are still views, never the end.
+                if state in ("still", "end"):
+                    still += 1
+                    if still >= SCROLL_UNTIL_STILL_VIEWS:
+                        stopped_by = "no_movement"
+                else:
+                    still = 0
+            if stopped_by == "end_of_list":
+                found = False if (from_end and covered) else None
+                record_answer(found, None, None, None, "end_of_list", img)
+                raise _Stopped("done" if found is False else "inconclusive")
+            if stopped_by == "no_movement":
+                record_answer(None, None, None, None, "no_movement", img)
+                raise _Stopped("inconclusive")
+            previous = img
+        record_answer(None, None, None, None, "max_drags", img)
+        raise _Stopped("inconclusive")    # max_drags: no match was seen
 
     def scroll_capture(self, step):
         from core.scroll import scroll
@@ -1481,6 +1746,7 @@ class _Run:
         doers = {"goto": self.goto, "tap_named": self.tap_named, "tap_seen": self.tap_seen,
                  "tap": self.tap, "capture": self.capture, "read_text": self.read_text,
                  "scroll_capture": self.scroll_capture, "scroll_top": self.scroll_top,
+                 "scroll_until": self.scroll_until,
                  "call_workflow": self.call_workflow,
                  "wait": self.wait, "wait_stable": self.wait_stable}
         for number, step in enumerate(self.record["job"]["steps"], 1):
@@ -1490,6 +1756,14 @@ class _Run:
             self.step_number = number
             try:
                 doers[step["type"]](step)
+            except _Stopped as stop:
+                self.record["steps_done"] = number
+                remaining = len(self.record["job"]["steps"]) - number
+                if remaining:
+                    self.log(f"[JOB] scroll_until answered at step {number}; "
+                             f"{remaining} later step(s) do not run")
+                self._check_after_stop(number, step)
+                raise stop
             except JobStop as stop:
                 self.record["failed_step"] = f"{number} ({step['type']})"
                 raise stop
@@ -1518,6 +1792,49 @@ def _same_thumb(a, b):
         abs(x - y) <= SCROLL_TOP_STILL_PX for x, y in zip(a, b))
 
 
+def _at_list_top(seen, tops):
+    """Is this thumb at one of the page's list tops for its height?"""
+    return seen is not None and any(
+        abs(seen[0] - y) <= SCROLL_TOP_EDGE_PX and seen[1] - seen[0] >= height
+        for y, height in (tops or ()))
+
+
+def _at_list_end(seen, track):
+    """Is this thumb at the bottom of its track?"""
+    return (seen is not None and track is not None
+            and seen[1] >= int(track[1]) - 1 - SCROLL_TOP_EDGE_PX)
+
+
+class _TopSeeker:
+    """The top-of-list confirmation rule shared by `_scroll_to_top` and
+    `scroll_until` toward "top": the thumb at one of the page's list_tops,
+    then one more view that leaves both ends of the thumb within
+    SCROLL_TOP_STILL_PX (at the edge the bar is clipped, so its top alone
+    reaches the edge slightly early). Call `see` on the starting view to seed
+    the candidate; it is confirmed only on a later view after a drag."""
+
+    def __init__(self, tops):
+        self.tops = tuple(tops or ())
+        self.candidate = None
+
+    def see(self, seen):
+        at_top = _at_list_top(seen, self.tops)
+        confirmed = at_top and _same_thumb(self.candidate, seen)
+        if not confirmed:
+            self.candidate = seen if at_top else None
+        return confirmed
+
+
+def _list_area(page):
+    """The rectangle a scroll_until match may lie in: x 0 up to the scrollbar
+    thumb's first column, y the page's track (or y 150-1390 without one)."""
+    from core import scrollbar
+    entry = screens.get(page) or {}
+    track = entry.get("track")
+    y1, y2 = track if track else SCROLL_UNTIL_NO_TRACK_Y
+    return [0, int(y1), scrollbar.THUMB_COLUMNS[0], int(y2)]
+
+
 def _list_state(previous, img, track):
     """What the drag between two frames did: "moved", "end" or "still".
 
@@ -1535,7 +1852,7 @@ def _list_state(previous, img, track):
         return "still" if _same_view(previous, img) else "moved"
     if not _same_thumb(was, now):
         return "moved"
-    return "end" if now[1] >= track[1] - 1 - SCROLL_TOP_EDGE_PX else "still"
+    return "end" if _at_list_end(now, track) else "still"
 
 
 def _json_word(value):
@@ -1584,6 +1901,8 @@ def run_one(io, log):
         run.go()
     except _Yield as yielded:
         status, error = "queued", f"gave way to an urgent workflow at step {yielded.args[0]}"
+    except _Stopped as stopped:
+        status, error = stopped.status, None
     except JobStop as stop:
         status, error = ("cancelled" if str(stop) == "cancelled" else "failed"), str(stop)
     except Exception as exc:         # never let a job break the workflow engine

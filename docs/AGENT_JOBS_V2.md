@@ -1,7 +1,7 @@
 # Agent Jobs v2 — ad-hoc instrumentation (spec, partly built)
 
 Status: **reviewed; step 1 of section 11 is built, step 2 has started** (`tap`),
-**step 3 has started** (`scroll_top`), 2026-12-26. Written by the Archaeology session
+**step 3 has started** (`scroll_top`, `scroll_until`), 2026-12-27. Written by the Archaeology session
 after the first heavy use of agent jobs (reading the Archaeology card list),
 reviewed by Fable, revised to consensus. Section 12 records what the review
 changed and the one decision left to the owner. To be owned and built by a
@@ -283,66 +283,98 @@ refused as a tap source, and the full frame is not kept beside it.
 
 ### 4.5 `scroll_until` — the important one
 
-Flaky scrolling is the biggest source of failed reads, including two
-Archaeology failures today. The step takes **several conditions at once**,
-because the honest stopping rules are plural — maxed rows hide, so "it is not
-here" is a normal outcome:
+Flaky scrolling is the biggest source of failed reads. The step takes several
+conditions at once, because "it is not here" is a normal outcome. **Built
+2026-12-27** (not yet run in the game).
 
 ```json
 {"type": "scroll_until", "toward": "bottom",
- "found": [{"text": "Archaeology", "rect": [0, 150, 460, 1560]},
-           {"template": "archaeology/cards_section_tpl.png"}],
- "absent": [{"text": "Misc", "rect": [0, 150, 460, 1560]}],
- "max_drags": 8, "name": "arch_section"}
+ "found": [{"capture": "cards", "rect": [50, 708, 218, 736]}],
+ "absent": [{"capture": "cards", "rect": [50, 600, 200, 660]}],
+ "max_drags": 12, "name": "section", "why": "find the Archaeology section"}
 ```
 
-- **One predicate type, shared.** A predicate is a pure function from a frame
-  to a match or nothing, in three kinds: a capture plus rectangle, a repo
-  template, or text within a named rectangle. `wait_until` and a tap's
-  `expect` take the same objects. (Not the workflow engine's condition
-  registry, which takes workflow context and bot state.)
-- **Flat lists, no combinators.** No `any`/`all`/`not` nesting. Both lists
-  mean "any of". If both match on one frame, `found` wins.
-- **`end_of_list` and `max_drags` are the primitive's own rules and always
-  on**, never caller-supplied conditions — a caller must not be able to omit
-  end-of-list detection by leaving it out of a list.
-- **`toward: "top" | "bottom"`**, not `direction`: `core/scroll.py:31` means
-  finger movement by that word and the inversion is a trap.
-- **A dropped drag must not look like the end of the list.** This is the
-  actual flakiness. Measure displacement by matching a band of the previous
-  frame in the new one. The 18x32 signature has 50 px cells and can miss a
-  uniform list that moved one row pitch, so it is not sufficient. Measured
-  displacement also gives overlap-free stitching of scroll frames.
-- **Two consecutive zero-movement drags are not by themselves the end.** Two
-  dropped drags in a row look exactly like a list that has stopped, and the
-  two cases cannot be told apart from displacement alone. Only a positive end
-  marker (an `absent` predicate that became true, or the page's own
-  end-of-list sentinel) concludes `end_of_list`. Without one, stopping on two
-  zero drags returns **`stopped_by: "no_movement"` with status
-  `inconclusive`**, never `done`: a caller that reads "done, not found" will
-  conclude the target does not exist, and a dropped drag must not be allowed
-  to manufacture that answer. `inconclusive` is a third status beside `done`
-  and `failed`, and §5's result contract carries it.
-  **Corrected 2026-12-26: the scrollbar tells them apart.** The game draws a
-  translucent scrollbar thumb at x 887-899; compare its columns with the
-  pixels just left of it (`core/scrollbar.py`). A thumb that stays
-  at the end of its track is the end of the list. One that stays anywhere else
-  is a dropped drag, or a list whose rows stop early (Archaeology Upgrades,
-  thumb bottom about y 509 of 1360): not told apart, so not called the end. The page's track and list tops are in
-  `config/screens.py`; pages without them still cannot be told apart from
-  displacement alone.
-- **Re-check the page marker after every drag**, as the Archaeology reader
-  does.
-- The job must be able to supply the drag strip, or take the page's.
-- **Export the match box as an anchor**, or §10 item 1 cannot place its grid.
+**Decided differently from the first draft (2026-12-27):**
 
-Returns `{"found": true, "matched": "text:Archaeology", "box": [...],
-"stopped_by": null, "drags": 3, "displacement": [0, -412]}`.
+- **Conditions are pictures only**: `{"capture": ref, "rect": [x1,y1,x2,y2]}`.
+  There is no text condition and no repo-template condition. A text condition
+  would call `mono_text.read_text` over a whole list area; measured 2026-12-27
+  on Cards and Contracts captures it returns nothing, so it would report
+  "absent" for what is there. A text condition can come later for named
+  headings, once the reader can find a line inside a larger area. A template
+  condition is left to the caller: the caller sends what to compare with.
+- **`max_drags` reached is `inconclusive`**, like `no_movement`: the list was
+  not seen to its end.
 
-**When `found` is false the job stops there with status `done`** (or
-`inconclusive`, per the rule above), the result says how many steps ran, and nothing later executes. Steps anchored on a
-match that did not happen cannot run, and this is the only implicit branch the
-flat format has; it is stated here rather than left to be discovered.
+- **Step fields.** `toward` (`bottom` or `top`), `found` and `why` are required.
+  `absent` is optional. Each of `found` and `absent` is a list of 1 to 4
+  conditions. `max_drags` is 1 to 20, default 12. `name` defaults to the tab or
+  page, like `scroll_capture`. Unknown keys are refused. Conditions follow
+  `_capture_ref` and the `rect` size rules, and must lie in the list area
+  (x2 at most 888; beyond it is refused at submit). A condition or tap may not
+  use the bare name of an earlier `scroll_until` (that name is only a saved
+  frame, with no pixels yet), and a `scroll_until` name may not equal an
+  earlier capture name in the same job. The page must be scrollable by jobs
+  and follow a `goto`, as for `scroll_capture`.
+- **Flat lists, no combinators.** No `any`/`all`/`not` nesting. Both lists mean
+  "any of". Look at the current view **before the first drag**. Per frame, check
+  the page marker (`_list_frame`), then `found` in order, then `absent`; if
+  both match on one frame, `found` wins.
+- **A match is in the list area only**: x 0 to the scrollbar thumb column, y the
+  page's track (or y 150-1390 without one). Use `find_template_detail` at
+  `SEEN_THRESHOLD`, refusing a flat patch with `_tap_patch_gray` as a `tap`
+  anchor does. A second match within the margin is refused as `_anchor_problem`
+  does: the caller must frame something unique. A match partly outside the
+  list area does not count.
+- **Drags.** Both directions use a slow drag, 500 px over 1500 ms, settle
+  0.6 s (live travel not yet measured). `_list_state` decides after each:
+  - bottom: the thumb at the end of its track is `stopped_by: "end_of_list"`.
+  - top: the thumb at one of the page's `list_tops`, confirmed by one more drag,
+    is `end_of_list`. `_TopSeeker` is shared with `_scroll_to_top`; there is no
+    second copy of the rule.
+  - `still` (the thumb is not at the end, or there is no thumb and the views are
+    alike): two in a row is `no_movement`. On a page without a track, alike
+    views are **not** the end here: they are `no_movement` (scroll_capture keeps
+    its own rule).
+- `self.check()` runs before every drag (cancel and the time limit). A drag for
+  which `scroll()` is False raises JobStop.
+- **A miss must be proven.** A coasting drag can travel farther than the visible
+  list. In the 2026-12-27 01:11 Cards scan the
+  first row of the Drones section is cut off at the bottom of one frame and the
+  next frame starts at Pets: no frame shows that row whole. Every moved-thumb
+  step is checked by `core/list_motion.py`: repeated 120 px horizontal bands
+  (60 px step, x 60-600, score at least 0.9, minimum grey std 10, at least 3
+  bands agreeing within 2 px) give the distance. It is unknown when repeated
+  rows allow several distances (taking the largest was tried and gave 512 px for
+  a drag too long to measure) or when fewer than 70% of the bands still in view
+  match at it; a distance of 0 contradicts a moved thumb.
+  `covered` starts true and stays false if a moved step has no proven distance,
+  a nonpositive distance, or a distance plus the tallest condition rectangle
+  taller than the list area. `from_end` is true when the first frame showed
+  the thumb at the opposite end from the search (top for `bottom`, bottom of
+  the track for `top`; false when unreadable).
+- **Toward bottom or top** is the drag direction: `toward: "top" | "bottom"`,
+  not `direction`.
+
+- **Result, one shape in every case:**
+  `{"type": "scroll_until", "step": n, "name": ..., "found": true|false|null,
+  "matched": "found[0]"|"absent[1]"|null, "box": [x1,y1,x2,y2]|null,
+  "score": float|null, "stopped_by":
+  null|"absent"|"end_of_list"|"no_movement"|"max_drags", "drags": n,
+  "from_end": bool, "covered": bool}`.
+- **`found: true`**: the job goes on. The frame it matched on is saved under
+  `name`. A later `tap` finds the thing again with the condition's capture and
+  rect as its `anchor`; there is no new anchor form, and the saved `name` is
+  not an anchor or condition capture.
+- **`found: false`** (`stopped_by` `absent`, or `end_of_list` when both
+  `from_end` and `covered` are true): the list was seen to its end. The job
+  status is `done`, it stops here, later steps do not run, and `steps_done`
+  and the log say so. The frame at the stop is saved. An `absent` match is the
+  caller's own condition and stays false/done regardless of coverage.
+- **`found: null`** (`no_movement`, `max_drags`, or `end_of_list` without both
+  `from_end` and `covered`): job status `inconclusive`, stops here, last frame
+  saved. It is never false: "not seen" must not read as "not there".
+- A cancelled, failed or timed-out job keeps its status.
 
 Add **`scroll_top`** (drag to the top and confirm it stopped moving) as its
 own step. This is a **fix with a reproduction, not a nicety**: on 2026-12-26
@@ -428,7 +460,9 @@ it, and an exit path can be skipped by a failure or a yield.
   **Built 2026-12-26** as `run --dry-run` (probe op `dry_run`). It shares the
   run's own checks, so the two cannot disagree on a rule. It warns about every
   tap without `expect` that is followed by a read or a capture, because `expect`
-  has no default region to warn about.
+  has no default region to warn about. It also warns about a `scroll_until`
+  toward `bottom` with no `scroll_top` since the last `goto` or tap, and its
+  problem checks include the `scroll_until` name/reference and x2 bounds rules.
 
 ### 4.7 From investigation to template — the loop this serves
 
@@ -498,22 +532,32 @@ Additive to today's — `_public` already drops the job echo
  "results": [{"step": 3, "type": "read_text", "name": "card_name",
               "text": "Polychrome Tier 1 Legendary Arch Card",
               "worst_score": 0.94, "crop": "…/03_card_name.png"},
-             {"step": 5, "type": "scroll_until", "found": true,
-              "matched": "text:Archaeology", "drags": 3}],
+             {"step": 5, "type": "scroll_until", "name": "section",
+              "found": true, "matched": "found[0]", "box": [50, 708, 218, 736],
+              "score": 0.99, "stopped_by": null, "drags": 3}],
  "refusals": []}
 ```
 
 - **`status` is `done`, `failed` or `inconclusive`.** `inconclusive` is new
-  and means the job ran without error but cannot answer: §4.5's two dropped
-  drags with no end marker is the case that forces it. It exists because the
-  alternative is to report a question as answered — `done` plus
+  and means the job ran without error but cannot answer: §4.5's
+  `no_movement`, `max_drags`, or an end miss without `from_end` and `covered`
+  is the case that forces it. It exists
+  because the alternative is to report a question as answered — `done` plus
   `found: false` reads as "the target is not there", and an agent acts on
   that. A status that says "I do not know" is the only honest result when the
-  mechanism cannot distinguish an absent target from a lost drag.
+  mechanism cannot distinguish an absent target from unproven frame overlap.
+  A cancelled, failed or timed-out job keeps its own status.
+- **A `scroll_until` result** has one shape in every case: `type`, `step`,
+  `name`, `found` (`true`, `false` or `null`), `matched`, `box`, `score`,
+  `stopped_by` (`null`, `absent`, `end_of_list`, `no_movement` or `max_drags`)
+  `drags`, `from_end` and `covered`. `found: false` ends the job `done`;
+  `found: null` ends it `inconclusive`.
 - **Partial results survive a failure**: a job that fails at step 6 still
   returns what steps 1-5 produced.
 - `--quiet` prints `status`, then one `name<TAB>path` or `name<TAB>text` line
-  per result.
+  per result. A `scroll_until` result prints
+  `scroll_until<TAB>name found=... matched=... stopped_by=... drags=...
+  from_end=... covered=...`, plus `box=` and `score=` when there is a match.
 - Refusals keep today's shape, which is already right: the reason in words,
   the frame saved, the step number.
 - **Fix in passing**: a yield retry clears `captures` (`:852`) but not
@@ -683,8 +727,9 @@ prove the game.
 3. **`scroll_until` + `scroll_top` + propagation into the workflows (§8).**
    `scroll_top` and the assert-the-top rule should go first within this step:
    they have a live reproduction and four failed runs behind them.
-   **`scroll_top` built 2026-12-26; `scroll_until` and the propagation are not.**
-**
+   **`scroll_top` built 2026-12-26; `scroll_until` built 2026-12-27 with its
+   round-2 miss-proof rules (inside `list_motion`, `from_end`, `covered`, slow
+   drags); the propagation into the workflows is not.**
 4. **The job script**, after the owner's §7 decision.
 
 ## 12. Review log

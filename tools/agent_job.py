@@ -19,9 +19,11 @@ captures are. Standard library only, so plain `python3` works everywhere.
     python3 tools/agent_job.py run FILE --dry-run     check a job without submitting it
     python3 tools/agent_job.py wait ID | list | cancel ID
 
-Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
-3 still queued or running when the wait ran out (run `wait ID` later; do NOT
-submit it again), 4 the bot could not be reached or answered with an error.
+Exit codes: 0 done, 1 the job ran and failed or was inconclusive (it ran
+without error but could not answer, e.g. a list never seen to its end), 2
+refused before queueing, 3 still queued or running when the wait ran out (run
+`wait ID` later; do NOT submit it again), 4 the bot could not be reached or
+answered with an error.
 """
 import argparse
 import base64
@@ -40,7 +42,7 @@ from pathlib import Path
 DEFAULT_URL = os.environ.get("OBELISK_URL", "http://localhost:6001")
 DEFAULT_TIMEOUT_S = 100.0          # under the usual 120 s shell limit
 WAIT_CHUNK_S = 20.0
-DONE = ("done", "failed", "cancelled", "expired", "lost")
+DONE = ("done", "inconclusive", "failed", "cancelled", "expired", "lost")
 
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
 GLYPH_DOUBT = 0.10
@@ -657,6 +659,10 @@ def wait_for(args, job_id):
     state = job.get("status")
     if state == "done":
         return OK
+    if state == "inconclusive":
+        note(f"the job {job_id} was inconclusive: it ran without error but could not answer; "
+             "the result's stopped_by says why (not 'not there')")
+        return FAILED
     if state in ("failed", "cancelled", "expired", "lost"):
         return FAILED
     note(f"still {state} after {args.timeout:.0f}s: run "
@@ -683,6 +689,21 @@ def print_quiet(job):
             thumb = result.get("thumb")
             if thumb:
                 line += f" thumb={thumb[0]},{thumb[1]}"
+            print(line)
+            continue
+        if result.get("type") == "scroll_until":
+            matched = result.get("matched")
+            line = (f"scroll_until\t{result.get('name', '')} "
+                    f"found={json.dumps(result.get('found'))} "
+                    f"matched={matched if matched is not None else 'null'} "
+                    f"stopped_by={result.get('stopped_by') or 'null'} "
+                    f"drags={result.get('drags', 0)} "
+                    f"from_end={json.dumps(result.get('from_end'))} "
+                    f"covered={json.dumps(result.get('covered'))}")
+            if result.get("box"):
+                line += " box=" + ",".join(str(v) for v in result["box"])
+            if result.get("score") is not None:
+                line += f" score={result['score']}"
             print(line)
             continue
         text = str(result.get("text", "")).replace("\n", " | ")

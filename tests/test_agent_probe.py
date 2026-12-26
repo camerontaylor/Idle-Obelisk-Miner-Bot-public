@@ -1008,6 +1008,196 @@ class DryRun(ProbeTestCase):
                     self.assertEqual(error, text)
 
 
+class DryRunScrollUntil(ProbeTestCase):
+    """`run --dry-run` checks scroll_until conditions (docs/AGENT_JOBS_V2.md 4.5)."""
+
+    SECTION = [50, 708, 218, 736]
+    AMBIG = [80, 923, 153, 1029]
+    FLAT = [400, 220, 480, 280]
+    ARCH_UNIQUE = [120, 216, 220, 266]
+    ARCH_AMBIG = [300, 400, 340, 430]
+
+    def setUp(self):
+        super().setUp()
+        self.card_frame = cv2.imread(str(self.cards))
+        self.upgrade_frame = cv2.imread(str(self.upgrades))
+        self.cards_ref = f"{JOB}/cards"
+        self.upgrades_ref = f"{JOB}/upgrades"
+
+    def job(self, steps):
+        return {"by": "test", "why": "dry run", "steps": steps}
+
+    def until(self, **fields):
+        step = {"type": "scroll_until", "toward": "bottom",
+                "why": "find the section", "name": "scan",
+                "found": [{"capture": self.cards_ref, "rect": self.SECTION}]}
+        step.update(fields)
+        return step
+
+    def test_valid_conditions_are_checked_and_scroll_until_counts_as_a_capture(self):
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"}, self.until()]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertEqual(result["problems"], [])
+        self.assertEqual(result["unchecked"], [])
+        summary = next(w for w in result["warnings"] if w["step"] is None)
+        self.assertIn("1 captures", summary["text"])
+        warning = next(w for w in result["warnings"] if w["step"] == 2)
+        self.assertIn("starts where the list was left", warning["text"])
+        self.assertIn("put scroll_top before it", warning["text"])
+        # A second input class: the Upgrades page's list area is its own.
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "archaeology"},
+            self.until(found=[{"capture": self.upgrades_ref,
+                               "rect": self.ARCH_UNIQUE}])]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertEqual(result["problems"], [])
+
+    def test_same_job_capture_and_later_tap_anchor_are_unchecked_not_missing(self):
+        tap = {"type": "tap", "why": "tap it",
+               "anchor": {"capture": "shot", "rect": self.SECTION}}
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            {"type": "capture", "name": "shot"}, tap]))
+        self.assertTrue(result["valid"], result["problems"])
+        unchecked = [u for u in result["unchecked"] if u["step"] == 3]
+        self.assertEqual(len(unchecked), 1, result["unchecked"])
+        self.assertIn("capture 'shot' is made by this job at step 2",
+                      unchecked[0]["text"])
+        # A capture made by an earlier capture step is unchecked the same way.
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            {"type": "capture", "name": "shot"},
+            self.until(found=[{"capture": "shot", "rect": self.SECTION}])]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertTrue(any(u["step"] == 3 and "made by this job at step 2" in u["text"]
+                            for u in result["unchecked"]), result["unchecked"])
+
+    def test_checks_count_towards_the_dry_run_cap(self):
+        with mock.patch.object(ap, "MAX_DRY_RUN_CHECKS", 1):
+            result = ap.dry_run(self.job([
+                {"type": "goto", "page": "cards"}, self.until()]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertTrue(any("found[0] uniqueness in the list area" in u["text"]
+                            and "limited to 1 checks" in u["text"]
+                            for u in result["unchecked"]), result["unchecked"])
+
+    def test_ambiguous_or_flat_conditions_are_problems_named_by_entry(self):
+        for group in ("found", "absent"):
+            with self.subTest(group=group, kind="ambiguous"):
+                result = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.until(**{group: [{"capture": self.cards_ref,
+                                           "rect": self.AMBIG}]})]))
+                self.assertFalse(result["valid"])
+                problem = result["problems"][0]
+                self.assertEqual(problem["step"], 2)
+                for needle in (f"{group}[0]: anchor is covered or not unique",
+                               "1.00", "0.98", "margin 0.05"):
+                    self.assertIn(needle, problem["text"])
+            with self.subTest(group=group, kind="flat"):
+                result = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.until(**{group: [{"capture": self.cards_ref,
+                                           "rect": self.FLAT}]})]))
+                self.assertFalse(result["valid"])
+                text = result["problems"][0]["text"]
+                for needle in (f"{group}[0]: the patch {self.FLAT} is flat",
+                               "grey std", "frame something with detail"):
+                    self.assertIn(needle, text)
+        # Second input class: an ambiguous condition on the Upgrades capture.
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "archaeology"},
+            self.until(found=[{"capture": self.upgrades_ref,
+                               "rect": self.ARCH_AMBIG}])]))
+        self.assertFalse(result["valid"])
+        self.assertIn("found[0]: anchor is covered or not unique",
+                      result["problems"][0]["text"])
+
+    def test_missing_cropped_and_duplicate_condition_sources(self):
+        for group in ("found", "absent"):
+            with self.subTest(group=group, kind="missing"):
+                result = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.until(**{group: [{"capture": f"{JOB}/nope",
+                                           "rect": self.SECTION}]})]))
+                self.assertFalse(result["valid"])
+                self.assertEqual(result["problems"][0]["step"], 2)
+                self.assertIn("no capture", result["problems"][0]["text"])
+
+        crop = self.card_frame[170:410, 30:880]
+        crop_path = self.folder / "05_crop.png"
+        self.assertTrue(cv2.imwrite(str(crop_path), crop))
+        captures = json.loads((self.folder / "result.json").read_text())["captures"]
+        captures.append({"name": "cropped", "path": str(crop_path),
+                         "rect": [30, 170, 880, 410]})
+        (self.folder / "result.json").write_text(json.dumps(
+            {"id": JOB, "status": "done", "captures": captures}))
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.until(found=[{"capture": f"{JOB}/cropped", "rect": self.SECTION}])]))
+        self.assertFalse(result["valid"])
+        self.assertIn("only the part a read_text or capture step saved",
+                      result["problems"][0]["text"])
+
+        dup_a = self.copy("06_dup_a.png", "agent_jobs/cards_arch_section.png")
+        dup_b = self.copy("07_dup_b.png", "agent_jobs/cards_arch_section.png")
+        captures.append({"name": "dup", "path": str(dup_a)})
+        captures.append({"name": "dup", "path": str(dup_b)})
+        (self.folder / "result.json").write_text(json.dumps(
+            {"id": JOB, "status": "done", "captures": captures}))
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.until(found=[{"capture": f"{JOB}/dup", "rect": self.SECTION}])]))
+        self.assertFalse(result["valid"])
+        text = result["problems"][0]["text"]
+        self.assertIn("matches more than one capture", text)
+        self.assertIn("06_dup_a.png", text)
+        self.assertIn("07_dup_b.png", text)
+
+    def test_bottom_search_warns_without_a_scroll_top_since_the_last_goto_or_tap(self):
+        tap = {"type": "tap", "why": "tap a tile",
+               "anchor": {"capture": self.cards_ref, "rect": self.SECTION}}
+        tap_named = {"type": "tap_named", "name": "digsite"}
+        tap_seen = {"type": "tap_seen", "why": "tap the section",
+                    "capture": self.cards_ref, "rect": self.SECTION}
+        cases = [
+            ("goto only", [{"type": "goto", "page": "cards"}, self.until()], 2),
+            ("after scroll_top", [{"type": "goto", "page": "cards"},
+                                   {"type": "scroll_top"}, self.until()], None),
+            ("capture does not reset it", [{"type": "goto", "page": "cards"},
+                                           {"type": "scroll_top"},
+                                           {"type": "capture", "name": "shot"},
+                                           self.until()], None),
+            ("goto after scroll_top", [{"type": "goto", "page": "cards"},
+                                       {"type": "scroll_top"},
+                                       {"type": "goto", "page": "archaeology"},
+                                       self.until()], 4),
+            ("tap after scroll_top", [{"type": "goto", "page": "cards"},
+                                      {"type": "scroll_top"}, tap, self.until()], 4),
+            ("tap_named after scroll_top", [{"type": "goto", "page": "archaeology"},
+                                            {"type": "scroll_top"}, tap_named,
+                                            self.until()], 4),
+            ("tap_seen after scroll_top", [{"type": "goto", "page": "cards"},
+                                           {"type": "scroll_top"}, tap_seen,
+                                           self.until()], 4),
+            ("toward top needs none", [{"type": "goto", "page": "cards"},
+                                       self.until(toward="top")], None),
+        ]
+        for label, steps, step_no in cases:
+            with self.subTest(case=label):
+                result = ap.dry_run(self.job(steps))
+                self.assertTrue(result["valid"], result["problems"])
+                warnings = [w for w in result["warnings"]
+                            if "starts where the list was left" in w["text"]]
+                if step_no is None:
+                    self.assertEqual(warnings, [])
+                else:
+                    self.assertEqual([w["step"] for w in warnings], [step_no])
+                    self.assertIn("put scroll_top before it, or a miss is inconclusive",
+                                  warnings[0]["text"])
+
+
 class Api(ProbeTestCase):
     def setUp(self):
         super().setUp()

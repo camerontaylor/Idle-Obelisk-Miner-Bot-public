@@ -25,7 +25,7 @@ agent_jobs_bp = Blueprint("agent_jobs_api", __name__)
 
 WAIT_MAX_S = 60.0
 POLL_S = 0.3
-DONE = ("done", "failed", "cancelled", "expired", "lost")
+DONE = ("done", "inconclusive", "failed", "cancelled", "expired", "lost")
 PROBE_MAX_BODY = 4 * 1024 * 1024
 PROBE_FIELDS = {
     "read": {"op", "capture", "rect", "font"},

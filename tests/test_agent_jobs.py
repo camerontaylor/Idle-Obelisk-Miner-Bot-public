@@ -2877,6 +2877,987 @@ class ScrollTopValidation(unittest.TestCase):
                                            {"type": "scroll_top", **extra}]})
 
 
+
+class ScrollUntil(JobTestCase):
+    """`scroll_until` (docs/AGENT_JOBS_V2.md 4.5): drag a list until a picture
+    matches inside the list area, or the list is seen to its end."""
+
+    LABEL = [50, 708, 218, 736]
+    LOW_LABEL = [50, 948, 218, 976]
+    CARDS_MARK = [50, 600, 200, 660]
+    HEADER = [600, 100, 800, 165]
+    AMBIG = [80, 923, 153, 1029]
+    ARCH_AMBIG = [300, 400, 340, 430]
+    ARCH_MARK = [120, 216, 220, 266]
+    ARCH_ABSENT = [240, 450, 360, 490]
+    ARCH_TAB = [130, 1415, 320, 1475]
+    ARCH_MARK2 = [240, 216, 340, 266]
+    RESULTS_KEYS = {"type", "step", "name", "found", "matched", "box", "score",
+                    "stopped_by", "drags", "from_end", "covered"}
+
+    def setUp(self):
+        super().setUp()
+        self.cards = frame(CARDS)
+        self.section = frame("agent_jobs/cards_arch_section.png")
+        self.low = frame("agent_jobs/cards_arch_section_low.png")
+        self.arch = frame(ARCH)
+        self.arch_bottom = frame(ARCH_BOTTOM)
+        self.stats = frame(STATS)
+        self.contracts = frame(CONTRACTS)
+        self.lib = "1226-0715-src"
+
+    def ref(self, name):
+        return f"{self.lib}/{name}"
+
+    def paste(self, img, name, shift=0):
+        out = img.copy()
+        s = strip(name)
+        if shift:
+            out[shift:, 870:900] = s[:1600 - shift]
+            out[:shift, 870:900] = 0
+        else:
+            out[:, 870:900] = s
+        return out
+
+    def shifted(self, img, page, name, pixels, toward="bottom"):
+        """A view whose list content moved `pixels` in `toward`, with a strip."""
+        out = img.copy()
+        _, y1, _, y2 = aj._list_area(page)
+        region = img[y1:y2].copy()
+        out[y1:y2] = 0
+        if toward == "bottom":
+            out[y1:y2 - pixels] = region[pixels:]
+        else:
+            out[y1 + pixels:y2] = region[:y2 - y1 - pixels]
+        return self.paste(out, name)
+
+    def add_captures(self, captures):
+        folder = (Path(self.tmp.name) / self.lib).resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        result_path = folder / "result.json"
+        result = (json.loads(result_path.read_text()) if result_path.exists()
+                  else {"id": self.lib, "status": "done", "captures": []})
+        for name, img in captures.items():
+            path = folder / f"{name}.png"
+            self.assertTrue(cv2.imwrite(str(path), img), name)
+            result["captures"].append({"name": name, "path": str(path)})
+        result_path.write_text(json.dumps(result))
+
+    def start(self, page, step, after=(), captures=None, **fields):
+        job_id = self.queue([{"type": "goto", "page": page}, step, *after], **fields)
+        self.add_captures(captures or {"label": self.section})
+        return job_id
+
+    def run_until(self, page, game, step, after=(), captures=None, **fields):
+        job_id = self.start(page, step, after, captures, **fields)
+        return self.run_job(game), job_id
+
+    def until(self, **fields):
+        step = {"type": "scroll_until", "toward": "bottom",
+                "why": "find the section label", "name": "scan",
+                "found": [{"capture": self.ref("label"), "rect": self.LABEL}]}
+        step.update(fields)
+        return step
+
+    def saved(self, record, name):
+        entry = next(c for c in record["captures"] if c["name"] == name)
+        img = cv2.imread(entry["path"])
+        self.assertIsNotNone(img, entry)
+        return img
+
+    def test_found_without_any_drag_is_saved_and_the_next_tap_uses_it(self):
+        game = ThumbGame([self.section], state=CARDS)
+        record, job_id = self.run_until(
+            "cards", game, self.until(name="arch_section"),
+            after=[{"type": "tap", "why": "tap the section",
+                    "anchor": {"capture": self.ref("label"), "rect": self.LABEL}},
+                   {"type": "capture", "name": "after"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["steps_done"], 4)
+        self.assertEqual(record["failed_step"], None)
+        result = record["results"][0]
+        self.assertEqual(result, {
+            "type": "scroll_until", "step": 2, "name": "arch_section",
+            "found": True, "matched": "found[0]", "box": self.LABEL,
+            "score": result["score"], "stopped_by": None, "drags": 0,
+            "from_end": False, "covered": True})
+        self.assertGreater(result["score"], 0.99)
+        self.assertEqual(game.scrolls, [])
+        self.assertEqual([c["name"] for c in record["captures"]],
+                         ["arch_section", "after"])
+        saved = self.saved(record, "arch_section")
+        self.assertEqual(saved.shape[:2], (1600, 900))
+        from core.vision import find_template_detail
+        detail = find_template_detail(
+            saved, cv2.cvtColor(self.section[708:736, 50:218], cv2.COLOR_BGR2GRAY),
+            roi=(0, 494, 888, 1360), threshold=0.9)
+        self.assertEqual((detail["best"]["x"], detail["best"]["y"]), (50, 708))
+        self.assertIn((134, 722), game.taps)
+        self.assertTrue(any("scroll_until arch_section: found true (found[0] box "
+                            "[50, 708, 218, 736]" in line for line in self.logged))
+        # The job result can be read back from disk after it finishes.
+        self.assertEqual(aj.result(job_id)["status"], "done")
+
+    def test_found_without_any_drag_on_the_upgrades_page(self):
+        game = ThumbGame([self.arch])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(toward="bottom",
+                       found=[{"capture": self.ref("upgrades"), "rect": self.ARCH_MARK}]),
+            captures={"label": self.section, "upgrades": self.arch})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertIs(result["found"], True)
+        self.assertEqual(result["matched"], "found[0]")
+        self.assertEqual(result["box"], self.ARCH_MARK)
+        self.assertEqual((result["drags"], result["stopped_by"]), (0, None))
+        self.assertEqual(game.scrolls, [])
+
+    def test_found_after_two_drags_matches_the_final_frame(self):
+        game = ThumbGame(
+            [self.paste(self.cards, "cards_top")], state=CARDS,
+            up_frames=[self.paste(self.cards, "cards_mid"),
+                       self.paste(self.section, "cards_end")])
+        calls = []
+        original = game.scroll
+
+        def record_scroll(direction, **kw):
+            calls.append((direction, kw))
+            return original(direction, **kw)
+        game.scroll = record_scroll
+        job_id = self.start("cards", self.until(name="arch_section"))
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["drags"],
+                          result["stopped_by"]), (True, "found[0]", 2, None))
+        self.assertEqual(result["box"], self.LABEL)
+        area = screens.get("cards")["scroll"]
+        self.assertEqual(calls, [("up", {"area": area, "distance": 500,
+                                          "duration_ms": 1500}),
+                                 ("up", {"area": area, "distance": 500,
+                                          "duration_ms": 1500})])
+        self.assertEqual(game.sleeps.count(0.6), 2)
+        saved = self.saved(record, "arch_section")
+        self.assertEqual(scrollbar.thumb(saved, screens.get("cards")["track"]),
+                         (1145, 1359))
+        self.assertTrue(any("2 drag(s)" in line for line in self.logged))
+        self.assertEqual(aj.result(job_id)["status"], "done")
+
+    def test_a_tap_after_scroll_until_movement_lands_at_the_new_place(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.paste(self.cards, "cards_mid")
+        end = self.shifted(self.section, "cards", "cards_end", 100)
+        game = ThumbGame([top], state=CARDS, up_frames=[mid, end])
+        record, _job_id = self.run_until(
+            "cards", game, self.until(name="arch_section"),
+            after=[{"type": "tap", "why": "tap the section",
+                    "anchor": {"capture": self.ref("label"),
+                               "rect": self.LABEL}}])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"],
+                          result["drags"]),
+                         (True, "found[0]", [50, 608, 218, 636], 2))
+        tap = record["results"][1]
+        self.assertEqual((tap["type"], tap["moved"], tap["at"]),
+                         ("tap", [0, -100], [134, 622]))
+        self.assertIn((134, 622), game.taps)
+        self.assertNotIn((134, 722), game.taps)
+        self.assertEqual(record["steps_done"], 3)
+
+    def test_found_after_two_drags_on_the_archaeology_upgrades_list(self):
+        game = ThumbGame(
+            [self.paste(self.arch, "upgrades_top")],
+            up_frames=[self.paste(self.arch, "upgrades_mid"),
+                       self.paste(self.arch_bottom, "upgrades_mid")])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(found=[{"capture": self.ref("section_bottom"),
+                               "rect": self.ARCH_ABSENT}], name="bottom_section"),
+            captures={"section_bottom": self.arch_bottom})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["drags"]),
+                         (True, "found[0]", 2))
+        self.assertEqual(result["box"], self.ARCH_ABSENT)
+        self.assertGreater(result["score"], 0.99)
+        self.assertEqual(game.scrolls, ["up", "up"])
+        self.assertEqual(self.saved(record, "bottom_section").shape[:2], (1600, 900))
+
+    def test_found_wins_over_absent_and_found_conditions_are_tried_in_order(self):
+        # Cards: found[0] is not on the frame, found[1] is; absent[0] is too.
+        game = ThumbGame([self.section], state=CARDS)
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(found=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK},
+                              {"capture": self.ref("label"), "rect": self.LABEL}],
+                       absent=[{"capture": self.ref("label"), "rect": self.LABEL}]),
+            captures={"label": self.section, "cards": self.cards})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"]),
+                         (True, "found[1]", self.LABEL))
+        self.assertEqual((result["drags"], result["stopped_by"]), (0, None))
+        # Archaeology: both found conditions match; the first wins.
+        game = ThumbGame([self.arch])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(found=[{"capture": self.ref("upgrades"), "rect": self.ARCH_MARK},
+                              {"capture": self.ref("upgrades"), "rect": self.ARCH_MARK2}],
+                       absent=[{"capture": self.ref("upgrades"), "rect": self.ARCH_MARK}]),
+            captures={"upgrades": self.arch})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"]),
+                         (True, "found[0]", self.ARCH_MARK))
+        self.assertEqual(result["drags"], 0)
+
+    def test_absent_stops_the_job_before_any_drag_and_later_steps_do_not_run(self):
+        game = ThumbGame([self.cards], state=CARDS)
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(name="scan", absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
+            after=[{"type": "capture", "name": "after"}],
+            captures={"label": self.section, "cards": self.cards})
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["steps_done"], 2)
+        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        result = record["results"][0]
+        self.assertEqual(result, {
+            "type": "scroll_until", "step": 2, "name": "scan",
+            "found": False, "matched": "absent[0]", "box": self.CARDS_MARK,
+            "score": result["score"], "stopped_by": "absent", "drags": 0,
+            "from_end": False, "covered": True})
+        self.assertGreater(result["score"], 0.99)
+        self.assertEqual(game.scrolls, [])
+        self.assertEqual(self.saved(record, "scan").shape[:2], (1600, 900))
+        self.assertTrue(any("scroll_until answered at step 2" in line
+                            and "1 later step(s) do not run" in line
+                            for line in self.logged), self.logged)
+        self.assertIsNone(record["error"])
+
+    def test_absent_after_one_drag_stops_it_on_another_page(self):
+        game = ThumbGame([self.arch],
+                         up_frames=[self.paste(self.arch_bottom, "upgrades_mid")])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(absent=[{"capture": self.ref("bottom"), "rect": self.ARCH_ABSENT}]),
+            captures={"label": self.section, "bottom": self.arch_bottom})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["stopped_by"],
+                          result["drags"]), (False, "absent[0]", "absent", 1))
+        self.assertIs(result["from_end"], False)
+        self.assertIs(result["covered"], False)
+        self.assertEqual(result["box"], self.ARCH_ABSENT)
+        self.assertEqual(game.scrolls, ["up"])
+
+    def test_end_of_list_by_the_thumb_on_cards(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        end = self.shifted(mid, "cards", "cards_end", 100)
+        game = ThumbGame([top], state=CARDS, up_frames=[mid, end, end])
+        record, _job_id = self.run_until(
+            "cards", game, self.until(name="scan"),
+            after=[{"type": "capture", "name": "after"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["steps_done"], 2)
+        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"],
+                          result["score"], result["stopped_by"], result["drags"]),
+                         (False, None, None, None, "end_of_list", 3))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
+        self.assertEqual(game.scrolls, ["up", "up", "up"])
+        self.assertEqual(game.sleeps.count(0.6), 3)
+        self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
+                                         screens.get("cards")["track"]), (1145, 1359))
+        self.assertTrue(any("scroll_until answered at step 2" in line
+                            for line in self.logged), self.logged)
+        self.assertTrue(any("end_of_list" in line and "from_end true, covered true" in line
+                            for line in self.logged), self.logged)
+
+    def test_end_of_list_by_the_thumb_on_contracts(self):
+        top = self.paste(self.contracts, "contracts_top")
+        mid = self.shifted(top, "contracts", "contracts_mid", 100)
+        end = self.shifted(mid, "contracts", "contracts_end", 100)
+        game = ThumbGame([top], state=CONTRACTS, up_frames=[mid, end, end])
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 932)): CONTRACTS}
+        record, _job_id = self.run_until(
+            "contracts", game, self.until(name="scan"))
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (False, "end_of_list", 3))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
+        self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
+                                         screens.get("contracts")["track"]),
+                         (1180, 1377))
+
+    def test_a_dropped_drag_then_movement_is_not_the_end_and_resets_the_still_count(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        end = self.shifted(mid, "cards", "cards_end", 100)
+        # Drags: no movement, movement, no movement, reach bottom, stay at bottom.
+        game = ThumbGame([top], state=CARDS,
+                         up_frames=[top, mid, mid, end, end])
+        record, _job_id = self.run_until(
+            "cards", game, self.until(max_drags=5))
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (False, "end_of_list", 5))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
+
+    def test_a_dropped_drag_toward_the_top_does_not_end_the_search(self):
+        end = self.paste(self.cards, "cards_end")
+        mid = self.shifted(end, "cards", "cards_mid", 100, toward="top")
+        top = self.shifted(mid, "cards", "cards_top", 100, toward="top")
+        game = ThumbGame([end, mid, top, top], state=CARDS, drop={1})
+        record, _job_id = self.run_until(
+            "cards", game, self.until(toward="top"))
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (False, "end_of_list", 4))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
+        self.assertEqual(game.down_drags, 4)
+
+    def test_two_dropped_drags_are_inconclusive_and_save_the_last_frame(self):
+        top = self.paste(self.cards, "cards_top")
+        game = ThumbGame([top], state=CARDS, up_frames=[top, top, top])
+        record, job_id = self.run_until(
+            "cards", game, self.until(name="scan"),
+            after=[{"type": "capture", "name": "after"}])
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        self.assertEqual(record["steps_done"], 2)
+        self.assertEqual(record["failed_step"], None)
+        self.assertIsNone(record["error"])
+        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"],
+                          result["score"], result["stopped_by"], result["drags"]),
+                         (None, None, None, None, "no_movement", 2))
+        self.assertEqual(game.scrolls, ["up", "up"])
+        self.assertEqual(self.saved(record, "scan").shape[:2], (1600, 900))
+        self.assertTrue(any("found null" in line and "no_movement" in line
+                            for line in self.logged), self.logged)
+        self.assertTrue(any("scroll_until answered at step 2" in line
+                            for line in self.logged), self.logged)
+        self.assertEqual(aj.result(job_id)["status"], "inconclusive")
+
+    def test_two_dropped_drags_toward_the_top_are_no_movement_not_end(self):
+        mid = self.paste(self.cards, "cards_mid")
+        game = ThumbGame([mid, mid, mid], state=CARDS)
+        record, _job_id = self.run_until(
+            "cards", game, self.until(toward="top"))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "no_movement", 2))
+        self.assertEqual(game.down_drags, 2)
+
+    def test_max_drags_is_inconclusive_and_saves_the_last_frame(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.paste(self.cards, "cards_mid")
+        game = ThumbGame([top], state=CARDS,
+                         up_frames=[mid, top, mid, top])
+        record, _job_id = self.run_until(
+            "cards", game, self.until(max_drags=3),
+            after=[{"type": "capture", "name": "after"}])
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["stopped_by"],
+                          result["drags"]), (None, None, "max_drags", 3))
+        self.assertEqual(game.scrolls, ["up", "up", "up"])
+        self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
+                                         screens.get("cards")["track"]), (832, 1071))
+
+    def test_max_drags_on_the_upgrades_list_is_inconclusive(self):
+        game = ThumbGame([self.paste(self.arch, "upgrades_top")],
+                         up_frames=[self.paste(self.arch, "upgrades_mid"),
+                                    self.paste(self.arch, "upgrades_top")])
+        record, _job_id = self.run_until(
+            "archaeology", game, self.until(max_drags=2))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "max_drags", 2))
+
+    def test_page_without_a_track_is_no_movement_not_end(self):
+        game = ThumbGame([self.stats, self.stats], state=STATS)
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+        record, _job_id = self.run_until("stats", game, self.until())
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "no_movement", 2))
+        # Toward the top, the same alike views are also no_movement.
+        game = ThumbGame([self.stats, self.stats], state=STATS)
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+        record, _job_id = self.run_until(
+            "stats", game, self.until(toward="top"))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "no_movement", 2))
+
+    def test_toward_top_reaches_a_confirmed_top_on_cards_and_upgrades(self):
+        end = self.paste(self.cards, "cards_end")
+        mid = self.shifted(end, "cards", "cards_mid", 100, toward="top")
+        top = self.shifted(mid, "cards", "cards_top", 100, toward="top")
+        game = ThumbGame([end, mid, top, top], state=CARDS)
+        record, _job_id = self.run_until("cards", game, self.until(toward="top"))
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["stopped_by"],
+                          result["drags"]), (False, None, "end_of_list", 3))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
+        area = screens.get("cards")["scroll"]
+        self.assertEqual(game.drag_kwargs, [{"area": area, "distance": 500,
+                                             "duration_ms": 1500}] * 3)
+        self.assertEqual(game.sleeps.count(0.6), 3)
+        self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
+                                         screens.get("cards")["track"]), (540, 779))
+        # Second input class: the Upgrades list top is data, not a constant.
+        bottom = self.paste(self.arch, "upgrades_mid", shift=1360 - 586)
+        top = self.shifted(bottom, "archaeology", "upgrades_top", 200, toward="top")
+        game = ThumbGame([bottom, top, top])
+        record, _job_id = self.run_until("archaeology", game,
+                                         self.until(toward="top"))
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (False, "end_of_list", 2))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
+        self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
+                                         screens.get("archaeology")["track"]),
+                         (216, 342))
+
+    def test_toward_top_already_at_the_top_cannot_prove_the_list_was_covered(self):
+        top = self.paste(self.arch, "upgrades_top")
+        game = ThumbGame([top, top])
+        record, _job_id = self.run_until("archaeology", game,
+                                         self.until(toward="top"))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "end_of_list", 1))
+        self.assertIs(result["from_end"], False)
+        self.assertIs(result["covered"], True)
+        self.assertEqual(game.down_drags, 1)
+
+    def test_toward_top_needs_the_confirming_drag(self):
+        end = self.paste(self.cards, "cards_end")
+        mid = self.paste(self.cards, "cards_mid")
+        top = self.paste(self.cards, "cards_top")
+        game = ThumbGame([end, mid, top, top], state=CARDS)
+        record, _job_id = self.run_until(
+            "cards", game, self.until(toward="top", max_drags=2))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "max_drags", 2))
+        self.assertEqual(game.down_drags, 2)
+
+    def test_an_upgrades_thumb_at_the_idols_top_is_not_a_top(self):
+        near = self.paste(self.arch, "upgrades_mid", shift=497 - 457)
+        game = ThumbGame([near, near])
+        record, _job_id = self.run_until("archaeology", game,
+                                         self.until(toward="top"))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "no_movement", 2))
+
+    def test_scroll_top_and_scroll_until_share_the_top_rule(self):
+        top = self.paste(self.arch, "upgrades_top")
+        mid = self.paste(self.arch, "upgrades_mid")
+        bottom = self.paste(self.arch, "upgrades_mid", shift=1360 - 586)
+        bottom_next = self.shifted(bottom, "archaeology", "upgrades_top", 200,
+                                   toward="top")
+        made = []
+        real = aj._TopSeeker
+
+        def makes(tops):
+            made.append(tuple(tops))
+            return real(tops)
+        with mock.patch.object(aj, "_TopSeeker", new=makes):
+            self.start("archaeology", {"type": "scroll_top"})
+            record = self.run_job(ThumbGame([mid, top, top]))
+            self.assertEqual(record["status"], "done", record["error"])
+            self.start("archaeology", self.until(toward="top"))
+            record = self.run_job(ThumbGame([bottom, bottom_next, bottom_next]))
+            self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(len(made), 2)
+
+    def test_a_match_in_the_header_or_tab_strip_does_not_count(self):
+        # Cards header: the patch is in the frame, outside the list area.
+        game = ThumbGame([self.paste(self.cards, "cards_top")], state=CARDS,
+                         up_frames=[self.paste(self.cards, "cards_mid"),
+                                    self.paste(self.cards, "cards_top")])
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(max_drags=2, found=[{"capture": self.ref("cards"), "rect": self.HEADER}]),
+            captures={"cards": self.cards})
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["stopped_by"]),
+                         (None, None, "max_drags"))
+        self.assertEqual(result["drags"], 2)
+        # Archaeology tab strip: also in the frame, below the track.
+        game = ThumbGame([self.paste(self.arch, "upgrades_mid")],
+                         up_frames=[self.paste(self.arch, "upgrades_top"),
+                                    self.paste(self.arch, "upgrades_mid")])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(max_drags=2, found=[{"capture": self.ref("upgrades"), "rect": self.ARCH_TAB}]),
+            captures={"upgrades": self.arch})
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "max_drags", 2))
+
+    def test_a_match_partly_outside_the_list_area_does_not_count(self):
+        from core import vision
+        partial = {"found": True, "score": 0.99, "threshold": 0.9,
+                   "best": {"x": 860, "y": 600, "w": 40, "h": 30, "cx": 880,
+                            "cy": 615, "score": 0.99},
+                   "second": None, "roi": [0, 494, 888, 1360],
+                   "image_size": [900, 1600], "template_size": [168, 28],
+                   "reason": None}
+        game = ThumbGame([self.paste(self.cards, "cards_top")], state=CARDS,
+                         up_frames=[self.paste(self.cards, "cards_mid")])
+        with mock.patch.object(vision, "find_template_detail", return_value=partial):
+            record, _job_id = self.run_until("cards", game, self.until(max_drags=1))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"],
+                          result["stopped_by"], result["drags"]),
+                         (None, None, None, "max_drags", 1))
+
+    def test_not_unique_condition_is_refused(self):
+        game = ThumbGame([self.section], state=CARDS)
+        job_id = self.start(
+            "cards", self.until(found=[{"capture": self.ref("cards"), "rect": self.AMBIG}]),
+            captures={"cards": self.section})
+        record = self.run_job(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["failed_step"], "2 (scroll_until)")
+        for needle in ("found[0]: anchor is covered or not unique", "1.00", "0.98",
+                       "margin 0.05", "find the section label"):
+            self.assertIn(needle, record["error"])
+        self.assertEqual(game.scrolls, [])
+        self.assertEqual(record["results"], [])
+        self.assertEqual(aj.result(job_id)["status"], "failed")
+        # Second input class: an ambiguous absent condition on Archaeology.
+        arch = self.arch
+        game = ThumbGame([arch])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(found=[{"capture": self.ref("label"), "rect": self.LABEL}],
+                       absent=[{"capture": self.ref("upgrades"), "rect": self.ARCH_AMBIG}]),
+            captures={"label": self.section, "upgrades": arch})
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("absent[0]: anchor is covered or not unique", record["error"])
+        self.assertEqual(game.scrolls, [])
+
+    def test_flat_patch_condition_is_refused(self):
+        flat = self.section.copy()
+        flat[600:660, 300:380] = 40
+        game = ThumbGame([self.section], state=CARDS)
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(found=[{"capture": self.ref("flat"), "rect": [300, 600, 380, 660]}]),
+            captures={"flat": flat})
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["failed_step"], "2 (scroll_until)")
+        for needle in ("found[0]: the patch [300, 600, 380, 660] is flat",
+                       "grey std", "frame something with detail", "find the section label"):
+            self.assertIn(needle, record["error"])
+        self.assertEqual(game.scrolls, [])
+        self.assertEqual(record["results"], [])
+        # Second input class: an absent flat condition names its entry.
+        flat_arch = self.arch.copy()
+        flat_arch[500:560, 300:380] = 40
+        game = ThumbGame([self.arch])
+        record, _job_id = self.run_until(
+            "archaeology", game,
+            self.until(absent=[{"capture": self.ref("flat_arch"), "rect": [300, 500, 380, 560]}]),
+            captures={"label": self.section, "flat_arch": flat_arch})
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("absent[0]: the patch [300, 500, 380, 560] is flat",
+                      record["error"])
+        self.assertEqual(game.scrolls, [])
+
+    def test_a_cancelled_failed_or_timed_out_job_keeps_its_status(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.paste(self.cards, "cards_mid")
+        # Cancelled before the next drag.
+        game = ThumbGame([top], state=CARDS, up_frames=[mid, mid, mid])
+        job_id = self.start("cards", self.until())
+        record = self.run_job(game, cancelled=lambda: len(game.scrolls) >= 1)
+        self.assertEqual(record["status"], "cancelled")
+        self.assertEqual(record["failed_step"], "2 (scroll_until)")
+        self.assertEqual(record["results"], [])
+        self.assertEqual(game.scrolls, ["up"])
+        # A failed scroll keeps "failed", toward bottom and toward top.
+        for toward, page, img, needle in (
+                ("bottom", "cards", self.cards, "toward the bottom"),
+                ("top", "archaeology", self.arch, "toward the top")):
+            with self.subTest(toward=toward):
+                if page == "cards":
+                    game = ThumbGame([top], state=CARDS, up_frames=[mid])
+                else:
+                    game = ThumbGame([self.arch])
+                job_id = self.start(page, self.until(toward=toward))
+                self.game = game
+                with mock.patch("core.scroll.scroll", lambda direction, **kw: False):
+                    record = self.run_job(game)
+                self.assertEqual(record["status"], "failed")
+                self.assertIn("scroll failed", record["error"])
+                self.assertIn(needle, record["error"])
+                self.assertEqual(record["results"], [])
+                self.assertEqual(aj.result(job_id)["status"], "failed")
+        # Timed out during the scroll loop.
+        game = ThumbGame([top], state=CARDS, up_frames=[mid, mid])
+        job_id = self.start("cards", self.until(), max_s=1)
+        self.game = game
+        with mock.patch("time.monotonic", lambda: 10.0 if game.scrolls else 0.0):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("out of time", record["error"])
+        self.assertEqual(record["failed_step"], "2 (scroll_until)")
+        self.assertEqual(game.scrolls, ["up"])
+        self.assertEqual(record["results"], [])
+        self.assertEqual(aj.result(job_id)["status"], "failed")
+
+    def test_cancel_after_the_answer_is_still_cancelled(self):
+        game = ThumbGame([self.cards], state=CARDS)
+        job_id = self.start("cards", self.until(
+            absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
+            captures={"label": self.section, "cards": self.cards})
+        record = self.run_job(
+            game, cancelled=lambda: bool(aj._jobs[job_id]["results"]))
+        self.assertEqual(record["status"], "cancelled", record["error"])
+        self.assertEqual(record["failed_step"], "2 (scroll_until)")
+        self.assertEqual(len(record["results"]), 1)
+        self.assertIs(record["results"][0]["found"], False)
+
+    def test_end_of_list_from_the_middle_is_inconclusive_even_with_overlap(self):
+        mid = self.paste(self.cards, "cards_mid")
+        end = self.shifted(mid, "cards", "cards_end", 100)
+        game = ThumbGame([mid], state=CARDS, up_frames=[end, end])
+        record, _job_id = self.run_until(
+            "cards", game, self.until(name="scan"))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["stopped_by"],
+                          result["drags"]), (None, None, "end_of_list", 2))
+        self.assertIs(result["from_end"], False)
+        self.assertIs(result["covered"], True)
+
+    def test_unmoved_pixels_with_a_moved_thumb_are_not_covered_and_stay_so(self):
+        top = self.paste(self.cards, "cards_top")
+        unmoved = self.paste(self.cards, "cards_mid")
+        end = self.shifted(unmoved, "cards", "cards_end", 100)
+        game = ThumbGame([top], state=CARDS, up_frames=[unmoved, end, end])
+        record, _job_id = self.run_until(
+            "cards", game, self.until(name="scan"))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (None, "end_of_list", 3))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], False)
+
+    def test_known_distance_must_fit_with_the_tallest_condition_rect(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.paste(self.cards, "cards_mid")
+        end = self.paste(self.cards, "cards_end")
+        for distance, status, found, covered in (
+                (838, "done", False, True),
+                (839, "inconclusive", None, False),
+                (None, "inconclusive", None, False),
+                (0, "inconclusive", None, False)):
+            with self.subTest(distance=distance):
+                game = ThumbGame([top], state=CARDS, up_frames=[mid, end, end])
+                with mock.patch("core.list_motion.list_motion", return_value=distance):
+                    record, _job_id = self.run_until(
+                        "cards", game, self.until(name="scan"))
+                self.assertEqual(record["status"], status, record["error"])
+                result = record["results"][0]
+                self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                                 (found, "end_of_list", 3))
+                self.assertIs(result["from_end"], True)
+                self.assertIs(result["covered"], covered)
+
+    def test_same_key_set_in_every_outcome(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        end = self.shifted(mid, "cards", "cards_end", 100)
+        cases = [
+            ("true", ThumbGame([self.section], state=CARDS), self.until(),
+             {"label": self.section}, True, "found[0]", self.LABEL, None),
+            ("absent", ThumbGame([self.cards], state=CARDS),
+             self.until(absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
+             {"label": self.section, "cards": self.cards},
+             False, "absent[0]", self.CARDS_MARK, "absent"),
+            ("end_of_list", ThumbGame([top], state=CARDS,
+                                      up_frames=[mid, end, end]),
+             self.until(), None, False, None, None, "end_of_list"),
+            ("no_movement", ThumbGame([top], state=CARDS,
+                                      up_frames=[top, top]),
+             self.until(), None, None, None, None, "no_movement"),
+            ("max_drags", ThumbGame([top], state=CARDS,
+                                    up_frames=[mid, top]),
+             self.until(max_drags=2), None, None, None, None, "max_drags"),
+        ]
+        for label, game, step, captures, found, matched, box, stopped in cases:
+            with self.subTest(outcome=label):
+                record, _job_id = self.run_until("cards", game, step,
+                                                 captures=captures)
+                result = record["results"][0]
+                self.assertEqual(set(result), self.RESULTS_KEYS)
+                self.assertEqual((result["type"], result["step"], result["name"]),
+                                 ("scroll_until", 2, "scan"))
+                self.assertIs(result["found"], found)
+                self.assertEqual(result["matched"], matched)
+                self.assertEqual(result["box"], box)
+                self.assertIs(result["stopped_by"], stopped)
+                self.assertIsInstance(result["drags"], int)
+                self.assertIsInstance(result["from_end"], bool)
+                self.assertIsInstance(result["covered"], bool)
+                if box is not None:
+                    self.assertIsInstance(result["score"], float)
+                else:
+                    self.assertIsNone(result["score"])
+
+    def test_an_inconclusive_job_keeps_its_result_over_a_restart(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.paste(self.cards, "cards_mid")
+        game = ThumbGame([top], state=CARDS, up_frames=[mid, top])
+        record, job_id = self.run_until("cards", game, self.until(max_drags=2))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        stored = json.loads((Path(self.tmp.name) / job_id / "result.json").read_text())
+        self.assertEqual(stored["status"], "inconclusive")
+        with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_recovered", False):
+            aj._recover()
+            after = aj.result(job_id)
+        self.assertEqual(after["status"], "inconclusive")
+        self.assertEqual(after["results"][0]["stopped_by"], "max_drags")
+        self.assertEqual(after["captures"][0]["name"], "scan")
+
+
+class ScrollUntilValidation(unittest.TestCase):
+    """`scroll_until` step validation (docs/AGENT_JOBS_V2.md 4.5)."""
+
+    JOB = "1226-0715-pro"
+
+    def job(self, step, page="cards"):
+        return {"by": "a", "why": "b",
+                "steps": [{"type": "goto", "page": page}, step]}
+
+    def good(self, **fields):
+        step = {"type": "scroll_until", "toward": "bottom",
+                "why": "find the section label",
+                "found": [{"capture": f"{self.JOB}/cards",
+                           "rect": [50, 708, 218, 736]}]}
+        step.update(fields)
+        return step
+
+    def test_a_minimal_step_is_filled_in_and_accepted_on_scrolled_pages(self):
+        for page in ("archaeology", "cards", "contracts", "challenges", "stats"):
+            with self.subTest(page=page):
+                checked = aj.validate(self.job(self.good(), page))
+                self.assertEqual(checked["steps"][1], {
+                    "type": "scroll_until", "toward": "bottom",
+                    "why": "find the section label",
+                    "found": [{"capture": f"{self.JOB}/cards",
+                               "rect": [50, 708, 218, 736]}],
+                    "max_drags": 12, "name": page})
+        checked = aj.validate(self.job(self.good(
+            toward=" TOP ", max_drags=20, name="arch_section",
+            absent=[{"capture": "cards", "rect": [50, 600, 200, 660]}],
+            found=[{"capture": f"{self.JOB}/cards", "rect": [50, 708, 218, 736]},
+                   {"capture": "cards", "rect": [50, 600, 200, 660]}])))
+        self.assertEqual(checked["steps"][1]["toward"], "top")
+        self.assertEqual(checked["steps"][1]["max_drags"], 20)
+        self.assertEqual(checked["steps"][1]["name"], "arch_section")
+        self.assertEqual(len(checked["steps"][1]["found"]), 2)
+        self.assertEqual(checked["steps"][1]["absent"],
+                         [{"capture": "cards", "rect": [50, 600, 200, 660]}])
+
+    def test_needs_a_goto_and_a_page_jobs_scroll(self):
+        with self.assertRaisesRegex(ValueError, "needs a `goto`"):
+            aj.validate({"by": "a", "why": "b", "steps": [self.good()]})
+        for page in ("store", "prestige", "options"):
+            with self.subTest(page=page):
+                with self.assertRaisesRegex(ValueError, "not scrolled by jobs"):
+                    aj.validate(self.job(self.good(), page))
+
+    def test_toward_why_and_found_are_required(self):
+        for fields, needle in (
+                ({"toward": None}, "toward: expected 'bottom' or 'top'"),
+                ({"toward": "left"}, "toward: expected 'bottom' or 'top'"),
+                ({"why": "  "}, "why: say what this search is for"),
+                ({"found": None}, "expected a list of 1 to 4 conditions"),
+                ({"found": []}, "expected 1 to 4 conditions"),
+                ({"found": [{"capture": "cards", "rect": [50, 708, 218, 736]}]
+                  * 5}, "expected 1 to 4 conditions")):
+            with self.subTest(fields=fields):
+                step = self.good()
+                step.update(fields)
+                with self.assertRaises(ValueError) as ctx:
+                    aj.validate(self.job(step))
+                self.assertIn(needle, str(ctx.exception))
+        step = self.good()
+        del step["found"]
+        with self.assertRaisesRegex(ValueError, "found: required"):
+            aj.validate(self.job(step))
+
+    def test_each_condition_needs_a_capture_and_a_rect_and_no_other_keys(self):
+        for group in ("found", "absent"):
+            prefix = f"{group}[0]"
+            for cond, needle in (
+                    ("nope", f"{prefix}: expected an object"),
+                    ({"capture": "cards"}, f"{prefix}.rect: required"),
+                    ({"rect": [50, 708, 218, 736]},
+                     f"{prefix}.capture: required"),
+                    ({"capture": "bad job/cards", "rect": [50, 708, 218, 736]},
+                     f"{prefix}.capture: expected"),
+                    ({"capture": "cards", "rect": [50, 708, 218, 736], "text": "x"},
+                     f"{prefix}: unknown key(s): text"),
+                    ({"capture": "cards", "rect": [50, 708, 218, 736], "template": "x"},
+                     f"{prefix}: unknown key(s): template"),
+                    ({"capture": "cards", "rect": [50, 708, 218, 736, 1]},
+                     f"{prefix}.rect: expected four whole numbers"),
+                    ({"capture": "cards", "rect": [50, 708, 60, 716]},
+                     f"{prefix}.rect: at least"),
+                    ({"capture": "cards", "rect": [0, 0, 461, 20]},
+                     f"{prefix}.rect: at most"),
+                    ({"capture": "cards", "rect": [-1, 0, 50, 30]},
+                     f"{prefix}.rect: outside"),
+                    ({"capture": "1226-0715-pro/cards", "rect": [50, 708, 218, 736]},
+                     None),
+                    ({"capture": "cards", "rect": [50, 708, 218, 736]}, None)):
+                with self.subTest(group=group, cond=cond):
+                    step = self.good()
+                    step[group] = [cond]
+                    if needle is None:
+                        aj.validate(self.job(step))
+                    else:
+                        with self.assertRaises(ValueError) as ctx:
+                            aj.validate(self.job(step))
+                        self.assertIn(needle, str(ctx.exception))
+
+    def test_rect_beyond_the_list_area_is_refused(self):
+        for group in ("found", "absent"):
+            for rect, allowed in (([700, 708, 888, 736], True),
+                                  ([700, 708, 889, 736], False),
+                                  ([600, 708, 900, 736], False)):
+                with self.subTest(group=group, rect=rect):
+                    step = self.good()
+                    step[group] = [{"capture": "cards", "rect": rect}]
+                    if allowed:
+                        aj.validate(self.job(step))
+                    else:
+                        with self.assertRaises(ValueError) as ctx:
+                            aj.validate(self.job(step))
+                        text = str(ctx.exception)
+                        self.assertIn(f"{group}[0].rect", text)
+                        self.assertIn("beyond the list area", text)
+                        self.assertIn("x < 888", text)
+                        self.assertIn("never happens", text)
+                        self.assertIn("not there", text)
+
+    def test_a_scroll_until_name_is_not_a_condition_capture(self):
+        first = self.good(name="scan")
+        bad = [
+            {"type": "tap", "why": "tap it",
+             "anchor": {"capture": "scan", "rect": [50, 708, 218, 736]}},
+            {"type": "tap", "capture": "scan", "at": [100, 700], "why": "tap it"},
+            {"type": "tap_seen", "why": "tap it", "capture": "scan",
+             "rect": [50, 708, 218, 736]},
+            self.good(toward="top", name="second",
+                      found=[{"capture": "scan", "rect": [50, 708, 218, 736]}]),
+            self.good(toward="top", name="second", absent=[{"capture": "scan",
+                                                              "rect": [50, 708, 218, 736]}]),
+        ]
+        for later in bad:
+            with self.subTest(later=later["type"]):
+                with self.assertRaises(ValueError) as ctx:
+                    aj.validate(self.job(self.good(name="scan")) | {
+                        "steps": [{"type": "goto", "page": "cards"}, first, later]})
+                text = str(ctx.exception)
+                self.assertIn("steps[2]", text)
+                self.assertIn("use the capture of the condition", text)
+        for later in (
+                {"type": "tap", "why": "tap it",
+                 "anchor": {"capture": f"{self.JOB}/scan",
+                            "rect": [50, 708, 218, 736]}},
+                self.good(toward="top", name="second",
+                          found=[{"capture": f"{self.JOB}/scan",
+                                  "rect": [50, 708, 218, 736]}])):
+            job = self.job(first)
+            job["steps"].append(later)
+            aj.validate(job)
+
+    def test_a_scroll_until_name_cannot_shadow_an_earlier_capture(self):
+        base = self.good()
+        cases = [
+            ({"type": "capture", "name": "scan"}, self.good(name="scan")),
+            ({"type": "capture"}, base),
+            ({"type": "read_text", "name": "scan", "rect": [50, 708, 218, 736]},
+             self.good(name="scan")),
+            ({"type": "scroll_capture", "name": "scan", "max_frames": 2},
+             self.good(name="scan-1")),
+            ({"type": "scroll_capture", "name": "scan", "max_frames": 1},
+             self.good(name="scan-1")),
+            (self.good(name="scan"), self.good(toward="top", name="scan")),
+        ]
+        for maker, later in cases:
+            with self.subTest(maker=maker["type"]):
+                with self.assertRaises(ValueError) as ctx:
+                    aj.validate(self.job(maker) | {
+                        "steps": [{"type": "goto", "page": "cards"}, maker, later]})
+                text = str(ctx.exception)
+                self.assertIn("steps[2].name", text)
+                self.assertIn("already a capture name", text)
+                self.assertIn("shadow", text)
+        for maker, later in (
+                ({"type": "scroll_capture", "name": "scan", "max_frames": 2},
+                 self.good(name="scan")),
+                ({"type": "capture", "name": "scan"}, self.good(name="shot"))):
+            job = self.job(maker)
+            job["steps"].append(later)
+            aj.validate(job)
+
+    def test_max_drags_is_one_to_twenty_and_unknown_keys_are_refused(self):
+        for value in (0, 21, -1, True, "8"):
+            with self.subTest(max_drags=value):
+                with self.assertRaisesRegex(ValueError, "max_drags"):
+                    aj.validate(self.job(self.good(max_drags=value)))
+        for value in (1, 20):
+            with self.subTest(max_drags=value):
+                self.assertEqual(
+                    aj.validate(self.job(self.good(max_drags=value)))["steps"][1]["max_drags"],
+                    float(value))
+        for extra in ({"goto": "cards"}, {"speed": "fast"}, {"text": "x"},
+                      {"template": "x"}, {"found_unused": []}):
+            with self.subTest(extra=extra):
+                with self.assertRaisesRegex(ValueError, "unknown key"):
+                    aj.validate(self.job(self.good(**extra)))
+
+
 class Store(JobTestCase):
     def test_a_repeated_submit_of_one_id_queues_once(self):
         job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
@@ -3473,6 +4454,81 @@ class Cli(unittest.TestCase):
         self.assertEqual(exited.exception.code, 0)
         self.assertIn('--seen "CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY"', out.getvalue())
 
+    def test_wait_ends_at_once_on_an_inconclusive_job_and_exits_one(self):
+        import time
+        job = {
+            "id": "1225-0951-inc", "status": "inconclusive",
+            "results": [{"type": "scroll_until", "step": 2, "name": "scan",
+                         "found": None, "matched": None, "box": None, "score": None,
+                         "stopped_by": "no_movement", "drags": 2,
+                         "from_end": False, "covered": True}],
+            "captures": [{"name": "scan", "path": "/tmp/01_scan.png"}],
+        }
+        type(self).answers = {"/api/agent_jobs/1225-0951-inc": (200, {"ok": True, "job": job})}
+        type(self).seen = []
+        started = time.monotonic()
+        code, out, err = self.run_cli(
+            "--timeout", "1", "wait", "1225-0951-inc", "--quiet")
+        elapsed = time.monotonic() - started
+        self.assertEqual(code, 1)
+        self.assertLess(elapsed, 0.75)
+        self.assertEqual(
+            [path for method, path in type(self).seen
+             if path.startswith("/api/agent_jobs/1225-0951-inc")],
+            ["/api/agent_jobs/1225-0951-inc?wait=1"])
+        self.assertEqual(out.splitlines(), [
+            "inconclusive",
+            "scroll_until\tscan found=null matched=null stopped_by=no_movement drags=2 "
+            "from_end=false covered=true",
+            "scan\t/tmp/01_scan.png",
+        ])
+        self.assertIn("was inconclusive", err)
+        self.assertIn("not 'not there'", err)
+
+    def test_quiet_prints_scroll_until_results_and_found_false_exits_zero(self):
+        done = {
+            "id": "1226-2350-unt", "status": "done",
+            "results": [
+                {"type": "scroll_until", "step": 2, "name": "section",
+                 "found": True, "matched": "found[0]",
+                 "box": [50, 708, 218, 736], "score": 1.0,
+                 "stopped_by": None, "drags": 0,
+                 "from_end": False, "covered": True},
+                {"type": "scroll_until", "step": 3, "name": "scan",
+                 "found": False, "matched": "absent[1]",
+                 "box": [10, 20, 30, 40], "score": 0.98,
+                 "stopped_by": "absent", "drags": 2,
+                 "from_end": False, "covered": False},
+                {"type": "scroll_until", "step": 4, "name": "scan",
+                 "found": None, "matched": None, "box": None, "score": None,
+                 "stopped_by": "max_drags", "drags": 3,
+                 "from_end": True, "covered": False},
+            ],
+            "captures": [{"name": "section", "path": "/tmp/02_section.png"}],
+        }
+        type(self).answers = {"/api/agent_jobs/1226-2350-unt": (200, {"ok": True, "job": done})}
+        code, out, err = self.run_cli("wait", "1226-2350-unt", "--quiet")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines(), [
+            "done",
+            "scroll_until\tsection found=true matched=found[0] stopped_by=null drags=0 "
+            "from_end=false covered=true box=50,708,218,736 score=1.0",
+            "scroll_until\tscan found=false matched=absent[1] stopped_by=absent drags=2 "
+            "from_end=false covered=false box=10,20,30,40 score=0.98",
+            "scroll_until\tscan found=null matched=null stopped_by=max_drags drags=3 "
+            "from_end=true covered=false",
+            "section\t/tmp/02_section.png",
+        ])
+        # A found:false result on a done job exits 0 on its own too.
+        false_job = {"id": "1226-2350-fal", "status": "done",
+                     "results": [done["results"][1]], "captures": []}
+        type(self).answers = {"/api/agent_jobs/1226-2350-fal": (
+            200, {"ok": True, "job": false_job})}
+        code, out, err = self.run_cli("wait", "1226-2350-fal")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["results"][0]["found"], False)
+
 
 class Api(JobTestCase):
     """The routes, on a bare Flask app with only this blueprint: the real
@@ -3521,6 +4577,26 @@ class Api(JobTestCase):
         self.run_job(FakeGame())
         body = self.client.get(f"/api/agent_jobs/{job_id}?wait=5").get_json()["job"]
         self.assertEqual(body["status"], "done")
+
+    def test_waiting_ends_on_an_inconclusive_job(self):
+        import time
+        job_id = self.queue([
+            {"type": "goto", "page": "cards"},
+            {"type": "scroll_until", "toward": "bottom", "why": "find",
+             "found": [{"capture": "label", "rect": [50, 708, 218, 736]}]}])
+        folder = (Path(self.tmp.name) / job_id).resolve()
+        label = cv2.imread(str(DATA / "agent_jobs/cards_arch_section.png"))
+        path = folder / "label.png"
+        self.assertTrue(cv2.imwrite(str(path), label))
+        with aj._lock:
+            aj._jobs[job_id]["captures"].append({"name": "label", "path": str(path)})
+        record = self.run_job(ThumbGame([frame(CARDS), frame(CARDS)], state=CARDS))
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        started = time.monotonic()
+        body = self.client.get(f"/api/agent_jobs/{job_id}?wait=5").get_json()["job"]
+        self.assertEqual(body["status"], "inconclusive")
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(body["results"][0]["stopped_by"], "no_movement")
 
     def test_a_capture_is_served_and_nothing_else_is(self):
         job_id = self.queue([{"type": "capture", "name": "mine"}])

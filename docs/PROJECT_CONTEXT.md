@@ -540,7 +540,12 @@ conditions read these values.
   shows, if it is still there and is the only one of its kind), `tap` (a point
   found from a landmark, or a fixed one, checked in place), `capture`, `read_text`,
   `scroll_capture`, `scroll_top` (drags a list to its top, confirmed with the
-  scrollbar thumb), `call_workflow` (readers only), `wait`, `wait_stable`.
+  scrollbar thumb), `scroll_until` (slow drags toward `top`/`bottom` until a
+  picture condition matches or its end is seen; `found` true/false/null with
+  `from_end`/`covered`, so an `end_of_list` miss is false/`done` only when
+  both are true, otherwise `inconclusive`; condition and tap anchors use the
+  condition capture, not the saved `scroll_until` name),
+  `call_workflow` (readers only), `wait`, `wait_stable`.
   Jobs look and never spend: buy columns are no-tap boxes, page bodies are
   locked unless mapped,
   Cloud, the obelisk and the event are out of reach, and the gem count is
