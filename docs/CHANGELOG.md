@@ -11,6 +11,42 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Bombs are no longer a scarce resource: notes updated (docs only)
+
+- Owner 2026-12-26: "Update any notes about preserving or optimising bombs as
+  a scarce resource. Income now exceeds possible expenditure (at auto rates).
+  For all bombs."
+- This closes a progression the notes had only recorded in halves: bomb
+  scarcity "largely solved" (owner 2026-12-15, `autofire.fallback_pick`),
+  "remove the charge saving" (owner 2026-12-16, `autofire.abundant`, PR #98),
+  "there is no more scarcity for bombs" for the Veinmorpher privilege (owner
+  2026-12-18, runtime 94c6c2e). The new statement is stronger and
+  unconditional: income exceeds *possible* expenditure at auto rates, for
+  every bomb, so no stock can be drawn down by auto-fire at all.
+- Updated (no behaviour change):
+  - `docs/DEVELOPMENT_NOTES.md`: the 2026-12-03 "start a farming target only
+    with a large stockpile, about 1700 in total" rule is marked superseded.
+    `min_charges` / `bombs_to_start` (`features/targets.py:1762`,
+    `features/target_queue.py:55`) is still in the code but is satisfied on
+    arrival, so it can only add a wait state that never binds.
+  - `docs/DECISION_INVENTORY.md`: the `target_upgrade` row's "its toggle banks
+    bombs" is annotated as pointless rather than deliberate.
+  - `docs/AUTOPLAY.md`: the prestige buffer's "the best level is where the
+    charges run out" premise is marked void. `PRESTIGE_EXP_OUT` (60 charges,
+    `features/workflows.py:1608`) is unreachable, so between the target and
+    the max only the max and `max_stall_s` decide.
+- Evidence for the Exp Bomb specifically, run 2026-12-26 14:44-14:57: fired
+  ~143 times, gained ~13 net, 0.6 min pinned at the ~23777 cap. The preceding
+  run (14:32-14:44) went 23646 -> 23747, i.e. net positive across a full run
+  with the bomb on auto-fire 30% of the checks.
+- Not changed: this is a notes-only update. The threshold-shaped rules that
+  remain in the code (`min_charges`, `PRESTIGE_EXP_OUT`, the `bombs.order`
+  "excess" qualifiers, `BOMB_EXCESS_RANGE`) are now dead weight rather than
+  live policy; removing them is a code change and is not in this commit.
+  `BOMB_EXCESS_RANGE`'s original justification was auto-fire toggle thrash
+  (owner 2026-12-07), not scarcity, so it needs its own decision.
+- Verified: wording and links only; no code touched, no restart.
+
 ### The prestige watcher fired from level 74, so every run overshot its target (local config)
 
 - Owner 2026-12-26: "make the necessary changes to the configs to allow
