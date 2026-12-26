@@ -31,6 +31,10 @@ One entry per page:
               not reach the edge (Cards stops at 540 in a track from 494). The height tells the
               tabs apart: an Upgrades thumb (about 129 px) that rests at the
               Idols top is not the top of the Idols list (279 px).
+    px_per_thumb  how many px the list moves per px the thumb's top moves, or
+              None when it has not been measured. A hint only, used when the
+              pixels allow more than one shift (core.list_motion). Cards: 6.1
+              to 6.6 px on every measured pair (2026-12-27).
     no_tap    boxes a job's taps must stay out of (buy and spend buttons).
     body      "locked" (default) or "mapped". A locked page allows a job's
               taps only in the header (y 100-215) and tab strip (y 1360-1470),
@@ -86,14 +90,15 @@ _BOTTOM_BUTTONS = ((0, 1380, 900, 1470),)   # Buy All / Craft All / Buy Max ...
 
 
 def _page(open_how, marker=None, taps=None, scroll=None, no_tap=(), note="", capture_only=False,
-          body="locked", track=None, list_tops=None):
+          body="locked", track=None, list_tops=None, px_per_thumb=None):
     if body not in ("locked", "mapped"):
         raise ValueError(f"body: expected 'locked' or 'mapped', got {body!r}")
     return {"open": open_how, "marker": marker, "taps": dict(taps or {}),
             "scroll": scroll, "no_tap": tuple(no_tap), "note": note,
             "capture_only": bool(capture_only), "body": body,
             "track": tuple(track) if track else None,
-            "list_tops": tuple(list_tops) if list_tops else None}
+            "list_tops": tuple(list_tops) if list_tops else None,
+            "px_per_thumb": float(px_per_thumb) if px_per_thumb is not None else None}
 
 
 def _menu(column, row, template=None):
@@ -128,6 +133,7 @@ PAGES = {
         _menu(0, 2, "workflows/archaeology/cards_tile_tpl.png"), _CARDS,
         scroll=(845, 520, 875, 1340),
         track=(494, 1360), list_tops=((540, 0),),   # seen: job 1227-0111-cb7
+        px_per_thumb=6.5,
         no_tap=((0, 100, 900, 180),      # Card Odds in the header
                 (0, 415, 900, 492)),     # the strip under the card panel (Gild)
         body="mapped",

@@ -376,9 +376,10 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   `from_end` and `covered` are true): the list was seen to its end. The job
   status is `done`, it stops here, later steps do not run, and `steps_done`
   and the log say so. The frame at the stop is saved. An `absent` match is the
-  caller's own condition and stays false/done regardless of coverage.
-- **`found: null`** (`no_movement`, `max_drags`, or `end_of_list` without both
-  `from_end` and `covered`): job status `inconclusive`, stops here, last frame
+  caller's own condition and is false/done regardless of coverage, unless a near
+  match came before it.
+- **`found: null`** (`no_movement`, `max_drags`, `end_of_list` without both
+  `from_end` and `covered`, or any miss after a near match, also at `absent`): job status `inconclusive`, stops here, last frame
   saved. It is never false: "not seen" must not read as "not there".
 - A cancelled, failed or timed-out job keeps its status.
 
