@@ -2068,7 +2068,28 @@ highest gold/h of all) flipped the apparent direction.
 
 **The rule: correlate the quantity against the candidate driver across every
 run before grouping at all, and report the correlation rather than the group
-means.** If r is near zero there is no effect to explain, and no mechanism
+means.**
+
+**The companion rule: a linear correlation of zero rules out a monotone effect,
+not an effect.** Applied to the same gold column one run later, this one caught
+the first real structure in it. Sorted by deepest floor, all 13 runs trace an
+inverted U -- 9.8e13/h at floor 48, rising to 6.1e14-1.1e15/h at floor 54,
+falling to 1.2e14-4.2e14/h by floors 62-65, and collapsing to 1.7e13/h at floor
+73. A quadratic in floor gives R^2 0.32 against the linear fit's 0.06, peaking
+near floor 58. A symmetric peak produces near-zero linear correlation by
+construction, so "r = -0.16, therefore depth does not predict gold" was a
+statement about straight lines mistaken for a statement about the data.
+
+The two rules are the method together and each is misleading alone: the first
+says do not partition the data to find a relationship, the second says do not
+conclude absence from a straight-line test. Plot or sort by the candidate driver
+before concluding either way.
+
+Treat the peak itself as suggestive and nothing more: n=13 against 3 parameters,
+R^2 still only 0.32, and depth is confounded with run length (r = +0.90). The
+honest statement is that the gold column has a shape, not a driver. In
+particular, a quadratic fitted after the owner had already set the prestige
+target to 185 is not evidence that 185 was right. If r is near zero there is no effect to explain, and no mechanism
 should be proposed for it. Banded tables are for presenting a relationship once
 it is established, never for discovering one. Note which of the two robust
 relationships above survived without any favourable grouping: a real effect does
