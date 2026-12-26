@@ -147,6 +147,8 @@ SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
 # 650/450 drag of that job went farther. 575/450 moved 493-560 px (job
 # 1227-0510-mj3). The limit for a list area of height H comes from the spacing of the
 # bands: ((H - 120) // 60 - 2) * 60, so Contracts 660, Archaeology and Challenges 900.
+# When several shifts are supported (Cards' rows look alike), the thumb's move
+# times the page's px_per_thumb (_thumb_expected) picks the one near it.
 LIST_DRAG_PX = 575
 LIST_DRAG_MS = 450
 # `scroll_capture` says whether a row can be missing (docs/AGENT_JOBS.md). Two
@@ -205,7 +207,8 @@ def validate(job):
         _fail(f"steps: at most {MAX_STEPS} per job")
     checked = []
     where = {"page": None, "tab": None,
-             "capture_names": set(), "until_names": set()}   # the page, tab, and names already made
+             # the page, tab, and names already made
+             "capture_names": set(), "until_names": set(), "gap_names": set()}
     for i, step in enumerate(steps):
         _validate_step(step, f"steps[{i}]", where, checked)
     waits = _job_waits(checked)
@@ -514,6 +517,7 @@ def _register_names(kind, clean, state):
     elif kind == "scroll_until":
         state["capture_names"].update(_until_saves(clean["name"]))
         state["until_names"].add(clean["name"])
+        state["gap_names"].update(_until_saves(clean["name"])[1:])
     elif kind == "scroll_capture":
         for frame_no in range(1, clean["max_frames"] + 1):
             state["capture_names"].add(f"{clean['name']}-{frame_no}")
@@ -629,6 +633,9 @@ def _validate_step(step, where_text, where, out):
         clean["seconds"] = _number(step.get("seconds"), f"{where_text}.seconds", 0.05, 10, 0.5)
     elif kind == "wait_stable":
         clean["timeout_s"] = _number(step.get("timeout_s"), f"{where_text}.timeout_s", 0.1, 10, 2.0)
+    if kind in ("capture", "read_text") and clean["name"] in where["gap_names"]:
+        _fail(f"{where_text}.name: '{clean['name']}' is what an earlier scroll_until calls a "
+              "gap frame; choose another name")
     out.append(clean)
     _register_names(kind, clean, where)
 
@@ -1706,17 +1713,16 @@ class _Run:
             self.io["sleep"](SCROLL_TOP_SETTLE_S)
             img = self._list_frame()
             state = _list_state(previous, img, track)
-            if state == "moved":
-                distance = list_motion(previous, img, roi, toward)
-                moves.append(distance)
-                if (distance is None or distance <= 0
-                        or distance + tallest > area_height):
-                    if covered:      # keep the first such pair: it shows why
-                        self.keep(f"{step['name']}-gap-before", previous)
-                        self.keep(f"{step['name']}-gap-after", img)
-                    covered = False
-            else:
-                moves.append(0)
+            # Also under a thumb that stayed: a px or two of it is several px of list.
+            distance = list_motion(previous, img, roi, toward,
+                                   expected=_thumb_expected(previous, img, self.page, toward))
+            moves.append(distance)
+            if state == "moved" and (distance is None or distance <= 0
+                                     or distance + tallest > area_height):
+                if covered:          # keep the first such pair: it shows why
+                    self.keep(f"{step['name']}-gap-before", previous)
+                    self.keep(f"{step['name']}-gap-after", img)
+                covered = False
             match = self._until_match(img, conditions, roi, step, nearest)
             if match is not None:
                 answer_match(match, img)
@@ -1773,7 +1779,8 @@ class _Run:
             state = "moved" if previous is None else _list_state(previous, img, track)
             moved = overlap = None
             if previous is not None and state != "still":
-                moved = list_motion(previous, img, roi, "bottom")
+                moved = list_motion(previous, img, roi, "bottom",
+                                    expected=_thumb_expected(previous, img, self.page, "bottom"))
                 overlap = None if moved is None else area_height - moved
             # "end" allows the thumb a px or two, and that is several px of list. So
             # the last view is dropped only when its pixels show that it did not move.
@@ -1937,6 +1944,23 @@ def _list_area(page):
     track = entry.get("track")
     y1, y2 = track if track else SCROLL_UNTIL_NO_TRACK_Y
     return [0, int(y1), scrollbar.THUMB_COLUMNS[0], int(y2)]
+
+
+def _thumb_expected(previous, img, page, toward):
+    """The list distance the scrollbar thumb suggests between two frames, in
+    `toward` (negative when the thumb moved the other way), or None: the page
+    has no px_per_thumb or track, or a thumb cannot be read in either frame.
+    A hint for list_motion, never a distance by itself."""
+    from core import scrollbar
+    entry = screens.get(page) or {}
+    ratio, track = entry.get("px_per_thumb"), entry.get("track")
+    if not ratio or track is None:
+        return None
+    was, now = scrollbar.thumb(previous, track), scrollbar.thumb(img, track)
+    if was is None or now is None:
+        return None
+    moved = (now[0] - was[0]) * ratio
+    return moved if toward == "bottom" else -moved
 
 
 def _list_state(previous, img, track):

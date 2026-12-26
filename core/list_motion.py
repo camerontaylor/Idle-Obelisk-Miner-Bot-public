@@ -19,6 +19,14 @@ largest" is not safe:
 - The one shift must explain the frames: nearly every band that it leaves in
   view has to match there, not only a few that look alike.
 
+When more than one shift is supported, the caller may pass `expected`: the
+distance the scrollbar thumb suggests (features/agent_jobs.py reads it from
+the page's px_per_thumb). Only shifts within MOTION_EXPECTED_PX of it are kept.
+The thumb only chooses between shifts that the pixels support and that lie well
+apart; it never supplies a distance. Two shifts that both fit it stay unknown. Its
+direction alone would not do: a 900 px move over rows repeating every 600 px fits
++300 and -300 px, and "forward" would pick the wrong +300.
+
 Pure: no settings, no device, no feature state.
 """
 import cv2
@@ -32,6 +40,7 @@ MOTION_MIN_STD = 10.0           # flat bands are skipped
 MOTION_AGREE_PX = 2             # shifts this close agree
 MOTION_MIN_BANDS = 3            # fewer agreeing bands can be repeated rows or noise
 MOTION_EXPLAINED = 0.7          # share of the bands still in view that must match at the shift
+MOTION_EXPECTED_PX = 40         # a supported shift this close to the thumb's hint is kept
 
 
 def _gray(img):
@@ -48,7 +57,7 @@ def _gray(img):
     return None
 
 
-def list_motion(previous, img, area, toward):
+def list_motion(previous, img, area, toward, expected=None):
     """Vertical distance in pixels the list moved from `previous` to `img`.
 
     `area` is the list rectangle [x1, y1, x2, y2] in screen pixels.
@@ -56,6 +65,12 @@ def list_motion(previous, img, area, toward):
     unchanged view), or None when it is not known: too few bands agree,
     repeated rows allow several shifts, or the shift does not explain the
     rest of the frame. Invalid images or areas also return None.
+
+    `expected` is the distance in `toward` that the scrollbar suggests (it may
+    be negative), or None. It is used only when several shifts are supported:
+    the one shift within MOTION_EXPECTED_PX of it is then taken, if there is
+    one; the rules above still apply to it. With one supported shift or no
+    `expected` the answer is the same as without it.
     """
     if toward not in ("bottom", "top"):
         raise ValueError("toward: expected 'bottom' or 'top'")
@@ -112,6 +127,9 @@ def list_motion(previous, img, area, toward):
                              "bands": {band_index}})
     supported = [cluster for cluster in clusters
                  if len(cluster["bands"]) >= MOTION_MIN_BANDS]
+    if len(supported) > 1 and expected is not None:
+        supported = [cluster for cluster in supported
+                     if abs(cluster["high"] - expected) <= MOTION_EXPECTED_PX]
     # A shift the other way is no answer, but it does make this one doubtful:
     # rows repeating every 600 px show a 900 px move as 300 px and as -300 px.
     if len(supported) != 1 or supported[0]["high"] < 0:

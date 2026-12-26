@@ -2528,6 +2528,41 @@ class Scrollbar(unittest.TestCase):
         self.assertIsNone(scrollbar.thumb(img, screens.get("archaeology")["track"]))
 
 
+class ThumbExpected(unittest.TestCase):
+    """features.agent_jobs._thumb_expected: the scrollbar's hint to list_motion,
+    from the thumb tops of two frames and the page's px_per_thumb."""
+
+    def test_only_cards_has_a_ratio(self):
+        self.assertEqual(screens.get("cards")["px_per_thumb"], 6.5)
+        self.assertEqual(sorted(name for name, page in screens.PAGES.items()
+                                if page["px_per_thumb"] is not None), ["cards"])
+
+    def test_the_thumb_tops_and_the_ratio_give_the_distance(self):
+        before = strip_frame("cards_top")
+        after = strip_frame("cards_top", shift=77)
+        self.assertEqual(aj._thumb_expected(before, after, "cards", "bottom"), 77 * 6.5)
+        self.assertEqual(aj._thumb_expected(before, after, "cards", "top"), -77 * 6.5)
+        self.assertEqual(aj._thumb_expected(after, before, "cards", "top"), 77 * 6.5)
+        self.assertEqual(aj._thumb_expected(before, before, "cards", "bottom"), 0)
+
+    def test_none_without_a_ratio_a_track_or_a_thumb(self):
+        before = strip_frame("cards_top")
+        after = strip_frame("cards_top", shift=77)
+        for changes, one, other in (
+                ({"px_per_thumb": None}, before, after),
+                ({"track": None}, before, after),
+                ({"px_per_thumb": None, "track": None}, before, after),
+                ({}, before, np.zeros_like(before))):
+            with self.subTest(changes=changes):
+                entry = {**screens.get("cards"), **changes}
+                with mock.patch.dict(screens.PAGES, {"test_thumb": entry}):
+                    self.assertIsNone(aj._thumb_expected(one, other, "test_thumb", "bottom"))
+        # A page with a track but no measured ratio (the real one).
+        self.assertIsNone(aj._thumb_expected(strip_frame("upgrades_top"),
+                                             strip_frame("upgrades_mid"),
+                                             "archaeology", "bottom"))
+
+
 class ScrollTop(JobTestCase):
     """`scroll_top` and the start of `scroll_capture` (docs/AGENT_JOBS_V2.md
     4.5): the scrollbar thumb decides the top, not a count of drags."""
@@ -3008,6 +3043,27 @@ class ScanCapture(JobTestCase):
                 self.assertEqual((two["moved_px"], two["overlap_px"]), (None, None))
                 self.assertIs(record["captures"][-1]["end_of_list"], True)
                 self.assertIs(record["captures"][-1]["complete"], False)
+
+    def test_the_scrollbar_thumb_settles_an_ambiguous_cards_pair(self):
+        # Job 1227-0554-h9d's real pair: 502 px, with -400 px supported too.
+        # The thumb moved 540 -> 617, so with Cards' ratio the pair overlaps;
+        # without the ratio the distance stays unknown.
+        before = scan_view("cards", "cards_top", crop="cards_gap_before.png")
+        after = scan_view("cards", "cards_top", crop="cards_gap_after.png",
+                          strip_shift=77)
+        ratio = screens.get("cards")["px_per_thumb"]
+        for setting, moved, overlap in ((ratio, 502, 866 - 502), (None, None, None)):
+            with self.subTest(px_per_thumb=setting):
+                with mock.patch.dict(screens.PAGES["cards"], {"px_per_thumb": setting}):
+                    record = self.scan(self.page_game([before], [after], page="cards"),
+                                       "cards", max_frames=2)
+                self.assertEqual(record["status"], "done", record["error"])
+                second = record["captures"][1]
+                self.assertEqual((second["moved_px"], second["overlap_px"]),
+                                 (moved, overlap))
+                self.assertIs(aj._scan_pair_overlaps(second["moved_px"],
+                                                     second["overlap_px"]),
+                              setting is not None)
 
     def test_a_last_small_move_under_the_same_thumb_is_kept_and_counted(self):
         # 1 px of thumb is several px of list: the same thumb at the end does not
@@ -3663,6 +3719,43 @@ class ScrollUntil(JobTestCase):
                 self.until(max_drags=3), captures={"label": self.nowhere})
         self.assertEqual(record["results"][0]["moves"], [None, 300, None])
         self.assertEqual(len(record["captures"]), 3)
+
+    def test_a_small_move_under_the_same_thumb_is_no_zero(self):
+        top = self.paste(self.cards, "cards_mid")
+        near = self.shifted(top, "cards", "cards_mid", 7)          # 1 px of thumb or less
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([top], state=CARDS, up_frames=[near, near]),
+            self.until(name="scan"), captures={"label": self.nowhere})
+        self.assertEqual(record["results"][0]["moves"], [7, 0])
+        # Too small to hide anything, so no gap frames either.
+        self.assertIs(record["results"][0]["covered"], True)
+        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        # Second input class: the thumb stays, but the pixels do not say how far.
+        other = self.paste(self.section, "cards_mid", shift=0)
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([top], state=CARDS, up_frames=[other]),
+            self.until(name="scan", max_drags=1), captures={"label": self.nowhere})
+        self.assertEqual(record["results"][0]["moves"], [None])
+        self.assertIs(record["results"][0]["covered"], True)       # the thumb bounds it
+
+    def test_the_scrollbar_thumb_settles_an_ambiguous_move_on_cards(self):
+        # Job 1227-0554-h9d's real pair: 502 px, with -400 px supported too.
+        # The thumb moved 540 -> 617, so the move is measured and the pair
+        # counts as covered; without Cards' ratio neither is true.
+        before = scan_view("cards", "cards_top", crop="cards_gap_before.png")
+        after = scan_view("cards", "cards_top", crop="cards_gap_after.png",
+                          strip_shift=77)
+        ratio = screens.get("cards")["px_per_thumb"]
+        for setting, moves, covered in ((ratio, [502], True), (None, [None], False)):
+            with self.subTest(px_per_thumb=setting):
+                game = ThumbGame([before], state=CARDS, up_frames=[after])
+                with mock.patch.dict(screens.PAGES["cards"], {"px_per_thumb": setting}):
+                    record, _job_id = self.run_until(
+                        "cards", game, self.until(name="scan", max_drags=1),
+                        captures={"label": self.nowhere}, proven="top")
+                self.assertEqual(record["status"], "inconclusive", record["error"])
+                result = record["results"][0]
+                self.assertEqual((result["moves"], result["covered"]), (moves, covered))
 
     def test_absent_stops_the_job_before_any_drag_and_later_steps_do_not_run(self):
         game = ThumbGame([self.cards], state=CARDS)
@@ -4472,6 +4565,20 @@ class ScrollUntilValidation(unittest.TestCase):
                         aj.validate(job)
                     else:
                         with self.assertRaisesRegex(ValueError, "already a capture name"):
+                            aj.validate(job)
+
+    def test_a_later_capture_cannot_take_the_name_of_a_gap_frame(self):
+        rect = [50, 708, 218, 736]
+        for later in ({"type": "capture"}, {"type": "read_text", "rect": rect}):
+            for name, ok in (("scan-gap-before", False), ("scan-gap-after", False),
+                             ("scan-gap", True), ("other-gap-after", True)):
+                job = self.job(self.good(name="scan"))
+                job["steps"].append({**later, "name": name})
+                with self.subTest(kind=later["type"], name=name):
+                    if ok:
+                        aj.validate(job)
+                    else:
+                        with self.assertRaisesRegex(ValueError, r"steps\[2\]\.name.*gap frame"):
                             aj.validate(job)
 
     def test_every_saved_name_can_be_used_as_a_reference(self):
