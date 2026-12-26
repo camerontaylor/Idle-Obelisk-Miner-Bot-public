@@ -7,6 +7,11 @@ The bot can run your clicks and captures for you. A job joins its normal queue
 and takes the same action lock as everything else, so the bot keeps playing
 before and after; it is not paused. Design and internals: `docs/AGENT_JOBS.md`.
 
+**Every live job holds the bot's action lock and may cost contracts (not
+established, no figure).** Ask for saved captures and run `--dry-run` first,
+combine the questions into one job, and keep it short. Longer queue waits and
+exit code 3 are normal while Craft + Buy runs every 60 s.
+
 Work from the bot's checkout (`~/repos/Idle-Obelisk-Miner-Bot` on saturn).
 Plain `python3` is enough; the CLI uses no third-party packages.
 
@@ -79,6 +84,29 @@ the same check first and marks its first capture `from_top`; false in
 `--quiet` output means the scan could not be confirmed to start
 at the top, null that the page shows no scrollbar the bot can read.
 
+To find a picture in a list without knowing where it is, use `scroll_until`:
+
+```json
+{"type": "scroll_until", "toward": "bottom", "name": "section",
+ "why": "find the Archaeology section",
+ "found": [{"capture": "1225-0951-k3f/cards", "rect": [50, 708, 218, 736]}]}
+```
+
+Conditions are pictures only (`capture` and `rect`). It checks the starting
+frame, drags slowly toward `bottom` or `top` (1 to 20 drags, default 12), and
+stops on the first match; each condition rectangle must stay in the list area
+(x2 at most 888). `found: true` saves the matched frame under `name` and the
+job goes on. The saved name is not an anchor or a condition capture: a later
+`tap` uses the condition's capture and rectangle as its `anchor`, just as in
+the example. Every result has `from_end` (a `scroll_top` right before it proved that the search began at the top) and `covered` (each moved step had proven motion and no
+condition could fit in an unseen gap). `found: false` ends the job `done` (exit
+0) only for an `absent` match, or for `end_of_list` when both `from_end` and
+`covered` are true. Otherwise `end_of_list`, `no_movement` and `max_drags`
+give `found: null` and `inconclusive` (exit 1): the bot could not prove the
+target is not there, so never report it as absent. Put `scroll_top` before a
+bottom search, or a bottom miss is inconclusive (`--dry-run` warns). Details
+and examples: `docs/AGENT_JOBS.md`, "scroll_until".
+
 ### Ask the capture before you queue another job
 
 Text and uniqueness can be read from a capture you already have. This takes no
@@ -107,7 +135,11 @@ read under the banner returns "?", read again.
 Before a job with a `tap` or `--seen` tap, run it with `--dry-run` (`run FILE
 --dry-run`). It names what would be refused and queues nothing. Read `unchecked`
 too: those taps are not verified, although `valid` is true. They use a capture the
-same job makes, or come after the limit of 40 image checks.
+same job makes, or come after the limit of 40 image checks. Refusals include a
+condition or tap that uses an earlier `scroll_until` name instead of its
+condition capture, and a `scroll_until` name that shadows an earlier capture;
+warnings
+include a `scroll_until` whose starting point nothing proves.
 
 New pictures the bot does not recognise: `probe ... --unknown` lists the cells
 of a grid that match no template in a folder, and `probe ... --cut RECT --as
@@ -117,8 +149,11 @@ again. Details: `docs/AGENT_JOBS.md`, "From a look to a template".
 
 ## 3. Read the answer
 
-- `status` `done` (exit 0), `failed` (1), refused before queueing (2),
+- `status` `done` (exit 0), `failed` or `inconclusive` (exit 1), refused before queueing (2),
   **still waiting (3)**, bot unreachable or answering with an error (4).
+- `inconclusive` means the job ran without error but could not answer (for
+  example `scroll_until` `found: null`); read `stopped_by`, and do not report
+  the thing as absent.
 - **Exit 3 is not a failure.** Run `python3 tools/agent_job.py wait <id>`
   later. Never submit the job again: it is still in the queue. If the bot is
   paused, the owner is probably playing by hand — leave it queued and say so.

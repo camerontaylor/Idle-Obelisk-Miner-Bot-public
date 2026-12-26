@@ -44,6 +44,11 @@ The CLI is `tools/agent_job.py`. It uses only the Python standard library, so
 `python3 tools/agent_job.py ...` works on every host. It must not need `uv run`:
 in the live checkout that can sync the running bot's environment.
 
+**Before a live job.** Every live job holds the bot's action lock and may cost
+contracts (not established, no figure). Ask for saved captures and `--dry-run`
+first, combine the questions into one job, and keep it short. Longer queue
+waits and exit code 3 are normal while Craft + Buy runs every 60 s.
+
 ```text
 run FILE | - | --step JSON    one job of several steps: the main command
 run ... --dry-run             check that job now, without queueing it
@@ -66,10 +71,14 @@ same for a job built from `--step`.
 
 `--quiet` (on `run`, `look`, `read` and `wait`) prints the status, then one line
 per text and per capture: the name, a tab, the value. A `scroll_top` result is
-one line (`at_top`, `why`, `drags`, and the thumb when one was seen). A scan
-whose first capture has `from_top` false or null prints `from_top=false` or
-`from_top=null` after its path. It still prints `error`, an `ended_on` other
-than the mine, and a negative `gems_delta`.
+one line (`at_top`, `why`, `drags`, and the thumb when one was seen). A
+`scroll_until` result is one line:
+`scroll_until<TAB>name found=... matched=... stopped_by=... drags=...
+from_end=... covered=...`, with `box=` and `score=` when there is a match. A
+scan whose first capture has
+`from_top` false or null prints `from_top=false` or `from_top=null` after its
+path. It still prints `error`, an `ended_on` other than the mine, and a
+negative `gems_delta`.
 
 ### Example: one job, several answers
 
@@ -90,6 +99,24 @@ upgrades  /Users/.../temp/agent_jobs/1226-1810-a1c/02_upgrades.png
 
 A `why` inside a job file wins over `--why`.
 
+### Example: find the Archaeology section, then tap a card
+
+The capture `1225-0951-k3f/cards` from an earlier job supplies the section
+label. `scroll_top` puts the list at a known start (without it a bottom miss is
+inconclusive). `scroll_until` drags down until the section appears and saves
+that frame as `section`. The tap does **not** use `section` as its anchor: the
+`scroll_until` name is only the saved frame, and nobody knows its pixels before
+the job runs. Both the condition and the tap anchor use the earlier job's
+capture and the same rectangle.
+
+```text
+$ python3 tools/agent_job.py run --quiet --why "open the Archaeology section" \
+    --step '{"type": "goto", "page": "cards"}' \
+    --step '{"type": "scroll_top"}' \
+    --step '{"type": "scroll_until", "toward": "bottom", "name": "section", "why": "find the Archaeology section", "found": [{"capture": "1225-0951-k3f/cards", "rect": [50, 708, 218, 736]}]}' \
+    --step '{"type": "tap", "why": "open the Archaeology section", "anchor": {"capture": "1225-0951-k3f/cards", "rect": [50, 708, 218, 736]}, "at": [116, 851], "verify": {"rect": [80, 798, 153, 904]}}'
+```
+
 ### Texts in the result
 
 Every `read_text` step adds an entry to `results`: `step`, `name`, `text`,
@@ -97,6 +124,19 @@ Every `read_text` step adds an entry to `results`: `step`, `name`, `text`,
 with a lead of less than 0.10 over the second-best letter) and `crop`, the path
 of the picture. Texts read before a later step failed are kept. A job that gave
 way to urgent work starts again, and only the last attempt's entries remain.
+
+A `scroll_until` step adds an entry to `results` with the same keys in every
+outcome: `step`, `type`, `name`, `found` (true, false or null), `matched`
+(`found[0]`, `absent[1]` or null), `box`, `score`, `stopped_by` (null,
+`absent`, `end_of_list`, `no_movement` or `max_drags`), `drags`, `from_end` and
+`covered` (both booleans). `found: true` saves the matched frame as the named
+capture and the job goes on. `found: false` (`absent`, or `end_of_list` when
+`from_end` and `covered` are both true) means the list was seen to its end: the
+job ends `done` and later steps do not run. `found: null` (`no_movement`,
+`max_drags`, or `end_of_list` without `from_end` and `covered`) ends it
+`inconclusive`, never `done`, because "not seen" must not read as "not
+there"; the last frame is saved. `absent` is the caller's own statement and
+stays false/done regardless of coverage.
 
 A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
 (true, false, or null when the page has no scrollbar or no thumb was seen),
@@ -200,9 +240,19 @@ counted from 1, and a text:
   (only the first one broken is named), then for each `tap` and `tap_seen` that
   uses an earlier job's capture: the capture exists and is a full frame, the
   patch is not flat, and the anchor or rectangle is unique in that capture.
+  Each `scroll_until` condition is checked the same way: the capture exists and
+  is a full frame, the patch is not flat, and it is unique in the capture
+  inside the list area. Submit rules also refuse a condition rect whose right
+  edge is beyond the list area (x2 > 888, it can never match), a `tap`,
+  `tap_seen` or later `scroll_until` condition that uses an earlier
+  `scroll_until` name as a bare capture, and a `scroll_until` name that equals
+  an earlier capture name in the same job.
 - `warnings`: allowed, but look again. A bare `at`; a tap without `expect` before
   a `read_text` or `capture`; a named tap without a marker before a `read_text`;
-  a region under the new-floor banner; and the job's own waits against `max_s`.
+  a region under the new-floor banner; a `scroll_until`
+  whose start nothing proves (toward `bottom` without a `scroll_top` right before
+  it, toward `top` without a `scroll_capture`), because a miss is then inconclusive; and the
+  job's own waits against `max_s`.
 - `unchecked`: what could not be checked. A capture this same job will make has
   no pixels yet, and one dry run does at most 40 image checks.
 
@@ -231,20 +281,25 @@ $ python3 tools/agent_job.py look archaeology --tap idols --scroll \
 
 The agent then opens the PNG paths with its image reader.
 
+`status` is `done`, `failed`, `cancelled`, `expired`, `lost` or
+`inconclusive`. `inconclusive` means the job ran without error but could not
+answer (for example `scroll_until` with `found: null`).
+
 ### Output and exit codes
 
 Stdout is one JSON object. Progress goes to stderr.
 
 | Exit | Meaning | What the agent does |
 | --- | --- | --- |
-| 0 | Done | Read the captures |
-| 1 | The job ran and failed; `error`, `failed_step` and a capture of the failing screen are included | Look at that capture, fix the job |
+| 0 | Done | Read the captures. A `scroll_until` with `found: false` is `done` and exits 0 |
+| 1 | The job ran and failed or was `inconclusive` (`error`, `failed_step` and a capture of the failing screen are included for a failure; `inconclusive` means it ran without error but could not answer) | Look at that capture, fix the job. For `inconclusive`, read `stopped_by`: do not report the thing as not there |
 | 2 | Refused before queueing (unknown page, invalid step) | Fix the job |
 | 3 | Still queued or running after `--timeout` (default 100 s, below the usual 120 s shell limit); `reason` says why, e.g. "paused by the owner" | `wait ID` later. Do not submit it again |
 | 4 | Bot not reachable, or it answered with an error (500, 503 while it restarts) | Report it |
 
 Exit 3 matters most: without it an agent reads a slow queue as a failure and
-submits the job twice.
+submits the job twice. Exit 1 also covers `inconclusive`: the CLI prints that
+the job could not answer, not that the thing is absent.
 
 ## Job format
 
@@ -272,10 +327,14 @@ submits the job twice.
 | `tap` | Taps a point found from a landmark, or a fixed one, after checking it in place (below) |
 | `capture` | Fresh full-colour frame to a file. Optional `name`, and `rect` to save only that part. A part cannot be the source of a later tap: that needs a full frame |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
-| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
+| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job. Known gap (2026-12-27): consecutive captures may not overlap, so a scan can miss a row; see below |
 | `scroll_top` | Drags the list to its top and confirms it with the scrollbar thumb: the thumb top at one of the page's list tops, and one more drag that leaves both ends still. Stops the job unless the top is confirmed |
+| `scroll_until` | Drags a list slowly toward `bottom` or `top` until a picture condition matches or the list is seen to its end. `found`/`absent` are lists of 1 to 4 `{"capture", "rect"}` conditions, checked in the list area only; `max_drags` is 1 to 20 (default 12). Result `found` is true (goes on), false (`done`, later steps do not run) or null (`inconclusive`). A later tap's anchor uses the condition's capture and rect, not the saved name. See [`scroll_until`](#scroll_until) |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
+
+`scroll_until` was built and tested on recorded frames on 2026-12-27; it has
+not run live yet.
 
 **Scroll position outlives the job.** On 2026-12-26 a list left at its end made
 five `arch_apply` runs fail: past its last row the Upgrades list draws no rows
@@ -283,6 +342,14 @@ at all. A reader must therefore scroll to the top before it checks what is on
 the page. Do not rely on another job to put the list back. `scroll_top` goes
 to the top and confirms it with the scrollbar thumb; `scroll_capture` starts
 with the same check and records `from_top` on its first capture.
+
+**Known gap in `scroll_capture` (2026-12-27):** a scan can miss a row, even with
+`from_top` and `end_of_list` both true. In the 2026-12-27 01:11 Cards scan the
+first row of the Drones section is cut off at the bottom of one frame and the
+next frame starts at Pets: no frame shows that row whole.
+The drag coasts, and by estimate moved the list 940-970 px with 866 px visible.
+So "not in the scan" does not mean "not in the list".
+Its fix is a separate change.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.
@@ -331,6 +398,53 @@ Special cases:
 - **Cloud**: not reachable (it leads to Delete Cloud Save).
 - **Prestige**: capture and scroll in the right margin only; a drag that ends on
   the button arms it. No `tap_seen`.
+
+## scroll_until
+
+Built and tested on recorded frames on 2026-12-27; not run in the game yet.
+The step takes `toward` (`bottom` or `top`), `why`, `found` and optional
+`absent` (each 1 to 4 picture conditions `{"capture", "rect"}`), `max_drags`
+(1 to 20, default 12) and `name`. Conditions are pictures only: no text or
+repo-template condition. Each condition rectangle must stay in the list area
+(x2 at most 888; beyond that is refused at submit), and a condition or tap
+must use an earlier or same-job capture, never the bare name of an earlier
+`scroll_until`, because that name is only the frame it saves. A `scroll_until`
+name also may not equal an earlier capture name in the same job. It searches
+the current frame before the first drag; `found` wins if both match.
+
+It moves slowly in both directions (500 px over 1500 ms, settle 0.6 s; the live
+travel is not measured) and checks cancel and the time limit before every
+drag. The thumb rules are shared with `scroll_top` and `scroll_capture`: at
+the bottom of the track is `end_of_list`; at the top requires the shared
+two-view confirmation; two still views in a row are `no_movement` (on a page
+without a track, alike views are never the end here).
+
+A coasting drag can travel farther than the visible list, so consecutive frames
+may not overlap. Every drag between two moved-thumb frames is checked with
+`core/list_motion.py`: repeated 120 px horizontal bands (60 px step, x 60-600,
+score at least 0.9, minimum grey std 10, at least 3 bands agreeing within
+2 px) give the distance. It is unknown when repeated rows allow several
+distances, or when fewer than 70% of the bands still in view match at it.
+The last rows of Contracts are identical ("Unlock World 4"), so a miss there is
+always `inconclusive`: use the "World 4 Upgrades" heading as an `absent`
+condition. A distance of 0 contradicts a moved thumb. `covered` starts true and
+stays false if any moved step has no proven motion distance, a nonpositive
+distance, or a distance plus the tallest condition rectangle taller than the
+list area (a condition could fit in the unobserved gap). `from_end` says the search
+provably began at the opposite end: toward `bottom` after a `scroll_top`, toward
+`top` after a `scroll_capture` that saw the end, with nothing that moves the list
+in between, and the thumb still there. One frame is not proof: within a few px
+of the end the thumb looks the same, and 1 px of thumb is several px of list.
+
+`found: true` saves the match as `name` and goes on. `found: false` is `done`
+and stops later steps: always for an `absent` match, and for `end_of_list` only
+when `from_end` and `covered` are both true. Otherwise `end_of_list`,
+`no_movement` and `max_drags` end `inconclusive` with `found: null`. Every
+result has `from_end` and `covered`, so a miss that was not proven says so.
+For a bottom search put `scroll_top` right before `scroll_until`; `--dry-run`
+warns when it is missing. A later tap's
+`anchor` uses the condition capture and rectangle, not the `scroll_until`
+name.
 
 ## Tapping something new
 

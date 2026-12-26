@@ -406,13 +406,11 @@ def _dry_run(job):
         x1, y1, x2, y2 = rect
         return frame[y1:y2, x1:x2]
 
-    def check_source(step_no, step):
-        kind = step["type"]
-        anchor = step.get("anchor")
-        source = (step["capture"] if kind == "tap_seen"
-                  else anchor["capture"] if anchor else step.get("capture"))
+    def source_frame(step_no, source):
+        """Resolve a capture reference for a check: (True, frame) or
+        (False, None) with the problem or unchecked entry recorded."""
         if not source:
-            return
+            return False, None
         if "/" not in source:
             state = made.get(source)
             if state and state["full"] is not None:
@@ -425,13 +423,23 @@ def _dry_run(job):
             else:
                 add_problem(step_no,
                             f"no capture '{source}' to cut the rectangle from")
-            return
+            return False, None
         try:
             # Past the cap every check below is skipped, so nothing is decoded.
             frame = _dry_source_image(source, frames,
                                       decode=check_count[0] < MAX_DRY_RUN_CHECKS)
         except agent_jobs.JobStop as exc:
             add_problem(step_no, str(exc))
+            return False, None
+        return True, frame
+
+    def check_source(step_no, step):
+        kind = step["type"]
+        anchor = step.get("anchor")
+        source = (step["capture"] if kind == "tap_seen"
+                  else anchor["capture"] if anchor else step.get("capture"))
+        ok, frame = source_frame(step_no, source)
+        if not ok:
             return
         if kind == "tap_seen":
             def seen_unique():
@@ -469,6 +477,35 @@ def _dry_run(job):
                     patch, verify_rect, "verify", step["why"], default=verify_default)
                 return problem
             run_check(step_no, "verify patch flatness", verify_flat)
+
+    def check_until_condition(step_no, page, label, cond, why):
+        ok, frame = source_frame(step_no, cond["capture"])
+        if not ok:
+            return
+        roi = agent_jobs._list_area(page)
+
+        def flat():
+            patch = cut(frame, cond["rect"])
+            _gray, problem = agent_jobs._tap_patch_gray(
+                patch, cond["rect"], label, why)
+            return problem
+        if run_check(step_no, f"{label} patch flatness", flat) == "problem":
+            return
+        if cond["rect"][1] < roi[1] or cond["rect"][3] > roi[3]:
+            # Framed on another page, perhaps: the job can still find it in the list.
+            unchecked.append({
+                "step": step_no,
+                "text": f"{label}: {cond['rect']} lies outside the list area of '{page}' "
+                        f"(y {roi[1]}-{roi[3]}) in its own capture, so its uniqueness "
+                        "in the list cannot be checked here"})
+            return
+
+        def unique():
+            patch = cut(frame, cond["rect"])
+            detail = vision.find_template_detail(
+                frame, patch, roi=roi, threshold=agent_jobs.SEEN_THRESHOLD)
+            return agent_jobs._until_problem(detail, label, why)
+        run_check(step_no, f"{label} uniqueness in the list area", unique)
 
     page = None
     for step_no, step in enumerate(steps, 1):
@@ -515,6 +552,23 @@ def _dry_run(job):
                                     f"at step {later_no} before the next goto: a dropped tap "
                                     "would go unnoticed"})
                         break
+        if kind == "scroll_until":
+            for group in ("found", "absent"):
+                for index, cond in enumerate(step.get(group, ())):
+                    check_until_condition(step_no, page, f"{group}[{index}]",
+                                          cond, step["why"])
+            # The start counts as proven only while nothing has moved the list since.
+            before = next((earlier["type"] for earlier in reversed(steps[:step_no - 1])
+                           if earlier["type"] == "scroll_until"
+                           or earlier["type"] not in agent_jobs.LIST_STAYS), None)
+            needs, end = (("scroll_top", "top") if step["toward"] == "bottom"
+                          else ("scroll_capture", "end"))
+            if before != needs:
+                warnings.append({
+                    "step": step_no,
+                    "text": f"scroll_until toward {step['toward']} without a {needs} right "
+                            f"before it: nothing proves it starts at the {end} of the list, "
+                            "so a miss is inconclusive"})
         if kind == "capture":
             state = made.setdefault(step["name"], {"full": None, "cropped": None})
             key = "cropped" if "rect" in step else "full"
@@ -530,12 +584,16 @@ def _dry_run(job):
                                         {"full": None, "cropped": None})
                 if state["full"] is None:
                     state["full"] = step_no
+        elif kind == "scroll_until":
+            state = made.setdefault(step["name"], {"full": None, "cropped": None})
+            if state["full"] is None:
+                state["full"] = step_no
 
     waits = agent_jobs._job_waits(steps)
     taps = sum(1 for step in steps
                if step["type"] in ("tap", "tap_seen", "tap_named"))
     reads = sum(1 for step in steps if step["type"] == "read_text")
-    captures = sum(1 for step in steps if step["type"] == "capture")
+    captures = sum(1 for step in steps if step["type"] in ("capture", "scroll_until"))
     if waits > 0 or taps or reads or captures:
         warnings.append({
             "step": None,

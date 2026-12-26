@@ -142,6 +142,12 @@ them. What was learned about the tiles:
   its bottom stops moving; reading the top alone confirms early.
 - 4 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
   and nothing recorded it.
+- One `mid` drag can move a list by more than its visible height (it coasts).
+  In the 2026-12-27 01:11 Cards scan the
+  first row of the Drones section is cut off at the bottom of one frame and the
+  next frame starts at Pets: no frame shows that row whole.
+  By estimate the list moved 940-970 px; 866 px are visible. `scroll_until` now uses slow 500 px/1500 ms drags (live travel not
+  measured) and checks frame motion before treating a miss as an end.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 

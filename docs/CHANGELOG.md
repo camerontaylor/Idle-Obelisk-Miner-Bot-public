@@ -11,6 +11,48 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: `scroll_until` drags a list slowly until a picture matches or its end is proven
+
+- Problem: finding something in a long list (Cards, Contracts, Archaeology) meant a
+  `scroll_capture` and guessing which frame it was on.
+- New `scroll_until` step drags slowly toward `bottom` or `top` (500 px over
+  1500 ms, settle 0.6 s; live travel not measured) until 1 to 4 picture conditions
+  match, or the list is seen to its end; `max_drags` is 1 to 20, default 12.
+  Conditions are pictures only: no text condition (`mono_text.read_text` over a
+  whole list area returns nothing, measured 2026-12-27 on Cards and Contracts
+  captures, so it would report "absent" for what is there; a text condition can
+  come later for named headings) and no repo-template condition (the caller sends
+  what to compare with).
+- A coasting drag can move farther than the visible list. In the 2026-12-27 01:11 Cards scan the
+  first row of the Drones section is cut off at the bottom of one frame and the
+  next frame starts at Pets: no frame shows that row whole. (The
+  move is about 940-970 px by estimate, over 866 visible px.) So
+  `core/list_motion.py` measures the shift between two frames; repeated rows that
+  allow several shifts count as unknown. `covered` turns false when the shift is
+  unknown or could hide a condition rectangle, and
+  `from_end` is true only when a `scroll_top` (or, for a search toward the top, a
+  `scroll_capture` that saw the end) confirmed the start and nothing moved since. `end_of_list`
+  gives `found: false` and `done` only when both are true; otherwise it is
+  `found: null` and `inconclusive`. `absent` stays false/done. Both keys are in
+  every result, log line and `--quiet` line.
+- Condition rects beyond x2 888 are refused. An earlier `scroll_until` name is
+  not a condition or tap anchor (use the condition's capture and rect), and a
+  `scroll_until` name may not shadow an earlier capture name in the same job.
+  Dry run checks conditions and warns when nothing proves where a search starts.
+- Only `queued` and `running` mean "wait on" in the CLI and the API now, so a later new
+  end state cannot make an old CLI wait for a finished job.
+- `inconclusive` is handled by the CLI, web API long poll, recovery/restart and
+  `--quiet` (one line per result); docs `AGENT_JOBS_V2.md` 4.5/5/11, `AGENT_JOBS.md`,
+  and the skill updated. The guide now says every live job holds the action lock
+  and may cost contracts (not established, no figure), so ask for saved captures
+  and `--dry-run` first, combine questions and keep it short; longer queue waits
+  and exit 3 are normal with Craft + Buy every 60 s. `scroll_capture` records its
+  known gap (consecutive scan frames may not overlap; separate fix).
+- Known limit: the last rows of Contracts are identical ("Unlock World 4"), so a
+  miss there stays `inconclusive`. Use the "World 4 Upgrades" heading as an
+  `absent` condition instead.
+- Verified: 354 tests pass (264 agent jobs, 80 probe, 10 list motion); each rule was reverted
+  once and a test failed. Not run live.
 
 ### Correction: the prestige tail is mostly fixed workflow execution, not check lag (docs)
 
