@@ -12,10 +12,12 @@ from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
 
 from config import screens  # noqa: E402
+from core import scrollbar  # noqa: E402
 from features import agent_jobs as aj  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -418,7 +420,8 @@ class Running(JobTestCase):
         record = self.run_job(game)
         self.assertEqual(record["status"], "done")
         self.assertEqual([c["name"] for c in record["captures"]], ["list-1", "list-2"])
-        self.assertTrue(record["captures"][-1]["end_of_list"])
+        # Its scrollbar is not at the end, so the scan does not call it the end.
+        self.assertFalse(record["captures"][-1]["end_of_list"])
         self.assertIn("down", self.scrolled)               # to the top first
 
     def test_cancel_stops_a_running_job_and_closes_the_page(self):
@@ -2338,6 +2341,497 @@ class Limits(JobTestCase):
                          "steps": [{"type": "wait", "seconds": 5}]})
 
 
+THUMB_DIR = DATA / "agent_jobs" / "thumb"
+CONTRACTS = "contracts/contracts_w2_lit.png"
+STATS = "stats_export/stats_top.png"
+DIGSITE = "archaeology/digsite_3red.png"
+
+
+def strip(name):
+    """A saved scrollbar strip (x 870-900, full height)."""
+    img = cv2.imread(str(THUMB_DIR / f"{name}.png"))
+    assert img is not None, name
+    return img
+
+
+def strip_frame(name, base=None, shift=0):
+    """A 900x1600 frame with the strip `name` pasted at x 870: on a black
+    frame by default, or on the recorded frame `base` so the page marker is
+    there. `shift` moves the strip down by that many px (a thumb off its top)."""
+    img = frame(base).copy() if base else np.zeros((1600, 900, 3), dtype=np.uint8)
+    s = strip(name)
+    if shift:
+        img[shift:, 870:900] = s[:1600 - shift]
+        img[:shift, 870:900] = 0
+    else:
+        img[:, 870:900] = s
+    return img
+
+
+class ThumbGame(FakeGame):
+    """A page whose list moves on each drag toward the top. `frames` are the
+    views after each drag down, in order, repeating the last; `up_frames` are
+    the views the drags up bring after them. `drop` holds the 1-based drag
+    numbers down that do nothing (a dropped drag)."""
+
+    def __init__(self, frames, up_frames=(), state=ARCH, drop=(), **kwargs):
+        super().__init__(**kwargs)
+        self.frames = list(frames)
+        self.up_frames = list(up_frames)
+        self.state = state
+        self.drop = set(drop)
+        self.at = 0
+        self.up_at = -1
+        self.down_drags = 0
+        self.drag_kwargs = []
+        self.sleeps = []
+
+    def scroll(self, direction, **kwargs):
+        self.scrolls.append(direction)
+        if direction == "down":
+            self.down_drags += 1
+            self.drag_kwargs.append(kwargs)
+            if self.down_drags not in self.drop and self.at < len(self.frames) - 1:
+                self.at += 1
+        elif direction == "up" and self.up_at + 1 < len(self.up_frames):
+            self.up_at += 1
+        return True
+
+    def screen(self):
+        if self.name == self.state:
+            self.captures += 1
+            if self.up_at >= 0:
+                return self.up_frames[self.up_at]
+            return self.frames[self.at]
+        return super().screen()
+
+    def sleep(self, seconds):
+        self.sleeps.append(float(seconds))
+        super().sleep(seconds)
+
+
+class Scrollbar(unittest.TestCase):
+    """core.scrollbar.thumb on the saved strips (x 870-900, pasted at x 870 of
+    a black 900x1600 frame)."""
+
+    def test_each_saved_strip_reads_its_thumb(self):
+        cases = [
+            ("contracts_top", "contracts", (445, 662)),
+            ("contracts_mid", "contracts", (718, 969)),
+            ("contracts_end", "contracts", (1180, 1377)),
+            ("cards_near_top", "cards", (540, 779)),
+            ("cards_mid", "cards", (832, 1071)),
+            ("cards_end", "cards", (1145, 1359)),
+            ("challenges_top", "challenges", (216, 364)),
+            ("upgrades_top", "archaeology", (216, 342)),
+            ("upgrades_mid", "archaeology", (457, 586)),
+            ("idols_top", "archaeology", (497, 776)),
+            ("idols_mid", "archaeology", (668, 947)),
+        ]
+        for name, page, expected in cases:
+            with self.subTest(strip=name):
+                self.assertEqual(scrollbar.thumb(strip_frame(name), screens.get(page)["track"]),
+                                 expected)
+
+    def test_the_digsite_tab_has_no_thumb(self):
+        self.assertIsNone(scrollbar.thumb(strip_frame("digsite_none"),
+                                          screens.get("archaeology")["track"]))
+
+    def test_none_for_a_missing_non_colour_or_too_small_image(self):
+        track = screens.get("archaeology")["track"]
+        good = strip_frame("upgrades_top")
+        self.assertIsNone(scrollbar.thumb(None, track))
+        self.assertIsNone(scrollbar.thumb(cv2.cvtColor(good, cv2.COLOR_BGR2GRAY), track))
+        self.assertIsNone(scrollbar.thumb(cv2.cvtColor(good, cv2.COLOR_BGR2BGRA), track))
+        self.assertIsNone(scrollbar.thumb(good[:300], track))       # shorter than the track
+        self.assertIsNone(scrollbar.thumb(good[:, :890], track))    # no thumb columns
+        self.assertIsNone(scrollbar.thumb(good, None))
+
+    def test_a_bright_strip_with_no_contrast_is_no_thumb(self):
+        # The thumb is translucent: a uniformly bright strip is not one.
+        img = np.zeros((1600, 900, 3), dtype=np.uint8)
+        img[:, 870:900] = 120
+        self.assertIsNone(scrollbar.thumb(img, screens.get("archaeology")["track"]))
+
+    def test_a_gap_inside_the_thumb_is_bridged_up_to_the_limit(self):
+        track = screens.get("archaeology")["track"]
+        img = strip_frame("upgrades_top")
+        img[270:278, 870:900] = 0          # an 8 px gap: bridged
+        self.assertEqual(scrollbar.thumb(img, track), (216, 342))
+        img = strip_frame("upgrades_top")
+        img[270:283, 870:900] = 0          # a 13 px gap: not bridged
+        self.assertEqual(scrollbar.thumb(img, track), (283, 342))
+
+    def test_a_short_bright_run_is_not_a_thumb(self):
+        img = strip_frame("upgrades_top")
+        img[216:342, 870:900] = 0
+        img[600:630, 870:900] = strip("upgrades_top")[250:280]   # 30 px of thumb
+        self.assertIsNone(scrollbar.thumb(img, screens.get("archaeology")["track"]))
+
+
+class ScrollTop(JobTestCase):
+    """`scroll_top` and the start of `scroll_capture` (docs/AGENT_JOBS_V2.md
+    4.5): the scrollbar thumb decides the top, not a count of drags."""
+
+    def run_top(self, game, steps=None, **io):
+        self.queue(steps or [{"type": "goto", "page": "archaeology"},
+                             {"type": "scroll_top"}])
+        return self.run_job(game, **io)
+
+    def test_a_list_already_at_the_top_takes_one_drag(self):
+        top = strip_frame("upgrades_top", ARCH)
+        game = ThumbGame([top, top])
+        result = self.run_top(game)["results"][0]
+        self.assertEqual((result["at_top"], result["drags"], game.down_drags), (True, 1, 1))
+
+    def test_no_thumb_and_a_moving_mine_stops_after_the_blind_drags(self):
+        """Every view differs, as with the mine behind the list."""
+        views = []
+        for n in range(20):
+            img = strip_frame("digsite_none", ARCH)
+            img[300:1300, 100:800] = 40 if n % 2 else 200
+            views.append(img)
+        game = ThumbGame(views)
+        result = self.run_top(game)["results"][0]
+        self.assertEqual((result["at_top"], result["why"], game.down_drags), (None, "no scrollbar", 6))
+
+    def test_a_marker_under_the_floor_banner_is_looked_at_again(self):
+        top = strip_frame("contracts_top", CONTRACTS)
+        hidden = top.copy()
+        hidden[100:310, 0:340] = frame("agent_jobs/floor_banner_menu_f16.png")
+        for gone, status in ((3, "done"), (400, "failed")):
+            with self.subTest(frames_hidden=gone):
+                game = ThumbGame([top, top], state=CONTRACTS)
+                game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 932)): CONTRACTS}
+                real, left = game.screen, [gone]
+
+                def screen():
+                    img = real()
+                    if game.name == CONTRACTS and game.down_drags and left[0]:
+                        left[0] -= 1
+                        return hidden
+                    return img
+
+                game.screen = screen
+                record = self.run_top(game, [{"type": "goto", "page": "contracts"}, {"type": "scroll_top"}])
+                self.assertEqual(record["status"], status, record["error"])
+
+    def test_a_scan_ends_at_the_bottom_though_the_mine_moves(self):
+        """Job 1226-2337-p23 took the last view three times. A thumb that stays
+        in the middle is a dropped drag, not the end."""
+        def view(name, shade):
+            img = strip_frame(name, CARDS)
+            img[500:1350, 100:800] = shade
+            return img
+        top = strip_frame("cards_near_top", CARDS)
+        for name, frames, ended in (("cards_end", 2, True), ("cards_mid", 2, False)):
+            with self.subTest(thumb=name):
+                game = ThumbGame([top], up_frames=[view(name, 40 + 150 * (n % 2)) for n in range(6)],
+                                 state=CARDS)
+                self.queue([{"type": "goto", "page": "cards"},
+                            {"type": "scroll_capture", "name": "list", "max_frames": 4}])
+                captures = self.run_job(game)["captures"]
+                self.assertEqual(captures[-1]["end_of_list"], ended)
+                self.assertEqual(len(captures), frames)
+
+    def test_what_a_drag_did(self):
+        mid, end = strip_frame("cards_mid", CARDS), strip_frame("cards_end", CARDS)
+        track = (494, 1360)
+        self.assertEqual([aj._list_state(a, b, t) for a, b, t in (
+            (mid, mid, track), (end, end, track), (mid, end, track), (mid, mid, None))],
+            ["still", "end", "moved", "end"])          # no scrollbar known: as before
+
+    def test_dropped_drags_in_a_scan_are_tried_again(self):
+        """Two of them, not in a row: the count starts again after a move."""
+        near, mid, end = (strip_frame(n, CARDS) for n in ("cards_near_top", "cards_mid", "cards_end"))
+        game = ThumbGame([near], up_frames=[near, mid, mid, end, end], state=CARDS)
+        self.queue([{"type": "goto", "page": "cards"},
+                    {"type": "scroll_capture", "name": "list", "max_frames": 6}])
+        captures = self.run_job(game)["captures"]
+        self.assertEqual([c["name"] for c in captures], ["list-1", "list-2", "list-3"])
+        self.assertTrue(captures[-1]["end_of_list"])
+
+    def test_the_thumb_at_the_top_confirms_with_one_more_drag(self):
+        mid, top = strip_frame("upgrades_mid", ARCH), strip_frame("upgrades_top", ARCH)
+        game = ThumbGame([mid, top, top])
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(record["results"], [
+            {"type": "scroll_top", "step": 2, "at_top": True, "why": "thumb",
+             "drags": 2, "thumb": [216, 342]}])
+        self.assertEqual(game.down_drags, 2)          # one drag and one confirming drag
+        self.assertEqual(game.drag_kwargs[0], {"area": screens.get("archaeology")["scroll"],
+                                               "distance": 1000, "duration_ms": 900})
+        self.assertEqual(game.sleeps.count(0.6), 2)   # the settle wait after each drag
+
+    def test_a_list_that_takes_several_drags_reaches_the_top(self):
+        mid, top = strip_frame("upgrades_mid", ARCH), strip_frame("upgrades_top", ARCH)
+        game = ThumbGame([mid, mid, top, top])
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(record["results"][0]["drags"], 3)
+        self.assertEqual(record["results"][0]["thumb"], [216, 342])
+        self.assertTrue(record["results"][0]["at_top"])
+
+    def test_the_idols_tab_top_is_the_second_list_top(self):
+        mid, top = strip_frame("idols_mid", ARCH), strip_frame("idols_top", ARCH)
+        game = ThumbGame([mid, top, top])
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(record["results"][0]["at_top"], True)
+        self.assertEqual(record["results"][0]["thumb"], [497, 776])
+
+    def test_contracts_thumb_is_not_the_page_header(self):
+        # upgrade_rows.scroll_thumb reads the Contracts page header as the bar
+        # and answers "at the top" everywhere; the page's own track does not.
+        for name, thumb in (("contracts_mid", [718, 969]), ("contracts_end", [1180, 1377])):
+            with self.subTest(strip=name):
+                view = strip_frame(name, CONTRACTS)
+                game = ThumbGame([view, view], state=CONTRACTS)
+                game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 932)): CONTRACTS}
+                record = self.run_top(game, [{"type": "goto", "page": "contracts"},
+                                             {"type": "scroll_top"}])
+                self.assertEqual(record["status"], "failed")
+                result = record["results"][0]
+                self.assertEqual((result["at_top"], result["why"], result["thumb"]),
+                                 (False, "drag limit", thumb))
+                self.assertEqual(result["drags"], 16)
+
+    def test_near_top_is_refused(self):
+        near = strip_frame("cards_near_top", CARDS)
+        game = ThumbGame([near, near], state=CARDS)
+        record = self.run_top(game, [{"type": "goto", "page": "cards"},
+                                     {"type": "scroll_top"}])
+        self.assertEqual(record["status"], "failed")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["why"], result["drags"], result["thumb"]),
+                         (False, "drag limit", 16, [540, 779]))
+
+    def test_the_edge_tolerance_is_three_pixels(self):
+        # The strip's thumb starts 3 px above the track (216, 1360), so a shift
+        # of 6 puts its visible top at 219 (3 px) and 7 at 220 (4 px).
+        for shift, at_top in ((6, True), (7, False)):
+            with self.subTest(shift=shift):
+                view = strip_frame("upgrades_top", ARCH, shift=shift)
+                game = ThumbGame([view, view, view])
+                record = self.run_top(game)
+                result = record["results"][0]
+                self.assertEqual(result["at_top"], at_top)
+                self.assertEqual(result["thumb"], [216 + shift - 3, 342 + shift])
+                self.assertEqual(record["status"], "done" if at_top else "failed")
+
+    def test_the_confirming_drag_starts_at_the_first_at_top_frame(self):
+        # Shift 7 puts the thumb 4 px below its top, shift 6 puts it 3 px
+        # below: the confirming drag must come after the frame that is at the
+        # top, not before it (both ends move 1 px).
+        off = strip_frame("upgrades_top", ARCH, shift=7)     # (220, 349): 4 px off
+        on = strip_frame("upgrades_top", ARCH, shift=6)      # (219, 348): within 3 px
+        game = ThumbGame([off, off, on, on])
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "done")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["drags"], result["thumb"]),
+                         (True, 3, [219, 348]))
+
+    def test_a_clipped_thumb_whose_bottom_still_moves_is_not_the_top(self):
+        # At the top edge the bar is clipped: its top sits at the edge while
+        # its bottom still moves. Only a drag that leaves both ends still
+        # confirms the top.
+        first = strip_frame("upgrades_top", ARCH)          # (216, 342)
+        moving = strip_frame("challenges_top", ARCH)       # (216, 364): same top, lower bottom
+        mid = strip_frame("upgrades_mid", ARCH)
+        game = ThumbGame([mid, first, moving, first, first])
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "done")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["drags"], result["thumb"]),
+                         (True, 4, [216, 342]))
+
+    def test_one_dropped_drag_does_not_stop_the_scroll_to_the_top(self):
+        mid, top = strip_frame("upgrades_mid", ARCH), strip_frame("upgrades_top", ARCH)
+        game = ThumbGame([mid, top, top], drop={1})
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "done")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["drags"], result["thumb"]),
+                         (True, 3, [216, 342]))
+
+    def test_one_dropped_drag_is_one_still_view_without_a_thumb(self):
+        a, b = frame(STATS), frame("stats_export/stats_bottom.png")
+        game = ThumbGame([a, b, b, b], state=STATS, drop={1})
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+        record = self.run_top(game, [{"type": "goto", "page": "stats"},
+                                     {"type": "scroll_top"}])
+        self.assertEqual(record["status"], "failed")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["why"], result["drags"], result["thumb"]),
+                         (None, "no scrollbar", 4, None))
+
+    def test_a_page_without_a_track_stops_after_two_still_views(self):
+        view = frame(STATS)
+        game = ThumbGame([view, view], state=STATS)
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+        record = self.run_top(game, [{"type": "goto", "page": "stats"},
+                                     {"type": "scroll_top"}])
+        self.assertEqual(record["status"], "failed")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["why"], result["drags"], result["thumb"]),
+                         (None, "no scrollbar", 2, None))
+        self.assertIn("no scrollbar", record["error"])
+
+    def test_the_digsite_tab_has_no_list(self):
+        view = strip_frame("digsite_none", DIGSITE)
+        game = ThumbGame([view], state=ARCH)
+        game.BUTTONS = {**FakeGame.BUTTONS, ("archaeology", (225, 1430)): ARCH}
+        record = self.run_top(game, [{"type": "goto", "page": "archaeology"},
+                                     {"type": "tap_named", "name": "digsite"},
+                                     {"type": "scroll_top"}])
+        self.assertEqual(record["status"], "failed")
+        result = record["results"][0]
+        self.assertEqual((result["at_top"], result["why"], result["drags"], result["thumb"]),
+                         (None, "no scrollbar", 2, None))
+
+    def test_a_failed_scroll_stops_the_job(self):
+        mid = strip_frame("upgrades_mid", ARCH)
+        game = ThumbGame([mid, mid])
+        self.game = game
+        with mock.patch("core.scroll.scroll", lambda direction, **kw: False):
+            record = self.run_top(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("scroll failed", record["error"])
+        self.assertEqual(record["results"], [])
+
+    def test_cancel_before_the_next_drag(self):
+        mid = strip_frame("upgrades_mid", ARCH)
+        game = ThumbGame([mid, mid])
+        record = self.run_top(game, cancelled=lambda: game.down_drags >= 1)
+        self.assertEqual(record["status"], "cancelled")
+        self.assertEqual(game.down_drags, 1)
+        self.assertEqual(record["results"], [])
+
+    def test_the_page_marker_is_rechecked_on_each_frame(self):
+        mid = strip_frame("upgrades_mid", ARCH)
+        game = ThumbGame([mid, mid, frame(MINE)])
+        record = self.run_top(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("left page 'archaeology'", record["error"])
+        self.assertEqual(game.down_drags, 2)          # no drag after the marker was lost
+        self.assertEqual(record["results"], [])
+
+    def test_scroll_top_stops_the_job_when_the_top_is_not_confirmed(self):
+        mid = strip_frame("upgrades_mid", ARCH)
+        game = ThumbGame([mid, mid])
+        record = self.run_top(game, [{"type": "goto", "page": "archaeology"},
+                                     {"type": "scroll_top"},
+                                     {"type": "capture"}])
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["failed_step"], "2 (scroll_top)")
+        self.assertIn("drag limit", record["error"])
+        self.assertEqual(record["captures"], [])      # the capture after it never ran
+        self.assertEqual(record["results"][0]["at_top"], False)
+
+    def test_the_same_keys_in_every_outcome(self):
+        mid, top = strip_frame("upgrades_mid", ARCH), strip_frame("upgrades_top", ARCH)
+        near = strip_frame("cards_near_top", CARDS)
+        stats = frame(STATS)
+        cases = [
+            ("true", ThumbGame([top, top, top]), None, True),
+            ("false", ThumbGame([near, near], state=CARDS), "cards", False),
+            ("null", ThumbGame([stats, stats], state=STATS), "stats", None),
+        ]
+        for label, game, page, at_top in cases:
+            with self.subTest(outcome=label):
+                if page == "cards":
+                    steps = [{"type": "goto", "page": "cards"}, {"type": "scroll_top"}]
+                elif page == "stats":
+                    game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+                    steps = [{"type": "goto", "page": "stats"}, {"type": "scroll_top"}]
+                else:
+                    steps = [{"type": "goto", "page": "archaeology"}, {"type": "scroll_top"}]
+                record = self.run_top(game, steps)
+                result = record["results"][0]
+                self.assertEqual(set(result), {"type", "step", "at_top", "why", "drags", "thumb"})
+                self.assertIs(result["at_top"], at_top)
+                self.assertIsInstance(result["why"], str)
+                self.assertIsInstance(result["drags"], int)
+                self.assertTrue(result["thumb"] is None
+                                or (len(result["thumb"]) == 2
+                                    and all(isinstance(v, int) for v in result["thumb"])))
+
+    def test_scroll_capture_unconfirmed_still_captures_and_says_so(self):
+        near = strip_frame("cards_near_top", ARCH)      # thumb 540: not a list top
+        below = strip_frame("upgrades_mid", ARCH)      # the list scrolled on from there
+        game = ThumbGame([near, near], up_frames=[below, below])
+        record = self.run_top(game, [{"type": "goto", "page": "archaeology"},
+                                     {"type": "scroll_capture", "name": "list",
+                                      "max_frames": 4}])
+        self.assertEqual(record["status"], "done")
+        self.assertEqual([c["name"] for c in record["captures"]], ["list-1", "list-2"])
+        self.assertIs(record["captures"][0]["from_top"], False)
+        self.assertNotIn("from_top", record["captures"][1])
+        self.assertFalse(record["captures"][-1]["end_of_list"])   # the thumb is in the middle
+        self.assertTrue(any("from_top false" in line for line in self.logged), self.logged)
+
+    def test_scroll_capture_without_a_scrollbar_says_from_top_is_null(self):
+        view = frame(STATS)
+        game = ThumbGame([view, view], state=STATS)
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+        record = self.run_top(game, [{"type": "goto", "page": "stats"},
+                                     {"type": "scroll_capture", "name": "list",
+                                      "max_frames": 3}])
+        self.assertEqual(record["status"], "done")
+        self.assertIs(record["captures"][0]["from_top"], None)
+        self.assertTrue(any("from_top null" in line for line in self.logged), self.logged)
+
+    def test_scroll_capture_at_the_top_counts_one_confirming_drag(self):
+        top = strip_frame("upgrades_top", ARCH)
+        game = ThumbGame([top, top, top])
+        record = self.run_top(game, [{"type": "goto", "page": "archaeology"},
+                                     {"type": "scroll_capture", "name": "list",
+                                      "max_frames": 2}])
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(game.down_drags, 1)          # not the old six fast drags
+        self.assertIs(record["captures"][0]["from_top"], True)
+        self.assertTrue(any("from_top true" in line for line in self.logged), self.logged)
+
+    def test_a_challenges_thumb_at_the_top_confirms_on_an_unconfirmed_page(self):
+        view = strip_frame("challenges_top", CARDS)     # a menu page frame, no marker needed
+        game = ThumbGame([view, view, view], state="challenges/frame")
+        game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 400)): "challenges/frame"}
+        record = self.run_top(game, [{"type": "goto", "page": "challenges"},
+                                     {"type": "scroll_top"}])
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(record["results"][0]["at_top"], True)
+        self.assertEqual(record["results"][0]["thumb"], [216, 364])
+
+
+class ScrollTopValidation(unittest.TestCase):
+    def test_scroll_top_is_accepted_where_scroll_capture_is(self):
+        for page in ("archaeology", "cards", "contracts", "challenges", "stats"):
+            with self.subTest(page=page):
+                job = aj.validate({"by": "a", "why": "b",
+                                   "steps": [{"type": "goto", "page": page},
+                                             {"type": "scroll_top"}]})
+                self.assertEqual(job["steps"][1], {"type": "scroll_top"})
+
+    def test_scroll_top_needs_a_goto_and_a_scrollable_page(self):
+        with self.assertRaisesRegex(ValueError, "needs a `goto`"):
+            aj.validate({"by": "a", "why": "b", "steps": [{"type": "scroll_top"}]})
+        for page in ("store", "prestige", "options"):
+            with self.assertRaisesRegex(ValueError, "not scrolled by jobs"):
+                aj.validate({"by": "a", "why": "b",
+                             "steps": [{"type": "goto", "page": page},
+                                       {"type": "scroll_top"}]})
+
+    def test_scroll_top_takes_no_fields_besides_type(self):
+        for extra in ({"name": "x"}, {"max_frames": 3}, {"why": "x"}):
+            with self.subTest(extra=extra):
+                with self.assertRaisesRegex(ValueError, "unknown key"):
+                    aj.validate({"by": "a", "why": "b",
+                                 "steps": [{"type": "goto", "page": "archaeology"},
+                                           {"type": "scroll_top", **extra}]})
+
+
 class Store(JobTestCase):
     def test_a_repeated_submit_of_one_id_queues_once(self):
         job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
@@ -2877,6 +3371,36 @@ class Cli(unittest.TestCase):
         job.update(ended_on="mine", gems_delta=None)
         _code, out, _err = self.run_cli("wait", "1225-0951-bad", "--quiet")
         self.assertEqual(out.splitlines(), ["done"])
+
+    def test_quiet_prints_a_scroll_top_result_and_marks_an_unconfirmed_scan(self):
+        done = {
+            "id": "1226-2350-scr", "status": "done",
+            "results": [
+                {"type": "scroll_top", "step": 2, "at_top": True, "why": "thumb",
+                 "drags": 2, "thumb": [216, 342]},
+                {"type": "scroll_top", "step": 4, "at_top": None, "why": "no scrollbar",
+                 "drags": 3, "thumb": None},
+            ],
+            "captures": [
+                {"name": "list-1", "path": "/tmp/01_list-1.png", "from_top": False},
+                {"name": "list-2", "path": "/tmp/02_list-2.png"},
+                {"name": "scan-1", "path": "/tmp/03_scan-1.png", "from_top": None},
+                {"name": "ok-1", "path": "/tmp/04_ok-1.png", "from_top": True},
+            ],
+        }
+        type(self).answers = {"/api/agent_jobs/1226-2350-scr": (200, {"ok": True, "job": done})}
+        code, out, err = self.run_cli("wait", "1226-2350-scr", "--quiet")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines(), [
+            "done",
+            "scroll_top\tat_top=true why=thumb drags=2 thumb=216,342",
+            "scroll_top\tat_top=null why=no scrollbar drags=3",
+            "list-1\t/tmp/01_list-1.png\tfrom_top=false",
+            "list-2\t/tmp/02_list-2.png",
+            "scan-1\t/tmp/03_scan-1.png\tfrom_top=null",
+            "ok-1\t/tmp/04_ok-1.png",
+        ])
 
     def test_quiet_is_accepted_on_look_read_run_and_wait(self):
         done = {"id": "1225-0951-qqq", "status": "done", "results": [], "captures": []}

@@ -57,7 +57,7 @@ RUNNING_STATES = ("queued", "running")
 CALLABLE_WORKFLOWS = ("arch_read", "currency_panel", "stats_export")
 
 STEP_TYPES = ("goto", "tap_named", "tap_seen", "tap", "capture", "read_text", "scroll_capture",
-              "call_workflow", "wait", "wait_stable")
+              "scroll_top", "call_workflow", "wait", "wait_stable")
 
 # `tap_seen` (docs/AGENT_JOBS.md "Tapping something new"): tap a rectangle the
 # agent framed in an earlier capture, if that rectangle is still there.
@@ -100,6 +100,18 @@ READ_MAX_WIDTH = 900                 # read_text rect: never wider than the scre
 READ_MAX_AREA = 300000               # read_text rect: a large area is slow and not one label
 READ_FONTS = ("auto", "large", "small")
 DOUBTFUL_MARGIN = 0.10               # a glyph under this margin, or "?", is listed as doubtful
+# `scroll_top` and the start of `scroll_capture` (docs/AGENT_JOBS_V2.md 4.5):
+# drag the list to its top and confirm it with the scrollbar thumb
+# (core.scrollbar.thumb; the page's track and list_tops are in config/screens.py).
+SCROLL_TOP_DRAGS = 16                # most drags to reach the top
+SCROLL_TOP_BLIND_DRAGS = 6           # most drags while no thumb has been seen
+SCROLL_TOP_DRAG_PX = 1000            # a slow drag: the list follows it ~1:1 (upgrades_nav.to_top)
+SCROLL_TOP_DRAG_MS = 900
+SCROLL_TOP_SETTLE_S = 0.6            # wait after a drag before reading the thumb
+SCROLL_TOP_EDGE_PX = 3               # thumb top within this of a list top
+SCROLL_TOP_STILL_PX = 2              # both thumb ends within this after one more drag
+SCROLL_TOP_STILL_VIEWS = 2           # still views in a row without a thumb
+SCROLL_MARKER_S = 2.5                # the new-floor banner hides a page marker for about 1 s
 
 _lock = threading.Lock()
 _jobs = {}                           # id -> record (newest last)
@@ -450,20 +462,23 @@ def _validate_step(step, where_text, where, out):
         clean["font"] = font
         clean["name"] = _text(step.get("name") or where["tab"] or page or "text",
                               f"{where_text}.name")
-    elif kind == "scroll_capture":
+    elif kind in ("scroll_capture", "scroll_top"):
         if page is None:
             _fail(f"{where_text}: a scroll needs a `goto` before it")
         entry = screens.get(page)
         if not entry["scroll"] or entry["capture_only"]:
             _fail(f"{where_text}: page '{page}' is not scrolled by jobs"
                   + (f" ({entry['note']})" if entry["note"] else ""))
-        # Named after where the job is, not where it came in: after
-        # `tap_named idols` the frames are "idols-1", not "archaeology-1"
-        # (the first live run). Steps in between do not lose the tab, which
-        # is what the CLI's capture-after-a-tap did (CodeRabbit, PR #162).
-        clean["name"] = _text(step.get("name") or where["tab"] or page, f"{where_text}.name")
-        clean["max_frames"] = int(_number(step.get("max_frames"), f"{where_text}.max_frames",
-                                          1, MAX_FRAMES, 6))
+        if kind == "scroll_top":
+            _no_unknown_keys(step, {"type"}, where_text)
+        else:
+            # Named after where the job is, not where it came in: after
+            # `tap_named idols` the frames are "idols-1", not "archaeology-1"
+            # (the first live run). Steps in between do not lose the tab, which
+            # is what the CLI's capture-after-a-tap did (CodeRabbit, PR #162).
+            clean["name"] = _text(step.get("name") or where["tab"] or page, f"{where_text}.name")
+            clean["max_frames"] = int(_number(step.get("max_frames"), f"{where_text}.max_frames",
+                                              1, MAX_FRAMES, 6))
     elif kind == "call_workflow":
         target = str(step.get("target") or "").strip()
         if target not in CALLABLE_WORKFLOWS:
@@ -1310,31 +1325,122 @@ class _Run:
         self.log(f"[JOB] capture {name} -> {path}")
         return path
 
+    def _list_frame(self):
+        """A fresh frame that still shows the page. The marker may be under the
+        new-floor banner (it is on Contracts), so one miss is looked at again."""
+        img = self.screen()
+        if self.confirmed and not self._page_marker_found(img):
+            img, back = self.poll(self._page_marker_found, SCROLL_MARKER_S)
+            if not back:
+                raise JobStop(f"left page '{self.page}' while scrolling to the top")
+        return img
+
+    def _scroll_to_top(self):
+        """Drag the list to its top and confirm it with the scrollbar thumb.
+
+        One shape in every case, success or not:
+        {"at_top": True|False|None, "why": str, "drags": int, "thumb": [top, bottom]|None}
+
+        at_top True, why "thumb": the thumb top was within SCROLL_TOP_EDGE_PX of
+        one of the page's list_tops and one more drag left both ends of the
+        thumb within SCROLL_TOP_STILL_PX (at the edge the bar is clipped, so its
+        top alone reaches the edge slightly early).
+        at_top False, why "drag limit": a thumb was seen but never got there.
+        at_top None, why "no scrollbar": the page has no track or no thumb was
+        seen; two still views in a row end it, or SCROLL_TOP_BLIND_DRAGS (the
+        mine moving behind the list can keep any view from being still), and it
+        is never called true.
+        A drag for which scroll() returns False raises JobStop.
+        """
+        from core import scrollbar
+        from core.scroll import scroll
+        entry = screens.get(self.page)
+        track = entry.get("track")
+        tops = entry.get("list_tops") or ()
+        area = entry["scroll"]
+
+        def at_a_top(seen):
+            return any(abs(seen[0] - y) <= SCROLL_TOP_EDGE_PX for y in tops)
+
+        drags, candidate, still = 0, None, 0
+        previous = self._list_frame()
+        thumb = scrollbar.thumb(previous, track)
+        if thumb is not None and at_a_top(thumb):
+            candidate = thumb        # already there: one confirming drag is enough
+        while drags < SCROLL_TOP_DRAGS:
+            self.check()         # cancel and the time limit before every drag
+            if not scroll("down", area=area, distance=SCROLL_TOP_DRAG_PX,
+                          duration_ms=SCROLL_TOP_DRAG_MS):
+                raise JobStop("a scroll failed on the way to the top of the list")
+            drags += 1
+            self.io["sleep"](SCROLL_TOP_SETTLE_S)
+            img = self._list_frame()
+            seen = scrollbar.thumb(img, track)
+            if seen is not None:
+                thumb = seen
+                at_top = at_a_top(seen)
+                if at_top and _same_thumb(candidate, seen):
+                    return {"at_top": True, "why": "thumb", "drags": drags,
+                            "thumb": [seen[0], seen[1]]}
+                candidate = seen if at_top else None
+                still, previous = 0, img
+                continue      # a thumb seen: the still-view rule does not apply
+            candidate = None
+            still = still + 1 if _same_view(previous, img) else 0
+            previous = img
+            if still >= SCROLL_TOP_STILL_VIEWS or (thumb is None and drags >= SCROLL_TOP_BLIND_DRAGS):
+                return {"at_top": None, "why": "no scrollbar", "drags": drags, "thumb": None}
+        if thumb is not None:
+            return {"at_top": False, "why": "drag limit", "drags": drags,
+                    "thumb": [thumb[0], thumb[1]]}
+        return {"at_top": None, "why": "no scrollbar", "drags": drags, "thumb": None}
+
+    def scroll_top(self, step):
+        """Drag the list to its top and confirm it; stop the job unless it is."""
+        result = self._scroll_to_top()
+        self.record["results"].append({"type": "scroll_top", "step": self.step_number, **result})
+        self.log(f"[JOB] scroll_top: at_top {_json_word(result['at_top'])} "
+                 f"({result['why']}, {result['drags']} drag(s))")
+        if result["at_top"] is not True:
+            raise JobStop(f"the top of the list was not confirmed ({result['why']}); "
+                          "what follows relies on it")
+
     def scroll_capture(self, step):
         from core.scroll import scroll
         entry = screens.get(self.page)
         area = entry["scroll"]
-        for _ in range(6):           # to the top first: finger down = list up
-            self.check()
-            if not scroll("down", area=area, speed="fast"):
-                raise JobStop("a scroll failed on the way to the top of the list")
-            self.io["sleep"](0.25)
-        previous = None
-        for frame_no in range(1, step["max_frames"] + 1):
+        top = self._scroll_to_top()
+        self.log(f"[JOB] scroll_capture: from_top {_json_word(top['at_top'])} "
+                 f"({top['why']}, {top['drags']} drag(s))")
+        track = entry.get("track")
+        previous, frame_no, still = None, 0, 0
+        while True:
             self.check()
             self.io["sleep"](0.4)    # the list coasts after the release
             img = self.screen()
-            if previous is not None and _same_view(previous, img):
+            state = "moved" if previous is None else _list_state(previous, img, track)
+            if state == "end":
                 self.record["captures"][-1]["end_of_list"] = True
-                self.log(f"[JOB] scroll_capture: the list stopped after {frame_no - 1} frame(s)")
+                self.log(f"[JOB] scroll_capture: the list stopped after {frame_no} frame(s)")
                 return
-            self.capture(step, img, suffix=f"-{frame_no}")
-            previous = img
-            if frame_no < step["max_frames"]:
-                # A failed scroll must not read as "the list ended": the next
-                # unchanged frame would close the scan as complete (CodeRabbit).
-                if not scroll("up", area=area, speed="mid"):
-                    raise JobStop(f"a scroll failed after {frame_no} frame(s); the scan is partial")
+            if state == "still":     # a dropped drag, or an end nothing proves
+                still += 1
+                if still >= SCROLL_TOP_STILL_VIEWS:
+                    self.record["captures"][-1]["end_of_list"] = False
+                    self.log(f"[JOB] scroll_capture: the list did not move twice after {frame_no} "
+                             "frame(s), and its scrollbar is not at the end")
+                    return
+            else:
+                frame_no, still, previous = frame_no + 1, 0, img
+                self.capture(step, img, suffix=f"-{frame_no}")
+                if frame_no == 1:
+                    self.record["captures"][-1]["from_top"] = top["at_top"]
+                if frame_no >= step["max_frames"]:
+                    break
+            # A failed scroll must not read as "the list ended": the next
+            # unchanged frame would close the scan as complete (CodeRabbit).
+            if not scroll("up", area=area, speed="mid"):
+                raise JobStop(f"a scroll failed after {frame_no} frame(s); the scan is partial")
         self.record["captures"][-1]["end_of_list"] = False
         self.log(f"[JOB] scroll_capture: stopped at max_frames {step['max_frames']}")
 
@@ -1363,7 +1469,8 @@ class _Run:
         self.deadline = time.monotonic() + float(self.record["job"]["max_s"])
         doers = {"goto": self.goto, "tap_named": self.tap_named, "tap_seen": self.tap_seen,
                  "tap": self.tap, "capture": self.capture, "read_text": self.read_text,
-                 "scroll_capture": self.scroll_capture, "call_workflow": self.call_workflow,
+                 "scroll_capture": self.scroll_capture, "scroll_top": self.scroll_top,
+                 "call_workflow": self.call_workflow,
                  "wait": self.wait, "wait_stable": self.wait_stable}
         for number, step in enumerate(self.record["job"]["steps"], 1):
             self.check()
@@ -1393,6 +1500,33 @@ def _same_view(a, b):
     if sig_a is None or sig_b is None:
         return False
     return stuck_guard.signature_diff(sig_a, sig_b) < SAME_VIEW_DIFF
+
+
+def _same_thumb(a, b):
+    return a is not None and b is not None and all(
+        abs(x - y) <= SCROLL_TOP_STILL_PX for x, y in zip(a, b))
+
+
+def _list_state(previous, img, track):
+    """What the drag between two frames did: "moved", "end" or "still".
+
+    With a scrollbar in both frames the thumb decides. "end" needs it at the
+    bottom of its track; a thumb that stayed anywhere else is "still": a dropped
+    drag, or a list that stops early. The views cannot decide: the mine moving
+    behind the list hides a stopped one (job 1226-2337-p23 took the last view
+    three times). Without a scrollbar two alike views are the end, as before."""
+    from core import scrollbar
+    was, now = scrollbar.thumb(previous, track), scrollbar.thumb(img, track)
+    if was is None or now is None:
+        return "end" if _same_view(previous, img) else "moved"
+    if not _same_thumb(was, now):
+        return "moved"
+    return "end" if now[1] >= track[1] - 1 - SCROLL_TOP_EDGE_PX else "still"
+
+
+def _json_word(value):
+    """True, False or None as the JSON words true, false and null."""
+    return json.dumps(value)
 
 
 def run_one(io, log):

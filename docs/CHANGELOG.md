@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Agent jobs: `scroll_top`, and `scroll_capture` really starts at the top
+
+- **Problem.** `scroll_capture` promised to start at the top with six fast
+  drags. Measured on 16 saved scans: 6 began below the top, and nothing said
+  so. A list left scrolled down breaks readers that expect its top.
+- **Change.** New step `scroll_top`: slow drags (1000 px, 900 ms, 0.6 s
+  settle) toward the top, at most 16, confirming with the scrollbar thumb
+  (`core/scrollbar.py`: the thumb at x 887-899 against the pixels just left of
+  it). `at_top: true` only when the thumb top is within 3 px of one of the
+  page's list tops and one more drag leaves both ends within 2 px; `false`
+  (`drag limit`) when a thumb was seen but never got there; `null`
+  (`no scrollbar`) after two still views or six drags when there is no track or
+  no thumb.
+  `scroll_top` stops the job unless `at_top` is true. `scroll_capture` calls
+  the same function and records `from_top` on its first capture; it still
+  captures when the top is unconfirmed. `config/screens.py` gains the track and
+  list tops for Contracts, Cards, Challenges and Archaeology. `--quiet` prints
+  a `scroll_top` result on one line and marks a scan whose first capture is
+  not `from_top=true`. `upgrade_rows.scroll_thumb` is unchanged.
+- `scroll_capture` also uses the thumb to see the end. The mine moving behind the
+  list hid it before: job `1226-2337-p23` took the last view three times. A list
+  that stands still elsewhere is dragged once more, then the scan ends with
+  `end_of_list: false` and no duplicate frame.
+- **Behaviour change** for existing jobs: a scan that used to stop with
+  `end_of_list: true` on the Archaeology Upgrades list now says false.
+- **Verified.** The reader was right on all 158 saved frames of the four pages
+  with a track. `tests.test_agent_jobs` (Scrollbar, ScrollTop,
+  ScrollTopValidation, Cli); each rule was reverted in a copy and its test
+  failed. Offline only, on the saved strips in `tests/data/agent_jobs/thumb/`;
+  needs a bot restart. Not yet run live.
+
 ### A restart pauses the bot itself: the deploy's own pause in the log (docs)
 
 - **Problem.** `obelisk-bot restart` calls `pause_bot` before stopping the

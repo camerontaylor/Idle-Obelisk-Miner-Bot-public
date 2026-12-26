@@ -1,7 +1,7 @@
 # Agent Jobs v2 — ad-hoc instrumentation (spec, partly built)
 
 Status: **reviewed; step 1 of section 11 is built, step 2 has started** (`tap`),
-2026-12-26. Written by the Archaeology session
+**step 3 has started** (`scroll_top`), 2026-12-26. Written by the Archaeology session
 after the first heavy use of agent jobs (reading the Archaeology card list),
 reviewed by Fable, revised to consensus. Section 12 records what the review
 changed and the one decision left to the owner. To be owned and built by a
@@ -323,6 +323,14 @@ here" is a normal outcome:
   conclude the target does not exist, and a dropped drag must not be allowed
   to manufacture that answer. `inconclusive` is a third status beside `done`
   and `failed`, and §5's result contract carries it.
+  **Corrected 2026-12-26: the scrollbar tells them apart.** The game draws a
+  translucent scrollbar thumb at x 887-899; compare its columns with the
+  pixels just left of it (`core/scrollbar.py`). A thumb that stays
+  at the end of its track is the end of the list. One that stays anywhere else
+  is a dropped drag, or a list whose rows stop early (Archaeology Upgrades,
+  thumb bottom about y 509 of 1360): not told apart, so not called the end. The page's track and list tops are in
+  `config/screens.py`; pages without them still cannot be told apart from
+  displacement alone.
 - **Re-check the page marker after every drag**, as the Archaeology reader
   does.
 - The job must be able to supply the drag strip, or take the page's.
@@ -348,13 +356,27 @@ rows at all, so the check that the list is there failed correctly, and the
 scroll to the top came after that check. PR #195 scrolls first. Do not use a
 `scroll_capture` to reset the position: an earlier version of this section
 called that the fix, but it ends at the bottom, and it only worked when the
-list happened to stop in a good place.
+list happened to stop in a good place. **Built 2026-12-26** (step type
+`scroll_top`, [AGENT_JOBS.md](AGENT_JOBS.md)).
 
-**`scroll_capture` starts at the top** (six fast drags) **and leaves the list
-where its last frame was, usually the bottom.** The first half means a caller
-need not pay for both; the second half is the one that breaks the next reader. `scroll_top` is for
-the case where the top is wanted *without* capturing the list, and
-`scroll_capture` should be implemented in terms of it once it exists.
+**`scroll_capture` starts at the top and leaves the list where its last frame
+was, usually the bottom.** The first half means a caller need not pay for
+both; the second half is the one that breaks the next reader. `scroll_top` is
+for the case where the top is wanted *without* capturing the list.
+
+**Built 2026-12-26.** `scroll_top` drags toward the top in slow drags (1000 px
+over 900 ms, then 0.6 s; `upgrades_nav.to_top` shows the style that works) and
+confirms the top with the scrollbar thumb: at most 16 drags, the thumb top
+within 3 px of one of the page's list tops, and one more drag that leaves both
+ends of the thumb within 2 px (at the edge the bar is clipped, so its top
+alone reaches the edge slightly early). `at_top` other than true stops the
+job. It looks before the first drag, so a list already at the top costs one drag.
+A page without a track, or a frame without a thumb, stops after two still views
+or six drags and returns `at_top: null`, never true. `scroll_capture` calls the same
+function instead of its six fast drags and records `from_top` (true, false or
+null) on its first capture; it does not stop when the top is unconfirmed.
+Measured on 16 saved scans: 6 of the old six-fast-drag starts began below the
+top, and nothing said so.
 
 **The rule this implies, which belongs in `AGENT_JOBS.md` as well:** scroll
 position is shared mutable state between jobs, with no owner. A job that
@@ -659,6 +681,7 @@ prove the game.
 3. **`scroll_until` + `scroll_top` + propagation into the workflows (§8).**
    `scroll_top` and the assert-the-top rule should go first within this step:
    they have a live reproduction and four failed runs behind them.
+   **`scroll_top` built 2026-12-26; `scroll_until` and the propagation are not.**
 **
 4. **The job script**, after the owner's §7 decision.
 

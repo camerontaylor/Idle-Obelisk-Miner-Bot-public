@@ -71,6 +71,14 @@ python3 tools/agent_job.py run --quiet --why "first upgrade row" \
 `look ... --print` prints the job it would send, which is a good start for a
 file: `run job.json`. The step types are in `docs/AGENT_JOBS.md`, "Job format".
 
+A list may still be scrolled down from an earlier job or reader. Put
+`{"type": "scroll_top"}` before anything that needs the top (a read or a
+capture of the first rows): it drags to the top, confirms it with the scrollbar
+thumb and stops the job if the top cannot be confirmed. `scroll_capture` does
+the same check first and marks its first capture `from_top`; false in
+`--quiet` output means the scan did not start at the top, null that it could not
+be told.
+
 ### Ask the capture before you queue another job
 
 Text and uniqueness can be read from a capture you already have. This takes no
