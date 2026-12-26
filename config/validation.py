@@ -532,7 +532,7 @@ STEPS = {
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)},
-    "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe"), "label": text},
+    "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe", "contracts"), "label": text},
     "sell_surplus": {},
     "exp_gain": {},
     "read_upgrade_rows": {"frames": optional(number(1, 10, integer=True)), "label": optional(text)},
@@ -581,7 +581,7 @@ CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", 
     "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2", "target_collecting",
     "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
     "buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all",
-    "exp_gain_pending", "exp_bomb_gate_unmet", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
+    "exp_gain_pending", "exp_bomb_gate_unmet", "w2_rows_unread", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
     "pets_mode", "contract_plan_deep", "contract_plan_fight")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)

@@ -11,6 +11,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The prestige records the run's final contract count
+
+- Owner 2026-12-26 ("Yes. Add it.", to the session that added
+  `contracts_completed`): read the count just before each prestige, because the
+  last `contracts_buy` read can be up to 10 minutes old.
+- After the drone-point exchange, `prestige` opens Contracts, records
+  `contracts_completed`, and goes on to the Prestige tile. It buys and completes
+  nothing. The count is also in the `[RUN]` summary line.
+- Prestige safety: both new taps are optional, and the required step after them
+  opens the main menu from any page. Tested through the workflow engine: a
+  normal run, a dropped Contracts tap and a menu that does not open all still
+  reach the Prestige page.
+- Cost: one more page visit per run. Not yet seen live.
+
+### The contracts workflow records how many contracts the run completed
+
+- Owner 2026-12-26 (given to the session that wrote 94725d06 and this entry):
+  the stats export has no contract count, so read it whenever the contracts
+  workflow runs. Checked: 283 exported fields, only the upgrade levels
+  (`contracts_array`).
+- `read_metrics` has a new `kind` `contracts`. It reads the header "Contract 988"
+  with `core/mono_text.py` (existing glyphs) and records `contracts_completed` =
+  987, because the header names the contract in progress. `contracts_buy` runs it
+  once per visit, after Complete and before buying. An unread digit records
+  nothing; the step never fails the workflow.
+- Output: `[METRIC] contracts_completed=...`, `temp/metrics.csv`,
+  `temp/metrics_latest.json`.
+- Limit: `contracts_buy` backs off to 10 minutes once its buys are complete, so
+  the last value of a run can be several minutes older than the prestige.
+- Verified: the reader matched all 23 saved Contracts frames tried (contracts 1
+  to 1225); `tests/test_contract_count.py` on five real header crops. Not yet
+  seen live.
+
 
 ### Archaeology: cards are named by their art, not their position
 
@@ -425,6 +458,107 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `77:pulse,60:long,1:pulse` | **`1:pulse`** (patched 15:3x, live) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
+
+### Contracts pass 2 never ran: a maxed last row read as "below a locked row"
+
+- **Problem.** From 11:08 (b293b31f, `stop_below_locked`) every contracts pass
+  after Base Game Speed maxed out reported
+  `stopped: 'base_game_speed_tpl' is below a locked row`. Base Game Speed is the
+  last entry of pass 1 and the row that pass exists to max; the game hides a
+  maxed row, and the locked rows sit at the bottom of the list, in view whenever
+  its end is. So the two cases are indistinguishable to that test, and the
+  hidden-maxed resolution - which needs `LAST_ENTRY_SCROLLS` drags of patience
+  for the final entry - never got to run.
+- **Cost.** A stop means `last_step_ok` is false, and pass 2 sits behind exactly
+  that condition, so **pass 2 never ran once**: zero taps on `vein_income`,
+  `golden_vein_chance`, `super_star_spawn` and `rainbow_floor_multi` across both
+  log files, with 11,131 contract points unspent and rows costing 63-85 points
+  available (capture `temp/agent_jobs/1226-1609-86b/01_contracts.png`, contract
+  988). Taps per run fell to 58-59 from 81-94 over the six runs 09:44-10:57.
+  The `defer` to 10 minutes is in the same branch, so the 2-minute cadence also
+  continued all run: 18 of the 22 passes logged today spent 6 drags to buy
+  nothing, which is the `contracts_buy` lock time (343 s over 12 passes in
+  ~27 min) raised with the owner earlier today. One cause, both symptoms.
+- **Change.** `features/workflows.py` `_step_buy_rows`: the `stop_below_locked`
+  test no longer fires for the final entry while its hidden-maxed patience is
+  unspent (`last_entry_waiting`). Earlier rows keep the owner's 0-drag stop; the
+  last row costs one drag to resolve, against the 14-15 the flag was added to
+  remove.
+- Verified: 200 tests in test_autoplay OK, and the key test is mutation-checked
+  - removing `not last_entry_waiting` turns
+  `test_stop_below_locked_ends_the_pass_at_the_first_locked_badge` red. An
+  earlier version of the new test was vacuous (it passed with the guard removed
+  too) and was replaced rather than kept.
+- Not verified in game: that pass 2 now runs and the vein rows get bought. The
+  next full run shows it.
+- Credit: the taps-per-run counts, the unspent-points capture and the timing
+  link to b293b31f are Paseo agent fded27cd's, handed over read-only.
+
+### The World 2 row scan runs once a run, not only while the Exp Gain gate is unmet
+
+- **Problem.** The mid-run `read_upgrade_rows` scan in `craft_and_buy` was
+  reachable only through the `exp_bomb_gate_unmet` branch, because reading the
+  Exp Gain level was the reason it was kept after 2026-12-16. Switching the gate
+  off for the `prestige` preset (91a937e6) therefore switched the scan off too -
+  and the World 2 total needs it: `upgrade_rows` counts a row the game hides at
+  its cap only when an earlier scan in the same run saw it, so with a single
+  `before_prestige` scan the nine rows that max out early (106 levels) count 0.
+  The reported total fell from 251-262 to 153/155 with no change in what the bot
+  bought. The change had disabled its own instrument.
+- **Change.** A new per-run counter `econ._w2_row_scans` (reset at the prestige,
+  persisted in `temp/econ_state.json` like `buy_all_passes`, so a restart inside
+  a run keeps it), a helper `econ.note_row_scan()` called from the step once it
+  has rows, a condition kind `w2_rows_unread`, and the branch condition widened
+  to `any(exp_bomb_gate_unmet, w2_rows_unread)`. With the gate on nothing
+  changes; with it off the scan runs once per run on World 2, costing one ~8 s
+  scroll per run instead of one per pass.
+- `econ.in_world2()` no longer raises when the deepest floor is unknown - it
+  reads as World 1. `read_upgrade_rows` is documented never to fail and now
+  calls into it.
+- **Not a behaviour change to what is bought.** The Exp start floor stays at 55
+  (owner 2026-12-26 ~16:05, start only after a World 2 floor); see the
+  correction in the entry above for the counting artefact, and the gold-held
+  figures for the real cost of the early start.
+- Verified: 341 tests (test_econ, test_upgrade_rows, test_policy_autofire,
+  test_plenty_first, test_strategy_replay, test_workflow_engine) OK; the 35
+  workflow definitions load clean under `-W error::RuntimeWarning`. The two new
+  `test_econ` tests were mutation-checked - ignoring the counter in
+  `w2_rows_unread`, and letting `note_row_scan` count a World 1 scan, each give
+  `FAILED (failures=1)`. Not yet verified in game: that a run under this build
+  reports a `maxed (hidden)` block again.
+
+### Early Exp Bomb and contract completion: measured (docs only, no behaviour change)
+
+- Owner 2026-12-26 ~16:05: start the Exp Bomb only after a World 2 floor, and
+  test whether the earlier start cost contracts (750 needed for pet levels).
+  World 2 starts at floor 43 (`game/zones.py`); the live start floor is already
+  55 (e32e8499, bot restarted 16:03:38), so it was kept. With 38, Exp reached
+  auto-fire at floor 42-45, so 43 would change almost nothing.
+- Contract counter from saved Contracts frames and agent jobs:
+
+  | run start | Exp auto-fire from | minute read | contract | Cranium bars wanted |
+  | --- | --- | --- | --- | --- |
+  | 08:43 | floor 44, 4.2 min (76% of checks) | 16.4 | 962 | 63.2e9 |
+  | 09:44 | floor 61, 13.9 min | 11.7 | 992 | 125e9 |
+  | 11:10 | floor 62, 14.8 min | 12.0 | 1033 | 390e9 |
+  | 15:58 | floor 42, 3.3 min, Plenty after the 16:03 restart | 11.0 | 988 | 144e9 |
+
+- World 1 bars in the 15:58 run at 11.2 min: Tin 22.6e12, Copper 12.3e12, most
+  others above 1e12, Cranium (floor 42) only 13.2e9. Contracts wait on Cranium
+  while early bars pile up. There is no World 1 balance from an earlier run to
+  compare with.
+- Reading: early Exp probably lowers contracts, but by tens, not hundreds. The
+  Cranium price rises about 46x from contract 816 to 988. No frame shows a
+  count for the two full runs with start floor 38 (15:32 and 15:45), so a drop
+  below 750 there is neither shown nor ruled out.
+- **Correction to the entry "Exp start floor raised to 55" below:** the fall
+  from 251-262 to 153 World 2 upgrades is mostly a counting artifact. The high
+  totals include about 106 levels of rows hidden at their cap, which
+  `upgrade_rows.maxed_rows` counts only when an earlier scan of the same run
+  saw them; the 15:44 and 15:58 records have an empty `maxed`. The visible rows
+  sum to 153 and 155 against 150 in the 15:19 run. Gold held before the
+  prestige did fall: 6.9e15 and 9.2e15 against 14e15 to 27e15.
+- Not verified: a full run with start floor 55.
 
 ### Exp start floor raised to 55: the gate-off cost 40% of the W2 upgrades per run
 

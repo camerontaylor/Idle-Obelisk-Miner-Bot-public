@@ -1485,8 +1485,35 @@ class BuyRowsTest(unittest.TestCase):
                 patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
                 patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
             self.assertTrue(workflows._step_buy_rows(step, {}))
-        self.assertEqual(scrolls, [], logs)                      # was up to 15 drags
+        # 2026-12-26: for the LAST entry the locked stop waits for the
+        # hidden-maxed patience first, because a final row the game hides at its
+        # cap is indistinguishable from one below a locked badge. It takes one
+        # drag to see the list is not moving and resolves as maxed-and-hidden,
+        # with NO stop reason - so the pass finishes clean and the step after it
+        # runs. Still far short of the 14-15 drags the owner complained about,
+        # and every earlier row stops at 0 drags (the test below).
+        self.assertEqual(len(scrolls), 1, logs)                  # was up to 15 drags
+        self.assertNotIn("stopped:", logs[-1], logs)
+        self.assertNotIn("below a locked row", logs[-1], logs)
+
+    def test_an_earlier_row_still_stops_at_the_badge_without_scrolling(self):
+        """The patience above is only for the final entry. A row with entries
+        after it keeps the owner's 0-drag stop, which is the common case."""
+        frames = [cv2.imread(str(DATA / "contracts" / "contracts_after_prestige_locked.png"))] * 10
+        step = {"templates": self.C + "base_game_speed_tpl, " + self.C + "ore_sell_price_tpl",
+                "wait_s": 0, "max_scrolls": 15,
+                "locked_template": self.C + "need_previous_tpl", "hidden_maxed": True,
+                "stop_below_locked": True}
+        scrolls, logs = [], []
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=AssertionError("no tap expected")), \
+                patch.object(workflows, "scroll", side_effect=lambda *a, **k: scrolls.append(1) or True), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertEqual(scrolls, [], logs)
         self.assertIn("below a locked row", logs[-1], logs)
+
 
     def test_a_visible_row_sitting_too_low_is_scrolled_up_not_stopped(self):
         """Live 2026-12-26 11:13:24, the first pass after shipping the flag:

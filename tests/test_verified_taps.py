@@ -331,10 +331,11 @@ class BuiltinWorkflowTests(unittest.TestCase):
         self.assertEqual(close["expect_retries"], 1)       # one retry, not a loop
         self.assertTrue(close["optional"])                 # a stuck close never aborts a workflow
 
-    def test_the_prestige_main_menu_taps_are_still_exactly_four(self):
+    def test_the_prestige_main_menu_taps_are_exactly_five(self):
         """owner 2026-12-09: Sell -> Drones -> back to the main menu for the
         Prestige tile; owner 2026-12-10: the pets branch (Craft) comes first;
-        owner 2026-12-14: its Buy All (Upgrades) runs after the Sell All.
+        owner 2026-12-14: its Buy All (Upgrades) runs after the Sell All;
+        owner 2026-12-26: the final contract count before the Prestige tile.
         Filtered to the main-menu template since 2026-12-25, because the close
         steps in the same workflow now carry expect too."""
         def walk(steps):
@@ -350,6 +351,7 @@ class BuiltinWorkflowTests(unittest.TestCase):
                          ["open the main menu",       # pets: Craft
                           "open the main menu",       # Sell
                           "back to the main menu",    # pets: Upgrades (Buy All)
+                          "main menu for the contract count",
                           "back to the main menu"])   # Prestige tile
 
     def test_deep_delve_has_no_hand_written_retry_branch(self):

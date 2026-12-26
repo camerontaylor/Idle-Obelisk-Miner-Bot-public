@@ -56,6 +56,41 @@ class EconStateTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_the_row_scan_is_wanted_once_a_run_on_world_2(self):
+        """2026-12-26: the World 2 total counts a row the game hides at its cap
+        only when an earlier scan in the same run saw it, so one scan per run is
+        required whatever the Exp Gain gate does. The counter survives a restart
+        inside the run (the state file) and resets at the prestige."""
+        # a fixed run start, so the state file written below belongs to "this
+        # run" when _ensure_loaded checks it (it is keyed on run_start_ts)
+        run_start = mock.patch.object(econ, "_run_start", return_value=1798262013.0)
+        run_start.start()
+        self.addCleanup(run_start.stop)
+        with mock.patch.object(econ, "deepest_floor", return_value=20):
+            self.assertFalse(econ.w2_rows_unread())      # World 1: the rows are not listed
+            econ.note_row_scan()                          # and a World 1 scan does not count
+        with mock.patch.object(econ, "deepest_floor", return_value=49):
+            self.assertTrue(econ.w2_rows_unread())
+            econ.note_row_scan()
+            self.assertFalse(econ.w2_rows_unread())
+            econ.note_row_scan()                          # a second scan changes nothing
+            self.assertFalse(econ.w2_rows_unread())
+            # a restart inside the run restores the count from the state file
+            econ._loaded = False
+            econ._w2_row_scans = 0
+            self.assertFalse(econ.w2_rows_unread())
+        econ.reset_after_prestige()
+        with mock.patch.object(econ, "deepest_floor", return_value=49):
+            self.assertTrue(econ.w2_rows_unread())
+
+    def test_an_unknown_floor_is_not_world_2(self):
+        """read_upgrade_rows is documented never to fail and calls note_row_scan,
+        so an absent floor reading must not raise out of in_world2()."""
+        with mock.patch.object(econ, "deepest_floor", return_value=None):
+            self.assertFalse(econ.in_world2())
+            self.assertFalse(econ.w2_rows_unread())
+            econ.note_row_scan()
+
     def test_world2_ores_by_floor(self):
         self.assertEqual(econ.world2_ores_up_to(42), [])
         self.assertEqual(econ.world2_ores_up_to(44), ["Lapis", "Quartz"])

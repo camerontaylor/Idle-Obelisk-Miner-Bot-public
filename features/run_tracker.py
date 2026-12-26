@@ -141,7 +141,7 @@ def _summary(now):
 
 _SUMMARY_METRICS = ("pickaxe_level", "contract.exp_gain", "contract.prestige_point_gain",
                     "contract.base_game_speed", "contract.vein_income", "contract.golden_vein_chance",
-                    "bombs.exp", "gems")
+                    "contracts_completed", "bombs.exp", "gems")
 
 
 def _start_run(ts, reason, level=0, prestige=False):

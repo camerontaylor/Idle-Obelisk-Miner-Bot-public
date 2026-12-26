@@ -465,9 +465,18 @@ WORKFLOWS = {
                     # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
                     # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
                     # opens the Exp Bomb's gate (owner 2026-12-26).
+                    # It also runs once per run whatever the gate does (2026-12-26): the World 2
+                    # total only counts a row the game hides at its cap when an earlier scan in the
+                    # same run saw it, so with the gate off (after_exp_gain 0) the single
+                    # before_prestige scan reported 153-155 levels against a 251-262 baseline - the
+                    # missing 106 were that block, not upgrades the bot failed to buy.
                     {'type': 'if', 'on_missing_template': 'false',
-                     'note': 'only while the Exp Bomb waits for its Exp Gain level (features/econ.exp_bomb_gate_unmet)',
-                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
+                     'note': 'while the Exp Bomb waits for its Exp Gain level, and once a run for the '
+                             'World 2 total (features/econ.exp_bomb_gate_unmet, econ.w2_rows_unread)',
+                     'branches': [{'condition': {'kind': 'any', 'conditions': [
+                         {'kind': 'exp_bomb_gate_unmet'},
+                         {'kind': 'w2_rows_unread'},
+                     ]}, 'steps': [
                          {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
                           'label': 'craft_and_buy'},
                      ]}]},
@@ -538,6 +547,9 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted (10 points each); Auto Complete does not do it while the page is open',
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
+            # Owner 2026-12-26: write the completion count whenever this workflow runs
+            # (the stats export has no contract count).
+            {'type': 'read_metrics', 'note': 'contracts completed this run (metrics contracts_completed)', 'kind': 'contracts'},
             {'type': 'click_template', 'note': 'Buy 1 mode (green when selected; a buy needs no confirm)',
              'template': 'menu/this_prestige/contracts/buy_1_tpl', 'roi': [100, 1400, 300, 1465], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'swipe', 'note': 'scroll to the top in the right margin', 'direction': 'down', 'speed': 'fast',
@@ -1025,6 +1037,15 @@ WORKFLOWS = {
             # 2026-12-09 21:02: read 1 s after the tap the HUD still showed the old balance
             {'type': 'wait', 'note': 'let the HUD gold update', 'seconds': 1.5},
             {'type': 'read_metrics', 'note': 'HUD gold left after the exchange (metrics)', 'kind': 'gold', 'label': 'after_exchange'},
+            # Owner 2026-12-26 ("Yes. Add it."): the run's final contract count. The last
+            # contracts_buy read can be 10 min old. Every tap is optional and the next step
+            # opens the main menu from any page, so a miss never blocks the prestige.
+            dict(_menu_open('main menu for the contract count', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400],
+                            retries=5, timeout_s=3.0), optional=True),
+            {'type': 'click_template', 'note': 'Contracts tile (final contract count)', 'template': 'menu/this_prestige/contracts_tpl',
+             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True,
+             'settle': _page_open('contracts'), 'settle_timeout_s': 2.0},
+            {'type': 'read_metrics', 'note': 'contracts completed by the run (metrics contracts_completed)', 'kind': 'contracts'},
             _menu_open('back to the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
                        retries=5, timeout_s=3.0),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',

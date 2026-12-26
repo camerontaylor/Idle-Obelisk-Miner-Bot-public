@@ -886,11 +886,40 @@ class StepTest(unittest.TestCase):
         for slug, labels in (("craft_and_buy", ["craft_and_buy"]), ("prestige", ["before_prestige"])):
             found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
             self.assertEqual([st.get("label") for st in found], labels, slug)
-        # owner 2026-12-26: in the buy cycle only while the Exp Bomb's gate is unmet
+        # owner 2026-12-26: in the buy cycle while the Exp Bomb's gate is unmet,
+        # and (2026-12-26, after the gate went off) once a run regardless, so the
+        # World 2 total can still count the rows the game hides at their cap.
         gated = [br for st in walk(cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"])
                  for br in st.get("branches", []) or []
-                 if br["condition"] == {"kind": "exp_bomb_gate_unmet"}]
+                 if br["condition"] == {"kind": "any", "conditions": [
+                     {"kind": "exp_bomb_gate_unmet"}, {"kind": "w2_rows_unread"}]}]
         self.assertEqual([[st["type"] for st in br["steps"]] for br in gated], [["read_upgrade_rows"]])
+
+    def test_the_row_scan_is_not_reachable_only_through_the_exp_gain_gate(self):
+        """The regression of 2026-12-26: the only route to the mid-run scan was
+        `exp_bomb_gate_unmet`, so switching the gate off (after_exp_gain 0) also
+        switched off the reading the World 2 total needs, and the total silently
+        lost the 106 levels in rows the game hides at their cap. A route that
+        does not mention the gate must exist."""
+        import config.config_workflows as cw
+        from config import strategies
+
+        def conditions(steps):
+            for st in steps or []:
+                for br in st.get("branches", []) or []:
+                    yield br, st
+                    yield from conditions(br.get("steps", []))
+                yield from conditions(st.get("else_steps", []))
+
+        routes = [br for br, _ in conditions(cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"])
+                  if any(st.get("type") == "read_upgrade_rows" for st in br.get("steps", []) or [])]
+        self.assertTrue(routes, "no branch reaches read_upgrade_rows at all")
+        leaves = {c["kind"] for br in routes
+                  for c in (br["condition"].get("conditions") or [br["condition"]])}
+        self.assertIn("w2_rows_unread", leaves)
+        # and the preset that actually runs live has the gate off, which is what
+        # made the gate-only route dead in the first place
+        self.assertEqual(strategies.preset("pets")["bombs.exp"]["after_exp_gain"], 0)
 
 
 if __name__ == "__main__":
