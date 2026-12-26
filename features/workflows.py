@@ -2399,7 +2399,15 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     `hidden_maxed`: the game can hide maxed rows. A row whose label is not on
     screen while a later entry's label is counts as maxed (rows keep their
     order), and at the end of the list the remaining entries do too.
-    Locked rows stay visible, so strict stops still work. A row already seen
+    Locked rows stay visible, so strict stops still work.
+
+    `stop_below_locked`: rows unlock strictly top to bottom, so a visible
+    locked badge means every row below it is locked. When the entry being
+    hunted is not on screen it is below the viewport, so the step stops
+    instead of scrolling on (owner 2026-12-26: "the first locked message
+    should be sufficient").
+
+    A row already seen
     in an earlier frame is never counted as hidden: a scroll that carried it
     under the header (a 350 px drag can move the list almost a screen) is
     undone with a drag back down (2026-12-09: Super Star Spawn 0/7 was
@@ -2437,6 +2445,15 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
     strict = bool(step.get("strict_order", False))
     hidden_maxed = bool(step.get("hidden_maxed", False))
+    # Owner 2026-12-26: "prevent the contracts buy process from scrolling down
+    # to the bottom needlessly. The first locked message should be sufficient."
+    # The Contracts page unlocks strictly top to bottom, so a visible locked
+    # badge means every row BELOW it is locked too. When the row we are hunting
+    # is not on screen it is below the viewport (the step scrolls to the top
+    # first and only ever walks down), so a badge in view puts it behind a
+    # locked row and no further scrolling can help. Default off: only the
+    # contracts passes set it, so no other workflow changes behaviour.
+    stop_below_locked = bool(step.get("stop_below_locked", False))
     # Where the next row's locked label sits, relative to a row centre. The
     # normal row pitch on the Contracts page is 189 px, but a section header
     # ('World 2 Upgrades') between two rows pushes the next label to dy=270,
@@ -2545,6 +2562,14 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden){why}", wf)
             i, row_taps = i + 1, 0
             continue
+        if stop_below_locked and locked_path and find_template(
+                gray, locked_path, roi=(rx1, ry1, rx2, ry2), threshold=0.85)["found"]:
+            # Rows unlock top to bottom, so nothing below this badge can be
+            # bought and scrolling further only costs drags. This sits after
+            # the hidden-maxed test so a maxed row is still skipped, and
+            # before the scroll so the drag never happens.
+            stop = f"'{name}' is below a locked row"
+            break
         band = gray[ry1:ry2, rx1:rx2].astype(float)
         if prev is not None and float(np.abs(band - prev).mean()) < 2.0:
             if hidden_maxed:

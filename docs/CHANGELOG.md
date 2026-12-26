@@ -99,6 +99,36 @@ Local, unversioned changes (`config/user_workflows.json`,
   caught it (same class of miss as the `test_econ` positional-index break
   earlier today).
 
+### Contracts: bomb recharge bought early, and no scrolling past a locked row (branch `runtime`)
+
+Owner 2026-12-26, two requests.
+
+- **"Put bomb recharge early in the contracts buy schedule (where it would fit
+  in simple top to bottom order)."** Bomb Recharge Rate already sat 4th in
+  pass 1, which *is* its on-screen slot, but it was listed `@unlock`, so it
+  only ever took one level there; it was bought up in pass 2, which runs only
+  once the whole ladder completes without a strict stop. It is now a plain
+  entry in pass 1, bought up in place. The priority this gives it under
+  `strict_order` costs almost nothing: the cap is 7 and the levels cost
+  14, 19, 24, 31, 40, 52, 68 = **248 points total** (docs/CONTRACTS.md),
+  against ~12.45k for Rainbow Floor Multi, so Exp Gain below it waits about
+  248 points once per run. Its pass 2 entry stays as a maxed-and-hidden no-op,
+  the safety net for a pass 1 that stopped early.
+- **"Prevent the contracts buy process from scrolling down to the bottom
+  needlessly. The first locked message should be sufficient."** New opt-in
+  `buy_rows` flag `stop_below_locked`, set on all three contracts passes.
+  Rows unlock strictly top to bottom, so a visible locked badge means every
+  row below it is locked; the step scrolls to the top first and only walks
+  down, so a row that is not on screen is below the viewport and therefore
+  behind that badge. The pass now stops with `'<row>' is below a locked row`
+  instead of spending drags. Measured before the change, today's passes that
+  bought nothing still spent 14-15 scrolls (2 passes each at 14 and 15).
+  Default off in code, so no other workflow changes behaviour.
+- The new field had to be registered in `config/validation.py`; without it
+  `load_workflow_definitions()` warned `stop_below_locked: unknown field` and
+  **fell back to the built-in defaults**, which the test run caught. Verified
+  afterwards with warnings as errors: 35 workflows load clean.
+
 ### Two CodeRabbit findings on PR #179 (branch `runtime`)
 
 - **A failed drag counted as evidence.** `scroll()` returns False when

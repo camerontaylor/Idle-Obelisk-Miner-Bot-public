@@ -525,11 +525,20 @@ WORKFLOWS = {
              'branches': [{'condition': {'kind': 'contract_plan_deep'}, 'steps': _contract_plan_steps('deep')},
                           {'condition': {'kind': 'contract_plan_fight'}, 'steps': _contract_plan_steps('fight')}],
              'else_steps': [
-                    {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
+                    # Owner 2026-12-26: "Put bomb recharge early in the contracts buy
+                    # schedule (where it would fit in simple top to bottom order)."
+                    # It already sat 4th, its real on-screen slot, but as @unlock it
+                    # only ever got one level there and was bought up in pass 2, which
+                    # runs only once the whole ladder completes. Plain here buys it up
+                    # in place. Cheap enough that strict_order's priority costs nothing
+                    # measurable: the cap is 7 and the levels cost 14, 19, 24, 31, 40,
+                    # 52, 68 = 248 points total (docs/CONTRACTS.md), against ~12.45k for
+                    # Rainbow Floor Multi, so Exp Gain below it waits ~248 points once.
+                    {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'pass 1, rows in on-screen order: Bomb Recharge Rate, Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
                      'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
                                   'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
                                   'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
-                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl@unlock, '
+                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
                                   'menu/this_prestige/contracts/exp_gain_tpl, '
                                   'menu/this_prestige/contracts/crit_damage_tpl@unlock, '
                                   'menu/this_prestige/contracts/pickaxe_damage_tpl@unlock, '
@@ -575,7 +584,7 @@ WORKFLOWS = {
                          # row ends the pass, so the two "first" rows always get the points
                          # before the new ones. Rainbow Floor Multi is a ~12.45k point sink
                          # (docs/CONTRACTS.md), so it will absorb the surplus for a long time.
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'bomb recharge and ore sell to max first, then the vein rows and the new Super Star / Rainbow Floor rows',
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'bomb recharge and ore sell to max first, then the vein rows and the new Super Star / Rainbow Floor rows',
                           'templates': 'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
                                        'menu/this_prestige/contracts/ore_sell_price_tpl, '
                                        'menu/this_prestige/contracts/vein_income_tpl, '
@@ -593,7 +602,7 @@ WORKFLOWS = {
                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                           'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
                           'templates': 'menu/this_prestige/contracts/triple_craft_chance_tpl, '
                                        'menu/this_prestige/contracts/craft_10x_chance_tpl',
                           'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
