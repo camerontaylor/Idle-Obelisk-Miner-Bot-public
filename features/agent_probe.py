@@ -1,22 +1,39 @@
 """A lock-free question about a capture already on disk.
 
-`probe` reads text out of a capture, or asks whether a rectangle is unique in
-it, without taking the action lock and without touching the game. The capture
-must be named in a job result: nothing outside that job's folder is read,
-whatever the reference looks like. The rules are in docs/AGENT_JOBS_V2.md
-section 4.3.
+`probe` reads text out of a capture, asks whether a rectangle is unique in it,
+matches the cells of a grid against templates, or cuts a rectangle out, without
+taking the action lock and without touching the game. The capture must be named
+in a job result: nothing outside that job's folder is read, whatever the
+reference looks like. The rules are in docs/AGENT_JOBS_V2.md section 4.3.
 """
 import base64
 import contextlib
+import math
+import struct
 import threading
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from core import mono_text, vision
 from features import agent_jobs
 
 LOCK_WAIT_S = 5.0
+CELL_GROW = 3                 # px of search around a rounded cell on each side
+CELL_MIN = 16                 # a smaller cell cannot hold meaningful art
+MAX_CELLS = 60
+MAX_TEMPLATES = 100
+# Search pixels summed over every cell and template. Measured on saturn at load
+# 7 (2026-12-26): 8 to 26 ns per search pixel, dearest for small cells, so the
+# slowest request allowed takes about 0.3 s (60 cells of 48 px against 100
+# templates; 0.37 s at worst). 6000 of the smallest matches take 0.08 s. The
+# other limits alone would allow a request of about 12 s.
+MAX_SEARCH_PIXELS = 20_000_000
+TEMPLATES_MAX_BYTES = 2 * 1024 * 1024   # all templates of a request together
+TEMPLATE_MIN_SIZE = 8
+TEMPLATE_MAX_SIZE = 460
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _lock = threading.Lock()
 
 
@@ -125,6 +142,139 @@ def _crop_png(img, rect):
     return base64.b64encode(encode_png_srgb(img[y1:y2, x1:x2])).decode("ascii")
 
 
+def _whole_number(value, field):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field}: expected a whole number, got {value!r}")
+    return value
+
+
+def _positive_int(value, field):
+    value = _whole_number(value, field)
+    if value < 1:
+        raise ValueError(f"{field}: expected a positive whole number, got {value}")
+    return value
+
+
+def _grid_rect(value):
+    if (not isinstance(value, (list, tuple)) or len(value) != 4
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        raise ValueError("grid.rect: expected four whole numbers [x1, y1, x2, y2]")
+    x1, y1, x2, y2 = (int(v) for v in value)
+    if x1 < 0 or y1 < 0 or x2 > 900 or y2 > 1600:
+        raise ValueError("grid.rect: outside the 900x1600 screen")
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError("grid.rect: expected x2 > x1 and y2 > y1")
+    return [x1, y1, x2, y2]
+
+
+def _grid_cells(grid, img, image_name):
+    if not isinstance(grid, dict):
+        raise ValueError("grid: expected an object")
+    extra = sorted(set(grid) - {"rect", "cols", "rows", "cell", "count"})
+    if extra:
+        raise ValueError(f"grid: unknown field(s): {', '.join(extra)}")
+    rect = _grid_rect(grid.get("rect"))
+    _check_in_image(rect, img, image_name)
+    cols = _positive_int(grid.get("cols"), "grid.cols")
+    rows = _positive_int(grid.get("rows"), "grid.rows")
+    total = cols * rows
+    if total > MAX_CELLS:
+        raise ValueError(f"grid: at most {MAX_CELLS} cells, got {total}")
+    cell = grid.get("cell")
+    if (not isinstance(cell, (list, tuple)) or len(cell) != 2
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in cell)):
+        raise ValueError("grid.cell: expected [width, height] of whole numbers")
+    cw, ch = (int(v) for v in cell)
+    if cw < CELL_MIN or ch < CELL_MIN:
+        raise ValueError(f"grid.cell: at least {CELL_MIN}x{CELL_MIN} px, got {cw}x{ch}")
+    if cw > rect[2] - rect[0] or ch > rect[3] - rect[1]:
+        raise ValueError(f"grid.rect: {rect[2] - rect[0]}x{rect[3] - rect[1]} is smaller "
+                         f"than a {cw}x{ch} cell")
+    count = grid.get("count")
+    if count is None:
+        count = total
+    else:
+        count = _positive_int(count, "grid.count")
+        if count > MAX_CELLS:
+            raise ValueError(f"grid.count: at most {MAX_CELLS} cells, got {count}")
+        if count > total:
+            raise ValueError(f"grid.count: at most {total} cells in this grid, got {count}")
+    return _spread_cells(rect, cols, rows, (cw, ch), count)
+
+
+def _spread_cells(rect, cols, rows, cell, count):
+    """Cells of a grid, evenly spread from the first top-left to the last
+    bottom-right and rounded. Uneven spacing is the reason the search grows."""
+    x1, y1, x2, y2 = rect
+    cw, ch = cell
+    xs = [x1] if cols == 1 else [
+        x1 + round(col * (x2 - x1 - cw) / (cols - 1)) for col in range(cols)]
+    ys = [y1] if rows == 1 else [
+        y1 + round(row * (y2 - y1 - ch) / (rows - 1)) for row in range(rows)]
+    cells = []
+    for index in range(count):
+        row, col = divmod(index, cols)
+        x, y = xs[col], ys[row]
+        cells.append({"index": index + 1, "row": row, "col": col,
+                      "rect": [x, y, x + cw, y + ch]})
+    return cells
+
+
+def _png_size(raw, name):
+    """Width and height from the PNG header, before any pixels are decoded."""
+    if len(raw) < 24 or raw[:8] != PNG_SIGNATURE or raw[12:16] != b"IHDR":
+        raise ValueError(f"template '{name}': not a PNG")
+    width, height = struct.unpack(">II", raw[16:24])
+    if (width < TEMPLATE_MIN_SIZE or height < TEMPLATE_MIN_SIZE
+            or width > TEMPLATE_MAX_SIZE or height > TEMPLATE_MAX_SIZE):
+        raise ValueError(f"template '{name}': expected width and height from "
+                         f"{TEMPLATE_MIN_SIZE}x{TEMPLATE_MIN_SIZE} to "
+                         f"{TEMPLATE_MAX_SIZE}x{TEMPLATE_MAX_SIZE}, header says "
+                         f"{width}x{height}")
+    return int(width), int(height)
+
+
+def _parse_templates(value):
+    if not isinstance(value, list):
+        raise ValueError("templates: expected a list")
+    if len(value) > MAX_TEMPLATES:
+        raise ValueError(f"templates: at most {MAX_TEMPLATES}, got {len(value)}")
+    templates, total_bytes = [], 0
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise ValueError(f"templates[{index}]: expected an object with name and png")
+        extra = sorted(set(item) - {"name", "png"})
+        if extra:
+            raise ValueError(f"templates[{index}]: unknown field(s): {', '.join(extra)}")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"templates[{index}].name: expected a non-empty name")
+        encoded = item.get("png")
+        if not isinstance(encoded, str):
+            raise ValueError(f"template '{name}': png must be base64 text")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"template '{name}': png is not valid base64") from exc
+        width, height = _png_size(raw, name)
+        total_bytes += len(raw)
+        if total_bytes > TEMPLATES_MAX_BYTES:
+            raise ValueError(f"templates: at most 2 MB of decoded PNG bytes in all, "
+                             f"got {total_bytes}")
+        templates.append({"name": name, "raw": raw, "width": width, "height": height})
+    return templates
+
+
+def _search_areas(cells, img):
+    height, width = img.shape[:2]
+    areas = []
+    for cell in cells:
+        x1, y1, x2, y2 = cell["rect"]
+        areas.append([max(0, x1 - CELL_GROW), max(0, y1 - CELL_GROW),
+                      min(width, x2 + CELL_GROW), min(height, y2 + CELL_GROW)])
+    return areas
+
+
 def read(ref, rect, font="auto"):
     """Read the text in rect of a capture, snapping to the dark label boxes.
 
@@ -164,3 +314,75 @@ def find(ref, rect):
                 "margin": best_score - second_score if best else 0.0,
                 "unique_margin": agent_jobs.SEEN_UNIQUE_MARGIN,
                 "crop_png": _crop_png(img, roi)}
+
+
+def crop(ref, rect):
+    """Cut rect out of a capture, without matching or reading it.
+
+    Uses the same rectangle rules as read. Returns op, capture, file, rect,
+    flat (one grey value, so useless as a template) and crop_png (base64 PNG
+    of the rect).
+    """
+    with _guard():
+        path, img, capture = _locate(ref)
+        roi = agent_jobs._read_rect(rect, "rect")
+        _check_in_image(roi, img, path.name)
+        x1, y1, x2, y2 = roi
+        gray = vision.to_gray(img[y1:y2, x1:x2])
+        return {"op": "crop", "capture": capture, "file": path.name, "rect": roi,
+                "flat": bool(gray.min() == gray.max()),
+                "crop_png": _crop_png(img, roi)}
+
+
+def unknown(ref, grid, templates):
+    """Score every cell of a grid against all templates, and report the best
+    two template names and scores per cell. The bot returns scores only; the
+    caller decides what counts as known."""
+    with _guard():
+        path, img, capture = _locate(ref)
+        cells = _grid_cells(grid, img, path.name)
+        loaded = _parse_templates(templates)
+        areas = _search_areas(cells, img)
+        for template in loaded:
+            for cell, area in zip(cells, areas):
+                aw, ah = area[2] - area[0], area[3] - area[1]
+                if template["width"] > aw or template["height"] > ah:
+                    raise ValueError(
+                        f"template '{template['name']}': {template['width']}x"
+                        f"{template['height']} is larger than the {aw}x{ah} search "
+                        f"area of cell {cell['index']}")
+        work = len(loaded) * sum((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in areas)
+        if work > MAX_SEARCH_PIXELS:
+            raise ValueError(f"grid and templates: {len(cells)} cells against {len(loaded)} templates "
+                             f"search {work} px in all, at most {MAX_SEARCH_PIXELS}; ask for fewer cells "
+                             "or templates at a time")
+        gray_image = vision.to_gray(img)
+        for template in loaded:
+            decoded = cv2.imdecode(np.frombuffer(template["raw"], np.uint8),
+                                   cv2.IMREAD_GRAYSCALE)
+            if decoded is None:
+                raise ValueError(f"template '{template['name']}': not a readable PNG")
+            if decoded.min() == decoded.max():      # OpenCV scores these 1.0 on everything
+                raise ValueError(f"template '{template['name']}': one flat colour in grey, "
+                                 "it would match every cell")
+            template["gray"] = decoded
+        results = []
+        for cell, area in zip(cells, areas):
+            x1, y1, x2, y2 = area
+            search = gray_image[y1:y2, x1:x2]
+            scores = []
+            for template in loaded:
+                matched = cv2.matchTemplate(search, template["gray"], cv2.TM_CCOEFF_NORMED)
+                _, maximum, _, _ = cv2.minMaxLoc(matched)
+                score = float(maximum)
+                if not math.isfinite(score):
+                    score = 0.0
+                scores.append({"name": template["name"], "score": score})
+            scores.sort(key=lambda item: (-item["score"], item["name"]))
+            results.append({
+                "index": cell["index"], "row": cell["row"], "col": cell["col"],
+                "rect": cell["rect"],
+                "best": scores[0] if scores else None,
+                "second": scores[1] if len(scores) > 1 else None,
+            })
+        return {"op": "unknown", "capture": capture, "file": path.name, "cells": results}

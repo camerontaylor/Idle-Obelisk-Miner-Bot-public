@@ -10,6 +10,9 @@ captures are. Standard library only, so plain `python3` works everywhere.
                        [--print] [--quiet] [--why TEXT]
     python3 tools/agent_job.py probe CAPTURE (--read|--find) X1,Y1,X2,Y2 [--font auto|large|small]
                        [--out FILE] [--glyphs]
+    python3 tools/agent_job.py probe CAPTURE --unknown X1,Y1,X2,Y2:COLSxROWS --cell WxH
+                       --against DIR [--count N] [--min-score 0.95]
+    python3 tools/agent_job.py probe CAPTURE --cut X1,Y1,X2,Y2 --as NAME [--force]
     python3 tools/agent_job.py read READER            arch_read | currency_panel | stats_export
     python3 tools/agent_job.py run FILE | -           a job as JSON
     python3 tools/agent_job.py run --step JSON [--step JSON ...]   one job from steps
@@ -23,6 +26,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -38,6 +42,7 @@ DONE = ("done", "failed", "cancelled", "expired", "lost")
 
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
 GLYPH_DOUBT = 0.10
+CUT_MAX_SIDE = 460             # features/agent_probe.py TEMPLATE_MAX_SIZE; this file imports nothing of the bot
 
 
 def note(message):
@@ -175,6 +180,92 @@ def parse_probe_rect(value):
     return rect
 
 
+def parse_probe_grid(value):
+    text = str(value).strip()
+    box, sep, dims = text.partition(":")
+    if not sep:
+        raise ValueError(f"expected X1,Y1,X2,Y2:COLSxROWS, got {value!r}")
+    rect = parse_probe_rect(box)
+    match = re.fullmatch(r"(\d+)[xX](\d+)", dims.strip())
+    if not match:
+        raise ValueError(f"expected X1,Y1,X2,Y2:COLSxROWS, got {value!r}")
+    cols, rows = int(match.group(1)), int(match.group(2))
+    if cols < 1 or rows < 1:
+        raise ValueError(f"cols and rows must be positive whole numbers, got {value!r}")
+    return rect, cols, rows
+
+
+def parse_probe_cell(value):
+    match = re.fullmatch(r"(\d+)[xX](\d+)", str(value).strip())
+    if not match:
+        raise ValueError(f"expected WxH with whole numbers, got {value!r}")
+    return [int(match.group(1)), int(match.group(2))]
+
+
+def validate_cut_name(name):
+    if not isinstance(name, str) or not name:
+        raise ValueError("NAME must not be empty")
+    if (not re.fullmatch(r"[A-Za-z0-9_/-]+", name) or name.startswith("/")
+            or name.endswith("/") or "//" in name):
+        raise ValueError("NAME may use only letters, digits, '_', '-' and '/' "
+                         "and must stay under images/")
+    if any(part in ("", ".", "..") for part in name.split("/")):
+        raise ValueError("NAME must stay under images/")
+    for part in name.split("/"):
+        if re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])", part):
+            raise ValueError(f"{part!r} is a device name on Windows, where git could not check the repo "
+                             f"out; use a prefix such as card_{part}")
+    return name
+
+
+def find_checkout(start):
+    """The first folder from start upwards holding images/ and tools/agent_job.py."""
+    for folder in (start, *start.parents):
+        if (folder / "images").is_dir() and (folder / "tools" / "agent_job.py").is_file():
+            return folder
+    return None
+
+
+def checkout_branch(root):
+    """The checked-out branch, read from .git without running git."""
+    git = root / ".git"
+    try:
+        if git.is_dir():
+            head = git / "HEAD"
+        elif git.is_file():
+            text = git.read_text(encoding="utf-8", errors="replace").strip()
+            if not text.startswith("gitdir:"):
+                return None
+            gitdir = Path(text.split(":", 1)[1].strip())
+            if not gitdir.is_absolute():
+                gitdir = (root / gitdir).resolve()
+            head = gitdir / "HEAD"
+        else:
+            return None
+        line = head.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if line.startswith("ref:"):
+        ref = line.split(":", 1)[1].strip()
+        if ref.startswith("refs/heads/"):
+            return ref[len("refs/heads/"):]
+    return None
+
+
+def record_cut(provenance, file_name, job, capture, rect, cut_on, force):
+    header = "file\tjob\tcapture\trect\tcut_on"
+    line = "\t".join([file_name, job, capture, rect, cut_on])
+    lines = provenance.read_text(encoding="utf-8").splitlines() if provenance.exists() else []
+    if not lines or lines[0] != header:
+        if header in lines:
+            lines.remove(header)
+        lines.insert(0, header)
+    if force:
+        lines = [entry for entry in lines if entry.split("\t", 1)[0] != file_name]
+    lines.append(line)
+    provenance.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _filter_glyphs(result):
     """Keep every glyph with --glyphs, else only the doubtful ones."""
     read = result.get("read")
@@ -191,31 +282,219 @@ def _filter_glyphs(result):
         line["glyphs"] = glyphs
 
 
-def cmd_probe(args):
-    op, value, flag = (("read", args.read, "--read") if args.read is not None
-                       else ("find", args.find, "--find"))
-    try:
-        rect = parse_probe_rect(value)
-    except ValueError as exc:
-        note(f"{flag}: {exc}")
-        return REFUSED
-    payload = {"op": op, "capture": args.capture, "rect": rect}
-    if op == "read":
-        payload["font"] = args.font
+def _probe_call(args, payload):
+    """POST one probe request, or return (None, exit code) after saying why."""
     status, body = call(args.url, "/api/agent_jobs/probe", body=payload)
     if status in (404, 405) and not (isinstance(body, dict) and "ok" in body):
         note("the running bot does not have `probe` yet; restart it to load the route")
-        return UNREACHABLE
+        return None, UNREACHABLE
     if status in (400, 404):
         note((body.get("error") if isinstance(body, dict) else None) or f"refused ({status})")
-        return REFUSED
+        return None, REFUSED
     if status >= 400:
         error = body.get("error") if isinstance(body, dict) else None
         note(f"the bot answered with an error: {status} {error or ''}".strip())
-        return UNREACHABLE
+        return None, UNREACHABLE
     if not isinstance(body, dict) or not body.get("ok"):
         note("the bot answered with something unexpected")
+        return None, UNREACHABLE
+    return body, OK
+
+
+def cmd_probe_unknown(args, value):
+    if args.against is None:
+        note("--unknown: --against DIR is required")
+        return REFUSED
+    if args.cell is None:
+        note("--unknown: --cell WxH is required")
+        return REFUSED
+    try:
+        rect, cols, rows = parse_probe_grid(value)
+        cell = parse_probe_cell(args.cell)
+    except ValueError as exc:
+        note(f"--unknown: {exc}")
+        return REFUSED
+    if args.count is not None and args.count < 1:
+        note(f"--unknown: --count expects a positive whole number, got {args.count}")
+        return REFUSED
+    min_score = 0.95 if args.min_score is None else args.min_score
+    if not (0.0 <= float(min_score) <= 1.0):
+        note(f"--min-score: expected a number from 0 to 1, got {min_score!r}")
+        return REFUSED
+    folder = Path(args.against).expanduser()
+    if not folder.is_dir():
+        note(f"--against: no folder '{args.against}'")
+        return REFUSED
+    try:
+        templates = []
+        for path in sorted(folder.glob("*.png")):
+            if not path.is_file():
+                continue
+            templates.append({"name": path.stem,
+                              "png": base64.b64encode(path.read_bytes()).decode("ascii")})
+    except OSError as exc:
+        note(f"--against: could not read '{folder}': {exc}")
+        return REFUSED
+    grid = {"rect": rect, "cols": cols, "rows": rows, "cell": cell}
+    if args.count is not None:
+        grid["count"] = args.count
+    payload = {"op": "unknown", "capture": args.capture,
+               "grid": grid, "templates": templates}
+    body, code = _probe_call(args, payload)
+    if code != OK:
+        return code
+    cells = body.get("cells")
+    if not isinstance(cells, list):
+        note("the bot answered with something unexpected")
         return UNREACHABLE
+    threshold = float(min_score)
+    unknown_cells, known_cells = [], []
+    for cell in cells:
+        best = cell.get("best") if isinstance(cell, dict) else None
+        second = cell.get("second") if isinstance(cell, dict) else None
+        score = best.get("score") if isinstance(best, dict) else None
+        if (isinstance(score, (int, float)) and not isinstance(score, bool)
+                and score >= threshold):
+            known_cells.append({"index": cell.get("index"),
+                                "name": best.get("name"), "score": score})
+        else:
+            unknown_cells.append({"index": cell.get("index") if isinstance(cell, dict) else None,
+                                  "rect": cell.get("rect") if isinstance(cell, dict) else None,
+                                  "best": best, "second": second})
+    print(json.dumps({"unknown": unknown_cells, "known": known_cells,
+                      "min_score": threshold}, indent=1))
+    return OK
+
+
+def cmd_probe_cut(args, value):
+    if args.as_name is None:
+        note("--cut: --as NAME is required")
+        return REFUSED
+    try:
+        rect = parse_probe_rect(value)
+    except ValueError as exc:
+        note(f"--cut: {exc}")
+        return REFUSED
+    if max(rect[2] - rect[0], rect[3] - rect[1]) > CUT_MAX_SIDE:
+        note(f"--cut: a template may be at most {CUT_MAX_SIDE} px on a side, "
+             f"got {rect[2] - rect[0]}x{rect[3] - rect[1]}")
+        return REFUSED
+    try:
+        name = validate_cut_name(args.as_name)
+    except ValueError as exc:
+        note(f"--as: {exc}")
+        return REFUSED
+    root = find_checkout(Path.cwd())
+    if root is None:
+        note("--cut: no checkout found (no folder above with images/ and tools/agent_job.py)")
+        return REFUSED
+    if checkout_branch(root) == "runtime":
+        note("--cut refused: this checkout is on branch 'runtime' (the live bot's); "
+             "use a worktree instead")
+        return REFUSED
+    images = (root / "images").resolve()
+    target = (images / f"{name}.png").resolve()
+    if images not in target.parents:
+        note("--as: NAME must stay under images/")
+        return REFUSED
+    if (target.exists() or target.is_symlink()) and not args.force:
+        note(f"--cut: 'images/{name}.png' already exists; use --force to replace it")
+        return REFUSED
+    payload = {"op": "crop", "capture": args.capture, "rect": rect}
+    body, code = _probe_call(args, payload)
+    if code != OK:
+        return code
+    try:
+        raw = base64.b64decode(str(body.get("crop_png") or ""), validate=True)
+    except (TypeError, ValueError):
+        raw = b""
+    if not raw:
+        note("the bot did not send a crop")
+        return UNREACHABLE
+    if body.get("flat"):
+        note("--cut refused: the rectangle has one flat colour in grey, it would match every cell")
+        return REFUSED
+    job = args.capture.strip().partition("/")[0]
+    # The file name, not the capture's name: a job may use one name twice.
+    capture = str(body.get("file") or args.capture.strip().partition("/")[2])
+    cut_rect = body.get("rect") if isinstance(body.get("rect"), list) else rect
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "wb" if args.force else "xb") as out:
+            out.write(raw)
+    except FileExistsError:
+        note(f"--cut: 'images/{name}.png' was created meanwhile; use --force to replace it")
+        return REFUSED
+    except OSError as exc:
+        note(f"--cut: could not write '{target}': {exc}")
+        return UNREACHABLE
+    file_rel = f"images/{name}.png"
+    cut_on = time.strftime("%Y-%m-%d")
+    rect_text = ",".join(str(int(v)) for v in cut_rect)
+    provenance = target.parent / "provenance.tsv"
+    try:
+        record_cut(provenance, target.name, job, capture, rect_text, cut_on, args.force)
+    except OSError as exc:
+        note(f"--cut: wrote {file_rel} but could not update its provenance.tsv: {exc}")
+        return UNREACHABLE
+    result = {k: v for k, v in body.items() if k not in ("ok", "crop_png")}
+    result["written"] = str(target)
+    result["provenance"] = str(provenance)
+    print(json.dumps(result, indent=1))
+    return OK
+
+
+def cmd_probe(args):
+    modes = [("read", args.read), ("find", args.find),
+             ("unknown", args.unknown), ("cut", args.cut)]
+    active = [(mode, value) for mode, value in modes if value is not None]
+    if len(active) != 1:
+        note("probe: choose one of --read, --find, --unknown or --cut")
+        return REFUSED
+    mode, value = active[0]
+    allowed = {
+        "read": {"font", "out", "glyphs"},
+        "find": {"out"},
+        "unknown": {"cell", "count", "against", "min_score"},
+        "cut": {"as_name", "force"},
+    }[mode]
+    present = {
+        "font": args.font is not None,
+        "out": args.out is not None,
+        "glyphs": bool(args.glyphs),
+        "cell": args.cell is not None,
+        "count": args.count is not None,
+        "against": args.against is not None,
+        "min_score": args.min_score is not None,
+        "as_name": args.as_name is not None,
+        "force": bool(args.force),
+    }
+    flag = {"font": "--font", "out": "--out", "glyphs": "--glyphs", "cell": "--cell",
+            "count": "--count", "against": "--against", "min_score": "--min-score",
+            "as_name": "--as", "force": "--force"}
+    owner = {"font": "--read", "out": "--read or --find", "glyphs": "--read",
+             "cell": "--unknown", "count": "--unknown", "against": "--unknown",
+             "min_score": "--unknown", "as_name": "--cut", "force": "--cut"}
+    for key, used in present.items():
+        if used and key not in allowed:
+            note(f"{flag[key]}: only with {owner[key]}")
+            return REFUSED
+    if mode == "unknown":
+        return cmd_probe_unknown(args, value)
+    if mode == "cut":
+        return cmd_probe_cut(args, value)
+    op, flag_name = mode, f"--{mode}"
+    try:
+        rect = parse_probe_rect(value)
+    except ValueError as exc:
+        note(f"{flag_name}: {exc}")
+        return REFUSED
+    payload = {"op": op, "capture": args.capture, "rect": rect}
+    if op == "read":
+        payload["font"] = args.font or "auto"
+    body, code = _probe_call(args, payload)
+    if code != OK:
+        return code
     result = {k: v for k, v in body.items() if k not in ("ok", "crop_png")}
     crop = Path(args.out).expanduser() if args.out else None
     if crop is None:
@@ -423,17 +702,33 @@ def build_parser():
                    help="print the status and one line per result or capture")
     p.set_defaults(run=cmd_read)
 
-    p = sub.add_parser("probe", help="read or check a capture already on disk", parents=[common])
+    p = sub.add_parser("probe", help="read, match or cut a capture already on disk",
+                       parents=[common])
     p.add_argument("capture", help="<job id>/<capture name or file name>")
     kind = p.add_mutually_exclusive_group(required=True)
     kind.add_argument("--read", metavar="X1,Y1,X2,Y2", help="read the text in this rectangle")
     kind.add_argument("--find", metavar="X1,Y1,X2,Y2",
                       help="where this rectangle matches best, and its second place")
-    p.add_argument("--font", default="auto", metavar="auto|large|small",
+    kind.add_argument("--unknown", metavar="X1,Y1,X2,Y2:COLSxROWS",
+                      help="score every cell of this grid against templates")
+    kind.add_argument("--cut", metavar="X1,Y1,X2,Y2",
+                      help="write this rectangle as images/NAME.png")
+    p.add_argument("--font", default=None, metavar="auto|large|small",
                    help="the monospaced font (reads only; default auto)")
-    p.add_argument("--out", help="write the crop PNG here (default: a temp folder)")
+    p.add_argument("--out", help="write the crop PNG here (read/find; default: a temp folder)")
     p.add_argument("--glyphs", action="store_true",
                    help="include every glyph of a read, not only the doubtful ones")
+    p.add_argument("--cell", metavar="WxH", help="cell size (unknown only)")
+    p.add_argument("--count", type=int, metavar="N",
+                   help="cells to look at in reading order (unknown only)")
+    p.add_argument("--against", metavar="DIR",
+                   help="folder of *.png templates (unknown only)")
+    p.add_argument("--min-score", dest="min_score", type=float, metavar="SCORE",
+                   help="threshold for known, default 0.95 (unknown only)")
+    p.add_argument("--as", dest="as_name", metavar="NAME",
+                   help="template name under images/ (cut only)")
+    p.add_argument("--force", action="store_true",
+                   help="replace an existing template and its provenance line (cut only)")
     p.set_defaults(run=cmd_probe)
 
     run_common = _shared(argparse.ArgumentParser(add_help=False), defaults=False,

@@ -87,6 +87,12 @@ matters: a letter the font lacks can read as another one without a "?".
 `--find` shows the second-best place; if it scores within 0.05 of the best, a
 `--seen` tap on that rectangle will be refused.
 
+New pictures the bot does not recognise: `probe ... --unknown` lists the cells
+of a grid that match no template in a folder, and `probe ... --cut RECT --as
+NAME` saves one as a template. Work in a worktree, not in the bot's checkout.
+Tap an unknown thing once to learn its name, cut it, and nobody has to tap it
+again. Details: `docs/AGENT_JOBS.md`, "From a look to a template".
+
 ## 3. Read the answer
 
 - `status` `done` (exit 0), `failed` (1), refused before queueing (2),

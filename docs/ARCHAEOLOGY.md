@@ -867,8 +867,11 @@ stage, damage, stamina, armour penetration, every chance and multiplier as
 shown; `popup_text` the raw strings), `split` (Str/Agi/Per/Int/Luck),
 `stat_points_unspent`, `rows` (text, effect line, level, max, engine row),
 `locked_stages`, `engine_upgrades` (engine row -> level), `assumed_max`,
-`tentative_rows`, `cards` (dirt1/com1/rare1/epic1), `fragments` (common, rare,
-epic, legendary and the four second-row slots), `failed` and `complete`.
+`tentative_rows`, `cards` (card name -> level 1-3, for each card in the section
+that was named by its art, 15 on 2026-12-26; `cards_named_by_art` is true, and
+a file without that field has positional, unreliable names), `fragments`
+(common, rare, epic, legendary and the four second-row slots), `failed` and
+`complete`.
 Anything that did not read is listed in `failed` and left out (never zero);
 `complete` is true only when nothing failed.
 
@@ -884,6 +887,46 @@ stats tell. Rows not seen yet are matched by a loose pattern and marked in
 `tentative_rows`; a row whose text matches nothing is listed as
 "unidentified" with its text and level box, to be added to `ROWS` in
 `features/archaeology.py`.
+
+**`assumed_max` is an inference, not a reading, and row 39 is the first case
+where the game contradicts it** (2026-12-26 20:08, the first read with PR #190's
+row names live). That read carried 30 rows in `engine_upgrades` against 4 at
+19:45, 21 rows in `assumed_max` against none, and 3 failures against 28 (two
+popup OCR slips, `'Dltra Crit Chance'` and `'Hltra Crit Damage'`, plus
+`upgrade row 20 not read`). Among the 21 is row 39, "Ability Insta Chance
++0.3% / Max Stamina +4", at 20/20 - and the stats popup disagrees: instacharge
+3.90% is 13 levels, while max stamina 463 is reproduced exactly only with row 39
+at 3, and 13 overshoots it by 68. One of three things is wrong: the engine's
+effect for that row, the "unlocked but not on screen means maxed" inference for
+it, or which row supplies the instacharge. None is resolved. Nothing buys row
+39, so the bot is unaffected. Fixing the row naming did not make the inference
+true; it removed what had been suppressing a wrong answer, so read
+`complete: true` as "nothing failed", never as ground truth.
+
+**This reaches `--from-game`, which is the trap** (CodeRabbit on PR #202).
+`profile_from_game` builds `UPGRADES` from `engine_upgrades`, and
+`engine_upgrades` contains the assumed levels as well as the read ones - it does
+not distinguish them. `apply_profile` merges, so rows the read missed keep their
+hand-set value, but row 39 is *in* the read at 20 and therefore overwrites the
+calibrated 3. Any `--from-game` run on a read taken after 2026-12-26 20:08 thus
+simulates instacharge and max stamina at level 20, and `check` reports the
+stamina mismatch against the popup rather than the exact match the hand-set
+profile gives. Until the import can tell a read level from an inferred one,
+either use the hand-set profile for anything that depends on stamina, or pass
+`--set 39=3` alongside `--from-game`. The figures in this file's optimization
+sections were computed with the hand-set profile.
+
+**The popup can be read mid-ability, and then two of its values are inflated.**
+The 19:45 and 20:08 reads of 2026-12-26 differ in exactly three popup values:
+damage 342 -> 453 (x1.325), crit damage 3.01 -> 4.96 (+1.95) and current
+stamina. Max stamina, armour penetration, crit chance, every mod chance and
+gain and both crosshair values are identical. Nothing was bought between them,
+so the difference is an ability that was running when the second popup was
+captured (row 18 is Enrage, damage and cooldown). Calibrating against a read
+taken mid-ability therefore shows damage and crit damage as mismatches and
+nothing else; the 20 of 22 exact match recorded above comes from the 19:45
+read, which was taken with nothing active. Before concluding the engine is
+wrong, check whether only those two moved.
 
 **Rows from stage 17 on** (PR `arch-read-legendary`, 2026-12-20). The wiki's
 Ascension 0 table (oldid 35056) gives the unlocks. Rows 28-31 were read in
@@ -1030,7 +1073,7 @@ highest stage raises damage and stamina, which reaches deeper still.
 ability cooldowns -3%, -6%, -10% at card level 1, 2, 3. Owned **Gilded** =
 -6% (owner screenshot 2026-12-24).
 
-**The card row no longer matches the reader.** The Archaeology section of the
+**The card row stopped matching the reader (fixed 2026-12-26, see below).** The Archaeology section of the
 Cards page held 6 cards on 2026-12-23 and 7 on 2026-12-24. Tapped in game
 (owner screenshots 2026-12-24), the row reads left to right:
 
@@ -1049,12 +1092,11 @@ Gilded is -20% block health and +20% exp/loot for that block, Polychrome
 badge is its **tier**, not its level; the level is the frame (gold = gilded,
 rainbow = polychrome).
 
-`features/archaeology.py` maps positions 1-4 to dirt1, com1, rare1, epic1,
-which is now wrong for three of the four, so `tools/arch_optimizer.py` ignores
-the read's card block (`--game-cards` to use it anyway) and keeps `CARDS`
-hand-set. A reader fix needs the card identity, not its position; the badge
-plus a drop in badge number marks the next rarity group, but that breaks if a
-tier-2 card is found before its tier 1.
+At that time `features/archaeology.py` mapped positions 1-4 to dirt1, com1,
+rare1 and epic1, which was wrong for three of the four. Since 2026-12-26 (PR
+#198) `read_cards` names each card by its art. `tools/arch_optimizer.py` still
+uses the hand-set `CARDS` unless `--game-cards` is passed, and it refuses reads
+saved before that change.
 
 Per minute, 7,500 runs per split (scripts `~/scratch/arch/sim/run48.py`,
 `fin48.py`; all 48 points spent):
