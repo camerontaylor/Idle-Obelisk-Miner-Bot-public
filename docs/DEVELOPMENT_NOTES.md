@@ -3537,9 +3537,21 @@ grouped into tracks: tap on the first detection, retap a track still seen
   workflow (`config/config_workflows.py`, order 70), which has `every_s: 60`;
   realised gaps were median 70 s, mean 83 s, because `_next_due` is computed at
   completion so `every_s` is a gap between passes, not a cadence. The ~72 s
-  shortfall is one interval. Halving `every_s` to 30 would recover roughly
-  35-40 s per 8.6 min run, about 7% more prestige cycles per hour, against
-  twice as many level reads and their lock time.
+  shortfall is one interval. **Corrected 02:55, and the correction matters
+  before anyone acts on this:** that attributed the whole shortfall to the
+  check interval. It is not. Measured over 10 runs, the `prestige` workflow
+  itself (37 steps: selling, transmuting, pets) takes a near-constant **45 s**
+  (42-48 s, median 45) between `[WF:prestige] starting` and the next `[RUN]`,
+  and no timer change touches it. On the 02:42 run the best level was reached
+  at 02:49:43, the check fired DUE at 02:49:51 -- a lag of **8 s** -- and the
+  remaining 46 s was prestige execution. So the ~72 s mean tail is roughly 45 s
+  fixed execution plus ~27 s of check lag, and halving `every_s` to 30 would
+  recover perhaps 15 s per run, about **3%**, not the 7% first claimed.
+  The two stories both fit the aggregate -- a 70 s median check gap and a 72 s
+  mean shortfall look like the same quantity -- and only the per-run
+  decomposition separates them. The larger target is the 45 s itself, about
+  8-9% of all elapsed time at 7 runs/hour, but it is doing real work and is not
+  an overnight change.
   Not changed, deliberately: the owner moved three prestige knobs in two days
   (`at_level` 200 -> 190 -> 185, `min_run_s` 600 -> 300), so this is the
   weighting they are actively steering; the tail minutes are not pure waste

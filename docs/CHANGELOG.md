@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### Correction: the prestige tail is mostly fixed workflow execution, not check lag (docs)
+
+- **What was claimed earlier tonight:** every run ends ~1.2 min after its
+  target level is reached, that the shortfall "is one `auto_prestige`
+  interval", and that halving `every_s` to 30 would recover 35-40 s per run,
+  about 7% more cycles per hour.
+- **What is actually true:** the `prestige` workflow takes a near-constant
+  **45 s** (42-48 s, median 45, n=10) from `[WF:prestige] starting` to the next
+  `[RUN]`, and no timer affects it. On the 02:42 run the best level was reached
+  at 02:49:43 and the check fired DUE at 02:49:51 -- **8 s** of lag -- with the
+  other 46 s being execution. The ~72 s tail is ~45 s fixed plus ~27 s of check
+  lag, so halving `every_s` recovers perhaps 15 s, about **3%**.
+- **Why the error was easy to make and hard to see:** the realised check gap
+  (median 70 s) and the mean hindsight shortfall (~72 s) are nearly equal, so
+  "the shortfall is one check interval" fits the aggregate perfectly. So does
+  "45 s fixed plus half an interval". Only the per-run decomposition
+  distinguishes them, and the aggregate match is what made the wrong one look
+  established.
+- **Corrected before the owner acted on it;** the proposal in
+  `docs/DEVELOPMENT_NOTES.md` now carries the real figure, and the watcher was
+  told to replace the 7%.
+
 ### `run_review` prefers the tracked peak in both directions, and no longer names a cause
 
 - **Problem 1, an incoherent asymmetry.** The invariant check added an hour
