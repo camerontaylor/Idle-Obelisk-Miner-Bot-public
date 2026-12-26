@@ -33,6 +33,17 @@ ARCH = "archaeology/upgrades_open.png"
 ARCH_POPUP = "archaeology/popup.png"
 ARCH_BOTTOM = "archaeology/upgrades_bottom.png"
 CARDS = "archaeology/cards_mid.png"
+TOOLTIP = "agent_jobs/cards_tooltip_leg2_standard.png"
+TOOLTIP_TEXT = ("Standard Tier 2 Legendary Arch Card\nCard Bonus:\n"
+                "-10% Health, +10% Exp/Loot\nGilded Bonus:\n-20% Health, +20% Exp/Loot")
+UPGRADES_TEXT = ("Max Stamina +2,\nStamina Mod Chance +0.05%\n"
+                 "+2/+0.05% > +4/+0.10%")
+OLD_RESULT_KEYS = {
+    "attempts", "by", "captures", "ended_at", "ended_on", "error",
+    "failed_step", "gems_after", "gems_before", "gems_delta", "id",
+    "lock_held_s", "queued_at", "started_at", "status", "steps",
+    "steps_done", "waited_s", "why",
+}
 
 
 class FakeGame:
@@ -88,6 +99,22 @@ class FakeGame:
                "call_workflow": lambda target: True, "cancelled": lambda: False}
         out.update(extra)
         return out
+
+
+class SequenceGame(FakeGame):
+    """FakeGame whose screen() answers with the given frames in order,
+    repeating the last one once they run out."""
+
+    def __init__(self, frames, **kwargs):
+        super().__init__(**kwargs)
+        self.frames = list(frames)
+        self.at = 0
+
+    def screen(self):
+        self.captures += 1
+        img = self.frames[min(self.at, len(self.frames) - 1)]
+        self.at += 1
+        return img
 
 
 class JobTestCase(unittest.TestCase):
@@ -547,6 +574,204 @@ class TapSeen(JobTestCase):
         self.assertIn("no capture", record["error"])
 
 
+class ReadText(JobTestCase):
+    def run_frames(self, steps, frames, **io):
+        self.queue(steps)
+        game = SequenceGame([frame(name) for name in frames])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            record = self.run_job(game, **io)
+        return record, game
+
+    def test_reads_the_tooltip_and_keeps_the_crop_with_its_rect(self):
+        record, game = self.run_frames(
+            [{"type": "read_text", "rect": [30, 170, 880, 410], "name": "tooltip"}],
+            [MINE, TOOLTIP, MINE, MINE])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(game.taps, [])                   # the step itself taps nothing
+        self.assertEqual(len(record["results"]), 1)
+        result = record["results"][0]
+        self.assertEqual(set(result),
+                         {"step", "type", "name", "text", "worst_score", "unknown",
+                          "doubtful", "crop"})
+        self.assertEqual(result["step"], 1)
+        self.assertEqual(result["type"], "read_text")
+        self.assertEqual(result["name"], "tooltip")
+        self.assertEqual(result["text"], TOOLTIP_TEXT)
+        self.assertEqual(result["unknown"], 0)
+        self.assertGreater(result["worst_score"], 0.8)
+        self.assertEqual(aj.DOUBTFUL_MARGIN, 0.10)
+        self.assertEqual(len(result["doubtful"]), 14)
+        for glyph in result["doubtful"]:
+            self.assertIn("line", glyph)
+            self.assertIsInstance(glyph["line"], int)
+            self.assertLess(glyph["margin"], aj.DOUBTFUL_MARGIN)
+        self.assertTrue(any(g["char"] == "h" and g["line"] == 0
+                            for g in result["doubtful"]))
+        self.assertEqual(len(record["captures"]), 1)
+        kept = record["captures"][0]
+        self.assertEqual(kept["name"], "tooltip")
+        self.assertEqual(kept["rect"], [30, 170, 880, 410])
+        self.assertEqual(result["crop"], kept["path"])
+        crop = Path(kept["path"])
+        self.assertTrue(crop.is_file())
+        self.assertEqual(cv2.imread(str(crop)).shape[:2], (240, 850))
+
+    def test_a_second_input_class_reads_an_upgrades_row(self):
+        record, game = self.run_frames(
+            [{"type": "read_text", "rect": [184, 329, 636, 449], "name": "panel"}],
+            [MINE, ARCH, MINE, MINE])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(game.taps, [])
+        result = record["results"][0]
+        self.assertEqual(result["text"], UPGRADES_TEXT)
+        self.assertEqual(result["unknown"], 0)
+        self.assertEqual([(g["char"], g["line"]) for g in result["doubtful"]],
+                         [("h", 1)])
+        kept = record["captures"][0]
+        self.assertEqual(kept["rect"], [184, 329, 636, 449])
+        self.assertEqual(cv2.imread(kept["path"]).shape[:2], (120, 452))
+
+    def test_doubtful_lists_unknowns_and_margins_below_the_constant(self):
+        reading = {
+            "text": "A?B\nC", "worst_score": 0.4, "unknown": 1, "snapped": True,
+            "rect": [10, 10, 100, 50],
+            "lines": [
+                {"text": "A?B", "font": "large", "worst_score": 0.4,
+                 "box": [10, 10, 100, 30], "glyphs": [
+                     {"x": 1, "char": "A", "score": 0.9, "best": "A", "second": "B",
+                      "second_score": 0.80, "margin": 0.10},
+                     {"x": 2, "char": "?", "score": 0.2, "best": "A", "second": "B",
+                      "second_score": 0.1, "margin": 0.5},
+                     {"x": 3, "char": "B", "score": 0.9, "best": "B", "second": "8",
+                      "second_score": 0.81, "margin": 0.09},
+                 ]},
+                {"text": "C", "font": "large", "worst_score": 0.5,
+                 "box": [10, 35, 100, 50], "glyphs": [
+                     {"x": 1, "char": "C", "score": 0.5, "best": "C", "second": "G",
+                      "second_score": 0.5, "margin": 0.0},
+                 ]},
+            ]}
+        self.queue([{"type": "read_text", "rect": [10, 10, 100, 50], "name": "mock"}])
+        game = SequenceGame([frame(MINE)] * 4)
+        with mock.patch("core.digit_reader.read_int", return_value=None), \
+                mock.patch("core.mono_text.read_text", return_value=reading):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["text"], "A?B\nC")
+        self.assertEqual(result["worst_score"], 0.4)
+        self.assertEqual(result["unknown"], 1)
+        self.assertEqual([(g["char"], g["line"]) for g in result["doubtful"]],
+                         [("?", 0), ("B", 0), ("C", 1)])
+
+    def test_each_read_uses_the_frame_of_its_own_step(self):
+        record, game = self.run_frames(
+            [{"type": "read_text", "rect": [30, 170, 880, 410], "name": "tooltip"},
+             {"type": "read_text", "rect": [184, 329, 636, 449], "name": "panel"}],
+            [MINE, TOOLTIP, ARCH, MINE, MINE])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(game.taps, [])
+        self.assertEqual([r["step"] for r in record["results"]], [1, 2])
+        self.assertEqual([r["text"] for r in record["results"]],
+                         [TOOLTIP_TEXT, UPGRADES_TEXT])
+
+    def test_results_are_kept_when_a_later_step_fails(self):
+        record, _game = self.run_frames(
+            [{"type": "read_text", "rect": [30, 170, 880, 410], "name": "tooltip"},
+             {"type": "call_workflow", "target": "stats_export"}],
+            [MINE, TOOLTIP, MINE, MINE], call_workflow=lambda target: False)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("reader", record["error"])
+        self.assertEqual(record["failed_step"], "2 (call_workflow)")
+        self.assertEqual([r["name"] for r in record["results"]], ["tooltip"])
+        self.assertEqual(record["results"][0]["text"], TOOLTIP_TEXT)
+        self.assertEqual(len(record["captures"]), 1)
+
+    def test_a_plain_look_has_empty_results_and_the_old_keys_plus_results(self):
+        self.queue([{"type": "goto", "page": "archaeology"}, {"type": "capture"}])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            record = self.run_job(FakeGame())
+        self.assertEqual(record["results"], [])
+        self.assertEqual(set(record), OLD_RESULT_KEYS | {"results"})
+        stored = json.loads((Path(self.tmp.name) / record["id"] / "result.json").read_text())
+        self.assertEqual(stored["results"], [])
+        self.assertEqual(set(stored), OLD_RESULT_KEYS | {"results"})
+
+    def test_a_yield_retry_clears_captures_results_and_seen_taps(self):
+        self.queue([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "page"},
+            {"type": "read_text", "rect": [184, 329, 636, 449], "name": "panel"},
+            {"type": "tap_seen", "capture": "page", "rect": [480, 1375, 570, 1425],
+             "why": "the Idols tab"},
+            {"type": "capture", "name": "after"},
+        ])
+        calls = {"n": 0}
+
+        def urgent():
+            calls["n"] += 1
+            return calls["n"] == 5            # after four steps, before the fifth
+
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            first = self.run_job(FakeGame(), urgent=urgent)
+        self.assertEqual(first["status"], "queued")
+        self.assertEqual(first["attempts"], 1)
+        self.assertEqual(first["captures"], [])
+        self.assertEqual(first["results"], [])
+        self.assertEqual(first["seen_taps"], [])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            done = self.run_job(FakeGame(), urgent=urgent)
+        self.assertEqual(done["status"], "done", done["error"])
+        self.assertEqual(done["attempts"], 2)
+        self.assertEqual([c["name"] for c in done["captures"]],
+                         ["page", "panel", "after"])
+        self.assertEqual([(r["step"], r["name"]) for r in done["results"]],
+                         [(3, "panel")])
+        self.assertEqual(len(done["seen_taps"]), 1)
+
+
+class ReadTextValidation(unittest.TestCase):
+    def checked(self, steps):
+        return aj.validate({"by": "a", "why": "b", "steps": steps})
+
+    def test_default_name_font_and_no_page_needed(self):
+        self.assertIn("read_text", aj.STEP_TYPES)
+        step = self.checked([{"type": "read_text", "rect": [10, 10, 100, 50]}])["steps"][0]
+        self.assertEqual(step, {"type": "read_text", "rect": [10, 10, 100, 50],
+                                "font": "auto", "name": "text"})
+        page = self.checked([{"type": "goto", "page": "drones"},
+                             {"type": "read_text", "rect": [10, 10, 100, 50]}])
+        self.assertEqual(page["steps"][-1]["name"], "drones")
+        tab = self.checked([{"type": "goto", "page": "archaeology"},
+                            {"type": "tap_named", "name": "idols"},
+                            {"type": "read_text", "rect": [10, 10, 100, 50]}])
+        self.assertEqual(tab["steps"][-1]["name"], "idols")
+        named = self.checked([{"type": "read_text", "rect": [10, 10, 100, 50],
+                               "font": "large", "name": "Panel"}])
+        self.assertEqual(named["steps"][0]["font"], "large")
+        self.assertEqual(named["steps"][0]["name"], "panel")
+
+    def test_allowed_on_an_unconfirmed_page_and_over_a_no_tap_box(self):
+        checked = self.checked([
+            {"type": "goto", "page": "drones"},
+            {"type": "read_text", "rect": [10, 10, 100, 50], "name": "drones_text"},
+            {"type": "goto", "page": "archaeology"},
+            {"type": "read_text", "rect": [700, 300, 800, 350], "name": "price"},
+        ])
+        self.assertEqual(checked["steps"][1]["name"], "drones_text")
+        self.assertEqual(checked["steps"][3]["rect"], [700, 300, 800, 350])
+
+    def test_bad_rects_and_an_unknown_font_are_refused(self):
+        for rect in ([10, 10, 17, 20], [0, 0, 900, 400], [0, 0, 901, 100],
+                     [850, 1500, 910, 1550], [10.5, 10, 50, 50],
+                     [10, 10, 50], [10, 10, 50, 50.0]):
+            with self.assertRaises(ValueError, msg=rect):
+                self.checked([{"type": "read_text", "rect": rect}])
+        with self.assertRaisesRegex(ValueError, "font"):
+            self.checked([{"type": "read_text", "rect": [10, 10, 100, 50],
+                           "font": "medium"}])
+
+
 class Gems(JobTestCase):
     def test_the_gem_count_is_recorded_around_the_job(self):
         self.queue([{"type": "capture", "name": "mine"}])
@@ -779,6 +1004,7 @@ class Cli(unittest.TestCase):
 
         cls.answers = {}        # path prefix -> (status, body)
         cls.seen = []
+        cls.bodies = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -786,6 +1012,9 @@ class Cli(unittest.TestCase):
 
             def respond(self):
                 cls.seen.append((self.command, self.path))
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length else b""
+                cls.bodies.append((self.command, self.path, raw))
                 for prefix, (status, body) in cls.answers.items():
                     if self.path.startswith(prefix):
                         break
@@ -920,6 +1149,128 @@ class Cli(unittest.TestCase):
         checked = aj.validate({k: v for k, v in sent.items() if k != "id"})
         self.assertEqual([step.get("name") for step in checked["steps"]],
                          [None, "archaeology", "idols", "idols", "idols"])
+
+    def test_run_takes_repeated_steps_instead_of_a_file(self):
+        done = {"id": "1225-0951-stp", "status": "done", "results": [], "captures": []}
+        type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": done}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": done})}
+        type(self).seen, type(self).bodies = [], []
+        code, _out, err = self.run_cli(
+            "--why", "from cli", "run",
+            "--step", '{"type": "goto", "page": "cards"}',
+            "--step", '{"type": "capture"}')
+        self.assertEqual(code, 0, err)
+        posted = [json.loads(raw) for method, path, raw in type(self).bodies
+                  if method == "POST" and path == "/api/agent_jobs"]
+        self.assertEqual(len(posted), 1)
+        self.assertEqual(posted[0]["steps"],
+                         [{"type": "goto", "page": "cards"}, {"type": "capture"}])
+        self.assertEqual(posted[0]["why"], "from cli")
+        self.assertIn("id", posted[0])
+
+    def test_run_refuses_both_a_file_and_steps_or_neither(self):
+        for argv, needle in (
+                (("run",), "give a FILE or at least one --step"),
+                (("run", "job.json", "--step", '{"type": "capture"}'), "not both")):
+            type(self).seen, type(self).bodies = [], []
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(out, "")
+            self.assertIn(needle, err)
+            self.assertEqual(type(self).seen, [])
+
+    def test_look_print_round_trips_through_validate_and_run(self):
+        type(self).seen, type(self).bodies = [], []
+        type(self).answers = {"/api/agent_jobs": (500, {"error": "must not be called"})}
+        code, out, err = self.run_cli("--why", "printer", "look", "archaeology",
+                                      "--tap", "idols", "--scroll", "--print")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(type(self).seen, [])
+        job = json.loads(out)
+        checked = aj.validate(job)
+        self.assertEqual(checked["why"], "printer")
+        self.assertEqual([s["type"] for s in checked["steps"]],
+                         ["goto", "capture", "tap_named", "capture", "scroll_capture"])
+        self.assertEqual([s.get("name") for s in checked["steps"]],
+                         [None, "archaeology", "idols", "idols", "idols"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "look.json"
+            path.write_text(out)
+            done = {"id": "1225-0951-prt", "status": "done", "results": [], "captures": []}
+            type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": done}),
+                                  "/api/agent_jobs": (202, {"ok": True, "job": done})}
+            type(self).bodies = []
+            code, _out, err = self.run_cli("run", str(path))
+            self.assertEqual(code, 0, err)
+            posted = [json.loads(raw) for method, _path, raw in type(self).bodies
+                      if method == "POST"]
+            self.assertEqual(posted[0]["steps"], job["steps"])
+            self.assertEqual(posted[0]["why"], "printer")
+
+    def test_quiet_prints_status_results_captures_and_error(self):
+        done = {
+            "id": "1225-0951-qut", "status": "done",
+            "results": [
+                {"name": "tooltip", "text": "Line one\nLine two",
+                 "crop": "/tmp/02_tooltip.png"},
+                {"name": "panel", "text": "Max Stamina +2,",
+                 "crop": "/tmp/03_panel.png"},
+            ],
+            "captures": [
+                {"name": "tooltip", "path": "/tmp/02_tooltip.png"},
+                {"name": "panel", "path": "/tmp/03_panel.png"},
+            ],
+        }
+        type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": done}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": done})}
+        code, out, err = self.run_cli("look", "archaeology", "--quiet")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines(), [
+            "done",
+            "tooltip\tLine one | Line two",
+            "panel\tMax Stamina +2,",
+            "tooltip\t/tmp/02_tooltip.png",
+            "panel\t/tmp/03_panel.png",
+        ])
+        failed = {
+            "id": "1225-0951-fai", "status": "failed", "error": "page did not open",
+            "results": [{"name": "tooltip", "text": "Line one\nLine two",
+                         "crop": "/tmp/t.png"}],
+            "captures": [{"name": "tooltip", "path": "/tmp/t.png"}],
+        }
+        type(self).answers = {"/api/agent_jobs/1225-0951-fai": (200, {"ok": True, "job": failed})}
+        code, out, err = self.run_cli("wait", "1225-0951-fai", "--quiet")
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines(), [
+            "failed",
+            "tooltip\tLine one | Line two",
+            "tooltip\t/tmp/t.png",
+            "error\tpage did not open",
+        ])
+
+    def test_quiet_still_shows_a_job_left_in_a_menu_and_a_gem_loss(self):
+        job = {"id": "1225-0951-bad", "status": "done", "results": [], "captures": [],
+               "ended_on": "menu_page", "gems_delta": -5}
+        type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": job})}
+        _code, out, _err = self.run_cli("wait", "1225-0951-bad", "--quiet")
+        self.assertEqual(out.splitlines(), ["done", "ended_on\tmenu_page", "gems_delta\t-5"])
+        job.update(ended_on="mine", gems_delta=None)
+        _code, out, _err = self.run_cli("wait", "1225-0951-bad", "--quiet")
+        self.assertEqual(out.splitlines(), ["done"])
+
+    def test_quiet_is_accepted_on_look_read_run_and_wait(self):
+        done = {"id": "1225-0951-qqq", "status": "done", "results": [], "captures": []}
+        type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": done}),
+                              "/api/agent_jobs": (202, {"ok": True, "job": done})}
+        for argv in (("look", "archaeology", "--quiet"),
+                     ("read", "arch_read", "--quiet"),
+                     ("run", "--step", '{"type": "capture"}', "--quiet"),
+                     ("wait", "1225-0951-qqq", "--quiet")):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 0, (argv, err))
+            self.assertEqual(out.splitlines(), ["done"], argv)
 
 
 class Api(JobTestCase):

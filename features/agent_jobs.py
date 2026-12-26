@@ -52,8 +52,8 @@ RUNNING_STATES = ("queued", "running")
 # Readers a job may call. Each is an existing workflow that reads and saves.
 CALLABLE_WORKFLOWS = ("arch_read", "currency_panel", "stats_export")
 
-STEP_TYPES = ("goto", "tap_named", "tap_seen", "capture", "scroll_capture", "call_workflow",
-              "wait", "wait_stable")
+STEP_TYPES = ("goto", "tap_named", "tap_seen", "capture", "read_text", "scroll_capture",
+              "call_workflow", "wait", "wait_stable")
 
 # `tap_seen` (docs/AGENT_JOBS.md "Tapping something new"): tap a rectangle the
 # agent framed in an earlier capture, if that rectangle is still there.
@@ -66,6 +66,11 @@ SEEN_UNIQUE_MARGIN = 0.05            # a second place this close to the best is 
 # the tab strip, never the body (rows and their prices live there).
 SEEN_SAFE_BANDS = ((100, 215), (1360, 1470))
 HUD_GEMS_ROI = (560, 40, 668, 72)    # as features/workflows read_metrics
+READ_MIN = (8, 8)                    # read_text rect: smaller is not text
+READ_MAX_WIDTH = 900                 # read_text rect: never wider than the screen
+READ_MAX_AREA = 300000               # read_text rect: a large area is slow and not one label
+READ_FONTS = ("auto", "large", "small")
+DOUBTFUL_MARGIN = 0.10               # a glyph under this margin, or "?", is listed as doubtful
 
 _lock = threading.Lock()
 _jobs = {}                           # id -> record (newest last)
@@ -154,6 +159,25 @@ def _rect(value, field):
     return [x1, y1, x2, y2]
 
 
+def _read_rect(value, field):
+    """The rectangle read_text reads, as [x1, y1, x2, y2]. The probe and the
+    step share this check and its messages (docs/AGENT_JOBS_V2.md 4.3)."""
+    if (not isinstance(value, (list, tuple)) or len(value) != 4
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        _fail(f"{field}: expected four whole numbers [x1, y1, x2, y2]")
+    x1, y1, x2, y2 = (int(v) for v in value)
+    width, height = x2 - x1, y2 - y1
+    if width < READ_MIN[0] or height < READ_MIN[1]:
+        _fail(f"{field}: at least {READ_MIN[0]}x{READ_MIN[1]} px, got {width}x{height}")
+    if width > READ_MAX_WIDTH:
+        _fail(f"{field}: at most {READ_MAX_WIDTH} px wide, got {width}")
+    if width * height > READ_MAX_AREA:
+        _fail(f"{field}: at most {READ_MAX_AREA} px in area, got {width * height}")
+    if x1 < 0 or y1 < 0 or x2 > 900 or y2 > 1600:
+        _fail(f"{field}: outside the 900x1600 screen")
+    return [x1, y1, x2, y2]
+
+
 def _tap_point(value, rect, field):
     """Where inside the rectangle the tap lands; its centre by default. Inside,
     so what was checked is what is tapped."""
@@ -232,6 +256,15 @@ def _validate_step(step, where_text, where, out):
     elif kind == "capture":
         clean["name"] = _text(step.get("name") or where["tab"] or page or "frame",
                               f"{where_text}.name")
+    elif kind == "read_text":
+        # It only looks: no confirmed page and no no-tap box applies.
+        clean["rect"] = _read_rect(step.get("rect"), f"{where_text}.rect")
+        font = str(step.get("font") or "auto").strip().lower()
+        if font not in READ_FONTS:
+            _fail(f"{where_text}.font: expected one of {', '.join(READ_FONTS)}")
+        clean["font"] = font
+        clean["name"] = _text(step.get("name") or where["tab"] or page or "text",
+                              f"{where_text}.name")
     elif kind == "scroll_capture":
         if page is None:
             _fail(f"{where_text}: a scroll needs a `goto` before it")
@@ -269,13 +302,14 @@ def _record(job_id, job, now):
     return {"id": job_id, "by": job["by"], "why": job["why"], "status": "queued",
             "queued_at": now, "started_at": None, "ended_at": None, "attempts": 0,
             "waited_s": None, "lock_held_s": None, "ended_on": None, "error": None,
-            "failed_step": None, "captures": [], "steps_done": 0,
+            "failed_step": None, "captures": [], "results": [], "steps_done": 0,
             "job": job, "cancel": False}
 
 
 def _public(record):
     out = {k: v for k, v in record.items() if k not in ("job", "cancel")}
     out["steps"] = len(record["job"]["steps"])
+    out.setdefault("results", [])
     return out
 
 
@@ -315,9 +349,12 @@ def _recover():
 def _stored_result(job_id):
     """The result.json of a job, or None."""
     try:
-        return json.loads((_job_dir(job_id) / "result.json").read_text(encoding="utf-8"))
+        data = json.loads((_job_dir(job_id) / "result.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if isinstance(data, dict):
+        data.setdefault("results", [])
+    return data
 
 
 def _prune():
@@ -505,6 +542,7 @@ class _Run:
         self.page = None             # page name after a goto
         self.confirmed = False       # its marker was seen
         self.index = 0
+        self.step_number = 0
 
     # -- helpers ----------------------------------------------------------
     def screen(self):
@@ -700,13 +738,39 @@ class _Run:
     def capture(self, step, img=None, suffix=""):
         return self.keep(f"{step['name']}{suffix}", self.screen() if img is None else img)
 
-    def keep(self, name, img):
+    def read_text(self, step):
+        """Read the text in a fresh frame and keep the crop beside it, so a
+        doubtful glyph does not cost another job."""
+        from core import mono_text
+        img = self.screen()
+        reading = mono_text.read_text(img, step["rect"], font=step["font"])
+        x1, y1, x2, y2 = step["rect"]
+        crop = self.keep(step["name"], img[y1:y2, x1:x2], rect=step["rect"])
+        doubtful = []
+        for line_index, line in enumerate(reading.get("lines", [])):
+            for glyph in line.get("glyphs", []):
+                margin = glyph.get("margin")
+                if (glyph.get("char") == "?"
+                        or (isinstance(margin, (int, float)) and not isinstance(margin, bool)
+                            and margin < DOUBTFUL_MARGIN)):
+                    doubtful.append({**glyph, "line": line_index})
+        self.record["results"].append({
+            "step": self.step_number, "type": "read_text", "name": step["name"],
+            "text": reading["text"], "worst_score": reading["worst_score"],
+            "unknown": reading["unknown"], "doubtful": doubtful, "crop": str(crop)})
+        self.log(f"[JOB] read_text {step['name']} (worst {reading['worst_score']:.2f}, "
+                 f"{reading['unknown']} unknown)")
+
+    def keep(self, name, img, rect=None):
         """Save a frame as a capture of this job."""
         self.index += 1
         path = _save_png(self.record, self.index, name, img)
-        self.record["captures"].append({"name": name, "path": str(path), "page": self.page,
-                                        "page_confirmed": self.confirmed,
-                                        "at": time.strftime("%H:%M:%S"), **_facts()})
+        entry = {"name": name, "path": str(path), "page": self.page,
+                 "page_confirmed": self.confirmed,
+                 "at": time.strftime("%H:%M:%S"), **_facts()}
+        if rect is not None:
+            entry["rect"] = list(rect)
+        self.record["captures"].append(entry)
         self.log(f"[JOB] capture {name} -> {path}")
         return path
 
@@ -762,13 +826,14 @@ class _Run:
     def go(self):
         self.deadline = time.monotonic() + float(self.record["job"]["max_s"])
         doers = {"goto": self.goto, "tap_named": self.tap_named, "tap_seen": self.tap_seen,
-                 "capture": self.capture,
+                 "capture": self.capture, "read_text": self.read_text,
                  "scroll_capture": self.scroll_capture, "call_workflow": self.call_workflow,
                  "wait": self.wait, "wait_stable": self.wait_stable}
         for number, step in enumerate(self.record["job"]["steps"], 1):
             self.check()
             if self.io.get("urgent") and self.io["urgent"]():
                 raise _Yield(number)
+            self.step_number = number
             try:
                 doers[step["type"]](step)
             except JobStop as stop:
@@ -850,6 +915,8 @@ def run_one(io, log):
             with _lock:
                 record["status"] = "queued"
                 record["captures"] = []
+                record["results"] = []
+                record["seen_taps"] = []
             _write_result(record)
             log(f"[JOB {record['id']}] {error}; queued again")
             return True
