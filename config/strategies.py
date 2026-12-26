@@ -451,10 +451,9 @@ PRESETS = {
             "bombs.order": (("exp", None), ("resource", "excess"),
                             ("veinmorph", None), ("destruct", None)),
             "bombs.park": PRESTIGE_BOMB_PARK,
-            # Start floor 55 (owner 2026-12-26 ~16:05: start the Exp Bomb only
-            # after a World 2 floor; World 2 begins at 43, so 55 satisfies it
-            # and was kept). It was first set for a reason that turned out to be
-            # wrong - the apparent fall from 251-262 to 153/155 World 2 upgrades
+            # History of the start floor, kept because it explains why the
+            # numbers in the changelog move around. 55 was first set for a
+            # reason that turned out to be wrong - the apparent fall from 251-262 to 153/155 World 2 upgrades
             # was a counting artefact, because the mid-run row scan was reachable
             # only through the Exp Gain gate and the total counts a row the game
             # hides at its cap only when an earlier scan in the same run saw it
@@ -464,23 +463,35 @@ PRESETS = {
             # once a run regardless of the gate (config/config_workflows.py,
             # econ.w2_rows_unread), so the measurement no longer disappears with
             # it and the next comparison is on real numbers.
-            # Arm B of the Exp-start A/B (owner 2026-12-26 ~17:05: "you can run
-            # some runs starting exp earlier for comparison to some runs with
-            # full w1 plenty"). 43 is the first World 2 floor, so it is earlier
-            # than 55 and still satisfies the owner's other instruction, given
-            # to the contracts session, to start the Exp Bomb only after a World
-            # 2 floor is reached. 38 was not used for that reason.
+            # Arm C, and the end of the World 2-only rule (owner 2026-12-26
+            # ~20:00: "I thought this was testing the consequences of removing
+            # the rule. Remove permanently. Add back if data indicates drastic
+            # cost."). The Exp Bomb now starts in World 1.
             #
-            # 43 is close to the full contrast despite looking timid: with the
-            # floor set to 38 the first logged Exp auto-fire was at floor 45,
-            # 42 and 42 across three runs, and floors 37-42 last ~0.9 min, so 43
-            # behaves almost like 38 minus a minute of late World 1.
+            # The rule it replaces was "start the Exp Bomb only after a World 2
+            # floor" (owner ~16:05), which produced arm A at 55 and arm B at 43.
+            # Those arms are closed: three clean runs at 55 gave 1026 +/- 19
+            # contracts and four at 43 gave 996 +/- 32, a 2.9% difference at
+            # t ~ 1.4, p ~ 0.2 - no detectable cost, and every run in both arms
+            # cleared the 750 the pet levels need by minute 5. The data cannot
+            # exclude a real cost of up to about 5%, which is why the owner's
+            # "add back if data indicates drastic cost" is the standing
+            # condition rather than a closed question. docs/CHANGELOG.md has the
+            # per-run table and the two withdrawn measurements.
             #
-            # Arm A is from_floor=55 (the block above, kept in the history for
-            # the revert). Nothing else may change between the arms: prestige
-            # level, contracts rows and craft interval are all held fixed.
+            # 30 and 22 are the happybot values, but only those two fields are
+            # taken: EXP_ORDER_HAPPYBOT also sets floor_estimate_ok=True, which
+            # is happybot's floor mode and not part of this change.
+            #
+            # excess_from_floor is the field that governs the real start, since
+            # the Exp stock sits permanently at its cap and the bot is therefore
+            # always in the excess tier (features/policy/autofire.py:121). For
+            # 22 to do anything, EXP_MIN_FLOOR must be at or below 22: it is 30
+            # in the live config/user_settings.json (default 0) and
+            # exp_floor_blocked would otherwise make this silently inert. It
+            # never bound at 55 or 43, which is why the arms did not expose it.
             "bombs.exp": dict(EXP_ORDER_DEFAULT, after_exp_gain=0,
-                              from_floor=43, excess_from_floor=43),
+                              from_floor=30, excess_from_floor=22),
         },
     },
     "pets": {
