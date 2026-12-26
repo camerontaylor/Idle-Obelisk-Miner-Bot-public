@@ -481,6 +481,28 @@ class TapSeen(JobTestCase):
         self.assertEqual(record["seen_taps"][0]["moved"], [0, -8])
         self.assertIn((480, 682), game.taps)             # the centre, 8 px up with the list
 
+    def test_a_read_crop_with_the_page_name_is_not_the_source_frame(self):
+        """`read_text` names its crop after the page by default, like the full
+        capture after it: the rectangle comes from the full one (CRQ)."""
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "read_text", "rect": [170, 320, 650, 460]},
+                    {"type": "capture"},
+                    {"type": "tap_seen", "capture": "archaeology", "rect": self.IDOLS,
+                     "why": "open the Idols tab"}])
+        record = self.run_job(FakeGame())
+        self.assertEqual([c["name"] for c in record["captures"][:2]], ["archaeology"] * 2)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(len(record["seen_taps"]), 1)
+
+    def test_a_read_crop_alone_is_no_source_frame(self):
+        self.queue([{"type": "goto", "page": "archaeology"},
+                    {"type": "read_text", "rect": [170, 320, 650, 460], "name": "row"},
+                    {"type": "tap_seen", "capture": "row", "rect": self.IDOLS,
+                     "why": "open the Idols tab"}])
+        record = self.run_job(FakeGame())
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("only the part a read_text step saved", record["error"])
+
     def test_a_rectangle_that_is_gone_stops_the_job(self):
         self.open_body()
         reference = self.captured()

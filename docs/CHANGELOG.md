@@ -60,9 +60,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   exist; both are corrected.
 * **Verified.** `tests.test_agent_probe` (28 tests) and `tests.test_agent_jobs`
   OK; a test makes the lock, the queue and adb raise, and both questions still
-  answer. Load, simulated and not live: reading without a pause raised a 100 ms
-  frame loop's work from 3.4 to 6.9 ms (10.2 ms at the size limit, one frame
-  35.5 ms). **Needs a bot restart**: until then the CLI says so and exits 4.
+  answer. Load, simulated and not live: `--read` without a pause raised a
+  100 ms frame loop's median work from 3.4 to 6.9 ms (10.2 ms at the size
+  limit, worst single frame 12.6 ms at host load 4, 95 ms at load 11); `--find` left it at
+  3.5-3.6 ms up to its own limit of 460x460. **Needs a bot restart**: until then the CLI says so and exits 4.
 
 ### Text reader: `read_text` finds the label box and reports doubtful letters
 
@@ -86,6 +87,106 @@ Local, unversioned changes (`config/user_workflows.json`,
   Archaeology frames were compared before and after: 24 changed, none of them
   a digit and none in an area the bot reads. Offline only. **The new glyphs
   need a bot restart** (templates are cached per process).
+
+### Archaeology: an over-scrolled Upgrades list was an unrecoverable state the bot caused itself
+
+* **Problem.** Five `arch_apply` runs failed from 18:47 with "Archaeology
+  Upgrades list did not show", and an agent-job capture of the same screen
+  showed the page open and perfectly healthy - tab strip drawn, header
+  balances live, body empty. The list **keeps its scroll position between
+  visits**, and parked past its last row it shows no rows at all, so
+  `_upgrades_visible` was correctly false. `_scroll_to_top` existed and
+  would have fixed it in one call, but it ran **after** the visibility
+  check, so the one state the bot could not recover from was the one it had
+  caused itself: a `scroll_capture` agent job ends at the bottom of the
+  list. The same cause cost 40 minutes and four failed runs earlier the same
+  day, and the workaround then - running a job purely for its scroll side
+  effect - only worked by luck of where the scroll stopped.
+* **Change.** Both the actuator (`features/arch_actions.py`) and the reader
+  (`features/archaeology.py`) scroll to the top and look again before giving
+  up. The failure that remains says "even at the top", so a genuine problem
+  still reports as one and is no longer confused with a parked list.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan tests.test_archaeology`
+  -> 136 OK. Two new tests: an over-scrolled list is recovered and the run
+  succeeds, and a list still missing at the top fails with the new wording.
+  Revert-checked: restoring the old order turns the first one red.
+* **Note.** This is the defect the agent-jobs v2 spec named when it asked
+  for `scroll_top` as a first-class step. The step is still worth having;
+  this change means a plan run no longer depends on anyone remembering it.
+
+### Archaeology: tap the Digsite crosshairs (`arch_crosshairs`, on demand only)
+
+* **Problem.** Owner request 2026-12-26: during a deep Archaeology push, tap
+  the spinning crosshairs on the dig grid. They are free hits (**owner
+  observation, never measured**: DEVELOPMENT_NOTES "Digsite crosshairs"), so
+  they raise the stage a run reaches.
+* **Change.** `features/arch_crosshairs.py`: a detector for the red crosshairs,
+  and `session()`, a **bounded exclusive mode** - the bot parks on the Digsite
+  for 10 minutes (15 max) and taps crosshairs, and **does not mine for the
+  whole of it**. New workflow `arch_crosshairs` with no triggers, off by
+  default, so it only runs when somebody presses Run. It ends early on a pause,
+  a cancel or a due prestige, and its taps are `stuck_guard` scope
+  `arch_crosshairs` (a cell that keeps its crosshair three times is dropped, so
+  a press that changes nothing cannot repeat).
+* **All six grid columns are tapped (owner 2026-12-26), knowing that three of
+  them sit over the stat -/+ and the fragment and gem cost buttons of the
+  Upgrades tab.** A tab switch between the frame and the tap could therefore
+  spend fragments, and that cannot be undone. The owner accepted it. The guard
+  is the Digsite marker (`banked_seconds_tpl.png`, the "Banked Seconds:" label:
+  1.0 on Digsite frames, at most 0.454 on 29 frames of the other tabs), checked
+  on every frame, and **a frame that does not prove the Digsite ends the whole
+  session** rather than skipping the one tap.
+* **Change.** `tools/digsite_record.py` records the screen read only
+  (`/api/screenshot`), and `tools/digsite_measure.py` reads a recording back:
+  stamina, stage and crosshairs per frame, the stamina before the first tap
+  and after the last with timestamps, and stamina spent per second while
+  tapping against while idle. The primary number is
+  `extra_per_second_while_tapping`: stamina is 1 per hit, so the excess while
+  tapping is what one tap costs. The identity does not run backwards - if the
+  taps are free they are unobservable in stamina by construction, so
+  `tap_rate_from_stamina` is reported only when the difference is non-zero and
+  "taps are free" and "the dig runs at 1/s" cannot both be read off the one
+  figure (automator, 2026-12-26). A dig that empties restarts at full stamina,
+  so only falls are counted: a restart scored as a gain would offset real
+  spending and could report "free" from data that says the opposite.
+* **Review (CodeRabbit on PR #193), all addressed.** The workflow is in
+  `RESTORED_WORKFLOWS` (and the editor's mirror), or a saved
+  `user_workflows.json` would never have seen it. `agent_jobs` and
+  `star_levels` were missing from both lists as well; **that fix is PR #199,
+  not this one** - it was briefly carried here and handed back, because #199
+  exists for it and two branches editing one tuple is how a fix loses in a
+  merge. The live saturn bot has **no** `user_workflows.json`, so that gap is
+  latent rather than live (checked on the live checkout, after it was twice
+  asserted the other way). `tests/test_arch_crosshairs.py` compares the two
+  lists as sets, which catches a slug added to one only and **cannot catch a
+  slug missing from both** - `tests/test_dashboard_editors.cjs` already
+  asserted the same equality and passed throughout the defect. Both traps are
+  written up under DEVELOPMENT_NOTES "Adding a workflow".
+  A **queued** `auto_prestige` ends the session whatever its priority: a
+  Run-now click queues it at normal priority, so the urgent snapshot alone
+  would have let the mode delay a prestige. The stop conditions are checked
+  again after the frame wait and before every tap, the wait never runs past
+  the deadline, a frame authorises taps for at most `TAP_WINDOW_S` (0.25 s), a
+  tap that returns False ends the session, the step returns failure when it
+  does not end on the mine, the recorder uses a monotonic clock, and the
+  test module's entry point moved to the end of the file (it had been
+  skipping the session tests on direct execution). One finding was declined:
+  the marker is a **tab** check, not a page check - "Banked Seconds:" scores
+  1.0 on Digsite frames and at most 0.454 on 29 frames of the other tabs -
+  but the multi-tap window it pointed at was real and is what `TAP_WINDOW_S`
+  now bounds.
+* **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
+  tests.test_digsite_record tests.test_archaeology tests.test_arch_plan
+  tests.test_stuck_guard tests.test_workflow_engine tests.test_workflow_safety
+  tests.test_config_safety tests.test_workflow_auto_seed
+  tests.test_workflow_hit_accounting tests.test_prestige_safety` and
+  `node --test tests/test_dashboard_editors.cjs
+  tests/test_dashboard_workflow_conditions.cjs`. The recorder saved 17 frames
+  in 6 s against the live dashboard.
+* **Unverified: nothing here has run against the game.** The session has never
+  been run live, gold crosshairs are not detected (no PNG sample), the free-hit
+  premise is the owner's observation and not a measurement, and the detector is
+  calibrated on three recorded frames.
 
 ### CI runs on pushes to `main` only, and on PRs
 

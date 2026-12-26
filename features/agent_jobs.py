@@ -492,10 +492,14 @@ def result(job_id):
     return _stored_result(job_id)
 
 
-def capture_path(job_id, name):
-    """The file of one capture, only if the result lists it (no path games)."""
+def capture_path(job_id, name, full_frame=False):
+    """The file of one capture, only if the result lists it (no path games).
+    `full_frame` skips the crops `read_text` saves: by default they carry the
+    page's name, like the full captures a rectangle is cut from."""
     data = result(job_id) or {}
     for capture in data.get("captures", []):
+        if full_frame and capture.get("rect"):
+            continue
         if capture.get("name") == name or os.path.basename(capture.get("path", "")) == name:
             path = Path(capture["path"])
             if path.parent == _job_dir(job_id).resolve() or path.parent == _job_dir(job_id):
@@ -726,7 +730,10 @@ class _Run:
         """The rectangle, cut out of the capture the agent named."""
         import cv2
         job_id, _, name = step["capture"].rpartition("/")
-        path = capture_path(job_id or self.record["id"], name)
+        path = capture_path(job_id or self.record["id"], name, full_frame=True)
+        if path is None and capture_path(job_id or self.record["id"], name) is not None:
+            raise JobStop(f"capture '{step['capture']}' is only the part a read_text step "
+                          "saved; name a full capture to cut the rectangle from")
         if path is None or not path.is_file():
             raise JobStop(f"no capture '{step['capture']}' to cut the rectangle from")
         img = cv2.imread(str(path))

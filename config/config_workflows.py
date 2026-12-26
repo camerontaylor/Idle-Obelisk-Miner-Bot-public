@@ -848,6 +848,26 @@ WORKFLOWS = {
     # features/currency_panel.py; run live 2026-12-18: 74 of 74 rows read,
     # 3 s). Off by default: run it from the dashboard, or switch it on for a
     # periodic copy of the balances (set `tabs` to read only some of them).
+    # Owner 2026-12-26: tap the spinning crosshairs on the Archaeology
+    # Digsite during a deep push. They are free hits (owner observation, never
+    # measured: docs/DEVELOPMENT_NOTES.md "Digsite crosshairs"), so they raise
+    # the stage a run reaches. **It is a bounded exclusive mode: the bot does
+    # not mine while it runs.** No triggers and off by default, so it only
+    # happens when somebody presses Run.
+    'arch_crosshairs': {
+        'description': 'Main menu -> Archaeology -> Digsite: tap the red crosshairs on the dig grid for a few minutes, then back to the mine. THE BOT DOES NOT MINE while it runs. Every tap needs a frame that proves the Digsite tab; a frame that does not ends the session. Ends early on a pause, a cancel or a due prestige. Gold crosshairs are not detected yet',
+        'enabled_default': False,
+        'triggers': [],
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Archaeology: tap the crosshairs',
+        'order': 98,
+        'steps': [
+            {'type': 'arch_crosshairs', 'minutes': 10,
+             'note': 'parks on the Digsite for 10 min (15 max); the bot does not mine meanwhile'},
+        ],
+    },
     'currency_panel': {
         'description': 'Read the "Currencies" panel (cart button, top right): the chests and vein counts, the ores of World 1 to 3 (ore and bars each) and the stars, into state.currency_panel (/api/state "currency_panel"). Opens the panel, taps only the tabs asked for and closes it again',
         'enabled_default': False,
@@ -2246,7 +2266,7 @@ WORKER_AUTO_SEEDS = {
 # never reach an existing install (review of PR #157). Their Auto switch
 # still comes from the saved choice, and a saved definition is left alone.
 # web/static/js/dashboard-workflow-editor-core.js mirrors this set.
-RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply",)
+RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs")
 
 
 def max_if_depth():

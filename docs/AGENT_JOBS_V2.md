@@ -184,6 +184,11 @@ agent_job.py probe <capture> --read X1,Y1,X2,Y2 [--font auto|large|small]
 agent_job.py probe <capture> --find X1,Y1,X2,Y2      # uniqueness + best match
 ```
 
+**Open: the load on the live bot is not measured.** Built 2026-12-26 with only
+a simulated figure: in a 100 ms frame loop, reads without a pause raised the
+median work per frame from 3.4 to 6.9 ms, one tooltip taking about 70 ms.
+Compare the real frame loop's timing with and without a probe after the deploy.
+
 This alone removes the twelve steps the card read cost today, and it is also
 the honest home for `--dry-run` (§4.6), because the uniqueness check needs
 `cv2` and the CLI is standard-library only and must not `uv run` in the live
@@ -321,11 +326,17 @@ an `arch_read` left the Archaeology Upgrades list scrolled down, and because
 the reader locates the stat panel by the "Stat Points:" line near the top,
 **four consecutive `arch_apply` runs failed** with "Archaeology Upgrades list
 did not show" over 40 minutes. Nothing scrolled back and nothing asserted the
-top, so the state was sticky and the error blamed the list. The eventual fix
-was to run a `scroll_capture` purely for its side effect.
+top, so the state was sticky and the error blamed the list. It happened again
+that evening, five runs in a row: parked past its last row, the list draws no
+rows at all, so the check that the list is there failed correctly, and the
+scroll to the top came after that check. PR #195 scrolls first. Do not use a
+`scroll_capture` to reset the position: an earlier version of this section
+called that the fix, but it ends at the bottom, and it only worked when the
+list happened to stop in a good place.
 
-**Document that `scroll_capture` already scrolls to the top** (six fast drags,
-`agent_jobs.py:717`) so a caller does not pay for both. `scroll_top` is for
+**`scroll_capture` starts at the top** (six fast drags) **and leaves the list
+where its last frame was, usually the bottom.** The first half means a caller
+need not pay for both; the second half is the one that breaks the next reader. `scroll_top` is for
 the case where the top is wanted *without* capturing the list, and
 `scroll_capture` should be implemented in terms of it once it exists.
 
