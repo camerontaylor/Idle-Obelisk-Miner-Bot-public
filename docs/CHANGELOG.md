@@ -266,6 +266,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
 
+### Contracts pass 2 never ran: a maxed last row read as "below a locked row"
+
+- **Problem.** From 11:08 (b293b31f, `stop_below_locked`) every contracts pass
+  after Base Game Speed maxed out reported
+  `stopped: 'base_game_speed_tpl' is below a locked row`. Base Game Speed is the
+  last entry of pass 1 and the row that pass exists to max; the game hides a
+  maxed row, and the locked rows sit at the bottom of the list, in view whenever
+  its end is. So the two cases are indistinguishable to that test, and the
+  hidden-maxed resolution - which needs `LAST_ENTRY_SCROLLS` drags of patience
+  for the final entry - never got to run.
+- **Cost.** A stop means `last_step_ok` is false, and pass 2 sits behind exactly
+  that condition, so **pass 2 never ran once**: zero taps on `vein_income`,
+  `golden_vein_chance`, `super_star_spawn` and `rainbow_floor_multi` across both
+  log files, with 11,131 contract points unspent and rows costing 63-85 points
+  available (capture `temp/agent_jobs/1226-1609-86b/01_contracts.png`, contract
+  988). Taps per run fell to 58-59 from 81-94 over the six runs 09:44-10:57.
+  The `defer` to 10 minutes is in the same branch, so the 2-minute cadence also
+  continued all run: 18 of the 22 passes logged today spent 6 drags to buy
+  nothing, which is the `contracts_buy` lock time (343 s over 12 passes in
+  ~27 min) raised with the owner earlier today. One cause, both symptoms.
+- **Change.** `features/workflows.py` `_step_buy_rows`: the `stop_below_locked`
+  test no longer fires for the final entry while its hidden-maxed patience is
+  unspent (`last_entry_waiting`). Earlier rows keep the owner's 0-drag stop; the
+  last row costs one drag to resolve, against the 14-15 the flag was added to
+  remove.
+- Verified: 200 tests in test_autoplay OK, and the key test is mutation-checked
+  - removing `not last_entry_waiting` turns
+  `test_stop_below_locked_ends_the_pass_at_the_first_locked_badge` red. An
+  earlier version of the new test was vacuous (it passed with the guard removed
+  too) and was replaced rather than kept.
+- Not verified in game: that pass 2 now runs and the vein rows get bought. The
+  next full run shows it.
+- Credit: the taps-per-run counts, the unspent-points capture and the timing
+  link to b293b31f are Paseo agent fded27cd's, handed over read-only.
+
 ### The World 2 row scan runs once a run, not only while the Exp Gain gate is unmet
 
 - **Problem.** The mid-run `read_upgrade_rows` scan in `craft_and_buy` was
