@@ -5,10 +5,12 @@ Each label is a frame and its cards in reading order with their level (1 silver,
 every labelled occurrence the sprite window (tile x 8-66, y 10-64, numeral
 included) is compared with the median window of its level across all labelled
 cards (gold cards occur in the 4-, 13- and 15-card rows); pixels differing by
-more than CARD_MASK_DIFF are the sprite's own pixels. One PNG per card is saved
-to images/workflows/archaeology/cards/card_<name>.png with an alpha mask marking
-pixels present on every occurrence (background and frame change, the sprite
-does not). A provenance.tsv beside them records file, frame, rect and cut_on.
+more than CARD_MASK_DIFF are candidates. Two kinds are taken out again, because
+they change when the card is gilded: pixels in one of the level's own background
+colours (the shading behind the sprite, which the median misses where sprites
+cover it), and pixels that differ between two occurrences. One PNG per card is
+saved to images/workflows/archaeology/cards/card_<name>.png with an alpha mask
+marking the pixels left on every occurrence. A provenance.tsv beside them records file, frame, rect and cut_on.
 
   uv run python tools/cut_arch_cards.py            # cut, then check every label
   uv run python tools/cut_arch_cards.py --check    # only check (no writes)
@@ -43,6 +45,8 @@ CARD_15 = (
     ("leg1", 3), ("leg2", 1),
     ("myth1", 2), ("myth2", 1),
 )
+# Epic II was gilded on 2026-12-26 between 22:02 and 23:38.
+CARD_15_EPIC2_GOLD = tuple((name, 2 if name == "epic2" else level) for name, level in CARD_15)
 CARD_13 = (
     ("dirt1", 3), ("dirt2", 3), ("dirt3", 2),
     ("com1", 3), ("com2", 2), ("com3", 2),
@@ -55,6 +59,7 @@ CARD_4 = (("dirt1", 3), ("com1", 2), ("rare1", 3), ("epic1", 2))
 
 LABELS = {
     "tests/data/agent_jobs/cards_arch_section.png": CARD_15,
+    "tests/data/agent_jobs/cards_arch_epic2_gilded.png": CARD_15_EPIC2_GOLD,
     "tests/data/agent_jobs/cards_arch_section_low.png": CARD_15,
     "tests/data/agent_jobs/cards_arch_13_cards.png": CARD_13,
     "tests/data/agent_jobs/cards_refused_ambiguous_rect.png": CARD_15,
@@ -64,6 +69,11 @@ LABELS = {
     "tests/data/archaeology/cards_bottom.png": CARD_4,
     "tests/data/archaeology/cards_gold_stray.png": CARD_4,
 }
+
+
+NUMERAL_BOX = (37, 0, 54, 16)     # the tier numeral (x1, y1, x2, y2) in the sprite window
+BACKGROUND_SHARE = 0.06           # a background colour fills this much of a window
+COLOUR_BIN = 6                    # colours are counted in steps of this many grey levels
 
 
 def _load(frame):
@@ -108,16 +118,53 @@ def _occurrences():
     return occ
 
 
-def cut():
-    occ = _occurrences()
+def _backgrounds(occ):
+    """{level: [BGR]}: colours that fill at least BACKGROUND_SHARE of the window
+    on at least half of the level's different cards. The numeral box is left out:
+    its black and white fill windows too, and they tell the tiers apart."""
+    x1, y1, x2, y2 = NUMERAL_BOX
+    out = {}
+    for level in {o["level"] for o in occ}:
+        cards = {o["name"]: o["win"] for o in occ if o["level"] == level}
+        found = defaultdict(int)
+        for win in cards.values():
+            keep = np.ones(win.shape[:2], bool)
+            keep[y1:y2, x1:x2] = False
+            colours, counts = np.unique(win[keep] // COLOUR_BIN, axis=0, return_counts=True)
+            for colour, count in zip(colours, counts):
+                if count >= BACKGROUND_SHARE * keep.size:
+                    found[tuple(int(c) for c in colour)] += 1
+        out[level] = [np.array(colour) * COLOUR_BIN + COLOUR_BIN // 2
+                      for colour, seen in sorted(found.items()) if seen >= max(2, len(cards) / 2)]
+    return out
+
+
+def _masks(occ):
+    """{name: bool mask}: the pixels of each card that stay when its level changes."""
     by_level = defaultdict(list)
     for o in occ:
         by_level[o["level"]].append(o["win"])
-    background = {level: np.median(np.stack(wins).astype(np.float32), axis=0)
-                  for level, wins in by_level.items()}
+    median = {level: np.median(np.stack(wins).astype(np.float32), axis=0)
+              for level, wins in by_level.items()}
+    colours = _backgrounds(occ)
+    by_name = defaultdict(list)
     for o in occ:
-        diff = np.abs(o["win"].astype(np.int16) - background[o["level"]].astype(np.int16)).max(axis=2)
-        o["mask"] = diff > arch.CARD_MASK_DIFF
+        win = o["win"].astype(np.int16)
+        mask = np.abs(win - median[o["level"]].astype(np.int16)).max(axis=2) > arch.CARD_MASK_DIFF
+        for colour in colours[o["level"]]:
+            mask &= np.abs(win - colour).max(axis=2) > arch.CARD_PIXEL_TOL
+        by_name[o["name"]].append((win, mask))
+    masks = {}
+    for name, seen in by_name.items():
+        wins = np.stack([win for win, _mask in seen])
+        same = (wins.max(axis=0) - wins.min(axis=0)).max(axis=2) <= arch.CARD_PIXEL_TOL
+        masks[name] = np.logical_and.reduce([mask for _win, mask in seen]) & same
+    return masks
+
+
+def cut():
+    occ = _occurrences()
+    masks = _masks(occ)
     by_name = defaultdict(list)
     for o in occ:
         by_name[o["name"]].append(o)
@@ -126,7 +173,7 @@ def cut():
     provenance = ["file\tframe\trect\tcut_on"]
     for name in sorted(by_name):
         occurrences = by_name[name]
-        mask = np.logical_and.reduce([o["mask"] for o in occurrences])
+        mask = masks[name]
         if not mask.any():
             raise SystemExit(f"{name}: empty sprite mask")
         rgb = np.median(np.stack([o["win"] for o in occurrences]).astype(np.float32), axis=0)
