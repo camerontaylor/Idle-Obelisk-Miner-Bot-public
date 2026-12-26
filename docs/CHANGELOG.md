@@ -11,6 +11,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The prestige records the run's final contract count
+
+- Owner 2026-12-26 ("Yes. Add it.", to the session that added
+  `contracts_completed`): read the count just before each prestige, because the
+  last `contracts_buy` read can be up to 10 minutes old.
+- After the drone-point exchange, `prestige` opens Contracts, records
+  `contracts_completed`, and goes on to the Prestige tile. It buys and completes
+  nothing. The count is also in the `[RUN]` summary line.
+- Prestige safety: both new taps are optional, and the required step after them
+  opens the main menu from any page. Tested through the workflow engine: a
+  normal run, a dropped Contracts tap and a menu that does not open all still
+  reach the Prestige page.
+- Cost: one more page visit per run. Not yet seen live.
+
 ### The contracts workflow records how many contracts the run completed
 
 - Owner 2026-12-26 (given to the session that wrote 94725d06 and this entry):

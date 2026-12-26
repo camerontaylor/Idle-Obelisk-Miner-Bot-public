@@ -1017,6 +1017,15 @@ WORKFLOWS = {
             # 2026-12-09 21:02: read 1 s after the tap the HUD still showed the old balance
             {'type': 'wait', 'note': 'let the HUD gold update', 'seconds': 1.5},
             {'type': 'read_metrics', 'note': 'HUD gold left after the exchange (metrics)', 'kind': 'gold', 'label': 'after_exchange'},
+            # Owner 2026-12-26 ("Yes. Add it."): the run's final contract count. The last
+            # contracts_buy read can be 10 min old. Every tap is optional and the next step
+            # opens the main menu from any page, so a miss never blocks the prestige.
+            dict(_menu_open('main menu for the contract count', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400],
+                            retries=5, timeout_s=3.0), optional=True),
+            {'type': 'click_template', 'note': 'Contracts tile (final contract count)', 'template': 'menu/this_prestige/contracts_tpl',
+             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True,
+             'settle': _page_open('contracts'), 'settle_timeout_s': 2.0},
+            {'type': 'read_metrics', 'note': 'contracts completed by the run (metrics contracts_completed)', 'kind': 'contracts'},
             _menu_open('back to the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
                        retries=5, timeout_s=3.0),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',
