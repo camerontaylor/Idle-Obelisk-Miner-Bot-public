@@ -38,6 +38,10 @@ EVENTS = (
     # run_tracker's continuously maintained best_level for the run that just
     # ENDED, stamped at the new run's start -- i.e. at the ending run's t1.
     ("run_best", re.compile(r"previous run: best level (\d+) after")),
+    # A bot restart inside the run window. The process stops playing entirely:
+    # bombs, buying and star taps all halt, while the game keeps auto-climbing,
+    # so depth looks normal and only the contract and gold figures collapse.
+    ("restart", re.compile(r"\[STARTUP\] Idle Obelisk Miner Bot started")),
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 # Lock time that is NOT the bot's own automatic play: an agent job, or any
@@ -119,6 +123,30 @@ def log_events(log_path, since, tail_bytes=20_000_000):
                         out.append((ts, kind, e.group(1) if e.groups() else None))
                     break
     return out
+
+
+def restarted(events, t0, t1):
+    """["  RESTARTED mid-run ..."] if the bot was restarted inside the window.
+
+    Measured 2026-12-27 on the live bot: three runs containing a restart gave
+    852 contracts on average (792-891) against 954 for clean runs (908-1007),
+    so a restart costs roughly 100 contracts, about 11% of a run's output. That
+    is several times the cost of the agent-job locks foreign_lock already
+    reports, and until now it was not reported at all -- a run disturbed by a
+    restart AND a 17 s job named only the job, which is the disturbance that
+    mattered less.
+
+    It also removes the step where a reader decides by hand which runs were
+    clean. Assembling that list by hand is what produced a spurious contracts-
+    versus-length correlation of r = -0.690 on 2026-12-27, retracted the same
+    morning at r = +0.113 once every run was paired from its own [RUN] line.
+    Provenance belongs in the output, not in the reader's memory."""
+    hits = [ts for ts, kind, _ in events if kind == "restart" and t0 < ts <= t1]
+    if not hits:
+        return []
+    when = ", ".join(f"{(ts - t0) / 60:.1f} min in" for ts in hits)
+    return [f"  RESTARTED mid-run: {len(hits)} x ({when}) -- NOT a clean sample;"
+            f" expect ~100 fewer contracts per restart, depth unaffected"]
 
 
 def foreign_lock(events, t0, t1):
@@ -266,6 +294,7 @@ def review(data, t0, t1, mode, cap, events=()):
         out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f} by"
                    f" {rejected - tracked:.0f} -- impossible, so one reader is wrong;"
                    f" figures below use the tracked peak")
+    out += restarted(events, t0, t1)      # louder than foreign_lock: ~100 contracts, not ~17 s
     out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")

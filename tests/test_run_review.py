@@ -219,3 +219,56 @@ class AutofireUnknownTest(unittest.TestCase):
         # confident percentage over a single read, which the count exposes
         line = self._fire(["exp", "unknown", "unknown"])
         self.assertIn("on in 100% of 1 read checks (2 unread)", line)
+
+
+class RestartFlagTest(unittest.TestCase):
+    """A bot restart inside the run window must be reported, and louder than a
+    17 s agent job: it costs ~100 contracts against the job's near-nothing.
+
+    Until 2026-12-27 it was not reported at all, so the 06:36 run -- disturbed
+    by a restart AND a Cards job -- named only the job."""
+
+    T0, T1 = 1000.0, 1000.0 + 10 * 60
+
+    def _lines(self, events):
+        return run_review.review({}, self.T0, self.T1, "pets", 0, events)
+
+    def _restart_line(self, events):
+        return next((l for l in self._lines(events) if "RESTARTED" in l), None)
+
+    def test_a_restart_in_the_window_is_flagged_with_its_offset(self):
+        line = self._restart_line([(self.T0 + 114, "restart", None)])
+        self.assertIsNotNone(line)
+        self.assertIn("1.9 min in", line)
+        self.assertIn("NOT a clean sample", line)
+
+    def test_an_undisturbed_run_stays_quiet(self):
+        # A detector that cannot stay quiet reports nothing: verify silence,
+        # not just firing.
+        self.assertIsNone(self._restart_line([(self.T0 + 60, "taps", "3")]))
+
+    def test_a_restart_outside_the_window_is_not_this_run_s(self):
+        before = self._restart_line([(self.T0 - 5, "restart", None)])
+        after = self._restart_line([(self.T1 + 5, "restart", None)])
+        self.assertIsNone(before)
+        self.assertIsNone(after)
+
+    def test_a_restart_stamped_at_the_prestige_second_belongs_to_the_old_run(self):
+        # t0 itself is the previous run's last second, matching `within()`.
+        self.assertIsNone(self._restart_line([(self.T0, "restart", None)]))
+
+    def test_two_restarts_are_both_named(self):
+        line = self._restart_line([(self.T0 + 60, "restart", None),
+                                   (self.T0 + 300, "restart", None)])
+        self.assertIn("2 x", line)
+        self.assertIn("1.0 min in", line)
+        self.assertIn("5.0 min in", line)
+
+    def test_the_restart_is_reported_before_the_foreign_lock(self):
+        events = [(self.T0 + 60, "restart", None),
+                  (self.T0 + 100, "lock_start", "agent_jobs"),
+                  (self.T0 + 117, "lock_done", "agent_jobs")]
+        lines = self._lines(events)
+        idx = [i for i, l in enumerate(lines) if "RESTARTED" in l or "lock held" in l]
+        self.assertEqual(len(idx), 2, lines)
+        self.assertIn("RESTARTED", lines[idx[0]])

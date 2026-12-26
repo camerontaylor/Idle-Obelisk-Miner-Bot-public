@@ -83,6 +83,36 @@ and `tests.test_arbiter` 87 OK. One of the new tests caught a real leak in the
 first version of the fix, where the flag was never cleared and the next
 ordinary fall would have been mislabelled.
 
+### `run_review`: a bot restart inside a run is now reported
+
+A restart stops the bot playing entirely -- bombs, buying and star taps all
+halt -- while the game keeps auto-climbing, so depth looks normal and only the
+contract and gold figures collapse. Measured over the night: three runs
+containing a restart gave 852 contracts on average (792-891) against 954 for
+clean runs (908-1007), so a restart costs roughly 100 contracts, about 11% of a
+run's output.
+
+`run_review` already reported agent-job and hand-run workflow locks, but said
+nothing about restarts. The 06:36 run was disturbed by a restart AND a 17.3 s
+Cards job and named only the job -- the disturbance that mattered several times
+less. It now prints, before the figures and above the lock line:
+
+    RESTARTED mid-run: 1 x (1.9 min in) -- NOT a clean sample; expect ~100
+    fewer contracts per restart, depth unaffected
+
+The second reason is that it removes a manual step. Deciding by hand which runs
+were clean is what produced a spurious contracts-versus-run-length correlation
+of r = -0.690 earlier the same morning, reported to the watcher and retracted
+hours later at r = +0.113 once every run was paired from its own `[RUN]` line.
+Provenance belongs in the output, not in the reader's memory.
+
+Verified: `tests.test_run_review` 26 OK (6 new, covering the offset, two
+restarts, a restart before/after the window, one stamped at the prestige second,
+silence on an undisturbed run, and ordering above the lock line); run against
+the live log, where the 06:36 run is flagged at 1.9 min and the undisturbed
+06:18 and 06:27 runs stay quiet; three mutations caught. No bot code changed,
+so no restart was needed to deploy it.
+
 ### Agent jobs: the scrollbar settles an ambiguous list move on Cards
 
 - Problem: a search from the top of Cards for something that is not there could end
