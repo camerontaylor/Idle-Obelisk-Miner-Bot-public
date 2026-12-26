@@ -189,3 +189,33 @@ class CapVerdictTest(unittest.TestCase):
         out = run_review.cap_verdict([24900, 25029], 25029)
         self.assertIn("no cap evidence in THIS window", out)
         self.assertNotIn("reached its cap", out)
+
+
+class AutofireUnknownTest(unittest.TestCase):
+    """An unread auto-fire check is not a check that read "not Exp"."""
+
+    def _fire(self, values):
+        t0, t1 = 1000.0, 1000.0 + 10 * 60
+        data = {"level": [(t0 + 60, "150")], "floor": [(t0 + 60, "26")],
+                "autofire_bomb": [(t0 + 60 + i, v) for i, v in enumerate(values)]}
+        out = run_review.review(data, t0, t1, "pets", 0)
+        return next(line for line in out if "on auto-fire" in line)
+
+    def test_an_unread_check_leaves_the_denominator(self):
+        # the real 04:15 run on 2026-12-27: six exp, one plenty, one unknown.
+        # Counting the unknown read 75%; over the checks that actually read it
+        # is 6/7.
+        line = self._fire(["exp"] * 6 + ["plenty", "unknown"])
+        self.assertIn("on in 86% of 7 read checks (1 unread)", line)
+
+    def test_no_unread_checks_adds_no_note(self):
+        line = self._fire(["exp"] * 3 + ["plenty"])
+        self.assertIn("on in 75% of 4 read checks", line)
+        self.assertNotIn("unread", line)
+
+    def test_mostly_unread_reports_the_small_denominator(self):
+        # the block needs one "exp" to report at all, so an all-unknown run
+        # prints no line and cannot divide by zero; what it can do is report a
+        # confident percentage over a single read, which the count exposes
+        line = self._fire(["exp", "unknown", "unknown"])
+        self.assertIn("on in 100% of 1 read checks (2 unread)", line)
