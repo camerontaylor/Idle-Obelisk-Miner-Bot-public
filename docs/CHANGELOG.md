@@ -11,6 +11,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: re-check an uncertain reading by moving the list, not by waiting
+Repeating a job that opens a page and drags it the same way reproduces the
+same pixels, so a second run is not a second opinion. Measured on the two live
+colour-check jobs (1227-1019-1n5, 1227-1023-a6p) against the saved scan
+1227-0510-mj3: 81 of 85 card sightings were byte-identical to a capture five
+hours older, and only one of the five live captures differed at all. Guidance
+added to `skills/obelisk-agent-jobs/SKILL.md`; no code change.
+
+Calibration note for `SCROLL_UNTIL_COLOUR` (45), re-measured on the verified
+106-card grid using only pairs that could have disagreed: true places reach
+25.0 (n=51), wrong places start at 67.0 (n=34), so the limit still sits in an
+empty gap — but on far fewer independent samples than the original 289/280,
+most of which were pixel-identical copies. Two intermediate measurements that
+appeared to show the bands overlapping were artefacts of automatically
+detected card rectangles landing on card chrome, which is identical on every
+card; calibrate only on the verified grid.
+
 ### Agent jobs: `scroll_until` tells look-alikes apart by colour
 
 - Problem: conditions are matched in grey. On two saved Cards scans (106 cards) the
