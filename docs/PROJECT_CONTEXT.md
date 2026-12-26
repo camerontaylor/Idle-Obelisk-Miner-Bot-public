@@ -534,11 +534,13 @@ conditions read these values.
   `agent_jobs` workflow one job per run: the same trigger queue, action lock
   and pause rule as any other workflow, so the bot is not paused for it.
   `config/screens.py` holds the page table (how to open each page, the marker
-  that proves it is open, its named taps, scroll strip and no-tap boxes).
+  that proves it is open, its named taps, scroll strip, scrollbar track and
+  list tops, and no-tap boxes).
   Steps: `goto`, `tap_named`, `tap_seen` (tap a rectangle an earlier capture
   shows, if it is still there and is the only one of its kind), `tap` (a point
   found from a landmark, or a fixed one, checked in place), `capture`, `read_text`,
-  `scroll_capture`, `call_workflow` (readers only), `wait`, `wait_stable`.
+  `scroll_capture`, `scroll_top` (drags a list to its top, confirmed with the
+  scrollbar thumb), `call_workflow` (readers only), `wait`, `wait_stable`.
   Jobs look and never spend: buy columns are no-tap boxes, page bodies are
   locked unless mapped,
   Cloud, the obelisk and the event are out of reach, and the gem count is

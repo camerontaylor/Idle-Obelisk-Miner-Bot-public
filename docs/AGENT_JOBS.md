@@ -65,8 +65,11 @@ the job it would submit, as a start for a `run` file. `run --print` does the
 same for a job built from `--step`.
 
 `--quiet` (on `run`, `look`, `read` and `wait`) prints the status, then one line
-per text and per capture: the name, a tab, the value. It still prints `error`,
-an `ended_on` other than the mine, and a negative `gems_delta`.
+per text and per capture: the name, a tab, the value. A `scroll_top` result is
+one line (`at_top`, `why`, `drags`, and the thumb when one was seen). A scan
+whose first capture has `from_top` false or null prints `from_top=false` or
+`from_top=null` after its path. It still prints `error`, an `ended_on` other
+than the mine, and a negative `gems_delta`.
 
 ### Example: one job, several answers
 
@@ -94,6 +97,16 @@ Every `read_text` step adds an entry to `results`: `step`, `name`, `text`,
 with a lead of less than 0.10 over the second-best letter) and `crop`, the path
 of the picture. Texts read before a later step failed are kept. A job that gave
 way to urgent work starts again, and only the last attempt's entries remain.
+
+A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
+(true, false, or null when the page has no scrollbar or no thumb was seen),
+`why` (`thumb`, `drag limit` or `no scrollbar`), `drags` and `thumb` (the
+thumb's top and bottom y, or null). The first capture of a `scroll_capture`
+also has `from_top` with the same true, false or null. Its last capture has
+`end_of_list`: true when the thumb stayed at the bottom of its track (on a page
+without a known scrollbar: when two views were alike), false at `max_frames` or
+when the list did not move twice with the thumb elsewhere. The second case may
+still be the end: the Archaeology Upgrades rows stop with the thumb half way.
 
 ### Ask a capture first: `probe`
 
@@ -259,14 +272,17 @@ submits the job twice.
 | `tap` | Taps a point found from a landmark, or a fixed one, after checking it in place (below) |
 | `capture` | Fresh full-colour frame to a file. Optional `name`, and `rect` to save only that part. A part cannot be the source of a later tap: that needs a full frame |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
-| `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
+| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
+| `scroll_top` | Drags the list to its top and confirms it with the scrollbar thumb: the thumb top at one of the page's list tops, and one more drag that leaves both ends still. Stops the job unless the top is confirmed |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
 
 **Scroll position outlives the job.** On 2026-12-26 a list left at its end made
 five `arch_apply` runs fail: past its last row the Upgrades list draws no rows
 at all. A reader must therefore scroll to the top before it checks what is on
-the page. Do not rely on another job to put the list back.
+the page. Do not rely on another job to put the list back. `scroll_top` goes
+to the top and confirms it with the scrollbar thumb; `scroll_capture` starts
+with the same check and records `from_top` on its first capture.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.
@@ -283,6 +299,10 @@ step it cannot cut short is `call_workflow`: a reader runs to its own end
 - its marker template, which proves the page is open;
 - its named taps and each tap's marker;
 - its scroll strip;
+- its scrollbar track and list tops, where the page has a scrollbar: the y
+  range the thumb travels in (Contracts, Cards, Challenges, Archaeology) and
+  the thumb's top at the list's top (Archaeology has two, one per tab). Pages
+  without them read as "no scrollbar";
 - its **no-tap zones** (buy columns, stat +/- buttons, Respec).
 
 All main-menu tiles can be opened from the first version, including pages the
@@ -582,8 +602,11 @@ temp/agent_jobs/<id>/01_<name>.png   captures in order
 ```
 
 Each capture in `result.json` also has its time, page, floor and level. The
-newest 200 jobs are kept, at most 500 MB (a frame is about 0.26 MB). `temp/` is
-ignored by git.
+first capture of a `scroll_capture` also has `from_top`: true when the
+scrollbar thumb confirmed the list was at its top, false when it did not, null
+when the thumb could not be read, and the log line says so. A `scroll_top`
+step adds its entry to `results` (above). The newest 200 jobs are kept, at most
+500 MB (a frame is about 0.26 MB). `temp/` is ignored by git.
 
 ### API
 
