@@ -325,6 +325,38 @@ class Validation(unittest.TestCase):
                 self.assertTrue((root / path).is_file(), f"{name}: {path} is missing")
 
 
+class MenuTiles(unittest.TestCase):
+    """Where each page's tile is on recorded main menus, against where a job taps."""
+
+    # Dots, badges and page state change some tiles, so each frame is held to the tiles it shows plainly.
+    MENUS = {"archaeology/main_menu.png": {"challenges"},
+             "drones/main_menu.png": {"cards"},
+             "floors/menu_banner_floor_43.png": {"challenges", "prestige"}}
+
+    def tiles(self):
+        return {name: page["open"][1:] for name, page in screens.PAGES.items()
+                if page["open"][0] == "menu" and page["open"][3]}
+
+    def test_every_tile_template_matches_where_the_job_would_tap(self):
+        from core.vision import find_template
+        self.assertGreaterEqual(len(self.tiles()), 18)
+        for menu, changed in self.MENUS.items():
+            img = frame(menu)
+            for name, (x, y, template) in self.tiles().items():
+                if name in changed:
+                    continue
+                match = find_template(img, template, threshold=0.85, roi=screens.MENU_TILE_ROI)
+                self.assertTrue(match["found"], (menu, name, match))
+                self.assertLessEqual(abs(match["cx"] - x), 20, (menu, name, match))
+                self.assertLessEqual(abs(match["cy"] - y), 20, (menu, name, match))
+
+    def test_no_two_pages_share_a_tile(self):
+        places = [page["open"][1:3] for page in screens.PAGES.values() if page["open"][0] == "menu"]
+        for i, (x, y) in enumerate(places):
+            for other_x, other_y in places[i + 1:]:
+                self.assertTrue(abs(x - other_x) >= 90 or abs(y - other_y) >= 90, ((x, y), (other_x, other_y)))
+
+
 class Running(JobTestCase):
     def test_a_look_captures_the_page_and_ends_on_the_mine(self):
         self.queue([{"type": "goto", "page": "archaeology"},
@@ -939,6 +971,26 @@ class TapTarget(JobTestCase):
         self.assertNotIn(tuple(self.CELL), game.taps)
         self.assertEqual(len(self.refused(record)), 1)
 
+    def test_a_point_outside_the_matched_patch_is_not_tapped(self):
+        """The content moved 2 px, which verify allows. A point on the edge of
+        the rectangle is then not on what was matched; one inside still is."""
+        import numpy as np
+        ref = self.captured(self.SECTION)
+        x, y = self.CELL
+        for shift, edge_at in ((2, [x - 30, y]), (-2, [x + 29, y])):
+            shown = np.roll(self.section, shift, axis=1)
+            for at, status in ((edge_at, "failed"), ([x, y], "done")):
+                with self.subTest(shift=shift, at=at):
+                    _job, game, record = self.run_with(
+                        [{"type": "goto", "page": "cards"},
+                         self.tap(capture=ref, at=at, why="an edge point",
+                                  verify={"rect": [x - 30, y - 30, x + 30, y + 30]})],
+                        frames_list=[self.section, shown])
+                    self.assertEqual(record["status"], status, record["error"])
+                    self.assertEqual(tuple(at) in game.taps, status == "done")
+                    if status == "failed":
+                        self.assertIn("outside the matched area", record["error"])
+
     def test_flat_anchor_is_refused_and_detailed_anchor_passes(self):
         ref = self.captured(self.SECTION)
         _job, game, record = self.run_with(
@@ -1310,6 +1362,15 @@ class TapTarget(JobTestCase):
                 {"type": "read_text", "name": "label", "text": "a\nb"}]})
         self.assertEqual(out.getvalue().splitlines(),
                          ["done", "tap\t116,1091 patch position", "tap\t450,800 page", "label\ta | b"])
+
+    def test_a_checked_job_passes_the_check_again(self):
+        anchor = {"capture": "c", "rect": self.ANCHOR}
+        for step in (self.tap(at=[450, 800]), self.tap(capture="c", at=self.CELL),
+                     self.tap(capture="c", at=self.CELL, verify={"rect": self.CELL_TILE}),
+                     self.tap(anchor=anchor), self.tap(anchor=anchor, at=self.CELL, unique_margin=0.02)):
+            with self.subTest(step=step):
+                once = aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": "cards"}, step]})
+                self.assertEqual(aj.validate(once), once)
 
     def test_threshold_floors_and_max_steps(self):
         job = aj.validate({"by": "a", "why": "b", "steps": [

@@ -40,6 +40,21 @@ Local, unversioned changes (`config/user_workflows.json`,
   failed. Offline only, on recorded frames; needs a bot restart. Not covered: a
   dropped tap is not noticed yet (`expect` comes next).
 
+### Agent jobs: `look options` tapped the wrong tile; six tiles never matched
+
+* **Problem.** Menu tiles were searched only down to y 770, so the templates of
+  Craft, Upgrades, Sell, Contracts, Stats and Options could never match and
+  every such job tapped a fixed place ("tile template not matched", seen on
+  each contracts job on 2026-12-26). For Options that place was the edge of the
+  **Logs** tile, and the page has no marker, so nothing would have noticed. For
+  Stats it was the top edge of the right tile. The other four places were right.
+* **Change.** `config/screens.py`: the search covers all six rows, and Stats and
+  Options have their real places (y 1200, x 167 and 400).
+* **Verified.** All 18 tile templates match in their own place on recorded
+  menus; in ten menus no best match over 0.85 is anywhere else. New tests `MenuTiles`. No
+  `look options` was found in the bot logs still on disk. Not run live; needs a
+  bot restart.
+
 ### `assumed_max` recorded as an inference, with the row that contradicts it
 
 - Docs only. The 20:08 Archaeology read was the first with PR #190's row names
@@ -125,7 +140,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   then tried on it): right card at least 0.777, wrong card at most 0.735, limit
   0.76, no wrong name. Nine live captures not used for cutting read exactly.
   `tests.test_archaeology`, `tests.test_arch_plan`, `tests.test_arch_optimizer`
-  OK. No live `arch_read` yet; needs a bot restart.
+  OK. Live since the 20:25 restart: the 20:29:33 `arch_read` named all 15 cards
+  with no card failures.
 * **Not covered.** No card has been seen at silver and at another level.
 
 ### Agent jobs: `probe --unknown` and `--cut` turn a look into templates
