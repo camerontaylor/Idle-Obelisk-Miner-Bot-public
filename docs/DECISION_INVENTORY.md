@@ -712,6 +712,68 @@ changed, apart from `veinmorph ->` flips.
 See section 4, 12-05: the lootbug bank is still skipped while a gem-cost
 target is armed (`lootbug.py:292`).
 
+### 5.18 Blocking a bomb by rule and by guard give different fallbacks [V]
+
+Two ways to stop the Exp Bomb firing have the same stated intent and
+different results, because guard 7 does not restore the ordering that a
+missing candidate would have produced — it applies its own substitute policy.
+
+- **As a rule, early**: the old World 2-only restriction (removed
+  2026-12-26, `bb583966`) kept Exp out of the candidate set in World 1, so
+  the value order in `features/policy/autofire.py:121-124` ran without it and
+  Plenty won the slot on its own merit.
+- **As a guard, late**: `EXP_MIN_FLOOR` is read by
+  `features/policy/guards.py:98 exp_floor_limit`, consulted at
+  `autofire.py:483` (table path) and `legacy_autofire.py:174` (legacy path).
+  Exp is vetoed by `exp_floor_blocks` (:106) and replaced by
+  `exp_floor_substitute` (:119) -> `_exp_floor_pick` (:159), whose **first
+  test is the Veinmorpher row**:
+
+```python
+if _vein_row(f):
+    return "veinmorph"
+if not _fallback_ok(f):
+    return autofire.fallback_pick(f, exclude=("exp",)) or "off"
+return bp.resource_fallback(f.cfg.get("deep_resource_bombs"))
+```
+
+Only when the Veinmorpher row does *not* qualify does line 170 fall through
+to `fallback_pick(exclude=("exp",))`, which is the candidate-removal answer.
+So the two mechanisms agree **except** when the Veinmorpher row qualifies,
+and then they diverge — which is the common case on a World 1 climb with
+charges banked.
+
+Observed live 2026-12-26 20:58 with `EXP_MIN_FLOOR` patched to 55, intending
+to reproduce the pre-`bb583966` behaviour as an experiment control:
+
+```text
+[DECIDE] prestige | climb floor 27 | veinmorph
+         (guard 7 (Exp floor): no Exp Bomb below floor 55 (floor 27), veinmorph)
+[FLOORS] auto-fire: Veinmorpher Bomb (floor 27, Veinmorpher charges 24422)
+```
+
+The run spent World 1 on Veinmorpher, which is neither the old behaviour nor
+the new one, and the control was discarded.
+
+**Instrument for reproducing a pre-`bb583966` arm**: block Exp by removing it
+as a candidate early in the table, not by raising `EXP_MIN_FLOOR`. Setting
+`EXP_MIN_FLOOR` is the obvious move and it is the wrong one — it substitutes
+the Veinmorpher by design (`bomb_policy.exp_floor_block`, the owner's rule of
+2026-12-12), rather than leaving Plenty to win.
+
+The shadow comparison flagged the divergence a minute before the switch:
+
+```text
+20:57:20 [ARBITER] decision differs (exp_autofire):
+         autofire table=plenty legacy=veinmorph
+```
+
+The table's pre-guard pick was Plenty and legacy's was the Veinmorpher — the
+two paths disagreeing about a real semantic difference rather than a port
+bug, which is what the reverse shadows were built to catch
+(`docs/ARCHITECTURE_AUDIT_2026-12-13.md` asks which are dead weight; this one
+is not).
+
 ---
 
 ## 6. Candidate seams (natural abstraction boundaries noticed)
