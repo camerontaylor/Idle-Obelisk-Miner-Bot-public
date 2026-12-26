@@ -888,6 +888,22 @@ stats tell. Rows not seen yet are matched by a loose pattern and marked in
 "unidentified" with its text and level box, to be added to `ROWS` in
 `features/archaeology.py`.
 
+**`assumed_max` is an inference, not a reading, and row 39 is the first case
+where the game contradicts it** (2026-12-26 20:08, the first read with PR #190's
+row names live). That read carried 30 rows in `engine_upgrades` against 4 at
+19:45, 21 rows in `assumed_max` against none, and 3 failures against 28 (two
+popup OCR slips, `'Dltra Crit Chance'` and `'Hltra Crit Damage'`, plus
+`upgrade row 20 not read`). Among the 21 is row 39, "Ability Insta Chance
++0.3% / Max Stamina +4", at 20/20 - and the stats popup disagrees: instacharge
+3.90% is 13 levels, while max stamina 463 is reproduced exactly only with row 39
+at 3, and 13 overshoots it by 68. One of three things is wrong: the engine's
+effect for that row, the "unlocked but not on screen means maxed" inference for
+it, or which row supplies the instacharge. None is resolved. Nothing buys row
+39, so the bot is unaffected, and `tools/arch_optimizer.py` stays calibrated
+against the popup rather than against `assumed_max`. Fixing the row naming did
+not make the inference true; it removed what had been suppressing a wrong
+answer, so read `complete: true` as "nothing failed", never as ground truth.
+
 **Rows from stage 17 on** (PR `arch-read-legendary`, 2026-12-20). The wiki's
 Ascension 0 table (oldid 35056) gives the unlocks. Rows 28-31 were read in
 game after stage 20 (live frames 2026-12-20 13:55; their cards read as
