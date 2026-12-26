@@ -668,7 +668,8 @@ disabled states, compact times and tooltip details without game access.
 
 - Python 3.10+ according to the type annotation syntax used.
   The README retains 3.10-3.13 as the existing setup recommendation. Windows CI
-  includes Python 3.10, 3.13 and 3.14; configured coverage alone does not confirm
+  runs Python 3.13 (the live bot's version); 3.10 and 3.14 run only on request:
+  `gh workflow run tests.yml --ref BRANCH -f all_pythons=true`. Configured coverage alone does not confirm
   successful CI runs or real-game compatibility. The initial inventory did not
   verify installed interpreter/package versions; subsequent automated checks
   used the available local Python 3.10.
