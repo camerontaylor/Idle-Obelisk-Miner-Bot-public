@@ -83,6 +83,45 @@ and `tests.test_arbiter` 87 OK. One of the new tests caught a real leak in the
 first version of the fix, where the flag was never cleared and the next
 ordinary fall would have been mislabelled.
 
+### `run_review`: an automation pause inside a run is now reported
+
+A pause stops the bot playing while the game keeps running, so the run comes
+out longer and deeper than it earned and every per-minute figure is diluted by
+dead time. The 07:30 run lasted 22.4 min with about 15 min paused (the owner's
+dashboard button at 07:37:09, auto-resumed at 07:52:10 by
+`AUTO_RESUME_PAUSE_MIN`) and reported 4.74 level-ups/min and 7.10
+contracts/min, against roughly 10 and 10.5 on the runs either side. Those
+figures describe the pause, not the settings, and nothing in the output said
+so.
+
+It now prints, above the restart line:
+
+    PAUSED mid-run: 15.0 min (1 x) = 67% of the run -- NOT a clean sample;
+    every per-minute figure below is diluted by dead time
+
+Ordering is by cost: a foreign lock is seconds, a restart about 100 contracts,
+a pause however long the owner was away. A pause still open when the run ends
+counts to the run end, and one that began before the run counts only its
+overlap -- the earlier part belongs to the previous run.
+
+Verified: `tests.test_run_review` 35 OK (9 new, covering the share, a pause
+open at the end, one resumed after the run ended, one clipped at the start, one
+entirely before the run, two pauses summed, a stray resume with no pause,
+silence on an unpaused run, and the ordering above the restart line); run
+against the live log, where the 07:30 run is flagged at 15.0 min / 67% and the
+clean 07:02, 07:10 and 07:19 runs stay quiet.
+
+Mutation testing found two real weaknesses in these tests, both fixed. The
+duration assertions were unanchored, and `"2.0 min"` is a substring of
+`"12.0 min"` -- exactly what dropping the clip at the run start produces -- so
+that mutation survived a test written to catch it; they now assert
+`PAUSED mid-run: 2.0 min`. And no test exercised the clip at the run *end*,
+because the still-open-pause case already terminates its span there, so a
+separate case with a resume after `t1` was added. Five mutations are now
+caught: both clips, dropping an open pause, treating a stray resume as a pause
+from the run start, and reporting below the restart line.
+
+
 ### `run_review`: a bot restart inside a run is now reported
 
 A restart stops the bot playing entirely -- bombs, buying and star taps all

@@ -42,6 +42,11 @@ EVENTS = (
     # bombs, buying and star taps all halt, while the game keeps auto-climbing,
     # so depth looks normal and only the contract and gold figures collapse.
     ("restart", re.compile(r"\[STARTUP\] Idle Obelisk Miner Bot started")),
+    # An automation pause stops the bot playing while the game keeps running,
+    # so a paused run is longer and deeper than it earned. Both the owner's
+    # dashboard button and the auto-resume log through these two lines.
+    ("pause", re.compile(r"\[PAUSE\] automation paused")),
+    ("unpause", re.compile(r"\[PAUSE\] automation resumed")),
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 # Lock time that is NOT the bot's own automatic play: an agent job, or any
@@ -123,6 +128,44 @@ def log_events(log_path, since, tail_bytes=20_000_000):
                         out.append((ts, kind, e.group(1) if e.groups() else None))
                     break
     return out
+
+
+def paused_for(events, t0, t1):
+    """["  PAUSED mid-run ..."] if automation was paused inside the window.
+
+    A pause stops the bot playing while the game keeps running, so the run is
+    longer and deeper than it earned and every per-minute figure is diluted by
+    dead time. Measured 2026-12-27: the 07:30 run lasted 22.4 min with about 15
+    min paused, and reported 4.74 level-ups/min and 7.10 contracts/min against
+    roughly 10 and 10.5 on the runs either side. Those numbers describe the
+    pause, not the settings.
+
+    This is the loudest of the three provenance lines. A foreign lock costs
+    seconds and a restart costs about 100 contracts; a pause costs however long
+    the owner was away, and the owner's default auto-resume is 15 minutes.
+
+    A pause open at t1 (the run ended while still paused) counts to t1, and one
+    open at t0 counts from t0: the run only owns the part of the pause that
+    overlaps it."""
+    marks = sorted((ts, kind) for ts, kind, _ in events if kind in ("pause", "unpause"))
+    spans, open_at = [], None
+    for ts, kind in marks:
+        if kind == "pause" and open_at is None:
+            open_at = ts
+        elif kind == "unpause" and open_at is not None:
+            spans.append((open_at, ts))
+            open_at = None
+    if open_at is not None:
+        spans.append((open_at, t1))
+    # Clip to the run: a pause that started before t0 still cost this run the
+    # part after t0.
+    clipped = [(max(a, t0), min(b, t1)) for a, b in spans if b > t0 and a < t1]
+    total = sum(b - a for a, b in clipped)
+    if total <= 0:
+        return []
+    share = total / max(1e-9, t1 - t0)
+    return [f"  PAUSED mid-run: {total / 60:.1f} min ({len(clipped)} x) = {share:.0%} of the run"
+            f" -- NOT a clean sample; every per-minute figure below is diluted by dead time"]
 
 
 def restarted(events, t0, t1):
@@ -294,6 +337,7 @@ def review(data, t0, t1, mode, cap, events=()):
         out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f} by"
                    f" {rejected - tracked:.0f} -- impossible, so one reader is wrong;"
                    f" figures below use the tracked peak")
+    out += paused_for(events, t0, t1)     # the loudest of the three: minutes, not seconds
     out += restarted(events, t0, t1)      # louder than foreign_lock: ~100 contracts, not ~17 s
     out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:

@@ -272,3 +272,77 @@ class RestartFlagTest(unittest.TestCase):
         idx = [i for i, l in enumerate(lines) if "RESTARTED" in l or "lock held" in l]
         self.assertEqual(len(idx), 2, lines)
         self.assertIn("RESTARTED", lines[idx[0]])
+
+
+class PauseFlagTest(unittest.TestCase):
+    """An automation pause inside the run must be reported, and louder than a
+    restart: a restart costs ~100 contracts, a pause costs however long the
+    owner was away (default auto-resume 15 min).
+
+    Live 2026-12-27: the 07:30 run ran 22.4 min with 15 min paused and reported
+    4.74 level-ups/min against ~10 on the runs either side."""
+
+    T0, T1 = 1000.0, 1000.0 + 10 * 60
+
+    def _lines(self, events):
+        return run_review.review({}, self.T0, self.T1, "pets", 0, events)
+
+    def _pause_line(self, events):
+        return next((l for l in self._lines(events) if "PAUSED" in l), None)
+
+    def test_a_pause_inside_the_run_is_reported_with_its_share(self):
+        line = self._pause_line([(self.T0 + 60, "pause", None),
+                                 (self.T0 + 360, "unpause", None)])
+        self.assertIn("PAUSED mid-run: 5.0 min", line)
+        self.assertIn("50% of the run", line)
+
+    def test_an_unpaused_run_stays_quiet(self):
+        self.assertIsNone(self._pause_line([(self.T0 + 60, "taps", "3")]))
+
+    def test_a_pause_still_open_at_the_end_counts_to_the_run_end(self):
+        # The run ended while paused: it owns the rest of the window.
+        line = self._pause_line([(self.T0 + 300, "pause", None)])
+        self.assertIn("PAUSED mid-run: 5.0 min", line)
+
+    def test_a_pause_that_began_before_the_run_counts_only_its_overlap(self):
+        # Clipped at t0: the previous run owns the earlier part.
+        line = self._pause_line([(self.T0 - 600, "pause", None),
+                                 (self.T0 + 120, "unpause", None)])
+        # Anchored: "2.0 min" is a substring of "12.0 min", which is exactly
+        # what dropping the clip at t0 produces. An unanchored assertIn here
+        # let that mutation survive.
+        self.assertIn("PAUSED mid-run: 2.0 min", line)
+
+    def test_a_pause_resumed_after_the_run_ended_counts_only_to_the_run_end(self):
+        # Distinct from the still-open case: here there IS a resume, but it
+        # lands after t1. Without the clip at t1 the next run's dead time would
+        # be charged to this one. The open-pause test cannot catch that,
+        # because it already terminates the span at t1.
+        line = self._pause_line([(self.T0 + 300, "pause", None),
+                                 (self.T1 + 600, "unpause", None)])
+        self.assertIn("PAUSED mid-run: 5.0 min", line)
+
+    def test_a_pause_entirely_before_the_run_is_not_reported(self):
+        self.assertIsNone(self._pause_line([(self.T0 - 600, "pause", None),
+                                            (self.T0 - 300, "unpause", None)]))
+
+    def test_two_pauses_are_summed_and_counted(self):
+        line = self._pause_line([(self.T0 + 60, "pause", None),
+                                 (self.T0 + 120, "unpause", None),
+                                 (self.T0 + 300, "pause", None),
+                                 (self.T0 + 420, "unpause", None)])
+        self.assertIn("PAUSED mid-run: 3.0 min", line)
+        self.assertIn("(2 x)", line)
+
+    def test_a_stray_resume_without_a_pause_reports_nothing(self):
+        # Happens when the run began after the pause and before the resume is
+        # not in the window; it must not be read as a pause from t0.
+        self.assertIsNone(self._pause_line([(self.T0 + 60, "unpause", None)]))
+
+    def test_the_pause_is_reported_above_the_restart(self):
+        lines = self._lines([(self.T0 + 60, "pause", None),
+                             (self.T0 + 120, "unpause", None),
+                             (self.T0 + 200, "restart", None)])
+        idx = [i for i, l in enumerate(lines) if "PAUSED" in l or "RESTARTED" in l]
+        self.assertEqual(len(idx), 2, lines)
+        self.assertIn("PAUSED", lines[idx[0]])
