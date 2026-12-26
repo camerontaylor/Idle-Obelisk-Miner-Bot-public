@@ -172,7 +172,8 @@ class Margins(unittest.TestCase):
     def test_inputs_that_cannot_be_read_return_an_empty_result(self):
         img = frame(AGENT_DATA / "cards_tooltip_leg2_standard.png")
         for img_arg, roi in ((None, LOOSE_RECTS[0]), (img, []), (img, (10, 10, 10, 10)),
-                             (img, None)):
+                             (img, None), (img, (0, 0, float("inf"), 100)),
+                             (img, (0, 0, float("nan"), 100))):
             result = mt.read_text(img_arg, roi)
             self.assertEqual(result["text"], "")
             self.assertEqual(result["lines"], [])

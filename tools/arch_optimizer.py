@@ -150,6 +150,17 @@ def profile_from_game(path, use_cards=False):
         prof['MAX_FLOOR'] = int(data['highest_stage'])
     if data.get('engine_upgrades'):
         prof['UPGRADES'] = {int(k): int(v) for k, v in data['engine_upgrades'].items()}
+        # Row 45 ("Exp Gain 2.00x, All Stat Point Caps +5") raises EVERY stat
+        # point cap by 5. Without this the search would keep its hard-coded
+        # bounds and silently never sample Luck 26-30 after the purchase, so
+        # the advice "re-run the optimizer" would quietly return the old
+        # answer (CodeRabbit on PR #190). CAP is dict-updated by
+        # apply_profile, so the whole dict is rebuilt here, not patched.
+        caps_up = 5 * int(prof['UPGRADES'].get(45, 0))
+        if caps_up:
+            prof['CAP'] = {stat: CAP[stat] + caps_up for stat in STATS}
+            notes.append(f'row 45 bought: every stat point cap +{caps_up} '
+                         + ', '.join(f'{s} {prof["CAP"][s]}' for s in STATS))
         late = {row: lv for row, lv in sorted(prof['UPGRADES'].items()) if row in LATE_ROWS and lv}
         if late:
             notes.append('stage 17+ rows read: ' + ', '.join(

@@ -2,6 +2,7 @@
 only loaded by load_engine(), which these tests never call."""
 import unittest
 
+from tools import arch_optimizer as opt
 from tools.arch_optimizer import CAP, STATS, fmt, grid, neighbours
 
 
@@ -74,3 +75,42 @@ class NeighbourTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Row45CapTests(unittest.TestCase):
+    """Row 45 raises every stat point cap by 5. Before PR #190 the search
+    bounds were a fixed dict, so the standing advice "re-run the optimizer
+    after buying row 45" would have returned the old answer without saying
+    so - Luck 26-30 was simply never sampled (CodeRabbit on #190)."""
+
+    def _profile(self, level_45):
+        import json, tempfile, pathlib
+        data = {"read_at": "2026-12-26T18:01:00", "arch_level": 62, "highest_stage": 47,
+                "engine_upgrades": {"45": level_45}, "cards": {},
+                "split": {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": 25}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "latest.json"
+            path.write_text(json.dumps(data))
+            return opt.profile_from_game(str(path))
+
+    def test_the_caps_rise_by_five_and_the_note_says_so(self):
+        prof, _popup, notes = self._profile(1)
+        self.assertEqual(prof["CAP"], {"Str": 55, "Agi": 55, "Per": 30, "Int": 30, "Luck": 30})
+        self.assertTrue(any("every stat point cap +5" in n for n in notes), notes)
+
+    def test_the_caps_are_untouched_while_the_row_is_unbought(self):
+        prof, _popup, notes = self._profile(0)
+        self.assertNotIn("CAP", prof)
+        self.assertFalse([n for n in notes if "stat point cap" in n])
+
+    def test_luck_thirty_becomes_reachable(self):
+        prof, _popup, _notes = self._profile(1)
+        saved = dict(opt.CAP)
+        try:
+            opt.apply_profile(prof)
+            self.assertTrue(any(b["Luck"] == 30 for b in opt.grid(34)))
+        finally:
+            opt.CAP.clear()
+            opt.CAP.update(saved)
+        # and back to 25 once the profile is undone
+        self.assertFalse(any(b["Luck"] == 30 for b in opt.grid(34)))

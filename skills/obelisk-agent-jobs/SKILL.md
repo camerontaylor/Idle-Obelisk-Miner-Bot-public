@@ -44,13 +44,48 @@ frame it in a rectangle from your last capture:
 
 ```bash
 python3 tools/agent_job.py look archaeology \
-    --seen "1225-0951-k3f/archaeology:340,620,620,760 the row I was reading"
+    --seen "1225-0951-k3f/archaeology:480,1375,570,1425 the Idols tab"
 ```
 
 The bot taps it only if that rectangle is still there and is the only one of
 its kind on the screen. Frame enough to tell it from its neighbours: a row cut
 out bare looks exactly like the row below it and is refused. Add `@x,y` inside
 the rectangle to tap somewhere other than its centre.
+
+Except on Cards, only a page's header and tab strip can be tapped this way:
+the body of every other page is locked until someone has checked its buttons
+on every tab and marked it `mapped` in `config/screens.py`.
+
+### Several things at once: `run`
+
+`look` covers one page with a few taps. For anything more, write the steps, and
+let the bot read text for you instead of opening pictures:
+
+```bash
+python3 tools/agent_job.py run --quiet --why "first upgrade row" \
+    --step '{"type": "goto", "page": "archaeology"}' \
+    --step '{"type": "tap_named", "name": "upgrades"}' \
+    --step '{"type": "read_text", "rect": [170, 320, 650, 460], "name": "row1"}'
+```
+
+`look ... --print` prints the job it would send, which is a good start for a
+file: `run job.json`. The step types are in `docs/AGENT_JOBS.md`, "Job format".
+
+### Ask the capture before you queue another job
+
+Text and uniqueness can be read from a capture you already have. This takes no
+lock and does not touch the game:
+
+```bash
+python3 tools/agent_job.py probe 1225-0951-k3f/archaeology --read 170,320,650,460
+python3 tools/agent_job.py probe 1225-0951-k3f/archaeology --find 480,1375,570,1425
+```
+
+`--read` returns the text and its doubtful letters. A "?" usually means the
+rectangle is wrong, not the font. Check the crop it saves when the text
+matters: a letter the font lacks can read as another one without a "?".
+`--find` shows the second-best place; if it scores within 0.05 of the best, a
+`--seen` tap on that rectangle will be refused.
 
 ## 3. Read the answer
 
