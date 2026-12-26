@@ -212,14 +212,12 @@ def cmd_probe(args):
         note("the bot answered with something unexpected")
         return UNREACHABLE
     result = {k: v for k, v in body.items() if k not in ("ok", "crop_png")}
-    if args.out:
-        crop = Path(args.out).expanduser()
-    else:
+    crop = Path(args.out).expanduser() if args.out else None
+    if crop is None:
         job_id = args.capture.strip().partition("/")[0] or "capture"
         stem = Path(str(result.get("file") or "capture")).stem
         x1, y1, x2, y2 = result["rect"]
-        crop = (Path(tempfile.gettempdir()) / "obelisk-probe"
-                / f"{job_id}_{stem}_{x1}-{y1}-{x2}-{y2}.png")
+        crop_name = f"{job_id}_{stem}_{x1}-{y1}-{x2}-{y2}.png"
     try:
         raw = base64.b64decode(str(body.get("crop_png") or ""), validate=True)
     except (TypeError, ValueError):
@@ -228,6 +226,10 @@ def cmd_probe(args):
         note("the bot did not send a crop")
         return UNREACHABLE
     try:
+        if crop is None:
+            # A new private folder each time: at a predictable path in a shared
+            # temp folder another user could plant a link (CodeRabbit).
+            crop = Path(tempfile.mkdtemp(prefix="obelisk-probe-")) / crop_name
         crop.parent.mkdir(parents=True, exist_ok=True)
         crop.write_bytes(raw)
     except OSError as exc:
