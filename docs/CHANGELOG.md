@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Text reader: `read_text` finds the label box and reports doubtful letters
+
+* **Problem.** `core/mono_text.py` measures ink against the median brightness
+  of the rectangle it is given. A rectangle that also covers the red panel
+  around a dark label loses thin strokes, so a card name read as
+  "Stan?ar? Tier 2 Mythic Arch ?ar?" and looked like missing glyphs. Labels
+  change width with their text, so no fixed rectangle works. A second failure
+  was silent: the large font had no "B", which read as "8" at 0.915, and "E"
+  read as "F"; both pass `MIN_SCORE`, so no "?" appeared.
+* **Change.** `read_text()` snaps to the dark label boxes inside the rectangle,
+  tries both fonts per line, and returns the best and second-best character
+  with their margin for every glyph. `label_boxes()` is the box finder. 21
+  glyph samples were cut from the Cards tooltips (`tools/cut_arch_glyphs.py`
+  labels). The existing readers keep their code path. Nothing in the bot calls
+  `read_text` yet; it is step 1 of [Agent Jobs v2](AGENT_JOBS_V2.md).
+* **Verified.** The three tooltip fixtures read back exactly, all five lines,
+  from three loose rectangles each. `tools/run_tests.sh` for
+  `tests.test_read_text`, `tests.test_archaeology` and `tests.test_arch_plan`:
+  138 tests OK. Because glyphs are shared, 1,993 readings of the recorded
+  Archaeology frames were compared before and after: 24 changed, none of them
+  a digit and none in an area the bot reads. Offline only. **The new glyphs
+  need a bot restart** (templates are cached per process).
+
 ### Agent jobs: listing one no-tap box no longer opens the whole page
 
 * **Problem.** `_check_place` kept job taps in the header and tab strip only
