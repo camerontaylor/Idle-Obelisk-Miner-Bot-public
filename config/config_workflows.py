@@ -375,8 +375,14 @@ WORKFLOWS = {
     'craft_and_buy': {
         'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps); the Buy part only with settings CRAFT_BUY_UPGRADES on',
         'enabled_default': True,
-        # Owner 2026-12-26: "Craft and buy all to 120s period" (was 300).
-        'triggers': [{'every_s': 120}],
+        # Owner 2026-12-26: "Craft and buy all to 120s period" (was 300), then
+        # "Reduce craft+buy all timer to 1m" the same evening. A pass takes
+        # 9-27 s, so at 60 s it holds the action lock 15-45% of the time (was
+        # 8-22%): deliberate, because a 2026-12-26 run that was paused for 15 of
+        # its 17.4 minutes still gained 102 levels but only 876 contracts and 14
+        # pickaxe levels -- levels accrue without the bot, contracts and
+        # upgrades do not.
+        'triggers': [{'every_s': 60}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,

@@ -46,7 +46,7 @@ class TriggerTextTests(unittest.TestCase):
         self.assertEqual(text["buff_totem"], "when bomb recharge buff started")
         self.assertEqual(text["lootbug"],
                          "when Lootbug, open Buy dialog or banked counter visible")
-        self.assertEqual(text["craft_and_buy"], "every 2 min")  # owner 2026-12-26: 300 -> 120 s
+        self.assertEqual(text["craft_and_buy"], "every 1 min")  # owner 2026-12-26: 300 -> 120 -> 60 s
 
     def test_interval_words(self):
         for seconds, text in ((30, "30 s"), (60, "1 min"), (900, "15 min"),

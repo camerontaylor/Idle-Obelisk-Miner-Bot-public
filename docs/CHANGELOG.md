@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Craft All + Buy All every 1 minute (was 2)
+
+- **Request.** Owner 2026-12-26 (~23:50): "Reduce craft+buy all timer to 1m",
+  alongside lowering the prestige level.
+- **Change.** `config/config_workflows.py` `craft_and_buy` trigger `every_s`
+  120 -> 60.
+- **Cost, measured before the change.** A pass takes 9-27 s (seven samples from
+  `bot.log`), so the workflow now holds the action lock roughly 15-45% of the
+  time instead of 8-22%. That is deliberate: a run on 2026-12-26 that was paused
+  for 15 of its 17.4 minutes still produced 102 level-ups but only 876 contracts
+  and 14 pickaxe levels against the usual ~944 and ~60, so levels accrue without
+  the bot while contracts and upgrades do not. More menu time buys the scarce
+  output with the free one.
+- **Verified.** `tests.test_econ.EconStateTest.test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor`
+  and `tests.test_dashboard_state` pass, and the interval assertion was
+  mutation-checked (restoring 120 makes it fail). Needs a restart: a workflow
+  reload re-reads `config/user_workflows.json`, which does not exist here, and
+  otherwise falls back to the already-imported module.
+- **Note on the local test run.** `tests.test_econ` run on its own reports 8
+  failures in buy-all limits and sell-bar targets. They are present on the clean
+  merge without this change and CI is green on the same code, so they are an
+  isolation artefact of running that module alone, not a regression.
+
 ### A restart pauses the bot itself: the deploy's own pause in the log (docs)
 
 - **Problem.** `obelisk-bot restart` calls `pause_bot` before stopping the
