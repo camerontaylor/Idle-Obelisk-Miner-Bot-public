@@ -593,7 +593,7 @@ class TapSeen(JobTestCase):
                      "why": "open the Idols tab"}])
         record = self.run_job(FakeGame())
         self.assertEqual(record["status"], "failed")
-        self.assertIn("only the part a read_text step saved", record["error"])
+        self.assertIn("only the part a read_text or capture step saved", record["error"])
 
     def test_a_rectangle_that_is_gone_stops_the_job(self):
         self.open_body()
@@ -2113,6 +2113,90 @@ class ReadTextValidation(unittest.TestCase):
                            "font": "medium"}])
 
 
+class CaptureRect(JobTestCase):
+    """`capture` with a rect keeps only that part of a fresh frame (4.4)."""
+
+    RECT = [700, 300, 800, 350]          # inside the Archaeology no-tap column
+
+    def run_capture(self, steps, frames=None, state=ARCH):
+        self.queue(steps)
+        game = CountingGame(state, frames or [frame(ARCH)])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            record = self.run_job(game)
+        return record, game
+
+    def test_a_rect_saves_only_that_part_and_records_it(self):
+        record, game = self.run_capture([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "price", "rect": self.RECT}])
+        self.assertEqual(record["status"], "done", record["error"])
+        kept = record["captures"][0]
+        self.assertEqual(kept["name"], "price")
+        self.assertEqual(kept["rect"], self.RECT)
+        self.assertEqual(cv2.imread(kept["path"]).shape[:2], (50, 100))
+        self.assertEqual(game.taps[0], (450, 1508))
+        self.assertTrue(any(abs(x - 167) <= 45 and abs(y - 700) <= 45
+                            for x, y in game.taps))
+
+    def test_without_a_rect_nothing_changes(self):
+        record, _game = self.run_capture([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "full"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        kept = record["captures"][0]
+        self.assertNotIn("rect", kept)
+        self.assertEqual(cv2.imread(kept["path"]).shape[:2], (1600, 900))
+
+    def test_a_capture_may_be_named_by_file_only_with_its_job(self):
+        self.assertEqual(aj._capture_ref("1226-1539-fac/05_cards.png", "capture"),
+                         "1226-1539-fac/05_cards.png")
+        for bad in ("05_cards.png", "1226-1539-fac/cards.png", "1226-1539-fac/05_cards.jpg",
+                    "1226-1539-fac/../05_cards.png", "1226-1539-fac/05_...png",
+                    "1226-1539-fac/05_a.b.png", "../05_cards.png"):
+            with self.subTest(ref=bad), self.assertRaises(ValueError):
+                aj._capture_ref(bad, "capture")
+
+    def test_capture_rect_uses_read_rect_limits_and_ignores_no_tap_boxes(self):
+        checked = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "price", "rect": self.RECT},
+            {"type": "capture", "junk": "ignored"}]})
+        self.assertEqual(checked["steps"][1]["rect"], self.RECT)
+        self.assertEqual(checked["steps"][2]["name"], "archaeology")
+        for rect in ([10, 10, 17, 20], [0, 0, 900, 400], [0, 0, 901, 100],
+                     [850, 1500, 910, 1550], [10.5, 10, 50, 50],
+                     [10, 10, 50], [10, 10, 50, 50.0]):
+            with self.assertRaises(ValueError, msg=rect) as ctx:
+                aj.validate({"by": "a", "why": "b", "steps": [
+                    {"type": "capture", "rect": rect}]})
+            self.assertIn("steps[0].rect", str(ctx.exception))
+
+    def test_a_cropped_capture_is_no_source_frame_and_a_later_full_one_is(self):
+        record, game = self.run_capture([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "part", "rect": self.RECT},
+            {"type": "tap_seen", "capture": "part", "rect": [130, 1415, 320, 1475],
+             "why": "the tab strip"}])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("only the part a read_text or capture step saved", record["error"])
+        # The full capture with the same name wins over the earlier crop: the
+        # `full_frame` lookup skips crops, as it does for read_text.
+        self.queue([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "same", "rect": self.RECT},
+            {"type": "capture", "name": "same"},
+            {"type": "tap_seen", "capture": "same", "rect": [130, 1415, 320, 1475],
+             "why": "the tab strip"}])
+        game = CountingGame(ARCH, [frame(ARCH)])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(len(record["seen_taps"]), 1)
+        self.assertEqual(len(record["captures"]), 2)
+        self.assertIn("rect", record["captures"][0])
+        self.assertNotIn("rect", record["captures"][1])
+
+
 class Gems(JobTestCase):
     def test_the_gem_count_is_recorded_around_the_job(self):
         self.queue([{"type": "capture", "name": "mine"}])
@@ -2442,6 +2526,112 @@ class Cli(unittest.TestCase):
         code, _out, _err = self.run_cli("run", handle.name)
         self.assertEqual(code, 0)
         self.assertIn(("GET", "/api/agent_jobs/1225-0951-own?wait=0"), type(self).seen)
+
+    def test_run_dry_run_prints_the_answer_and_never_submits(self):
+        answer = {"ok": True, "op": "dry_run", "valid": True, "problems": [],
+                  "warnings": [{"step": None, "text": "the job's own waits add up to 0.0s"}],
+                  "unchecked": [{"step": 3, "text": "made by this job at step 2"}]}
+        type(self).answers = {"/api/agent_jobs/probe": (200, answer)}
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--dry-run", "--why", "check it",
+            "--step", '{"type": "goto", "page": "archaeology"}')
+        self.assertEqual(code, 0, err)
+        got = json.loads(out)
+        self.assertNotIn("ok", got)
+        self.assertEqual(got["valid"], True)
+        self.assertEqual(got["unchecked"], answer["unchecked"])
+        sent = json.loads(type(self).bodies[-1][2])
+        self.assertEqual(sent["op"], "dry_run")
+        self.assertEqual(sent["job"]["steps"], [{"type": "goto", "page": "archaeology"}])
+        self.assertEqual(sent["job"]["why"], "check it")
+        self.assertNotIn("id", sent["job"])
+        self.assertEqual([path for _method, path in type(self).seen],
+                         ["/api/agent_jobs/probe"])
+
+    def test_run_dry_run_problems_exit_two_with_the_json(self):
+        answer = {"ok": True, "op": "dry_run", "valid": False,
+                  "problems": [{"step": 2, "text": "anchor is covered or not unique: "
+                                                   "matches 1.00 and 0.98 (margin 0.05)"}],
+                  "warnings": [], "unchecked": []}
+        type(self).answers = {"/api/agent_jobs/probe": (200, answer)}
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--dry-run", "--step", '{"type": "goto", "page": "cards"}')
+        self.assertEqual(code, 2)
+        self.assertEqual(err, "")
+        got = json.loads(out)
+        self.assertEqual(got["problems"], answer["problems"])
+        self.assertNotIn("ok", got)
+        self.assertEqual([path for _method, path in type(self).seen],
+                         ["/api/agent_jobs/probe"])
+
+    def test_run_dry_run_accepts_a_file_and_drops_its_id(self):
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+        answer = {"ok": True, "op": "dry_run", "valid": True, "problems": [],
+                  "warnings": [], "unchecked": []}
+        type(self).answers = {"/api/agent_jobs/probe": (200, answer)}
+        type(self).seen, type(self).bodies = [], []
+        with _tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"id": "1225-0951-own", "steps": [
+                {"type": "goto", "page": "archaeology"}]}, handle)
+        self.addCleanup(_Path(handle.name).unlink)
+        code, out, err = self.run_cli("run", handle.name, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(json.loads(out)["valid"])
+        sent = json.loads(type(self).bodies[-1][2])
+        self.assertNotIn("id", sent["job"])
+        self.assertEqual(sent["job"]["by"], "agent:" + os.environ.get("USER", "cli"))
+        self.assertTrue(sent["job"]["why"])
+
+    def test_run_dry_run_and_print_together_is_an_error(self):
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--dry-run", "--print", "--step",
+            '{"type": "goto", "page": "archaeology"}')
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("--dry-run and --print", err)
+        self.assertEqual(type(self).seen, [])
+        self.assertEqual(type(self).bodies, [])
+
+    def test_run_print_shows_the_job_without_contacting_the_bot(self):
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--print", "--step", '{"type": "goto", "page": "archaeology"}')
+        self.assertEqual(code, 0, err)
+        got = json.loads(out)
+        self.assertEqual(got["steps"], [{"type": "goto", "page": "archaeology"}])
+        self.assertEqual(type(self).seen, [])
+
+    def test_an_old_bot_without_the_dry_run_op_exits_four_and_says_restart(self):
+        for status, body in (
+                (404, {"error": "not found"}),
+                (405, {"error": "method not allowed"}),
+                (400, {"ok": False,
+                       "error": "op: expected 'read', 'find', 'unknown' or 'crop'"})):
+            type(self).answers = {"/api/agent_jobs/probe": (status, body)}
+            type(self).seen, type(self).bodies = [], []
+            code, out, err = self.run_cli(
+                "run", "--dry-run", "--step", '{"type": "goto", "page": "archaeology"}')
+            self.assertEqual(code, 4, (status, body))
+            self.assertEqual(out, "")
+            self.assertIn("dry_run", err)
+            self.assertIn("restart", err)
+            self.assertEqual([path for _method, path in type(self).seen],
+                             ["/api/agent_jobs/probe"])
+
+    def test_run_dry_run_server_error_exits_four(self):
+        for status in (500, 503):
+            type(self).answers = {"/api/agent_jobs/probe": (
+                status, {"ok": False, "error": "boom or busy"})}
+            code, out, err = self.run_cli(
+                "run", "--dry-run", "--step", '{"type": "goto", "page": "archaeology"}')
+            self.assertEqual(code, 4, status)
+            self.assertEqual(out, "")
+            self.assertIn("answered with an error", err)
+            self.assertIn("boom or busy", err)
 
     def test_a_bot_that_does_not_answer_exits_four(self):
         import io as _io

@@ -71,6 +71,42 @@ def fake_png_header(width, height):
             + struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
 
 
+class DryGame:
+    """The smallest fake game the agreement check needs: mine -> menu -> page."""
+
+    def __init__(self, page_frame, page="cards"):
+        self.page_frame = page_frame
+        self.page = page
+        self.place = "mine"
+        self.taps, self.slept = [], 0.0
+
+    def screen(self):
+        if self.place == "mine":
+            return cv2.imread(str(DATA / "currency_panel/mine_hud.png"))
+        if self.place == "main_menu":
+            return cv2.imread(str(DATA / "archaeology/main_menu.png"))
+        return self.page_frame
+
+    def tap(self, x, y):
+        self.taps.append((int(x), int(y)))
+        if self.place == "mine" and abs(x - 450) <= 45 and abs(y - 1508) <= 45:
+            self.place = "main_menu"
+        elif self.place == "main_menu":
+            if self.page == "cards" and abs(x - 167) <= 60 and abs(y - 550) <= 60:
+                self.place = "page"
+            elif (self.page == "archaeology" and abs(x - 167) <= 60
+                  and abs(y - 700) <= 60):
+                self.place = "page"
+
+    def sleep(self, seconds):
+        self.slept += float(seconds)
+
+    def io(self):
+        return {"screen": self.screen, "tap": self.tap, "sleep": self.sleep,
+                "call_workflow": lambda target: True,
+                "cancelled": lambda: False}
+
+
 class ProbeTestCase(unittest.TestCase):
     """A temporary job store with the Cards, tooltip and Upgrades fixtures."""
 
@@ -537,11 +573,413 @@ class Busy(ProbeTestCase):
                 with self.assertRaises(ap.Busy):
                     ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), [])
                 with self.assertRaises(ap.Busy):
+                    ap.dry_run({"by": "test", "why": "busy",
+                                "steps": [{"type": "goto", "page": "archaeology"}]})
+                with self.assertRaises(ap.Busy):
                     ap.load(f"{JOB}/tooltip")
         finally:
             ap._lock.release()
         path, _img = ap.load(f"{JOB}/tooltip")
         self.assertEqual(path, self.tooltip)
+
+
+class DryRun(ProbeTestCase):
+    """`dry_run`: validate a job and check its image rules with no device."""
+
+    SECTION = [50, 708, 218, 736]
+    AMBIG = [80, 923, 153, 1029]
+    FLAT = [400, 220, 480, 280]
+    FLAT_AT = [450, 250]
+    CELL = [116, 851]
+
+    def setUp(self):
+        super().setUp()
+        self.refused_frame = self.copy("04_refused.png",
+                                       "agent_jobs/cards_refused_ambiguous_rect.png")
+        self.set_captures([
+            {"name": "cards", "path": str(self.cards)},
+            {"name": "tooltip", "path": str(self.tooltip)},
+            {"name": "upgrades", "path": str(self.upgrades)},
+            {"name": "refused", "path": str(self.refused_frame)},
+        ])
+        self.card_frame = cv2.imread(str(self.cards))
+        self.upgrade_frame = cv2.imread(str(self.upgrades))
+        self.cards_ref = f"{JOB}/cards"
+        self.upgrades_ref = f"{JOB}/upgrades"
+        self.refused_ref = f"{JOB}/refused"
+
+    def job(self, steps, **fields):
+        return {"by": "test", "why": "dry run", "steps": steps, **fields}
+
+    @staticmethod
+    def tap(**fields):
+        step = {"type": "tap", "why": "a test tap"}
+        step.update(fields)
+        return step
+
+    def captures(self):
+        return json.loads((self.folder / "result.json").read_text())["captures"]
+
+    def test_acceptance_ambiguous_card_tile_refuses_and_section_label_is_valid(self):
+        for ref in (self.cards_ref, self.refused_ref):
+            with self.subTest(ref=ref):
+                result = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.tap(anchor={"capture": ref, "rect": self.AMBIG},
+                             why="a card tile that matches its neighbours")]))
+                self.assertFalse(result["valid"])
+                self.assertEqual(len(result["problems"]), 1, result)
+                problem = result["problems"][0]
+                self.assertEqual(problem["step"], 2)
+                for needle in ("covered or not unique", "1.00", "0.98", "margin 0.05"):
+                    self.assertIn(needle, problem["text"])
+                self.assertEqual(result["unchecked"], [])
+                result = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.tap(anchor={"capture": ref, "rect": self.SECTION},
+                             why="the section label")]))
+                self.assertTrue(result["valid"], result["problems"])
+                self.assertEqual(result["problems"], [])
+
+    def test_second_page_upgrades_has_a_unique_and_a_non_unique_rect(self):
+        unique = ap.dry_run(self.job([
+            {"type": "goto", "page": "archaeology"},
+            self.tap(anchor={"capture": self.upgrades_ref,
+                             "rect": [130, 1415, 320, 1475]},
+                     why="the tab strip")]))
+        self.assertTrue(unique["valid"], unique["problems"])
+        self.assertEqual(unique["problems"], [])
+        non_unique = ap.dry_run(self.job([
+            {"type": "goto", "page": "archaeology"},
+            self.tap(anchor={"capture": self.upgrades_ref, "rect": [300, 400, 340, 430]},
+                     at=[450, 150], why="a repeated row")]))
+        self.assertFalse(non_unique["valid"])
+        text = non_unique["problems"][0]["text"]
+        self.assertIn("covered or not unique", text)
+        self.assertIn("1.00", text)
+        self.assertIn("margin 0.05", text)
+
+    def test_flat_anchor_and_flat_default_verify_are_problems(self):
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": self.cards_ref, "rect": self.FLAT},
+                     why="a flat panel")]))
+        self.assertFalse(result["valid"])
+        text = result["problems"][0]["text"]
+        self.assertIn("anchor: the patch", text)
+        self.assertIn("flat", text)
+        self.assertIn("frame something with detail", text)
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(capture=self.cards_ref, at=self.FLAT_AT, why="default flat")]))
+        self.assertFalse(result["valid"])
+        text = result["problems"][0]["text"]
+        self.assertIn("verify: the default patch", text)
+        self.assertIn("flat", text)
+        self.assertIn("give a `verify` rect that includes some detail", text)
+
+    def test_missing_cropped_duplicate_and_same_job_sources(self):
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": f"{JOB}/nope", "rect": self.SECTION},
+                     why="missing capture")]))
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["problems"][0]["step"], 2)
+        self.assertIn("no capture", result["problems"][0]["text"])
+
+        crop = self.card_frame[170:410, 30:880]
+        crop_path = self.folder / "05_crop.png"
+        self.assertTrue(cv2.imwrite(str(crop_path), crop))
+        captures = self.captures()
+        captures.append({"name": "cropped", "path": str(crop_path),
+                         "rect": [30, 170, 880, 410]})
+        self.set_captures(captures)
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": f"{JOB}/cropped", "rect": self.SECTION},
+                     why="cropped source")]))
+        self.assertFalse(result["valid"])
+        self.assertIn("only the part a read_text or capture step saved",
+                      result["problems"][0]["text"])
+
+        dup_a = self.copy("06_dup_a.png", "agent_jobs/cards_arch_section.png")
+        dup_b = self.copy("07_dup_b.png", "agent_jobs/cards_arch_section.png")
+        captures = self.captures()
+        captures.extend([{"name": "dup", "path": str(dup_a)},
+                         {"name": "dup", "path": str(dup_b)}])
+        self.set_captures(captures)
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": f"{JOB}/dup", "rect": self.SECTION},
+                     why="duplicate name")]))
+        self.assertFalse(result["valid"])
+        text = result["problems"][0]["text"]
+        self.assertIn("matches more than one capture", text)
+        self.assertIn("06_dup_a.png", text)
+        self.assertIn("07_dup_b.png", text)
+        # The advice works: the file name picks one of the two.
+        for name, valid in (("07_dup_b.png", True), ("05_crop.png", False), ("09_gone.png", False)):
+            with self.subTest(file=name):
+                by_file = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.tap(anchor={"capture": f"{JOB}/{name}", "rect": self.SECTION},
+                             why="by file name")]))
+                self.assertEqual(by_file["valid"], valid, by_file["problems"])
+
+        # A crop that shares the full capture's name is skipped by the run, so
+        # it does not make the name ambiguous here either.
+        captures = self.captures()
+        captures.extend([{"name": "shared", "path": str(crop_path),
+                          "rect": [30, 170, 880, 410]},
+                         {"name": "shared", "path": str(dup_a)}])
+        self.set_captures(captures)
+        shared = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": f"{JOB}/shared", "rect": self.SECTION},
+                     why="crop with the same name")]))
+        self.assertTrue(shared["valid"], shared["problems"])
+
+        later = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": "cards", "rect": self.SECTION}, why="too early"),
+            {"type": "capture", "name": "cards"}]))
+        self.assertFalse(later["valid"])
+        self.assertEqual(later["problems"][0]["step"], 2)
+        self.assertIn("no capture 'cards' to cut the rectangle from",
+                      later["problems"][0]["text"])
+
+        never = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": "never", "rect": self.SECTION},
+                     why="never captured")]))
+        self.assertFalse(never["valid"])
+        self.assertIn("no capture 'never' to cut the rectangle from",
+                      never["problems"][0]["text"])
+
+        earlier = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            {"type": "capture", "name": "cards"},
+            self.tap(anchor={"capture": "cards", "rect": self.SECTION},
+                     why="made earlier")]))
+        self.assertTrue(earlier["valid"], earlier["problems"])
+        self.assertEqual(earlier["problems"], [])
+        self.assertEqual(len(earlier["unchecked"]), 1)
+        self.assertEqual(earlier["unchecked"][0]["step"], 3)
+        self.assertIn("made by this job at step 2", earlier["unchecked"][0]["text"])
+
+        cropped_earlier = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            {"type": "capture", "name": "small", "rect": [30, 170, 880, 410]},
+            self.tap(anchor={"capture": "small", "rect": self.SECTION},
+                     why="cropped earlier")]))
+        self.assertFalse(cropped_earlier["valid"])
+        self.assertIn("only the part a read_text or capture step saved",
+                      cropped_earlier["problems"][0]["text"])
+
+    def test_validation_errors_are_problems_with_the_right_step(self):
+        result = ap.dry_run({"by": "test", "why": "bad step", "steps": [
+            {"type": "goto", "page": "cards"},
+            {"type": "capture", "rect": [1, 2, 3]}]})
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["problems"][0]["step"], 2)
+        self.assertIn("steps[1].rect", result["problems"][0]["text"])
+        result = ap.dry_run({"why": "no by",
+                             "steps": [{"type": "goto", "page": "cards"}]})
+        self.assertFalse(result["valid"])
+        self.assertIsNone(result["problems"][0]["step"])
+        self.assertIn("by:", result["problems"][0]["text"])
+
+    def test_each_warning_and_a_job_with_none(self):
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION},
+                     why="no expect"),
+            {"type": "capture", "name": "after"}]))
+        self.assertTrue(result["valid"], result["problems"])
+        warning = next(w for w in result["warnings"] if w["step"] == 2)
+        self.assertIn("no expect", warning["text"])
+        self.assertIn("capture at step 3", warning["text"])
+        self.assertIn("dropped tap would go unnoticed", warning["text"])
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION},
+                     why="expect set", expect={"changed": [420, 120, 480, 180]}),
+            {"type": "capture", "name": "after"}]))
+        self.assertFalse(any("no expect" in w["text"] for w in result["warnings"]))
+
+        # The capture after the next goto shows another page, not this tap.
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION},
+                     why="last tap here"),
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "elsewhere"}]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertFalse(any("no expect" in w["text"] for w in result["warnings"]))
+
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(at=[450, 800], why="bare point")]))
+        self.assertTrue(result["valid"], result["problems"])
+        warning = next(w for w in result["warnings"] if w["step"] == 2)
+        self.assertIn("bare `at`", warning["text"])
+        self.assertIn("only the page marker is checked", warning["text"])
+
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "wait", "seconds": 1.5},
+            {"type": "read_text", "rect": [184, 329, 636, 449], "name": "panel"},
+            {"type": "capture", "name": "shot"}]))
+        self.assertTrue(result["valid"], result["problems"])
+        summary = next(w for w in result["warnings"] if w["step"] is None)
+        for needle in ("1.5s", "0 taps", "1 reads", "1 captures", "max_s 45s"):
+            self.assertIn(needle, summary["text"])
+
+        result = ap.dry_run(self.job([{"type": "goto", "page": "archaeology"}]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_named_tap_without_a_marker_warns_before_a_read(self):
+        read = {"type": "read_text", "rect": [184, 329, 636, 449]}
+        shot = {"type": "capture", "name": "tab"}
+        for name, after, warned in (("idols", [read], True),
+                                    ("idols", [shot, read], False),
+                                    ("idols", [{"type": "goto", "page": "cards"}, read], False),
+                                    ("stats_popup", [read], False)):
+            with self.subTest(name=name, after=[s["type"] for s in after]):
+                result = ap.dry_run(self.job([{"type": "goto", "page": "archaeology"},
+                                              {"type": "tap_named", "name": name}] + after))
+                self.assertTrue(result["valid"], result["problems"])
+                self.assertEqual([w["step"] for w in result["warnings"] if "no marker" in w["text"]],
+                                 [2] if warned else [])
+
+    def test_nothing_is_written_queued_or_run(self):
+        before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
+        before_jobs = dict(aj._jobs)
+        patches = [
+            mock.patch("features.workflows.take_lock",
+                       side_effect=AssertionError("took the action lock")),
+            mock.patch("features.workflows.queue_run",
+                       side_effect=AssertionError("queued a run")),
+            mock.patch("core.adb_helper.adb",
+                       side_effect=AssertionError("called adb")),
+            mock.patch("core.adb_helper.get_active_device",
+                       side_effect=AssertionError("asked for the device")),
+            mock.patch("core.screen_cache.adb",
+                       side_effect=AssertionError("called adb")),
+            mock.patch.object(aj, "run_one",
+                              side_effect=AssertionError("ran a job")),
+            mock.patch.object(aj, "_queue_run",
+                              side_effect=AssertionError("queued a job")),
+            mock.patch.object(aj, "submit",
+                              side_effect=AssertionError("submitted a job")),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION},
+                     why="the section label"),
+            {"type": "capture", "name": "after"}]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.folder.iterdir()})
+        self.assertEqual(aj._jobs, before_jobs)
+
+    def test_the_check_cap_lists_the_rest_as_unchecked_and_loads_once(self):
+        steps = [{"type": "goto", "page": "cards"}]
+        for index in range(45):
+            steps.append({"type": "tap_seen", "capture": self.cards_ref,
+                          "rect": self.SECTION, "why": f"strip {index}"})
+        with mock.patch("cv2.imread", wraps=cv2.imread) as imread:
+            result = ap.dry_run(self.job(steps))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertEqual(result["problems"], [])
+        self.assertEqual(len(result["unchecked"]), 5)
+        self.assertEqual([u["step"] for u in result["unchecked"]],
+                         list(range(42, 47)))
+        self.assertTrue(all("40 checks" in u["text"] for u in result["unchecked"]))
+        self.assertEqual(imread.call_count, 1)
+
+    def run_against(self, job, page, frame, name):
+        game = DryGame(frame, page=page)
+        checked = aj.validate(job)
+        record = aj._record(f"agree-{name}", checked, time.time())
+        (self.jobs / record["id"]).mkdir(exist_ok=True)
+        log = []
+        try:
+            aj._Run(record, game.io(), log.append).go()
+            return "done", None, record, game
+        except aj.JobStop as stop:
+            return "failed", str(stop), record, game
+
+    def test_the_dry_run_and_the_run_agree(self):
+        cases = [
+            ("unique-anchor-cards", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION},
+                       why="the section label")],
+             (134, 722), None),
+            ("ambiguous-anchor-cards", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": self.cards_ref, "rect": self.AMBIG},
+                       why="a card tile that matches its neighbours")],
+             None, "covered or not unique"),
+            ("flat-anchor-cards", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": self.cards_ref, "rect": self.FLAT},
+                       why="a flat panel")],
+             None, "frame something with detail"),
+            ("flat-default-verify", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              self.tap(capture=self.cards_ref, at=self.FLAT_AT, why="default flat")],
+             None, "give a `verify` rect that includes some detail"),
+            ("unique-tap-seen", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              {"type": "tap_seen", "capture": self.cards_ref, "rect": self.SECTION,
+               "why": "the section label"}],
+             (134, 722), None),
+            ("ambiguous-tap-seen", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              {"type": "tap_seen", "capture": self.cards_ref, "rect": self.AMBIG,
+               "why": "a card tile that matches its neighbours"}],
+             None, "matches in two places"),
+            ("unique-anchor-upgrades", "archaeology", self.upgrade_frame,
+             [{"type": "goto", "page": "archaeology"},
+              self.tap(anchor={"capture": self.upgrades_ref,
+                               "rect": [130, 1415, 320, 1475]},
+                       why="the tab strip")],
+             (225, 1445), None),
+            ("ambiguous-anchor-upgrades", "archaeology", self.upgrade_frame,
+             [{"type": "goto", "page": "archaeology"},
+              self.tap(anchor={"capture": self.upgrades_ref,
+                               "rect": [300, 400, 340, 430]},
+                       at=[450, 150], why="a repeated row")],
+             None, "covered or not unique"),
+            ("missing-source", "cards", self.card_frame,
+             [{"type": "goto", "page": "cards"},
+              self.tap(anchor={"capture": f"{JOB}/nope", "rect": self.SECTION},
+                       why="missing capture")],
+             None, "no capture"),
+        ]
+        for name, page, page_frame, steps, target, needle in cases:
+            with self.subTest(case=name):
+                job = self.job(steps)
+                dry = ap.dry_run(job)
+                status, error, _record, game = self.run_against(
+                    job, page, page_frame, name)
+                if needle is None:
+                    self.assertTrue(dry["valid"], dry["problems"])
+                    self.assertEqual(dry["problems"], [])
+                    self.assertEqual(status, "done", error)
+                    self.assertIn(target, game.taps)
+                else:
+                    self.assertFalse(dry["valid"])
+                    self.assertEqual(len(dry["problems"]), 1, dry)
+                    text = dry["problems"][0]["text"]
+                    self.assertIn(needle, text)
+                    self.assertEqual(status, "failed")
+                    self.assertEqual(error, text)
 
 
 class Api(ProbeTestCase):
@@ -609,6 +1047,50 @@ class Api(ProbeTestCase):
         self.assertEqual(body["cells"][0]["best"]["name"], "dirt1")
         self.assertGreater(body["cells"][0]["best"]["score"], 0.95)
 
+    def test_dry_run_answers_ok_for_valid_and_invalid_jobs(self):
+        answer = self.post({"op": "dry_run", "job": {
+            "by": "test", "why": "dry run", "steps": [
+                {"type": "goto", "page": "cards"},
+                {"type": "tap", "why": "a card tile",
+                 "anchor": {"capture": f"{JOB}/cards", "rect": [80, 923, 153, 1029]}}]}})
+        self.assertEqual(answer.status_code, 200)
+        body = answer.get_json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["op"], "dry_run")
+        self.assertFalse(body["valid"])
+        self.assertEqual(body["problems"][0]["step"], 2)
+        self.assertIn("covered or not unique", body["problems"][0]["text"])
+        answer = self.post({"op": "dry_run", "job": {
+            "by": "test", "why": "dry run", "steps": [
+                {"type": "goto", "page": "cards"},
+                {"type": "tap", "why": "the section label",
+                 "anchor": {"capture": f"{JOB}/cards", "rect": [50, 708, 218, 736]}}]}})
+        self.assertEqual(answer.status_code, 200)
+        body = answer.get_json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["valid"])
+        self.assertEqual(body["problems"], [])
+
+    def test_dry_run_validation_error_is_200_and_writes_nothing(self):
+        before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
+        before_jobs = dict(aj._jobs)
+        with mock.patch("features.workflows.queue_run",
+                        side_effect=AssertionError("queued a run")), \
+                mock.patch("features.workflows.take_lock",
+                           side_effect=AssertionError("took the action lock")):
+            answer = self.post({"op": "dry_run", "job": {
+                "by": "test", "why": "bad step", "steps": [
+                    {"type": "goto", "page": "cards"},
+                    {"type": "capture", "rect": [1, 2, 3]}]}})
+        self.assertEqual(answer.status_code, 200)
+        body = answer.get_json()
+        self.assertTrue(body["ok"])
+        self.assertFalse(body["valid"])
+        self.assertEqual(body["problems"][0]["step"], 2)
+        self.assertIn("steps[1].rect", body["problems"][0]["text"])
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.folder.iterdir()})
+        self.assertEqual(aj._jobs, before_jobs)
+
     def test_bad_requests_are_400_and_unknown_captures_are_404(self):
         good = {"op": "read", "capture": f"{JOB}/tooltip", "rect": [30, 170, 880, 410]}
         bad = [
@@ -634,6 +1116,11 @@ class Api(ProbeTestCase):
             {"op": "unknown", "capture": f"{JOB}/cards", "grid": dict(ARCH_GRID),
              "templates": [], "out": "x"},
             {"op": "unknown", "capture": f"{JOB}/cards", "grid": dict(ARCH_GRID)},
+            {"op": "dry_run"},
+            {"op": "dry_run", "job": []},
+            {"op": "dry_run", "job": {"by": "t", "why": "w",
+                                      "steps": [{"type": "goto", "page": "cards"}]},
+             "capture": f"{JOB}/cards"},
         ]
         for payload in bad:
             answer = self.post(payload)
@@ -695,14 +1182,20 @@ class Api(ProbeTestCase):
         ap._lock.acquire()
         try:
             with mock.patch.object(ap, "LOCK_WAIT_S", 0.01):
-                answer = self.post({"op": "read", "capture": f"{JOB}/tooltip",
-                                    "rect": [30, 170, 880, 410]})
+                answers = [
+                    self.post({"op": "read", "capture": f"{JOB}/tooltip",
+                               "rect": [30, 170, 880, 410]}),
+                    self.post({"op": "dry_run", "job": {
+                        "by": "test", "why": "busy",
+                        "steps": [{"type": "goto", "page": "archaeology"}]}}),
+                ]
         finally:
             ap._lock.release()
-        self.assertEqual(answer.status_code, 503)
-        body = answer.get_json()
-        self.assertFalse(body["ok"])
-        self.assertIn("probe", body["error"])
+        for answer in answers:
+            self.assertEqual(answer.status_code, 503)
+            body = answer.get_json()
+            self.assertFalse(body["ok"])
+            self.assertIn("probe", body["error"])
 
 
 class Cli(unittest.TestCase):

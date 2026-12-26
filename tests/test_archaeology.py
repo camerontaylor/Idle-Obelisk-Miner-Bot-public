@@ -104,6 +104,26 @@ class ReaderTests(unittest.TestCase):
         for key in arch.POPUP_OPTIONAL:
             self.assertNotIn(key, values)
 
+    def test_a_balance_read_in_any_frame_survives_a_later_bad_frame(self):
+        # The header ticks while the list scrolls, so a frame caught mid-redraw
+        # reads one box as "?". The walk used to keep only the LAST frame's
+        # header, so a transient in the final frame failed the whole read: on
+        # 2026-12-26 22:02 common and slot5 failed in 2 of 11 frames and read
+        # 215 and 29.50 in the other 9.
+        vals, failed = {}, {}
+        arch._merge_header(vals, failed, ({"common": 215.0, "slot5": None}, ["fragment slot5 '?'"]))
+        self.assertEqual(failed, {"slot5": "fragment slot5 '?'"})
+        arch._merge_header(vals, failed, ({"common": None, "slot5": 29.5}, ["fragment common '?'"]))
+        self.assertEqual(vals, {"common": 215.0, "slot5": 29.5})
+        self.assertEqual(failed, {})            # both read in some frame
+
+    def test_a_balance_no_frame_could_read_stays_failed(self):
+        vals, failed = {}, {}
+        for _ in range(3):
+            arch._merge_header(vals, failed, ({"common": None}, ["fragment common '?'"]))
+        self.assertEqual(vals, {})
+        self.assertEqual(failed, {"common": "fragment common '?'"})
+
     def test_popup_template(self):
         self.assertTrue(arch.popup_open(frame("popup")))
         for name in ("popup_closed", "upgrades_open", "upgrades_top", "main_menu", "mine"):
