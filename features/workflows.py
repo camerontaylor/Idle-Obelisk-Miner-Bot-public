@@ -36,6 +36,7 @@ import contextlib
 import math
 import os
 import random
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -2342,6 +2343,22 @@ _BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131)
                "infinity": (591, 1231)}
 
 
+# The Contracts page header, "Contract 988": the contract in progress, so 987 are
+# completed. Its box shrinks with the number; below three digits the box borders
+# fall inside the ROI and read as separate "?" marks. A "?" touching the number
+# is an unread digit and rejects the read.
+_CONTRACT_HEADER_ROI = (345, 116, 555, 150)
+_CONTRACT_HEADER_RE = re.compile(r"(?:\?\s+)?Contract\s+([1-9]\d*)(?:\s+\?)?")
+
+
+def _contracts_completed(img):
+    """Contracts completed this run from the Contracts page header, or None."""
+    from core import mono_text
+    text, _score = mono_text.read_line(img, _CONTRACT_HEADER_ROI, "large")
+    match = _CONTRACT_HEADER_RE.fullmatch((text or "").strip())
+    return int(match.group(1)) - 1 if match else None
+
+
 def _step_read_metrics(step: dict, wf: dict) -> bool:
     """Read numbers from the current page and record them (features/metrics.py).
     kind: "gems" (HUD, any page with the top bar; `label` adds gems_<label>,
@@ -2352,7 +2369,8 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
     gold_<label>; label "after_X" also records against the last "before_X"
     gold_from_sell (X sell) or gold_spent_X, and "after_buy_all" counts a
     Buy All pass for BUY_ALL_PASSES), "pickaxe" (Upgrades page scrolled to the top:
-    the Upgrade Pickaxe level box). Never fails; unreadable values are
+    the Upgrade Pickaxe level box), "contracts" (Contracts page: contracts
+    completed this run, `contracts_completed`). Never fails; unreadable values are
     skipped."""
     from core.digit_reader import read_fraction, read_gold, read_int
     from features import metrics
@@ -2412,6 +2430,12 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
             _log_step("[WF] read_metrics: pickaxe level unreadable", wf)
             return True
         metrics.record("pickaxe_level", f"{level[0]}/{level[1]}")
+    elif kind == "contracts":
+        completed = _contracts_completed(img)
+        if completed is None:
+            _log_step("[WF] read_metrics: contract count unreadable", wf)
+            return True
+        metrics.record("contracts_completed", completed)
     else:
         _log_step(f"[WF] read_metrics: unknown kind '{kind}'", wf)
     return True
@@ -2599,7 +2623,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden){why}", wf)
             i, row_taps = i + 1, 0
             continue
-        if stop_below_locked and not m["found"] and locked_path and find_template(
+        # The last entry needs its hidden-maxed patience first (2026-12-26):
+        # a final row the game hides at its cap looks exactly like a row below
+        # a locked badge, because the locked rows sit at the bottom of the list
+        # and are in view whenever the end of it is. See the note on the stop.
+        last_entry_waiting = i == len(entries) - 1 and hidden_maxed and not last_entry_done
+        if stop_below_locked and not last_entry_waiting and not m["found"] and locked_path and find_template(
                 gray, locked_path, roi=(rx1, ry1, rx2, ry2), threshold=0.85)["found"]:
             # Rows unlock top to bottom, so nothing below this badge can be
             # bought and scrolling further only costs drags. This sits after
@@ -2615,6 +2644,20 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             # row" at 0 scrolls, where that row had just been unlocked by the
             # tap above it. A genuinely locked row is caught accurately by the
             # `state_ == "locked"` strict stop, which reads that row's own box.
+            #
+            # `last_entry_waiting` is load-bearing for the same reason, at the
+            # other end of the list. Base Game Speed is the last entry of the
+            # contracts pass 1 and the row that pass exists to max; the game
+            # hides it at its cap, and the locked rows (Supernova and below) are
+            # in view whenever the bottom of the list is. So from 2026-12-26
+            # 11:08 every pass after the max reported "'base_game_speed_tpl' is
+            # below a locked row" instead of "not shown (maxed, hidden)". That is
+            # a stop, so `last_step_ok` was false and contracts pass 2 - the vein,
+            # Super Star Spawn and Rainbow Floor Multi rows - never ran once: zero
+            # taps on all four across both log files, 11,131 points unspent with
+            # rows costing 63-85 available. It also held the 2-minute cadence (the
+            # `defer` to 10 min is in the same branch), so each pass spent 6 drags
+            # to buy nothing.
             stop = f"'{name}' is below a locked row"
             break
         band = gray[ry1:ry2, rx1:rx2].astype(float)
@@ -2917,6 +2960,11 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     if not rows:
         _log_step("[UPGRADES] no upgrade rows read", wf)
         return True
+    # This run has an upgrade-row reading now (econ.w2_rows_unread), so the
+    # once-per-run branch in craft_and_buy stops asking for another one. It is
+    # the earlier reading that lets a later complete scan count a row the game
+    # hides at its cap, which is why one scan per run is not optional.
+    econ.note_row_scan()
     if isinstance(rows.get("w2_exp_gain"), int):
         # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
         # exp_gain step no longer runs, so the scan's reading is the source
@@ -3341,6 +3389,14 @@ def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
     # Owner 2026-12-26: the Exp Bomb waits for the strategy's Exp Gain level.
     from features import econ
     return econ.exp_bomb_gate_unmet(), False
+
+
+@condition("w2_rows_unread")
+def _cond_w2_rows_unread(cond, kind, ctx):
+    # 2026-12-26: World 2 reached and no upgrade-row scan yet this run, so the
+    # World 2 total can still account for the rows the game hides at their cap.
+    from features import econ
+    return econ.w2_rows_unread(), False
 
 
 @condition("exp_gain_rush")

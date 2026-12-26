@@ -451,16 +451,36 @@ PRESETS = {
             "bombs.order": (("exp", None), ("resource", "excess"),
                             ("veinmorph", None), ("destruct", None)),
             "bombs.park": PRESTIGE_BOMB_PARK,
-            # Exp start floor raised to 55 (2026-12-26 15:45): with the gate off
-            # and Exp permanently in excess, excess_from_floor 38 put Exp on
-            # auto-fire at floor 45 / 5 min / 64% of checks, and W2 upgrades per
-            # run fell to 153 from a 251-262 baseline - Plenty funds the bars the
-            # W2 rows cost. 55 is where the old Exp Gain gate actually opened on
-            # the healthy runs (floor 55, 10 min, 27-36%), so this keeps the
-            # proven timing without depending on a level read that can be unread.
-            # Owner 2026-12-26: "Just ensure adequate upgrades are being purchased."
+            # Start floor 55 (owner 2026-12-26 ~16:05: start the Exp Bomb only
+            # after a World 2 floor; World 2 begins at 43, so 55 satisfies it
+            # and was kept). It was first set for a reason that turned out to be
+            # wrong - the apparent fall from 251-262 to 153/155 World 2 upgrades
+            # was a counting artefact, because the mid-run row scan was reachable
+            # only through the Exp Gain gate and the total counts a row the game
+            # hides at its cap only when an earlier scan in the same run saw it
+            # (the corrected figures, 259 and 261, are inside the baseline band).
+            # The real measured cost of the early start is gold held before the
+            # prestige: 6.9e15 and 9.2e15 against 14e15-27e15. The scan now runs
+            # once a run regardless of the gate (config/config_workflows.py,
+            # econ.w2_rows_unread), so the measurement no longer disappears with
+            # it and the next comparison is on real numbers.
+            # Arm B of the Exp-start A/B (owner 2026-12-26 ~17:05: "you can run
+            # some runs starting exp earlier for comparison to some runs with
+            # full w1 plenty"). 43 is the first World 2 floor, so it is earlier
+            # than 55 and still satisfies the owner's other instruction, given
+            # to the contracts session, to start the Exp Bomb only after a World
+            # 2 floor is reached. 38 was not used for that reason.
+            #
+            # 43 is close to the full contrast despite looking timid: with the
+            # floor set to 38 the first logged Exp auto-fire was at floor 45,
+            # 42 and 42 across three runs, and floors 37-42 last ~0.9 min, so 43
+            # behaves almost like 38 minus a minute of late World 1.
+            #
+            # Arm A is from_floor=55 (the block above, kept in the history for
+            # the revert). Nothing else may change between the arms: prestige
+            # level, contracts rows and craft interval are all held fixed.
             "bombs.exp": dict(EXP_ORDER_DEFAULT, after_exp_gain=0,
-                              from_floor=55, excess_from_floor=55),
+                              from_floor=43, excess_from_floor=43),
         },
     },
     "pets": {
