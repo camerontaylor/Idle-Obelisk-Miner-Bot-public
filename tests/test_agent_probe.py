@@ -318,6 +318,15 @@ class Validation(ProbeTestCase):
         self.assertEqual(result["op"], "crop")
         self.assertEqual(decode_crop(result["crop_png"]).shape[:2], (240, 850))
 
+    def test_crop_says_when_the_rect_is_flat(self):
+        img = np.full((1600, 900, 3), 90, np.uint8)
+        img[100, 100] = 200
+        path = self.cards.with_name("05_flat.png")
+        self.assertTrue(cv2.imwrite(str(path), img))
+        self.set_captures([{"name": "flat", "path": str(path)}])
+        self.assertIs(ap.crop(f"{JOB}/flat", [200, 200, 260, 260])["flat"], True)
+        self.assertIs(ap.crop(f"{JOB}/flat", [80, 80, 140, 140])["flat"], False)
+
 
 class Unknown(ProbeTestCase):
     def test_an_empty_template_list_reports_null_best_and_spread_cells(self):
@@ -1154,6 +1163,23 @@ class Cli(unittest.TestCase):
         self.assertEqual((code, stdout), (2, ""))
         self.assertIn("created meanwhile", err)
         self.assertEqual(target.read_bytes(), b"other agent")
+
+    def test_cut_refuses_what_unknown_could_not_use(self):
+        root = self.checkout(name="repo-unusable")
+        self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("crop"))})
+        with chdir(root):
+            for rect in ("30,170,880,410", "10,100,60,561"):        # too wide, one px too tall
+                code, stdout, err = self.run_cli("probe", "j/cards", "--cut", rect, "--as", "cards/big")
+                self.assertEqual((code, stdout), (2, ""), rect)
+                self.assertIn("at most 460 px", err)
+            self.assertEqual(type(self).bodies, [])
+            code, _out, err = self.run_cli("probe", "j/cards", "--cut", "10,100,470,560", "--as", "cards/max")
+            self.assertEqual(code, 0, err)
+            self.serve({"/api/agent_jobs/probe": (200, {**self.probe_answer("crop"), "flat": True})})
+            code, stdout, err = self.run_cli("probe", "j/cards", "--cut", "80,798,153,904", "--as", "cards/flat")
+        self.assertEqual((code, stdout), (2, ""))
+        self.assertIn("one flat colour", err)
+        self.assertEqual([p.name for p in (root / "images").rglob("*.png")], ["max.png"])
 
     def test_cut_refuses_path_games_without_contacting_the_bot(self):
         root = self.checkout(name="repo-names")

@@ -317,14 +317,18 @@ def find(ref, rect):
 def crop(ref, rect):
     """Cut rect out of a capture, without matching or reading it.
 
-    Uses the same rectangle rules as read. Returns op, capture, file, rect and
-    crop_png (base64 PNG of the rect).
+    Uses the same rectangle rules as read. Returns op, capture, file, rect,
+    flat (one grey value, so useless as a template) and crop_png (base64 PNG
+    of the rect).
     """
     with _guard():
         path, img, capture = _locate(ref)
         roi = agent_jobs._read_rect(rect, "rect")
         _check_in_image(roi, img, path.name)
+        x1, y1, x2, y2 = roi
+        gray = vision.to_gray(img[y1:y2, x1:x2])
         return {"op": "crop", "capture": capture, "file": path.name, "rect": roi,
+                "flat": bool(gray.min() == gray.max()),
                 "crop_png": _crop_png(img, roi)}
 
 

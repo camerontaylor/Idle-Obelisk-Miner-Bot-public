@@ -162,7 +162,8 @@ $ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png \
 - `--cut` writes `images/NAME.png` in the checkout you are in, and a line in
   `provenance.tsv` beside it: job, capture, rectangle, date. It refuses to
   replace a file without `--force`, and refuses the live bot's checkout (branch
-  `runtime`). Commit both files.
+  `runtime`). It also refuses what `--unknown` could not use: a rectangle over
+  460 px on a side, or one of a single grey value. Commit both files.
 - Templates come from your disk (`--against DIR`), so new ones can be tried
   before they are deployed. Limits: 60 cells, 100 templates, 2 MB in all,
   and 20 million search pixels over all cells and templates (about 0.2 s): 60
@@ -478,7 +479,7 @@ ignored by git.
 | `GET /api/agent_jobs` | Pending and recent jobs |
 | `GET /api/agent_jobs/<id>?wait=25` | State; answers early when the job ends |
 | `POST /api/agent_jobs/<id>/cancel` | Cancel, also while running |
-| `POST /api/agent_jobs/probe` | `{"op": "read", "find" or "crop", "capture", "rect", "font"?}` or `{"op": "unknown", "capture", "grid", "templates"}`, at most 4 MB. 400 bad request, 404 no such capture, 503 another probe is still running |
+| `POST /api/agent_jobs/probe` | `{"op": "read", "capture", "rect", "font"?}`, `{"op": "find" or "crop", "capture", "rect"}` or `{"op": "unknown", "capture", "grid", "templates"}`, at most 4 MB. 400 bad request, 404 no such capture, 503 another probe is still running |
 | `GET /api/agent_jobs/<id>/files/<name>` | One capture; only names listed in the result |
 | `GET /api/agent_jobs/pages` | Pages, taps, readers and data ages |
 

@@ -42,6 +42,7 @@ DONE = ("done", "failed", "cancelled", "expired", "lost")
 
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
 GLYPH_DOUBT = 0.10
+CUT_MAX_SIDE = 460             # features/agent_probe.py TEMPLATE_MAX_SIZE; this file imports nothing of the bot
 
 
 def note(message):
@@ -374,6 +375,10 @@ def cmd_probe_cut(args, value):
     except ValueError as exc:
         note(f"--cut: {exc}")
         return REFUSED
+    if max(rect[2] - rect[0], rect[3] - rect[1]) > CUT_MAX_SIDE:
+        note(f"--cut: a template may be at most {CUT_MAX_SIDE} px on a side, "
+             f"got {rect[2] - rect[0]}x{rect[3] - rect[1]}")
+        return REFUSED
     try:
         name = validate_cut_name(args.as_name)
     except ValueError as exc:
@@ -406,6 +411,9 @@ def cmd_probe_cut(args, value):
     if not raw:
         note("the bot did not send a crop")
         return UNREACHABLE
+    if body.get("flat"):
+        note("--cut refused: the rectangle has one flat colour in grey, it would match every cell")
+        return REFUSED
     job = args.capture.strip().partition("/")[0]
     # The file name, not the capture's name: a job may use one name twice.
     capture = str(body.get("file") or args.capture.strip().partition("/")[2])
