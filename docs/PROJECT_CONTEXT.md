@@ -134,10 +134,13 @@ conditions read these values.
   It is a **bounded exclusive mode: the bot does not mine while it runs**, and
   it is not a watcher. `triggers: []` and off by default, so only the Run
   button starts it; it ends early on a pause, a cancel or a due prestige.
-  Every frame must prove the Digsite tab (the "Banked Seconds:" label), and a
-  frame that does not ends the session: on the Upgrades tab three of the six
-  grid columns are the stat and cost buttons. Gold crosshairs are not detected
-  yet. Details in DEVELOPMENT_NOTES "Digsite crosshairs".
+  Every frame must prove the Digsite **tab** (the "Banked Seconds:" label,
+  which only that tab draws; the tab-strip marker the rest of Archaeology uses
+  proves the page only), and a frame that does not ends the session: on the
+  Upgrades tab three of the six grid columns are the stat and cost buttons.
+  One frame authorises taps for at most `TAP_WINDOW_S` (0.25 s), so the last
+  tap of a busy frame cannot rest on a much older check. Gold crosshairs are
+  not detected yet. Details in DEVELOPMENT_NOTES "Digsite crosshairs".
 - **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the

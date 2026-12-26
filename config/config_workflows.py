@@ -2266,7 +2266,7 @@ WORKER_AUTO_SEEDS = {
 # never reach an existing install (review of PR #157). Their Auto switch
 # still comes from the saved choice, and a saved definition is left alone.
 # web/static/js/dashboard-workflow-editor-core.js mirrors this set.
-RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply",)
+RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs")
 
 
 def max_if_depth():

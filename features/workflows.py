@@ -1450,16 +1450,24 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
         return tap(int(x), int(y), jitter=3, name=name)
 
     def prestige_due():
-        return "auto_prestige" in (getattr(state, "workflows_waiting_urgent", None) or ())
+        """Any queued prestige ends the session, not only an urgent one: a
+        Run-now click queues `auto_prestige` at normal priority, so it is in
+        workflows_waiting and not in the urgent snapshot (CodeRabbit, PR
+        #193). A prestige is never delayed by this mode."""
+        waiting = (getattr(state, "workflows_waiting", None) or ())
+        urgent = (getattr(state, "workflows_waiting_urgent", None) or ())
+        return "auto_prestige" in waiting or "auto_prestige" in urgent
 
     out = arch_crosshairs.session(
         screen, tap_, sleep, lambda m: _log_step(m, wf),
         minutes=(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES),
         cancelled=_cancelled, prestige_due=prestige_due)
-    if out.get("ended_on") not in (None, "mine"):
-        _log_step(f"[XHAIR] ended on {out['ended_on']}, not the mine", wf)
     if out["taps"]:
         _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
+    if out.get("ended_on") not in (None, "mine"):
+        # Left in a menu: the run failed, whatever the session managed to tap.
+        _log_step(f"[XHAIR] ended on {out['ended_on']}, not the mine", wf)
+        return False
     return True
 
 

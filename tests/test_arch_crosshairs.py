@@ -83,28 +83,27 @@ class CrosshairTests(unittest.TestCase):
         self.assertEqual(ch.find(cv2.cvtColor(frame(DATA / "digsite_4red.png"), cv2.COLOR_BGR2GRAY)), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FakeGame:
     """Frames fed to the session in order, and every tap it sends."""
 
-    def __init__(self, frames, endless=False, tick=0.05):
+    # Like the real thing: a clock read costs nothing, a tap is ~30 ms (the
+    # input gap) and frames arrive 0.43 s apart from the shared loop.
+    def __init__(self, frames, endless=False, tick=0.005, gap=0.45):
         self.frames, self.taps, self.t, self.i = frames, [], 1000.0, 0
-        self.endless, self.tick = endless, tick
+        self.endless, self.tick, self.gap = endless, tick, gap
 
     def now(self):
         self.t += self.tick
         return self.t
 
-    def next_frame(self, after_ts):
+    def next_frame(self, after_ts, timeout=None):
         if self.i >= len(self.frames):
             if not self.endless:
                 return None, None
             self.i = 0
         img = self.frames[self.i]
         self.i += 1
+        self.t += self.gap
         return img, self.now()
 
     def tap(self, x, y, name=None):
@@ -188,7 +187,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(game.taps, [])
 
     def test_the_deadline_bounds_it_and_minutes_are_capped(self):
-        game = FakeGame([self.digsite()], endless=True, tick=1.0)
+        game = FakeGame([self.digsite()], endless=True, tick=1.0, gap=0.0)
         out = game.run(minutes=99)
         self.assertEqual(out["minutes"], ch.MAX_MINUTES)
         self.assertEqual(out["ended"], "the time was up")
@@ -240,8 +239,92 @@ class SessionTests(unittest.TestCase):
         for x, y in ((717, 710), (717, 817), (503, 924)):           # clear its own crosshairs
             other[y - 45:y + 45, x - 45:x + 45] = dirt
         self.assertEqual(ch.find(other), [])
-        game = FakeGame([full, other, other, full, other, other, full], tick=0.4)
+        game = FakeGame([full, other, other, full, other, other, full])
         out = game.run(minutes=5)
         self.assertEqual(out["missed"], 0)
         self.assertEqual(out["blacklisted"], [])
         self.assertEqual(len([t for t in game.taps if t[:2] == (503, 1031)]), 3)
+
+
+    def test_a_frame_that_arrives_during_a_pause_authorises_nothing(self):
+        """The stop conditions are checked again after the frame wait."""
+        game = FakeGame([self.digsite()] * 3)
+        real = game.next_frame
+
+        def pause_then_frame(after_ts, timeout=None):
+            img, ts = real(after_ts, timeout)
+            state_patch.__enter__()          # the owner pauses while we waited
+            return img, ts
+        state_patch = mock.patch.object(ch.state, "automation_paused", True, create=True)
+        game.next_frame = pause_then_frame
+        try:
+            out = game.run(minutes=5)
+        finally:
+            state_patch.__exit__(None, None, None)
+        self.assertEqual((game.taps, out["ended"]), ([], "paused"))
+
+    def test_a_stale_frame_stops_authorising_further_taps(self):
+        """One marker check may not cover taps made much later: the batch
+        stops once the frame is older than TAP_WINDOW_S."""
+        game = FakeGame([self.digsite()], tick=ch.TAP_WINDOW_S / 2.5, gap=0.0)
+        out = game.run(minutes=5)
+        self.assertEqual(len(game.taps), 1)      # four crosshairs are on the frame
+        self.assertEqual(out["taps"], 1)
+
+    def test_a_failed_tap_ends_the_session(self):
+        game = FakeGame([self.digsite()] * 3)
+        game.tap = lambda x, y, name=None: False
+        out = game.run(minutes=5)
+        self.assertEqual((out["ended"], out["taps"]), ("the tap failed", 0))
+        self.assertEqual(out["ended_on"], "mine")
+
+    def test_the_wait_for_a_frame_never_runs_past_the_deadline(self):
+        seen = []
+        game = FakeGame([self.digsite()], endless=True, tick=1.0, gap=0.0)
+        real = game.next_frame
+
+        def record(after_ts, timeout=None):
+            seen.append(timeout)
+            return real(after_ts, timeout)
+        game.next_frame = record
+        game.run(minutes=0.5)
+        self.assertTrue(seen)
+        self.assertLessEqual(max(seen), ch.FRAME_WAIT_S)
+        self.assertEqual(seen[-1], min(seen))     # the last wait is the shortest
+
+
+class WorkflowWiringTests(unittest.TestCase):
+    def test_the_workflow_is_restored_into_an_existing_saved_collection(self):
+        """Without this the live bot, which has a saved user_workflows.json,
+        would never see the workflow at all (CodeRabbit, PR #193)."""
+        import json
+        import tempfile
+        import config.config_workflows as cw
+        self.assertIn("arch_crosshairs", cw.RESTORED_WORKFLOWS)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            saved = {slug: wf for slug, wf in cw._DEFAULT_WORKFLOWS.items()
+                     if slug != "arch_crosshairs"}
+            (root / "config" / "user_workflows.json").write_text(json.dumps(saved))
+            with mock.patch.object(cw, "BASE_DIR", root):
+                with self.assertWarnsRegex(RuntimeWarning, "arch_crosshairs"):
+                    loaded = cw.load_workflow_definitions()
+        self.assertIn("arch_crosshairs", loaded)
+        self.assertEqual(loaded["arch_crosshairs"]["triggers"], [])
+        self.assertFalse(loaded["arch_crosshairs"]["enabled_default"])
+
+    def test_the_step_is_registered(self):
+        from features import workflows
+        self.assertIn("arch_crosshairs", workflows._STEP_EXECUTORS)
+
+    def test_the_editor_mirrors_the_restore_list(self):
+        js = (Path(__file__).resolve().parent.parent / "web" / "static" / "js"
+              / "dashboard-workflow-editor-core.js").read_text()
+        line = [l for l in js.splitlines() if "WFE_RESTORED_WORKFLOWS" in l][0]
+        for slug in ("arch_apply", "arch_crosshairs"):
+            self.assertIn(f"'{slug}'", line)
+
+
+if __name__ == "__main__":
+    unittest.main()

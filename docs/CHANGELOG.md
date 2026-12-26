@@ -103,6 +103,22 @@ Local, unversioned changes (`config/user_workflows.json`,
   session** rather than skipping the one tap.
 * **Change.** `tools/digsite_record.py` records the screen read only
   (`/api/screenshot`), for the measurements still outstanding.
+* **Review (CodeRabbit on PR #193), all addressed.** The workflow is in
+  `RESTORED_WORKFLOWS` (and the editor's mirror), or a saved
+  `user_workflows.json` - which the live bot has - would never have seen it.
+  A **queued** `auto_prestige` ends the session whatever its priority: a
+  Run-now click queues it at normal priority, so the urgent snapshot alone
+  would have let the mode delay a prestige. The stop conditions are checked
+  again after the frame wait and before every tap, the wait never runs past
+  the deadline, a frame authorises taps for at most `TAP_WINDOW_S` (0.25 s), a
+  tap that returns False ends the session, the step returns failure when it
+  does not end on the mine, the recorder uses a monotonic clock, and the
+  test module's entry point moved to the end of the file (it had been
+  skipping the session tests on direct execution). One finding was declined:
+  the marker is a **tab** check, not a page check - "Banked Seconds:" scores
+  1.0 on Digsite frames and at most 0.454 on 29 frames of the other tabs -
+  but the multi-tap window it pointed at was real and is what `TAP_WINDOW_S`
+  now bounds.
 * **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
   tests.test_digsite_record tests.test_archaeology tests.test_arch_plan
   tests.test_stuck_guard tests.test_workflow_engine tests.test_workflow_safety

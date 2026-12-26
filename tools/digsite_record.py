@@ -9,8 +9,9 @@ Standard library only.
     python3 tools/digsite_record.py --seconds 240 --name stamina_test
 
 Files: temp/digsite_record/<time>_<name>/NNNN.png and frames.jsonl with one
-line per frame: file, seconds since the start, wall clock. The time is when the
-frame was fetched; it was captured up to about 0.5 s earlier.
+line per frame: file, seconds since the start (a monotonic clock, so a system
+clock change cannot stretch or cut the run short), wall clock. The time is when
+the frame was fetched; it was captured up to about 0.5 s earlier.
 About 100 MB per minute.
 """
 import argparse
@@ -34,7 +35,7 @@ def fetch(url):
         return answer.read()
 
 
-def record(get, folder, seconds, clock=time.time, sleep=time.sleep):
+def record(get, folder, seconds, clock=time.monotonic, sleep=time.sleep, wall=time.time):
     """Save each new frame of `get()` for `seconds`. Returns (frames, errors)."""
     folder.mkdir(parents=True)
     start, last, saved, errors = clock(), None, 0, 0
@@ -52,7 +53,7 @@ def record(get, folder, seconds, clock=time.time, sleep=time.sleep):
                 name = f"{saved:04d}.png"
                 (folder / name).write_bytes(data)
                 index.write(json.dumps({"file": name, "t": round(now - start, 3),
-                                        "wall": round(now, 3)}) + "\n")
+                                        "wall": round(wall(), 3)}) + "\n")
                 index.flush()
                 saved += 1
             sleep(POLL_S)

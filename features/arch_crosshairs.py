@@ -17,7 +17,9 @@ that this cannot be undone). The risk was accepted, not removed, so the marker
 is the only thing left standing between a tab switch and spent fragments:
 **a frame that does not prove the Digsite ends the session**, and never just
 the one tap. A guard that skips a tap and carries on would quietly become no
-guard at all in exactly the case it exists for.
+guard at all in exactly the case it exists for. One frame authorises taps for
+at most TAP_WINDOW_S, so a frame with several crosshairs cannot have its last
+tap resting on a check made long before.
 
 Colour, measured on the three frames in tests/data/archaeology/digsite_*.png:
 a crosshair has 1029-1157 matching px in its cell at any spin angle, the worst
@@ -104,6 +106,11 @@ MAX_MINUTES = 15.0             # the pre-authorised data-collection hold
 ARRIVE_S = 4.0                 # for the Digsite tab to come up after its tap
 DIGSITE_TAB = (225, 1430)      # config/screens.py "archaeology" -> taps -> digsite
 FRAME_WAIT_S = 3.0             # no frame in this long: the loop stopped, end the session
+# How long a frame may authorise taps. The marker is checked once per frame and
+# then every crosshair on it is tapped, so without this the last tap of a busy
+# frame would rest on a check made much earlier. A tap is ~30 ms (the input
+# gap), so four of them fit well inside this.
+TAP_WINDOW_S = 0.25
 FRAME_MAX_AGE_S = 1.5          # older than this proves nothing about the screen now
 CELL_COOLDOWN_S = 0.6          # a tapped cell is left alone this long (a frame or two)
 MAX_CELL_MISSES = 3            # a cell whose crosshair survives this often is left alone
@@ -113,9 +120,9 @@ class SessionError(RuntimeError):
     pass
 
 
-def _default_next_frame(after_ts):
+def _default_next_frame(after_ts, timeout):
     from core import frames
-    frame = frames.wait_after(after_ts, FRAME_WAIT_S, max_age=FRAME_MAX_AGE_S)
+    frame = frames.wait_after(after_ts, timeout, max_age=FRAME_MAX_AGE_S)
     return (frame.img, frame.ts) if frame is not None else (None, None)
 
 
@@ -162,28 +169,39 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
         out["ended"] = reason
         return reason
 
+    def why_stop():
+        """The reason to end the session now, or None. Checked before the
+        frame wait, after it, and before every tap: a frame that arrived
+        while the owner paused must not authorise taps."""
+        if now() >= deadline:
+            return "the time was up"
+        if cancelled():
+            return "cancelled"
+        if getattr(state, "automation_paused", False):
+            return "paused"
+        if prestige_due():
+            return "a prestige is due"
+        return None
+
     try:
         _open_digsite(screen, tap, sleep, log, cancelled)
         log(f"[XHAIR] on the Digsite for up to {minutes:.0f} min: the bot does not mine until it is done")
         with stuck_guard.scope("arch_crosshairs"):
             while True:
-                if now() >= deadline:
-                    stop("the time was up")
+                reason = why_stop()
+                if reason:
+                    stop(reason)
                     break
-                if cancelled():
-                    stop("cancelled")
-                    break
-                if getattr(state, "automation_paused", False):
-                    stop("paused")
-                    break
-                if prestige_due():
-                    stop("a prestige is due")
-                    break
-                img, ts = next_frame(last_ts)
+                # Never wait past the deadline for a frame.
+                img, ts = next_frame(last_ts, min(FRAME_WAIT_S, max(0.0, deadline - now())))
                 if img is None:
                     stop("no fresh frame")
                     break
                 last_ts, out["frames"] = ts, out["frames"] + 1
+                reason = why_stop()
+                if reason:
+                    stop(reason)
+                    break
                 if not on_digsite(img):
                     stop("the Digsite tab is not showing")
                     break
@@ -198,6 +216,12 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     del tapped_at[cell]
                     misses.pop(cell, None)
                 for hit in hits:
+                    if now() - ts > TAP_WINDOW_S:
+                        break               # this frame is too old to prove the screen now
+                    reason = why_stop()
+                    if reason:
+                        stop(reason)
+                        break
                     cell = (hit.col, hit.row)
                     if misses.get(cell, 0) >= MAX_CELL_MISSES:
                         continue
@@ -212,12 +236,16 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                             log(f"[XHAIR] cell ({hit.x}, {hit.y}) kept its crosshair "
                                 f"{MAX_CELL_MISSES} times: leaving it alone")
                             continue
+                    if not tap(hit.x, hit.y, name="arch_crosshair"):
+                        stop("the tap failed")   # the input is broken: do not keep firing
+                        break
                     out["seen"] += 1
-                    tap(hit.x, hit.y, name="arch_crosshair")
                     tapped_at[cell] = now()
                     out["taps"] += 1
                     log(f"[XHAIR] tap tapped at ({hit.x}, {hit.y}) cell {cell} {hit.px} px: "
                         f"frame captured {ts:.3f}, tap sent +{now() - ts:.3f}s")
+                if out["ended"]:
+                    break
     except SessionError as exc:
         stop(str(exc))
     finally:
