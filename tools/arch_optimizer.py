@@ -302,13 +302,28 @@ def line(label, stats, r, upgrades=None):
             f"stage {r['floor']:.2f} >{MAX_FLOOR} {r['reach']:.2%} max {r['top']}")
 
 
+def _steps(hi, step):
+    """0, step, 2*step ... up to `hi`, with `hi` itself always included.
+
+    The endpoint matters because the caps are not all even: without it a
+    step-2 grid stops Perception and Intellect at 24, every sampled stat is
+    then even, and Luck - which takes the remainder - can only ever be even
+    too. At 60 points that silently excludes every Luck-25 split, which is
+    all of the good ones, and at the 175-point cap it leaves the grid empty
+    (CodeRabbit on PR #181)."""
+    out = list(range(0, hi + 1, step))
+    if hi >= 0 and (not out or out[-1] != hi):
+        out.append(hi)
+    return out
+
+
 def grid(points, step=1):
-    """Every split of `points`, or every `step`-th one (Luck takes the
-    remainder, so a coarse grid still reaches the cap boundary)."""
-    for s in range(0, min(CAP['Str'], points) + 1, step):
-        for a in range(0, min(CAP['Agi'], points - s) + 1, step):
-            for p in range(0, min(CAP['Per'], points - s - a) + 1, step):
-                for i in range(0, min(CAP['Int'], points - s - a - p) + 1, step):
+    """Every split of `points`, or a `step`-spaced sample of them (Luck takes
+    the remainder; see _steps for why the cap endpoints are in the sample)."""
+    for s in _steps(min(CAP['Str'], points), step):
+        for a in _steps(min(CAP['Agi'], points - s), step):
+            for p in _steps(min(CAP['Per'], points - s - a), step):
+                for i in _steps(min(CAP['Int'], points - s - a - p), step):
                     luck = points - s - a - p - i
                     if luck <= CAP['Luck']:
                         yield dict(Str=s, Agi=a, Per=p, Int=i, Luck=luck)

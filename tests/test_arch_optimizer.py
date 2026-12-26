@@ -20,9 +20,18 @@ class GridTests(unittest.TestCase):
         self.assertTrue({fmt(b) for b in grid(12, 2)} <= full)
 
     def test_a_coarse_grid_still_reaches_the_luck_cap(self):
-        # Luck takes the remainder rather than its own step, so the boundary
-        # where Luck is capped stays in the grid.
+        # Luck takes the remainder, but that is not enough on its own: with an
+        # even point total and every stat stepping by 2, the remainder is even
+        # too and Luck 25 - which every good split uses - is never sampled.
+        # The cap endpoints in the sample are what keep it reachable
+        # (CodeRabbit on PR #181). An odd total hides this, so test an even one.
+        self.assertTrue(any(b['Luck'] == 25 for b in grid(60, 2)))
         self.assertIn('0/0/0/0/25', {fmt(b) for b in grid(25, 2)})
+
+    def test_the_coarse_grid_of_the_fully_capped_build_is_not_empty(self):
+        # 175 points is every cap at once; it has exactly one split, and a
+        # coarse grid that dropped the odd caps returned nothing at all.
+        self.assertEqual([fmt(b) for b in grid(175, 2)], ['50/50/25/25/25'])
 
     def test_a_coarse_grid_is_much_smaller(self):
         self.assertLess(len(list(grid(30, 2))), len(list(grid(30))) / 4)

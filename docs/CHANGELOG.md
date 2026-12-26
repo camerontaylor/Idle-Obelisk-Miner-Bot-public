@@ -35,6 +35,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   already within 1.3% of. No split passes stage 44 in more than 2 runs of
   20,000, so the record is damage-limited now, not split-limited. Tables and
   the reasoning in [ARCHAEOLOGY.md](ARCHAEOLOGY.md), "Level 60, Stage 44".
+* **Review.** CodeRabbit found that the coarse grid dropped each stat's cap
+  endpoint, so a step-2 grid of an even point total sampled only even Luck
+  values and never Luck 25 - which every leading split uses - and the
+  175-point grid came out empty. Confirmed by reproducing both before fixing
+  (`_steps()`); the 60-point step-2 grid grew 28,491 -> 30,802 splits. The
+  leaders above are unaffected: they come from the exhaustive pass, and the
+  coarse grid is now a strict superset of the one that reproduced them.
 * **Verified.** The calibrated profile reproduces 21 of 22 comparable popup
   values exactly (Atk Speed is a display convention, see
   [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)), and its predicted legendary

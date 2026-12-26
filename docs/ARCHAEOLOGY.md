@@ -1314,7 +1314,16 @@ grid. `--step 2 --radius 2 --refine-runs 200` ran the same question in
   than an exhaustive pass at 15 runs, which is worth more than the enumeration
   it skips.
 
-A step-2 grid alone would be wrong - the response surface has damage
+One trap found by review (CodeRabbit on PR #181): a coarse grid must include
+each stat's cap endpoint. The caps are not all even, so stepping by 2 stops
+Perception and Intellect at 24, every sampled stat is then even, and Luck -
+which takes the remainder - can only be even too, silently excluding every
+Luck-25 split. Those are all of the good ones. At the 175-point cap the grid
+came out empty. Fixed in `_steps()`; the step-2 grid at 60 points went from
+28,491 splits to 30,802, so the figures above (measured before the fix) are
+for a strict subset of what it now searches.
+
+A step-2 grid alone would also be wrong - the response surface has damage
 breakpoints (a block dying in 4 hits instead of 5 is a 25% step, see level 34
 and 36 above), and a coarse sample can straddle one. `--radius` is what buys
 that back: it re-walks every split within R single-point moves of each leader
