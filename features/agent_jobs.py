@@ -25,6 +25,7 @@ prints. The newest JOBS_KEPT jobs are kept.
 import json
 import os
 import re
+import secrets
 import shutil
 import threading
 import time
@@ -47,6 +48,7 @@ MAX_FRAMES = 12                      # scroll_capture frames
 JOBS_KEPT = 200
 BYTES_KEPT = 500 * 1024 * 1024
 ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
+ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
 RUNNING_STATES = ("queued", "running")
 
@@ -550,7 +552,30 @@ def _prune():
 def new_id(now=None):
     now = time.time() if now is None else now
     stamp = time.strftime("%m%d-%H%M", time.localtime(now))
-    return f"{stamp}-{os.urandom(2).hex()[:3]}"
+    return f"{stamp}-{''.join(secrets.choice(ID_CHARS) for _ in range(3))}"
+
+
+def _unused_id():
+    """An id no job has, in memory or on disk. Call with _lock held."""
+    while True:
+        job_id = new_id()
+        if job_id not in _jobs and not _job_dir(job_id).exists():
+            return job_id
+
+
+def _same_job(job_id, checked):
+    """Is `checked` the job stored under this id? A repeated POST is; a second
+    job whose random id happens to match is not, and must not be answered with
+    the first one's result. An unreadable job.json counts as the same: the id is
+    taken and nothing runs."""
+    record = _jobs.get(job_id)
+    if record is not None:
+        return record["job"] == checked
+    try:
+        stored = json.loads((_job_dir(job_id) / "job.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return stored == json.loads(json.dumps(checked))
 
 
 def switched_off():
@@ -573,20 +598,25 @@ def switched_off():
 def submit(job, job_id=None):
     """Validate, store and queue a job. Returns its public record.
     ValueError means nothing was stored. The caller chooses the id, so a
-    repeated POST of the same id answers with the job already queued."""
+    repeated POST of the same id answers with the job already queued. An id
+    that belongs to a different job is refused."""
     _recover()
     checked = validate(job)
     off = switched_off()
     if off:
         _fail(off + "; ask the owner to switch it on")
-    job_id = str(job_id or new_id()).strip().lower()
-    if not ID_RE.match(job_id):
+    job_id = str(job_id or "").strip().lower()
+    if job_id and not ID_RE.match(job_id):
         _fail("id: expected the form 1225-0951-k3f")
     now = time.time()
     with _lock:
+        job_id = job_id or _unused_id()
+        stored = _stored_result(job_id) if job_id not in _jobs else None
+        if (job_id in _jobs or stored is not None) and not _same_job(job_id, checked):
+            _fail(f"id: {job_id} already belongs to a different job; "
+                  "submit again with another id, or without one")
         if job_id in _jobs:
             return _public(_jobs[job_id])
-        stored = _stored_result(job_id)
         if stored is not None:
             # The same id after a restart: answer with what it did, never run
             # it a second time (CodeRabbit).

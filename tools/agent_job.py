@@ -27,6 +27,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
 import time
@@ -90,7 +91,8 @@ def ask(url, path, allow=(), **kwargs):
 
 
 def new_id():
-    return time.strftime("%m%d-%H%M") + "-" + os.urandom(2).hex()[:3]
+    chars = "0123456789abcdefghijklmnopqrstuvwxyz"
+    return time.strftime("%m%d-%H%M") + "-" + "".join(secrets.choice(chars) for _ in range(3))
 
 
 # ------------------------------------------------------------------ commands

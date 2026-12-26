@@ -512,7 +512,9 @@ Details the implementer must get right:
 - **After a bot restart** a job that had not finished is marked `lost`, not run
   again: `submit` writes `result.json` as soon as it queues, so the file's own
   status decides, not its existence. A repeated submit of an id that already
-  ran answers with what it did.
+  ran answers with what it did. If the id belongs to a *different* job, the
+  submit is refused: two random ids can match, and the second agent would
+  otherwise read the first one's answer.
 - **The workflow's Auto switch is the off switch** for the whole mechanism, so
   `agent_jobs` reads it itself: a feature-origin trigger does not pass the
   engine's Auto check. Off refuses a new job at submit (the agent sees the
