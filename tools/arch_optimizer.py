@@ -17,8 +17,9 @@ file, both before the command; written by the bot's
 "Archaeology: read stats" workflow, features/archaeology.py) replaces
 ARCH_LEVEL, MAX_FLOOR, UPGRADES and CURRENT below with what the bot read;
 AXOLOTL, BLOCK_BONKER, ARCH_ABILITY_CARD and CARDS stay hand-set (--game-cards
-takes the read's card levels, which are positional and currently wrong). `check` then also compares the engine's stats
-with the stats popup values read.
+takes the read's card levels, now named by art in features/archaeology.read_cards;
+reads from before that change are refused). `check` then also compares the
+engine's stats with the stats popup values read.
 
 Builds are Str/Agi/Per/Int/Luck. Offline analysis only: no ADB, no bot imports.
 """
@@ -103,6 +104,8 @@ AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: pop
 # card's position does not give its name and must be re-read, not counted.
 # The taps that pinned it: position 12 "Polychrome Tier 1 Legendary Arch
 # Card", 13 "Standard Tier 2 Legendary", 15 "Standard Tier 2 Mythic".
+# features/archaeology.read_cards now names cards by their art (cut templates);
+# old read files carry positional names and are refused by --game-cards.
 # Before this read the profile carried 7 cards and silently treated the other
 # 8 as absent, which understated deep-block kill speed badly: adding them
 # moved the best depth split from 0.22% of runs past stage 44 to 28.6%.
@@ -139,11 +142,13 @@ GAME_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 
 def profile_from_game(path, use_cards=False):
     """(profile dict, notes) from the bot's Archaeology read. The profile holds
-    only the values that were read; the hand-set ones stay for the rest."""
+    only the values that were read; the hand-set ones stay for the rest.
+    use_cards refuses a read written before cards were named by art."""
     import json
     with open(os.path.expanduser(path)) as fh:
         data = json.load(fh)
     prof, notes = {}, []
+    named_by_art = bool(data.get('cards_named_by_art'))
     if data.get('arch_level') is not None:
         prof['ARCH_LEVEL'] = int(data['arch_level'])
     if data.get('highest_stage') is not None:
@@ -166,11 +171,17 @@ def profile_from_game(path, use_cards=False):
             notes.append('stage 17+ rows read: ' + ', '.join(
                 f"{row} {LATE_ROWS[row][2].split(' (')[0]} {lv}/{LATE_ROWS[row][1]}" for row, lv in late.items()))
     cards = {k: int(v) for k, v in (data.get('cards') or {}).items() if v is not None}
+    if use_cards and not named_by_art:
+        raise ValueError("this read file predates cards named by art (no cards_named_by_art marker); "
+                         "its card names are positional. Run the Archaeology read again before --game-cards")
     if cards and use_cards:
         prof['CARDS'] = cards
     elif cards:
-        notes.append("the read's card levels are ignored (positional, and the row's order is "
-                     'dirt1, dirt2, com1, com2, ...); CARDS stays hand-set. --game-cards uses them')
+        if named_by_art:
+            notes.append("the read's card levels are ignored; CARDS stays hand-set. --game-cards uses them")
+        else:
+            notes.append("old read: its card names are positional and ignored; CARDS stays hand-set. "
+                         "--game-cards refuses this file; run a new read")
     if data.get('split'):
         prof['CURRENT'] = {k: int(v) for k, v in data['split'].items()}
     prof['READ_ON'] = f"{data.get('read_at', '?')} (game)"
@@ -402,7 +413,7 @@ def main():
     ap.add_argument('--from-game-path', default=None, metavar='PATH',
                     help='like --from-game, from another read file')
     ap.add_argument('--game-cards', action='store_true',
-                    help="use the read's card levels (positional; wrong since the row grew past 4 cards)")
+                    help="use the read's card levels (named by art; old positional reads are refused)")
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
@@ -433,7 +444,10 @@ def main():
     prof, popup = None, {}
     game_file = args.from_game_path or (GAME_FILE if args.from_game else None)
     if game_file:
-        prof, popup, notes = profile_from_game(game_file, args.game_cards)
+        try:
+            prof, popup, notes = profile_from_game(game_file, args.game_cards)
+        except ValueError as exc:
+            ap.error(str(exc))
         print(f"profile from {game_file}:")
         for note in notes:
             print(f"  note: {note}")
