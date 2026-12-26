@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### CI tests only Python 3.13 unless asked for more
+
+- Owner 2026-12-26: disable the CI Python versions we do not use, keep the
+  capability. Pushes and PRs now run one job, Python 3.13 (the live bot's).
+- All of 3.10, 3.13 and 3.14: tick `all_pythons` on a manual run, or
+  `gh workflow run tests.yml --ref BRANCH -f all_pythons=true`.
+- Limit: Python 3.10 is still the documented minimum, but a change that breaks
+  3.10 or 3.14 no longer fails a PR.
+- No bot change, no restart needed.
+
 ### Archaeology: setting the stat split read as a stuck click
 
 * **Problem.** The 16:32 `arch_apply` run moved the split from 12/7/18/0/25 to
