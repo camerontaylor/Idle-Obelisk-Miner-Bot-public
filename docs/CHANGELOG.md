@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### Two run-statistics findings: a systematic prestige lag, and an Exp stock that only looks like it is draining (docs)
+
+- **Prestige lag, systematic.** `hindsight best` in the `[RUN]` line was 84-93%
+  on 14 of 14 runs (mean ~88%): every run continues ~1.2 min after its target
+  level is reached. Measured cause: `prestige_check` is a step inside
+  `auto_prestige` (`every_s: 60`), whose realised gaps were median 70 s / mean
+  83 s because `_next_due` is computed at completion. The shortfall is one
+  interval. `every_s: 30` would recover ~35-40 s per 8.6 min run (~7% more
+  cycles/h) against twice the level reads. **Not deployed** -- the owner has
+  moved three prestige knobs in two days and this is their weighting to set;
+  recorded in `docs/DEVELOPMENT_NOTES.md` as a proposal.
+- **Exp stock is not draining.** `gained` is derived (`end - start + fired`),
+  so a run can read `fired ~316, gained ~0`. Two adjacent runs implied a
+  13/min drain and exhaustion in ~31 h. Over all 14 runs the slope is
+  +0.24/min, r = +0.08, mean 24,684, range 24,489-24,916, stdev 116 -- an
+  equilibrium. The two-point form of the grouping error already recorded under
+  "correlate before grouping".
+- **Checked and clear:** `min_run_s` is 300 since the owner's 2026-12-26
+  change and runs are 8.4-10.3 min, so the 5-minute floor they asked to be
+  told about is not binding.
+- **Verified:** figures from `tools/run_review.py` and the `[RUN]` lines of
+  bot.log 00:15-02:12; cadence from the `[WF] prestige_check` gaps; no bot
+  change made, so nothing to verify live.
+
 ### The CHANGELOG marker check missed one of the six marker forms (docs)
 
 - **Problem:** `AGENTS.md` told everyone to end a CHANGELOG resolution with

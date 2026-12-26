@@ -3523,6 +3523,37 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Every run ends about one `auto_prestige` interval after its target level is
+  already reached (measured 2026-12-27, **owner decision, not deployed**). The
+  `[RUN]` line's `hindsight best` shortfall is systematic, not noise: 14 of 14
+  runs that night realised 84-93% of it, mean ~88%, so each run continues
+  ~1.2 min past the point where its target level was reached. Cause measured
+  rather than guessed: `prestige_check` is a step inside the `auto_prestige`
+  workflow (`config/config_workflows.py`, order 70), which has `every_s: 60`;
+  realised gaps were median 70 s, mean 83 s, because `_next_due` is computed at
+  completion so `every_s` is a gap between passes, not a cadence. The ~72 s
+  shortfall is one interval. Halving `every_s` to 30 would recover roughly
+  35-40 s per 8.6 min run, about 7% more prestige cycles per hour, against
+  twice as many level reads and their lock time.
+  Not changed, deliberately: the owner moved three prestige knobs in two days
+  (`at_level` 200 -> 190 -> 185, `min_run_s` 600 -> 300), so this is the
+  weighting they are actively steering; the tail minutes are not pure waste
+  because they still complete contracts, although r(minutes, contracts
+  surplus/min) = -0.89 says they are the least contract-productive minutes;
+  and prestige is the safety-critical path, where 7% does not justify
+  pre-empting the owner. Checked and clear while measuring this: `min_run_s`
+  is 300 and runs are 8.4-10.3 min, so the floor the owner asked to be told
+  about is not binding.
+
+- Exp bomb stock is in equilibrium, and adjacent runs will suggest otherwise
+  (2026-12-27). `[RUN]`'s `gained` is derived (`end - start + fired`), not
+  measured, so a run can report `fired ~316, gained ~0`. Two adjacent runs
+  implied a 13/min drain and exhaustion in ~31 h; across all 14 runs of the
+  night the slope is +0.24/min (r = +0.08) around a mean of 24,684 with range
+  24,489-24,916 and stdev 116. Read the series, never two runs: this is the
+  two-point form of the grouping error recorded under "Reading run statistics:
+  correlate before grouping".
+
 - Archaeology rows at stages 28 and 30 have no entry (live saturn,
   2026-12-25): the account reached highest stage 32, and two upgrade rows
   appeared that `features/archaeology.ROWS` does not know — "Super Crit
