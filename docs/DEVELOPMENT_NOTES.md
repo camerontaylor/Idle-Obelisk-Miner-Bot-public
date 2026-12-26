@@ -3599,6 +3599,39 @@ grouped into tracks: tap on the first detection, retap a track still seen
   twice in ten runs, and the bomb count five times in one window where the
   readings alternate between the true and the misread family.
 
+  The Exp count's asset is identified, and three plausible explanations for it
+  are false -- check these before re-deriving them. The count is read with font
+  `cnt` (`read_int(img, (cx-38, cy+22, cx+42, cy+46), "cnt")`,
+  `features/workflows.py:2398` and `:3534`, `features/floors.py:862`), so the
+  set is `images/digits/cnt/`, which holds exactly ONE template per digit for
+  white/green counts plus a second variant for 3, 4, 5 and 7 in the yellow
+  (capped) set. (1) It is not `images/digits/panel/`: `panel` is not in
+  `_FONTS`, and `_templates` keys a class by `p.stem.split("_")[0]`, so every
+  `g_5_*.png` there collapses into one class `"g"` -- counting those files
+  measures nothing. (2) `_classify`'s `abs(tw - w) > 2` size gate does not
+  exclude the right class: in `panel/` every class is exactly 14x24, and in
+  `cnt/` the 3 and 5 differ by 1 px. The correct class is evaluated and loses
+  on score. (3) "That digit had never been a 5" is false: 1,023 readings with a
+  leading 5 (5,xxx, from 2026-12-17) and 686 readings of 15,xxx on 2026-12-23
+  all read correctly. What is new is a 5 preceded by a 2. Unfalsified, not
+  established: segmentation is by ink columns and the classes differ in width
+  (8 px for 0,1,5,8,9 and 9 px for 2,3,4,6,7), so a 5 after a 9 px `2` may be
+  clipped where a 5 after an 8 px `1` is not. `read_text` returns None if any
+  glyph scores below 0.8, so the wrong 3 scored >= 0.8 and a new 5 template
+  must beat that score, not merely exist.
+
+  The misread is its own capture trigger (the Archaeology analyser,
+  2026-12-27): a frame whose count ROI reads 23,0xx is a frame whose pixels are
+  25,0xx, so saving on that condition is deterministic. Two caveats found while
+  checking it: the ROI returns a plausible number on non-panel screens too
+  (12996 on `floor_scr.png`, 13248 on `game_scr.png`), so a capture must gate
+  on the panel being open (`floors.BOMB_OPENED` in `floors.BOMB_TOGGLE_ROI` at
+  0.85) exactly as the bot does; and the `temp/autofire_unconfirmed_*.png`
+  debug frames are written only on an unconfirmed toggle, far too rarely to
+  serve as a source. There is no hurry: the stock oscillates 24.5k-25.0k every
+  run and trends up over days, so the window now reopens once per run rather
+  than closing.
+
 - Archaeology rows at stages 28 and 30 have no entry (live saturn,
   2026-12-25): the account reached highest stage 32, and two upgrade rows
   appeared that `features/archaeology.ROWS` does not know — "Super Crit
