@@ -102,6 +102,16 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   known; read as gilded by the frame); f031 showed "Gilded Tier 1 Epic Arch
   Card" (the fourth card) and f032 "Polychrome Tier 1 Dirt Arch Card" (the first).
 
+**The card levels `arch_read` saves are labelled wrongly since the row grew
+(open, found 2026-12-26).** `read_cards` names cards by position (`CARD_X`,
+`CARD_NAMES` in `features/archaeology.py`), but the row now holds 15 cards:
+the slots it calls com1, rare1 and epic1 show Dirt II, Dirt III and Common I.
+It reports no failure. On the 2026-12-26 frame the levels still came out right
+(all rainbow) by coincidence. `tools/arch_optimizer.py` ignores these values
+unless `--game-cards` is passed; do not pass it, and check a level against a
+capture before using it. The fix, naming cards by their art, is planned in
+Agent Jobs v2.
+
 ### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
 
 - The cart button at about (837,48) on the mine opens the "Currencies" panel

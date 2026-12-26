@@ -44,13 +44,17 @@ frame it in a rectangle from your last capture:
 
 ```bash
 python3 tools/agent_job.py look archaeology \
-    --seen "1225-0951-k3f/archaeology:340,620,620,760 the row I was reading"
+    --seen "1225-0951-k3f/archaeology:480,1375,570,1425 the Idols tab"
 ```
 
 The bot taps it only if that rectangle is still there and is the only one of
 its kind on the screen. Frame enough to tell it from its neighbours: a row cut
 out bare looks exactly like the row below it and is refused. Add `@x,y` inside
 the rectangle to tap somewhere other than its centre.
+
+Except on Cards, only a page's header and tab strip can be tapped this way:
+the body of every other page is locked until someone has checked its buttons
+on every tab and marked it `mapped` in `config/screens.py`.
 
 ## 3. Read the answer
 
