@@ -379,6 +379,10 @@ it, and an exit path can be skipped by a failure or a yield.
   somewhere else must name that region: `expect: {"changed": [tooltip
   rect]}`, or an anchor-relative rect. `--dry-run` warns when a tap step on a
   page known to answer elsewhere takes the default.
+  **Built 2026-12-26, without a default region**: the default described above
+  calls a working card tap dropped, so a tap without `expect` reports `effect:
+  "not checked"` instead. A change is 30 pixels or more, not a share of the
+  region: rare2 and rare3 differ in one digit, 0.05 % of the tooltip.
 - **`wait_until`** — a predicate plus timeout, sharing §4.5's predicates.
 - **`dismiss`** — `ui_nav.locate` never taps an unknown screen, so this is
   defined as a **per-page safe point in `config/screens.py`**, confirmed by
