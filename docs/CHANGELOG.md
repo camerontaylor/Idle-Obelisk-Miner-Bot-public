@@ -23,7 +23,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   one button by design. Spotted by the automator; the run itself completed
   `ok` and nothing was lost, but in `act` mode the guard would abort a
   legitimate split change.
-* **Change** (`COMMIT`, PR #PR). `apply_split()`'s tap loop runs inside
+* **Change** (`98eff9f3`, PR #184). `apply_split()`'s tap loop runs inside
   `stuck_guard.scope("arch_split")`, and that scope joins `EXCLUDED_SCOPES`
   beside `buy_rows`. The loop is bounded by `STAT_TAP_BUDGET` and every tap is
   confirmed by re-reading the split, so the repetition is the design rather
