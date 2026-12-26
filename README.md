@@ -240,7 +240,7 @@ Images survive browser and bot restarts until acknowledged. They live in `temp/n
 
 ## Requirements
 
-- **Windows** with Python **3.10+**. Python 3.10–3.13 is the existing setup recommendation. Windows CI includes Python 3.10, 3.13 and 3.14; this does not imply every interpreter/package combination or real-game setup has been tested.
+- **Windows** with Python **3.10+**. Python 3.10–3.13 is the existing setup recommendation. Windows CI runs Python 3.13 by default, and 3.10 and 3.14 only on request (`all_pythons`); this does not imply every interpreter/package combination or real-game setup has been tested.
 - **ADB** from the emulator or on `PATH`.
 - Idle Obelisk Miner in an Android emulator; primary targets are **MEmu Android 9** and **MuMu Android 12**.
 - Packages from [`requirements.txt`](requirements.txt), including Flask, Flask-SocketIO, OpenCV, Pillow and tray integration.
