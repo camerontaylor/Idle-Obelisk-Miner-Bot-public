@@ -136,10 +136,11 @@ outcome: `step`, `type`, `name`, `found` (true, false or null), `matched`
 capture and the job goes on. `found: false` (`absent`, or `end_of_list` when
 `from_end` and `covered` are both true) means the list was seen to its end: the
 job ends `done` and later steps do not run. `found: null` (`no_movement`,
-`max_drags`, or `end_of_list` without `from_end` and `covered`) ends it
+`max_drags`, `end_of_list` without `from_end` and `covered`, or any miss after a
+near match, see `nearest` [below](#scroll_until)) ends it
 `inconclusive`, never `done`, because "not seen" must not read as "not
 there"; the last frame is saved. `absent` is the caller's own statement and
-stays false/done regardless of coverage.
+is false/done regardless of coverage, unless a near match came before it.
 
 A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
 (true, false, or null when the page has no scrollbar or no thumb was seen),
@@ -446,7 +447,7 @@ not recorded then; `moves` and the gap frames below are there for that.
   sprite, and look at the saved frame before you rely on a hit.
 
 Each result also has `moves`, one entry per drag in order: how far the list moved
-in px, 0 when it did not move, null when that could not be measured. The first pair
+in px, 0 when the pixels show no movement, null when that could not be measured. The first pair
 of frames that may have skipped something (not measured, not forward, or too far)
 is saved as `<name>-gap-before` and `<name>-gap-after`.
 

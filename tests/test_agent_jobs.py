@@ -3720,6 +3720,24 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(record["results"][0]["moves"], [None, 300, None])
         self.assertEqual(len(record["captures"]), 3)
 
+    def test_a_small_move_under_the_same_thumb_is_no_zero(self):
+        top = self.paste(self.cards, "cards_mid")
+        near = self.shifted(top, "cards", "cards_mid", 7)          # 1 px of thumb or less
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([top], state=CARDS, up_frames=[near, near]),
+            self.until(name="scan"), captures={"label": self.nowhere})
+        self.assertEqual(record["results"][0]["moves"], [7, 0])
+        # Too small to hide anything, so no gap frames either.
+        self.assertIs(record["results"][0]["covered"], True)
+        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        # Second input class: the thumb stays, but the pixels do not say how far.
+        other = self.paste(self.section, "cards_mid", shift=0)
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([top], state=CARDS, up_frames=[other]),
+            self.until(name="scan", max_drags=1), captures={"label": self.nowhere})
+        self.assertEqual(record["results"][0]["moves"], [None])
+        self.assertIs(record["results"][0]["covered"], True)       # the thumb bounds it
+
     def test_the_scrollbar_thumb_settles_an_ambiguous_move_on_cards(self):
         # Job 1227-0554-h9d's real pair: 502 px, with -400 px supported too.
         # The thumb moved 540 -> 617, so the move is measured and the pair
@@ -4547,6 +4565,20 @@ class ScrollUntilValidation(unittest.TestCase):
                         aj.validate(job)
                     else:
                         with self.assertRaisesRegex(ValueError, "already a capture name"):
+                            aj.validate(job)
+
+    def test_a_later_capture_cannot_take_the_name_of_a_gap_frame(self):
+        rect = [50, 708, 218, 736]
+        for later in ({"type": "capture"}, {"type": "read_text", "rect": rect}):
+            for name, ok in (("scan-gap-before", False), ("scan-gap-after", False),
+                             ("scan-gap", True), ("other-gap-after", True)):
+                job = self.job(self.good(name="scan"))
+                job["steps"].append({**later, "name": name})
+                with self.subTest(kind=later["type"], name=name):
+                    if ok:
+                        aj.validate(job)
+                    else:
+                        with self.assertRaisesRegex(ValueError, r"steps\[2\]\.name.*gap frame"):
                             aj.validate(job)
 
     def test_every_saved_name_can_be_used_as_a_reference(self):

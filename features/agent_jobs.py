@@ -207,7 +207,8 @@ def validate(job):
         _fail(f"steps: at most {MAX_STEPS} per job")
     checked = []
     where = {"page": None, "tab": None,
-             "capture_names": set(), "until_names": set()}   # the page, tab, and names already made
+             # the page, tab, and names already made
+             "capture_names": set(), "until_names": set(), "gap_names": set()}
     for i, step in enumerate(steps):
         _validate_step(step, f"steps[{i}]", where, checked)
     waits = _job_waits(checked)
@@ -516,6 +517,7 @@ def _register_names(kind, clean, state):
     elif kind == "scroll_until":
         state["capture_names"].update(_until_saves(clean["name"]))
         state["until_names"].add(clean["name"])
+        state["gap_names"].update(_until_saves(clean["name"])[1:])
     elif kind == "scroll_capture":
         for frame_no in range(1, clean["max_frames"] + 1):
             state["capture_names"].add(f"{clean['name']}-{frame_no}")
@@ -631,6 +633,9 @@ def _validate_step(step, where_text, where, out):
         clean["seconds"] = _number(step.get("seconds"), f"{where_text}.seconds", 0.05, 10, 0.5)
     elif kind == "wait_stable":
         clean["timeout_s"] = _number(step.get("timeout_s"), f"{where_text}.timeout_s", 0.1, 10, 2.0)
+    if kind in ("capture", "read_text") and clean["name"] in where["gap_names"]:
+        _fail(f"{where_text}.name: '{clean['name']}' is what an earlier scroll_until calls a "
+              "gap frame; choose another name")
     out.append(clean)
     _register_names(kind, clean, where)
 
@@ -1708,18 +1713,16 @@ class _Run:
             self.io["sleep"](SCROLL_TOP_SETTLE_S)
             img = self._list_frame()
             state = _list_state(previous, img, track)
-            if state == "moved":
-                distance = list_motion(previous, img, roi, toward,
-                                       expected=_thumb_expected(previous, img, self.page, toward))
-                moves.append(distance)
-                if (distance is None or distance <= 0
-                        or distance + tallest > area_height):
-                    if covered:      # keep the first such pair: it shows why
-                        self.keep(f"{step['name']}-gap-before", previous)
-                        self.keep(f"{step['name']}-gap-after", img)
-                    covered = False
-            else:
-                moves.append(0)
+            # Also under a thumb that stayed: a px or two of it is several px of list.
+            distance = list_motion(previous, img, roi, toward,
+                                   expected=_thumb_expected(previous, img, self.page, toward))
+            moves.append(distance)
+            if state == "moved" and (distance is None or distance <= 0
+                                     or distance + tallest > area_height):
+                if covered:          # keep the first such pair: it shows why
+                    self.keep(f"{step['name']}-gap-before", previous)
+                    self.keep(f"{step['name']}-gap-after", img)
+                covered = False
             match = self._until_match(img, conditions, roi, step, nearest)
             if match is not None:
                 answer_match(match, img)

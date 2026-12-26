@@ -23,6 +23,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   Used by `scroll_until` and `scroll_capture`.
 - New page value `px_per_thumb` in `config/screens.py`: 6.5 for Cards. Other pages have not
   been measured and keep refusing.
+- From the review: `moves` takes its 0 from the pixels, not from a scrollbar that stayed
+  (a px or two of thumb is several px of list), and a later `capture` or `read_text` cannot
+  take the name of a gap frame.
 - Colour matching was tried first and is not enough: the wrong distance still scored up to
   0.92.
 - Verified on all saved Cards frames: only the ambiguous pair changes (unknown -> 502 px),
