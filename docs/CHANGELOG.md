@@ -144,6 +144,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
 
+### Agent jobs: `tap` aims from a landmark and checks the target in place
+
+* **Problem.** `tap_seen` needs a rectangle that is unique on the screen, so a
+  job could not press one card in a row of look-alikes. Separately, the template
+  branch of `tap_named` pressed without checking the page marker or the no-tap
+  boxes. Its only entry (Archaeology stats button) lies outside every box, so no
+  job was affected.
+* **Change.** New step `tap` with `anchor`, `at` and `verify`
+  ([AGENT_JOBS.md](AGENT_JOBS.md)). It takes one fresh frame, requires the page
+  marker, applies the place rules to the final point, and refuses flat patches
+  and dimmed or changed ones. `at` alone is allowed on a confirmed page, so "no
+  raw tap" no longer holds. Up to 60 steps per job instead of 20; the lock limit
+  stays 120 s. `tap_named` checks marker and no-tap boxes in both branches.
+* **Verified.** `tests.test_agent_jobs`; each guard was reverted and its test
+  failed. Offline only, on recorded frames; needs a bot restart. Not covered: a
+  dropped tap is not noticed yet (`expect` comes next).
+
 ### Agent jobs: `look options` tapped the wrong tile; six tiles never matched
 
 * **Problem.** Menu tiles were searched only down to y 770, so the templates of
