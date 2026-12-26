@@ -11,6 +11,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The contracts workflow records how many contracts the run completed
+
+- Owner 2026-12-26 (given to the session that wrote 94725d06 and this entry):
+  the stats export has no contract count, so read it whenever the contracts
+  workflow runs. Checked: 283 exported fields, only the upgrade levels
+  (`contracts_array`).
+- `read_metrics` has a new `kind` `contracts`. It reads the header "Contract 988"
+  with `core/mono_text.py` (existing glyphs) and records `contracts_completed` =
+  987, because the header names the contract in progress. `contracts_buy` runs it
+  once per visit, after Complete and before buying. An unread digit records
+  nothing; the step never fails the workflow.
+- Output: `[METRIC] contracts_completed=...`, `temp/metrics.csv`,
+  `temp/metrics_latest.json`.
+- Limit: `contracts_buy` backs off to 10 minutes once its buys are complete, so
+  the last value of a run can be several minutes older than the prestige.
+- Verified: the reader matched all 23 saved Contracts frames tried (contracts 1
+  to 1225); `tests/test_contract_count.py` on five real header crops. Not yet
+  seen live.
+
 
 ### Archaeology: setting the stat split read as a stuck click
 
