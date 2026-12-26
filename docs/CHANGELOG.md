@@ -232,6 +232,28 @@ Local, unversioned changes (`config/user_workflows.json`,
   pattern matches 7 lines and the new one 8. Markdown setext headings would
   be a false positive, but this file uses ATX (`##`) headings only.
 
+- The Exp bomb panel reads 25,0xx as 23,0xx, and it corrupted the run reports
+  (`8b9e89ec`, `tools/run_review.py`; tests `tests/test_run_review.py`).
+  From 03:12 the `bombs.exp` reader began returning values exactly 2000 low --
+  a confident 5-read-as-3 in the thousands digit, with no `[LEVEL]`-style
+  failure logged. It first became possible that same minute, when the stock
+  crossed 25,000 for the first time: before tonight that digit had never been
+  a 5. Five occurrences, each within 2000 of a true neighbour, the readings
+  alternating between the two families (23007, 23007, 25007, 23013, 23013,
+  25012). `fired` and `gained` are both sums over consecutive differences, so
+  one spurious dip inflates both by its depth: run 03:12 was reported as 2352
+  fired / 3999 gained against ~390 / ~330 on every other run that night, with
+  its `start` and `low` being the bad sample itself. `run_review` now flags any
+  rise over 1000 and says the figures are not usable for that run. It flags,
+  and does not repair: no second source is tracked for this count, so unlike
+  the level peak there is nothing authoritative to substitute, and dropping a
+  sample because its value looks wrong is exclusion on value. No decision is
+  affected -- the Exp rules are keyed on floor (`from_floor`,
+  `excess_from_floor`), not on the count -- so this is a telemetry defect, and
+  the reader fix is filed for the owner rather than built. Verified in both
+  directions over the last six runs (flags only 03:12, twice) and with four
+  mutation-checked tests; 14 tests in the module pass.
+
 ### `run_review` says when another agent held the lock during a run
 
 - **Problem:** `tools/run_review.py` reported contracts, gold and levels but
