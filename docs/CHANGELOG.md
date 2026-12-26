@@ -11,6 +11,58 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The prestige watcher fired from level 74, so every run overshot its target (local config)
+
+- Owner 2026-12-26: "make the necessary changes to the configs to allow
+  efficient w2 upgrade purchases per minute."
+- Every `[RUN]` line today reports the run at 90-93% of its own hindsight
+  optimum, at every target level tried: the run reaches its peak level and
+  then plays on for another 0.8-1.2 min before the prestige fires. At a mean
+  run of 13.6 min that is ~8% of every run.
+- Cause: `auto_prestige` has two triggers, `{'every_s': 60}` and the urgent
+  `prestige_level` watcher. `detect_level.prestige_level_detect` returns a hit
+  whenever `best_level >= prestige.mode_level`, and the active `prestige`
+  preset carried `mode_level` 74. So the watcher hit continuously from level
+  74 on, spent its 45 s cooldown long before the target, and carried no
+  information about crossing 200. The 60 s timer was what actually caught the
+  target, which matches the observed check spacing (13:31:27, 13:32:27,
+  13:33:31) and the ~48 s of overshoot.
+- Change, applied live at 13:33:54 with no restart (local config, git does not
+  track `config/user_settings.json`): `prestige.mode_level` 74 -> 200 on the
+  `prestige` preset, via `POST /api/strategy/field`. All three prestige fields
+  are now 200 and self-consistent. The watcher checks every 5 s
+  (`features/watch_list.py`), so the first hit should now land within seconds
+  of the level crossing instead of up to 60 s later.
+- Safe because `mode_level` feeds nothing else: `detect_level.py:288` is its
+  only consumer, and the `floors.mode_prestige_level()` delegate has no
+  callers. `at_level` alone decides the prestige (`features/workflows.py`).
+- Not changed, and why: the owner's suggested mechanism was "exp allowed
+  earlier". The within-run World 2 curve from `temp/upgrade_rows.jsonl`
+  (`craft_and_buy` scans, which run only while the Exp gate is unmet) says
+  that would cost yield rather than save time:
+
+  | minute in run | level | floor | W2 bought |
+  | --- | --- | --- | --- |
+  | 4-6 | 159-168 | 43-48 | 0 |
+  | 7-9 | 167-173 | 50-54 | 144-170 |
+  | 10.7 | 176 | 55 | 206 |
+  | 12.1 | 198 | 57 | 251 |
+  | 14.7 | 201 | 64 | 256 |
+
+  World 2 levels per minute peak at ~20.7 around minute 12 and fall off both
+  sides (19.3 at 10.7 min, 17.4 at 14.7 min). The Exp Bomb currently reaches
+  auto-fire at minute 9-11, which happens to land level 200 at the same time
+  the World 2 rows reach their per-run ceiling of ~253. Opening the gate
+  earlier would reach 200 sooner but with fewer bars, prestiging at ~206 World
+  2 levels around minute 10.5 - about 19.6/min against 20.9. The two
+  constraints are currently synchronised and moving the gate desynchronises
+  them. `bombs.exp` is also in `strategies.INTERNAL_FIELD_KEYS`, so that gate
+  cannot be changed from the store at all; it needs a code change and a deploy.
+- Verified: store holds all three prestige fields at 200; log shows
+  `[STRATEGY] owner: prestige prestige.mode_level 200 (dashboard)` at 13:33:54.
+  Not yet verified: that the overshoot actually falls: it needs the next few
+  `[RUN]` lines to report above 93%.
+
 
 ### Archaeology: a narrower "6" aborted every plan run
 
