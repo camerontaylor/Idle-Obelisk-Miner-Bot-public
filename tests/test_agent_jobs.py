@@ -2284,6 +2284,30 @@ class Store(JobTestCase):
         self.assertEqual(first["id"], again["id"])
         self.assertEqual(queue_run.call_count, 1)
 
+    def test_an_id_of_a_different_job_is_refused(self):
+        """Two random ids can match; the second agent must not get the first
+        one's result. Before and after a restart."""
+        first = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        other = {"by": "a", "why": "b", "steps": [{"type": "capture", "name": "mine"}]}
+        with mock.patch.object(aj, "_queue_run") as queue_run:
+            aj.submit(first, "1225-0951-k3f")
+            with self.assertRaisesRegex(ValueError, "belongs to a different job"):
+                aj.submit(other, "1225-0951-k3f")
+            aj._jobs.clear()                                # as after a restart
+            with self.assertRaisesRegex(ValueError, "belongs to a different job"):
+                aj.submit(other, "1225-0951-k3f")
+            self.assertEqual(aj.submit(first, "1225-0951-k3f")["id"], "1225-0951-k3f")
+        self.assertEqual(queue_run.call_count, 1)
+
+    def test_an_id_the_bot_makes_is_never_one_in_use(self):
+        job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        made = ["1225-0951-aaa", "1225-0951-aaa", "1225-0951-bbb", "1225-0951-bbb", "1225-0951-ccc"]
+        with mock.patch.object(aj, "_queue_run"), mock.patch.object(aj, "new_id", side_effect=made):
+            self.assertEqual(aj.submit(job)["id"], "1225-0951-aaa")
+            self.assertEqual(aj.submit(job)["id"], "1225-0951-bbb")
+            aj._jobs.clear()                                # only the folder is left
+            self.assertEqual(aj.submit(job)["id"], "1225-0951-ccc")
+
     def test_too_many_waiting_jobs_are_refused(self):
         job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
         with mock.patch.object(aj, "_queue_run"):
@@ -2329,7 +2353,7 @@ class Store(JobTestCase):
     def test_the_same_id_after_a_restart_answers_and_does_not_run_again(self):
         job_id = self.queue([{"type": "capture", "name": "mine"}])
         self.run_job(FakeGame())
-        job = {"by": "test", "why": "a test", "steps": [{"type": "capture"}]}
+        job = {"by": "test", "why": "a test", "steps": [{"type": "capture", "name": "mine"}]}
         with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_queue_run") as queue_run:
             again = aj.submit(job, job_id)
         self.assertEqual(again["status"], "done")

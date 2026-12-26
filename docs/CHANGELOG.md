@@ -192,6 +192,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
 
+### Agent jobs: two jobs can no longer share an id
+
+- Problem: a job id ends in three random hex digits, so two jobs in the same
+  minute matched once in 4,096 times. The second was not queued, and its agent
+  got the first job's result. Seen as a test that failed once and then passed.
+- An id that belongs to a different job is now refused, an id the bot makes is
+  never one in use, and the last three characters use 0-9 and a-z (46,656 per
+  minute). A repeated submit of the same job still queues once.
+- Verified: unit tests only.
+
 ### Agent jobs: `run --dry-run` checks a job first; `capture` takes a `rect`
 
 - Problem: an ambiguous rectangle, a flat patch or a missing capture was only
