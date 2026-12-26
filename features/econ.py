@@ -43,6 +43,7 @@ _released = False           # row not found EXP_GAIN_GIVE_UP times: gate release
 _prev_pass_floor = 0        # deepest floor at the previous sell pass (a Craft All followed it)
 _run_deepest = 0            # deepest exact floor seen this run (state.current_floor)
 _buy_all_passes = 0         # Buy All passes on World 2 floors this run
+_w2_row_scans = 0           # upgrade-row scans on World 2 floors this run
 _loaded = False             # temp/econ_state.json checked in this process
 _PATH = None                # tests set a scratch path
 
@@ -63,7 +64,7 @@ def _ensure_loaded():
     """2026-12-09: the bot restarts often (deploys); restore this run's
     state from temp/econ_state.json when it belongs to the current run."""
     global _loaded, _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest
-    global _buy_all_passes
+    global _buy_all_passes, _w2_row_scans
     if _loaded:
         return
     _loaded = True
@@ -80,6 +81,7 @@ def _ensure_loaded():
             _prev_pass_floor = int(data.get("prev_pass_floor") or 0)
             _run_deepest = max(_run_deepest, int(data.get("run_deepest") or 0))
             _buy_all_passes = int(data.get("buy_all_passes") or 0)
+            _w2_row_scans = int(data.get("w2_row_scans") or 0)
     except Exception:
         pass
 
@@ -89,16 +91,18 @@ def _save():
         atomic_write_json(_path(), {"run_start_ts": _run_start(), "exp_gain_level": _exp_gain_level,
                                     "exp_gain_misses": _exp_gain_misses, "released": _released,
                                     "prev_pass_floor": _prev_pass_floor, "run_deepest": _run_deepest,
-                                    "buy_all_passes": _buy_all_passes})
+                                    "buy_all_passes": _buy_all_passes,
+                                    "w2_row_scans": _w2_row_scans})
     except Exception:
         pass
 
 
 def reset_after_prestige():
     global _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest, _loaded
-    global _buy_all_passes
+    global _buy_all_passes, _w2_row_scans
     with _lock:
         _buy_all_passes = 0
+        _w2_row_scans = 0
         _exp_gain_level = None
         _exp_gain_misses = 0
         _released = False
@@ -211,7 +215,11 @@ def run_deepest():
 
 
 def in_world2():
-    return deepest_floor() >= WORLD2_FIRST_FLOOR
+    """2026-12-26: an unknown deepest floor reads as World 1, rather than
+    raising. `note_row_scan` asks this from inside `read_upgrade_rows`, a step
+    documented never to fail, and a floor read can be absent there."""
+    floor = deepest_floor()
+    return floor is not None and floor >= WORLD2_FIRST_FLOOR
 
 
 def exp_gain_pending():
@@ -252,6 +260,34 @@ def note_buy_all():
 def buy_all_passes():
     _ensure_loaded()
     return _buy_all_passes
+
+
+def note_row_scan():
+    """An upgrade-row scan ran; only World 2 scans count, because a World 1
+    scan does not list the World 2 rows."""
+    global _w2_row_scans
+    if not in_world2():
+        return
+    with _lock:
+        _w2_row_scans += 1
+    _save()
+
+
+def w2_rows_unread():
+    """World 2 reached and no upgrade-row scan has run yet this run.
+
+    The World 2 total is only correct when a row the game hides at its cap
+    was seen earlier in the same run: `upgrade_rows` counts a row that one
+    scan showed and a later complete scan does not as maxed, and a row never
+    seen at all counts 0. With a single scan per run there is no "earlier",
+    so the nine rows that max out early (106 levels on 2026-12-26) vanish
+    from the total. Measured 2026-12-26: the runs after the Exp Gain gate
+    went off reported 153 and 155 World 2 levels against a 251-262 baseline,
+    and the whole gap was that block - the scan had been reached only
+    through `exp_bomb_gate_unmet`, so switching the gate off switched the
+    measurement off with it."""
+    _ensure_loaded()
+    return in_world2() and _w2_row_scans == 0
 
 
 def buy_all_spent():

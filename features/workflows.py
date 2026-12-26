@@ -2880,6 +2880,11 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     if not rows:
         _log_step("[UPGRADES] no upgrade rows read", wf)
         return True
+    # This run has an upgrade-row reading now (econ.w2_rows_unread), so the
+    # once-per-run branch in craft_and_buy stops asking for another one. It is
+    # the earlier reading that lets a later complete scan count a row the game
+    # hides at its cap, which is why one scan per run is not optional.
+    econ.note_row_scan()
     if isinstance(rows.get("w2_exp_gain"), int):
         # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
         # exp_gain step no longer runs, so the scan's reading is the source
@@ -3303,6 +3308,14 @@ def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
     # Owner 2026-12-26: the Exp Bomb waits for the strategy's Exp Gain level.
     from features import econ
     return econ.exp_bomb_gate_unmet(), False
+
+
+@condition("w2_rows_unread")
+def _cond_w2_rows_unread(cond, kind, ctx):
+    # 2026-12-26: World 2 reached and no upgrade-row scan yet this run, so the
+    # World 2 total can still account for the rows the game hides at their cap.
+    from features import econ
+    return econ.w2_rows_unread(), False
 
 
 @condition("exp_gain_rush")
