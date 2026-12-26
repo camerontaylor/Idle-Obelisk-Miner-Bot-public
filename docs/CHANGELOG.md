@@ -21,7 +21,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   engine tracks seven fragment types but `tools/arch_optimizer.py` only ever
   scored common, rare and epic - so **legendary and mythic, the currencies the
   rows past stage 20 actually cost, were invisible to the search**.
-* **Change** (`COMMIT`, PR #PR, `tools/` and `docs/` only, no bot change).
+* **Change** (`5758c990`, PR #181, `tools/` and `docs/` only, no bot change).
   `TIER` gains legendary (4) and mythic (5) and every result line prints them.
   `--target` repeats, because the first pass does not depend on the target, so
   farming and depth can be asked in one pass. New `--step N` (coarse grid) and
