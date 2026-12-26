@@ -11,6 +11,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+
+### Agent jobs: `look options` tapped the wrong tile; six tiles never matched
+
+* **Problem.** Menu tiles were searched only down to y 770, so the templates of
+  Craft, Upgrades, Sell, Contracts, Stats and Options could never match and
+  every such job tapped a fixed place ("tile template not matched", seen on
+  each contracts job on 2026-12-26). For Options that place was the edge of the
+  **Logs** tile, and the page has no marker, so nothing would have noticed. For
+  Stats it was the top edge of the right tile. The other four places were right.
+* **Change.** `config/screens.py`: the search covers all six rows, and Stats and
+  Options have their real places (y 1200, x 167 and 400).
+* **Verified.** All 18 tile templates match in their own place on recorded
+  menus; in ten menus no best match over 0.85 is anywhere else. New tests `MenuTiles`. No
+  `look options` was found in the bot logs still on disk. Not run live; needs a
+  bot restart.
+
 ### The prestige records the run's final contract count
 
 - Owner 2026-12-26 ("Yes. Add it.", to the session that added

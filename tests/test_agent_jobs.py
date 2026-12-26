@@ -265,6 +265,38 @@ class Validation(unittest.TestCase):
                 self.assertTrue((root / path).is_file(), f"{name}: {path} is missing")
 
 
+class MenuTiles(unittest.TestCase):
+    """Where each page's tile is on recorded main menus, against where a job taps."""
+
+    # Dots, badges and page state change some tiles, so each frame is held to the tiles it shows plainly.
+    MENUS = {"archaeology/main_menu.png": {"challenges"},
+             "drones/main_menu.png": {"cards"},
+             "floors/menu_banner_floor_43.png": {"challenges", "prestige"}}
+
+    def tiles(self):
+        return {name: page["open"][1:] for name, page in screens.PAGES.items()
+                if page["open"][0] == "menu" and page["open"][3]}
+
+    def test_every_tile_template_matches_where_the_job_would_tap(self):
+        from core.vision import find_template
+        self.assertGreaterEqual(len(self.tiles()), 18)
+        for menu, changed in self.MENUS.items():
+            img = frame(menu)
+            for name, (x, y, template) in self.tiles().items():
+                if name in changed:
+                    continue
+                match = find_template(img, template, threshold=0.85, roi=screens.MENU_TILE_ROI)
+                self.assertTrue(match["found"], (menu, name, match))
+                self.assertLessEqual(abs(match["cx"] - x), 20, (menu, name, match))
+                self.assertLessEqual(abs(match["cy"] - y), 20, (menu, name, match))
+
+    def test_no_two_pages_share_a_tile(self):
+        places = [page["open"][1:3] for page in screens.PAGES.values() if page["open"][0] == "menu"]
+        for i, (x, y) in enumerate(places):
+            for other_x, other_y in places[i + 1:]:
+                self.assertTrue(abs(x - other_x) >= 90 or abs(y - other_y) >= 90, ((x, y), (other_x, other_y)))
+
+
 class Running(JobTestCase):
     def test_a_look_captures_the_page_and_ends_on_the_mine(self):
         self.queue([{"type": "goto", "page": "archaeology"},
