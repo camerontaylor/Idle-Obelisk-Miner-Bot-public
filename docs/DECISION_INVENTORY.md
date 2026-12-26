@@ -714,6 +714,12 @@ target is armed (`lootbug.py:292`).
 
 ### 5.18 Blocking a bomb by rule and by guard give different fallbacks [V]
 
+**Not a defect in the bomb table.** Guard 7 behaves exactly as the owner's
+2026-12-12 rule specifies. This entry is here as a trap for whoever next
+tries to reproduce an old auto-fire arm, because the obvious instrument is
+the wrong one — the mistake is using a rule that carries its own substitute
+as if it were a neutral block. Nothing below needs fixing in the code.
+
 Two ways to stop the Exp Bomb firing have the same stated intent and
 different results, because guard 7 does not restore the ordering that a
 missing candidate would have produced — it applies its own substitute policy.
