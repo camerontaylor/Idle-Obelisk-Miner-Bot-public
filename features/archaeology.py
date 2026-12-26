@@ -123,11 +123,16 @@ ROWS = (
     {"row": 3, "kind": "gem", "text": "MaxStamina+2,StaminaModChance+0.05%"},
     {"row": 4, "kind": "gem", "text": "ArchaeologyExpGain+5%,ExpModChance+0.05%"},
     {"row": 5, "kind": "gem", "text": "FragmentGain+2%,LootModChance+0.05%"},
-    {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25},
+    {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25,
+     "hidden_max": True, "stage": 9},
     # Rows 21-23 hide once maxed, like the older ones (row 23 maxed and gone
     # from the list on 2026-12-23, with Max Stamina 321 / Stamina Mod Gain +8
-    # in the stats popup confirming 5/5). Row 20's unlock stage is unknown, so
-    # it stays a failure when it is not read.
+    # in the stats popup confirming 5/5). Row 20 hides the same way: it was the
+    # last row the reader reported as "not read" on an otherwise clean read
+    # (2026-12-26). Its stage 9 is the wiki's Ascension 0 table (oldid 35056),
+    # recorded in docs/ARCHAEOLOGY.md; the level is confirmed independently by
+    # the stats popup, where super crit chance 12.60% is 0.35% x (25 + 11) with
+    # row 37 read as 11/20.
     {"row": 21, "kind": "fragment", "text": "ArchaeologyExpGain+3%,FragmentGain+2%", "cap": 20,
      "hidden_max": True, "stage": 10},
     {"row": 22, "kind": "fragment", "text": "FlurryStaminaGain+1,FlurryCooldown-1s", "cap": 10,
@@ -215,6 +220,7 @@ POPUP_KEYS = {
     "Current Stamina": "current_stamina", "Damage": "damage", "Armor Penetration": "armor_pen",
     "Atk Speed": "atk_speed", "Crit Chance": "crit_chance", "Crit Damage": "crit_damage",
     "Super Crit Chance": "super_crit_chance", "Super Crit Damage": "super_crit_damage",
+    "Ultra Crit Chance": "ultra_crit_chance", "Ultra Crit Damage": "ultra_crit_damage",
     "Ability Instacharge": "ability_instacharge", "Gold Crosshair Chance": "gold_crosshair_chance",
     "Gold Crosshair Multi": "gold_crosshair_multi", "Exp Gain": "exp_gain", "Fragment Gain": "fragment_gain",
     "Exp Mod Chance": "exp_mod_chance", "Exp Mod Gain": "exp_mod_gain", "Loot Mod Chance": "loot_mod_chance",
@@ -222,6 +228,11 @@ POPUP_KEYS = {
     "Speed Mod Atk Rate": "speed_mod_atk_rate", "Stamina Mod Chance": "stamina_mod_chance",
     "Stamina Mod Gain": "stamina_mod_gain",
 }
+# Lines the popup only draws once the account has the upgrade behind them: the
+# two Ultra Crit lines appeared between the stage-15 and stage-49 popups. They
+# are read when present and never reported missing, so a popup without them
+# still reads clean (the stage-15 fixture has neither).
+POPUP_OPTIONAL = ("ultra_crit_chance", "ultra_crit_damage")
 
 
 class ReadError(RuntimeError):
@@ -272,6 +283,8 @@ def read_popup(img):
                 continue
             values[key] = number
     for label, key in POPUP_KEYS.items():
+        if key in POPUP_OPTIONAL:
+            continue
         if key not in values and not any(label in f for f in failed):
             failed.append(f"popup {label!r} not found")
     return values, texts, failed

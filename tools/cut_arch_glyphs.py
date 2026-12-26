@@ -63,7 +63,24 @@ def _header(values):
     return out
 
 
+# Stage 49 popup (2026-12-26 20:29:33 read): the first frame with the two Ultra
+# lines, which had no "U" template in the small font and read as "Dltra"/"Hltra".
+POPUP_S49_LEFT = ["Archaeology Level: 62", "Highest Stage: 49", "Max Stamina: 463",
+                  "Current Stamina: 355", "Damage: 342", "Armor Penetration: 271",
+                  "Atk Speed: 2/sec", "Crit Chance: 60.25%", "Crit Damage: 3.01x",
+                  "Super Crit Chance: 12.60%", "Super Crit Damage: 2.80x",
+                  "Ultra Crit Chance: 11%", "Ultra Crit Damage: 3x",
+                  "Ability Instacharge: 3.90%", "Gold Crosshair Chance: 12.50%",
+                  "Gold Crosshair Multi: 3x"]
+POPUP_S49_RIGHT = ["Exp Gain: 3.15x", "Fragment Gain: 3.20x", "Exp Mod Chance: 5.60%",
+                   "Exp Mod Gain: 3.30x", "Loot Mod Chance: 13.05%", "Loot Mod Gain: 5x",
+                   "Speed Mod Chance: 6.20%", "Speed Mod Gain: +25",
+                   "Speed Mod Atk Rate: 2x", "Stamina Mod Chance: 7.45%",
+                   "Stamina Mod Gain: +8"]
+
 LABELS = {
+    "popup_s49": [((98, 220, 447, 745), "small", POPUP_S49_LEFT),
+                  ((484, 220, 845, 745), "small", POPUP_S49_RIGHT)],
     "popup": [((98, 220, 447, 740), "small", POPUP_LEFT), ((484, 220, 845, 740), "small", POPUP_RIGHT)],
     "upgrades_open": _header(("89.90", "76.62", "38.26", "1.51"))
     + _panel(325, ["Max Stamina +2,", "Stamina Mod Chance +0.05%", "+2/+0.05% > +4/+0.10%"], "1/48")

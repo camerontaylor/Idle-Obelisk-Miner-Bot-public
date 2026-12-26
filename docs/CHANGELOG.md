@@ -27,6 +27,36 @@ Local, unversioned changes (`config/user_workflows.json`,
   `look options` was found in the bot logs still on disk. Not run live; needs a
   bot restart.
 
+### The Archaeology read is complete again: the "U" glyph and row 20
+
+- Every read since 2026-12-26 12:20 ended `complete: false` on three failures.
+  All three are fixed, each revert-checked.
+- **The two Ultra Crit lines** read as `'Dltra Crit Chance'` and
+  `'Hltra Crit Damage'`: the small font had no template for a capital U
+  (`images/workflows/archaeology/glyphs/small/0055_*`), so the nearest
+  neighbours won. Cut from the 20:29:33 popup frame, now
+  `tests/data/archaeology/popup_s49.png` with a label in
+  `tools/cut_arch_glyphs.py` so the check keeps covering it (8 templates added
+  in all; `--check` reads every label back exactly).
+- The glyph alone was not enough: `POPUP_KEYS` had no entry for either line, so
+  the text came out right and the line still failed as an unknown label. Both
+  keys added, plus `POPUP_OPTIONAL` so a popup that predates the upgrade (the
+  stage-15 fixture) is not reported as missing them. That popup still reads 25
+  values with no failures; the stage-49 one now reads 27.
+- **`upgrade row 20 not read`**: row 20 (Flat Damage +2 / Super Crit Chance
+  +0.35%) hides when maxed like rows 21-23, but had no `hidden_max`, so its
+  absence was a failure rather than an inference. Marked `hidden_max` at stage
+  9 (the wiki's Ascension 0 table, already recorded in ARCHAEOLOGY.md). Its
+  level is confirmed independently: the popup's super crit chance 12.60% is
+  0.35% x (25 + 11) with row 37 read as 11/20.
+- [ARCHAEOLOGY.md](ARCHAEOLOGY.md): the polychrome bonus is -35%/+35% as a
+  *base*; row 41 was bought on 2026-12-26 and lifts it to -50%/+50%, which the
+  owner's tooltip confirms. A profile leaving row 41 at 0 undervalues all
+  seven rainbow cards.
+- Verified: 176 tests in `tests.test_archaeology`, `tests.test_arch_plan` and
+  `tests.test_arch_optimizer` pass. Each of the three fixes was reverted in
+  turn and the matching test went red. Not yet run against a live read.
+
 ### `assumed_max` recorded as an inference, with the row that contradicts it
 
 - Docs only. The 20:08 Archaeology read was the first with PR #190's row names

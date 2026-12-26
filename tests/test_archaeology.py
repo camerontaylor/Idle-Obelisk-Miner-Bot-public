@@ -82,6 +82,28 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(texts["Crit Chance"], "50.25%")
         self.assertEqual(texts["Atk Speed"], "1/sec")
 
+    def test_popup_s49_reads_the_two_ultra_lines(self):
+        # The capital U had no template in the small font, so these two lines
+        # read as 'Dltra Crit Chance' and 'Hltra Crit Damage' and failed on
+        # every read from 2026-12-26 12:20 on. Both halves are needed: the
+        # glyph, and the two POPUP_KEYS entries - with the glyph alone the text
+        # is right and the line still fails as an unknown label.
+        values, texts, failed = arch.read_popup(frame("popup_s49"))
+        self.assertEqual(failed, [])
+        self.assertEqual(texts["Ultra Crit Chance"], "11%")
+        self.assertEqual(texts["Ultra Crit Damage"], "3x")
+        self.assertEqual(values["ultra_crit_chance"], 11.0)
+        self.assertEqual(values["ultra_crit_damage"], 3.0)
+
+    def test_a_popup_without_the_ultra_lines_still_reads_clean(self):
+        # The stage-15 popup predates the upgrade that adds them. An optional
+        # key must not be reported missing, or adding one breaks every older
+        # popup.
+        values, _texts, failed = arch.read_popup(frame("popup"))
+        self.assertEqual(failed, [])
+        for key in arch.POPUP_OPTIONAL:
+            self.assertNotIn(key, values)
+
     def test_popup_template(self):
         self.assertTrue(arch.popup_open(frame("popup")))
         for name in ("popup_closed", "upgrades_open", "upgrades_top", "main_menu", "mine"):
@@ -399,6 +421,21 @@ class ReaderTests(unittest.TestCase):
         engine, assumed, failed = arch.engine_upgrades(rows, 20)
         self.assertEqual((engine[30], engine[31]), (20, 10))
         self.assertIn(30, assumed)
+
+    def test_row_20_hides_when_maxed_like_its_neighbours(self):
+        # Row 20 was the last row reported as "not read" on an otherwise clean
+        # read: it is maxed at 25/25 and therefore not drawn, but it had no
+        # hidden_max, so absence was a failure rather than an inference. Its
+        # stage 9 comes from the wiki's Ascension 0 table.
+        rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items() if r != 20]
+        engine, assumed, failed = arch.engine_upgrades(rows, 49)
+        self.assertEqual([f for f in failed if "row 20" in f], [])
+        self.assertEqual(engine[20], 25)
+        self.assertIn(20, assumed)
+        # and before stage 9 it is locked, not maxed
+        engine, assumed, _failed = arch.engine_upgrades(rows, 8)
+        self.assertEqual(engine[20], 0)
+        self.assertNotIn(20, assumed)
 
     def test_engine_rows(self):
         rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items()]
