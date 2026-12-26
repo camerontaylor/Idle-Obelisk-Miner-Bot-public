@@ -11,6 +11,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+
+### Archaeology: a narrower "6" aborted every plan run
+
+* **Problem.** From the moment Perception reached 16 (2026-12-26, the owner
+  set the new split by hand), every `arch_apply` run aborted at
+  `stat split not read (stat Perception: 'Perception' '1?')`, before it could
+  tap a stat or buy a row - with row 30's last legendary level affordable. The
+  glyph is a "6" drawn one ink column narrower (18x9) than the three templates
+  cut at stage 20 (18x10), so it scored **0.796** against `MIN_SCORE` 0.80 and
+  read as "?". Reproduced offline from an agent-job capture before any change.
+* **Change** (`ad86dcd2`, PR #182). The frame is labelled as
+  `tests/data/archaeology/upgrades_top_s44.png` in `tools/cut_arch_glyphs.py`
+  and three templates cut from it ("5", "6", "7"). No code and no threshold
+  changed: this is the mechanism the glyph set was built to grow by.
+* **Verified.** `arch.read_split()` on that frame returns
+  12/7/16/0/25 with 2 unspent and no failures, where it returned `None`
+  before. New assertion in `tests/test_archaeology.test_stat_split`;
+  removing the new "6" template turns it red. `tools/cut_arch_glyphs.py`
+  reports "all labels read back exactly", and
+  `tools/run_tests.sh tests.test_archaeology tests.test_arch_plan` passes
+  126 tests.
 ### Prestige target raised to level 200, chosen from the per-run World 2 yield (local config)
 
 - Owner 2026-12-26: "Find a level that gives reliable W2 upgrade buys, time
