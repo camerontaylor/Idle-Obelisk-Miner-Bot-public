@@ -49,6 +49,8 @@ UNFINISHED = ("queued", "running")
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
 GLYPH_DOUBT = 0.10
 CUT_MAX_SIDE = 460             # features/agent_probe.py TEMPLATE_MAX_SIZE; this file imports nothing of the bot
+DEFAULT_MAX_FRAMES = 12        # features/agent_jobs.py DEFAULT_MAX_FRAMES; a full list scan
+SCAN_MIN_OVERLAP_PX = 190      # features/agent_jobs.py SCAN_MIN_OVERLAP_PX; one Upgrades row
 
 
 def note(message):
@@ -676,6 +678,18 @@ def wait_for(args, job_id):
     return WAITING
 
 
+def _scan_pair_overlapped(capture):
+    """Did this `scroll_capture` frame's pair overlap enough (features/agent_jobs.py
+    `_scan_pair_overlaps`)? A capture without `overlap_px` is the first frame,
+    which has no pair."""
+    if "overlap_px" not in capture:
+        return True
+    moved, overlap = capture.get("moved_px"), capture.get("overlap_px")
+    return (isinstance(moved, int) and not isinstance(moved, bool) and moved > 0
+            and isinstance(overlap, int) and not isinstance(overlap, bool)
+            and overlap >= SCAN_MIN_OVERLAP_PX)
+
+
 def print_quiet(job):
     print(job.get("status", ""))
     for result in job.get("results") or []:
@@ -718,6 +732,10 @@ def print_quiet(job):
         line = f"{capture.get('name', '')}\t{capture.get('path', '')}"
         if "from_top" in capture and capture["from_top"] is not True:
             line += f"\tfrom_top={json.dumps(capture['from_top'])}"
+        if "overlap_px" in capture and not _scan_pair_overlapped(capture):
+            line += f"\toverlap_px={json.dumps(capture.get('overlap_px'))}"
+        if capture.get("complete") is False:
+            line += "\tcomplete=false"
         print(line)
     if job.get("error"):
         print(f"error\t{job['error']}")
@@ -766,7 +784,7 @@ def build_parser():
                    help="tap a rectangle an earlier capture shows, if it is still there; "
                         "repeatable, in order. Frame enough to tell it from its neighbours")
     p.add_argument("--scroll", action="store_true", help="capture the whole list")
-    p.add_argument("--max-frames", dest="max_frames", type=int, default=6)
+    p.add_argument("--max-frames", dest="max_frames", type=int, default=DEFAULT_MAX_FRAMES)
     p.add_argument("--print", dest="print_job", action="store_true",
                    help="print the job JSON without contacting the bot")
     p.add_argument("--quiet", action="store_true",

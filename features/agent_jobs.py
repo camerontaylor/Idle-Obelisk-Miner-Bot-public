@@ -42,9 +42,13 @@ JOBS_DIR = BASE_DIR / "temp" / "agent_jobs"
 MAX_PENDING = 10                     # jobs waiting at once
 MAX_STEPS = 60                       # steps in one job
 MAX_S_LIMIT = 120.0                  # longest a job may hold the lock
-DEFAULT_MAX_S = 45.0
+DEFAULT_MAX_S = 60.0                 # a full scroll_capture at MAX_FRAMES: about 5 s to the
+                                     # page, up to SCROLL_TOP_DRAGS drags to the top (~2 s
+                                     # each) and about 1.2 s a drag
 DEFAULT_EXPIRES_S = 900.0            # dropped if it could not start in this long
-MAX_FRAMES = 12                      # scroll_capture frames
+MAX_FRAMES = 16                      # most scroll_capture frames
+DEFAULT_MAX_FRAMES = 12              # scroll_capture frames: Cards ~3800 px and Contracts
+                                     # ~4500 px of travel are 7-8 drags at LIST_DRAG_PX
 JOBS_KEPT = 200
 BYTES_KEPT = 500 * 1024 * 1024
 ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
@@ -106,7 +110,7 @@ DOUBTFUL_MARGIN = 0.10               # a glyph under this margin, or "?", is lis
 SCROLL_TOP_DRAGS = 16                # most drags to reach the top
 SCROLL_TOP_STILL_DRAGS = 3           # drags in a row that do not move a thumb that is at no known top
 SCROLL_TOP_BLIND_DRAGS = 6           # most drags while no thumb has been seen
-SCROLL_TOP_DRAG_PX = 1000            # a slow drag: the list follows it ~1:1 (upgrades_nav.to_top)
+SCROLL_TOP_DRAG_PX = 1000            # the drag toward the top (upgrades_nav.to_top shows the style)
 SCROLL_TOP_DRAG_MS = 900
 SCROLL_TOP_SETTLE_S = 0.6            # wait after a drag before reading the thumb
 SCROLL_TOP_EDGE_PX = 3               # thumb top within this of a list top
@@ -124,8 +128,24 @@ SCROLL_UNTIL_MAX_CONDITIONS = 4
 SCROLL_UNTIL_STILL_VIEWS = 2           # still views in a row stop as no_movement
 LIST_STAYS = ("capture", "read_text", "wait", "wait_stable", "scroll_until")   # no move before it looks
 SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
-SCROLL_UNTIL_DRAG_PX = 500             # slow drag in both directions; travel not measured live
-SCROLL_UNTIL_DRAG_MS = 1500
+# The one drag, shared by `scroll_until` (both directions) and `scroll_capture`.
+# The list acts like a joystick: it moves for as long as the finger is away from
+# its press point, faster the farther away. Moved px is about
+# 0.0039 * distance * duration_ms / 2 (game fact from observation, 2026-12-27).
+# That fits three drags: 650/450 -> 540-598 px on Upgrades (measured), 700/700
+# -> about 955 px on Cards (estimate), 500/1500 -> about 1450 px on Cards
+# (estimate, job 1227-0402-buk, more than the old mid drag). 650/450 is the
+# arch_read drag (features/archaeology.py:71) and should move about 570 px;
+# on Cards itself 650/450 has not been measured yet.
+LIST_DRAG_PX = 650
+LIST_DRAG_MS = 450
+# `scroll_capture` says whether a row can be missing (docs/AGENT_JOBS.md). Two
+# frames overlap by the list area height minus how far the list moved; an
+# overlap of at least this keeps every row whole in one of the two frames.
+# 190 px is the tallest row we know: the Archaeology Upgrades rows are 190 px
+# apart (features/archaeology.py:71). A row cut at the bottom of one frame
+# starts at most 189 px above the bottom, so it is whole in the next frame.
+SCAN_MIN_OVERLAP_PX = 190
 
 _lock = threading.Lock()
 _jobs = {}                           # id -> record (newest last)
@@ -582,7 +602,7 @@ def _validate_step(step, where_text, where, out):
             # is what the CLI's capture-after-a-tap did (CodeRabbit, PR #162).
             clean["name"] = _text(step.get("name") or where["tab"] or page, f"{where_text}.name")
             clean["max_frames"] = int(_number(step.get("max_frames"), f"{where_text}.max_frames",
-                                              1, MAX_FRAMES, 6))
+                                              1, MAX_FRAMES, DEFAULT_MAX_FRAMES))
     elif kind == "call_workflow":
         target = str(step.get("target") or "").strip()
         if target not in CALLABLE_WORKFLOWS:
@@ -1646,8 +1666,8 @@ class _Run:
             self.check()         # cancel and the time limit before every scroll_until drag
             from core.scroll import scroll
             direction = "up" if toward == "bottom" else "down"
-            if not scroll(direction, area=area, distance=SCROLL_UNTIL_DRAG_PX,
-                          duration_ms=SCROLL_UNTIL_DRAG_MS):
+            if not scroll(direction, area=area, distance=LIST_DRAG_PX,
+                          duration_ms=LIST_DRAG_MS):
                 raise JobStop(f"a scroll failed while moving toward the {toward} of the list")
             drags += 1
             self.io["sleep"](SCROLL_TOP_SETTLE_S)
@@ -1690,6 +1710,13 @@ class _Run:
         raise _Stopped("inconclusive")    # max_drags: no match was seen
 
     def scroll_capture(self, step):
+        """Scan a list from its top: drag as `scroll_until` does and save every
+        frame. Each capture after the first records how far the list moved
+        (`moved_px`) and how much the two frames overlap (`overlap_px`); the
+        last records `complete`: true only when the scan started at a confirmed
+        top, saw the end of the list and every pair of frames overlapped by at
+        least SCAN_MIN_OVERLAP_PX (a row could otherwise sit in a gap)."""
+        from core.list_motion import list_motion
         from core.scroll import scroll
         entry = screens.get(self.page)
         area = entry["scroll"]
@@ -1697,37 +1724,61 @@ class _Run:
         self.log(f"[JOB] scroll_capture: from_top {_json_word(top['at_top'])} "
                  f"({top['why']}, {top['drags']} drag(s))")
         track = entry.get("track")
+        roi = _list_area(self.page)
+        area_height = roi[3] - roi[1]
         previous, frame_no, still = None, 0, 0
+        overlapped = True                # every captured pair so far
         while True:
             self.check()
-            self.io["sleep"](0.4)    # the list coasts after the release
-            img = self.screen()
+            img = self._list_frame()     # the page marker, waiting out the floor banner
             state = "moved" if previous is None else _list_state(previous, img, track)
             if state == "end":
-                self.record["captures"][-1]["end_of_list"] = True
+                last = self.record["captures"][-1]
+                last["end_of_list"] = True
+                last["complete"] = _scan_complete(top["at_top"], True, overlapped)
                 self.list_at = "end" if track is not None else None
-                self.log(f"[JOB] scroll_capture: the list stopped after {frame_no} frame(s)")
+                self.log(f"[JOB] scroll_capture: the list stopped after {frame_no} frame(s), "
+                         f"complete {_json_word(last['complete'])}")
                 return
             if state == "still":     # a dropped drag, or an end nothing proves
                 still += 1
                 if still >= SCROLL_TOP_STILL_VIEWS:
-                    self.record["captures"][-1]["end_of_list"] = False
+                    last = self.record["captures"][-1]
+                    last["end_of_list"] = False
+                    last["complete"] = _scan_complete(top["at_top"], False,
+                                                      overlapped)
                     self.log(f"[JOB] scroll_capture: the list did not move twice after {frame_no} "
-                             "frame(s), and its scrollbar is not at the end")
+                             f"frame(s), and its scrollbar is not at the end, "
+                             f"complete {_json_word(last['complete'])}")
                     return
             else:
+                moved = overlap = None
+                if frame_no:
+                    moved = list_motion(previous, img, roi, "bottom")
+                    overlap = None if moved is None else area_height - moved
+                    if not _scan_pair_overlaps(moved, overlap):
+                        overlapped = False
                 frame_no, still, previous = frame_no + 1, 0, img
                 self.capture(step, img, suffix=f"-{frame_no}")
+                kept = self.record["captures"][-1]
                 if frame_no == 1:
-                    self.record["captures"][-1]["from_top"] = top["at_top"]
+                    kept["from_top"] = top["at_top"]
+                else:
+                    kept["moved_px"] = moved
+                    kept["overlap_px"] = overlap
                 if frame_no >= step["max_frames"]:
                     break
             # A failed scroll must not read as "the list ended": the next
             # unchanged frame would close the scan as complete (CodeRabbit).
-            if not scroll("up", area=area, speed="mid"):
+            if not scroll("up", area=area, distance=LIST_DRAG_PX,
+                          duration_ms=LIST_DRAG_MS):
                 raise JobStop(f"a scroll failed after {frame_no} frame(s); the scan is partial")
-        self.record["captures"][-1]["end_of_list"] = False
-        self.log(f"[JOB] scroll_capture: stopped at max_frames {step['max_frames']}")
+            self.io["sleep"](SCROLL_TOP_SETTLE_S)
+        last = self.record["captures"][-1]
+        last["end_of_list"] = False
+        last["complete"] = _scan_complete(top["at_top"], False, overlapped)
+        self.log(f"[JOB] scroll_capture: stopped at max_frames {step['max_frames']}, "
+                 f"complete {_json_word(last['complete'])}")
 
     def call_workflow(self, step):
         # A reader runs to its own end: `max_s` binds before and after it, not
@@ -1864,6 +1915,21 @@ def _list_state(previous, img, track):
     if not _same_thumb(was, now):
         return "moved"
     return "end" if _at_list_end(now, track) else "still"
+
+
+def _scan_pair_overlaps(moved, overlap):
+    """Do two scan frames overlap enough to show every row? The list must have
+    moved forward (moved_px > 0) and the overlap be at least
+    SCAN_MIN_OVERLAP_PX; an unknown distance never counts."""
+    return (moved is not None and moved > 0
+            and overlap is not None and overlap >= SCAN_MIN_OVERLAP_PX)
+
+
+def _scan_complete(from_top, end_of_list, overlapped):
+    """Is a `scroll_capture` complete? Only when its own start was confirmed at the
+    top (not that of an earlier scan or capture of the job), its last frame saw the
+    end of the list and every pair of frames overlapped."""
+    return from_top is True and end_of_list and overlapped
 
 
 def _json_word(value):

@@ -1,9 +1,12 @@
 """How far a list moved between two frames, from the list's own pixels.
 
 The scrollbar thumb only says that a drag moved a list, not that two frames
-overlap. A coasting scroll can move the content farther than the visible list
-(measured on the live Cards scan 1227-0111-cb7: a mid-speed drag moved
-940-970 px in an 866 px list area), so the next frame can show entirely new
+overlap. The list acts like a joystick: it moves for as long as the finger is
+away from its press point, faster the farther away, so moved px is about
+0.0039 * distance * duration_ms / 2 (game fact from observation, 2026-12-27).
+A long drag can move the content farther than the visible list: job
+1227-0402-buk moved the Cards list about 1450 px with a 500 px / 1500 ms drag
+in an 866 px list area (estimate), so the next frame can show entirely new
 rows. `list_motion` looks for narrow horizontal bands of the previous frame
 inside the same columns of the new frame. Several bands must agree on one
 vertical shift before that shift is believed.
@@ -110,7 +113,7 @@ def list_motion(previous, img, area, toward):
     supported = [cluster for cluster in clusters
                  if len(cluster["bands"]) >= MOTION_MIN_BANDS]
     # A shift the other way is no answer, but it does make this one doubtful:
-    # rows repeating every 600 px show a 940 px drag as 340 px and as -260 px.
+    # rows repeating every 600 px show a 900 px move as 300 px and as -300 px.
     if len(supported) != 1 or supported[0]["high"] < 0:
         return None
     distance = supported[0]["high"]
