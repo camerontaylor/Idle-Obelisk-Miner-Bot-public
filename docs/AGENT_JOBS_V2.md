@@ -19,6 +19,11 @@ a short step list, it runs inside the bot's own queue and action lock, the bot
 keeps playing, nothing is paused. This spec makes it **usable without
 negotiating the shape of every request**.
 
+The taps are the investigative half of a loop, and the loop is the point
+(§4.7): an agent clicks things *once* to learn what they are, turns the
+answers into templates, and the permanent reader then recognises them with no
+clicks at all. **A good ad-hoc job makes itself unnecessary.**
+
 **Naming.** Recommendation: keep **agent job** as the unit — it is already the
 CLI name, the doc name and the skill name — and name the layers under it:
 
@@ -305,6 +310,62 @@ readers assume a top they never verified.
   page's `no_tap` zones, and `find` rectangles unique **in the capture they
   came from**, which would have caught the card-grid refusal at the desk.
 
+### 4.7 From investigation to template — the loop this serves
+
+The owner's user story, and the reason the 15-tap job matters even though
+nothing should tap 15 cards routinely:
+
+1. An agent needs to know the current card setup before adjusting the reader.
+2. It sends a job: go to the Cards page, scroll to the Archaeology section,
+   capture the card block.
+3. **Three tiles match no known template.** It is told which three.
+4. It sends three taps at those tiles, and `probe` extracts the names from
+   the tooltips.
+5. It cuts those three tiles into templates under the names just learned.
+6. The permanent reader now recognises them **by art, with no taps at all**.
+
+Step 3 and step 5 are the missing pieces. Both belong to `probe`, not to the
+locked path, because both are pure image work on a capture already on disk:
+
+```
+agent_job.py probe <capture> --unknown GRID --against images/workflows/archaeology/cards/
+agent_job.py probe <capture> --cut X1,Y1,X2,Y2 --as cards/leg2 --from <job id>
+```
+
+- `--unknown` reports which cells of a grid match nothing in a template
+  directory, with each cell's best score. That is "I see 3 new images" as a
+  machine answer rather than an agent eyeballing a contact sheet.
+- `--cut` writes a tile into the repo as a named template, recording the job
+  id, capture and rectangle it came from. Provenance matters because a
+  template cut from a frame mid-animation is a future mystery; the repo
+  already does this for glyphs (`tools/cut_arch_glyphs.py`) and notice
+  templates (`tools/create_notice_template.py`), so this is the third
+  instance of an established pattern, not a new idea.
+- Neither takes the action lock, so neither can disturb the bot, and both are
+  reviewable as an ordinary diff before anything runs against the game.
+
+**Why this is worth building rather than tapping every time.** The Archaeology
+card reader is positionally addressed today — `CARD_X` and `CARD_NAMES` at
+`features/archaeology.py:93-96` name four cards by their left edges — and it
+has been **wrong since the row grew**. The row held 7 cards on 2026-12-24 and
+15 on 2026-12-26, with uneven groups, so position does not give identity and
+never will again: every new card tier shifts everything to its right. Template
+matching on the art is position-independent by construction, and the only
+thing standing between here and there is knowing which art is which — which
+is exactly what one investigative job produces.
+
+So the acceptance test in §10 is not "tapping 15 cards is cheap". It is
+"tapping 15 cards **once** is cheap, and afterwards nothing needs to tap
+them".
+
+**`goto` should be idempotent, including scroll position.** The owner's
+"maybe with the navigate to arch logic included behind an *unless already
+there*". `goto` already no-ops on the right page; `scroll_until` extends that
+to the section, since a match on the first frame costs zero drags. The step
+after a `goto` + `scroll_until` pair can therefore be written once and reused
+whether the page was open or not, which is what makes step 4 above a
+three-line job rather than a navigation exercise.
+
 ## 5. Result contract
 
 Additive to today's — `_public` already drops the job echo
@@ -452,7 +513,12 @@ prove the game.
 6. A dropped tap is detected by `expect` and reported, not silently read as
    the previous cell's text.
 7. A yield mid-sweep is handled and the restart is clean.
-8. Every new primitive has a test that fails when the primitive is reverted
+8. **The loop closes (§4.7)**: after the investigative job, `probe --unknown`
+   reports zero unknown tiles, the Archaeology card reader identifies all 15
+   cards **by template rather than by position**, and a test proves it still
+   does when a new tier is inserted in the middle of the row — which is the
+   failure `CARD_NAMES` has today.
+9. Every new primitive has a test that fails when the primitive is reverted
    (wiring) **and** a second test with a different input class (generality).
    Both: on 2026-12-26 a revert-check passed on a coarse grid that silently
    dropped every Luck-25 split, and only a second input set found it. Record
@@ -460,8 +526,9 @@ prove the game.
 
 ## 11. Build order
 
-1. **`probe` + `read_text` on captures + CLI help + docs + skill.** No lock,
-   no game, immediate value, and it is the dry-run host.
+1. **`probe` + `read_text` + `--unknown` + `--cut` + CLI help + docs + skill.**
+   No lock, no game, immediate value, it is the dry-run host, and it closes
+   the §4.7 loop on its own for any page whose tiles are already captured.
 2. **Target grammar (`anchor`/`at`/`verify`) + `expect` + `MAX_STEPS`.**
 3. **`scroll_until` + `scroll_top` + propagation into the workflows (§8).**
 4. **The job script**, after the owner's §7 decision.
