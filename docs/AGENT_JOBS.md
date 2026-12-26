@@ -437,14 +437,28 @@ not recorded then; `moves` and the gap frames below are there for that.
 
 **A match is not certain, in either direction** (measured on two Cards scans):
 
-- *A target in view can score under 0.90.* Lists are drawn at fractions of a
-  pixel, so thin text changes from frame to frame: headings in view scored 0.859
-  and up. `nearest` names the best score that was no match, and
+- *A target in view can score low.* Lists are drawn at fractions of a pixel, so
+  thin text changes from frame to frame: headings in view scored 0.859 and up. So the
+  limit is 0.85 here, not the 0.90 of a `tap`. `nearest` names the best score that was no match, and
   where it was, in every result. At 0.82 or more a miss is never `found: false`,
   not even at an `absent` landmark.
-- *A look-alike can score over 0.90.* A rectangle around a whole card matched
-  other cards at up to 0.95; the sprite inside the card, at most 0.88. Frame the
-  sprite, and look at the saved frame before you rely on a hit.
+- *A look-alike can score high,* because matching is done in grey. The bars on
+  Cards share one shape and differ only in colour (up to 0.98 for a wrong bar), and
+  whole cards look alike too (up to 0.99). So the colours at the place must fit as
+  well: `colour_diff` (of a hit, and in `nearest`) is the largest colour difference
+  of any small patch, and 45 is the limit. Right places measured at most 30, wrong
+  ones at least 60. The right shape in other colours is no hit and no proof of
+  absence either (the card may be gilded or locked now), so the miss is
+  `inconclusive`.
+
+- *One character is too little to tell two labels apart.* With one letter of
+  "Archaeology" swapped, 86 of 108 labels were still a hit. Where that matters ("World 3" or
+  "World 4"), read the text on the saved frame (`probe --read`) before you use the hit.
+
+Only `scroll_until` looks at colours and uses 0.85. A `tap` still matches its `anchor`
+in grey at 0.90. After a hit that scored less, it refuses with "anchor not found" and taps
+nothing; give it a lower `min_score` only for an anchor that has no look-alike, such as a
+heading. On a bar or a whole card, frame something unique with it.
 
 Each result also has `moves`, one entry per drag in order: how far the list moved
 in px, 0 when the pixels show no movement, null when that could not be measured. The first pair

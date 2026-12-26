@@ -51,6 +51,25 @@ class FindTemplateDetail(unittest.TestCase):
         self.assertEqual((second["x"], second["y"]), (200, 120))
         self.assertLess(second["score"], d["score"])
 
+    def test_places_lists_every_match_best_first_without_overlap(self):
+        scene = self.scene.copy()
+        scene[120:140, 60:80] = scene[30:50, 40:60]
+        d = vision.find_template_detail(scene, self.tpl, threshold=0.99)
+        self.assertEqual(sorted((p["x"], p["y"]) for p in d["places"]), [(40, 30), (60, 120)])
+        self.assertEqual(d["places"][0], d["best"])
+        # Smooth pictures also match a pixel beside the place: still one entry each.
+        noise = np.random.default_rng(4).integers(0, 256, (24, 24), dtype=np.uint8)
+        smooth = cv2.normalize(cv2.GaussianBlur(noise, (0, 0), 4), None, 0, 255, cv2.NORM_MINMAX)
+        plain = np.zeros((200, 300), np.uint8)
+        for x, y in ((10, 10), (100, 60), (200, 150)):
+            plain[y:y + 24, x:x + 24] = smooth
+        d = vision.find_template_detail(plain, smooth, threshold=0.8)
+        self.assertEqual(sorted((p["x"], p["y"]) for p in d["places"]),
+                         [(10, 10), (100, 60), (200, 150)])
+        # Nothing at the threshold, nothing in the list, though there is a best.
+        d = vision.find_template_detail(scene, self.tpl, roi=(150, 100, 300, 200), threshold=0.99)
+        self.assertEqual((d["places"], d["found"]), ([], False))
+
     def test_second_candidate_is_outside_best_footprint(self):
         d = vision.find_template_detail(self.scene, self.tpl)
         b, s = d["best"], d["second"]

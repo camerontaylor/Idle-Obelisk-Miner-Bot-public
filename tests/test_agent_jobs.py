@@ -3384,7 +3384,8 @@ class ScrollUntil(JobTestCase):
     ARCH_TAB = [130, 1415, 320, 1475]
     ARCH_MARK2 = [240, 216, 340, 266]
     RESULTS_KEYS = {"type", "step", "name", "found", "matched", "box", "score",
-                    "stopped_by", "drags", "from_end", "covered", "moves", "nearest"}
+                    "colour_diff", "stopped_by", "drags", "from_end", "covered",
+                    "moves", "nearest"}
 
     def setUp(self):
         super().setUp()
@@ -3401,6 +3402,8 @@ class ScrollUntil(JobTestCase):
         self.nowhere = self.section.copy()
         self.nowhere[708:736, 50:218] = np.random.default_rng(9).integers(
             0, 256, (28, 168, 3), dtype=np.uint8)
+        self.bare = self.cards.copy()                # the Cards frame without that label
+        self.bare[1270:1320, 40:230] = self.cards[1340:1342, 40:230].mean((0, 1))
 
     def ref(self, name):
         return f"{self.lib}/{name}"
@@ -3471,6 +3474,41 @@ class ScrollUntil(JobTestCase):
         self.assertIsNotNone(img, entry)
         return img
 
+    # Colour fixtures cut from the 2026-12-27 Cards scans (frame index 1):
+    # 370x145 at x60,y1015 from scan230 holds the silver bar at x80 and the
+    # green one at x330 (card tops y 1038, sprites +10,+8 53x48); 90x124 at
+    # x322,y948 from scan229 holds the green card alone (card top y 958).
+    BARS = "agent_jobs/colour/scan230_bars.png"
+    GREEN = "agent_jobs/colour/scan229_green.png"
+    BARS_AT = (60, 1015)
+    GREEN_AT = (322, 948)
+    SILVER = [90, 1046, 143, 1094]
+
+    def cards_with(self, crop, at, strip_name="cards_mid"):
+        img = self.paste(frame(CARDS), strip_name)
+        x, y = at
+        h, w = crop.shape[:2]
+        img[y:y + h, x:x + w] = crop
+        return img
+
+    def bars_view(self):
+        return self.cards_with(frame(self.BARS), self.BARS_AT)
+
+    def green_view(self):
+        return self.cards_with(frame(self.GREEN), self.GREEN_AT)
+
+    @staticmethod
+    def hue_pair(seed=7):
+        """Two 40x28 BGR patches with the same grey and a different hue."""
+        rng = np.random.default_rng(seed)
+        gray = rng.integers(100, 151, (28, 40)).astype(np.int16)
+        true = np.clip(np.stack([gray + 80, gray, gray - 30], axis=2), 0, 255)
+        look = np.clip(np.stack([gray, gray + 50, gray - 98], axis=2), 0, 255)
+        return true.astype(np.uint8), look.astype(np.uint8)
+
+    def arch_frame(self):
+        return self.paste(self.arch, "upgrades_top")
+
     def test_found_without_any_drag_is_saved_and_the_next_tap_uses_it(self):
         game = ThumbGame([self.section], state=CARDS)
         record, job_id = self.run_until(
@@ -3485,9 +3523,11 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(result, {
             "type": "scroll_until", "step": 2, "name": "arch_section",
             "found": True, "matched": "found[0]", "box": self.LABEL,
-            "score": result["score"], "stopped_by": None, "drags": 0,
+            "score": result["score"], "colour_diff": result["colour_diff"],
+            "stopped_by": None, "drags": 0,
             "from_end": False, "covered": True, "moves": [], "nearest": None})
         self.assertGreater(result["score"], 0.99)
+        self.assertEqual(result["colour_diff"], 0.0)
         self.assertEqual(game.scrolls, [])
         self.assertEqual([c["name"] for c in record["captures"]],
                          ["arch_section", "after"])
@@ -3521,8 +3561,8 @@ class ScrollUntil(JobTestCase):
 
     def test_found_after_two_drags_matches_the_final_frame(self):
         game = ThumbGame(
-            [self.paste(self.cards, "cards_top")], state=CARDS,
-            up_frames=[self.paste(self.cards, "cards_mid"),
+            [self.paste(self.bare, "cards_top")], state=CARDS,
+            up_frames=[self.paste(self.bare, "cards_mid"),
                        self.paste(self.section, "cards_end")])
         calls = []
         original = game.scroll
@@ -3551,8 +3591,8 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(aj.result(job_id)["status"], "done")
 
     def test_a_tap_after_scroll_until_movement_lands_at_the_new_place(self):
-        top = self.paste(self.cards, "cards_top")
-        mid = self.paste(self.cards, "cards_mid")
+        top = self.paste(self.bare, "cards_top")
+        mid = self.paste(self.bare, "cards_mid")
         end = self.shifted(self.section, "cards", "cards_end", 100)
         game = ThumbGame([top], state=CARDS, up_frames=[mid, end])
         record, _job_id = self.run_until(
@@ -3620,36 +3660,51 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(result["drags"], 0)
 
     def test_a_near_match_is_no_proof_that_the_target_is_absent(self):
-        # The Cards frame shows the Archaeology label, drawn a fraction of a
-        # pixel lower than in the picture of it: 0.892, under the limit of 0.9.
-        # This read as "not there" until 2026-12-27.
+        # The label is in view, but the picture of it is blurred: between
+        # SCROLL_UNTIL_NEAR and SCROLL_UNTIL_SCORE.
+        blurred = {"label": cv2.GaussianBlur(self.section, (0, 0), 0.9)}
         top = self.paste(self.cards, "cards_top")
         mid = self.shifted(top, "cards", "cards_mid", 100)
         end = self.shifted(mid, "cards", "cards_end", 100)
         record, _job_id = self.run_until(
             "cards", ThumbGame([top], state=CARDS, up_frames=[mid, end, end]),
-            self.until(name="scan"), after=[{"type": "capture", "name": "after"}], proven="top")
+            self.until(name="scan"), after=[{"type": "capture", "name": "after"}],
+            captures=blurred, proven="top")
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["from_end"],
                           result["covered"]), (None, "end_of_list", True, True))
-        self.assertEqual((result["nearest"]["condition"], result["nearest"]["score"]),
-                         ("found[0]", 0.892))
+        self.assertEqual(result["nearest"]["condition"], "found[0]")
+        self.assertGreater(result["nearest"]["score"], aj.SCROLL_UNTIL_NEAR)
+        self.assertLess(result["nearest"]["score"], aj.SCROLL_UNTIL_SCORE)
+        self.assertIsNone(result["nearest"]["colour_diff"])
         self.assertIn(result["nearest"]["box"][:2], ([50, 1281], [50, 1181], [50, 1081]))
         self.assertNotIn("after", [c["name"] for c in record["captures"]])
-        self.assertTrue(any("nearest found[0] 0.892" in line for line in self.logged))
+        self.assertTrue(any("nearest found[0] 0.8" in line for line in self.logged))
         # An `absent` landmark does not outweigh it.
         record, _job_id = self.run_until(
             "cards", ThumbGame([self.cards], state=CARDS),
             self.until(absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
-            captures={"label": self.section, "cards": self.cards})
+            captures={**blurred, "cards": self.cards})
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"]),
                          (None, "absent[0]", "absent"))
         # Measured on two Cards scans: true headings from 0.859, wrong places to 0.817.
         self.assertGreater(aj.SCROLL_UNTIL_NEAR, 0.817)
-        self.assertLess(aj.SCROLL_UNTIL_NEAR, 0.859)
+        self.assertLess(aj.SCROLL_UNTIL_NEAR, aj.SCROLL_UNTIL_SCORE)
+        self.assertLess(aj.SCROLL_UNTIL_SCORE, 0.859)
+
+    def test_a_label_drawn_a_fraction_of_a_pixel_lower_is_found(self):
+        # The Cards frame shows the Archaeology label at a score of 0.892. This
+        # read as "not there" until 2026-12-27, then as `inconclusive`.
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([self.cards], state=CARDS), self.until())
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["score"], result["box"][:2]),
+                         (True, 0.892, [50, 1281]))
+        self.assertLess(result["colour_diff"], 30)
 
     def test_a_poor_score_or_a_near_absent_picture_leaves_the_miss_proven(self):
         top = self.paste(self.cards, "cards_top")
@@ -3678,7 +3733,9 @@ class ScrollUntil(JobTestCase):
         for raw, found in ((0.8196, False), (0.8204, None)):      # both are reported as 0.82
             def detail(*args, **kwargs):
                 answer = real(*args, **kwargs)
-                return answer if answer["found"] else {**answer, "score": raw}
+                if answer["found"] or not answer["best"]:
+                    return answer
+                return {**answer, "score": raw, "best": {**answer["best"], "score": raw}}
             with self.subTest(raw=raw), mock.patch("core.vision.find_template_detail", detail):
                 record, _job_id = self.run_until(
                     "cards", ThumbGame([top], state=CARDS, up_frames=[end, end]), self.until(),
@@ -3688,9 +3745,10 @@ class ScrollUntil(JobTestCase):
                 self.assertEqual(result["nearest"]["score"], 0.82)
         # Two places that round to the same score: the better one is kept.
         nearest = {}
-        cond = {"group": "found", "label": "found[0]", "gray": None}
+        cond = {"group": "found", "label": "found[0]", "gray": None, "patch": None}
         for raw, y in ((0.8916, 300), (0.8924, 500), (0.8921, 700)):
-            answer = {"found": False, "score": raw, "best": {"x": 50, "y": y, "w": 100, "h": 30}}
+            answer = {"found": False, "score": raw, "places": [],
+                      "best": {"x": 50, "y": y, "w": 100, "h": 30, "score": raw}}
             with mock.patch("core.vision.find_template_detail", return_value=answer):
                 aj._Run._until_match(None, None, [cond], (0, 0, 900, 1600), {}, nearest)
         self.assertEqual(nearest["box"], [50, 500, 150, 530])
@@ -3771,9 +3829,12 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(result, {
             "type": "scroll_until", "step": 2, "name": "scan",
             "found": False, "matched": "absent[0]", "box": self.CARDS_MARK,
-            "score": result["score"], "stopped_by": "absent", "drags": 0,
+            "score": result["score"], "colour_diff": result["colour_diff"],
+            "stopped_by": "absent", "drags": 0,
             "from_end": False, "covered": True, "moves": [], "nearest": result["nearest"]})
+        self.assertEqual(result["colour_diff"], 0.0)
         self.assertLess(result["nearest"]["score"], 0.5)
+        self.assertIsNone(result["nearest"]["colour_diff"])
         self.assertGreater(result["score"], 0.99)
         self.assertEqual(game.scrolls, [])
         self.assertEqual(self.saved(record, "scan").shape[:2], (1600, 900))
@@ -3878,7 +3939,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CARDS, up_frames=[top, top, top])
         record, job_id = self.run_until(
             "cards", game, self.until(name="scan"),
-            after=[{"type": "capture", "name": "after"}])
+            after=[{"type": "capture", "name": "after"}], captures={"label": self.nowhere})
         self.assertEqual(record["status"], "inconclusive", record["error"])
         self.assertEqual(record["steps_done"], 2)
         self.assertEqual(record["failed_step"], None)
@@ -3900,7 +3961,7 @@ class ScrollUntil(JobTestCase):
         mid = self.paste(self.cards, "cards_mid")
         game = ThumbGame([mid, mid, mid], state=CARDS)
         record, _job_id = self.run_until(
-            "cards", game, self.until(toward="top"))
+            "cards", game, self.until(toward="top"), captures={"label": self.nowhere})
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3914,7 +3975,7 @@ class ScrollUntil(JobTestCase):
                          up_frames=[mid, top, mid, top])
         record, _job_id = self.run_until(
             "cards", game, self.until(max_drags=3),
-            after=[{"type": "capture", "name": "after"}])
+            after=[{"type": "capture", "name": "after"}], captures={"label": self.nowhere})
         self.assertEqual(record["status"], "inconclusive", record["error"])
         self.assertEqual([c["name"] for c in record["captures"]],
                          ["scan-gap-before", "scan-gap-after", "scan"])
@@ -4007,7 +4068,7 @@ class ScrollUntil(JobTestCase):
         top = self.paste(self.cards, "cards_top")
         game = ThumbGame([end, mid, top, top], state=CARDS)
         record, _job_id = self.run_until(
-            "cards", game, self.until(toward="top", max_drags=2))
+            "cards", game, self.until(toward="top", max_drags=2), captures={"label": self.nowhere})
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -4081,6 +4142,7 @@ class ScrollUntil(JobTestCase):
                    "second": None, "roi": [0, 494, 888, 1360],
                    "image_size": [900, 1600], "template_size": [168, 28],
                    "reason": None}
+        partial["places"] = [partial["best"]]
         game = ThumbGame([self.paste(self.cards, "cards_top")], state=CARDS,
                          up_frames=[self.paste(self.cards, "cards_mid")])
         with mock.patch.object(vision, "find_template_detail", return_value=partial):
@@ -4092,14 +4154,20 @@ class ScrollUntil(JobTestCase):
                          (None, None, None, "max_drags", 1))
 
     def test_not_unique_condition_is_refused(self):
-        game = ThumbGame([self.section], state=CARDS)
+        # Two places with the right colours: a copy of the card pasted onto
+        # the place of another card it already matched in grey (that other
+        # card was a different colour, so it alone no longer refuses).
+        two = self.section.copy()
+        two[798:904, 80:153] = self.section[923:1029, 80:153]
+        game = ThumbGame([two], state=CARDS)
         job_id = self.start(
             "cards", self.until(found=[{"capture": self.ref("cards"), "rect": self.AMBIG}]),
-            captures={"cards": self.section})
+            captures={"cards": two})
         record = self.run_job(game)
         self.assertEqual(record["status"], "failed")
         self.assertEqual(record["failed_step"], "2 (scroll_until)")
-        for needle in ("found[0]: anchor is covered or not unique", "1.00", "0.98",
+        for needle in ("found[0]: anchor is covered or not unique",
+                       "matches 1.00 and 1.00",
                        "margin 0.05", "find the section label"):
             self.assertIn(needle, record["error"])
         self.assertEqual(game.scrolls, [])
@@ -4116,6 +4184,133 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(record["status"], "failed")
         self.assertIn("absent[0]: anchor is covered or not unique", record["error"])
         self.assertEqual(game.scrolls, [])
+
+    def test_silver_is_found_beside_the_green_lookalike(self):
+        both = self.bars_view()
+        from core.vision import find_template_detail
+        gray = cv2.cvtColor(both[1046:1094, 90:143], cv2.COLOR_BGR2GRAY)
+        detail = find_template_detail(both, gray, roi=(0, 494, 888, 1360),
+                                      threshold=aj.SEEN_THRESHOLD)
+        green = next(p for p in detail["places"] if (p["x"], p["y"]) == (340, 1046))
+        self.assertGreater(green["score"], 0.95)      # scores over 0.90 in grey
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([both], state=CARDS),
+            self.until(found=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+            captures={"label": self.nowhere, "cards": both})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"]),
+                         (True, "found[0]", self.SILVER))
+        self.assertGreater(result["score"], 0.99)
+        self.assertEqual(result["colour_diff"], 0.0)
+        self.assertIsNone(result["nearest"])
+
+    def test_silver_in_a_view_with_only_the_green_bar_is_a_colour_miss(self):
+        # From a confirmed top and the end of the list, the miss would be
+        # proven (found false); the grey place in the wrong colour makes it
+        # inconclusive instead.
+        top = self.cards_with(frame(self.GREEN), self.GREEN_AT, strip_name="cards_top")
+        end = self.cards_with(frame(self.GREEN), self.GREEN_AT, strip_name="cards_end")
+        game = ThumbGame([top], state=CARDS, up_frames=[end, end])
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(name="scan",
+                       found=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+            captures={"label": self.nowhere, "cards": self.bars_view()}, proven="top")
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"],
+                          result["score"], result["colour_diff"], result["stopped_by"]),
+                         (None, None, None, None, None, "end_of_list"))
+        self.assertIs(result["from_end"], True)
+        nearest = result["nearest"]
+        self.assertEqual((nearest["condition"], nearest["box"]),
+                         ("found[0]", [340, 966, 393, 1014]))
+        self.assertGreater(nearest["score"], 0.95)
+        self.assertLess(nearest["score"], 0.99)
+        self.assertEqual(nearest["colour_diff"], 75.0)
+        self.assertTrue(any("in other colours (75.0)" in line for line in self.logged))
+        self.assertGreater(nearest["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+
+    def test_a_synthetic_same_luminance_lookalike_is_skipped_for_the_true_hue(self):
+        true, look = self.hue_pair()
+        self.assertTrue(np.array_equal(cv2.cvtColor(true, cv2.COLOR_BGR2GRAY),
+                                       cv2.cvtColor(look, cv2.COLOR_BGR2GRAY)))
+        base = self.arch_frame()
+        cap = base.copy()
+        cap[700:728, 200:240] = true
+        view = base.copy()
+        view[600:628, 120:160] = look        # the earlier, best grey place
+        view[700:728, 200:240] = true
+        from core.vision import find_template_detail
+        detail = find_template_detail(view, cap[700:728, 200:240],
+                                      roi=(0, 216, 888, 1360),
+                                      threshold=aj.SEEN_THRESHOLD)
+        self.assertEqual((detail["best"]["x"], detail["best"]["y"]), (120, 600))
+        self.assertEqual((detail["second"]["x"], detail["second"]["y"]), (200, 700))
+        self.assertGreater(detail["second"]["score"], aj.SEEN_THRESHOLD)
+        record, _job_id = self.run_until(
+            "archaeology", ThumbGame([view]),
+            self.until(found=[{"capture": self.ref("patch"), "rect": [200, 700, 240, 728]}]),
+            captures={"patch": cap})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"]),
+                         (True, "found[0]", [200, 700, 240, 728]))
+        self.assertGreater(result["score"], 0.99)
+        self.assertEqual(result["colour_diff"], 0.0)
+
+    def test_the_true_place_drawn_half_a_pixel_lower_still_matches(self):
+        crop = frame(self.BARS)
+        lower = cv2.warpAffine(crop, np.float32([[1, 0, 0], [0, 1, 0.5]]),
+                               (crop.shape[1], crop.shape[0]),
+                               flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([self.cards_with(lower, self.BARS_AT)], state=CARDS),
+            self.until(found=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+            captures={"label": self.nowhere, "cards": self.bars_view()})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"]),
+                         (True, "found[0]"))
+        self.assertIn(result["box"], ([90, 1046, 143, 1094], [90, 1047, 143, 1095]))
+        self.assertGreater(result["score"], 0.9)
+        # 5.2 with the half-pixel alignment; 14.0 on an integer-only grid.
+        self.assertLess(result["colour_diff"], 10)
+        self.assertLessEqual(result["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+
+    def test_an_absent_picture_in_the_wrong_colours_does_not_stop_the_search(self):
+        green, both = self.green_view(), self.bars_view()
+        game = ThumbGame([green], state=CARDS, up_frames=[both, both])
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(found=[{"capture": self.ref("cards"), "rect": self.SILVER}],
+                       absent=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+            captures={"label": self.nowhere, "cards": both})
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["box"],
+                          result["drags"], result["stopped_by"]),
+                         (True, "found[0]", self.SILVER, 1, None))
+        self.assertEqual(result["colour_diff"], 0.0)
+
+    def test_the_colour_limit_uses_the_unrounded_difference(self):
+        place = {"x": 50, "y": 700, "w": 100, "h": 30, "score": 0.95}
+        detail = {"found": True, "score": 0.95, "best": place,
+                  "second": None, "places": [place]}
+        cond = {"group": "found", "label": "found[0]", "gray": None, "patch": object()}
+        for raw, accepted in ((44.96, True), (45.04, False)):
+            with self.subTest(raw=raw), \
+                    mock.patch("core.vision.find_template_detail", return_value=detail), \
+                    mock.patch("core.colour.colour_diff", return_value=raw):
+                nearest = {}
+                match = aj._Run._until_match(None, None, [cond], (0, 494, 888, 1360),
+                                             {"why": "test"}, nearest)
+                if accepted:
+                    self.assertEqual(match["colour_diff"], 45.0)
+                else:
+                    self.assertIsNone(match)
+                    self.assertEqual(nearest["colour_diff"], raw)
 
     def test_flat_patch_condition_is_refused(self):
         flat = self.section.copy()
@@ -4150,7 +4345,7 @@ class ScrollUntil(JobTestCase):
         mid = self.paste(self.cards, "cards_mid")
         # Cancelled before the next drag.
         game = ThumbGame([top], state=CARDS, up_frames=[mid, mid, mid])
-        job_id = self.start("cards", self.until())
+        job_id = self.start("cards", self.until(), captures={"label": self.nowhere})
         record = self.run_job(game, cancelled=lambda: len(game.scrolls) >= 1)
         self.assertEqual(record["status"], "cancelled")
         self.assertEqual(record["failed_step"], "2 (scroll_until)")
@@ -4165,7 +4360,8 @@ class ScrollUntil(JobTestCase):
                     game = ThumbGame([top], state=CARDS, up_frames=[mid])
                 else:
                     game = ThumbGame([self.arch])
-                job_id = self.start(page, self.until(toward=toward))
+                job_id = self.start(page, self.until(toward=toward),
+                                    captures={"label": self.nowhere})
                 self.game = game
                 with mock.patch("core.scroll.scroll", lambda direction, **kw: False):
                     record = self.run_job(game)
@@ -4176,7 +4372,7 @@ class ScrollUntil(JobTestCase):
                 self.assertEqual(aj.result(job_id)["status"], "failed")
         # Timed out during the scroll loop.
         game = ThumbGame([top], state=CARDS, up_frames=[mid, mid])
-        job_id = self.start("cards", self.until(), max_s=1)
+        job_id = self.start("cards", self.until(), captures={"label": self.nowhere}, max_s=1)
         self.game = game
         with mock.patch("time.monotonic", lambda: 10.0 if game.scrolls else 0.0):
             record = self.run_job(game)
@@ -4204,7 +4400,7 @@ class ScrollUntil(JobTestCase):
         end = self.shifted(mid, "cards", "cards_end", 100)
         game = ThumbGame([mid], state=CARDS, up_frames=[end, end])
         record, _job_id = self.run_until(
-            "cards", game, self.until(name="scan"), proven="top")
+            "cards", game, self.until(name="scan"), captures={"label": self.nowhere}, proven="top")
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
@@ -4300,7 +4496,7 @@ class ScrollUntil(JobTestCase):
         end = self.shifted(unmoved, "cards", "cards_end", 100)
         game = ThumbGame([top], state=CARDS, up_frames=[unmoved, end, end])
         record, _job_id = self.run_until(
-            "cards", game, self.until(name="scan"), proven="top")
+            "cards", game, self.until(name="scan"), captures={"label": self.nowhere}, proven="top")
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -4374,7 +4570,7 @@ class ScrollUntil(JobTestCase):
         top = self.paste(self.cards, "cards_top")
         mid = self.paste(self.cards, "cards_mid")
         game = ThumbGame([top], state=CARDS, up_frames=[mid, top])
-        record, job_id = self.run_until("cards", game, self.until(max_drags=2))
+        record, job_id = self.run_until("cards", game, self.until(max_drags=2), captures={"label": self.nowhere})
         self.assertEqual(record["status"], "inconclusive", record["error"])
         stored = json.loads((Path(self.tmp.name) / job_id / "result.json").read_text())
         self.assertEqual(stored["status"], "inconclusive")
@@ -5498,6 +5694,8 @@ class Api(JobTestCase):
              "found": [{"capture": "label", "rect": [50, 708, 218, 736]}]}])
         folder = (Path(self.tmp.name) / job_id).resolve()
         label = cv2.imread(str(DATA / "agent_jobs/cards_arch_section.png"))
+        label[708:736, 50:218] = np.random.default_rng(9).integers(     # on no page
+            0, 256, (28, 168, 3), dtype=np.uint8)
         path = folder / "label.png"
         self.assertTrue(cv2.imwrite(str(path), label))
         with aj._lock:
