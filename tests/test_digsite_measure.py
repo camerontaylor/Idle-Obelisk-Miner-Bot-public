@@ -149,5 +149,64 @@ class RateTests(unittest.TestCase):
         self.assertEqual(out["strict"]["while_idle"]["per_second"], 1.0)
 
 
+def protocol(tap_rate, idle_rate, blocks=3, block_s=30, start=900):
+    """The owner's protocol: `block_s` tapping, `block_s` idle, `blocks` times,
+    one frame a second. A crosshair vanishes every other second while tapping."""
+    spec, stamina, t = [], start, 0
+    for _ in range(blocks):
+        for _ in range(block_s):
+            spec.append((float(t), stamina, {0} if t % 2 else set()))
+            stamina -= tap_rate
+            t += 1
+        for _ in range(block_s):
+            spec.append((float(t), stamina, {0}))
+            stamina -= idle_rate
+            t += 1
+    return spec
+
+
+class StretchTests(unittest.TestCase):
+    """Per-stretch readings, built before the recording because they cannot be
+    reconstructed from a pooled total afterwards (stakeholder, 2026-12-26)."""
+
+    def test_the_six_stretches_are_reported_with_their_own_stamina_readings(self):
+        out = dm.summarise(rows_from(protocol(tap_rate=3, idle_rate=1)))
+        kinds = [r["kind"] for r in out["stretches"]]
+        self.assertEqual(kinds.count("while_tapping"), 3)
+        self.assertEqual(kinds.count("while_idle"), 3)
+        first = [r for r in out["stretches"] if r["kind"] == "while_tapping"][0]
+        # The reading the automator asked for: stamina at each end, both clocks.
+        self.assertEqual(first["stamina_start"], 900)
+        self.assertIsNotNone(first["wall_start"])
+        self.assertIsNotNone(first["wall_end"])
+        self.assertEqual(first["stamina_start"] - first["stamina_end"],
+                         first["stamina_spent"])
+
+    def test_three_paired_differences_rather_than_one_pooled_one(self):
+        out = dm.summarise(rows_from(protocol(tap_rate=3, idle_rate=1)))
+        self.assertEqual(out["paired"]["count"], 3)
+        self.assertTrue(out["paired"]["all_agree_on_sign"])
+        self.assertGreater(out["paired"]["median_extra_per_second"], 0)
+
+    def test_free_taps_leave_every_pair_at_zero(self):
+        out = dm.summarise(rows_from(protocol(tap_rate=1, idle_rate=1)))
+        self.assertEqual(out["paired"]["count"], 3)
+        for pair in out["paired"]["pairs"]:
+            self.assertEqual(pair["extra_per_second"], 0.0)
+        self.assertTrue(out["taps_look_free"])
+
+    def test_a_restart_inside_the_recording_becomes_its_own_stretch(self):
+        """It must not be folded into a tapping or idle stretch, where it would
+        make that stretch's stamina_end exceed its stamina_start silently."""
+        spec = [(0.0, 100, {0}), (1.0, 97, set()), (2.0, 900, set()),
+                (3.0, 899, set()), (4.0, 898, set()), (5.0, 897, set())]
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["restarts"], 1)
+        self.assertIn("restart", [r["kind"] for r in out["stretches"]])
+        for row in out["stretches"]:
+            if row["kind"] in ("while_tapping", "while_idle"):
+                self.assertGreaterEqual(row["stamina_start"], row["stamina_end"])
+
+
 if __name__ == "__main__":
     unittest.main()
