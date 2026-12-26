@@ -289,8 +289,26 @@ match that did not happen cannot run, and this is the only implicit branch the
 flat format has; it is stated here rather than left to be discovered.
 
 Add **`scroll_top`** (drag to the top and confirm it stopped moving) as its
-own step — today it is six blind fast drags (`agent_jobs.py:717`) and several
-readers assume a top they never verified.
+own step. This is a **fix with a reproduction, not a nicety**: on 2026-12-26
+an `arch_read` left the Archaeology Upgrades list scrolled down, and because
+the reader locates the stat panel by the "Stat Points:" line near the top,
+**four consecutive `arch_apply` runs failed** with "Archaeology Upgrades list
+did not show" over 40 minutes. Nothing scrolled back and nothing asserted the
+top, so the state was sticky and the error blamed the list. The eventual fix
+was to run a `scroll_capture` purely for its side effect.
+
+**Document that `scroll_capture` already scrolls to the top** (six fast drags,
+`agent_jobs.py:717`) so a caller does not pay for both. `scroll_top` is for
+the case where the top is wanted *without* capturing the list, and
+`scroll_capture` should be implemented in terms of it once it exists.
+
+**The rule this implies, which belongs in `AGENT_JOBS.md` as well:** scroll
+position is shared mutable state between jobs, with no owner. A job that
+scrolls a page can break a workflow that reads it forty minutes later, and no
+log connects the two. Every reader must therefore **assert the top when it
+starts** rather than hope — asserting is better than restoring on exit,
+because the reader that needs the top is the one that should pay for checking
+it, and an exit path can be skipped by a failure or a yield.
 
 ### 4.6 Smaller additions
 
@@ -531,6 +549,9 @@ prove the game.
    the §4.7 loop on its own for any page whose tiles are already captured.
 2. **Target grammar (`anchor`/`at`/`verify`) + `expect` + `MAX_STEPS`.**
 3. **`scroll_until` + `scroll_top` + propagation into the workflows (§8).**
+   `scroll_top` and the assert-the-top rule should go first within this step:
+   they have a live reproduction and four failed runs behind them.
+**
 4. **The job script**, after the owner's §7 decision.
 
 ## 12. Review log
