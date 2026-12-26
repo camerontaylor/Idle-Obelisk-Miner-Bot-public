@@ -126,6 +126,18 @@ conditions read these values.
   The workflow has `triggers: []` (on demand only, no timer even with Auto
   on); only the Run button or a feature trigger starts it. Details in
   ARCHAEOLOGY.md "Reading the Game Automatically".
+- **Archaeology crosshairs** (2026-12-26, owner: on demand only): workflow
+  "Archaeology: tap the crosshairs" (`arch_crosshairs`, step
+  `arch_crosshairs`, `features/arch_crosshairs.py`) parks on the Digsite and
+  taps the red crosshairs on the dig grid for 10 minutes (15 max). They are
+  free hits (**owner observation, not measured**), so they push a dig deeper.
+  It is a **bounded exclusive mode: the bot does not mine while it runs**, and
+  it is not a watcher. `triggers: []` and off by default, so only the Run
+  button starts it; it ends early on a pause, a cancel or a due prestige.
+  Every frame must prove the Digsite tab (the "Banked Seconds:" label), and a
+  frame that does not ends the session: on the Upgrades tab three of the six
+  grid columns are the stat and cost buttons. Gold crosshairs are not detected
+  yet. Details in DEVELOPMENT_NOTES "Digsite crosshairs".
 - **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the

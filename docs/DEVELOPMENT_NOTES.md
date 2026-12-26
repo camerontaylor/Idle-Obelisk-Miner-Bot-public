@@ -104,13 +104,16 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
-- **Open: does tapping a crosshair cost stamina?** Not established. The wiki
-  says a tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
-  separately, "1 stamina per hit, 1 hit per second"; it does not connect the
-  two. IoM-Arch-Optimizer spends no stamina on crosshair damage, but that is
-  its model of the Ascension 1 auto-tap, and its 3.5 s spawn interval is called
-  a rough estimate there. If a tap costs stamina, the crosshair mode is
-  worthless for depth and is not built.
+- **Crosshair taps are free: they cost no stamina. OWNER OBSERVATION
+  (2026-12-26), from playing; never measured in game.** It is the premise the
+  whole crosshair mode rests on, and it is not a verified fact: the wiki says a
+  tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
+  separately, "1 stamina per hit, 1 hit per second", without connecting the
+  two, and IoM-Arch-Optimizer spends no stamina on crosshair damage only as its
+  model of the Ascension 1 auto-tap (its 3.5 s spawn interval is called a rough
+  estimate there). If the mode ever underperforms, test this premise first.
+- Still worth measuring, and only a recording can give it: the crosshair spawn
+  rate and the real hit rate (1/s or 2/s, see the speed-mod counter below).
 - The Digsite tab shows live stamina (`435/730`), the stage, the speed-mod
   counter and the banked seconds. `core.mono_text.read_line(img, roi, "large")`
   reads all four on the three frames: ROIs (120,335,300,365), (130,398,300,426),

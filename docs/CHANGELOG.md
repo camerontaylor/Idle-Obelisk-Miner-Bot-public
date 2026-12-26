@@ -79,21 +79,42 @@ Local, unversioned changes (`config/user_workflows.json`,
   for `scroll_top` as a first-class step. The step is still worth having;
   this change means a plan run no longer depends on anyone remembering it.
 
-### Archaeology: crosshair detector and frame recorder (nothing uses them yet)
+### Archaeology: tap the Digsite crosshairs (`arch_crosshairs`, on demand only)
 
-* **Problem.** Owner request 2026-12-26: tap the Digsite's crosshairs during a
-  deep push. Whether such a tap costs stamina is unknown and decides whether
-  that is worth anything, so only the parts that do not tap are built.
-* **Change.** `features/arch_crosshairs.py` finds red crosshairs on one frame
-  and returns nothing unless the same frame proves the Digsite tab
-  (`banked_seconds_tpl.png`). `tools/digsite_record.py` records the screen read
-  only for the hand test. No bot code imports the detector: no behaviour
-  change, no setting, no restart needed.
+* **Problem.** Owner request 2026-12-26: during a deep Archaeology push, tap
+  the spinning crosshairs on the dig grid. They are free hits (**owner
+  observation, never measured**: DEVELOPMENT_NOTES "Digsite crosshairs"), so
+  they raise the stage a run reaches.
+* **Change.** `features/arch_crosshairs.py`: a detector for the red crosshairs,
+  and `session()`, a **bounded exclusive mode** - the bot parks on the Digsite
+  for 10 minutes (15 max) and taps crosshairs, and **does not mine for the
+  whole of it**. New workflow `arch_crosshairs` with no triggers, off by
+  default, so it only runs when somebody presses Run. It ends early on a pause,
+  a cancel or a due prestige, and its taps are `stuck_guard` scope
+  `arch_crosshairs` (a cell that keeps its crosshair three times is dropped, so
+  a press that changes nothing cannot repeat).
+* **All six grid columns are tapped (owner 2026-12-26), knowing that three of
+  them sit over the stat -/+ and the fragment and gem cost buttons of the
+  Upgrades tab.** A tab switch between the frame and the tap could therefore
+  spend fragments, and that cannot be undone. The owner accepted it. The guard
+  is the Digsite marker (`banked_seconds_tpl.png`, the "Banked Seconds:" label:
+  1.0 on Digsite frames, at most 0.454 on 29 frames of the other tabs), checked
+  on every frame, and **a frame that does not prove the Digsite ends the whole
+  session** rather than skipping the one tap.
+* **Change.** `tools/digsite_record.py` records the screen read only
+  (`/api/screenshot`), for the measurements still outstanding.
 * **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
-  tests.test_digsite_record tests.test_archaeology`; the recorder saved 17
-  frames in 6 s from the live dashboard.
-* **Unverified.** Gold crosshairs (disabled, no PNG sample), the stamina cost,
-  and detection on more than three recorded frames.
+  tests.test_digsite_record tests.test_archaeology tests.test_arch_plan
+  tests.test_stuck_guard tests.test_workflow_engine tests.test_workflow_safety
+  tests.test_config_safety tests.test_workflow_auto_seed
+  tests.test_workflow_hit_accounting tests.test_prestige_safety` and
+  `node --test tests/test_dashboard_editors.cjs
+  tests/test_dashboard_workflow_conditions.cjs`. The recorder saved 17 frames
+  in 6 s against the live dashboard.
+* **Unverified: nothing here has run against the game.** The session has never
+  been run live, gold crosshairs are not detected (no PNG sample), the free-hit
+  premise is the owner's observation and not a measurement, and the detector is
+  calibrated on three recorded frames.
 
 ### CI runs on pushes to `main` only, and on PRs
 
