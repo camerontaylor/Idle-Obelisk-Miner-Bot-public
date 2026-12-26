@@ -53,6 +53,603 @@ Local, unversioned changes (`config/user_workflows.json`,
 * **Not verified.** Nothing is enacted: `config/arch_plan.json` still holds the
   18/16/1/0/25 split, and the choice of which split to run is the owner's.
 
+### Archaeology: a narrower "6" aborted every plan run
+
+* **Problem.** From the moment Perception reached 16 (2026-12-26, the owner
+  set the new split by hand), every `arch_apply` run aborted at
+  `stat split not read (stat Perception: 'Perception' '1?')`, before it could
+  tap a stat or buy a row - with row 30's last legendary level affordable. The
+  glyph is a "6" drawn one ink column narrower (18x9) than the three templates
+  cut at stage 20 (18x10), so it scored **0.796** against `MIN_SCORE` 0.80 and
+  read as "?". Reproduced offline from an agent-job capture before any change.
+* **Change** (`ad86dcd2`, PR #182). The frame is labelled as
+  `tests/data/archaeology/upgrades_top_s44.png` in `tools/cut_arch_glyphs.py`
+  and three templates cut from it ("5", "6", "7"). No code and no threshold
+  changed: this is the mechanism the glyph set was built to grow by.
+* **Verified.** `arch.read_split()` on that frame returns
+  12/7/16/0/25 with 2 unspent and no failures, where it returned `None`
+  before. New assertion in `tests/test_archaeology.test_stat_split`;
+  removing the new "6" template turns it red. `tools/cut_arch_glyphs.py`
+  reports "all labels read back exactly", and
+  `tools/run_tests.sh tests.test_archaeology tests.test_arch_plan` passes
+  126 tests.
+### Prestige target raised to level 200, chosen from the per-run World 2 yield (local config)
+
+- Owner 2026-12-26: "Find a level that gives reliable W2 upgrade buys, time
+  efficiently. Switch configs to that."
+- Data: `temp/upgrade_rows.jsonl`, the 133 `before_prestige` scans. World 2
+  upgrade levels are per-prestige (the templates sit under
+  `menu/this_prestige/upgrades/`), so each scan's `w2_total` is what that run
+  bought, read on the Upgrades page just before the prestige. The
+  `craft_and_buy` scan is gated by `exp_bomb_gate_unmet` and stops mid-run,
+  so only the `before_prestige` scan measures a whole run.
+- Per-run World 2 levels against the run's peak level (runs 2-60 min):
+
+  | peak level | runs | median W2 | runs with 0 W2 | median min | median deepest | W2/hour |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 178-183 (last 20) | 20 | ~100 | 2 | 8.3 | 51 | ~670 |
+  | 186-191 | 4 | ~125 | 0 | 14.8 | 55 | ~470 |
+  | 198-204 | 11 | 250 | 0 | 16.4 | 65 | ~965 |
+  | 212-215 | 2 | 240 | 0 | 32.8 | 75 | ~440 |
+
+  Level 200 wins on all three counts the request names: the most World 2
+  levels per run (250 vs ~100), the most per hour (~965), and no run that
+  bought nothing. Past 200 the yield stops growing while the run doubles in
+  length, because the World 2 rows reach their per-run caps - the 11:26 scan
+  already showed eight rows maxed and hidden. The mechanism is floor depth:
+  the 200 band reaches floor 65 against 51, and World 2 buys are bar-limited,
+  not gold-limited (`upgrade_rows.shortfall` reports bars on those rows).
+- Change, applied live at 11:49:39 with no restart (local config, git does
+  not track `config/user_settings.json`): strategy `prestige` override
+  `prestige.at_level` 190 -> 200, via `POST /api/strategy/field`. The server
+  did not ask to confirm because the preset was already armed at a level.
+- This makes explicit what the config was already doing. With
+  `prestige.latest_level` 200 above a target of 190, `features/workflows.py`
+  (the `top > target` branch) deferred every prestige from 190 to 200 while
+  the Exp Bomb had charges, and it has ~23.5k charges, so no run under that
+  config ended below 198. Raising the target closes the one path that could
+  still end a run at 190-199, an Exp Bomb that empties mid-run - the case the
+  186-191 runs above measured at roughly half the World 2 yield.
+- `prestige.latest_level` stays at 200. It now equals the target, so the
+  Exp Bomb buffer branch is inert; left in place so the buffer can be
+  re-opened by raising that one field.
+- Verified: the store holds `prestige.at_level: 200`; the log shows
+  `[STRATEGY] owner: prestige prestige.at_level 200 (dashboard)` at 11:49:39
+  and `prestige_check: not due - target level 200 ... level 198` at 11:49:59,
+  with the buffer clause gone. Not yet verified: the World 2 yield of runs
+  under the new target, which needs the next few `before_prestige` scans.
+
+### The contract ladder now continues past Base Game Speed (branch `runtime`)
+
+- Owner 2026-12-26, asked once the ladder started completing and Base Game
+  Speed maxed out with contract points piling up: "Add both. First ensure
+  bomb recharged done and sell ore maxed."
+- Context from agent job `1226-0924-965`: Super Star Spawn Rate 1/10 (cost
+  88) and Rainbow Floor Multi 0/15 (cost 89) were both affordable against
+  7102 points, but the buy list ended at Base Game Speed so the bot never
+  touched them. Rainbow Floor Multi is a ~12.45k point sink
+  (docs/CONTRACTS.md), so it absorbs the surplus for a long time.
+- Change: pass 2 of `contracts_buy` (the `last_step_ok` branch, which runs
+  only when pass 1 walked the whole list without a strict stop) goes from
+  `vein_income, golden_vein_chance` to `bomb_recharge_rate, ore_sell_price,
+  vein_income, golden_vein_chance, super_star_spawn, rainbow_floor_multi`,
+  all uncapped and in on-screen order as `buy_rows` requires.
+- Why pass 2 and not pass 1: Bomb Recharge Rate is `@unlock` there (one
+  level) and Ore Sell Price is `@7`, both deliberately, because pass 1 is
+  the unlock ladder and uncapping a row in it would spend the whole balance
+  before the rows below unlock. Pass 2 is the established place to buy a row
+  up, and it only runs when the ladder is already complete.
+- The owner's "first" is satisfied by `strict_order`, which was already on:
+  an unaffordable row ends the pass, so bomb recharge and ore sell always
+  take the points before the two new rows.
+- Verified: the loaded definition lists the six rows in that order. Tests:
+  234 OK (`tests.test_econ tests.test_workflow_engine
+  tests.test_workflow_safety tests.test_upgrade_rows tests.test_config_safety
+  tests.test_workflow_auto_seed`), with the pinned prestige order updated.
+- Verified in game, first pass after the deploy (09:58:58): pass 1 ran the
+  ladder to the end with `0 purchase(s), 8 scroll(s)` and no stop, handing
+  over to pass 2, which logged `28 purchase(s), 2 scroll(s); stopped:
+  'rainbow_floor_multi_tpl' unaffordable`. In order: Bomb Recharge Rate 11
+  taps then maxed and hidden; Ore Sell Price, Vein Income and Golden Vein
+  Chance already maxed; Super Star Spawn Rate 9 taps, taking it from 1/10 to
+  its cap; Rainbow Floor Multi 2 taps, then the points ran out. Exactly the
+  owner's order - the two "first" rows took the balance before the new ones.
+- On that `unaffordable`: it is genuine here, unlike the misread earlier
+  today. Twenty-eight purchases preceded it, so the balance really was
+  spent. The word alone never settles it; the purchase count does.
+- Because pass 2 stopped, `last_step_ok` is false and the 10-minute back-off
+  does not fire, so the 120 s cadence continues - correct, since a row is
+  now waiting on a balance again.
+
+### The last contract row, once maxed, burned the whole scroll budget (branch `runtime`)
+
+- Exposed by the `@unlock` fix above: once the ladder actually completed,
+  Base Game Speed reached its cap and the game hid the row. Confirmed by a
+  read-only agent job (`1226-0924-965`): Super Star Spawn Rate 1/10 is
+  followed directly by Rainbow Floor Multi, with no Base Game Speed between
+  them.
+- `hidden_maxed` anchors on a *later* entry's label, so it can never fire for
+  the last entry - `entries[i + 1:]` is empty. The end-of-list test should
+  have caught it, but it compares a pixel band over the animated mine the
+  list is drawn on top of, so it does not settle below its threshold of 2.0.
+  Every pass therefore spent all 15 scrolls looking for a row that is not
+  there and bought nothing: `09:17:26` and `09:23:35`, roughly 25 s of action
+  lock each, every 120 s.
+- Change: the last entry gets a budget of 3 scrolls of its own, after which
+  it counts as hidden maxed like any other row. Bounded by construction,
+  with no pixel threshold to tune. The log says so:
+  `'base_game_speed_tpl' not shown (maxed, hidden) after 3 scroll(s), last in
+  the list`.
+- Deliberately not changed: the band threshold. The frames available were
+  mid-scroll, so they cannot say what the animation alone contributes, and a
+  guessed threshold on a live bot is worse than a bounded budget.
+- Verified: a regression test alternates two top-of-list frames so the band
+  never repeats - reproducing the live condition - and asserts at most 4
+  scrolls (was 15) with no strict stop. It first asserts its own premise,
+  that Base Game Speed is absent from both frames. Tests: 255 OK, plus
+  `BuyRowsTest` 10 OK. The `tests.test_autoplay` EventSlots timing flake is
+  unrelated and pre-existing.
+
+### Craft All + Buy All every 2 minutes (branch `runtime`)
+
+- Owner 2026-12-26: "Craft and buy all to 120s period". `craft_and_buy`
+  `every_s` 300 -> 120, matching the `contracts_buy` cadence set earlier
+  today.
+- Each pass now carries two arm+buy cycles (about 2 s) and, until Exp Gain
+  reaches 24 in World 2, an upgrade row scan of about 8 s. Both are bounded,
+  but the pass takes the action lock, so the duty cycle roughly doubles.
+  Worth watching if star taps or auto-fire start being crowded out.
+- `tests/test_dashboard_state.py` pins the shipped dashboard trigger text
+  literally, so the cadence change turned `craft_and_buy` from "every 5 min"
+  into "every 2 min" and failed CI on PR #179. Expectation updated. The miss
+  is instructive: every local run today was a named suite, and this test sits
+  in a module none of them touched, so only the full `unittest discover` in CI
+  caught it (same class of miss as the `test_econ` positional-index break
+  earlier today).
+
+### Craft + Buy aborted on Buy All: a swallowed pin tap (branch `runtime`)
+
+Owner 2026-12-26: "Craft and buy all appears to fail or get stuck on buy all."
+
+- **What happened.** `_open_page` taps the destination's pin and waits for that
+  page's own marker. A settle is *advisory*: on timeout it logs `(continuing)`
+  and the next step runs anyway, so the docstring's promise that "the next step
+  never runs on the page the tap started from" was not actually kept. When the
+  pin tap right after Craft All was swallowed, the Buy All click fired on the
+  **Craft** page and failed the step, aborting the workflow. The incident
+  bundle for 11:20:10 shows it plainly: `click_template 'upgrades/buy_all_tpl'
+  NOT found (score=0.276 thr=0.85)` with the Craft page in the frame.
+- **Why a longer timeout was the wrong fix** (the first one considered):
+  measured over both logs, the Upgrades page settles in **0.12-0.15 s whenever
+  it opens at all**, and never between 0.15 s and 1.0 s. The distribution is
+  bimodal, so the 75 settle timeouts today are swallowed taps, not slow pages,
+  and more patience would buy nothing.
+- **Fix.** The pin branch now checks the page marker itself and falls back to
+  the menu -> tile route, which starts from a known screen. Applies to every
+  `_open_page` caller; it only runs when the page failed to open, where the
+  alternative today is acting on the wrong page.
+- **Scale.** 2 of 33 timer-triggered runs aborted (10:18:18, 10:33:50), plus
+  all 3 manual retries at 11:20-11:21. Both rotated-log hours had 42 settle
+  timeouts and zero aborts, so the aborts are recent; the settle timeouts are
+  longstanding and usually harmless.
+- Note the knock-on: `craft_and_buy` step 5 is "close the page", so an abort at
+  step 2 or 4 leaves a menu page open over the mine.
+
+### Pulse transmute clicks: not firing, and not a fault (no change)
+
+Owner 2026-12-26: "pulsed transmute click appears to not be firing." Correct,
+and the cause is configuration, not a defect. `_click_burst` requires all of:
+`TRANSMUTE_HOLD_CLICKS > 0` (it is 4), `INPUT_METHOD == "grpc"` (it is), and
+the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**.
+The deepest floor reached today is **66**: the short-run prestige strategy
+tops out well below the gate the owner set on 2026-12-20, when runs went
+deeper. The pulse itself is healthy -- `[TRANSMUTE_HOLD] pulse` fired 125
+times today -- and its summary line reports `0 hand press(es)` accordingly.
+Lowering the gate is an owner decision; nothing changed.
+
+### Contracts: bomb recharge bought early, and no scrolling past a locked row (branch `runtime`)
+
+Owner 2026-12-26, two requests.
+
+- **"Put bomb recharge early in the contracts buy schedule (where it would fit
+  in simple top to bottom order)."** Bomb Recharge Rate already sat 4th in
+  pass 1, which *is* its on-screen slot, but it was listed `@unlock`, so it
+  only ever took one level there; it was bought up in pass 2, which runs only
+  once the whole ladder completes without a strict stop. It is now a plain
+  entry in pass 1, bought up in place. The priority this gives it under
+  `strict_order` costs almost nothing: the cap is 7 and the levels cost
+  14, 19, 24, 31, 40, 52, 68 = **248 points total** (docs/CONTRACTS.md),
+  against ~12.45k for Rainbow Floor Multi, so Exp Gain below it waits about
+  248 points once per run. Its pass 2 entry stays as a maxed-and-hidden no-op,
+  the safety net for a pass 1 that stopped early.
+- **"Prevent the contracts buy process from scrolling down to the bottom
+  needlessly. The first locked message should be sufficient."** New opt-in
+  `buy_rows` flag `stop_below_locked`, set on all three contracts passes.
+  Rows unlock strictly top to bottom, so a visible locked badge means every
+  row below it is locked; the step scrolls to the top first and only walks
+  down, so a row that is not on screen is below the viewport and therefore
+  behind that badge. The pass now stops with `'<row>' is below a locked row`
+  instead of spending drags. Measured before the change, today's passes that
+  bought nothing still spent 14-15 scrolls (2 passes each at 14 and 15).
+  Default off in code, so no other workflow changes behaviour.
+- **Fixed within five minutes of shipping:** the first pass after the deploy
+  logged `'super_crit_chance_tpl' is below a locked row` at 0 scrolls, two
+  levels into a fresh ladder, on the row the tap above had just unlocked. A
+  row that IS on screen but sits below `low` takes neither handling branch
+  and fell through to the new short circuit, where it should have had the
+  half-length scroll that makes room for its below-row check. The guard is
+  `not m["found"]`; a genuinely locked row is still caught accurately by the
+  `state_ == "locked"` strict stop, which reads that row's own box.
+- The new field had to be registered in `config/validation.py`; without it
+  `load_workflow_definitions()` warned `stop_below_locked: unknown field` and
+  **fell back to the built-in defaults**, which the test run caught. Verified
+  afterwards with warnings as errors: 35 workflows load clean.
+
+### Two CodeRabbit findings on PR #179 (branch `runtime`)
+
+- **A failed drag counted as evidence.** `scroll()` returns False when
+  `send_input` raises, and `_step_buy_rows` incremented `scrolls` without
+  looking. Since `LAST_ENTRY_SCROLLS` (added earlier today) counts drags,
+  three broken swipes could declare an unbought last row "maxed, hidden" and
+  report a clean pass. The pixel-band guard could not catch it: it sits
+  *after* the hidden-maxed test, and over the animated mine the band differs
+  anyway. Both the forward and the recovery drag now stop the pass with
+  `scroll up/down failed before '<row>'` instead of counting. Regression test
+  `test_a_failed_drag_is_not_evidence_that_the_last_row_is_maxed`.
+  Side effect worth knowing: the existing scroll mocks that returned `None`
+  now read as failures - one in `tests/test_autoplay.py` needed `or True`,
+  which is why its siblings already had it.
+- **`world2_craft_buy` is off by default.** Its only purpose was running
+  Craft + Buy every 2 min on World 2 while the base was 5 min (owner
+  2026-12-14). The owner's 120 s base cadence absorbed that differential, and
+  the two timers are independent - `call_workflow` does not reschedule
+  `craft_and_buy`'s own timer - so both on means two lock-holding passes per
+  interval on World 2 for no extra purchases. It was already off on the live
+  bot, so this only aligns the shipped default. `tests/test_econ.py` now
+  asserts the base cadence alongside it, so moving `craft_and_buy` back to
+  300 s fails the test that points at this decision.
+
+### Folded the duplicate 2026-12-26 heading (docs only)
+
+- `fork/main` carried two `## 2026-12-26` headings after PR #178 merged: one
+  from the archaeology session's block and one that arrived with another
+  session's "Agent jobs are the advice now, not a pause". Flagged by the
+  archaeology session, which deliberately left another session's heading
+  alone rather than edit it uninvited.
+- A duplicate date heading is how a heading-to-heading slice ends up
+  targeting the wrong section, which is adjacent to the conflict-marker
+  history this file already has. Folded into one, with the entry accounting
+  checked across the merge: base 625 `###` entries + 11 from `runtime` + 1
+  from `main` = 637, and the merged file has exactly 637.
+- Note for whoever next touches the file: `## 2026-12-23` is still duplicated
+  (two headings). Left alone - it is old enough that nothing slices there -
+  but it is the same hazard.
+
+### Switching the target workflow off did not free the prestige (branch `runtime`)
+
+- Found by the hourly watcher, whose standing rule is to escalate any
+  `prestige_check: held - targeted upgrade` after PR #173. It saw 14 of them,
+  08:31:18 to 08:41:58, on a 40-minute run.
+- What happened: `triple_contract_chance` armed at 08:29:48 ("armed
+  (Plenty+Transmuter 46070); prestige held"), the owner switched
+  `target_upgrade` off from the dashboard at 08:33:55 ("[STRATEGY] owner:
+  prestige activities.target_farm off", "[WORKFLOWS] 'target_upgrade' Auto off
+  (strategy)"), and prestige_check went on refusing every run for another
+  eight minutes. There is no `[TARGET] released` line anywhere in the window.
+  The restart at 08:42:25 wiped the in-process state, prestige completed at
+  08:43:26, and there have been 0 holds since.
+- Cause: `_step_prestige_check` read `state.target_hold or
+  _saved_target_enabled()`. PR #173 gated the second term by
+  `target_queue.workflows_running_it()`, and a later fix gated the restart
+  restore, but the hold this process had already set was honoured
+  unconditionally. Nothing clears `state.target_hold` except
+  `targets.release` / `yield_floor`, and a workflow that no longer runs calls
+  neither - so `_saved_target_enabled`'s documented contract, "Turning the
+  workflow, the step or the target off frees prestige", held only across a
+  restart. This is not a PR #173 regression; it is the third path to the same
+  symptom.
+- Change: a new `_live_target_hold()` applies the same rule in the same place
+  to the live hold. Absent from the runtime registry still counts as unknown,
+  not off, so it keeps the hold as before.
+- Verified: with `target_upgrade` enabled False, the old expression returns
+  `'triple_contract_chance'` and the new helper returns `''`
+  (`workflows_running_it()` is `[]`). A regression test pins all three cases
+  (on, off, absent). Tests: 292 OK (`tests.test_build_targets
+  tests.test_veinmorph tests.test_prestige_safety tests.test_prestige_hold
+  tests.test_targets tests.test_workflow_safety tests.test_floor_auto`).
+- Cost of the bug: roughly eight minutes of the 40-minute run, which reached
+  level 214 against a target of 190.
+
+### buy_rows no longer trips the stuck-click detector (branch `runtime`)
+
+- Owner 2026-12-26, asked after the fix below landed and immediately produced
+  another bundle: exempt `buy_rows` from the detector.
+- Buying a row up to `max_taps_per_row` is 15-25 taps on one button by design,
+  and the detector cannot tell that from a real stuck loop. It had fired 20
+  times today from `contracts_buy` (487 MB in `temp/incidents`, roughly 24 MB
+  a bundle), and the 120 s cadence plus the unblocked ladder would have made it
+  roughly five times more frequent: `08:59:48 stuck_click_loop:buy_rows:
+  ...ore_sell_price`.
+- Change: the tap runs inside `stuck_guard.scope("buy_rows")` and `buy_rows`
+  joins `EXCLUDED_SCOPES` in `core/stuck_guard.py` -- the existing mechanism
+  for taps "whose repeats are the design" (star catcher, Grainbow holds,
+  `step_repeat`). The taps are still recorded for the flight recorder, just
+  not counted. The step bounds itself with `max_taps_per_row`, so it cannot
+  hammer a dead button indefinitely, and the detector still guards every other
+  step.
+- `tests/test_stuck_guard.py` pins the exclusion set exactly so one can never
+  be added silently; the new scope is listed there, which also exercises it
+  (40 taps on one spot, static screen, nothing fired, all recorded uncounted).
+  Tests: 236 OK (`tests.test_stuck_guard tests.test_upgrade_rows
+  tests.test_workflow_engine tests.test_econ tests.test_workflow_safety`).
+- Not done: the existing 487 MB in `temp/incidents` is untouched, pending the
+  owner's word.
+
+### The Exp Bomb switched on before the Exp Gain upgrades (branch `runtime`)
+
+- Owner 2026-12-26: "The exp bomb appears to be switching on prior to the exp
+  upgrades threshold, resolve." Live at 08:46:25: `switched to exp` in World 1,
+  Exp Gain unread, before any World 2 upgrade was bought.
+- Cause: `1e8b656b` set `after_exp_gain` to 0 on `prestige` (inherited by `pets`)
+  because the level always stayed unread, so only the floor tiers (44, 38 in
+  excess) gated the bomb. The level was unread because Craft + Buy's row scan,
+  its only source while `EXP_GAIN_TARGET` is 0, was off since 2026-12-16; the
+  remaining scan runs right before the prestige that resets the level.
+- Change: `after_exp_gain` is 24 again on both presets. Craft + Buy runs the row
+  scan (~8 s) after buying, only while the new condition `exp_bomb_gate_unmet`
+  holds: World 2 reached and Exp Gain not known to be at the gate level.
+  The bomb order (resource bombs before the Veinmorpher) is unchanged. With the
+  gate closed, World 2 floors fire Plenty (`_exp_gain_plenty_row`).
+- Evidence for the scan: in the saved scans from floor 43 on, the Exp Gain row
+  was nearly always read, and it passes 24 around floors 48-50. Below 43 it is
+  often not listed, and three such scans release the gate, hence World 2 only.
+- Verified: named tests (`test_econ`, `test_upgrade_rows`, `test_policy_autofire`,
+  `test_policy_buy`, `test_strategy_store`, `test_workflow_engine` and others),
+  except `test_econ` `test_prestige_order_is_unchanged` (KeyError `strict_order`),
+  which fails the same way without this change. Not yet confirmed in game.
+
+### The last World 1 contract row was skipped, not unaffordable (branch `runtime`)
+
+- Owner 2026-12-26: "There are 875 contracts complete and 21k contract
+  currency. It just isn't buying the last row on w1 despite that." The
+  template re-cut in the entry below made `buy_rows` identify the row
+  correctly, but the walk still never bought 10x Craft Chance (0/6, cost 51),
+  so Bomb Damage Per Contract Complete stayed locked and `strict_order` ended
+  every pass there.
+- Cause, in `_step_buy_rows` (`features/workflows.py`): an `@unlock` entry is
+  only tapped while the row below it still shows `need_previous_tpl`, searched
+  in a window `cy+60 .. cy+290`. The normal Contracts row pitch is 189 px, but
+  the "World 2 Upgrades" section header between 10x Craft Chance and Bomb
+  Damage pushes the next locked label to dy=270; the template is 61 px tall,
+  so it spans 816..876 below a label at cy=576 and did not fit a window ending
+  at 866 — 10 px short. `below = False` reads as "the next row is open
+  already", so the row was walked past untapped even though `_row_state`
+  returned `lit`. The 21k balance was never the constraint.
+- Change: the window is now `cy+60 .. cy+340`. That clears the
+  header gap and still excludes the row after next, whose label sits at dy=378
+  and spans to 408.
+- Verified: measured on the live captures `temp/agent_jobs/1226-0847-71a` and
+  `1226-0833-efd`. Before, `craft_10x_chance` at cy=576 read `state=lit` with
+  `below290=False`; after, `below340=True dy=270`. The over-reach check also
+  passes: `upgrade_bar_costs` at cy=708 still reads `below340=False`, because
+  the row beneath it is unlocked and the next locked label is at dy=418.
+  Tests: 341 OK (`tests.test_upgrade_rows tests.test_workflow_engine
+  tests.test_workflow_safety tests.test_vision tests.test_autoplay`).
+- Not yet verified in game: that a live pass taps 10x Craft Chance and the
+  walk then reaches Base Game Speed.
+
+### Contracts buying stopped at the first World 2 row (branch `runtime`)
+
+- Owner 2026-12-26: "Fix contracts purchasing. Seems to stop at w2 contract
+  purchases so doesn't reach speed. Also make it run once per 2m, unless buys
+  are complete."
+- Every run logged `buy_rows: 25 purchase(s), 4 scroll(s); stopped:
+  'bomb_damage_per_contract_tpl' locked`, and `strict_order` then skipped every
+  row below it, including Base Game Speed (the last entry).
+- Cause: a regression from this night's own template re-cut. Both
+  `pickaxe_damage_per_contract_tpl` (World 1) and `bomb_damage_per_contract_tpl`
+  (the first World 2 row) were cut to their second line only, and that line is
+  the same text on both rows - "Contract Complete +1%". Measured: the two
+  templates scored 0.925 against each other, and on the Bomb Damage row the
+  *pickaxe* template scored 0.929 against the bomb template's own 0.898. The
+  ordered walk therefore consumed the Bomb Damage row as the Pickaxe row and
+  misread its state.
+- Fix: both templates re-cut to their *first* line instead ("Pickaxe Damage Per"
+  vs "Bomb Damage Per"), which is the part that differs. Measured after the cut:
+  each matches its own row at 1.000 on the frame it came from, 0.884 (pickaxe)
+  and 0.929 (bomb) on independent frames, and each rejects the other row at
+  0.527-0.729, all below the 0.85 threshold. `contracts_after_prestige_locked`,
+  the fixture that failed the earlier two-line attempt at 0.701, now reads 0.884.
+- Interval: `contracts_buy` every_s 600 -> 120, with a `defer` of 600 s on the
+  path that only runs when pass 1 walked the whole list without a strict stop.
+  So it retries every 2 minutes while rows are still waiting on a balance, and
+  backs off to 10 minutes once the ladder is complete, until the next prestige
+  resets it.
+- Verified: 441 tests (`test_workflow_engine`, `test_workflow_safety`,
+  `test_workflow_auto_seed`, `test_autoplay`, `test_upgrade_rows`,
+  `test_config_safety`, `test_triggers`) with one unrelated failure,
+  `test_autoplay.EventSlotsTest.test_next_frame_is_taken_during_the_hold`, a
+  known clock-granularity flake that passed three consecutive re-runs.
+  Not yet confirmed in game that the walk now reaches Base Game Speed.
+
+### The `prestige` preset put the Veinmorpher on auto-fire (branch `runtime`)
+
+- Owner 2026-12-26: "Veinmorpher should definitely not be on. Not only is plenty
+  prioritised, exp upgrade threshold is also met. So it should be exp and vein is
+  way off." Also, earlier: "Switch off the changing to exp bomb based off the
+  buff."
+- The active preset had changed from `pets` to `prestige` (`/api/strategy` ->
+  `active: prestige`, floor mode still `pets`) when the prestige target was
+  raised to 190/220. Every bomb setting tuned on `pets` earlier in the night was
+  scoped to that preset and so no longer applied. Three separate causes:
+  1. `activities.vein_spend: True` in the `prestige` preset fired the vein-spend
+     activity row, which sits ahead of the value order
+     (`vein spend: the Veinmorpher is in excess`). Set false live for `prestige`
+     via `/api/strategy/field`; the row stopped at once (`climb floor 68`).
+  2. `PRESTIGE_BOMB_ORDER` puts the Veinmorpher *second*, ahead of the resource
+     bombs, so the value order still chose it (`value order: veinmorph ->
+     veinmorph` at floor 68). The preset now uses the `pets` ordering: exp,
+     resource excess, veinmorph, destruct.
+  3. `EXP_ORDER_DEFAULT` carries `after_exp_gain: 24`, an Exp Gain upgrade gate
+     that cannot open: `EXP_GAIN_TARGET 0` makes `buy.decide()` always answer
+     `buy_all`, so the `exp_gain` step never runs, `note_exp_gain()` is never
+     called, `econ.exp_gain_level()` stays None and `_exp_gate` blocks on the
+     unknown level. Set to 0 so the preset's own floor tiers (44, 38 in excess)
+     gate the Exp Bomb instead. The owner reports the in-game threshold is met,
+     so the gate was blocking on unreadability rather than on the real level.
+- Separately, `EXP_BUFF_AUTOFIRE` set false live (registry `LIVE_KEYS`, no
+  restart): the 3x Experience buff no longer puts the Exp Bomb on auto-fire
+  (`features/policy/autofire.py` `_buff_row`, `features/policy/guards.py` guard 7).
+- Verified: 525 tests green (`test_strategy_store`, `test_strategy_api`,
+  `test_policy_autofire`, `test_veinmorph`, `test_policy_prestige`,
+  `test_policy_activities`, `test_autoplay`). The live effect of the order and
+  gate change is not yet confirmed in game - it needs the restart below.
+
+### Buy All runs a second arm+buy pass (branch `runtime`)
+
+- Owner 2026-12-26: "When the workflows run a buy all for upgrades, have them
+  send the command twice consecutively. It seems like not all are purchased in
+  a single click."
+- The existing `clicks: 2` is one buy, not two: the first tap arms the button
+  (it turns orange) and the second confirms. So a second full arm+buy cycle was
+  added after the first, at both Buy All sites in `config/config_workflows.py`:
+  `craft_and_buy` (the periodic buy) and `prestige` (the last buy before the
+  gold is wiped).
+- Added as a repeated `click_template` step rather than `clicks: 4`, because the
+  repeat re-matches the template and so confirms the page is still the Upgrades
+  page before tapping again; four blind taps at a remembered point would arm and
+  buy regardless of what had moved under them. The second pass is `optional` at
+  both sites: the first pass is the one that must land, and a missed bonus pass
+  must not fail the workflow.
+- The `before_buy_all` / `after_buy_all` gold metrics bracket both passes, so
+  `gold_spent_buy_all` now measures the pair.
+- Verified: `load_workflow_definitions()` loads both workflows and each shows two
+  Buy All taps; 335 tests green (`test_workflow_engine`, `test_workflow_safety`,
+  `test_autoplay`, `test_prestige_safety`, `test_config_safety`,
+  `test_workflow_auto_seed`). Not yet verified in game that the second pass buys
+  anything the first missed - that needs a live gold reading over a few cycles.
+
+
+### Every two-line contract row label was mis-cut, not just the first (branch `fix/contract-two-line-templates`)
+
+- Owner 2026-12-26: "Do the updated captures for all the contracts."
+  Scoring all 19 contract row templates against a fresh capture found four
+  below the 0.85 `buy_rows` threshold: `super_crit_chance` 0.667,
+  `bomb_damage_per_contract` 0.557, `ultra_crit_chance` 0.665 and
+  `base_game_speed` 0.568.
+- Two hypotheses were tested and rejected before the right one. Brightness:
+  locked rows render dim (text maxes at 102, not 255), but every template is
+  cut bright (glyph means 177-192) and 15 of them still match dim rows at
+  0.906-0.998, so `TM_CCOEFF_NORMED` absorbs it. Absence: only
+  `base_game_speed` was genuinely absent - its 0.568 was a false peak on
+  Super Star Spawn Rate's row, so it needs no fix.
+- The real split is **line count**. Every failing row has a two-line label
+  (`Pickaxe Super / Crit Chance`, `Bomb Damage Per / Contract Complete`,
+  `Pickaxe and Bomb / Ultra Crit Chance`); every single-line label matches.
+  The game renders the two lines at a different spacing than when the
+  templates were cut, so no rigid two-line crop aligns both - the same
+  defect already fixed for `pickaxe_damage_per_contract`, present in all
+  four two-line rows at once.
+- All three are re-cut to their second label line only, excluding the
+  variable `+0% > +N%` line. Verified in **both** renderings, which is what
+  caught the previous attempt: live 1.000 for each, and against the test
+  fixtures 0.973, 0.913 and 0.916. `tests.test_autoplay` and the other
+  template-sensitive modules stay green (266 tests).
+- Also this session, applied live with no restart (local config, git does
+  not track `config/user_settings.json`): `PRESTIGE_HOLD_MAX_MIN` 8 -> 4 ->
+  **0**, the owner disabling the prestige buff hold outright.
+
+### Shorter prestige cycles: min_run_s 300 and the buff hold 4 min (branch `tweak/min-run-300`)
+
+- Owner 2026-12-26, confirmed directly: lower `min_run_s`, and lower the
+  buff hold too. Evidence was six measured pets cycles. Each prestige buys
+  permanent upgrades that speed the next climb, so durations fell
+  31.1 -> 15.4 -> 13.1 -> 11.9 min while level-ups above 100 rose
+  2.57 -> 6.80/min. Against the 9.9-day run that preceded them: ~300-700x
+  the level-ups above 100 per hour and ~120-320x the World 2 upgrade levels
+  per hour, which are the owner's actual pet-quest goals (PP/h is not).
+- `auto_prestige`'s `prestige_check` step: `min_run_s` 600 -> 300. At 600 the
+  floor was about to decide cycle length instead of the level-180 target,
+  since runs had reached 11.9 min. A run under 5 min now means the floor is
+  binding again and is worth reporting.
+- `PRESTIGE_HOLD_MAX_MIN` 8 -> 4, patched live (it is in `LIVE_KEYS`, so no
+  restart): a due prestige waited up to 8 min for a 3x Experience or star
+  buff, which was the other half of the delay. Recorded in the local config
+  table below because git does not track `config/user_settings.json`.
+- Not changed, deliberately: `prestige.mode_level` 163 vs `prestige.at_level`
+  180 stays as it is. The watcher wakes at 163 and the decision needs 180, so
+  every run passes through a band of correct refusals; the owner has been
+  told and chose to leave it.
+- Measurement caveat worth keeping: the run tracker does **not** discount
+  paused time. Run 01:45 ran 20.5 min with 15 of them paused, so its
+  4.15 levels/min understates by about 4x. Any run table needs that filter
+  or it will mix paused and unpaused durations - which would look exactly
+  like a plateau.
+
+### Plenty ahead of the Veinmorpher on pets runs, and the contract template matches both renderings (branch `tweak/pets-plenty-bomb`)
+
+- Owner 2026-12-26: "Why is veinseeker the bomb currently? Set to plenty.
+  Plenty is the needed bomb currently, until exp starts." The reason it was
+  not: after a prestige the run restarts on World 1, and the
+  `Plenty until Exp Gain` row only applies from `WORLD2_FIRST`. Below that
+  the inherited `PRESTIGE_BOMB_ORDER` put `resource` last, behind
+  `veinmorph`, so an in-excess Veinmorpher (22.6k charges) took the slot:
+  `[DECIDE] pets | vein spend floor 3 | veinmorph`.
+- The `pets` preset now sets its own `bombs.order`:
+  `(exp, resource@excess, veinmorph, destruct)`. Exp stays first, so Plenty
+  yields the moment Exp can fire ("until exp starts"), and Plenty in excess
+  now outranks the Veinmorpher instead of trailing it. `happybot` extends
+  `pets` and inherits it; Exp is first in both, so only the no-Exp case
+  changes. `PLENTY_FIRST` cannot do this: `_plenty_first` requires
+  `not f.prestige`, so it never applies to a pets run.
+- The contract row template is re-cut again, to the second label line only
+  (`Contract Complete +1%`). The first fix matched the live game but not the
+  stored fixtures - the game renders the row's two label lines at a
+  different spacing than when the fixtures were captured, so a two-line
+  template can only match one of them (0.697 live with the old file, 0.701
+  against the fixture with the new one). The second line is identical in
+  both, so a line-2 template scores 1.000 on the live game AND 1.000 on
+  `contracts_after_prestige_locked.png` and `contracts_first_row_bought.png`,
+  while still scoring 0.521 when the row is genuinely maxed and hidden.
+  That restores `tests.test_autoplay` (194 OK), which the two-line fix broke.
+- Verified live before this change: the template fix produced the first
+  contract purchases in any log - `pickaxe_damage_per_contract (unlock) ->
+  tap`, `triple_craft_chance (unlock) -> tap`, `2 purchase(s)`. The ladder
+  now stops at `super_crit_chance`, whose template has the same
+  bright-vs-grey mismatch and is next.
+
+### Contracts bought nothing: the first row's label template no longer matched (branch `fix/contract-row-template`)
+
+- Owner 2026-12-26: "Contracts purchasing seems to not be occurring."
+  Every `contracts_buy` run logged the same pair:
+  `buy_rows: 'pickaxe_damage_per_contract_tpl' not shown (maxed, hidden)`
+  then `0 purchase(s), 0 scroll(s); stopped: 'triple_craft_chance_tpl'
+  locked`. 15 occurrences, no successful contract purchase in any log.
+- Read live (agent job, read-only): Contract 1127 with **30,090 points**
+  banked, and row 1 "Pickaxe Damage Per Contract Complete" sitting at
+  **0/6 for 4 points**. Every row below it read "Need 1 of Previous
+  Upgrade", so the whole ladder was locked behind one 4-point purchase.
+- The row was on screen; the template scored **0.697** against it, under
+  `buy_rows`' 0.85. Same glyphs and brightness, but the live row's two
+  label lines sit at a slightly different spacing, so no rigid alignment
+  fits both. `hidden_maxed: True` then turned the miss into "maxed", which
+  silently skipped the one row that unlocks everything.
+- Lowering the threshold cannot fix this and was rejected on measurement:
+  the true match is 0.697 while noise peaks from other row templates reach
+  0.706 and 0.712 at the same position, so no threshold separates them.
+- The template is re-cut from the current rendering, label lines only (the
+  variable `+0% > +1126%` line is excluded). It scores **1.000** where the
+  row is and <=0.50 elsewhere. Checked against both game states: 1.000 when
+  the row is present and buyable, 0.390 when it is genuinely maxed and
+  hidden, so `hidden_maxed` still reads correctly.
+- No restart needed: `core/vision._load_template_gray` calls
+  `core/image_io.read_image` on every match with no cache, so a template
+  file change takes effect on the next match.
+- Not verified yet: that the next `contracts_buy` run actually buys the row
+  and unlocks the ladder. `super_crit_chance_tpl` also scores below
+  threshold (0.667) but only because that row is greyed while locked; it
+  should match once it unlocks, and is being watched rather than changed.
+
 ### Archaeology: a level's cost comes off the ladder, and a failed run no longer blinds the next one
 
 * **Problem.** Two defects found while reporting the plan's status on
@@ -177,8 +774,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   and the first is the one that found this. Two of the new tests fail with
   the guard removed, including the one that pins the ordering against a
   changed plan.
-
-## 2026-12-26
 
 ### Agent jobs are the advice now, not a pause (docs only)
 

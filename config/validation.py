@@ -518,6 +518,7 @@ STEPS = {
                  "distance_px": optional(number(1, integer=True)),
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
+                 "stop_below_locked": boolean,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
     "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min),
                      "bomb": optional(choice("exp", "plenty", "transmuter", "veinmorph", "before_prestige"))},
@@ -579,7 +580,7 @@ CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", 
     "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2", "target_collecting",
     "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
     "buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all",
-    "exp_gain_pending", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
+    "exp_gain_pending", "exp_bomb_gate_unmet", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
     "pets_mode", "contract_plan_deep", "contract_plan_fight")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)

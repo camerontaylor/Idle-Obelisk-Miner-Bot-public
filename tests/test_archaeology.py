@@ -69,6 +69,13 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertEqual(split, {"Str": 4, "Agi": 4, "Per": 23, "Int": 0, "Luck": 13})
         self.assertEqual(unspent, 0)
+        # 2026-12-26: Perception's "6" scored 0.796 against MIN_SCORE 0.80 and
+        # read as "?", so every arch_apply run aborted before it could tap or
+        # buy. The glyph is one ink column narrower than the stage-20 "6".
+        split, unspent, failed = arch.read_split(frame("upgrades_top_s44"))
+        self.assertEqual(failed, [])
+        self.assertEqual(split, {"Str": 12, "Agi": 7, "Per": 16, "Int": 0, "Luck": 25})
+        self.assertEqual(unspent, 2)
         split, _, failed = arch.read_split(frame("upgrades_open"))
         self.assertIsNone(split)
         self.assertTrue(failed)

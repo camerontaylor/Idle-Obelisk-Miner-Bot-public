@@ -155,6 +155,35 @@ class EconStateTest(unittest.TestCase):
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
             self.assertIsNone(econ.exp_gain_level())
 
+    def test_the_exp_bomb_gate_is_unmet_in_world2_until_its_level(self):
+        # owner 2026-12-26: the Exp Bomb fired before the Exp Gain upgrades
+        from types import SimpleNamespace
+        from config import strategies
+        from features import workflows
+
+        def unmet():
+            return workflows._eval_condition({"kind": "exp_bomb_gate_unmet"}, {}, True, "false")[0]
+
+        def record(after):
+            return SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=after)))
+        for name in ("prestige", "pets"):
+            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 24, name)
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True), \
+                mock.patch("features.policy.strategy.current", return_value=record(24)) as current:
+            floors._max_floor = 42
+            self.assertFalse(unmet())        # World 1: the row may not be listed, no scan
+            floors._max_floor = 43
+            self.assertTrue(unmet())         # not read yet
+            econ.note_exp_gain(23)
+            self.assertTrue(unmet())
+            econ.note_exp_gain(24)
+            self.assertFalse(unmet())        # met: no more scans this run
+            econ.reset_after_prestige()
+            floors._max_floor = 43
+            self.assertTrue(unmet())
+            current.return_value = record(0)
+            self.assertFalse(unmet())        # no gate (Happy-Bot)
+
     def test_exp_gain_rush_from_the_sandcasium_floors(self):
         # owner 2026-12-09 21:45: Craft + Buy every 2 min from floor 49 until the target
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
@@ -171,11 +200,15 @@ class EconStateTest(unittest.TestCase):
 
     def test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor(self):
         # owner 2026-12-14: "Increase the craft/buy timer to once per 2m when in W2"
+        # Off by default since 2026-12-26: craft_and_buy's own cadence became
+        # 120 s, so this workflow would only duplicate it on World 2 floors.
+        # The steps stay pinned so re-enabling it from the dashboard still works.
         from config.config_workflows import WORKFLOWS as W
         from game.zones import WORLD2_FIRST
         from features import workflows
         wf = W["world2_craft_buy"]
-        self.assertTrue(wf["enabled_default"])
+        self.assertFalse(wf["enabled_default"])
+        self.assertEqual(W["craft_and_buy"]["triggers"], [{"every_s": 120}])
         self.assertEqual(wf["triggers"], [{"every_s": 120, "variance_pct": 0}])
         branch = wf["steps"][0]["branches"][0]
         self.assertEqual(branch["condition"], {"kind": "floor_gte", "value": WORLD2_FIRST})
@@ -562,19 +595,48 @@ class ContractPlanTest(unittest.TestCase):
         else_steps = self.plan_step()["else_steps"]
         self.assertEqual(self.passes(else_steps), [
             [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", "unlock"),
-             ("super_crit_chance", "unlock"), ("bomb_recharge_rate", "unlock"), ("exp_gain", None),
+             # Owner 2026-12-26 "Put bomb recharge early ... where it would fit in
+             # simple top to bottom order": 4th is already its on-screen slot, but
+             # @unlock only took one level there; plain buys it up in place. Cap 7,
+             # 248 points total, so Exp Gain below it waits ~248 points once.
+             ("super_crit_chance", "unlock"), ("bomb_recharge_rate", None), ("exp_gain", None),
              ("crit_damage", "unlock"), ("pickaxe_damage", "unlock"), ("upgrade_bar_costs", "unlock"),
              ("prestige_point_gain", None), ("craft_10x_chance", "unlock"), ("bomb_damage_per_contract", "unlock"),
              ("ore_sell_price", "7"), ("vein_income", "unlock"), ("ultra_crit_chance", "unlock"),
              ("golden_floor", "unlock"), ("golden_vein_chance", "unlock"), ("super_star_spawn", "unlock"),
              ("base_game_speed", None)],
-            [("vein_income", None), ("golden_vein_chance", None)],
+            # Owner 2026-12-26 "Add both. First ensure bomb recharged done and
+            # sell ore maxed": ore sell is still capped in pass 1 (@7) and bought
+            # up here, ahead of the two new rows. Bomb recharge is now bought up
+            # in pass 1 too, so its entry here is a maxed-and-hidden no-op kept as
+            # the safety net for a pass 1 that stopped early.
+            # On-screen order, which buy_rows requires.
+            [("bomb_recharge_rate", None), ("ore_sell_price", None),
+             ("vein_income", None), ("golden_vein_chance", None),
+             ("super_star_spawn", None), ("rainbow_floor_multi", None)],
             [("triple_craft_chance", None), ("craft_10x_chance", None)]])
         self.assertTrue(else_steps[0]["strict_order"])
+        # Owner 2026-12-26 "the first locked message should be sufficient":
+        # every contracts pass stops rather than scrolling past a locked badge.
+        for st in (else_steps[0], self.only(else_steps[1]["branches"][0]["steps"], "buy_rows"),
+                   self.only(else_steps[2]["branches"][0]["steps"], "buy_rows")):
+            self.assertTrue(st["stop_below_locked"], st.get("note"))
         self.assertEqual(else_steps[1]["branches"][0]["condition"], {"kind": "last_step_ok"})
-        self.assertTrue(else_steps[1]["branches"][0]["steps"][1]["strict_order"])
+        pass2 = else_steps[1]["branches"][0]["steps"]
+        # Located by type, not by index: the back-off below is step 0, and a
+        # positional [1] broke when it was added (2026-12-26).
+        self.assertTrue(self.only(pass2, "buy_rows")["strict_order"])
+        # Owner 2026-12-26 "run once per 2m, unless buys are complete": reaching
+        # pass 2 means pass 1 walked the whole list, so back off to 10 minutes.
+        self.assertEqual(self.only(pass2, "defer")["seconds"], 600)
         self.assertEqual(else_steps[2]["branches"][0]["condition"], {"kind": "target_farming"})
-        self.assertFalse(else_steps[2]["branches"][0]["steps"][1]["strict_order"])
+        self.assertFalse(self.only(else_steps[2]["branches"][0]["steps"], "buy_rows")["strict_order"])
+
+    def only(self, steps, kind):
+        """The one step of `kind` in `steps`, so assertions survive insertions."""
+        found = [st for st in steps if st.get("type") == kind]
+        self.assertEqual(len(found), 1, f"{kind}: {len(found)}")
+        return found[0]
 
     DEEP = [
         [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", None), ("super_crit_chance", None),

@@ -392,6 +392,28 @@ class QueueTest(_Files):
         self.assertEqual(getattr(state, "target_hold", ""), "")
         self.assertEqual(targets._armed_saved(), None)       # disarmed, so no hold comes back
 
+    def test_the_live_hold_follows_the_workflow_switch(self):
+        """Live 2026-12-26: the owner switched `target_upgrade` off at 08:33:55
+        mid-run and prestige_check logged `held - targeted upgrade
+        triple_contract_chance` twelve more times, until a restart wiped the
+        in-process state at 08:42:25. The restore path and
+        `_saved_target_enabled` both applied the toggle; the hold this process
+        had already set did not. Nothing clears `state.target_hold` but
+        targets.release / yield_floor, and a workflow that no longer runs
+        calls neither, so switching off only freed prestige across a restart.
+        """
+        state.target_hold = "triple_contract_chance"
+        self.addCleanup(setattr, state, "target_hold", "")
+        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS",
+                               {"target_upgrade": {"steps": [{"type": "build_targets"}]}}):
+            with mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}):
+                self.assertEqual(workflows._live_target_hold(), "triple_contract_chance")
+            with mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": False}}):
+                self.assertEqual(workflows._live_target_hold(), "")
+            # Absent from the registry stays unknown, not off (as above).
+            with mock.patch.object(state, "workflows", {}):
+                self.assertEqual(workflows._live_target_hold(), "triple_contract_chance")
+
     def test_only_a_workflow_the_registry_calls_off_loses_the_hold(self):
         """Absent from the runtime registry is unknown, not off: the engine
         may not have started, or a caller may never have registered it.

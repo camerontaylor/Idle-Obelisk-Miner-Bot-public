@@ -210,19 +210,42 @@ def _open_page(pin, menu_note, tile, tile_roi, tile_note, page=None):
     2026-12-06: the pins are on the mine and on every menu page; features/pins.py),
     else main menu -> tile as before. The pin tap reuses the condition's frame.
     Both branches wait for the destination's own marker (`_page_open`), so the
-    next step never runs on the page the tap started from; 1.0 s is the old wait."""
+    next step never runs on the page the tap started from; 1.0 s is the old wait.
+
+    A settle is advisory: on timeout it logs "(continuing)" and the next step
+    runs anyway, so that promise was not actually kept. Owner 2026-12-26,
+    "Craft and buy all appears to fail or get stuck on buy all": the pin tap
+    right after Craft All is sometimes swallowed, the page never changes, and
+    the Buy All click then fired on the Craft page and aborted the workflow
+    (score 0.276, incident bundles at 10:18, 10:33 and three manual retries at
+    11:20-11:21). Measured the same day, the Upgrades page settles in
+    0.12-0.15 s whenever it opens at all and never between 0.15 s and 1.0 s,
+    so the 75 timeouts are swallowed taps, not slow pages, and a longer
+    timeout would buy nothing. The pin branch now checks the marker itself and
+    falls back to the slower menu route, which starts from a known screen."""
     tpl = f'pins/{pin}_pin_tpl'
     open_cond = _page_open(page or pin)
+
+    def menu_route():
+        """A fresh list each call: the two uses must not share step dicts."""
+        return [_menu_open(menu_note, tile, tile_roi),
+                {'type': 'click_template', 'note': tile_note, 'template': tile,
+                 'roi': list(tile_roi), 'threshold': 0.9,
+                 'settle': open_cond, 'settle_timeout_s': 1.0}]
+
     return {'type': 'if', 'on_missing_template': 'false', 'note': f'{pin} pin, else the main menu',
             'branches': [{'condition': {'kind': 'template_visible', 'template': tpl, 'roi': PIN_ROI,
                                         'threshold': 0.9},
                           'steps': [{'type': 'click_template', 'note': f'{pin} pin', 'template': tpl,
                                      'roi': PIN_ROI, 'threshold': 0.9, 'use_prev_screenshot': True,
-                                     'settle': open_cond, 'settle_timeout_s': 1.0}]}],
-            'else_steps': [_menu_open(menu_note, tile, tile_roi),
-                           {'type': 'click_template', 'note': tile_note, 'template': tile,
-                            'roi': list(tile_roi), 'threshold': 0.9,
-                            'settle': open_cond, 'settle_timeout_s': 1.0}]}
+                                     'settle': open_cond, 'settle_timeout_s': 1.0},
+                                    {'type': 'if', 'on_missing_template': 'false',
+                                     'note': f'the {pin} pin tap was swallowed and the page did not '
+                                             f'open: take the menu route instead of running the next '
+                                             f'step on the page we started from',
+                                     'branches': [{'condition': {'kind': 'not', 'condition': open_cond},
+                                                   'steps': menu_route()}]}]}],
+            'else_steps': menu_route()}
 
 
 # settings CONTRACT_PLAN (owner 2026-12-11, docs/CONTRACTS.md "The plan to contract 800").
@@ -352,7 +375,8 @@ WORKFLOWS = {
     'craft_and_buy': {
         'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps); the Buy part only with settings CRAFT_BUY_UPGRADES on',
         'enabled_default': True,
-        'triggers': [{'every_s': 300}],
+        # Owner 2026-12-26: "Craft and buy all to 120s period" (was 300).
+        'triggers': [{'every_s': 120}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -423,16 +447,30 @@ WORKFLOWS = {
                          {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
                           'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
                           'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+                         # Owner 2026-12-26: "have them send the command twice consecutively. It seems
+                         # like not all are purchased in a single click." One arm+buy does not always
+                         # clear every affordable row, so a second full cycle follows. Optional: the
+                         # first pass is the one that must land, and a missed bonus pass must not fail
+                         # the workflow. The gold metrics below bracket both passes.
+                         {'type': 'click_template', 'note': 'Buy All again (second arm+buy pass)',
+                          'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                          'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True,
+                          'sleep_after': 0.8},
                          {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
                          {'type': 'read_metrics', 'note': 'HUD gold after Buy All (metrics gold_spent_buy_all; counts the pass for BUY_ALL_PASSES)',
                           'kind': 'gold', 'label': 'after_buy_all'},
                      ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
-                    # owner 2026-12-14: World 2 upgrade levels after every buy cycle (Dwarf quest data).
-                    # Off on `runtime` for the long never-prestige run (owner 2026-12-16): the
-                    # scan scrolls the page for ~8 s each pass. Restore the step to turn it back on.
-                    # {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl)',
-                    #  'label': 'craft_and_buy'},
+                    # World 2 upgrade levels (owner 2026-12-14, Dwarf quest data). The scan scrolls
+                    # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
+                    # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
+                    # opens the Exp Bomb's gate (owner 2026-12-26).
+                    {'type': 'if', 'on_missing_template': 'false',
+                     'note': 'only while the Exp Bomb waits for its Exp Gain level (features/econ.exp_bomb_gate_unmet)',
+                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
+                         {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
+                          'label': 'craft_and_buy'},
+                     ]}]},
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],
@@ -455,8 +493,18 @@ WORKFLOWS = {
         ],
     },
     'world2_craft_buy': {
-        'description': 'On World 2 floors (43 and deeper), run Craft + Buy every 2 minutes instead of every 5 (owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
-        'enabled_default': True,
+        'description': 'Superseded 2026-12-26: craft_and_buy itself now runs every 2 minutes everywhere, so this World 2 duplicate is off by default (it was the 2 min vs 5 min differential, owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
+        # Off by default since 2026-12-26. This workflow existed only to make
+        # World 2 faster than the base cadence; the owner's "Craft and buy all
+        # to 120s period" moved the base to the same 120 s, so the differential
+        # it provided is gone. The two timers are independent - call_workflow
+        # does not reschedule craft_and_buy's own timer - so leaving both on
+        # would run Craft + Buy twice per interval on World 2 floors, taking
+        # the action lock twice for no extra purchases (CodeRabbit, PR #179).
+        # It is already off on the live bot, so this only aligns the shipped
+        # default; re-enable it from the dashboard if World 2 ever needs a
+        # faster cadence than the base again.
+        'enabled_default': False,
         'triggers': [{'every_s': 120, 'variance_pct': 0}],
         'log_level': None,
         'log_level_busy': None,
@@ -475,7 +523,7 @@ WORKFLOWS = {
         'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them (settings CONTRACT_PLAN prestige); CONTRACT_PLAN deep: the deep-farm build, fight: damage first, then deep (docs/CONTRACTS.md)',
         'enabled_default': True,
         # owner 2026-12-06: doubled (was 300)
-        'triggers': [{'every_s': 600}],
+        'triggers': [{'every_s': 120}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -500,11 +548,20 @@ WORKFLOWS = {
              'branches': [{'condition': {'kind': 'contract_plan_deep'}, 'steps': _contract_plan_steps('deep')},
                           {'condition': {'kind': 'contract_plan_fight'}, 'steps': _contract_plan_steps('fight')}],
              'else_steps': [
-                    {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
+                    # Owner 2026-12-26: "Put bomb recharge early in the contracts buy
+                    # schedule (where it would fit in simple top to bottom order)."
+                    # It already sat 4th, its real on-screen slot, but as @unlock it
+                    # only ever got one level there and was bought up in pass 2, which
+                    # runs only once the whole ladder completes. Plain here buys it up
+                    # in place. Cheap enough that strict_order's priority costs nothing
+                    # measurable: the cap is 7 and the levels cost 14, 19, 24, 31, 40,
+                    # 52, 68 = 248 points total (docs/CONTRACTS.md), against ~12.45k for
+                    # Rainbow Floor Multi, so Exp Gain below it waits ~248 points once.
+                    {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'pass 1, rows in on-screen order: Bomb Recharge Rate, Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
                      'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
                                   'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
                                   'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
-                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl@unlock, '
+                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
                                   'menu/this_prestige/contracts/exp_gain_tpl, '
                                   'menu/this_prestige/contracts/crit_damage_tpl@unlock, '
                                   'menu/this_prestige/contracts/pickaxe_damage_tpl@unlock, '
@@ -526,12 +583,37 @@ WORKFLOWS = {
                     {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
                      'note': 'pass 2 only when pass 1 finished (Base Game Speed maxed): buy up the vein rows',
                      'branches': [{'condition': {'kind': 'last_step_ok'}, 'steps': [
+                         # Owner 2026-12-26: "make it run once per 2m, unless buys are
+                         # complete". The interval above is 120 s; reaching here means
+                         # pass 1 walked the whole list without a strict stop, so there
+                         # is nothing waiting on a balance and the 2-minute cadence has
+                         # nothing to do. Back off to the old 10 minutes until the next
+                         # prestige resets the ladder (contract upgrades, the counter and
+                         # the points all reset then, docs/CONTRACTS.md).
+                         {'type': 'defer', 'note': 'buys complete: back off to 10 min', 'seconds': 600},
                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                           'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'vein rows (vein resources survive prestige)',
-                          'templates': 'menu/this_prestige/contracts/vein_income_tpl, '
-                                       'menu/this_prestige/contracts/golden_vein_chance_tpl',
+                         # Owner 2026-12-26, asked once the ladder started completing and
+                         # Base Game Speed maxed out with points still piling up: "Add both.
+                         # First ensure bomb recharged done and sell ore maxed." Bomb Recharge
+                         # Rate and Ore Sell Price are capped in pass 1 (@unlock and @7), so
+                         # they are bought up here instead; Super Star Spawn Rate and Rainbow
+                         # Floor Multi are the new rows. On-screen order, which buy_rows
+                         # requires: bomb recharge (4th), ore sell (12th), vein income (13th),
+                         # golden vein (16th), super star spawn (17th), base game speed (18th,
+                         # already maxed and not listed here), rainbow floor multi (19th).
+                         # strict_order gives the owner's priority for free: an unaffordable
+                         # row ends the pass, so the two "first" rows always get the points
+                         # before the new ones. Rainbow Floor Multi is a ~12.45k point sink
+                         # (docs/CONTRACTS.md), so it will absorb the surplus for a long time.
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'bomb recharge and ore sell to max first, then the vein rows and the new Super Star / Rainbow Floor rows',
+                          'templates': 'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
+                                       'menu/this_prestige/contracts/ore_sell_price_tpl, '
+                                       'menu/this_prestige/contracts/vein_income_tpl, '
+                                       'menu/this_prestige/contracts/golden_vein_chance_tpl, '
+                                       'menu/this_prestige/contracts/super_star_spawn_tpl, '
+                                       'menu/this_prestige/contracts/rainbow_floor_multi_tpl',
                           'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
                           'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
                           'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
@@ -543,7 +625,7 @@ WORKFLOWS = {
                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                           'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
                           'templates': 'menu/this_prestige/contracts/triple_craft_chance_tpl, '
                                        'menu/this_prestige/contracts/craft_10x_chance_tpl',
                           'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
@@ -640,7 +722,13 @@ WORKFLOWS = {
         'order': 70,
         'steps': [
             # owner 2026-12-08: rule "xp" = the XP-bar prediction (stall rule only without a rate)
-            {'type': 'prestige_check', 'rule': 'xp', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 600,
+            # Owner 2026-12-26: min_run_s 600 -> 300. Runs had fallen to 12-16 min as
+            # each prestige bought upgrades that sped the next climb, so the
+            # 10-minute floor was about to decide cycle length instead of the
+            # level-180 target. 300 leaves the target in control for several
+            # more cycles of that compounding. A run under 5 min means the
+            # floor is binding again and is worth reporting.
+            {'type': 'prestige_check', 'rule': 'xp', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 300,
              'min_stall_s': 120, 'max_stall_s': 1800, 'final_ratio': 0.05, 'final_min_stall_s': 90},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'branches': [{'condition': {'kind': 'last_step_ok'},
@@ -880,6 +968,11 @@ WORKFLOWS = {
                  {'type': 'read_metrics', 'note': 'HUD gold before the last Buy All (metrics)', 'kind': 'gold',
                   'label': 'before_prestige_buy'},
                  {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
+                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
+                 # Owner 2026-12-26: a second arm+buy pass, as in craft_and_buy above. This is the
+                 # last buy before the prestige wipes the gold, so an incomplete pass is pure loss.
+                 {'type': 'click_template', 'note': 'Buy All again (second arm+buy pass)',
                   'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
                   'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
                  {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
