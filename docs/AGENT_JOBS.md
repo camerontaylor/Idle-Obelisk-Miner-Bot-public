@@ -47,6 +47,8 @@ in the live checkout that can sync the running bot's environment.
 run FILE | - | --step JSON    one job of several steps: the main command
 probe CAPTURE --read RECT     the text in a rectangle of a capture you already have
 probe CAPTURE --find RECT     is that rectangle unique in the capture?
+probe CAPTURE --unknown GRID  which cells of a grid match no known template?
+probe CAPTURE --cut RECT      save a rectangle as a template in your checkout
 pages                         pages, their named taps, and readers with the age of their data
 look PAGE [options]           shorthand for the common job: go to a page and capture it
 read READER                   run an existing reader (arch_read, currency_panel, stats_export)
@@ -118,6 +120,40 @@ $ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png --read 52,190,850,
 - One probe runs at a time, on at most 300,000 px. In a simulated 100 ms frame
   loop, reading without a pause raised the loop's work from 3.4 to 6.9 ms per
   frame; one tooltip takes about 70 ms. Not measured in the live bot.
+
+### From a look to a template: `--unknown` and `--cut`
+
+A picture the bot does not know yet should cost one investigation, not a tap
+every time. Ask which cells are new, find out what they are, cut them, and the
+next question answers itself:
+
+```text
+$ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png \
+    --unknown 80,798,820,1029:9x2 --cell 73x106 --count 15 --against images/cards
+$ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png \
+    --cut 340,935,394,985 --as cards/leg2-standard
+```
+
+- The grid is the rectangle around all cells, then columns x rows. `--cell` is
+  the size of one cell; `--count` stops early in a last row that is not full.
+  Cells are spread evenly, so the spacing need not be a whole number.
+- The result lists `unknown` cells with their two nearest names, and `known`
+  ones. Known means a score of 0.95 or better (`--min-score`). The bot only
+  returns scores; the CLI applies the threshold.
+- **Cut the art, not the whole tile.** Different Archaeology cards score up to
+  0.98 against each other as whole tiles, because the frame dominates. The art
+  with its tier numeral, x 10-64 and y 12-62 of the 73x106 tile, keeps
+  different cards at 0.89 or below.
+- **A card that levels up becomes unknown again.** Its frame and background
+  change, and the same art then scores only about 0.82-0.93. So a template
+  belongs to one card at one level; put both in its name. The nearest name
+  usually says which card it is. Cut it again at the new level.
+- `--cut` writes `images/NAME.png` in the checkout you are in, and a line in
+  `provenance.tsv` beside it: job, capture, rectangle, date. It refuses to
+  replace a file without `--force`, and refuses the live bot's checkout (branch
+  `runtime`). Commit both files.
+- Templates come from your disk (`--against DIR`), so new ones can be tried
+  before they are deployed. Limits: 60 cells, 100 templates, 2 MB in all.
 
 ### Example: what is new in Archaeology?
 
@@ -424,7 +460,7 @@ ignored by git.
 | `GET /api/agent_jobs` | Pending and recent jobs |
 | `GET /api/agent_jobs/<id>?wait=25` | State; answers early when the job ends |
 | `POST /api/agent_jobs/<id>/cancel` | Cancel, also while running |
-| `POST /api/agent_jobs/probe` | `{"op": "read" or "find", "capture", "rect", "font"?}`. 400 bad request, 404 no such capture, 503 another probe is still running |
+| `POST /api/agent_jobs/probe` | `{"op": "read", "find" or "crop", "capture", "rect", "font"?}` or `{"op": "unknown", "capture", "grid", "templates"}`, at most 4 MB. 400 bad request, 404 no such capture, 503 another probe is still running |
 | `GET /api/agent_jobs/<id>/files/<name>` | One capture; only names listed in the result |
 | `GET /api/agent_jobs/pages` | Pages, taps, readers and data ages |
 
