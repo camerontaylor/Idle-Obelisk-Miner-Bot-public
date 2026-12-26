@@ -12,6 +12,57 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### A restart pauses the bot itself: the deploy's own pause in the log (docs)
+
+- **Problem.** `obelisk-bot restart` calls `pause_bot` before stopping the
+  process, which posts one `automation_pause_toggle` from `127.0.0.1` so the
+  current game action can finish instead of being killed mid-menu. Because
+  `repause_bot` re-applies the pause only when the bot was already paused
+  (`WAS_PAUSED`), a deploy that found the bot running leaves a pause with no
+  matching resume in `bot.log`.
+- **Why it mattered.** On 2026-12-26 the toggle at 22:00:32 -- three seconds
+  after a deploy's pause re-check -- was investigated as an unexplained pause
+  by four sessions, and the owner was asked twice whether it was theirs. The
+  search for its origin covered the deploy script but not the script the deploy
+  script calls.
+- **Change.** `RELIABILITY.md` records the behaviour and the discriminator: a
+  real click reads `dashboard button at <ip>`, so a check keyed on
+  `automation_pause` alone fires on every deploy.
+- **Verified.** `pause_bot`/`repause_bot` read in `~/.local/infra/bin/obelisk-bot`;
+  the 22:00:29 re-check, the 22:00:32 toggle and the 22:01:05 `[STARTUP]` line
+  in `bot.log` match the sequence exactly. Docs only.
+
+### Pressing Pause twice does not extend a pause (docs)
+
+- **Problem.** `docs/RELIABILITY.md` told operators that an operation needing a
+  lasting pause could "extend the timer or re-apply the pause". The second half
+  is false. `bot_app.py` `_dispatch` returns at `want ==
+  state.automation_paused` before `auto_resume.note_pause` runs, so a second
+  *Pause* while already paused renews nothing and the automatic resume still
+  fires at its original time. Found by CodeRabbit on PR #212, on text that PR
+  did not touch.
+- **Why it mattered.** On 2026-12-26 that advice was given to the owner while a
+  recording window was closing. They happened to press *Resume* then *Pause*,
+  which does restart the clock, so the window survived; *Pause* alone would have
+  let the auto-resume fire mid-recording with nothing in the log to explain it.
+  The guidance worked by luck of interpretation, not by mechanism.
+- **Change.** The paragraph now states that, for a positive
+  `AUTO_RESUME_PAUSE_MIN`, raising it is the only way to lengthen a pause in
+  progress, that pressing *Pause* again does nothing, and that *Resume* then
+  *Pause* works but leaves the bot running in between -- the third clause nobody had written down, and the gap that
+  released a 515 s-old agent job the same evening.
+- **Two edges added after CodeRabbit review**, both with the sign opposite to
+  the intuition, because `due()` compares against the pause *start*: setting the
+  timer to 0 turns auto-resume off so the pause never expires (and raising it
+  from 0 can resume on the next tick, because `automation_paused_since` was
+  recorded whatever the limit was), and a limit chosen to match the operation
+  length expires partway through a pause that was already running -- it must be
+  elapsed pause time plus remaining operation time.
+- **Verified.** The early return read directly in `bot_app.py`, the `limit <= 0`
+  branch and `paused_min` in `features/auto_resume.py`; the "asked again,
+  nothing changed" log line is the observable signature. Docs only, no code
+  change, no restart.
+
 ### The last two read failures: a header balance read in any frame now counts
 
 - After the 22:01 deploy the Archaeology read came back with **32 rows
