@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-_RESERVED = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])", re.IGNORECASE)
+_RESERVED = re.compile(r"(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])", re.IGNORECASE)
 
 
 def windows_problem(path):
@@ -30,7 +30,7 @@ class TestFileNames(unittest.TestCase):
         self.assertEqual([p for p in paths if windows_problem(p)], [])
 
     def test_rule(self):
-        for bad in ("images/cards/com1.png", "a/NUL", "aux.tar.gz", "lpt9/x.py", "a/b:c.txt", "a/b.", "a /b"):
+        for bad in ("images/cards/com1.png", "a/NUL", "aux.tar.gz", "COM¹", "a/lpt³.txt", "lpt9/x.py", "a/b:c.txt", "a/b.", "a /b"):
             self.assertIsNotNone(windows_problem(bad), bad)
         for good in ("images/cards/card_com1.png", "core/common.py", "com10.png", "docs/console.md", ".github/x.yml"):
             self.assertIsNone(windows_problem(good), good)

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
 
@@ -207,7 +208,8 @@ class ReaderTests(unittest.TestCase):
                 self.assertFalse(arch._card_present(img, x, y), (name, row, c))
                 self.assertIsNone(arch.card_level(img, x, y), (name, row, c))
 
-    def test_cards_full_last_row_cut_off_at_the_view_bottom(self):
+    def full_last_row(self):
+        """cards_arch_section_low with a full second row; the third would be out of view."""
         img = frame("cards_arch_section_low").copy()
         top = card_top(img)
         y = top + arch.CARD_ROW_DY
@@ -216,9 +218,10 @@ class ReaderTests(unittest.TestCase):
         for col in (6, 7, 8):
             x = card_x(col)
             img[y:y + arch.CARD_H, x:x + arch.CARD_W] = tile
-        cards, failed = arch.read_cards(img)
-        self.assertIsNone(cards)
-        self.assertEqual(failed, ["cards: Archaeology row cut off"])
+        return img
+
+    def test_cards_full_last_row_with_the_next_out_of_view_is_not_the_end(self):
+        self.assertEqual(arch.read_cards(self.full_last_row(), need_end=True), (None, [arch.CARD_END_UNSEEN]))
 
     def test_cards_pasted_zodiac_tile_is_not_identified_and_later_names_stay(self):
         img = frame("cards_arch_section").copy()
@@ -561,6 +564,24 @@ class FlowTests(unittest.TestCase):
         data, drags = self.read_cards_flow([frame("cards_bottom")])
         self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, []))
         self.assertEqual(len(drags), arch.CARD_END_STILL_DRAGS)
+
+    def test_cards_full_last_row_at_the_list_end_is_read(self):
+        # nine cards, none below, and the row below never comes into view
+        img = frame("cards_arch_section_low").copy()
+        img[card_top(img) + arch.CARD_ROW_DY - 5:arch.VIEW_BOTTOM] = 20
+        img = np.vstack([img[:300], np.full((130, 900, 3), 20, np.uint8), img[300:1470]])
+        self.assertIsNone(arch.read_cards(img, need_end=True)[0])
+        data, drags = self.read_cards_flow([img])
+        self.assertEqual((data["cards"], data["failed"]), (dict(list(CARD_LEVELS_15.items())[:9]), []))
+        self.assertEqual(len(drags), arch.CARD_END_STILL_DRAGS)
+
+    def test_cards_list_end_confirmed_by_the_last_allowed_drag(self):
+        above, bottom = frame("cards_mid"), frame("cards_bottom")
+        self.assertIsNone(arch.read_cards(above)[0])
+        pages = [above] * (arch.MAX_CARD_SCROLLS - 2) + [bottom]
+        data, drags = self.read_cards_flow(pages)
+        self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, []))
+        self.assertEqual(len(drags), arch.MAX_CARD_SCROLLS)
 
     def test_cards_section_lost_after_a_short_read_is_reported(self):
         lost = frame("cards_mid")

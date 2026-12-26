@@ -575,11 +575,12 @@ def read_cards(img, need_end=False):
     empty cells across the fixtures, so CARD_FRAME_VAL 120 separates them.
     The first non-card cell ends the section; a card after it in the same row,
     or in the next row while that is in view, is reported, so a tile that looks
-    empty does not hide the rest without a failure. With need_end, a section
-    whose next row is not in view returns (None, [CARD_END_UNSEEN]) instead of
-    an answer that could be short. The first row cut off and a
-    full last row whose next row would lie below VIEW_BOTTOM both return
-    (None, ["cards: Archaeology row cut off"]) so the caller scrolls on.
+    empty does not hide the rest without a failure. A first row that is cut
+    off returns (None, ["cards: Archaeology row cut off"]). With need_end, a
+    section whose next row is not in view, whether its last row is full or
+    not, returns (None, [CARD_END_UNSEEN]) instead of an answer that could be
+    short, so the caller scrolls on. Without it that answer is given: only for
+    a frame known to show the end of the list, or a labelled one.
 
     Not tested: the silver direction. No card has been seen at silver and
     at another level; every measured level change is between gold and
@@ -646,7 +647,9 @@ def read_cards(img, need_end=False):
             break
         next_y = y + CARD_ROW_DY
         if next_y + CARD_H > VIEW_BOTTOM:
-            return None, [CARD_ROW_CUT_OFF]
+            if need_end:
+                return None, [CARD_END_UNSEEN]
+            break
         row += 1
     counts = {}
     for c in cells:
@@ -867,13 +870,17 @@ def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
     cards, failed = read_cards(img, need_end=True)
     scrolls = still = 0
     short = None                         # the last frame with a section whose end was not in view
-    while cards is None and scrolls < MAX_CARD_SCROLLS:
+    while True:
         if failed == [CARD_END_UNSEEN]:
+            # read_cards gives this answer only after it found the label in this
+            # image, so y is a real position here, never the 0 of "not found".
             y = _find(img, CARDS_LABEL_TPL, CARDS_LABEL_ROI, CARDS_LABEL_THRESHOLD)["y"]
             still = still + 1 if short is not None and abs(y - short[1]) <= 2 else 0
             short = (img, y)
             if still >= CARD_END_STILL_DRAGS:
                 break
+        if cards is not None or scrolls >= MAX_CARD_SCROLLS:
+            break
         if cancelled and cancelled():
             raise ReadError("cancelled")
         swipe("up", CARDS_SCROLL_AREA, SCROLL_DISTANCE, SCROLL_MS)

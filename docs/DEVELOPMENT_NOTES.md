@@ -118,6 +118,54 @@ them. What was learned about the tiles:
 - A new card needs one labelled frame in that tool, a new cut and a bot restart
   (the templates are cached).
 
+### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
+
+- **Crosshair taps are free: they cost no stamina. OWNER OBSERVATION
+  (2026-12-26), from playing; never measured in game.** It is the premise the
+  whole crosshair mode rests on, and it is not a verified fact: the wiki says a
+  tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
+  separately, "1 stamina per hit, 1 hit per second", without connecting the
+  two, and IoM-Arch-Optimizer spends no stamina on crosshair damage only as its
+  model of the Ascension 1 auto-tap (its 3.5 s spawn interval is called a rough
+  estimate there). If the mode ever underperforms, test this premise first.
+- Still worth measuring, and only a recording can give it: the crosshair spawn
+  rate and the real hit rate (1/s or 2/s, see the speed-mod counter below).
+- The Digsite tab shows live stamina (`435/730`), the stage, the speed-mod
+  counter and the banked seconds. `core.mono_text.read_line(img, roi, "large")`
+  reads all four on the three frames: ROIs (120,335,300,365), (130,398,300,426),
+  (284,560,390,590), (690,560,800,590); the bar ends read as "?" around stamina.
+- The Archaeology page opens on the tab that was used last, not always on
+  Upgrades (job 1225-2232-bba opened on Digsite). The tab strip marker
+  (`digsite_tab_tpl.png`) proves the page, not the tab. The "Banked Seconds:"
+  label proves the Digsite: 1.0 there, at most 0.454 on 29 other-tab frames.
+- **On Upgrades the grid's coordinates are the stat -/+ and the cost buttons**
+  (`config/screens.py` `_ARCH_NO_TAP` covers grid columns x 183, 290 and 717).
+- Grid: 6 x 4 cells, pitch 107 px, first centre (183,710). A red crosshair is
+  one flat colour, HSV (178,205,226), about 70 px across, 1029-1157 px at any
+  spin angle; the worst cell without one has 245 px (HP bar). A loose red test
+  matches about 8,000 px of a bare dirt cell.
+- Gold, from one owner JPEG only: a ring of 69 x 60 px on the cell centre, hue
+  about 17-22 (the red ones measure about 70 x 70 px in the owner's other JPEG).
+  Very likely the gold crosshair; not confirmed by the owner, no PNG frame yet.
+- The speed-mod counter read 381e3 at 17:23 and 382e3 at 17:38 and 17:40.
+  **Inference:** banked speed-mod attacks, so digs run at 2 hits/s; to be
+  checked by counting stamina per second.
+- Not checked: whether the mine itself keeps going while a menu page is open.
+  Only the bot's own actions certainly stop.
+- `tools/digsite_record.py` saves every new `/api/screenshot` frame (one per
+  0.43 s, also while the bot is paused) for up to 15 min. Read only.
+  `tools/digsite_measure.py <folder>` reads one back: per frame the stamina,
+  stage and crosshairs, and a summary with the first and last stamina reading
+  and their timestamps, the stamina spent per second while crosshairs were
+  being tapped against while they were not, and a restart count (an emptied
+  dig refills, so only falls count). Rehearsed end to end against the live
+  dashboard 2026-12-26 19:06: 25 frames, all correctly reported as not on the
+  Digsite because the bot was mining.
+- `features/arch_crosshairs.read_state(img)` reads the Digsite's own stage,
+  stamina, banked seconds and speed counter (`core/mono_text` "large"); the
+  stamina bar's end caps read as "?", so the numbers are pulled out of the
+  line. Every value is None off the Digsite.
+
 ### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
 
 - The cart button at about (837,48) on the mine opens the "Currencies" panel
@@ -1806,6 +1854,37 @@ manager, lootbug, founders, screenshot viewer and the rest in
 `config/validation.py`). Rules the registry cannot express (cross-field checks,
 lists, nested dicts, free-form strings) stay hand-written next to the registry
 rules; a `kind` can be added to `registry.KINDS` and `validation.rule_for`.
+
+## Adding a workflow (two traps, both found on PR #193, 2026-12-26)
+
+Facts about this repo, not about that PR. Both cost nothing to avoid and are
+invisible in testing, because a fresh checkout has no saved collection.
+
+- **A new shipped workflow must be added to `RESTORED_WORKFLOWS` in
+  `config/config_workflows.py` AND to `WFE_RESTORED_WORKFLOWS` in
+  `web/static/js/dashboard-workflow-editor-core.js`.** Without the first, an
+  install whose `config/user_workflows.json` predates the workflow never sees
+  it: `load_workflow_definitions` returns the saved collection, and a slug
+  that is not in it simply does not exist. New code with tests passing and no
+  error anywhere, and on an install that has saved one, missing. (The live
+  saturn bot has **no** `user_workflows.json`, checked 2026-12-26, so the trap
+  is latent there and every workflow comes from the shipped defaults - until
+  the first dashboard save. It was asserted twice that evening that the bot
+  did have one; it does not.)
+  `tests/test_dashboard_editors.cjs` and `tests/test_arch_crosshairs.py`
+  compare the two lists as sets, which catches a slug added to one list only.
+  **No test catches a slug missing from both** - that is how `agent_jobs` and
+  `star_levels` went unnoticed while the equality assertion passed - and none
+  is available: 35 workflows ship, 5 are restored and the other 30
+  deliberately are not, so "assert every workflow is restored" is wrong and a
+  list of 30 exceptions would be a ledger rather than a fix. **The criterion
+  in the comment on the tuple is the guard. Read it when you add a
+  workflow.**
+- **A prestige queued by Run now sits in `workflows_waiting`, not
+  `workflows_waiting_urgent`.** Any long-running step that yields to a pending
+  prestige must check both queues; an urgent-only check silently lets a
+  Run-now prestige wait for the step to finish. The guarantee you think you
+  are making is only made for the automatic path.
 
 ## Inspector
 
