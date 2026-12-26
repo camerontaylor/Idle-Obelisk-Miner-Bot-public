@@ -649,5 +649,53 @@ class HandPressFormTest(unittest.TestCase):
         self.assertNotIn("tap", calls[0][:3])
 
 
+class RetiredModeUpgradeTest(unittest.TestCase):
+    """A saved TRANSMUTE_HOLD must survive the removal of the "long" mode.
+
+    Validation knows only the current choices, and salvage_user_settings drops
+    a key whose value does not validate - so an unrewritten "long" would fall
+    back to the registered default "off" and silently turn the hold off until
+    the owner reselected a mode. normalize_user_settings rewrites it first.
+    """
+
+    def test_a_saved_long_master_switch_becomes_pulse(self):
+        from config import user_overrides
+        out = user_overrides.normalize_user_settings(
+            {"transmute_hold": {"TRANSMUTE_HOLD": "long"}})
+        self.assertEqual(out["transmute_hold"]["TRANSMUTE_HOLD"], "pulse")
+
+    def test_the_rewritten_value_passes_choice_validation(self):
+        from config import user_overrides
+        setting = registry.by_key("TRANSMUTE_HOLD")
+        for saved, expected in (("long", "pulse"), ("LONG", "pulse"),
+                                ("inverted", "transmute+pulse"),
+                                ("transmute+pulse", "transmute+pulse"),
+                                ("off", "off"), ("pulse", "pulse")):
+            out = user_overrides.normalize_user_settings(
+                {"transmute_hold": {"TRANSMUTE_HOLD": saved}})
+            value = out["transmute_hold"]["TRANSMUTE_HOLD"]
+            self.assertEqual(value, expected, saved)
+            self.assertIn(value, setting.choices, saved)
+            # and it really survives the salvage step, rather than being dropped
+            kept = user_overrides.salvage_user_settings(out)
+            self.assertEqual(kept["transmute_hold"]["TRANSMUTE_HOLD"], expected, saved)
+
+    def test_an_unknown_mode_is_still_reported_and_dropped(self):
+        """The rewrite must not turn into "accept anything": a value that is
+        neither a current mode nor a retired one still fails validation, and
+        salvage still drops just that key and records why."""
+        from config import user_overrides
+        with self.assertRaises(ValueError):
+            user_overrides.normalize_user_settings(
+                {"transmute_hold": {"TRANSMUTE_HOLD": "nonsense"}})
+        kept = user_overrides.salvage_user_settings(
+            {"transmute_hold": {"TRANSMUTE_HOLD": "nonsense",
+                                "TRANSMUTE_HOLD_CLICKS": 4}})
+        self.assertNotIn("TRANSMUTE_HOLD", kept.get("transmute_hold", {}))
+        self.assertEqual(kept["transmute_hold"]["TRANSMUTE_HOLD_CLICKS"], 4)
+        self.assertIn("transmute_hold.TRANSMUTE_HOLD",
+                      user_overrides.dropped_settings())
+
+
 if __name__ == "__main__":
     unittest.main()

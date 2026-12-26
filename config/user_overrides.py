@@ -123,13 +123,19 @@ def normalize_user_settings(overrides: dict) -> dict:
         result["strategy"] = _strategy_section(strategy_value)
     if "transmute_hold" in result:
         # Owner 2026-12-13: the "inverted" hold mode is now called
-        # "transmute+pulse"; a saved old name is rewritten here (validation
-        # knows only the new one) instead of being dropped to "off".
+        # "transmute+pulse"; owner 2026-12-26: the "long" mode is retired and
+        # reads as "pulse". Either saved old name is rewritten here (validation
+        # knows only the current names) instead of being dropped to "off",
+        # which would silently turn the hold off until the owner reselects it.
+        # Keyed on canon() resolving to a mode the registry still accepts, not
+        # on the old name being a LABELS key - "long" canons to "pulse", which
+        # is not labelled, and that is exactly the case that used to be missed.
         from features.policy import hold_bands
         hold = dict(result["transmute_hold"])
-        if isinstance(hold.get("TRANSMUTE_HOLD"), str) and \
-                hold_bands.canon(hold["TRANSMUTE_HOLD"]) in hold_bands.LABELS:
-            hold["TRANSMUTE_HOLD"] = hold_bands.label(hold_bands.canon(hold["TRANSMUTE_HOLD"]))
+        if isinstance(hold.get("TRANSMUTE_HOLD"), str):
+            mode = hold_bands.canon(hold["TRANSMUTE_HOLD"])
+            if mode in hold_bands.MODES or mode == hold_bands.OFF:
+                hold["TRANSMUTE_HOLD"] = hold_bands.label(mode)
         if isinstance(hold.get("TRANSMUTE_HOLD_BANDS"), str):
             hold["TRANSMUTE_HOLD_BANDS"] = hold_bands.rename_text(hold["TRANSMUTE_HOLD_BANDS"])
         result["transmute_hold"] = hold
