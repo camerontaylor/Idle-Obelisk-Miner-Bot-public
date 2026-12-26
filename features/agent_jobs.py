@@ -960,7 +960,11 @@ class _Run:
 
     def _expect_after(self, expect, rect, before_area):
         """Poll fresh frames for a change and then two consecutive frames whose
-        region is the same. One timeout covers both. Returns (effect, last_frame)."""
+        region is the same. One timeout covers both. Returns (effect, settled,
+        last_frame).
+
+        The change is measured against the frame before the tap, not the frame
+        before: a slow fade can stay under the pixel count at every step."""
         state = {"changed": False, "previous": before_area}
         last = {"frame": None}
 
@@ -969,18 +973,17 @@ class _Run:
             if img is None:
                 return False
             area = img[rect[1]:rect[3], rect[0]:rect[2]]
-            differs = _expect_differs(state["previous"], area)
+            moving = _expect_differs(state["previous"], area)
             state["previous"] = area
             if state["changed"]:
-                return not differs
-            if differs:
-                state["changed"] = True
+                return not moving
+            state["changed"] = _expect_differs(before_area, area)
             return False
 
-        frame, _settled = self.poll(seen, expect["timeout_s"])
+        frame, settled = self.poll(seen, expect["timeout_s"])
         if frame is not None:
             last["frame"] = frame
-        return ("changed" if state["changed"] else "none"), last["frame"]
+        return ("changed" if state["changed"] else "none"), settled, last["frame"]
 
     def _expect_none(self, expect, rect, last_frame, fallback, step):
         """The tap had no visible effect: record its refusal and stop, never retry."""
@@ -1045,8 +1048,10 @@ class _Run:
         self.record.setdefault("seen_taps", []).append(entry)
         effect, last_frame = entry["effect"], None
         if expect:
-            effect, last_frame = self._expect_after(expect, expect_rect, before_area)
+            effect, settled, last_frame = self._expect_after(expect, expect_rect, before_area)
             entry["effect"] = effect
+            if effect == "changed" and not settled:
+                entry["settled"] = False
         line = (f"[JOB] tap_seen ({x},{y}) score {near['score']:.2f}"
                 + (f", moved {dx:+d},{dy:+d} px" if (dx or dy) else ""))
         if expect:
@@ -1156,8 +1161,10 @@ class _Run:
         self.record["results"].append(result)     # before the wait, as in tap_seen
         last_frame = None
         if expect:
-            effect, last_frame = self._expect_after(expect, expect_rect, before_area)
+            effect, settled, last_frame = self._expect_after(expect, expect_rect, before_area)
             result["effect"] = effect
+            if effect == "changed" and not settled:
+                result["settled"] = False
         line = f"[JOB] tap ({x},{y}) {verified}"
         if verified == "patch":
             line += f" identity {identity}"

@@ -403,6 +403,8 @@ take an optional region that must look different afterwards:
   `"relative": true` moves the region along with it.
 - `effect` in the result is `changed`, `none`, `unknown` (the job's time ran out
   while it waited) or `not checked` (no `expect`).
+- `settled: false` beside `changed` means the region was still moving when
+  `timeout_s` ended. The job goes on, but a read of that region may be wrong.
 - `none` stops the job. The tap is never repeated: a second tap on a card closes
   the tooltip.
 - 30 changed pixels are enough, because neighbouring cards can differ in one

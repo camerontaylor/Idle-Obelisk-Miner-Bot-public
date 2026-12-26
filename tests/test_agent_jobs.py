@@ -1621,6 +1621,39 @@ class TapExpect(JobTestCase):
         # settles), and 2 frames when the run closes back to the mine.
         self.assertEqual(game.state_screens, 8)
 
+    def test_a_fade_below_the_count_at_every_step_is_changed(self):
+        """20 more pixels per frame: never 30 between two frames, 200 in all."""
+        fade = []
+        for rows in range(1, 11):
+            img = self.section.copy()
+            img[300:300 + rows, 500:520] = 255 - img[300:300 + rows, 500:520]
+            fade.append(img)
+        self.assertFalse(any(aj._expect_differs(a, b) for a, b in zip(fade, fade[1:])))
+        self.assertTrue(aj._expect_differs(self.section, fade[-1]))
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(), why="a slow fade")],
+            SwitchGame([self.section], {(450, 800): {"frames": fade}}))
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+
+    def test_a_region_still_moving_at_the_timeout_says_so(self):
+        """The tap worked, so the job goes on, but the result carries a warning."""
+        ref = self.captured(self.section)
+        moving = [self.leg2, self.myth2] * 40
+        for step, where in (
+                (self.tap(at=[450, 800], expect=self.expect(), why="a tap"), "results"),
+                ({"type": "tap_seen", "capture": ref, "rect": self.ANCHOR, "why": "a seen tap",
+                  "expect": self.expect()}, "seen_taps")):
+            for frames, settled in ((moving, False), ([self.leg2], None)):
+                with self.subTest(kind=step["type"], settled=settled):
+                    point = (450, 800) if where == "results" else tuple(self.ANCHOR_CENTER)
+                    record = self.run_with([{"type": "goto", "page": "cards"}, step],
+                                           SwitchGame([self.section], {point: {"frames": frames}}))
+                    self.assertEqual(record["status"], "done", record["error"])
+                    self.assertEqual(record[where][0]["effect"], "changed")
+                    self.assertEqual(record[where][0].get("settled"), settled)
+
     def test_archaeology_popup_opening_is_the_second_input_class(self):
         game = CountingGame(ARCH, [self.arch, self.arch, self.arch])
         record = self.run_with(
@@ -1775,12 +1808,15 @@ class TapExpect(JobTestCase):
                  "effect": "not checked"},
                 {"type": "tap", "at": [450, 800], "verified": "page",
                  "effect": "none"},
+                {"type": "tap", "at": [450, 800], "verified": "page",
+                 "effect": "changed", "settled": False},
             ]})
         self.assertEqual(out.getvalue().splitlines(),
                          ["done",
                           "tap\t116,1091 patch position effect=changed",
                           "tap\t450,800 page",
-                          "tap\t450,800 page effect=none"])
+                          "tap\t450,800 page effect=none",
+                          "tap\t450,800 page effect=changed (still changing)"])
 
     # -- validation --------------------------------------------------------
     def test_validation_errors_are_named(self):
