@@ -5096,6 +5096,31 @@ Unverified: the cause itself; read the line at the next buff.
   the top, slow drags); the three fail against the old loop. 43 OK.
 - Unverified live: the distance a 900 ms drag moves the list; the first late-run reading after deploy.
 
+### Upgrade rows: proposed a cheaper scan (design only, nothing built)
+
+- The `read_upgrade_rows` step still scrolls the whole list: `_upgrades_to_top` (now slow drags and
+  the scrollbar thumb after #73) and then a 650 px drag per frame down the World 2 rows, up to 12
+  frames. Measured on the pre-#73 live code: 21:52 needed 5 flicks plus 3 drags (10 s) for 9
+  unlocked rows, and its last frame held only disabled rows; at 21:32-21:42 the Upgrades page was not
+  open and the step burned 12 flicks and 12 frames (34 s per cycle) reading the mine.
+- New design [UPGRADE_ROWS_SCAN_PROPOSAL.md](UPGRADE_ROWS_SCAN_PROPOSAL.md) (owner 2026-12-14: only
+  the World 2 section needs reading; the first disabled row is the bottom, everything below is 0)
+  builds on #73's `scroll_thumb`: `locate` (the Buy All page anchor, heading, rows, section markers,
+  thumb), `place` (a closed-loop seek to the section, not to the list top, with the thumb as the
+  position sensor in the blank tail), `sweep` (read to the first disabled row, no frame spent
+  proving the end) and a `page not open` bail that returns before any gesture. Measured: the Buy All
+  template scores 0.83-0.91 on all 15 Upgrades page fixtures and at most 0.48 on the 203 other
+  testable frames (the thumb column is bright on Workshop, Store, relics and one mine frame, so it
+  cannot be the anchor); row pitch 173.4, heading to first row 103 px, one thumb pixel about 14
+  content px. Section 5 folds the `exp_gain` scrolls (4 flicks to the bottom for a row four rows
+  below the heading) and the pickaxe scrolls into the same primitives: the measured buy cycle is 12
+  gestures at 20:01, the design needs 3-6.
+- Verified: the numbers come from the live `bot.log` and `temp/upgrade_rows/scan_*.png` of
+  20:01-21:52, from `tests/data/metrics/upgrades_*.png` (`find_rows`, `find_heading`, `scroll_thumb`,
+  `Library.name` and template probes run against both) and from a scan of all 918 fixture frames for
+  the page anchor and the thumb column. Nothing in the bot changed, so no test or in-game run
+  applies.
+
 ### Upgrades: the World 2 heading is told apart by its pink text
 
 - The 21:29 scan (level 132, floor 33) read nothing: a floor banner dimmed the page and the World 2
