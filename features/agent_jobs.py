@@ -73,9 +73,21 @@ TAP_CONTRAST = (0.8, 1.25)           # grey std of the matched area over the pat
                                      # targets (10-13 levels at 70 % in the Archaeology header and tabs)
 TAP_VERIFY_SLOP = 2                  # in-place verify may be rounded by this many px
 TAP_DEFAULT_VERIFY_HALF = 30         # default verify patch is 60x60 centred on `at`
-TAP_KEYS = {"type", "why", "anchor", "at", "verify", "capture", "min_score", "unique_margin"}
+TAP_KEYS = {"type", "why", "anchor", "at", "verify", "capture", "min_score", "unique_margin",
+            "expect"}
 ANCHOR_KEYS = {"capture", "rect"}
 VERIFY_KEYS = {"rect"}
+# `expect` (docs/AGENT_JOBS_V2.md 4.6): a tap must visibly change a region.
+# Counted in pixels, not as a share: between neighbouring cards only the tier
+# digit may change, 103 px or 0.05 % of a tooltip. Measured 2026-12-26 at
+# threshold 25: another card's name 5197 px, a tooltip that opens 77875 px, and
+# 0 px between consecutive live captures of an unchanged region (17 pairs).
+EXPECT_CHANNEL_DIFF = 25             # largest per-channel difference counted as a change
+EXPECT_CHANGED_PIXELS = 30           # at least this many pixels must exceed it
+EXPECT_TIMEOUT_S = 1.5               # wait for a change and settle, after the tap
+EXPECT_TIMEOUT_LIMITS = (0.2, 5.0)
+EXPECT_PRE_S = 0.15                  # one earlier frame, to catch a pre-existing animation
+EXPECT_KEYS = {"changed", "timeout_s", "relative"}
 # Where a tap may land on a page whose body is locked: the header and the tab
 # strip, never the body (rows and their prices live there).
 SEEN_SAFE_BANDS = ((100, 215), (1360, 1470))
@@ -136,7 +148,12 @@ def validate(job):
     where = {"page": None, "tab": None}   # the page, and the tab tapped on it
     for i, step in enumerate(steps):
         _validate_step(step, f"steps[{i}]", where, checked)
-    waits = sum(step.get("seconds", step.get("timeout_s", 0.0)) or 0.0 for step in checked)
+    waits = 0.0
+    for step in checked:
+        if step.get("expect"):
+            waits += step["expect"]["timeout_s"]
+        else:
+            waits += step.get("seconds", step.get("timeout_s", 0.0)) or 0.0
     max_s = _number(job.get("max_s"), "max_s", 1, MAX_S_LIMIT, DEFAULT_MAX_S)
     if waits > max_s:
         _fail(f"the job's own waits add up to {waits:.1f}s, more than max_s {max_s:.0f}s")
@@ -242,6 +259,43 @@ def _default_verify_rect(at):
             min(900, x + half), min(1600, y + half)]
 
 
+def _validate_expect(value, field, anchor=False, kind="tap"):
+    """The `expect` object of a tap (docs/AGENT_JOBS_V2.md 4.6). `changed` is
+    checked with `_read_rect`: a tooltip is wider than `_rect` allows, and the
+    region is only looked at, so no-tap boxes and a locked body do not apply."""
+    if not isinstance(value, dict):
+        _fail(f"{field}: expected an object")
+    _no_unknown_keys(value, EXPECT_KEYS, field)
+    if "changed" not in value:
+        _fail(f"{field}.changed: required")
+    changed = _read_rect(value.get("changed"), f"{field}.changed")
+    low, high = EXPECT_TIMEOUT_LIMITS
+    timeout_s = _number(value.get("timeout_s"), f"{field}.timeout_s", low, high,
+                        EXPECT_TIMEOUT_S)
+    relative = value.get("relative", False)
+    if not isinstance(relative, bool):
+        _fail(f"{field}.relative: expected true or false")
+    if relative and not (kind == "tap" and anchor):
+        _fail(f"{field}.relative: only for a `tap` with an `anchor`")
+    return {"changed": changed, "timeout_s": timeout_s, "relative": relative}
+
+
+def _expect_differs(before, after):
+    """True when the region changed enough to see: at least
+    EXPECT_CHANGED_PIXELS of its pixels differ by more than EXPECT_CHANNEL_DIFF
+    in their largest colour channel. Colour, not grey: a red/green swap has
+    the same luminance and must still count."""
+    import numpy as np
+    if before.ndim == 2:
+        before = before[:, :, None]
+    if after.ndim == 2:
+        after = after[:, :, None]
+    if before.shape != after.shape:
+        return True
+    diff = np.abs(before.astype(np.int16) - after.astype(np.int16)).max(axis=2)
+    return int((diff > EXPECT_CHANNEL_DIFF).sum()) >= EXPECT_CHANGED_PIXELS
+
+
 def _check_place(page, point, field):
     """The tap may not land on a price, and not in the body of a page whose
     body is locked (docs/AGENT_JOBS.md). Checked here so a bad job is refused
@@ -324,6 +378,9 @@ def _validate_tap(step, where_text, page):
         clean["unique_margin"] = _number(step.get("unique_margin"),
                                          f"{where_text}.unique_margin",
                                          0.01, 0.5, SEEN_UNIQUE_MARGIN)
+    if step.get("expect") not in (None, ""):
+        clean["expect"] = _validate_expect(step.get("expect"), f"{where_text}.expect",
+                                           anchor=anchor_clean is not None, kind="tap")
     _check_place(page, target, where_text)
     return clean
 
@@ -361,6 +418,9 @@ def _validate_step(step, where_text, where, out):
         clean["why"] = str(step.get("why") or "").strip()[:120]
         if not clean["why"]:
             _fail(f"{where_text}.why: say what this tap is meant to do; it goes in the log")
+        if step.get("expect") not in (None, ""):
+            clean["expect"] = _validate_expect(step.get("expect"), f"{where_text}.expect",
+                                               anchor=False, kind="tap_seen")
         _check_place(page, clean["at"], where_text)
     elif kind == "tap":
         clean = _validate_tap(step, where_text, page)
@@ -784,6 +844,66 @@ class _Run:
             self.io["sleep"](0.5)
         self.log(f"[JOB] tapped {step['name']} on {self.page}")
 
+    def _expect_ready(self, expect, early, frame, dx, dy, step):
+        """Resolve the watched region, refuse an animated one, and return it
+        with the BEFORE crop from the frame the tap checks used."""
+        rect = list(expect["changed"])
+        if expect["relative"]:
+            x1, y1, x2, y2 = rect
+            area = (x2 - x1) * (y2 - y1)
+            cx1, cy1 = max(0, x1 + dx), max(0, y1 + dy)
+            cx2, cy2 = min(900, x2 + dx), min(1600, y2 + dy)
+            visible = max(0, cx2 - cx1) * max(0, cy2 - cy1)
+            if visible * 2 < area:
+                self._refused(frame, step)
+                raise JobStop(
+                    f"expect.relative: shifting {rect} by ({dx:+d},{dy:+d}) leaves less than half "
+                    f"of it on screen — {step['why']}")
+            rect = [cx1, cy1, cx2, cy2]
+        x1, y1, x2, y2 = rect
+        before = frame[y1:y2, x1:x2]
+        if early is not None and _expect_differs(early[y1:y2, x1:x2], before):
+            self._refused(frame, step)
+            raise JobStop(
+                f"expect.changed {rect}: the region is animated before the tap (it changed in "
+                f"the last {EXPECT_PRE_S:g} s), so a change proves nothing; it must be framed "
+                f"tighter — {step['why']}")
+        return rect, before.copy()
+
+    def _expect_after(self, expect, rect, before_area):
+        """Poll fresh frames for a change and then two consecutive frames whose
+        region is the same. One timeout covers both. Returns (effect, settled,
+        last_frame).
+
+        The change is measured against the frame before the tap, not the frame
+        before: a slow fade can stay under the pixel count at every step."""
+        state = {"changed": False, "previous": before_area}
+        last = {"frame": None}
+
+        def seen(img):
+            last["frame"] = img
+            if img is None:
+                return False
+            area = img[rect[1]:rect[3], rect[0]:rect[2]]
+            moving = _expect_differs(state["previous"], area)
+            state["previous"] = area
+            if state["changed"]:
+                return not moving
+            state["changed"] = _expect_differs(before_area, area)
+            return False
+
+        frame, settled = self.poll(seen, expect["timeout_s"])
+        if frame is not None:
+            last["frame"] = frame
+        return ("changed" if state["changed"] else "none"), settled, last["frame"]
+
+    def _expect_none(self, expect, rect, last_frame, fallback, step):
+        """The tap had no visible effect: record its refusal and stop, never retry."""
+        self._refused(last_frame if last_frame is not None else fallback, step)
+        raise JobStop(
+            f"the tap had no visible effect in {rect} within {expect['timeout_s']:g} s: "
+            f"the game may have dropped it, or the change shows somewhere else — {step['why']}")
+
     def tap_seen(self, step):
         """Tap a rectangle the agent framed in an earlier capture, if it is
         still there. The rectangle is the template: the engine re-finds it on
@@ -795,6 +915,11 @@ class _Run:
             raise JobStop(f"not on a confirmed page, so nothing is tapped ({step['why']})")
         _check_place(self.page, step["at"], "tap_seen")   # again, against the page we are on
         patch = self._patch(step["capture"], step["rect"])
+        expect = step.get("expect")
+        early = None
+        if expect:
+            early = self.screen()
+            self.io["sleep"](EXPECT_PRE_S)
         frame = self.screen()
         x1, y1, x2, y2 = step["rect"]
         window = (max(0, x1 - SEEN_PAD), max(0, y1 - SEEN_PAD),
@@ -827,13 +952,30 @@ class _Run:
         dx, dy = best["x"] - x1, best["y"] - y1
         x, y = step["at"][0] + dx, step["at"][1] + dy
         _check_place(self.page, [x, y], "tap_seen")       # and where it actually moved to
+        expect_rect = before_area = None
+        if expect:
+            expect_rect, before_area = self._expect_ready(expect, early, frame, dx, dy, step)
         self.io["tap"](x, y)
-        self.record.setdefault("seen_taps", []).append(
-            {"why": step["why"], "at": [x, y], "moved": [dx, dy], "score": round(near["score"], 3)})
-        self.log(f"[JOB] tap_seen ({x},{y}) score {near['score']:.2f}"
-                 + (f", moved {dx:+d},{dy:+d} px" if (dx or dy) else "")
-                 + f": {step['why']}")
-        self.io["sleep"](0.5)
+        # Recorded before the wait: the job's time can run out in it, and the
+        # tap has been sent by then.
+        entry = {"why": step["why"], "at": [x, y], "moved": [dx, dy],
+                 "score": round(near["score"], 3), "effect": "unknown" if expect else "not checked"}
+        self.record.setdefault("seen_taps", []).append(entry)
+        effect, last_frame = entry["effect"], None
+        if expect:
+            effect, settled, last_frame = self._expect_after(expect, expect_rect, before_area)
+            entry["effect"] = effect
+            if effect == "changed" and not settled:
+                entry["settled"] = False
+        line = (f"[JOB] tap_seen ({x},{y}) score {near['score']:.2f}"
+                + (f", moved {dx:+d},{dy:+d} px" if (dx or dy) else ""))
+        if expect:
+            line += f", effect {effect}"
+        self.log(line + f": {step['why']}")
+        if effect == "none":
+            self._expect_none(expect, expect_rect, last_frame, frame, step)
+        if not expect:
+            self.io["sleep"](0.5)
 
     def tap(self, step):
         """Locate with an anchor, aim at `at`, verify in place (4.1)."""
@@ -843,6 +985,11 @@ class _Run:
         anchor = step.get("anchor")
         source_capture = anchor["capture"] if anchor else step.get("capture")
         bare = not anchor and not source_capture and not step.get("verify")
+        expect = step.get("expect")
+        early = None
+        if expect:
+            early = self.screen()
+            self.io["sleep"](EXPECT_PRE_S)
         frame = self.screen()
         if bare:
             from features import ui_nav
@@ -921,6 +1068,9 @@ class _Run:
             other = (whole.get("second") if (best["x"], best["y"]) == (here["x"], here["y"]) else best) or {}
             score, second = float(check["score"]), float(other.get("score", 0.0))
             identity = "position" if second >= score - unique_margin else "unique"
+        expect_rect = before_area = None
+        if expect:
+            expect_rect, before_area = self._expect_ready(expect, early, frame, dx, dy, step)
         self.io["tap"](x, y)
         result = {"step": self.step_number, "type": "tap", "why": step["why"],
                   "at": [x, y], "moved": [dx, dy], "verified": verified}
@@ -928,7 +1078,14 @@ class _Run:
             result["identity"] = identity
         result["score"] = round(score, 3) if score is not None else None
         result["second"] = round(second, 3) if second is not None else None
-        self.record["results"].append(result)
+        result["effect"] = effect = "unknown" if expect else "not checked"
+        self.record["results"].append(result)     # before the wait, as in tap_seen
+        last_frame = None
+        if expect:
+            effect, settled, last_frame = self._expect_after(expect, expect_rect, before_area)
+            result["effect"] = effect
+            if effect == "changed" and not settled:
+                result["settled"] = False
         line = f"[JOB] tap ({x},{y}) {verified}"
         if verified == "patch":
             line += f" identity {identity}"
@@ -938,8 +1095,13 @@ class _Run:
             line += f" second {second:.2f}"
         if dx or dy:
             line += f", moved {dx:+d},{dy:+d} px"
+        if expect:
+            line += f", effect {effect}"
         self.log(line + f": {step['why']}")
-        self.io["sleep"](0.5)
+        if effect == "none":
+            self._expect_none(expect, expect_rect, last_frame, frame, step)
+        if not expect:
+            self.io["sleep"](0.5)
 
     def _tap_patch(self, capture, rect, which, frame, step, default=False):
         """Cut a patch and refuse one too flat to match meaningfully."""

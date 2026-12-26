@@ -354,11 +354,37 @@ place rules below at the final point. On top of that:
 - `identity: "position"` in the result means another place looks as much like the
   target (`second`), so only its position says which one was pressed. Normal in a
   grid. Read the page afterwards to be sure.
-- A tap is not proof that the game reacted; look at the next frame.
+- A tap is not proof that the game reacted. Say what should change (`expect`).
 
 Bare `at` means the old promise "there is no raw tap x y" no longer holds. It
 works only on a page that proved itself, never on the mine, and in the body only
 where that page is `mapped` (today: Cards).
+
+### `expect`: did the tap do anything?
+
+The game sometimes drops a tap. In a sweep over cards the next read then returns
+the *previous* tooltip, a wrong answer that looks right. `tap` and `tap_seen`
+take an optional region that must look different afterwards:
+
+```json
+"expect": {"changed": [40, 170, 870, 410], "timeout_s": 1.5}
+```
+
+- **Name the place where the result shows**, not the button: a card's tooltip
+  opens above the row and the card itself does not change. With an anchor,
+  `"relative": true` moves the region along with it.
+- `effect` in the result is `changed`, `none`, `unknown` (the job's time ran out
+  while it waited) or `not checked` (no `expect`).
+- `settled: false` beside `changed` means the region was still moving when
+  `timeout_s` ended. The job goes on, but a read of that region may be wrong.
+- `none` stops the job. The tap is never repeated: a second tap on a card closes
+  the tooltip.
+- 30 changed pixels are enough, because neighbouring cards can differ in one
+  digit (103 px). Unchanged regions differ by 0 px between live captures.
+- A region that already moves before the tap is refused: frame it tighter.
+- `timeout_s` (0.2 to 5) counts towards the job's `max_s`.
+
+It shows that something changed there, not that the right thing did.
 
 ### Why a rectangle and not a point
 

@@ -172,6 +172,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
 
+### Agent jobs: `expect` notices a tap the game dropped
+
+* **Problem.** A dropped tap in a sweep makes the next read return the previous
+  tooltip as if it were the new one.
+* **Change.** `tap` and `tap_seen` take `expect: {"changed": rect}`. The job stops
+  when the region does not change, and never repeats the tap. Every tap result
+  has an `effect`. A tap is recorded before the wait, so it is not lost when the
+  job's time runs out. No default region ([AGENT_JOBS.md](AGENT_JOBS.md)).
+* **Verified.** `tests.test_agent_jobs`; each rule was reverted and its test
+  failed. Offline only; needs a bot restart.
+
 ### Agent jobs: `tap` aims from a landmark and checks the target in place
 
 * **Problem.** `tap_seen` needs a rectangle that is unique on the screen, so a
