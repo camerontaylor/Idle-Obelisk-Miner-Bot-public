@@ -266,6 +266,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
 
+### Early Exp Bomb and contract completion: measured (docs only, no behaviour change)
+
+- Owner 2026-12-26 ~16:05: start the Exp Bomb only after a World 2 floor, and
+  test whether the earlier start cost contracts (750 needed for pet levels).
+  World 2 starts at floor 43 (`game/zones.py`); the live start floor is already
+  55 (e32e8499, bot restarted 16:03:38), so it was kept. With 38, Exp reached
+  auto-fire at floor 42-45, so 43 would change almost nothing.
+- Contract counter from saved Contracts frames and agent jobs:
+
+  | run start | Exp auto-fire from | minute read | contract | Cranium bars wanted |
+  | --- | --- | --- | --- | --- |
+  | 08:43 | floor 44, 4.2 min (76% of checks) | 16.4 | 962 | 63.2e9 |
+  | 09:44 | floor 61, 13.9 min | 11.7 | 992 | 125e9 |
+  | 11:10 | floor 62, 14.8 min | 12.0 | 1033 | 390e9 |
+  | 15:58 | floor 42, 3.3 min, Plenty after the 16:03 restart | 11.0 | 988 | 144e9 |
+
+- World 1 bars in the 15:58 run at 11.2 min: Tin 22.6e12, Copper 12.3e12, most
+  others above 1e12, Cranium (floor 42) only 13.2e9. Contracts wait on Cranium
+  while early bars pile up. There is no World 1 balance from an earlier run to
+  compare with.
+- Reading: early Exp probably lowers contracts, but by tens, not hundreds. The
+  Cranium price rises about 46x from contract 816 to 988. No frame shows a
+  count for the two full runs with start floor 38 (15:32 and 15:45), so a drop
+  below 750 there is neither shown nor ruled out.
+- **Correction to the entry "Exp start floor raised to 55" below:** the fall
+  from 251-262 to 153 World 2 upgrades is mostly a counting artifact. The high
+  totals include about 106 levels of rows hidden at their cap, which
+  `upgrade_rows.maxed_rows` counts only when an earlier scan of the same run
+  saw them; the 15:44 and 15:58 records have an empty `maxed`. The visible rows
+  sum to 153 and 155 against 150 in the 15:19 run. Gold held before the
+  prestige did fall: 6.9e15 and 9.2e15 against 14e15 to 27e15.
+- Not verified: a full run with start floor 55.
+
 ### Exp start floor raised to 55: the gate-off cost 40% of the W2 upgrades per run
 
 - Switching the Exp Gain gate off (commit 91a937e6) handed the start decision
