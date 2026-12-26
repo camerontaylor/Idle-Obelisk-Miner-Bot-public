@@ -1323,6 +1323,15 @@ class TapTarget(JobTestCase):
         self.assertEqual(out.getvalue().splitlines(),
                          ["done", "tap\t116,1091 patch position", "tap\t450,800 page", "label\ta | b"])
 
+    def test_a_checked_job_passes_the_check_again(self):
+        anchor = {"capture": "c", "rect": self.ANCHOR}
+        for step in (self.tap(at=[450, 800]), self.tap(capture="c", at=self.CELL),
+                     self.tap(capture="c", at=self.CELL, verify={"rect": self.CELL_TILE}),
+                     self.tap(anchor=anchor), self.tap(anchor=anchor, at=self.CELL, unique_margin=0.02)):
+            with self.subTest(step=step):
+                once = aj.validate({"by": "a", "why": "b", "steps": [{"type": "goto", "page": "cards"}, step]})
+                self.assertEqual(aj.validate(once), once)
+
     def test_threshold_floors_and_max_steps(self):
         job = aj.validate({"by": "a", "why": "b", "steps": [
             {"type": "goto", "page": "cards"},

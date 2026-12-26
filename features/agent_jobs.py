@@ -320,9 +320,10 @@ def _validate_tap(step, where_text, page):
         clean["verify"] = verify_clean
     clean["min_score"] = _number(step.get("min_score"), f"{where_text}.min_score",
                                  0.8, 1.0, SEEN_THRESHOLD)
-    clean["unique_margin"] = _number(step.get("unique_margin"),
-                                     f"{where_text}.unique_margin",
-                                     0.01, 0.5, SEEN_UNIQUE_MARGIN)
+    if anchor_clean is not None:         # absent otherwise, so a checked job passes the check again
+        clean["unique_margin"] = _number(step.get("unique_margin"),
+                                         f"{where_text}.unique_margin",
+                                         0.01, 0.5, SEEN_UNIQUE_MARGIN)
     _check_place(page, target, where_text)
     return clean
 
