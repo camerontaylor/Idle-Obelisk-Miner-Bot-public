@@ -54,8 +54,9 @@ wait ID | list | cancel ID
 ```
 
 `look` options: `--tap NAME` (a named tap), `--seen CAPTURE X,Y --why TEXT` (see
-"Tapping something new"), `--scroll` (capture a whole list). `--tap` and
-`--seen` repeat and run in order, with a capture after each. `--print` shows
+"Tapping something new"), `--scroll` (capture a whole list). Both taps repeat,
+with a capture after each: first every `--tap`, then every `--seen`, whatever
+their order on the command line. Use `run` to mix them. `--print` shows
 the job it would submit, as a start for a `run` file.
 
 `--quiet` (on `run`, `look`, `read` and `wait`) prints the status, then one line

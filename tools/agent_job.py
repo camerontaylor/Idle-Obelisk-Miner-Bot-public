@@ -221,7 +221,7 @@ def cmd_probe(args):
     if crop is None:
         job_id = args.capture.strip().partition("/")[0] or "capture"
         stem = Path(str(result.get("file") or "capture")).stem
-        x1, y1, x2, y2 = result["rect"]
+        x1, y1, x2, y2 = rect
         crop_name = f"{job_id}_{stem}_{x1}-{y1}-{x2}-{y2}.png"
     try:
         raw = base64.b64decode(str(body.get("crop_png") or ""), validate=True)
