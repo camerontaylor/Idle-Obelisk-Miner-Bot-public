@@ -370,10 +370,10 @@ says `from_top` true and `end_of_list` true, so read `complete`:
   A capture whose pair did not overlap is marked in `--quiet` with
   `overlap_px=...`; with `complete: false` treat the scan as a sample.
 
-`scroll_capture` drags as `scroll_until` does (600 px over 450 ms, settle
-0.6 s after each drag), which should move the list about 525 px. The first live
+`scroll_capture` drags as `scroll_until` does (575 px over 450 ms, settle
+0.6 s after each drag), which should move the list about 505 px. The first live
 scan (Cards, job 1227-0452-ah2, 8 frames, 14.7 s of lock) used 650 px and moved
-528 to 618 px. All pairs overlapped, but 618 px is too far to be measured, so
+528 to 618 px. All pairs overlapped, but the check can measure at most 600 px on Cards, so
 that scan said `complete: false`; hence the shorter drag, not yet run live.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
@@ -437,7 +437,7 @@ must use an earlier or same-job capture, never the bare name of an earlier
 name also may not equal an earlier capture name in the same job. It searches
 the current frame before the first drag; `found` wins if both match.
 
-It drags in both directions with the drag `scroll_capture` uses (600 px over
+It drags in both directions with the drag `scroll_capture` uses (575 px over
 450 ms, settle 0.6 s; see the game fact in
 [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)) and checks cancel and the time
 limit before every drag. The thumb rules are shared with `scroll_top` and

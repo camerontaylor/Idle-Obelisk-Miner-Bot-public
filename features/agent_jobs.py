@@ -134,11 +134,11 @@ SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
 # 0.0039 * distance * duration_ms / 2 (game fact from observation, 2026-12-27).
 # That fits 650/450 -> 540-598 px on Upgrades and 528-618 px on Cards (measured,
 # job 1227-0452-ah2), 700/700 -> about 955 px and 500/1500 -> about 1450 px on
-# Cards (estimates). `list_motion` needs three 120 px bands of the old view still
-# in sight, so on Cards (866 px) it can measure a move of at most about 620 px,
-# and one 650/450 drag of that job was already too far. 600/450 should move about
-# 525 px, 570 if it varies as much; not measured yet.
-LIST_DRAG_PX = 600
+# Cards (estimates). `list_motion` needs three bands of the old view still in
+# sight, so on Cards (866 px) it can measure a move of at most 600 px, and one
+# 650/450 drag of that job went farther. 575/450 should move about 505 px, 550 if
+# it varies as much; not measured yet.
+LIST_DRAG_PX = 575
 LIST_DRAG_MS = 450
 # `scroll_capture` says whether a row can be missing (docs/AGENT_JOBS.md). Two
 # frames overlap by the list area height minus how far the list moved; an

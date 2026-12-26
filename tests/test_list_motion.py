@@ -43,10 +43,15 @@ class ListMotion(unittest.TestCase):
         # are left, one too few, so a good scan read as incomplete.
         five, six = crop("cards_scan_05.png"), crop("cards_scan_06.png")
         self.assertIsNone(list_motion(five, six, CARDS_AREA, "bottom"))
-        too_far = 618
         # Moves of that job varied by up to 8.5% around the rule's 570 px.
         expected = 0.0039 * aj.LIST_DRAG_PX * aj.LIST_DRAG_MS / 2
-        self.assertLess(expected * 1.085, too_far - 40)
+        self.assertLess(expected * 1.085, 600 - 40)
+        # 600 px is the limit downward (upward the bands lie better: about 626).
+        cards = crop("cards_02.png")
+        for shift, known in ((600, 600), (601, None)):
+            moved = np.zeros_like(cards)
+            moved[:866 - shift] = cards[shift:866]
+            self.assertEqual(list_motion(cards, moved, CARDS_AREA, "bottom"), known)
         self.assertGreater(expected, 400)      # and it still gets through a list
 
     def test_repeated_rows_are_unknown_not_a_guess(self):

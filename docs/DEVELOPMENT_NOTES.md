@@ -158,7 +158,7 @@ them. What was learned about the tiles:
   in the 2026-12-27 01:11 Cards scan the first row of the Drones section is cut
   off at the bottom of one frame and the next frame starts at Pets, with no
   frame showing that row whole. `scroll_capture` and `scroll_until` now share
-  `LIST_DRAG_PX`/`LIST_DRAG_MS` (600 px / 450 ms, about 525 px by the rule; not measured
+  `LIST_DRAG_PX`/`LIST_DRAG_MS` (575 px / 450 ms, about 505 px by the rule; not measured
   yet), and `scroll_capture` measures each frame pair and
   reports `complete`.
 

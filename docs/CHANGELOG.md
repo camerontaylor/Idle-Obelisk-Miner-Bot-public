@@ -16,11 +16,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 - First live Cards scan with the 650 px / 450 ms drag (job 1227-0452-ah2, 8 frames,
   14.7 s of lock): the list moved 573, 595, 528, 582, 618 and 577 px, and every pair
   overlapped by at least 248 px. It still said `complete: false`, because
-  `core/list_motion.py` needs three bands of the old view in sight and at 618 px only
-  two are left.
-- `LIST_DRAG_PX` 650 -> 600 for `scroll_capture` and `scroll_until`: about 525 px a drag
+  `core/list_motion.py` needs three bands of the old view in sight, which on Cards
+  allows a move of at most 600 px (checked on that scan joined into one long list).
+- `LIST_DRAG_PX` 650 -> 575 for `scroll_capture` and `scroll_until`: about 505 px a drag
   by the rule in the development notes. The proof itself is not loosened.
-- Verified on the saved frames of that job; 600 px / 450 ms has not run live.
+- Verified on the saved frames of that job; 575 px / 450 ms has not run live.
 
 ### Agent jobs: `scroll_capture` says when a row can be missing
 
