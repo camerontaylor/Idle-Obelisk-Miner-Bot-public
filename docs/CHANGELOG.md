@@ -11,6 +11,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The Cards page heading read as "Archaeulugy"
+
+- The agent-jobs session dropped text search from `scroll_until` after testing
+  the reader on real captures: the Cards page's "Archaeology" section title read
+  as **"Archaeulugy"**, losing both o's to u. A job would have reported "not
+  there" for something in plain sight.
+- Not a missing character: the large font already had **five** "o" variants.
+  The heading simply renders differently from the row text every existing label
+  was cut from - the same fault as a card template cut from one level only, in
+  a different asset.
+- Added the heading as a label in `tools/cut_arch_glyphs.py`
+  (`tests/data/archaeology/cards_arch_heading.png`), which cut 7 new large-font
+  templates. The line now reads `Archaeology` exactly, and every pre-existing
+  label still reads back exactly.
+- Verified: `cut_arch_glyphs.py --check` reproduced the misread before the cut
+  (worst score 0.813) and passes after; 164 tests in `tests.test_archaeology`
+  and `tests.test_arch_plan`. Not run live - it is asset and tooling only, and
+  nothing the bot does today reads that heading.
+- Does **not** address the other half of the report: `read_text` over a whole
+  list area still finds nothing. That is a region-size problem, not a glyph
+  one, and is untouched here.
+
 ### Agent jobs: the top of the Cards list is known, and a list that does not move ends the drag
 
 - First live scans of `scroll_capture` with the scrollbar (2026-12-27 01:12).
