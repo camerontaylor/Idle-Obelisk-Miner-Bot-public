@@ -16,8 +16,11 @@ Repeating a job that opens a page and drags it the same way reproduces the
 same pixels, so a second run is not a second opinion. Measured on the two live
 colour-check jobs (1227-1019-1n5, 1227-1023-a6p) against the saved scan
 1227-0510-mj3: 81 of 85 card sightings were byte-identical to a capture five
-hours older, and only one of the five live captures differed at all. Guidance
-added to `skills/obelisk-agent-jobs/SKILL.md`; no code change.
+hours older, and only one of the five live captures differed at all. The one
+capture that differed is the one whose job stepped differently, so a re-check
+must differ in **how it arrives**, not only in where it ends: a different
+number of drags, a different start, or approaching from the other direction.
+Guidance added to `skills/obelisk-agent-jobs/SKILL.md`; no code change.
 
 Calibration note for `SCROLL_UNTIL_COLOUR` (45), re-measured on the verified
 106-card grid using only pairs that could have disagreed: true places reach
@@ -28,6 +31,15 @@ appeared to show the bands overlapping were artefacts of automatically
 detected card rectangles landing on card chrome, which is identical on every
 card; calibrate only on the verified grid.
 
+The live path is not exposed to that artefact the way the offline analysis
+was. Checked by running the engine's own `_until_places` / `_until_problem` on
+a chrome-cut template: it finds 26 places, 12 of them fitting on colour, and
+refuses with "not unique: matches 1.00 and 1.00". A sloppily cut template
+(chrome or empty space included) therefore fails loudly as ambiguous rather
+than quietly matching the wrong card — the uniqueness rule, not the colour
+rule, is what defends that case. Offline analysis should call those helpers
+rather than re-implement matching, or it stays weaker than the shipped path.
+
 ### Agent jobs: `scroll_until` tells look-alikes apart by colour
 
 - Problem: conditions are matched in grey. On two saved Cards scans (106 cards) the
@@ -36,8 +48,13 @@ card; calibrate only on the verified grid.
   stop at the green bar and say it had found the silver one. The advice in the entry
   below, to frame the sprite, came from 16 cards and was wrong.
 - A place now counts only when its colours fit too (`core/colour.py`): the largest
-  difference of any 8x8 px patch, at most 45. Right places measured at most 29.6 (289
-  sightings), wrong matches at least 60.3 (280).
+  difference of any 8x8 px patch, at most 45. Right places measured at most 29.6
+  (289 sightings), wrong matches at least 60.3 (280). **Corrected 2026-12-27:**
+  most of those sightings were pixel-identical copies of each other, so they
+  could not have disagreed. Counting only independent ones, on the verified
+  106-card grid: right places at most 25.0 (51 sightings), wrong matches at
+  least 67.0 (34). The limit still sits in an empty gap; the original evidence
+  figures were about six times too generous.
 - The right shape in other colours makes a miss `inconclusive`, because a card can change
   its look. `colour_diff` is in every result and in `nearest`.
 - With that check the grey limit of `scroll_until` could go from 0.90 to 0.85. Headings in

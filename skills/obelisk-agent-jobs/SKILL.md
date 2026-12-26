@@ -173,8 +173,11 @@ again. Details: `docs/AGENT_JOBS.md`, "From a look to a template".
   same pixels: 81 of 85 card sightings in two jobs five hours apart were
   byte-identical to each other (2026-12-27). A second run of the same steps is
   therefore not a second opinion, and a reading that was wrong once is wrong
-  again with the same confidence. Re-check from a different scroll position,
-  or after a different number of drags.
+  again with the same confidence. The re-check must differ in **how it
+  arrives**, not only in where it ends: a different number of drags, a
+  different start, or approaching the target from the other direction.
+  `scroll_top` followed by the usual drags is the same path, and reproduces
+  the same pixels.
 - **Exit 3 is not a failure.** Run `python3 tools/agent_job.py wait <id>`
   later. Never submit the job again: it is still in the queue. If the bot is
   paused, the owner is probably playing by hand — leave it queued and say so.
