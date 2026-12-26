@@ -931,6 +931,26 @@ class TapTarget(JobTestCase):
         self.assertNotIn(tuple(self.CELL), game.taps)
         self.assertEqual(len(self.refused(record)), 1)
 
+    def test_a_point_outside_the_matched_patch_is_not_tapped(self):
+        """The content moved 2 px, which verify allows. A point on the edge of
+        the rectangle is then not on what was matched; one inside still is."""
+        import numpy as np
+        ref = self.captured(self.SECTION)
+        x, y = self.CELL
+        for shift, edge_at in ((2, [x - 30, y]), (-2, [x + 29, y])):
+            shown = np.roll(self.section, shift, axis=1)
+            for at, status in ((edge_at, "failed"), ([x, y], "done")):
+                with self.subTest(shift=shift, at=at):
+                    _job, game, record = self.run_with(
+                        [{"type": "goto", "page": "cards"},
+                         self.tap(capture=ref, at=at, why="an edge point",
+                                  verify={"rect": [x - 30, y - 30, x + 30, y + 30]})],
+                        frames_list=[self.section, shown])
+                    self.assertEqual(record["status"], status, record["error"])
+                    self.assertEqual(tuple(at) in game.taps, status == "done")
+                    if status == "failed":
+                        self.assertIn("outside the matched area", record["error"])
+
     def test_flat_anchor_is_refused_and_detailed_anchor_passes(self):
         ref = self.captured(self.SECTION)
         _job, game, record = self.run_with(

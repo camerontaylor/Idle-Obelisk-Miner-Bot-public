@@ -904,12 +904,19 @@ class _Run:
                 self._refused(frame, step)
                 raise JobStop(f"verify failed: best score {check['score']:.2f} < "
                               f"{min_score:.2f} at the shifted position — {step['why']}")
-            self._tap_contrast(frame, check["best"], patch_gray, "verify", step)
+            here = check["best"]
+            # The match may sit TAP_VERIFY_SLOP px aside, so a point on the very
+            # edge of the rectangle can fall outside what was matched.
+            if not (here["x"] <= x < here["x"] + here["w"] and here["y"] <= y < here["y"] + here["h"]):
+                self._refused(frame, step)
+                raise JobStop(f"verify: the tap point ({x},{y}) is on the edge of the verify rect and "
+                              f"outside the matched area; give a rect with some room around it — {step['why']}")
+            self._tap_contrast(frame, here, patch_gray, "verify", step)
             # `score` is the place that is tapped, `second` the best other
             # place, which may score higher: then only the position says which
             # of them this is.
             whole = find_template_detail(frame, patch, threshold=min_score)
-            here, best = check["best"], whole["best"]
+            best = whole["best"]
             other = (whole.get("second") if (best["x"], best["y"]) == (here["x"], here["y"]) else best) or {}
             score, second = float(check["score"]), float(other.get("score", 0.0))
             identity = "position" if second >= score - unique_margin else "unique"
