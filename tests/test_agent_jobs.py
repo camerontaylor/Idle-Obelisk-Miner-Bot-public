@@ -1244,6 +1244,53 @@ class TapTarget(JobTestCase):
         self.assertIn("left page 'archaeology' before the tap", record["error"])
         self.assertNotIn((147, 157), game.taps)
 
+    # -- a stop between the decision and the tap ---------------------------
+    def stopped_before_tap(self, steps, game, method, stop):
+        """Run `steps`; `stop(run, flag)` acts as soon as `method` returned."""
+        flag = {"cancelled": False}
+        real = getattr(aj._Run, method)
+
+        def then_stop(run, *args, **kwargs):
+            out = real(run, *args, **kwargs)
+            stop(run, flag)
+            return out
+
+        self.queue(steps)
+        with mock.patch.object(aj._Run, method, then_stop):
+            return self.run_job(game, cancelled=lambda: flag["cancelled"])
+
+    def test_nothing_is_tapped_after_a_cancel_or_past_the_time_limit(self):
+        ref = self.captured(self.section)
+        expect = {"changed": [40, 170, 870, 410]}
+        cards, arch = {"type": "goto", "page": "cards"}, {"type": "goto", "page": "archaeology"}
+        seen = {"type": "tap_seen", "capture": ref, "rect": self.ANCHOR, "why": "seen",
+                "expect": expect}
+        cases = (
+            ("tap", [cards, self.tap(at=[450, 800], expect=expect)], "_expect_ready", (450, 800)),
+            ("tap_seen", [cards, seen], "_expect_ready", (134, 722)),
+            ("tap_named", [arch, {"type": "tap_named", "name": "idols"}], "_page_marker_found", (525, 1430)),
+            ("menu tile", [cards], "_open_menu", None),
+            ("menu button", [cards], "found", tuple(screens.MENU_BUTTON)),
+        )
+
+        def cancel(_run, flag):
+            flag["cancelled"] = True
+
+        def expire(run, _flag):
+            run.deadline = 0.0
+
+        for name, steps, method, point in cases:
+            for stop, status in ((cancel, "cancelled"), (expire, "failed")):
+                with self.subTest(tap=name, stop=stop.__name__):
+                    game = (FakeGame() if name == "tap_named"
+                            else SwitchGame([self.section], {}))
+                    record = self.stopped_before_tap(steps, game, method, stop)
+                    self.assertEqual(record["status"], status, record["error"])
+                    if point is None:
+                        self.assertFalse([t for t in game.taps if abs(t[1] - 550) <= 60], game.taps)
+                    else:
+                        self.assertNotIn(point, game.taps)
+
     # -- validation --------------------------------------------------------
     def test_validation_errors_are_named(self):
         anchor = self.ANCHOR

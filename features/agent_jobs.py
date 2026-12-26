@@ -830,6 +830,14 @@ class _Run:
         if time.monotonic() > self.deadline:
             raise JobStop(f"out of time (max_s {self.record['job']['max_s']:.0f})")
 
+    def _send_tap(self, x, y):
+        """Every tap a step decides on. Checked again here: finding the place
+        takes frames, matching and sometimes a wait, and a job that was
+        cancelled or ran out of time in between must not act. Going back to the
+        mine does not use this: a cancelled job still does that."""
+        self.check()
+        self.io["tap"](x, y)
+
     def found(self, img, marker):
         from core.vision import find_template
         template, roi, threshold = marker
@@ -873,16 +881,14 @@ class _Run:
                     x, y = match["cx"], match["cy"]
                 else:
                     self.log(f"[JOB] {name}: tile template not matched, tapping its place ({x},{y})")
-            self.io["tap"](x, y)
-        else:
-            self.io["tap"](x, y)
+        self._send_tap(x, y)
         self._confirm(name, entry)
 
     def _open_menu(self):
         from features import ui_nav
         img = self.screen()
         if self.found(img, ("workflows/menu/main_menu_tpl.png", (375, 1451, 528, 1574), 0.85))["found"]:
-            self.io["tap"](*screens.MENU_BUTTON)
+            self._send_tap(*screens.MENU_BUTTON)
         else:
             raise JobStop("the main menu button is not on this screen")
         _img, ok = self.poll(lambda i: ui_nav.where(i) == "main_menu", 2.5)
@@ -927,7 +933,7 @@ class _Run:
         box = screens.in_no_tap(self.page, x, y)
         if box:                     # a listed tap must never sit in a no-tap box
             raise JobStop(f"'{step['name']}' sits in the no-tap box {box} of '{self.page}'")
-        self.io["tap"](x, y)
+        self._send_tap(x, y)
         if marker:
             _img, ok = self.poll(lambda i: self.found(i, marker)["found"], 2.5)
             if not ok:
@@ -1044,7 +1050,7 @@ class _Run:
         expect_rect = before_area = None
         if expect:
             expect_rect, before_area = self._expect_ready(expect, early, frame, dx, dy, step)
-        self.io["tap"](x, y)
+        self._send_tap(x, y)
         # Recorded before the wait: the job's time can run out in it, and the
         # tap has been sent by then.
         entry = {"why": step["why"], "at": [x, y], "moved": [dx, dy],
@@ -1154,7 +1160,7 @@ class _Run:
         expect_rect = before_area = None
         if expect:
             expect_rect, before_area = self._expect_ready(expect, early, frame, dx, dy, step)
-        self.io["tap"](x, y)
+        self._send_tap(x, y)
         result = {"step": self.step_number, "type": "tap", "why": step["why"],
                   "at": [x, y], "moved": [dx, dy], "verified": verified}
         if verified == "patch":
