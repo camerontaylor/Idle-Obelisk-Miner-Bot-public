@@ -74,6 +74,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   mutation harness and a test failed. 650 px / 450 ms has not been measured on
   Cards, and a scan has not run live.
 
+### `run_review`: the auto-fire percentage counts only the checks that were read
+
+- Problem: `autofire_bomb` samples that the reader could not identify are written
+  as `unknown`, and `run_review` counted them in the denominator of "on in X% of
+  the checks". That reports them as checks where auto-fire was NOT on the Exp
+  Bomb, which the data never said.
+- At the live sample size (4-8 checks per run) one failed read moves the headline
+  11-33 points. The 03:57 run read 67% and was investigated as a regression at the
+  03:58 restart; it was 100% of four read checks with two unread. The four runs
+  since the restart now read 86/100/86/86 against a pre-restart 86%, so there is
+  no dip to explain.
+- Change: the percentage is taken over checks whose value is not `unknown`, and
+  the line prints the denominator and the unread count, so a small n cannot look
+  like a trend. This is exclusion on provenance (how the sample was produced), not
+  the exclusion-on-value the Exp-rise detector deliberately avoids.
+- Commit: `d0662f3f` (tools/tests only, no bot change, no restart).
+- Verified: `tests.test_run_review` 20 OK with three new cases; mutation-checked
+  three ways (old denominator, note removed, count removed), all caught, the loop
+  ended on a passing unmutated run; live output over the last four runs inspected.
+
 ### Agent jobs: `scroll_until` drags a list until a picture matches or its end is proven
 
 - Problem: finding something in a long list (Cards, Contracts, Archaeology) meant a
