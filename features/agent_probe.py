@@ -9,6 +9,7 @@ reference looks like. The rules are in docs/AGENT_JOBS_V2.md section 4.3.
 import base64
 import contextlib
 import math
+import re
 import struct
 import threading
 from pathlib import Path
@@ -33,6 +34,7 @@ MAX_SEARCH_PIXELS = 20_000_000
 TEMPLATES_MAX_BYTES = 2 * 1024 * 1024   # all templates of a request together
 TEMPLATE_MIN_SIZE = 8
 TEMPLATE_MAX_SIZE = 460
+MAX_DRY_RUN_CHECKS = 40              # whole-frame matches and patch checks per dry run
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _lock = threading.Lock()
 
@@ -332,6 +334,187 @@ def crop(ref, rect):
         return {"op": "crop", "capture": capture, "file": path.name, "rect": roi,
                 "flat": bool(gray.min() == gray.max()),
                 "crop_png": _crop_png(img, roi)}
+
+
+def _dry_source_image(ref, frames):
+    """Load an earlier job's capture once, refusing an ambiguous name."""
+    job_id, _, name = ref.partition("/")
+    data = agent_jobs.result(job_id)
+    if data:
+        captures = [c for c in data.get("captures", [])
+                    if c.get("name") == name
+                    and not c.get("rect")   # the run skips crops too
+                    and _in_folder(job_id, Path(str(c.get("path") or "")))]
+        if len(captures) > 1:
+            files = ", ".join(sorted(_file_name(c) for c in captures))
+            raise agent_jobs.JobStop(
+                f"capture: '{name}' matches more than one capture ({files}); "
+                "use the file name instead")
+    return agent_jobs._capture_frame(ref, "", frames)
+
+
+def _dry_run(job):
+    """Check a job without queueing, writing or tapping anything.
+
+    The structural rules are `agent_jobs.validate`; the image rules are the
+    same helpers the run calls, so a refusal at the desk says what the phone
+    would have said (docs/AGENT_JOBS_V2.md 4.6)."""
+    problems, warnings, unchecked = [], [], []
+    try:
+        checked = agent_jobs.validate(job)
+    except ValueError as exc:
+        message = str(exc)
+        match = re.match(r"steps\[(\d+)\]", message)
+        step = int(match.group(1)) + 1 if match else None
+        problems.append({"step": step, "text": message})
+        return {"op": "dry_run", "valid": False, "problems": problems,
+                "warnings": warnings, "unchecked": unchecked}
+
+    steps = checked["steps"]
+    frames = {}
+    made = {}                 # capture name -> first full/cropped step number
+    check_count = [0]
+
+    def add_problem(step_no, text):
+        problems.append({"step": step_no, "text": text})
+
+    def run_check(step_no, label, check):
+        if check_count[0] >= MAX_DRY_RUN_CHECKS:
+            unchecked.append({
+                "step": step_no,
+                "text": f"{label}: not checked (a dry run is limited to "
+                        f"{MAX_DRY_RUN_CHECKS} checks)"})
+            return "skipped"
+        check_count[0] += 1
+        message = check()
+        if message:
+            add_problem(step_no, message)
+            return "problem"
+        return "ok"
+
+    def cut(frame, rect):
+        x1, y1, x2, y2 = rect
+        return frame[y1:y2, x1:x2]
+
+    def check_source(step_no, step):
+        kind = step["type"]
+        anchor = step.get("anchor")
+        source = (step["capture"] if kind == "tap_seen"
+                  else anchor["capture"] if anchor else step.get("capture"))
+        if not source:
+            return
+        if "/" not in source:
+            state = made.get(source)
+            if state and state["full"] is not None:
+                unchecked.append({
+                    "step": step_no,
+                    "text": f"capture '{source}' is made by this job at step {state['full']}, "
+                            "so its pixels cannot be checked here"})
+            elif state and state["cropped"] is not None:
+                add_problem(step_no, agent_jobs._cropped_capture_message(source))
+            else:
+                add_problem(step_no,
+                            f"no capture '{source}' to cut the rectangle from")
+            return
+        try:
+            frame = _dry_source_image(source, frames)
+        except agent_jobs.JobStop as exc:
+            add_problem(step_no, str(exc))
+            return
+        if kind == "tap_seen":
+            def seen_unique():
+                patch = cut(frame, step["rect"])
+                detail = vision.find_template_detail(
+                    frame, patch, threshold=agent_jobs.SEEN_THRESHOLD)
+                return agent_jobs._seen_unique_problem(
+                    detail, agent_jobs.SEEN_UNIQUE_MARGIN, step["why"])
+            run_check(step_no, "tap_seen rectangle uniqueness", seen_unique)
+            return
+        if anchor:
+            def anchor_flat():
+                patch = cut(frame, anchor["rect"])
+                _gray, problem = agent_jobs._tap_patch_gray(
+                    patch, anchor["rect"], "anchor", step["why"])
+                return problem
+            if run_check(step_no, "anchor patch flatness", anchor_flat) == "problem":
+                return
+
+            def anchor_unique():
+                patch = cut(frame, anchor["rect"])
+                detail = vision.find_template_detail(
+                    frame, patch, threshold=step["min_score"])
+                return agent_jobs._anchor_problem(
+                    detail, step["min_score"], step["unique_margin"], step["why"])
+            if run_check(step_no, "anchor uniqueness", anchor_unique) == "problem":
+                return
+        verify = agent_jobs._tap_verify_patch(step)
+        if verify is not None:
+            verify_rect, verify_default = verify
+
+            def verify_flat():
+                patch = cut(frame, verify_rect)
+                _gray, problem = agent_jobs._tap_patch_gray(
+                    patch, verify_rect, "verify", step["why"], default=verify_default)
+                return problem
+            run_check(step_no, "verify patch flatness", verify_flat)
+
+    for step_no, step in enumerate(steps, 1):
+        kind = step["type"]
+        if kind in ("tap", "tap_seen"):
+            check_source(step_no, step)
+            anchor = step.get("anchor")
+            source = (anchor["capture"] if anchor else step.get("capture"))
+            if kind == "tap":
+                bare = not anchor and not source and not step.get("verify")
+                if bare:
+                    warnings.append({
+                        "step": step_no,
+                        "text": "bare `at`: only the page marker is checked, no patch is verified"})
+            if not step.get("expect"):
+                for later_no, later in enumerate(steps[step_no:], step_no + 1):
+                    if later["type"] == "goto":
+                        break
+                    if later["type"] in ("read_text", "capture"):
+                        warnings.append({
+                            "step": step_no,
+                            "text": f"{kind} has no expect and is followed by {later['type']} "
+                                    f"at step {later_no} before the next goto: a dropped tap "
+                                    "would go unnoticed"})
+                        break
+        if kind == "capture":
+            state = made.setdefault(step["name"], {"full": None, "cropped": None})
+            key = "cropped" if "rect" in step else "full"
+            if state[key] is None:
+                state[key] = step_no
+        elif kind == "read_text":
+            state = made.setdefault(step["name"], {"full": None, "cropped": None})
+            if state["cropped"] is None:
+                state["cropped"] = step_no
+        elif kind == "scroll_capture":
+            for frame_no in range(1, step["max_frames"] + 1):
+                state = made.setdefault(f"{step['name']}-{frame_no}",
+                                        {"full": None, "cropped": None})
+                if state["full"] is None:
+                    state["full"] = step_no
+
+    waits = agent_jobs._job_waits(steps)
+    taps = sum(1 for step in steps
+               if step["type"] in ("tap", "tap_seen", "tap_named"))
+    reads = sum(1 for step in steps if step["type"] == "read_text")
+    captures = sum(1 for step in steps if step["type"] == "capture")
+    if waits > 0 or taps or reads or captures:
+        warnings.append({
+            "step": None,
+            "text": f"the job's own waits add up to {waits:.1f}s; {taps} taps, "
+                    f"{reads} reads, {captures} captures; max_s {checked['max_s']:.0f}s"})
+    return {"op": "dry_run", "valid": not problems, "problems": problems,
+            "warnings": warnings, "unchecked": unchecked}
+
+
+def dry_run(job):
+    """Validate a job and check its image rules, with no device and no writes."""
+    with _guard():
+        return _dry_run(job)
 
 
 def unknown(ref, grid, templates):

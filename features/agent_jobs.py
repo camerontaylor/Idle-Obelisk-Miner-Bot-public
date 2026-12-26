@@ -148,12 +148,7 @@ def validate(job):
     where = {"page": None, "tab": None}   # the page, and the tab tapped on it
     for i, step in enumerate(steps):
         _validate_step(step, f"steps[{i}]", where, checked)
-    waits = 0.0
-    for step in checked:
-        if step.get("expect"):
-            waits += step["expect"]["timeout_s"]
-        else:
-            waits += step.get("seconds", step.get("timeout_s", 0.0)) or 0.0
+    waits = _job_waits(checked)
     max_s = _number(job.get("max_s"), "max_s", 1, MAX_S_LIMIT, DEFAULT_MAX_S)
     if waits > max_s:
         _fail(f"the job's own waits add up to {waits:.1f}s, more than max_s {max_s:.0f}s")
@@ -161,6 +156,17 @@ def validate(job):
             "max_s": max_s,
             "expires_s": _number(job.get("expires_s"), "expires_s", 30, 86400, DEFAULT_EXPIRES_S),
             "steps": checked}
+
+
+def _job_waits(steps):
+    """The job's own waits: expect timeouts, waits and stable waits."""
+    waits = 0.0
+    for step in steps:
+        if step.get("expect"):
+            waits += step["expect"]["timeout_s"]
+        else:
+            waits += step.get("seconds", step.get("timeout_s", 0.0)) or 0.0
+    return waits
 
 
 def _capture_ref(value, field):
@@ -426,6 +432,8 @@ def _validate_step(step, where_text, where, out):
     elif kind == "capture":
         clean["name"] = _text(step.get("name") or where["tab"] or page or "frame",
                               f"{where_text}.name")
+        if step.get("rect") not in (None, ""):
+            clean["rect"] = _read_rect(step.get("rect"), f"{where_text}.rect")
     elif kind == "read_text":
         # It only looks: no confirmed page and no no-tap box applies.
         clean["rect"] = _read_rect(step.get("rect"), f"{where_text}.rect")
@@ -664,8 +672,9 @@ def result(job_id):
 
 def capture_path(job_id, name, full_frame=False):
     """The file of one capture, only if the result lists it (no path games).
-    `full_frame` skips the crops `read_text` saves: by default they carry the
-    page's name, like the full captures a rectangle is cut from."""
+    `full_frame` skips the crops `read_text` and `capture` save: by default
+    they carry the page's name, like the full captures a rectangle is cut
+    from."""
     data = result(job_id) or {}
     for capture in data.get("captures", []):
         if full_frame and capture.get("rect"):
@@ -706,6 +715,85 @@ def _facts():
     except Exception:
         pass
     return {k: v for k, v in out.items() if v is not None}
+
+
+def _cropped_capture_message(capture):
+    return (f"capture '{capture}' is only the part a read_text or capture step saved; "
+            "name a full capture to cut the rectangle from")
+
+
+def _capture_frame(capture, job_id, frames=None):
+    """The full 900x1600 frame of a capture, or JobStop with the reason.
+
+    `frames` caches decoded images by path, so a dry run loads each capture
+    file once however many steps refer to it."""
+    import cv2
+    source_job, _, name = capture.rpartition("/")
+    source_job = source_job or job_id
+    path = capture_path(source_job, name, full_frame=True)
+    if path is None and capture_path(source_job, name) is not None:
+        raise JobStop(_cropped_capture_message(capture))
+    if path is None or not path.is_file():
+        raise JobStop(f"no capture '{capture}' to cut the rectangle from")
+    img = frames.get(path) if frames is not None else None
+    if img is None:
+        img = cv2.imread(str(path))
+        if frames is not None and img is not None:
+            frames[path] = img
+    if img is None or img.shape[:2] != (1600, 900):
+        raise JobStop(f"capture '{capture}' is not a 900x1600 frame")
+    return img
+
+
+def _tap_patch_gray(patch, rect, which, why, default=False):
+    """The patch in grey and the refusal text for a flat patch, or None.
+
+    Shared by the run and the dry run so the threshold and the words cannot
+    drift."""
+    import cv2
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
+    std = float(gray.std())
+    if std >= TAP_PATCH_MIN_STD:
+        return gray, None
+    if default:
+        return gray, (
+            f"verify: the default patch {rect} is flat (grey std {std:.2f} < "
+            f"{TAP_PATCH_MIN_STD:.1f}); give a `verify` rect that includes some detail")
+    return gray, (
+        f"{which}: the patch {rect} is flat (grey std {std:.2f} < "
+        f"{TAP_PATCH_MIN_STD:.1f}); frame something with detail — {why}")
+
+
+def _tap_verify_patch(step):
+    """(rect, is_default) of a `tap` step's in-place verify patch, or None."""
+    anchor = step.get("anchor")
+    source = anchor["capture"] if anchor else step.get("capture")
+    if not source or (anchor and step.get("at") is None):
+        return None
+    explicit = (step.get("verify") or {}).get("rect")
+    return (explicit or _default_verify_rect(step["at"]), explicit is None)
+
+
+def _anchor_problem(detail, min_score, unique_margin, why):
+    """The refusal text for an anchor match, or None. Both scores are named."""
+    if not detail["found"]:
+        return (f"anchor not found (best score {detail['score']:.2f} < "
+                f"{min_score:.2f}) — {why}")
+    second = float((detail.get("second") or {}).get("score", 0.0))
+    if second >= detail["score"] - unique_margin:
+        return (f"anchor is covered or not unique: matches {detail['score']:.2f} and "
+                f"{second:.2f} (margin {unique_margin:.2f}) — {why}")
+    return None
+
+
+def _seen_unique_problem(detail, unique_margin, why):
+    """The refusal text when a tap_seen rectangle matches twice, or None."""
+    second = detail.get("second") or {}
+    if float(second.get("score", 0.0)) >= detail["score"] - unique_margin:
+        return (f"the rectangle matches in two places ({detail['score']:.2f} and "
+                f"{float(second.get('score', 0.0)):.2f}): frame it with something that tells "
+                f"them apart, such as the row's own label — {why}")
+    return None
 
 
 class _Run:
@@ -928,13 +1016,10 @@ class _Run:
                           f"(best {near['score']:.2f} within {SEEN_PAD} px) — {step['why']}")
         # Unique on the whole screen, not just where it was: two identical rows
         # are how a tap lands on the wrong one (docs/AGENT_JOBS.md).
-        second = whole.get("second") or {}
-        if second.get("score", 0.0) >= whole["score"] - SEEN_UNIQUE_MARGIN:
+        problem = _seen_unique_problem(whole, SEEN_UNIQUE_MARGIN, step["why"])
+        if problem:
             self._refused(frame, step)
-            raise JobStop(
-                f"the rectangle matches in two places ({whole['score']:.2f} and "
-                f"{second['score']:.2f}): frame it with something that tells them apart, "
-                f"such as the row's own label — {step['why']}")
+            raise JobStop(problem)
         best = near["best"]
         # The one being tapped must be the frame's own best, or a nearer
         # lookalike could be tapped while the real target sits elsewhere
@@ -1001,17 +1086,12 @@ class _Run:
             patch, patch_gray = self._tap_patch(
                 anchor["capture"], anchor["rect"], "anchor", frame, step)
             detail = find_template_detail(frame, patch, threshold=min_score)
-            if not detail["found"]:
+            problem = _anchor_problem(detail, min_score, unique_margin, step["why"])
+            if problem:
                 self._refused(frame, step)
-                raise JobStop(f"anchor not found (best score {detail['score']:.2f} < "
-                              f"{min_score:.2f}) — {step['why']}")
+                raise JobStop(problem)
             runner = detail.get("second") or {}
             second = float(runner.get("score", 0.0))
-            if second >= detail["score"] - unique_margin:
-                self._refused(frame, step)
-                raise JobStop(
-                    f"anchor is covered or not unique: matches {detail['score']:.2f} and "
-                    f"{second:.2f} (margin {unique_margin:.2f}) — {step['why']}")
             self._tap_contrast(frame, detail["best"], patch_gray, "anchor", step)
             dx = detail["best"]["x"] - anchor["rect"][0]
             dy = detail["best"]["y"] - anchor["rect"][1]
@@ -1033,10 +1113,9 @@ class _Run:
             "patch" if source_capture else "page")
         identity = None
         if verified == "patch":
-            explicit = (step.get("verify") or {}).get("rect")
-            verify_rect = explicit or _default_verify_rect(step["at"])
+            verify_rect, verify_default = _tap_verify_patch(step)
             patch, patch_gray = self._tap_patch(
-                source_capture, verify_rect, "verify", frame, step, default=explicit is None)
+                source_capture, verify_rect, "verify", frame, step, default=verify_default)
             sx1, sy1, sx2, sy2 = (verify_rect[0] + dx, verify_rect[1] + dy,
                                   verify_rect[2] + dx, verify_rect[3] + dy)
             roi = [sx1 - TAP_VERIFY_SLOP, sy1 - TAP_VERIFY_SLOP,
@@ -1090,19 +1169,11 @@ class _Run:
 
     def _tap_patch(self, capture, rect, which, frame, step, default=False):
         """Cut a patch and refuse one too flat to match meaningfully."""
-        import cv2
         patch = self._patch(capture, rect)
-        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
-        std = float(gray.std())
-        if std < TAP_PATCH_MIN_STD:
+        gray, problem = _tap_patch_gray(patch, rect, which, step["why"], default=default)
+        if problem:
             self._refused(frame, step)
-            if default:
-                raise JobStop(
-                    f"verify: the default patch {rect} is flat (grey std {std:.2f} < "
-                    f"{TAP_PATCH_MIN_STD:.1f}); give a `verify` rect that includes some detail")
-            raise JobStop(
-                f"{which}: the patch {rect} is flat (grey std {std:.2f} < "
-                f"{TAP_PATCH_MIN_STD:.1f}); frame something with detail — {step['why']}")
+            raise JobStop(problem)
         return patch, gray
 
     def _tap_contrast(self, frame, best, patch_gray, which, step):
@@ -1130,22 +1201,17 @@ class _Run:
 
     def _patch(self, capture, rect):
         """The rectangle, cut out of the capture the agent named."""
-        import cv2
-        job_id, _, name = capture.rpartition("/")
-        path = capture_path(job_id or self.record["id"], name, full_frame=True)
-        if path is None and capture_path(job_id or self.record["id"], name) is not None:
-            raise JobStop(f"capture '{capture}' is only the part a read_text step "
-                          "saved; name a full capture to cut the rectangle from")
-        if path is None or not path.is_file():
-            raise JobStop(f"no capture '{capture}' to cut the rectangle from")
-        img = cv2.imread(str(path))
-        if img is None or img.shape[:2] != (1600, 900):
-            raise JobStop(f"capture '{capture}' is not a 900x1600 frame")
+        img = _capture_frame(capture, self.record["id"])
         x1, y1, x2, y2 = rect
         return img[y1:y2, x1:x2]
 
     def capture(self, step, img=None, suffix=""):
-        return self.keep(f"{step['name']}{suffix}", self.screen() if img is None else img)
+        img = self.screen() if img is None else img
+        rect = step.get("rect")
+        if rect is not None:
+            x1, y1, x2, y2 = rect
+            img = img[y1:y2, x1:x2]
+        return self.keep(f"{step['name']}{suffix}", img, rect=rect)
 
     def read_text(self, step):
         """Read the text in a fresh frame and keep the crop beside it, so a
