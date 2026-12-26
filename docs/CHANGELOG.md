@@ -21,7 +21,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   glyph is a "6" drawn one ink column narrower (18x9) than the three templates
   cut at stage 20 (18x10), so it scored **0.796** against `MIN_SCORE` 0.80 and
   read as "?". Reproduced offline from an agent-job capture before any change.
-* **Change** (`COMMIT`, PR #PR). The frame is labelled as
+* **Change** (`ad86dcd2`, PR #182). The frame is labelled as
   `tests/data/archaeology/upgrades_top_s44.png` in `tools/cut_arch_glyphs.py`
   and three templates cut from it ("5", "6", "7"). No code and no threshold
   changed: this is the mechanism the glyph set was built to grow by.
