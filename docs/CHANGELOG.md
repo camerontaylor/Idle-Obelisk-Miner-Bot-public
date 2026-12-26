@@ -32,6 +32,52 @@ Local, unversioned changes (`config/user_workflows.json`,
   reports "all labels read back exactly", and
   `tools/run_tests.sh tests.test_archaeology tests.test_arch_plan` passes
   126 tests.
+### Prestige target raised to level 200, chosen from the per-run World 2 yield (local config)
+
+- Owner 2026-12-26: "Find a level that gives reliable W2 upgrade buys, time
+  efficiently. Switch configs to that."
+- Data: `temp/upgrade_rows.jsonl`, the 133 `before_prestige` scans. World 2
+  upgrade levels are per-prestige (the templates sit under
+  `menu/this_prestige/upgrades/`), so each scan's `w2_total` is what that run
+  bought, read on the Upgrades page just before the prestige. The
+  `craft_and_buy` scan is gated by `exp_bomb_gate_unmet` and stops mid-run,
+  so only the `before_prestige` scan measures a whole run.
+- Per-run World 2 levels against the run's peak level (runs 2-60 min):
+
+  | peak level | runs | median W2 | runs with 0 W2 | median min | median deepest | W2/hour |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 178-183 (last 20) | 20 | ~100 | 2 | 8.3 | 51 | ~670 |
+  | 186-191 | 4 | ~125 | 0 | 14.8 | 55 | ~470 |
+  | 198-204 | 11 | 250 | 0 | 16.4 | 65 | ~965 |
+  | 212-215 | 2 | 240 | 0 | 32.8 | 75 | ~440 |
+
+  Level 200 wins on all three counts the request names: the most World 2
+  levels per run (250 vs ~100), the most per hour (~965), and no run that
+  bought nothing. Past 200 the yield stops growing while the run doubles in
+  length, because the World 2 rows reach their per-run caps - the 11:26 scan
+  already showed eight rows maxed and hidden. The mechanism is floor depth:
+  the 200 band reaches floor 65 against 51, and World 2 buys are bar-limited,
+  not gold-limited (`upgrade_rows.shortfall` reports bars on those rows).
+- Change, applied live at 11:49:39 with no restart (local config, git does
+  not track `config/user_settings.json`): strategy `prestige` override
+  `prestige.at_level` 190 -> 200, via `POST /api/strategy/field`. The server
+  did not ask to confirm because the preset was already armed at a level.
+- This makes explicit what the config was already doing. With
+  `prestige.latest_level` 200 above a target of 190, `features/workflows.py`
+  (the `top > target` branch) deferred every prestige from 190 to 200 while
+  the Exp Bomb had charges, and it has ~23.5k charges, so no run under that
+  config ended below 198. Raising the target closes the one path that could
+  still end a run at 190-199, an Exp Bomb that empties mid-run - the case the
+  186-191 runs above measured at roughly half the World 2 yield.
+- `prestige.latest_level` stays at 200. It now equals the target, so the
+  Exp Bomb buffer branch is inert; left in place so the buffer can be
+  re-opened by raising that one field.
+- Verified: the store holds `prestige.at_level: 200`; the log shows
+  `[STRATEGY] owner: prestige prestige.at_level 200 (dashboard)` at 11:49:39
+  and `prestige_check: not due - target level 200 ... level 198` at 11:49:59,
+  with the buffer clause gone. Not yet verified: the World 2 yield of runs
+  under the new target, which needs the next few `before_prestige` scans.
+
 ### The contract ladder now continues past Base Game Speed (branch `runtime`)
 
 - Owner 2026-12-26, asked once the ladder started completing and Base Game
@@ -119,6 +165,84 @@ Local, unversioned changes (`config/user_workflows.json`,
   in a module none of them touched, so only the full `unittest discover` in CI
   caught it (same class of miss as the `test_econ` positional-index break
   earlier today).
+
+### Craft + Buy aborted on Buy All: a swallowed pin tap (branch `runtime`)
+
+Owner 2026-12-26: "Craft and buy all appears to fail or get stuck on buy all."
+
+- **What happened.** `_open_page` taps the destination's pin and waits for that
+  page's own marker. A settle is *advisory*: on timeout it logs `(continuing)`
+  and the next step runs anyway, so the docstring's promise that "the next step
+  never runs on the page the tap started from" was not actually kept. When the
+  pin tap right after Craft All was swallowed, the Buy All click fired on the
+  **Craft** page and failed the step, aborting the workflow. The incident
+  bundle for 11:20:10 shows it plainly: `click_template 'upgrades/buy_all_tpl'
+  NOT found (score=0.276 thr=0.85)` with the Craft page in the frame.
+- **Why a longer timeout was the wrong fix** (the first one considered):
+  measured over both logs, the Upgrades page settles in **0.12-0.15 s whenever
+  it opens at all**, and never between 0.15 s and 1.0 s. The distribution is
+  bimodal, so the 75 settle timeouts today are swallowed taps, not slow pages,
+  and more patience would buy nothing.
+- **Fix.** The pin branch now checks the page marker itself and falls back to
+  the menu -> tile route, which starts from a known screen. Applies to every
+  `_open_page` caller; it only runs when the page failed to open, where the
+  alternative today is acting on the wrong page.
+- **Scale.** 2 of 33 timer-triggered runs aborted (10:18:18, 10:33:50), plus
+  all 3 manual retries at 11:20-11:21. Both rotated-log hours had 42 settle
+  timeouts and zero aborts, so the aborts are recent; the settle timeouts are
+  longstanding and usually harmless.
+- Note the knock-on: `craft_and_buy` step 5 is "close the page", so an abort at
+  step 2 or 4 leaves a menu page open over the mine.
+
+### Pulse transmute clicks: not firing, and not a fault (no change)
+
+Owner 2026-12-26: "pulsed transmute click appears to not be firing." Correct,
+and the cause is configuration, not a defect. `_click_burst` requires all of:
+`TRANSMUTE_HOLD_CLICKS > 0` (it is 4), `INPUT_METHOD == "grpc"` (it is), and
+the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**.
+The deepest floor reached today is **66**: the short-run prestige strategy
+tops out well below the gate the owner set on 2026-12-20, when runs went
+deeper. The pulse itself is healthy -- `[TRANSMUTE_HOLD] pulse` fired 125
+times today -- and its summary line reports `0 hand press(es)` accordingly.
+Lowering the gate is an owner decision; nothing changed.
+
+### Contracts: bomb recharge bought early, and no scrolling past a locked row (branch `runtime`)
+
+Owner 2026-12-26, two requests.
+
+- **"Put bomb recharge early in the contracts buy schedule (where it would fit
+  in simple top to bottom order)."** Bomb Recharge Rate already sat 4th in
+  pass 1, which *is* its on-screen slot, but it was listed `@unlock`, so it
+  only ever took one level there; it was bought up in pass 2, which runs only
+  once the whole ladder completes without a strict stop. It is now a plain
+  entry in pass 1, bought up in place. The priority this gives it under
+  `strict_order` costs almost nothing: the cap is 7 and the levels cost
+  14, 19, 24, 31, 40, 52, 68 = **248 points total** (docs/CONTRACTS.md),
+  against ~12.45k for Rainbow Floor Multi, so Exp Gain below it waits about
+  248 points once per run. Its pass 2 entry stays as a maxed-and-hidden no-op,
+  the safety net for a pass 1 that stopped early.
+- **"Prevent the contracts buy process from scrolling down to the bottom
+  needlessly. The first locked message should be sufficient."** New opt-in
+  `buy_rows` flag `stop_below_locked`, set on all three contracts passes.
+  Rows unlock strictly top to bottom, so a visible locked badge means every
+  row below it is locked; the step scrolls to the top first and only walks
+  down, so a row that is not on screen is below the viewport and therefore
+  behind that badge. The pass now stops with `'<row>' is below a locked row`
+  instead of spending drags. Measured before the change, today's passes that
+  bought nothing still spent 14-15 scrolls (2 passes each at 14 and 15).
+  Default off in code, so no other workflow changes behaviour.
+- **Fixed within five minutes of shipping:** the first pass after the deploy
+  logged `'super_crit_chance_tpl' is below a locked row` at 0 scrolls, two
+  levels into a fresh ladder, on the row the tap above had just unlocked. A
+  row that IS on screen but sits below `low` takes neither handling branch
+  and fell through to the new short circuit, where it should have had the
+  half-length scroll that makes room for its below-row check. The guard is
+  `not m["found"]`; a genuinely locked row is still caught accurately by the
+  `state_ == "locked"` strict stop, which reads that row's own box.
+- The new field had to be registered in `config/validation.py`; without it
+  `load_workflow_definitions()` warned `stop_below_locked: unknown field` and
+  **fell back to the built-in defaults**, which the test run caught. Verified
+  afterwards with warnings as errors: 35 workflows load clean.
 
 ### Two CodeRabbit findings on PR #179 (branch `runtime`)
 

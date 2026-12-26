@@ -210,19 +210,42 @@ def _open_page(pin, menu_note, tile, tile_roi, tile_note, page=None):
     2026-12-06: the pins are on the mine and on every menu page; features/pins.py),
     else main menu -> tile as before. The pin tap reuses the condition's frame.
     Both branches wait for the destination's own marker (`_page_open`), so the
-    next step never runs on the page the tap started from; 1.0 s is the old wait."""
+    next step never runs on the page the tap started from; 1.0 s is the old wait.
+
+    A settle is advisory: on timeout it logs "(continuing)" and the next step
+    runs anyway, so that promise was not actually kept. Owner 2026-12-26,
+    "Craft and buy all appears to fail or get stuck on buy all": the pin tap
+    right after Craft All is sometimes swallowed, the page never changes, and
+    the Buy All click then fired on the Craft page and aborted the workflow
+    (score 0.276, incident bundles at 10:18, 10:33 and three manual retries at
+    11:20-11:21). Measured the same day, the Upgrades page settles in
+    0.12-0.15 s whenever it opens at all and never between 0.15 s and 1.0 s,
+    so the 75 timeouts are swallowed taps, not slow pages, and a longer
+    timeout would buy nothing. The pin branch now checks the marker itself and
+    falls back to the slower menu route, which starts from a known screen."""
     tpl = f'pins/{pin}_pin_tpl'
     open_cond = _page_open(page or pin)
+
+    def menu_route():
+        """A fresh list each call: the two uses must not share step dicts."""
+        return [_menu_open(menu_note, tile, tile_roi),
+                {'type': 'click_template', 'note': tile_note, 'template': tile,
+                 'roi': list(tile_roi), 'threshold': 0.9,
+                 'settle': open_cond, 'settle_timeout_s': 1.0}]
+
     return {'type': 'if', 'on_missing_template': 'false', 'note': f'{pin} pin, else the main menu',
             'branches': [{'condition': {'kind': 'template_visible', 'template': tpl, 'roi': PIN_ROI,
                                         'threshold': 0.9},
                           'steps': [{'type': 'click_template', 'note': f'{pin} pin', 'template': tpl,
                                      'roi': PIN_ROI, 'threshold': 0.9, 'use_prev_screenshot': True,
-                                     'settle': open_cond, 'settle_timeout_s': 1.0}]}],
-            'else_steps': [_menu_open(menu_note, tile, tile_roi),
-                           {'type': 'click_template', 'note': tile_note, 'template': tile,
-                            'roi': list(tile_roi), 'threshold': 0.9,
-                            'settle': open_cond, 'settle_timeout_s': 1.0}]}
+                                     'settle': open_cond, 'settle_timeout_s': 1.0},
+                                    {'type': 'if', 'on_missing_template': 'false',
+                                     'note': f'the {pin} pin tap was swallowed and the page did not '
+                                             f'open: take the menu route instead of running the next '
+                                             f'step on the page we started from',
+                                     'branches': [{'condition': {'kind': 'not', 'condition': open_cond},
+                                                   'steps': menu_route()}]}]}],
+            'else_steps': menu_route()}
 
 
 # settings CONTRACT_PLAN (owner 2026-12-11, docs/CONTRACTS.md "The plan to contract 800").
@@ -525,11 +548,20 @@ WORKFLOWS = {
              'branches': [{'condition': {'kind': 'contract_plan_deep'}, 'steps': _contract_plan_steps('deep')},
                           {'condition': {'kind': 'contract_plan_fight'}, 'steps': _contract_plan_steps('fight')}],
              'else_steps': [
-                    {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
+                    # Owner 2026-12-26: "Put bomb recharge early in the contracts buy
+                    # schedule (where it would fit in simple top to bottom order)."
+                    # It already sat 4th, its real on-screen slot, but as @unlock it
+                    # only ever got one level there and was bought up in pass 2, which
+                    # runs only once the whole ladder completes. Plain here buys it up
+                    # in place. Cheap enough that strict_order's priority costs nothing
+                    # measurable: the cap is 7 and the levels cost 14, 19, 24, 31, 40,
+                    # 52, 68 = 248 points total (docs/CONTRACTS.md), against ~12.45k for
+                    # Rainbow Floor Multi, so Exp Gain below it waits ~248 points once.
+                    {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'pass 1, rows in on-screen order: Bomb Recharge Rate, Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
                      'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
                                   'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
                                   'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
-                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl@unlock, '
+                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
                                   'menu/this_prestige/contracts/exp_gain_tpl, '
                                   'menu/this_prestige/contracts/crit_damage_tpl@unlock, '
                                   'menu/this_prestige/contracts/pickaxe_damage_tpl@unlock, '
@@ -575,7 +607,7 @@ WORKFLOWS = {
                          # row ends the pass, so the two "first" rows always get the points
                          # before the new ones. Rainbow Floor Multi is a ~12.45k point sink
                          # (docs/CONTRACTS.md), so it will absorb the surplus for a long time.
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'bomb recharge and ore sell to max first, then the vein rows and the new Super Star / Rainbow Floor rows',
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'bomb recharge and ore sell to max first, then the vein rows and the new Super Star / Rainbow Floor rows',
                           'templates': 'menu/this_prestige/contracts/bomb_recharge_rate_tpl, '
                                        'menu/this_prestige/contracts/ore_sell_price_tpl, '
                                        'menu/this_prestige/contracts/vein_income_tpl, '
@@ -593,7 +625,7 @@ WORKFLOWS = {
                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                           'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'stop_below_locked': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
                           'templates': 'menu/this_prestige/contracts/triple_craft_chance_tpl, '
                                        'menu/this_prestige/contracts/craft_10x_chance_tpl',
                           'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,

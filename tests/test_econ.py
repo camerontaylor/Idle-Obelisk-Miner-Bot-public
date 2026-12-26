@@ -595,21 +595,32 @@ class ContractPlanTest(unittest.TestCase):
         else_steps = self.plan_step()["else_steps"]
         self.assertEqual(self.passes(else_steps), [
             [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", "unlock"),
-             ("super_crit_chance", "unlock"), ("bomb_recharge_rate", "unlock"), ("exp_gain", None),
+             # Owner 2026-12-26 "Put bomb recharge early ... where it would fit in
+             # simple top to bottom order": 4th is already its on-screen slot, but
+             # @unlock only took one level there; plain buys it up in place. Cap 7,
+             # 248 points total, so Exp Gain below it waits ~248 points once.
+             ("super_crit_chance", "unlock"), ("bomb_recharge_rate", None), ("exp_gain", None),
              ("crit_damage", "unlock"), ("pickaxe_damage", "unlock"), ("upgrade_bar_costs", "unlock"),
              ("prestige_point_gain", None), ("craft_10x_chance", "unlock"), ("bomb_damage_per_contract", "unlock"),
              ("ore_sell_price", "7"), ("vein_income", "unlock"), ("ultra_crit_chance", "unlock"),
              ("golden_floor", "unlock"), ("golden_vein_chance", "unlock"), ("super_star_spawn", "unlock"),
              ("base_game_speed", None)],
             # Owner 2026-12-26 "Add both. First ensure bomb recharged done and
-            # sell ore maxed": bomb recharge and ore sell are capped in pass 1
-            # (@unlock, @7) and bought up here, ahead of the two new rows.
+            # sell ore maxed": ore sell is still capped in pass 1 (@7) and bought
+            # up here, ahead of the two new rows. Bomb recharge is now bought up
+            # in pass 1 too, so its entry here is a maxed-and-hidden no-op kept as
+            # the safety net for a pass 1 that stopped early.
             # On-screen order, which buy_rows requires.
             [("bomb_recharge_rate", None), ("ore_sell_price", None),
              ("vein_income", None), ("golden_vein_chance", None),
              ("super_star_spawn", None), ("rainbow_floor_multi", None)],
             [("triple_craft_chance", None), ("craft_10x_chance", None)]])
         self.assertTrue(else_steps[0]["strict_order"])
+        # Owner 2026-12-26 "the first locked message should be sufficient":
+        # every contracts pass stops rather than scrolling past a locked badge.
+        for st in (else_steps[0], self.only(else_steps[1]["branches"][0]["steps"], "buy_rows"),
+                   self.only(else_steps[2]["branches"][0]["steps"], "buy_rows")):
+            self.assertTrue(st["stop_below_locked"], st.get("note"))
         self.assertEqual(else_steps[1]["branches"][0]["condition"], {"kind": "last_step_ok"})
         pass2 = else_steps[1]["branches"][0]["steps"]
         # Located by type, not by index: the back-off below is step 0, and a

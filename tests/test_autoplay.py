@@ -1464,6 +1464,78 @@ class BuyRowsTest(unittest.TestCase):
         self.assertFalse(any("maxed, hidden" in m for m in logs), logs)
         self.assertTrue(workflows._last_click_template_missed)   # the pass did not complete
 
+    def test_stop_below_locked_ends_the_pass_at_the_first_locked_badge(self):
+        """Owner 2026-12-26: "prevent the contracts buy process from scrolling
+        down to the bottom needlessly. The first locked message should be
+        sufficient." Rows unlock top to bottom, so a visible locked badge means
+        every row below it is locked; hunting a row that is below the viewport
+        can only end badly, and the drags are wasted. Measured the same day:
+        passes that bought nothing still spent 14-15 scrolls.
+        """
+        # After a prestige the lower rows are locked. Base Game Speed is the
+        # last row, far below the fold, so it is never on screen here.
+        frames = [cv2.imread(str(DATA / "contracts" / "contracts_after_prestige_locked.png"))] * 10
+        step = {"templates": self.C + "base_game_speed_tpl", "wait_s": 0, "max_scrolls": 15,
+                "locked_template": self.C + "need_previous_tpl", "hidden_maxed": True,
+                "stop_below_locked": True}
+        scrolls, logs = [], []
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=AssertionError("no tap expected")), \
+                patch.object(workflows, "scroll", side_effect=lambda *a, **k: scrolls.append(1) or True), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertEqual(scrolls, [], logs)                      # was up to 15 drags
+        self.assertIn("below a locked row", logs[-1], logs)
+
+    def test_a_visible_row_sitting_too_low_is_scrolled_up_not_stopped(self):
+        """Live 2026-12-26 11:13:24, the first pass after shipping the flag:
+        "'super_crit_chance_tpl' is below a locked row" at 0 scrolls, two levels
+        into a fresh ladder, on the row the tap above had just unlocked. A row
+        that IS on screen but below `low` takes neither handling branch and
+        fell into the locked short circuit; it only needs the half-length
+        scroll to make room for its below-row check. The guard is
+        `not m["found"]`.
+        """
+        img = cv2.imread(str(DATA / "contracts" / "contracts_after_prestige_locked.png"))
+        frames = [img] * 12
+        step = {"templates": self.C + "super_crit_chance_tpl@unlock", "wait_s": 0, "max_scrolls": 2,
+                "locked_template": self.C + "need_previous_tpl", "hidden_maxed": True,
+                "stop_below_locked": True}
+        scrolls, logs = [], []
+        # Force the found-but-too-low case: the row matches, low in the frame.
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "find_template",
+                             # The locked badge must be VISIBLE, or the short circuit
+                             # cannot fire and the test passes with the bug restored
+                             # (CodeRabbit on PR #180). super_crit matches low in the
+                             # frame, which is the case under test.
+                             side_effect=lambda g, t, **k: {"found": True, "cy": 1380, "cx": 400}
+                             if "super_crit" in t else
+                             ({"found": True, "cy": 900, "cx": 400} if "need_previous" in t
+                              else {"found": False, "cy": 0, "cx": 0})), \
+                patch.object(workflows, "tap", side_effect=AssertionError("no tap expected")), \
+                patch.object(workflows, "scroll", side_effect=lambda *a, **k: scrolls.append(1) or True), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertFalse(any("below a locked row" in m for m in logs), logs)
+        self.assertTrue(scrolls, logs)        # it scrolled to bring the row up
+
+    def test_without_the_flag_the_pass_still_scrolls_to_look(self):
+        """The flag is opt-in, so every other workflow keeps the old search."""
+        frames = [cv2.imread(str(DATA / "contracts" / "contracts_after_prestige_locked.png"))] * 40
+        step = {"templates": self.C + "base_game_speed_tpl", "wait_s": 0, "max_scrolls": 4,
+                "locked_template": self.C + "need_previous_tpl", "hidden_maxed": True}
+        scrolls, logs = [], []
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=AssertionError("no tap expected")), \
+                patch.object(workflows, "scroll", side_effect=lambda *a, **k: scrolls.append(1) or True), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertFalse(any("below a locked row" in m for m in logs), logs)
+
     def test_maxed_row_is_skipped(self):
         taps, logs = self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
         self.assertEqual(taps, [])

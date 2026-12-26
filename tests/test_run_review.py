@@ -18,7 +18,12 @@ class BoundaryTest(unittest.TestCase):
                 "floor": [(t0, "1"), (t0 + 600, "45"), (t1, "51")],
                 "autofire_bomb": [(t0, "exp"), (t0 + 1000, "exp")]}
         out = run_review.review(data, t0, t1, "pets", 3933)
-        self.assertIn("best level 163", out[0])
+        # 2026-12-26: labelled "best sampled level", because max() over periodic
+        # samples is a floor -- the run's peak is reached in the seconds before
+        # prestige, usually after the last sample, so this read 1-2 levels low
+        # against run_tracker's continuous best_level on all three runs measured.
+        self.assertIn("best sampled level 163", out[0])
+        self.assertIn("a floor; see [RUN] for the peak", out[0])
         self.assertIn("  minutes to level: 100@10 120@10 130@10 140@10 150@18 160@18", out)
         self.assertTrue(any("first on auto-fire at 17 min (level 140.0, floor 45.0)" in line for line in out), out)
 
