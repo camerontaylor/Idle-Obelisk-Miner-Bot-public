@@ -46,6 +46,8 @@ in the live checkout that can sync the running bot's environment.
 ```text
 pages                         pages, their named taps, and readers with the age of their data
 look PAGE [options]           go to a page and capture it; the usual command
+probe CAPTURE --read RECT     the text in a rectangle of a capture you already have
+probe CAPTURE --find RECT     is that rectangle unique in the capture?
 read READER                   run an existing reader (arch_read, currency_panel, stats_export)
 run FILE | -                  submit a job written as JSON
 wait ID | list | cancel ID
@@ -54,6 +56,46 @@ wait ID | list | cancel ID
 `look` options: `--tap NAME` (a named tap), `--seen CAPTURE X,Y --why TEXT` (see
 "Tapping something new"), `--scroll` (capture a whole list). `--tap` and
 `--seen` repeat and run in order, with a capture after each.
+
+### Ask a capture first: `probe`
+
+A question about a capture already on disk needs no job. `probe` takes no
+action lock, never touches the game and does not wait in the queue, so it also
+answers while the bot is paused.
+
+```text
+$ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png --read 52,190,850,390
+{"op": "read", ..., "read": {"text": "Standard Tier 2 Legendary Arch Card\nCard Bonus:\n...",
+ "worst_score": 0.93, "unknown": 0, "snapped": true, "lines": [...]},
+ "crop": "/tmp/obelisk-probe-x7k2m/1226-1539-fac_05_cards_52-190-850-390.png"}
+```
+
+- `CAPTURE` is `<job id>/<name>`. When a job used one name for several
+  captures, give the file name; a name that fits more than one is refused.
+- **`--read`** finds the dark label boxes inside the rectangle and reads each
+  line, so a loose rectangle is fine. The output lists doubtful letters: "?" or
+  a lead of less than 0.10 over the second-best letter (`--glyphs` lists all).
+  A "?" usually means the rectangle, not the font: tighten it first. A letter
+  the font lacks can still win by a clear lead, so compare with the crop when
+  the text matters.
+- **`--find`** cuts the rectangle out and looks for it in the same capture. The
+  best match is the rectangle itself; `second` is the answer. `tap_seen`
+  refuses a rectangle whose second place is within `unique_margin` (0.05).
+- The bot sends the pixels and the CLI writes the crop, to `--out` or a new
+  private temp folder. The bot itself writes nothing.
+- One probe runs at a time. `--read` takes at most 300,000 px, `--find` at most
+  460x460.
+- Load, from a simulated 100 ms frame loop and **not measured in the live
+  bot**. Median work per frame without a probe: 3.4 ms. Reads without a pause:
+  6.9 ms, 10.2 ms at the size limit; one tooltip takes about 70 ms. Finds without a pause: 3.5-3.6 ms at
+  73x106, 230x230 and 460x460; one find takes 11-30 ms at any allowed size.
+  Reading costs more because it is mostly Python time.
+- **Do not plan on the median.** The worst single frame during tooltip reads was
+  12.6 ms in one run and 95 ms in another, with the host's load average near 4
+  and near 11. An idle run in the second session also had one frame at 16.8 ms.
+  The live bot shares its host with the emulator, so such load is normal there,
+  and a frame loop that stretches can miss a star. Avoid runs of reads while
+  stars matter.
 
 ### Example: what is new in Archaeology?
 
@@ -358,13 +400,14 @@ ignored by git.
 | `POST /api/agent_jobs` | Submit. 202 with the id, 400 with the reason. The CLI chooses the id, so a repeated POST does not queue twice |
 | `GET /api/agent_jobs` | Pending and recent jobs |
 | `GET /api/agent_jobs/<id>?wait=25` | State; answers early when the job ends |
-| `DELETE /api/agent_jobs/<id>` | Cancel, also while running |
+| `POST /api/agent_jobs/<id>/cancel` | Cancel, also while running |
+| `POST /api/agent_jobs/probe` | `{"op": "read" or "find", "capture", "rect", "font"?}`. 400 bad request, 404 no such capture, 503 another probe is still running |
 | `GET /api/agent_jobs/<id>/files/<name>` | One capture; only names listed in the result |
 | `GET /api/agent_jobs/pages` | Pages, taps, readers and data ages |
 
 The existing origin and LAN checks apply. This gives a LAN client less than the
-workflow editor API already does. With `--url` pointing at another host, the CLI
-downloads the captures and prints the local paths.
+workflow editor API already does. With `--url` pointing at another host, the
+paths a job prints are on that host; fetch a capture through the files route.
 
 ## Dashboard
 

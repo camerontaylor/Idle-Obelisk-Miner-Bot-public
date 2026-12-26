@@ -884,8 +884,25 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
                 raise ReadError("Archaeology Upgrades tab not found")
             tap(tab["cx"], tab["cy"])
             img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and _upgrades_visible(i), 2.0, cancelled=cancelled)
+        if not ok:
+            # The list keeps its scroll position between visits, and an
+            # over-scrolled list shows no rows at all - the tab is drawn, the
+            # body is empty, and `_upgrades_visible` is correctly false. The
+            # page is then perfectly healthy and the only thing wrong is
+            # where it is parked, so scroll to the top and look again before
+            # giving up. Until this, `_scroll_to_top` ran only AFTER the
+            # check, so the one state the bot could not recover from was the
+            # one it had caused itself: a `scroll_capture` agent job ends at
+            # the bottom of the list, and five consecutive arch_apply runs failed
+            # on 2026-12-26 from 18:47 with "Upgrades list did not show"
+            # while a capture of the same screen showed the page open and
+            # fine. Scrolling is cheap and idempotent; the failure it
+            # replaces cost 40 minutes earlier the same day.
+            _scroll_to_top(screen, swipe, sleep, cancelled)
+            img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and _upgrades_visible(i),
+                            2.0, cancelled=cancelled)
             if not ok:
-                raise ReadError("Archaeology Upgrades list did not show")
+                raise ReadError("Archaeology Upgrades list did not show, even at the top")
         _read_popup(screen, tap, sleep, data, log, cancelled)
         _read_list(screen, swipe, sleep, data, log, cancelled)
         if cards:

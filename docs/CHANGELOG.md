@@ -34,6 +34,24 @@ Local, unversioned changes (`config/user_workflows.json`,
   OK. No live `arch_read` yet; needs a bot restart.
 * **Not covered.** No card has been seen at silver and at another level.
 
+### Agent jobs: `probe` answers from a capture without the lock
+
+* **Problem.** Reading a text or checking whether a rectangle is unique needed
+  another job, or an image script, even when the capture was already on disk.
+* **Change.** `agent_job.py probe CAPTURE --read RECT | --find RECT` and
+  `POST /api/agent_jobs/probe` (`features/agent_probe.py`). It takes no action
+  lock, queues nothing and writes nothing on the bot's side; the CLI saves the
+  crop. Only captures listed in a job's own result can be read, and a name used
+  twice in a job is refused instead of silently meaning the first one.
+  `AGENT_JOBS.md` also named a cancel route and a download feature that do not
+  exist; both are corrected.
+* **Verified.** `tests.test_agent_probe` (28 tests) and `tests.test_agent_jobs`
+  OK; a test makes the lock, the queue and adb raise, and both questions still
+  answer. Load, simulated and not live: `--read` without a pause raised a
+  100 ms frame loop's median work from 3.4 to 6.9 ms (10.2 ms at the size
+  limit, worst single frame 12.6 ms at host load 4, 95 ms at load 11); `--find` left it at
+  3.5-3.6 ms up to its own limit of 460x460. **Needs a bot restart**: until then the CLI says so and exits 4.
+
 ### Text reader: `read_text` finds the label box and reports doubtful letters
 
 * **Problem.** `core/mono_text.py` measures ink against the median brightness
@@ -56,6 +74,33 @@ Local, unversioned changes (`config/user_workflows.json`,
   Archaeology frames were compared before and after: 24 changed, none of them
   a digit and none in an area the bot reads. Offline only. **The new glyphs
   need a bot restart** (templates are cached per process).
+
+### Archaeology: an over-scrolled Upgrades list was an unrecoverable state the bot caused itself
+
+* **Problem.** Five `arch_apply` runs failed from 18:47 with "Archaeology
+  Upgrades list did not show", and an agent-job capture of the same screen
+  showed the page open and perfectly healthy - tab strip drawn, header
+  balances live, body empty. The list **keeps its scroll position between
+  visits**, and parked past its last row it shows no rows at all, so
+  `_upgrades_visible` was correctly false. `_scroll_to_top` existed and
+  would have fixed it in one call, but it ran **after** the visibility
+  check, so the one state the bot could not recover from was the one it had
+  caused itself: a `scroll_capture` agent job ends at the bottom of the
+  list. The same cause cost 40 minutes and four failed runs earlier the same
+  day, and the workaround then - running a job purely for its scroll side
+  effect - only worked by luck of where the scroll stopped.
+* **Change.** Both the actuator (`features/arch_actions.py`) and the reader
+  (`features/archaeology.py`) scroll to the top and look again before giving
+  up. The failure that remains says "even at the top", so a genuine problem
+  still reports as one and is no longer confused with a parked list.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan tests.test_archaeology`
+  -> 136 OK. Two new tests: an over-scrolled list is recovered and the run
+  succeeds, and a list still missing at the top fails with the new wording.
+  Revert-checked: restoring the old order turns the first one red.
+* **Note.** This is the defect the agent-jobs v2 spec named when it asked
+  for `scroll_top` as a first-class step. The step is still worth having;
+  this change means a plan run no longer depends on anyone remembering it.
+
 
 ### CI runs on pushes to `main` only, and on PRs
 

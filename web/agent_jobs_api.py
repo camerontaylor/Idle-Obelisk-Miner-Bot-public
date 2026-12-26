@@ -1,6 +1,7 @@
 """/api/agent_jobs: an agent's short, read-only visits to a game page.
 
   GET   /api/agent_jobs/pages           pages, their named taps and the readers
+  POST  /api/agent_jobs/probe           read or find in a capture already on disk
   POST  /api/agent_jobs                 submit {"id"?, "by", "why", "steps": [...]}
   GET   /api/agent_jobs                 the recent jobs
   GET   /api/agent_jobs/<id>?wait=25    one job; answers early when it ends
@@ -32,6 +33,36 @@ def pages():
                     "forbidden": screens.FORBIDDEN,
                     "readers": {page: {"workflow": slug, "file": path}
                                 for page, (slug, path) in screens.READERS.items()}})
+
+
+@agent_jobs_bp.post("/api/agent_jobs/probe")
+def probe():
+    """A lock-free question about a capture already on disk."""
+    from features import agent_probe
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+    extra = sorted(set(body) - {"op", "capture", "rect", "font"})
+    if extra:
+        return jsonify({"ok": False, "error": f"unknown field(s): {', '.join(extra)}"}), 400
+    op = body.get("op")
+    if op not in ("read", "find"):
+        return jsonify({"ok": False, "error": "op: expected 'read' or 'find'"}), 400
+    try:
+        if op == "read":
+            result = agent_probe.read(body.get("capture"), body.get("rect"),
+                                      font=body.get("font", "auto"))
+        else:
+            result = agent_probe.find(body.get("capture"), body.get("rect"))
+    except agent_probe.NotFound as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    except agent_probe.Busy as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 503
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 500
+    return jsonify({"ok": True, **result})
 
 
 @agent_jobs_bp.post("/api/agent_jobs")
