@@ -757,12 +757,8 @@ def _cropped_capture_message(capture):
             "name a full capture to cut the rectangle from")
 
 
-def _capture_frame(capture, job_id, frames=None):
-    """The full 900x1600 frame of a capture, or JobStop with the reason.
-
-    `frames` caches decoded images by path, so a dry run loads each capture
-    file once however many steps refer to it."""
-    import cv2
+def _capture_file(capture, job_id):
+    """The file of a full-frame capture, or JobStop with the reason."""
     source_job, _, name = capture.rpartition("/")
     source_job = source_job or job_id
     path = capture_path(source_job, name, full_frame=True)
@@ -770,6 +766,16 @@ def _capture_frame(capture, job_id, frames=None):
         raise JobStop(_cropped_capture_message(capture))
     if path is None or not path.is_file():
         raise JobStop(f"no capture '{capture}' to cut the rectangle from")
+    return path
+
+
+def _capture_frame(capture, job_id, frames=None):
+    """The full 900x1600 frame of a capture, or JobStop with the reason.
+
+    `frames` caches decoded images by path, so a dry run loads each capture
+    file once however many steps refer to it."""
+    import cv2
+    path = _capture_file(capture, job_id)
     img = frames.get(path) if frames is not None else None
     if img is None:
         img = cv2.imread(str(path))

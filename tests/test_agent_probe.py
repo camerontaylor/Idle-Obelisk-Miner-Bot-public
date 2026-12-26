@@ -839,6 +839,17 @@ class DryRun(ProbeTestCase):
         self.assertTrue(result["valid"], result["problems"])
         self.assertEqual(result["warnings"], [])
 
+    def test_past_the_check_cap_references_are_checked_but_nothing_is_decoded(self):
+        steps = [{"type": "goto", "page": "cards"},
+                 self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION}),
+                 self.tap(anchor={"capture": f"{JOB}/nope", "rect": self.SECTION})]
+        with mock.patch.object(ap, "MAX_DRY_RUN_CHECKS", 0), \
+                mock.patch("cv2.imread", side_effect=AssertionError("decoded a frame")):
+            result = ap.dry_run(self.job(steps))
+        self.assertIn(2, [u["step"] for u in result["unchecked"]])
+        self.assertEqual([p["step"] for p in result["problems"]], [3])
+        self.assertIn("no capture", result["problems"][0]["text"])
+
     def test_a_named_tap_without_a_marker_warns_before_a_read(self):
         read = {"type": "read_text", "rect": [184, 329, 636, 449]}
         shot = {"type": "capture", "name": "tab"}
