@@ -167,3 +167,25 @@ class ExpRiseTest(unittest.TestCase):
         # firing really does remove charges in bulk, so only rises are bounded
         out = self._out([(15, 25007), (46, 23007)])
         self.assertFalse([line for line in out if "Exp ROSE" in line], out)
+
+
+class CapVerdictTest(unittest.TestCase):
+    """A misread only a capped (yellow) frame can produce proves the cap."""
+
+    def test_a_misread_in_the_window_proves_the_cap(self):
+        # the 2000-low misread comes from the yellow template set, which is
+        # selected only for a capped count (frames captured 2026-12-27)
+        out = run_review.cap_verdict([25001, 23040, 25040], 25040)
+        self.assertIn("reached its cap", out)
+
+    def test_a_plateau_still_reads_as_a_plausible_cap(self):
+        out = run_review.cap_verdict([25040] * 4, 25040)
+        self.assertIn("plateau", out)
+        self.assertNotIn("reached its cap", out)
+
+    def test_one_touch_without_a_misread_claims_nothing_beyond_the_window(self):
+        # the old wording said "NOT evidence of a cap" full stop, which was
+        # wrong: it rules out a cap at that value, not a cap as such
+        out = run_review.cap_verdict([24900, 25029], 25029)
+        self.assertIn("no cap evidence in THIS window", out)
+        self.assertNotIn("reached its cap", out)
