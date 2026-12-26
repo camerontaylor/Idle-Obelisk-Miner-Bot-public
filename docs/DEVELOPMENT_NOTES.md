@@ -120,16 +120,82 @@ them. What was learned about the tiles:
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
-- **Crosshair taps are free: they cost no stamina. OWNER OBSERVATION
-  (2026-12-26), from playing; never measured in game.** It is the premise the
-  whole crosshair mode rests on, and it is not a verified fact: the wiki says a
-  tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
-  separately, "1 stamina per hit, 1 hit per second", without connecting the
-  two, and IoM-Arch-Optimizer spends no stamina on crosshair damage only as its
-  model of the Ascension 1 auto-tap (its 3.5 s spawn interval is called a rough
-  estimate there). If the mode ever underperforms, test this premise first.
-- Still worth measuring, and only a recording can give it: the crosshair spawn
-  rate and the real hit rate (1/s or 2/s, see the speed-mod counter below).
+- **Crosshair taps are free: MEASURED 2026-12-26 21:45-21:51.** The owner
+  tapped crosshairs by hand on the live Digsite while `tools/digsite_record.py`
+  captured read only: 782 frames over 340 s, 776 on the Digsite, 0 errors
+  (recording kept as the owner's own, not committed). **Extra stamina per
+  crosshair hit: -0.076, sd 0.53, se 0.079, n=46; 95% interval -0.23 to
+  +0.08. A cost of 1 stamina per hit predicts +1.000 and is 13.6 se away.**
+  The pooled passes agree and are weaker: loose -0.017/s, strict -0.19/s.
+  So a hit costs less than a quarter of a stamina point. This began as an
+  owner observation and is now a measurement; the observation held.
+- The test that carries that result is **per event, not per stretch**:
+  compare the stamina drop in each interval where a crosshair disappeared
+  against the rate in the intervals where none did (2.022/s against 2.198/s).
+  It needs events, not regular blocks, which is why it survived a protocol
+  that was not the designed one - the owner tapped irregularly ("a bunch of
+  clicks with some gap"), giving 104 stretches of median 3.3 s instead of six
+  of 30 s, so the paired stretch comparison was reported as inapplicable.
+- These were taps rather than crosshairs expiring: **median crosshair lifetime
+  0.9 s** (min 0.2, max 12.7). Even if only a quarter of the 46 events were
+  real hits the bound would be +/-0.92 and a 1-stamina cost still excluded.
+- **Stamina costs 1 per attack; the ~2.2/s drain is the attack rate.** The
+  owner (2026-12-26): "1/2.2 presumably indicates the attack speed", and the
+  stats popup reads `Atk Speed: 2/sec`. So the measured 2.2 stamina/s and the
+  wiki's "1 stamina per hit" are the same fact in different units and **there
+  is no discrepancy** - do not record one. Open and possibly related: the
+  engine in `tools/arch_optimizer.py` reports `atk_spd` 1 against the game's
+  2, one of only two popup values that have never reconciled; if the effective
+  rate really is ~2.2/s, the engine may be modelling the base rate while the
+  popup reports the effective one. Whoever looks at either should look at
+  both.
+- **Flurry returns stamina when it fires, so a rise mid-dig is an ability and
+  not a restart.** Owner 2026-12-26: "One of the upgrades added stamina gain
+  to one of the abilities (I think flurry). That's the occasional boost."
+  The upgrade is **row 22 `FlurryStaminaGain+1,FlurryCooldown-1s`, cap 10, at
+  10/10 on this account** - already reported by the reader, in `assumed_max`
+  on every read. In 340 s: **35 gains totalling 278 stamina** against **706
+  spent, so 39% of the spend was returned** (278/706; the dig's net drain was
+  428). **30 of the 35 are +6 or +7** and total 203; the three +13, one +15
+  and one +21 are two or three procs inside one 0.43 s frame. A dig restarting is a
+  different thing: a refill to full with the stage reset (twice, e.g. stage
+  39 -> 1 with stamina 1 -> 461). **They are not crosshair refunds:** 32%
+  fell within 3 s of a crosshair disappearing against a 35% baseline.
+  `digsite_measure` counts `restarts` and `gains` separately; calling both
+  "restart" discarded a third of the recording.
+- **Flurry fires on a kill, not on a timer and not per attack.** The gaps
+  between gains are more irregular than random (median 4.5 s, range 0.2 s to
+  49.5 s, cv **1.29**; a fixed cooldown would be near 0), and the rate falls
+  over the recording - 9, 12, 7, 1, 5, 1 per minute - while the attack rate
+  stays flat at ~2.2/s. Measured against the stage instead of the clock, over
+  stages 11 -> 39:
+
+  | | stages 11-27 | stages 31-39 |
+  | --- | --- | --- |
+  | gains per minute | 9.8 | 2.6 |
+  | gains **per stage** | 1.19 | 0.89 |
+  | seconds per stage | 7.3 | 20.2 |
+
+  **Per minute falls 3.7x; per stage falls only 1.34x, while seconds per stage
+  rise 2.8x.** So the gains track stages cleared, not elapsed time. Block
+  health rises with the stage, so attacks per kill rise and kills per minute
+  fall even though attacks per minute do not - which is what a kill trigger
+  predicts, and what a timer cannot produce. A per-attack chance is ruled out
+  by the same flat attack rate. (Hypothesis from the Archaeology session,
+  checked against the frames; the residual 1.34x is unexplained and may be
+  blocks per stage.)
+- **This finding exists only because the capture ran 340 s instead of the 240 s
+  designed for.** At four minutes the per-minute series would have read 9, 12,
+  7 and "Flurry fires roughly every 5 seconds" would have gone into these
+  notes as a fact. A window sized to the hypothesis can only confirm or refute
+  *that* hypothesis; the unasked questions live in the overrun. Over-capture.
+- **"Banked Seconds:" is conditional furniture - do not use it as a marker.**
+  The owner: "banked shows there when there are more than 0 seconds." It is
+  therefore present in every frame anyone captures for a fixture and absent
+  exactly when the bank runs dry, which nothing predicts. It scored 0.135 on
+  the live Digsite. `on_digsite` now requires "Stage: N" and the stamina bar's
+  "N/M" to read, both always drawn; checked against all 23 saved Archaeology
+  frames, where only the Digsite ones pass.
 - The Digsite tab shows live stamina (`435/730`), the stage, the speed-mod
   counter and the banked seconds. `core.mono_text.read_line(img, roi, "large")`
   reads all four on the three frames: ROIs (120,335,300,365), (130,398,300,426),

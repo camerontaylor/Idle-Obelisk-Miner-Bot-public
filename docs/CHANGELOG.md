@@ -198,6 +198,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   place, not before the tap itself. `expect` added a 0.15 s wait in between, so
   a job cancelled there still tapped (found by CodeRabbit).
 - Every tap a step sends now checks first. The return to the mine is unchanged.
+
+### Agent jobs: two jobs can no longer share an id
+
+- Problem: a job id ends in three random hex digits, so two jobs in the same
+  minute matched once in 4,096 times. The second was not queued, and its agent
+  got the first job's result. Seen as a test that failed once and then passed.
+- An id that belongs to a different job is now refused, an id the bot makes is
+  never one in use, and the last three characters use 0-9 and a-z (46,656 per
+  minute). A repeated submit of the same job still queues once.
 - Verified: unit tests only.
 
 ### Agent jobs: `run --dry-run` checks a job first; `capture` takes a `rect`
@@ -346,6 +355,64 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: the figures above are from
   `temp/archaeology/arch_20261226_200822.json` on the live bot (read-only); no
   code changed and no test was affected.
+
+
+### Archaeology: crosshair taps measured free, and two defects the measurement found
+
+* **Problem.** The crosshair mode rested on an owner observation that tapping a
+  crosshair costs no stamina, never measured. The owner tapped by hand on the
+  live Digsite 21:45-21:51 while `tools/digsite_record.py` captured read only
+  (782 frames / 340 s / 0 errors, 776 on the Digsite); no taps were sent by the
+  bot and the actuator has still never run against the game.
+* **Result: a hit costs less than a quarter of a stamina point.** Extra stamina
+  per crosshair hit **-0.076, se 0.079, n=46, 95% interval -0.23 to +0.08**;
+  a cost of 1 per hit is **13.6 se** away. Pooled passes agree and are weaker
+  (loose -0.017/s, strict -0.19/s). Details and the supporting game facts are
+  in DEVELOPMENT_NOTES "Digsite crosshairs". **No wiki discrepancy:** stamina
+  costs 1 per attack and the measured ~2.2/s is the attack rate (the stats
+  popup reads `Atk Speed: 2/sec`), which is the same fact in different units -
+  an earlier draft of this entry wrongly recorded it as a contradiction.
+  Possibly related and still open: `tools/arch_optimizer.py` reports `atk_spd`
+  1 against the game's 2.
+* **The designed comparison was reported as inapplicable, not fitted.** The
+  owner tapped irregularly ("a bunch of clicks with some gap"), giving 104
+  stretches of median 3.3 s instead of six of 30 s, and the paired signs did
+  not agree. The conclusion rests on a per-event test over the 46 disappearance
+  intervals, which needs events rather than regular blocks.
+* **Fix 1: `_paired` compared stretches that were not neighbours.** It zipped
+  the i-th tapping stretch with the i-th idle one, which assumes they
+  alternate; with 37 against 33 irregular stretches the indices drifted until
+  pair 11 compared stretches a minute apart. It now pairs consecutive
+  stretches of opposite kind, so six alternating stretches give five adjacent
+  pairs rather than three. A clean 30/30 protocol hides this bug entirely.
+* **Fix 2: a stamina rise is not always a dig restarting - it is usually
+  Flurry.** 35 of the 37 rises were mid-dig gains, **totalling 278 stamina
+  against 706 spent (39% returned), mostly +6 or +7** (30 of the 35, totalling
+  203; the +13s, +15 and +21 are two or three procs inside one 0.43 s frame),
+  stage and maximum unchanged, uncorrelated with crosshairs. The owner identified the cause: upgrade **row 22
+  `FlurryStaminaGain+1,FlurryCooldown-1s`, 10/10 on this account**, a row the
+  reader already reports. `summarise` now counts `restarts` and `gains`
+  separately with `RESTART_FRACTION`. **Flurry fires on a kill**, not on a
+  timer: the gains fall 3.7x per minute from stage 11-27 to stage 31-39 but
+  only 1.34x per stage, while seconds per stage rise 2.8x and the attack rate
+  stays flat at ~2.2/s. They track stages cleared, not the clock, which rules
+  out both a cooldown and a per-attack chance. The declining rate is visible
+  only because the capture ran 340 s rather than the 240 s designed for.
+* **Fix 3: the Digsite marker was conditional.** `banked_seconds_tpl.png`
+  matches a label the owner says "shows there when there are more than 0
+  seconds" - present in every fixture, absent unpredictably, and scoring 0.135
+  on the live Digsite. An actuator gated on it would have refused every tap and
+  ended every session on "the Digsite tab is not showing": failing safe, but
+  failing silently and blaming the game. `on_digsite` now requires "Stage: N"
+  and the stamina bar's "N/M", both unconditional, verified across all 23 saved
+  Archaeology frames. `MARKER_ROIS` names them once for the tests.
+* **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
+  tests.test_digsite_measure tests.test_digsite_record tests.test_archaeology
+  tests.test_arch_plan tests.test_workflow_engine tests.test_config_safety` and
+  the dashboard editor tests. The marker change is also checked against the
+  live frames captured tonight.
+* **Unverified.** The actuator has never tapped the game. Gold crosshairs are
+  still not detected (no PNG sample).
 
 ### The prestige records the run's final contract count
 
