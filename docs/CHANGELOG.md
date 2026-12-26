@@ -11,6 +11,66 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The transmute pulse is active on every floor; the `long` hold is removed
+
+- Owner 2026-12-26 reported "Transmute pulse seems not to be firing". It was
+  firing - 706 clicks in the 15:25-15:30 window, the most of the day, at 3.9
+  of 4 per tick against 1.9-2.0 earlier - but there were two dead stretches:
+  the 15:01:49-15:16:50 pause, and floors 60-76.
+- Cause of the floor gap: each click burst is dropped with "not a pulse floor"
+  when `floor_mode(floor) != "pulse"` (`features/transmute_hold.py`, the
+  `why` chain before the burst). The live bands were
+  `77:pulse,60:long,1:pulse`, so floors 60-76 ran the continuous `long` hold,
+  which has no pulse and therefore no clicks. That band was never measured:
+  `60:long` is the migrated form of the old `TRANSMUTE_HOLD=long` +
+  `TRANSMUTE_HOLD_MIN_FLOOR` 60 (`docs/INVERTED_HOLD.md` section 4), and
+  `77:pulse` was carved out on top of it for the floor-77 clicks trial.
+- Owner decision: "Remove long as a mechanism, for simplicity. Just pulse now.
+  Set active everywhere."
+- Done at once, live and without a restart: `TRANSMUTE_HOLD_BANDS`
+  `77:pulse,60:long,1:pulse` -> `1:pulse` (local config, table below), checked
+  with `floor_mode` for floors 1-84.
+- Then removed as a mechanism (this commit, no behaviour change on top of the
+  band switch):
+  - `features/policy/hold_bands.py`: `long` out of `MODES` and `SLOT_BOMB`;
+    new `RETIRED = {"long": "pulse"}` applied in `canon`, so a saved `long`
+    reads as `pulse` in a band text and as the master switch instead of
+    raising.
+  - `features/transmute_hold.py`: the `fm == "long"` branch, `_long_hold_stop`,
+    `LONG_HAND` and `PRIME_TAP` deleted. `io["hold"]` had no other caller, so
+    the worker no longer holds Fire at all. The `holds`, `held_s` and `yields`
+    counters were only incremented there, so they and their summary fields
+    ("N hold(s) Ns", "gave way N time(s)") are gone.
+  - `config/registry.py`: `long` out of the `TRANSMUTE_HOLD` choices and the
+    bands hint. A stored `long` is dropped per-key by
+    `user_overrides.salvage_user_settings` (back to the default), so no
+    migration machinery is needed and no other override is lost.
+  - `tools/strategy_replay.py`: `ADOPTED` was `("long", "off")`, so `pulse`
+    counted as a trial mode and its journal records were skipped. Now
+    `("pulse", "off")`, with `alternate`/`inverted` the remaining trial modes.
+  - `features/bomb_policy.py`, `features/policy/legacy_autofire.py`,
+    `features/policy/facts.py`: the three `long` defaults and docstrings.
+- Verified: 579 tests across test_transmute_hold, test_transmute_pulse,
+  test_inverted_hold, test_hold_stock_start, test_policy_chain_drones,
+  test_settings_patch_api, test_policy_autofire, test_policy_journal,
+  test_policy_facts, test_strategy_replay and test_econ - OK. The tests of the
+  deleted mechanism (`LongHoldStopTest`, `test_long_primes_then_holds_fire`)
+  are removed; the rest used `long` only as a generic band token and now use
+  `pulse`. New `test_the_retired_long_mode_reads_as_pulse` covers the
+  migration and was mutation-checked: dropping the `RETIRED` lookup from
+  `canon` makes it fail.
+- Confirmed live: `exp_autofire: switched to exp` at 15:36 and no
+  `Plenty until Exp Gain` line since the gate change. Not yet verified in game
+  for floors 60-76 specifically - the run at the time of writing had not gone
+  past 55.
+
+| File | Key | Before | After |
+|---|---|---|---|
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_CLICKS_MIN_FLOOR` | 77 | **43** (patched 14:21:30, live) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `77:pulse,60:long,1:pulse` | **`1:pulse`** (patched 15:3x, live) |
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
+
 ### Bombs are no longer a scarce resource: notes updated (docs only)
 
 - Owner 2026-12-26: "Update any notes about preserving or optimising bombs as
@@ -287,7 +347,8 @@ Owner 2026-12-26: "Craft and buy all appears to fail or get stuck on buy all."
 Owner 2026-12-26: "pulsed transmute click appears to not be firing." Correct,
 and the cause is configuration, not a defect. `_click_burst` requires all of:
 `TRANSMUTE_HOLD_CLICKS > 0` (it is 4), `INPUT_METHOD == "grpc"` (it is), and
-the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**.
+the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**
+(lowered to **43** later the same day, see the pulse entry above).
 The deepest floor reached today is **66**: the short-run prestige strategy
 tops out well below the gate the owner set on 2026-12-20, when runs went
 deeper. The pulse itself is healthy -- `[TRANSMUTE_HOLD] pulse` fired 125

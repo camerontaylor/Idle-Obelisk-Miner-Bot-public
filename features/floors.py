@@ -1729,14 +1729,17 @@ def transmute_hold_mode(exact):
     (features/policy/hold_bands.py, the resolver the bomb table uses too).
     `exact` is the read floor or None. TRANSMUTE_HOLD_BANDS picks the mode
     per floor; with no bands TRANSMUTE_HOLD applies from
-    TRANSMUTE_HOLD_MIN_FLOOR (owner 2026-12-12, 60: "60:long")."""
+    TRANSMUTE_HOLD_MIN_FLOOR (owner 2026-12-12, 60: "60:long"; the live
+    value is "1:pulse" since owner 2026-12-26)."""
     from features.policy import hold_bands
     return hold_bands.hold_mode_for(exact, exact is not None, _hold_cfg())
 
 
 def transmute_hold_here(exact):
     """The hold's slot swap applies on this floor: the floor's band names a
-    mode (owner 2026-12-12, TRANSMUTE_HOLD_MIN_FLOOR 60 == band "60:long").
+    mode (owner 2026-12-12, TRANSMUTE_HOLD_MIN_FLOOR 60 == band "60:long";
+    the live band is "1:pulse" since owner 2026-12-26, so every floor names
+    a mode).
     Below it, or on a guessed floor, the normal rule picks the resource bomb,
     the Transmuter included (owner: "When the auto click strategy is not in
     play it should get treated as it used to, not wasted"; until then the swap

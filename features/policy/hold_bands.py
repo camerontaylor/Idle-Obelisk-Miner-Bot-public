@@ -8,7 +8,7 @@ per read floor the band with the highest from-floor <= floor wins; below
 every band the hold is off. With no bands set the legacy pair applies:
 `TRANSMUTE_HOLD` from `TRANSMUTE_HOLD_MIN_FLOOR` (a deprecated alias; 0 means
 any known floor, i.e. from floor 1). So the live values (long, 60, no bands)
-resolve to exactly "60:long".
+resolve to exactly "60:long" (which now reads as "60:pulse": `RETIRED`).
 
 `hold_mode_for` is the one resolver: the bomb table
 (features/policy/autofire.py `_transmute_hold` / `hand`), the legacy chain
@@ -16,7 +16,11 @@ resolve to exactly "60:long".
 and Chain rows and the worker all ask it.
 """
 
-MODES = ("long", "pulse", "alternate", "inverted")   # internal mode ids (TRANSMUTE_HOLD except off)
+MODES = ("pulse", "alternate", "inverted")   # internal mode ids (TRANSMUTE_HOLD except off)
+# Owner 2026-12-26: "Remove long as a mechanism, for simplicity. Just pulse
+# now." The continuous hold is gone; a saved "long" (master switch or a band)
+# reads as "pulse" so no stored configuration fails validation at load.
+RETIRED = {"long": "pulse"}
 # Owner 2026-12-13: the mode with the Transmuter on auto-fire and the hand bomb
 # pulsed is called "transmute+pulse" wherever the owner sees it (settings, the
 # bands text, logs, the dashboard). The code keeps the id "inverted"; the old
@@ -26,14 +30,16 @@ ALIASES = {label: mode for mode, label in LABELS.items()}
 OFF = "off"
 FLOOR_MIN, FLOOR_MAX = 1, 999
 # The bomb each mode puts on the auto-fire slot (the other one is the hand).
-SLOT_BOMB = {"long": "plenty", "pulse": "plenty", "alternate": "plenty", "inverted": "transmuter"}
+SLOT_BOMB = {"pulse": "plenty", "alternate": "plenty", "inverted": "transmuter"}
 
 
 def canon(mode):
     """A mode as written in the settings -> its internal id ("transmute+pulse"
-    -> "inverted"); anything else lower-cased and stripped."""
+    -> "inverted", the retired "long" -> "pulse"); anything else lower-cased
+    and stripped."""
     value = str(mode or "").strip().lower()
-    return ALIASES.get(value, value)
+    value = ALIASES.get(value, value)
+    return RETIRED.get(value, value)
 
 
 def label(mode):
@@ -43,7 +49,7 @@ def label(mode):
 
 def rename_text(text):
     """TRANSMUTE_HOLD_BANDS with each old mode name replaced by the owner's
-    name (a saved "60:long,1:inverted" -> "60:long,1:transmute+pulse").
+    name (a saved "60:pulse,1:inverted" -> "60:pulse,1:transmute+pulse").
     Only those tokens change: order, spacing and every other band stay as
     written. Text that does not parse comes back unchanged, for validation
     to report."""
@@ -66,11 +72,12 @@ def rename_text(text):
 def parse(text):
     """((from_floor, mode), ...) sorted by from-floor, highest first. Raises
     ValueError on anything malformed: a mode outside MODES (off included), a
-    from-floor outside 1..999 or repeated."""
+    from-floor outside 1..999 or repeated. The retired "long" is accepted and
+    read as "pulse" (`RETIRED`)."""
     if text is None:
         return ()
     if not isinstance(text, str):
-        raise ValueError("expected text like '60:long,1:transmute+pulse'")
+        raise ValueError("expected text like '60:pulse,1:transmute+pulse'")
     bands, seen = [], set()
     for part in text.split(","):
         part = part.strip()
@@ -133,7 +140,7 @@ def mode_at(floor, bands):
 
 
 def hold_mode_for(floor, exact, cfg):
-    """"off" | "long" | "pulse" | "alternate" | "inverted" for the floor.
+    """"off" | "pulse" | "alternate" | "inverted" for the floor.
 
     A read floor (`exact` true, `floor` known) takes its band. A guessed or
     unknown floor keeps what is applied (the table's guard 1): it gets a mode

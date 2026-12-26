@@ -319,13 +319,13 @@ class RobustnessTest(unittest.TestCase):
         from unittest import mock
         from config import settings as s
         from features import beliefs as bs, econ
-        with mock.patch.object(s, "TRANSMUTE_HOLD", "long"), \
+        with mock.patch.object(s, "TRANSMUTE_HOLD", "pulse"), \
                 mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "hold_floor"), \
                 mock.patch.object(s, "DEEP_HOLD_FLOOR", 65), \
                 mock.patch.object(ps, "current", return_value=deep()), \
                 mock.patch.object(econ, "exp_gain_ready", return_value=True):
             cfg = bs.config_belief().value
-        self.assertEqual((cfg["transmute_hold"], cfg["transmute_hold_force"]), ("long", "hold_floor"))
+        self.assertEqual((cfg["transmute_hold"], cfg["transmute_hold_force"]), ("pulse", "hold_floor"))
         b = make(floor=65, applied="exp", cfg=cfg, plenty=900, transmuter=800)
         b["star_floor_active"] = belief(True)
         b["parked_final"] = belief(True)

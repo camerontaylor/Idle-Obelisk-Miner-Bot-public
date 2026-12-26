@@ -17,7 +17,7 @@ from features.policy import strategy as ps
 from tests.test_policy_autofire import NOW, make, prestige, run, hand, belief
 
 
-def cfg(hold="long", bands="", min_floor=0, hand_bomb="plenty"):
+def cfg(hold="pulse", bands="", min_floor=0, hand_bomb="plenty"):
     return {"transmute_hold": hold, "transmute_hold_bands": bands, "transmute_hold_min_floor": min_floor,
             "transmute_hold_hand_bomb": hand_bomb}
 
@@ -30,13 +30,32 @@ def no_delve():
 
 class BandParseTest(unittest.TestCase):
     def test_parse_sorts_highest_first(self):
-        self.assertEqual(hold_bands.parse("1:inverted, 60:long"), ((60, "long"), (1, "inverted")))
+        self.assertEqual(hold_bands.parse("1:inverted, 60:pulse"), ((60, "pulse"), (1, "inverted")))
         self.assertEqual(hold_bands.parse(""), ())
         self.assertEqual(hold_bands.parse(" 5:PULSE ,"), ((5, "pulse"),))
 
+    def test_the_retired_long_mode_reads_as_pulse(self):
+        """Owner 2026-12-26 removed the long hold. A saved "long" must not
+        raise anywhere it can still be read: canon(), a band text, and the
+        master switch all map it to pulse, so an older user_settings.json or
+        a rollback keeps working instead of dropping the whole band."""
+        self.assertNotIn("long", hold_bands.MODES)
+        self.assertEqual(hold_bands.canon("long"), "pulse")
+        self.assertEqual(hold_bands.canon(" LONG "), "pulse")
+        self.assertEqual(hold_bands.parse("60:long,1:inverted"),
+                         ((60, "pulse"), (1, "inverted")))
+        self.assertEqual(hold_bands.effective({"transmute_hold": "long",
+                                               "transmute_hold_min_floor": 60}),
+                         ((60, "pulse"),))
+        # and it is really gone as a mechanism, not just renamed
+        self.assertNotIn("long", hold_bands.SLOT_BOMB)
+        from features import transmute_hold as th
+        self.assertNotIn("long", th.MODES)
+        self.assertFalse(hasattr(th, "_long_hold_stop"))
+
     def test_parse_refuses_bad_bands(self):
-        for bad in ("60:off", "0:long", "1000:long", "60:long,60:inverted", "60", "x:long", "1:sideways",
-                    "-1:long"):
+        for bad in ("60:off", "0:pulse", "1000:pulse", "60:pulse,60:inverted", "60", "x:long", "1:sideways",
+                    "-1:pulse"):
             with self.assertRaises(ValueError, msg=bad):
                 hold_bands.parse(bad)
         with self.assertRaises(ValueError):
@@ -44,21 +63,21 @@ class BandParseTest(unittest.TestCase):
 
     def test_validation_rule_uses_the_parser(self):
         rule = validation.rule_for(registry.by_key("TRANSMUTE_HOLD_BANDS"))
-        rule("60:long,1:inverted", "floors.TRANSMUTE_HOLD_BANDS")
+        rule("60:pulse,1:inverted", "floors.TRANSMUTE_HOLD_BANDS")
         rule("", "floors.TRANSMUTE_HOLD_BANDS")
-        for bad in ("60:off", "1:long,1:pulse", 5):
+        for bad in ("60:off", "1:pulse,1:pulse", 5):
             with self.assertRaises(ValueError):
                 rule(bad, "floors.TRANSMUTE_HOLD_BANDS")
 
 
 class BandResolveTest(unittest.TestCase):
     def test_highest_from_floor_at_or_below_wins(self):
-        c = cfg(bands="60:long,1:inverted")
+        c = cfg(bands="60:pulse,1:inverted")
         self.assertEqual(hold_bands.hold_mode_for(2, True, c), "inverted")
         self.assertEqual(hold_bands.hold_mode_for(59, True, c), "inverted")
-        self.assertEqual(hold_bands.hold_mode_for(60, True, c), "long")
-        self.assertEqual(hold_bands.hold_mode_for(140, True, c), "long")
-        c = cfg(bands="60:long,10:inverted")
+        self.assertEqual(hold_bands.hold_mode_for(60, True, c), "pulse")
+        self.assertEqual(hold_bands.hold_mode_for(140, True, c), "pulse")
+        c = cfg(bands="60:pulse,10:inverted")
         self.assertEqual(hold_bands.hold_mode_for(9, True, c), "off")      # below every band
 
     def test_the_master_switch_turns_every_band_off(self):
@@ -66,28 +85,28 @@ class BandResolveTest(unittest.TestCase):
         # with bands set, the master value only means "on"
         self.assertEqual(hold_bands.hold_mode_for(2, True, cfg(hold="pulse", bands="1:inverted")), "inverted")
 
-    def test_the_live_values_are_exactly_the_band_60_long(self):
+    def test_the_live_values_are_exactly_the_band_60_pulse(self):
         """Migration: TRANSMUTE_HOLD=long + MIN_FLOOR 60, no bands (live) ==
-        "60:long" on every floor, read or guessed."""
-        legacy_cfg, band_cfg = cfg(min_floor=60), cfg(bands="60:long")
-        self.assertEqual(hold_bands.describe(hold_bands.effective(legacy_cfg)), "60:long")
+        "60:pulse" on every floor, read or guessed."""
+        legacy_cfg, band_cfg = cfg(min_floor=60), cfg(bands="60:pulse")
+        self.assertEqual(hold_bands.describe(hold_bands.effective(legacy_cfg)), "60:pulse")
         self.assertEqual(hold_bands.effective(legacy_cfg), hold_bands.effective(band_cfg))
         for floor in (None, 1, 2, 59, 60, 61, 65, 140, 999):
             for exact in (True, False):
                 self.assertEqual(hold_bands.hold_mode_for(floor, exact, legacy_cfg),
                                  hold_bands.hold_mode_for(floor, exact, band_cfg), (floor, exact))
         self.assertEqual(hold_bands.hold_mode_for(59, True, legacy_cfg), "off")
-        self.assertEqual(hold_bands.hold_mode_for(60, True, legacy_cfg), "long")
+        self.assertEqual(hold_bands.hold_mode_for(60, True, legacy_cfg), "pulse")
         # MIN_FLOOR 0 means any known floor: from floor 1
-        self.assertEqual(hold_bands.describe(hold_bands.effective(cfg(min_floor=0))), "1:long")
+        self.assertEqual(hold_bands.describe(hold_bands.effective(cfg(min_floor=0))), "1:pulse")
 
     def test_a_guessed_floor_keeps_what_is_applied(self):
         """A guess resolves to a mode only where the bands give one mode on
         every floor; the callers then require that mode's slot bomb."""
         self.assertEqual(hold_bands.hold_mode_for(70, False, cfg(min_floor=60)), "off")
-        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(bands="60:long,1:inverted")), "off")
+        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(bands="60:pulse,1:inverted")), "off")
         self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(bands="1:inverted")), "inverted")
-        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(min_floor=0)), "long")
+        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(min_floor=0)), "pulse")
 
     def test_malformed_bands_fail_closed(self):
         self.assertEqual(hold_bands.hold_mode_for(2, True, cfg(bands="2:nonsense")), "off")
@@ -110,7 +129,7 @@ class BandResolveTest(unittest.TestCase):
         self.assertEqual(h("exp", "plenty", forced=True), "plenty")
 
 
-INV = {"transmute_hold": "long", "transmute_hold_bands": "60:long,1:inverted"}
+INV = {"transmute_hold": "pulse", "transmute_hold_bands": "60:pulse,1:inverted"}
 
 
 class TableInvertedTest(unittest.TestCase):
@@ -154,10 +173,10 @@ class TableInvertedTest(unittest.TestCase):
         self.assertEqual(autofire.hand(f2, bomb2), {"bomb": "plenty", "style": "press"})
 
     def test_long_band_unchanged(self):
-        inv = {"transmute_hold": "long", "transmute_hold_bands": "50:long,1:inverted"}
+        inv = {"transmute_hold": "pulse", "transmute_hold_bands": "50:pulse,1:inverted"}
         b = make(floor=55, plenty=300, transmuter=400, cfg=inv)
         self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
-        legacy_b = make(floor=55, plenty=300, transmuter=400, cfg={"transmute_hold": "long",
+        legacy_b = make(floor=55, plenty=300, transmuter=400, cfg={"transmute_hold": "pulse",
                                                                     "transmute_hold_min_floor": 50})
         self.assertEqual(run(b), run(legacy_b))
         self.assertEqual(hand(legacy_b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
@@ -287,7 +306,7 @@ class LegacyParityTest(unittest.TestCase):
         self.assertEqual(self.pick("plenty", exact=False), ("plenty", ""))       # guessed: slot not Transmuter
         self.assertEqual(self.pick("early", exact=False, applied="transmuter")[0], "transmuter")
         # long keeps its answer
-        self.assertEqual(self.pick("transmuter", mode="long")[0], "plenty")
+        self.assertEqual(self.pick("transmuter", mode="pulse")[0], "plenty")
 
     def test_reverse_shadow_follows_the_band_mode(self):
         from tests.test_legacy_autofire import obs
@@ -297,29 +316,29 @@ class LegacyParityTest(unittest.TestCase):
         self.assertEqual(bomb, "transmuter")
         self.assertTrue(any("transmute+pulse" in r for r in reasons), reasons)
         bomb, _ = legacy.decide(obs(floor=30, exact=30, applied="plenty", exp=0, resource_min=None,
-                                    early={"plenty": 300, "transmuter": 400}, hold_on=True, hold_mode="long"))
+                                    early={"plenty": 300, "transmuter": 400}, hold_on=True, hold_mode="pulse"))
         self.assertEqual(bomb, "plenty")
 
     def test_floors_mode_and_obs_go_through_the_resolver(self):
         from features import floors
-        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
-                mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", "60:long,1:inverted", create=True):
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "pulse", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", "60:pulse,1:inverted", create=True):
             self.assertEqual(floors.transmute_hold_mode(2), "inverted")
-            self.assertEqual(floors.transmute_hold_mode(65), "long")
+            self.assertEqual(floors.transmute_hold_mode(65), "pulse")
             self.assertEqual(floors.transmute_hold_mode(None), "off")
             self.assertTrue(floors.transmute_hold_here(2))
             self.assertFalse(floors.transmute_hold_here(None))
-        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "pulse", create=True), \
                 mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", "", create=True), \
                 mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True):
             self.assertEqual(floors.transmute_hold_mode(2), "off")
-            self.assertEqual(floors.transmute_hold_mode(60), "long")
+            self.assertEqual(floors.transmute_hold_mode(60), "pulse")
 
 
 class _FloorsEnv:
     """floors settings and stocks for an inverted band on low floors."""
 
-    def __init__(self, bands="60:long,1:inverted", hold="long", plenty=900, transmuter=800, vein=500,
+    def __init__(self, bands="60:pulse,1:inverted", hold="pulse", plenty=900, transmuter=800, vein=500,
                  hand_bomb="plenty", always=False, pressing=True):
         self.over = dict(bands=bands, hold=hold, plenty=plenty, transmuter=transmuter, vein=vein,
                          hand_bomb=hand_bomb, always=always, pressing=pressing)
@@ -359,7 +378,7 @@ class InvertedHoldFactTest(unittest.TestCase):
             self.assertTrue(floors.inverted_hold_here(2))
         with _FloorsEnv(hold="off") as floors:            # band off: the Transmuter rule
             self.assertFalse(floors.inverted_hold_here(2))
-        with _FloorsEnv(bands="60:long") as floors:       # no inverted band on floor 2
+        with _FloorsEnv(bands="60:pulse") as floors:       # no inverted band on floor 2
             self.assertFalse(floors.inverted_hold_here(2))
         with _FloorsEnv(plenty=0) as floors:              # no hand bomb charges: nothing would clear
             self.assertFalse(floors.inverted_hold_here(2))
@@ -392,7 +411,7 @@ class InvertedHoldFactTest(unittest.TestCase):
         saved = th._ready_ts
         self.addCleanup(setattr, th, "_ready_ts", saved)
         from features import floors as fl
-        with mock.patch.object(fl.s, "TRANSMUTE_HOLD", "long", create=True), \
+        with mock.patch.object(fl.s, "TRANSMUTE_HOLD", "pulse", create=True), \
                 mock.patch.object(fl.s, "TRANSMUTE_HOLD_BANDS", "1:inverted", create=True), \
                 mock.patch.object(fl.s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty", create=True), \
                 mock.patch.object(fl.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True), \
@@ -497,13 +516,13 @@ class ArbiterChainTest(unittest.TestCase):
     def test_pressed_hand_pauses_chain(self):
         from features import arbiter
         from tests.test_arbiter import run as arun
-        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted"}
+        inv = {"transmute_hold": "pulse", "transmute_hold_bands": "1:inverted"}
         d = arun(self.beliefs(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv,
                               wf={"auto_prestige": False}))
         self.assertEqual(d.hand, {"bomb": "plenty", "style": "press"}, d.because)
         self.assertEqual(d.chain, "paused", d.because)
         d = arun(self.beliefs(floor=30, applied="plenty", plenty=300, transmuter=400,
-                              cfg={"transmute_hold": "long"}, wf={"auto_prestige": False}))
+                              cfg={"transmute_hold": "pulse"}, wf={"auto_prestige": False}))
         self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
         self.assertEqual(d.chain, "running")
 
@@ -515,7 +534,7 @@ class ArbiterPrecedenceTest(unittest.TestCase):
     def beliefs(self, always=False):
         from features.beliefs import Belief
         from tests.test_arbiter import make as amake
-        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted"}
+        inv = {"transmute_hold": "pulse", "transmute_hold_bands": "1:inverted"}
         b = amake(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv, wf={"auto_prestige": False})
         record = dict(b["strategy"].value)
         record["chain"] = {**(record.get("chain") or {}), "always_running": always, "run_floor": 20}
@@ -551,7 +570,7 @@ class RegistryTest(unittest.TestCase):
             self.assertIn(key, registry.LIVE_KEYS)
             self.assertFalse(setting.restart_required)
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD").choices,
-                         ("off", "long", "pulse", "alternate", "transmute+pulse"))
+                         ("off", "pulse", "alternate", "transmute+pulse"))
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").choices, ("auto", "plenty", "veinmorph"))
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").default, "plenty")
         every = registry.by_key("TRANSMUTE_HOLD_HAND_EVERY_MS")

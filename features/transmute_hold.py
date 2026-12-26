@@ -3,13 +3,10 @@
 Owner 2026-12-11 (setting TRANSMUTE_HOLD): like the mine holds, but the
 background input fires the Transmuter Bomb in the bomb panel's slow fire mode
 while the game's own auto-fire runs Bomb of Plenty. If it works, variations of
-it replace plain Plenty or Transmuter auto-fire. Three variants to compare:
-
-  long       hold Fire until anything else needs the screen: the finger stays
-             down (core.tapper.hold_until) until the action lock is taken, a
-             workflow waits for it, any other input is queued (a star tap),
-             the bot pauses, or TRANSMUTE_HOLD_MAX_S passes (then the screen
-             is checked again and the next hold starts);
+it replace plain Plenty or Transmuter auto-fire. Variants to compare
+(the "long" continuous hold was removed on owner request 2026-12-26,
+"Remove long as a mechanism, for simplicity. Just pulse now."; a saved
+"long" reads as "pulse", features/policy/hold_bands.RETIRED):
   pulse      one Fire tap every TRANSMUTE_HOLD_TAP_EVERY_MS;
   alternate  one Fire tap, then a mine-field hold of TRANSMUTE_HOLD_MINE_MS,
              once per TRANSMUTE_HOLD_CYCLE_MS (a variant for hard floors).
@@ -73,8 +70,8 @@ at most every SETUP_RETRY_S. The bomb rotation sets Fire All again and
 selects other bombs; the next setup puts the Transmuter back.
 
 Measurement: features/resource_panel.py tags its rows with status() (e.g.
-"long:holding"); the five-minute summary logs holds, seconds held, taps and
-the Transmuter / Plenty counts read from the frames.
+"pulse:holding"); the five-minute summary logs taps and the Transmuter /
+Plenty counts read from the frames.
 """
 import json
 import os
@@ -88,7 +85,7 @@ import config.settings as s
 from core.file_logger import bot_log
 
 SLOT = "transmute_hold_scr"
-MODES = ("long", "pulse", "alternate", "inverted")
+MODES = ("pulse", "alternate", "inverted")
 FIRE = (658, 1413)                 # Fire / Fire All button (docs/AUTOPLAY.md bomb panel)
 MODE_BTN = (658, 1328)             # fire-mode button: Fire All / rapid / slow
 MODE_ROI = (590, 1290, 740, 1370)
@@ -103,9 +100,6 @@ MODE_THR = 0.8
 TRANSMUTER_TPL = "workflows/bomb_interface/transmute_bomb_tpl.png"
 BOMB_ROI = (100, 1080, 740, 1290)  # floors.BOMB_ROI
 TAP_MS = 100                       # one Fire tap
-# v2.2.62 patch notes: "Use Item / Fire Bomb must be pressed before holding
-# works" - the long variant taps Fire once before each hold.
-PRIME_TAP = True
 IDLE_S = 2.0
 SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
@@ -153,8 +147,6 @@ class _Host:
         self.setup_ts = 0.0
         self.cherry_ts = -1e9     # last Battery Fire All queued for free Cherry stacks
         self.cherry_tries = 0     # ... queued since the counts were last seen white
-        self.holds = 0            # since the last summary
-        self.held_s = 0.0
         self.taps = 0
         self.presses = 0          # inverted: hand presses
         self.presses_mark = 0     # ... of them on a Transmuter-marked frame (timing mark)
@@ -199,7 +191,6 @@ class _Host:
         self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
         self.skipped = 0
-        self.yields = 0           # a hold lifted for another input / the lock
         self.setups = 0
         self.last_fire_ts = 0.0   # last Fire tap (cycle timing)
         self.cycle_sum = 0.0      # Fire-to-Fire intervals in the window (pulse / alternate)
@@ -246,7 +237,7 @@ def _known_floor():
 
 
 def status():
-    """Short tag for logs and the resource panel log, e.g. "long:holding" or
+    """Short tag for logs and the resource panel log, e.g. "pulse:holding" or
     "transmute+pulse:plenty@750:pressing" (mode, hand bomb, interval, phase);
     "...:pressing:drones-running" where the drones run on purpose."""
     return _status
@@ -387,7 +378,7 @@ def blocked(floor=None):
     return busy(ignore_rainbow=style == "press" and timing() == "phase", waiters=style != "press")
 
 
-# (bomb, style) pairs this worker actuates: the held Transmuter (long / pulse /
+# (bomb, style) pairs this worker actuates: the held Transmuter (pulse /
 # alternate) and the pressed hand bomb of the inverted hold
 HANDS = {("transmuter", "hold"), ("plenty", "press"), ("veinmorph", "press")}
 HAND_MAX_AGE_S = 90.0        # a decision older than this is not acted on (the
@@ -557,7 +548,7 @@ def _note(host, reason, log):
 def _summary(host, now, log):
     if now - host.summary_ts < SUMMARY_EVERY_S:
         return
-    if (host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped
+    if (host.taps or host.presses or host.mine_holds or host.setups or host.skipped
             or host.phase_busy_skips or host.clicks_sent or host.click_bursts or host.clicks_skipped):
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
@@ -567,7 +558,7 @@ def _summary(host, now, log):
                   f"(avg {(host.clicks_sent / host.click_bursts) if host.click_bursts else 0.0:.1f}/tick, "
                   f"{host.clicks_skipped} skipped, {host.click_refreshes} fresh frame(s))"
                   if host.clicks_sent or host.click_bursts or host.clicks_skipped else "")
-        log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
+        log(f"[TRANSMUTE_HOLD] {mode()}: {host.taps} Fire tap(s), "
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
                if host.presses_mark or host.presses_fallback else "")
@@ -584,17 +575,16 @@ def _summary(host, now, log):
                f"{host.pulse_skips} skipped"
                + (f", late {host.pulse_late_sum / host.pulse_phase * 1000:+.0f} ms avg" if host.pulse_phase else "")
                + ")" if host.pulse_phase or host.pulse_fallback or host.pulse_skips else "") + clicks + ", "
-            f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
+            f"{host.mine_holds} mine hold(s), {host.skipped} skipped, "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
-    host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
+    host.taps = host.presses = host.mine_holds = host.skipped = host.setups = 0
     host.presses_mark = host.presses_fallback = host.presses_rainbow = 0
     host.presses_phase = host.phase_seen = host.phase_busy_skips = 0
     host.pulse_phase = host.pulse_fallback = host.pulse_skips = 0
     host.pulse_late_sum = 0.0
     host.clicks_sent = host.clicks_skipped = host.click_bursts = host.click_gate_off = 0
     host.click_refreshes = 0
-    host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
     host.summary_ts = now
@@ -1081,48 +1071,7 @@ def _step(host, io, log, now):
         return _pulse_phase(host, io, img, ts, start, clock)
     if fm in ("pulse", "alternate"):
         return _fire(host, io, fm, ts, start, clock)
-    if fm == "long":
-        _set_status(host, "holding")
-        max_s = float(getattr(s, "TRANSMUTE_HOLD_MAX_S", 20.0))
-        if PRIME_TAP:
-            if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) != "tapped":
-                host.skipped += 1
-                return 0.3
-            host.taps += 1
-        result, held, lifted = io["hold"](FIRE[0], FIRE[1], ts, _long_hold_stop, max_s)
-        if result == "held":
-            host.holds += 1
-            host.held_s += held
-            if lifted in ("input", "stop"):
-                host.yields += 1
-        else:
-            host.skipped += 1
-        return 0.05
     return 0.05
-
-
-LONG_HAND = ("transmuter", "hold")
-
-
-def _long_hold_stop():
-    """The long hold's stop predicate, polled while Fire is held (up to
-    TRANSMUTE_HOLD_MAX_S). Review PR #11 (tap safety): everything the hold
-    was started on is re-read on every poll, not taken from before the
-    capture: another feature wants the game (`busy`), the read floor and its
-    band (a band edge, a floor move or a settings change to `inverted` or
-    off), and the current decision (its hand still {transmuter, hold} and
-    its slot still Plenty). Any change lifts the finger at once. Reads
-    memory only, no capture."""
-    if busy():
-        return True
-    floor = _known_floor()
-    if floor is None or floor_mode(int(floor)) != "long":
-        return True
-    hand = _hand()
-    if not hand or (hand.get("bomb"), hand.get("style")) != LONG_HAND:
-        return True
-    from features.policy.autofire import HOLD_SLOTS   # owner 2026-12-20: any slot but the Transmuter
-    return _slot_bomb() not in HOLD_SLOTS
 
 
 def wake_resume():

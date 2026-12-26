@@ -21,10 +21,10 @@ def running(b):
     b["hold_running"] = belief(True)
     return b
 
-INV = {"transmute_hold": "long", "transmute_hold_bands": "60:long,1:inverted",
+INV = {"transmute_hold": "pulse", "transmute_hold_bands": "60:pulse,1:inverted",
        "transmute_hold_hand_bomb": "auto", "stocks_start": 300, "excess_range": 300,
        "excess": 2000}
-LONG = {"transmute_hold": "long", "transmute_hold_bands": "1:long",
+LONG = {"transmute_hold": "pulse", "transmute_hold_bands": "1:pulse",
         "stocks_start": 300, "excess_range": 300, "excess": 2000}
 
 
@@ -101,12 +101,12 @@ class LegacyTest(unittest.TestCase):
         self.assertEqual(self.pick("veinmorph", "veinmorph", 300, 2300)[0], "transmuter")
         self.assertEqual(self.pick("veinmorph", "transmuter", 30, 2300)[0], "transmuter")
 
-    def test_long(self):
-        self.assertEqual(self.pick("plenty", "transmuter", 40, 1200, mode="long"), ("plenty", ""))
-        self.assertEqual(self.pick("transmuter", "transmuter", 40, 1200, mode="long"),
+    def test_pulse(self):
+        self.assertEqual(self.pick("plenty", "transmuter", 40, 1200, mode="pulse"), ("plenty", ""))
+        self.assertEqual(self.pick("transmuter", "transmuter", 40, 1200, mode="pulse"),
                          ("transmuter", ""))
-        self.assertEqual(self.pick("transmuter", "plenty", 40, 1200, mode="long")[0], "plenty")
-        self.assertEqual(self.pick("plenty", "plenty", 40, 1200, mode="long", running=False),
+        self.assertEqual(self.pick("transmuter", "plenty", 40, 1200, mode="pulse")[0], "plenty")
+        self.assertEqual(self.pick("plenty", "plenty", 40, 1200, mode="pulse", running=False),
                          ("plenty", ""))
 
 

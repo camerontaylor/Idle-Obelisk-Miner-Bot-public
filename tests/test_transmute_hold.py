@@ -30,7 +30,7 @@ class _Env:
         self.hand = hand
         self.slot = slot
         self.patch_hand = patch_hand
-        self.over = {"TRANSMUTE_HOLD": "long", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
+        self.over = {"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
                      "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
                      "TRANSMUTE_HOLD_MINE_MS": 800, **over}
 
@@ -175,7 +175,7 @@ class GateTest(unittest.TestCase):
             th._note(host, "", logs.append)                  # start: always
             th._note(host, "not on the mine", logs.append)   # stop: always
         self.assertEqual(logs[1:], ["[TRANSMUTE_HOLD] waiting: rainbow floor",
-                                    "[TRANSMUTE_HOLD] long: firing the Transmuter (slow) while Plenty auto-fires",
+                                    "[TRANSMUTE_HOLD] pulse: firing the Transmuter (slow) while Plenty auto-fires",
                                     "[TRANSMUTE_HOLD] stopped: not on the mine"])
 
     def test_a_rainbow_frame_does_not_block(self):
@@ -323,15 +323,6 @@ class PolicyTest(unittest.TestCase):
 
 
 class VariantTest(unittest.TestCase):
-    def test_long_primes_then_holds_fire(self):
-        with _Env():
-            wait, sent, logs, host = _run()
-        self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS), ("hold", *th.FIRE, 20.0)])
-        self.assertEqual((host.holds, host.yields, host.taps), (1, 1, 1))
-        self.assertLess(wait, 0.5)
-        self.assertIn("firing the Transmuter", logs[0])
-        self.assertEqual(th.status(), "long:holding")
-
     def test_pulse_taps_fire_on_the_interval(self):
         with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
             wait, sent, _logs, host = _run()
@@ -374,7 +365,7 @@ class SetupTest(unittest.TestCase):
             host = th._Host()
             io = _IO()
             th.step(host, io=io.io, log=lambda m: None, now=1000.0)
-            self.assertIn(("hold", *th.FIRE, 20.0), io.sent)
+            self.assertIn(("ptap", *th.FIRE, th.TAP_MS), io.sent)
             for change in ({"selected": False}, {"slow": False}):
                 env.view.update(READY, **change)
                 io.sent.clear()
@@ -673,7 +664,7 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         for kw in calls:
             self.assertIn("away", kw)
             self.assertFalse(kw["away"])
-            self.assertEqual(kw["hold_mode"], "long", kw)
+            self.assertEqual(kw["hold_mode"], "pulse", kw)
 
 
 class PulsePhaseTest(unittest.TestCase):
@@ -1066,10 +1057,10 @@ class InvertedPressTest(unittest.TestCase):
             _wait, sent, logs, _ = _run()
         self.assertEqual(sent, [])
         self.assertIn("does not fit the inverted band", logs[-1])
-        with _InvEnv(hand=PRESS, floor=70):                    # the long band on 70
+        with _InvEnv(hand=PRESS, floor=70):                    # the pulse band on 70
             _wait, sent, logs, _ = _run()
         self.assertEqual(sent, [])
-        self.assertIn("does not fit the long band", logs[-1])
+        self.assertIn("does not fit the pulse band", logs[-1])
 
     def test_the_veinmorpher_hand(self):
         hand = {"bomb": "veinmorph", "style": "press"}
@@ -2317,92 +2308,6 @@ class PhaseTimingTest(unittest.TestCase):
             th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
         self.assertIn("(0 on phase, 0 clear(s) seen, 7 skipped for busy input; latency", logs[-1])
         self.assertEqual(host.phase_busy_skips, 0)
-
-
-class LongHoldStopTest(unittest.TestCase):
-    """Review PR #11 (tap safety): the long hold's stop predicate re-reads the
-    floor, its band and the decision on every poll, so a band flip or a new
-    hand lifts Fire at once instead of after TRANSMUTE_HOLD_MAX_S."""
-
-    def hold_polling(self, flip, polls=10):
-        """A hold that polls stop() like core.tapper.hold_until; `flip(n)`
-        changes the world before poll n. Returns the poll that lifted."""
-        io = _IO()
-        lifted_at = {}
-
-        def hold(x, y, since, stop, max_s):
-            for n in range(polls):
-                flip(n)
-                if stop():
-                    lifted_at["n"] = n
-                    return "held", n * 0.05, "stop"
-            return "held", polls * 0.05, "max"
-        io.io["hold"] = hold
-        return io, lifted_at
-
-    def test_steady_state_keeps_holding(self):
-        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
-            self.assertFalse(th._long_hold_stop())
-            io, lifted = self.hold_polling(lambda n: None)
-            _run(io=io)
-        self.assertEqual(lifted, {})
-
-    def test_the_band_flipping_to_inverted_lifts_at_once(self):
-        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
-            flips = mock.patch.object(s, "TRANSMUTE_HOLD_BANDS", "1:inverted", create=True)
-
-            def flip(n):
-                if n == 3:
-                    flips.start()
-            io, lifted = self.hold_polling(flip)
-            try:
-                _run(io=io)
-            finally:
-                flips.stop()
-        self.assertEqual(lifted, {"n": 3})
-
-    def test_a_floor_move_into_the_inverted_band_lifts(self):
-        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
-            moves = mock.patch("features.detect_floor.known_floor", return_value=2)
-
-            def flip(n):
-                if n == 2:
-                    moves.start()
-            io, lifted = self.hold_polling(flip)
-            try:
-                _run(io=io)
-            finally:
-                moves.stop()
-        self.assertEqual(lifted, {"n": 2})
-
-    def test_an_unknown_floor_or_the_master_off_lifts(self):
-        with _Env(), mock.patch("features.detect_floor.known_floor", return_value=None):
-            self.assertTrue(th._long_hold_stop())
-        with _Env(TRANSMUTE_HOLD="off"):
-            self.assertTrue(th._long_hold_stop())
-
-    def test_the_decision_hand_changing_lifts(self):
-        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
-            hands = mock.patch.object(th, "_hand", return_value=PRESS)
-
-            def flip(n):
-                if n == 4:
-                    hands.start()
-            io, lifted = self.hold_polling(flip)
-            try:
-                _run(io=io)
-            finally:
-                hands.stop()
-        self.assertEqual(lifted, {"n": 4})
-        for hand, slot in ((None, "plenty"), (HAND, "transmuter"), (HAND, None)):
-            with _Env(hand=hand, slot=slot):
-                self.assertTrue(th._long_hold_stop(), (hand, slot))
-
-    def test_busy_still_lifts(self):
-        with _Env() as env:
-            env.lock.acquire()
-            self.assertTrue(th._long_hold_stop())
-            env.lock.release()
 
 
 class FireModeReadTest(unittest.TestCase):

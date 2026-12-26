@@ -61,23 +61,24 @@ def record(floor=30, applied="plenty", actuated="plenty", arbiter="plenty", lega
 
 class TrialTest(unittest.TestCase):
     def test_the_adopted_and_off_modes_are_replayed(self):
-        self.assertFalse(strategy_replay.is_trial(record(transmute_hold="long")))
+        self.assertFalse(strategy_replay.is_trial(record(transmute_hold="pulse")))
         self.assertFalse(strategy_replay.is_trial(record(transmute_hold="off")))
         self.assertFalse(strategy_replay.is_trial({"stage": "exp_autofire"}))
 
     def test_trial_variants_are_skipped(self):
-        self.assertTrue(strategy_replay.is_trial(record(transmute_hold="pulse")))
+        # owner 2026-12-26: "pulse" is the adopted mode now, not a trial variant
+        self.assertTrue(strategy_replay.is_trial(record(transmute_hold="long")))
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="alternate")))
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="something")))
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="inverted")))
-        banded = record(transmute_hold="long")
-        banded["settings"]["TRANSMUTE_HOLD_BANDS"] = "60:long,1:inverted"
+        banded = record(transmute_hold="pulse")
+        banded["settings"]["TRANSMUTE_HOLD_BANDS"] = "60:alternate,1:inverted"
         self.assertTrue(strategy_replay.is_trial(banded))
-        banded["settings"]["TRANSMUTE_HOLD_BANDS"] = "60:long"
+        banded["settings"]["TRANSMUTE_HOLD_BANDS"] = "60:pulse"
         self.assertFalse(strategy_replay.is_trial(banded))
 
     def test_force_is_skipped(self):
-        self.assertTrue(strategy_replay.is_trial(record(transmute_hold="long", force="hold_floor")))
+        self.assertTrue(strategy_replay.is_trial(record(transmute_hold="pulse", force="hold_floor")))
 
 
 class ReplayTest(unittest.TestCase):
@@ -130,7 +131,7 @@ class ReplayTest(unittest.TestCase):
             record(floor=30, plenty=300, transmuter=400, legacy="transmuter"),  # table transmuter
             record(floor=64, applied="infinity", mega=900, infinity=600,
                    actuated="infinity", arbiter="infinity", legacy="infinity"),  # table infinity
-            record(transmute_hold="pulse"),                      # trial: skipped
+            record(transmute_hold="alternate"),                  # trial: skipped
             record(stage="star_floor"),                          # not exp_autofire
         ]
         out = strategy_replay.replay(records)
