@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Agent jobs: listing one no-tap box no longer opens the whole page
+
+* **Problem.** `_check_place` kept job taps in the header and tab strip only
+  when a page listed no no-tap boxes at all, so listing one box opened the
+  rest of the page. On Cards the only box was the header, which left the
+  "Gild" button (x 715-835, y 428-486, drawn once a card is selected; gilding
+  costs gems) within reach of `tap_seen`. Open in the same way: the Contracts
+  floor button and Auto Complete, the Sell row locks, "Export Stats", the
+  Archaeology Idols tab (its "Epic Idol" button spends fragments and lies
+  between boxes drawn for the Upgrades tab), and Craft, for which there is no
+  recorded frame. Found while reading the fixture
+  frames for Agent Jobs v2; no log shows a job pressing any of them.
+* **Change.** Every page in `config/screens.py` has an explicit `body`:
+  `locked` (the default: header and tab strip only, whatever boxes it lists)
+  or `mapped`. Only Cards is mapped. New boxes: the Gild
+  strip, three on Contracts, and the top of the Stats button row.
+  **Behaviour change:** `tap_seen` is refused in the body of Archaeology,
+  Contracts, Craft, Upgrades, Sell and Stats until someone maps them; captures, scrolls and
+  named taps are unchanged. `look --help` now shows `--seen` as the one quoted
+  argument it is.
+* **Verified.** `tools/run_tests.sh tests.test_agent_jobs
+  tests.test_archaeology` -> 118 tests OK. With the old condition put back,
+  the locked/mapped test and the Sell/Stats refusal test fail. Offline only:
+  no live job has run against it. Needs a bot restart.
+
 ### CI tests only Python 3.13 unless asked for more
 
 - Owner 2026-12-26: disable the CI Python versions we do not use, keep the

@@ -265,7 +265,7 @@ def build_parser():
     p = sub.add_parser("look", help="go to a page and capture it", parents=[common])
     p.add_argument("page")
     p.add_argument("--tap", action="append", help="a named tap; repeatable, in order")
-    p.add_argument("--seen", action="append", metavar="CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY",
+    p.add_argument("--seen", action="append", metavar='"CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY"',
                    help="tap a rectangle an earlier capture shows, if it is still there; "
                         "repeatable, in order. Frame enough to tell it from its neighbours")
     p.add_argument("--scroll", action="store_true", help="capture the whole list")
