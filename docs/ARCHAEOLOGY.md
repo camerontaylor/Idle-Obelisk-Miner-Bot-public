@@ -908,13 +908,35 @@ true; it removed what had been suppressing a wrong answer, so read
 `engine_upgrades` contains the assumed levels as well as the read ones - it does
 not distinguish them. `apply_profile` merges, so rows the read missed keep their
 hand-set value, but row 39 is *in* the read at 20 and therefore overwrites the
-calibrated 3. Any `--from-game` run on a read taken after 2026-12-26 20:08 thus
-simulates instacharge and max stamina at level 20, and `check` reports the
-stamina mismatch against the popup rather than the exact match the hand-set
-profile gives. Until the import can tell a read level from an inferred one,
-either use the hand-set profile for anything that depends on stamina, or pass
-`--set 39=3` alongside `--from-game`. The figures in this file's optimization
-sections were computed with the hand-set profile.
+calibrated 3. Any `--from-game` run on a read taken **between 2026-12-26 20:08
+and the panel-strip hotfix of 2026-12-27** thus simulates instacharge and max
+stamina at level 20, and `check` reports the stamina mismatch against the popup
+rather than the exact match the hand-set profile gives. The figures in this file's optimization sections were computed
+with the hand-set profile.
+
+**Row 39 specifically is resolved, and the workaround is now wrong.** The
+`--set 39=3` advice above held only while the reader could not see the row. It
+could not because the panel colour strips lost it (see the hotfix of the same
+day); since that fix the reader reports **row 39 at 3/20 directly**, which the
+first clean read confirmed (2026-12-27 00:51:38, 32 rows, `tentative_rows`
+empty). So `engine_upgrades` now carries the read value and `--set 39=3` is
+redundant - and would be actively misleading the day the row is actually
+bought, because it would pin a stale level that happens to match today.
+
+**It is retired only for reads taken after that hotfix.** `profile_from_game`
+loads `engine_upgrades` from whatever file it is given with **no freshness
+check** (`tools/arch_optimizer.py:156-157`); only `--game-cards` refuses an
+older read, and only for card levels. So a `--from-game` run against a read
+saved between 20:08 and the hotfix still carries row 39 at 20 and still needs
+`--set 39=3`. Check the read's `read_at` before trusting the row, or simply
+take a fresh read - which is cheap now that `arch_read` no longer destroys
+`latest.json` when it fails.
+
+**The general caution still stands**, and is the part to keep: `engine_upgrades`
+does not distinguish a level that was *read* from one inferred by
+`assumed_max`, and that read still assumes 21 rows. Any `--from-game` figure
+depends on those 21 inferences being right, and the row 39 episode is what
+happens when one of them is not.
 
 **The popup can be read mid-ability, and then two of its values are inflated.**
 The 19:45 and 20:08 reads of 2026-12-26 differ in exactly three popup values:
