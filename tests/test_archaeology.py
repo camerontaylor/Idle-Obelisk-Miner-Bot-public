@@ -240,7 +240,18 @@ class ReaderTests(unittest.TestCase):
         cards, failed = arch.read_cards(img)
         self.assertEqual(list(cards), ["dirt1", "dirt2", "dirt3", "com1"])
         self.assertEqual(len(failed), 1)
-        self.assertIn("card 5: looks empty, but 4 card(s) follow it", failed[0])
+        self.assertIn("card 5: looks empty, but 10 card(s) follow it", failed[0])
+
+    def test_cards_a_row_end_that_looks_empty_does_not_hide_the_next_row(self):
+        # col 8 has nothing after it in its row; col 6 has cards in both rows
+        for col, later in ((8, 6), (6, 8)):
+            img = frame("cards_arch_section").copy()
+            top = card_top(img)
+            img[top:top + arch.CARD_H, card_x(col):card_x(col) + arch.CARD_W] = 20
+            cards, failed = arch.read_cards(img)
+            self.assertEqual(list(cards), list(CARD_LEVELS_15)[:col])
+            self.assertEqual(len(failed), 1, failed)
+            self.assertIn(f"card {col + 1}: looks empty, but {later} card(s) follow it", failed[0])
 
     def test_cards_duplicate_art_reports_both_cells(self):
         img = frame("cards_arch_section").copy()

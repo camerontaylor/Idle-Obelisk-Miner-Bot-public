@@ -526,6 +526,12 @@ def _card_templates():
     return _CARD_TEMPLATES
 
 
+def _cards_present(img, y, first_col=0):
+    """How many cells of the card row at y hold a card, from first_col on."""
+    return sum(1 for c in range(first_col, CARD_COLS)
+               if _card_present(img, CARD_X0 + round(c * CARD_DX_NUM / CARD_DX_DEN), y))
+
+
 def read_cards(img):
     """({card: level}, [failed]) from a Cards page frame showing the whole
     Archaeology section, or (None, [reason]).
@@ -555,8 +561,9 @@ def read_cards(img):
     below the matched section label's top. An empty cell is not a card: the
     left frame strip's mean V is 153.8-232.3 on real tiles and 4.5-85.8 on
     empty cells across the fixtures, so CARD_FRAME_VAL 120 separates them.
-    The first non-card cell ends the section; a card after it in the same row
-    is reported, so a tile that looks empty cannot hide the rest. The first row cut off and a
+    The first non-card cell ends the section; a card after it in the same row,
+    or in the next row while that is in view, is reported, so a tile that looks
+    empty does not hide the rest without a failure. The first row cut off and a
     full last row whose next row would lie below VIEW_BOTTOM both return
     (None, ["cards: Archaeology row cut off"]) so the caller scrolls on.
 
@@ -588,13 +595,14 @@ def read_cards(img):
             x = CARD_X0 + round(col * CARD_DX_NUM / CARD_DX_DEN)
             if not _card_present(img, x, y):
                 full = False
-                later = [c for c in range(col + 1, CARD_COLS)
-                         if _card_present(img, CARD_X0 + round(c * CARD_DX_NUM / CARD_DX_DEN), y)]
+                later = _cards_present(img, y, col + 1)
+                if y + CARD_ROW_DY + CARD_H <= VIEW_BOTTOM:
+                    later += _cards_present(img, y + CARD_ROW_DY)
                 if later:
                     n = row * CARD_COLS + col + 1
                     cells.append({"n": n, "name": None, "level": None,
-                                  "failed": f"card {n}: looks empty, but {len(later)} card(s) "
-                                            "follow it in the row and were not read"})
+                                  "failed": f"card {n}: looks empty, but {later} card(s) "
+                                            "follow it in this row or the next and were not read"})
                 break
             n = row * CARD_COLS + col + 1
             region = _card_region(img, x, y)
