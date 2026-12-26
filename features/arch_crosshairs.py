@@ -1,0 +1,301 @@
+# features/arch_crosshairs.py - find the crosshairs on the Archaeology Digsite
+"""Detector for the red crosshairs on the Digsite's 6 x 4 dig grid.
+
+The crosshair mode (owner 2026-12-26): `session()` parks the bot on the
+Digsite for a few minutes and taps the crosshairs, which are free hits (owner
+observation, never measured; docs/DEVELOPMENT_NOTES.md "Digsite crosshairs").
+**The bot does not mine while it runs.** On demand only: the workflow has no
+triggers and is off by default.
+
+`find` returns nothing unless the frame itself proves the Digsite TAB is open.
+The usual Archaeology marker is the tab strip, which every tab draws, and on
+the Upgrades tab the grid's own coordinates are the stat "-"/"+" buttons and
+the fragment and gem cost buttons (`config/screens.py` `_ARCH_NO_TAP`: grid
+columns x 183, 290 and 717). All six columns are tapped (owner 2026-12-26,
+told that a tab switch between the frame and the tap could spend fragments and
+that this cannot be undone). The risk was accepted, not removed, so the marker
+is the only thing left standing between a tab switch and spent fragments:
+**a frame that does not prove the Digsite ends the session**, and never just
+the one tap. A guard that skips a tap and carries on would quietly become no
+guard at all in exactly the case it exists for. One frame authorises taps for
+at most TAP_WINDOW_S, so a frame with several crosshairs cannot have its last
+tap resting on a check made long before.
+
+Colour, measured on the three frames in tests/data/archaeology/digsite_*.png:
+a crosshair has 1029-1157 matching px in its cell at any spin angle, the worst
+cell without one 245 (the red HP bar), bare dirt 0. Do not loosen the hue or
+saturation limits: hue <= 15 or >= 165 with saturation >= 80 matches about
+8,000 px of a BARE DIRT cell, more than it does on many crosshairs.
+
+Gold crosshairs are not detected yet. The only picture of one is an owner JPEG
+(2026-12-26), good enough to say what it looks like (a ring as big as the red
+one, hue about 17-22) but not to set limits from. Its hue is also that of the
+gold "XP" and energy mod icons, so it needs a PNG frame first.
+"""
+import re
+import time
+from typing import NamedTuple
+
+import cv2
+import numpy as np
+
+import config.app_state as state
+from core import stuck_guard
+from features import floors
+
+DIGSITE_TPL = "workflows/archaeology/banked_seconds_tpl.png"   # the "Banked Seconds:" label
+DIGSITE_ROI = (430, 540, 805, 610)
+DIGSITE_THRESHOLD = 0.9        # 1.0 on Digsite frames, <= 0.454 on 29 frames of the other tabs
+
+COLUMNS = (183, 290, 397, 503, 610, 717)
+ROWS = (710, 817, 924, 1031)
+CELL_HALF = 45
+
+HUE_LOW, HUE_HIGH = 5, 170     # red wraps: hue <= 5 or >= 170
+SAT_MIN, VAL_MIN = 170, 150
+MIN_PX = 600
+MIN_SPAN = 50                  # px wide and high; a crosshair is ~70, the HP bar 13 high
+
+
+class Crosshair(NamedTuple):
+    x: int                     # the cell's centre: a crosshair sits within 2 px of it
+    y: int
+    col: int
+    row: int
+    px: int
+
+
+def on_digsite(img) -> bool:
+    """Does this frame show Archaeology's Digsite tab (not just the page)?"""
+    if img is None:
+        return False
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    return bool(floors._found(gray, DIGSITE_TPL, DIGSITE_ROI, DIGSITE_THRESHOLD)["found"])
+
+
+def _red(img):
+    h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
+    return ((h <= HUE_LOW) | (h >= HUE_HIGH)) & (s >= SAT_MIN) & (v >= VAL_MIN)
+
+
+def _span(hits) -> int:
+    at = np.flatnonzero(hits)
+    return int(at[-1] - at[0] + 1) if at.size else 0
+
+
+def find(img) -> list:
+    """The red crosshairs of a BGR frame, row by row; [] off the Digsite tab."""
+    if img is None or img.ndim != 3 or not on_digsite(img):
+        return []
+    x0, y0 = COLUMNS[0] - CELL_HALF, ROWS[0] - CELL_HALF
+    mask = _red(img[y0:ROWS[-1] + CELL_HALF, x0:COLUMNS[-1] + CELL_HALF])
+    found = []
+    for row, y in enumerate(ROWS):
+        for col, x in enumerate(COLUMNS):
+            top, left = y - CELL_HALF - y0, x - CELL_HALF - x0
+            cell = mask[top:top + 2 * CELL_HALF, left:left + 2 * CELL_HALF]
+            px = int(cell.sum())
+            if px >= MIN_PX and min(_span(cell.any(axis=0)), _span(cell.any(axis=1))) >= MIN_SPAN:
+                found.append(Crosshair(x, y, col, row, px))
+    return found
+
+
+# --- reading the Digsite's own numbers ---------------------------------
+
+# The Digsite draws these itself, so the stats popup is not needed. Read with
+# core.mono_text's "large" font; the stamina bar's end caps read as "?", so the
+# numbers are pulled out of the line rather than parsed whole.
+STAGE_ROI = (120, 335, 300, 365)
+STAMINA_ROI = (130, 398, 300, 426)
+BANKED_ROI = (690, 560, 800, 590)
+SPEED_ROI = (284, 560, 390, 590)
+
+
+def read_state(img) -> dict:
+    """{"stage", "stamina", "stamina_max", "banked", "speed"} from a Digsite
+    frame; a value that did not read cleanly is None. Off the Digsite every
+    value is None, so a caller cannot mistake another tab's numbers for these."""
+    from core import mono_text
+    out = {"stage": None, "stamina": None, "stamina_max": None,
+           "banked": None, "speed": None}
+    if img is None or not on_digsite(img):
+        return out
+
+    def line(roi):
+        try:
+            return mono_text.read_line(img, roi, "large")[0] or ""
+        except Exception:
+            return ""
+    m = re.search(r"(\d+)\s*/\s*(\d+)", line(STAMINA_ROI))
+    if m:
+        out["stamina"], out["stamina_max"] = int(m.group(1)), int(m.group(2))
+    m = re.search(r"(\d+)", line(STAGE_ROI))
+    if m:
+        out["stage"] = int(m.group(1))
+    for key, roi in (("banked", BANKED_ROI), ("speed", SPEED_ROI)):
+        text = line(roi).strip()
+        if re.fullmatch(r"[\d.]+(e\d+)?", text):
+            out[key] = text
+    return out
+
+
+# --- the session --------------------------------------------------------
+
+DEFAULT_MINUTES = 10.0
+MAX_MINUTES = 15.0             # the pre-authorised data-collection hold
+ARRIVE_S = 4.0                 # for the Digsite tab to come up after its tap
+DIGSITE_TAB = (225, 1430)      # config/screens.py "archaeology" -> taps -> digsite
+FRAME_WAIT_S = 3.0             # no frame in this long: the loop stopped, end the session
+# How long a frame may authorise taps. The marker is checked once per frame and
+# then every crosshair on it is tapped, so without this the last tap of a busy
+# frame would rest on a check made much earlier. A tap is ~30 ms (the input
+# gap), so four of them fit well inside this.
+TAP_WINDOW_S = 0.25
+FRAME_MAX_AGE_S = 1.5          # older than this proves nothing about the screen now
+CELL_COOLDOWN_S = 0.6          # a tapped cell is left alone this long (a frame or two)
+MAX_CELL_MISSES = 3            # a cell whose crosshair survives this often is left alone
+
+
+class SessionError(RuntimeError):
+    pass
+
+
+def _default_next_frame(after_ts, timeout):
+    from core import frames
+    frame = frames.wait_after(after_ts, timeout, max_age=FRAME_MAX_AGE_S)
+    return (frame.img, frame.ts) if frame is not None else (None, None)
+
+
+def _open_digsite(screen, tap, sleep, log, cancelled):
+    """Mine -> main menu -> Archaeology -> the Digsite tab. Returns the frame
+    that proves the tab; raises SessionError when it never showed."""
+    from features import archaeology as arch
+    from features import ui_nav
+    page = ui_nav.where(screen())
+    if page != "mine":
+        page = ui_nav.back_to_mine(screen, tap, sleep, log)
+        if page != "mine":
+            raise SessionError(f"not on the mine ({page})")
+    img = arch._open_from_menu(screen, tap, sleep, arch.ARCH_TILE_TPL, arch._on_arch,
+                               "Archaeology", cancelled)
+    if on_digsite(img):
+        return img                     # the page opens on the tab last used
+    tap(*DIGSITE_TAB)
+    img, ok = arch._poll(screen, sleep, on_digsite, ARRIVE_S, cancelled=cancelled)
+    if not ok:
+        raise SessionError("the Digsite tab did not open")
+    return img
+
+
+def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
+            prestige_due=None, next_frame=None, now=time.time):
+    """Park on the Digsite and tap crosshairs for `minutes`, then back to the
+    mine. The bot does not mine for the whole of it.
+
+    Ends at the first of: the deadline, `cancelled`, "Pause after current",
+    `prestige_due` (a prestige is worth more than any of this), no fresh frame,
+    or a frame that does not prove the Digsite tab. Returns a record."""
+    minutes = max(0.0, min(float(minutes), MAX_MINUTES))
+    cancelled = cancelled or (lambda: False)
+    prestige_due = prestige_due or (lambda: False)
+    next_frame = next_frame or _default_next_frame
+    out = {"minutes": minutes, "taps": 0, "seen": 0, "missed": 0, "frames": 0,
+           "ended": None, "ended_on": None, "seconds": 0.0, "blacklisted": []}
+    start = now()
+    deadline = start + minutes * 60.0
+    tapped_at, misses, last_ts = {}, {}, 0.0
+
+    def stop(reason):
+        out["ended"] = reason
+        return reason
+
+    def why_stop():
+        """The reason to end the session now, or None. Checked before the
+        frame wait, after it, and before every tap: a frame that arrived
+        while the owner paused must not authorise taps."""
+        if now() >= deadline:
+            return "the time was up"
+        if cancelled():
+            return "cancelled"
+        if getattr(state, "automation_paused", False):
+            return "paused"
+        if prestige_due():
+            return "a prestige is due"
+        return None
+
+    try:
+        _open_digsite(screen, tap, sleep, log, cancelled)
+        log(f"[XHAIR] on the Digsite for up to {minutes:.0f} min: the bot does not mine until it is done")
+        with stuck_guard.scope("arch_crosshairs"):
+            while True:
+                reason = why_stop()
+                if reason:
+                    stop(reason)
+                    break
+                # Never wait past the deadline for a frame.
+                img, ts = next_frame(last_ts, min(FRAME_WAIT_S, max(0.0, deadline - now())))
+                if img is None:
+                    stop("no fresh frame")
+                    break
+                last_ts, out["frames"] = ts, out["frames"] + 1
+                reason = why_stop()
+                if reason:
+                    stop(reason)
+                    break
+                if not on_digsite(img):
+                    stop("the Digsite tab is not showing")
+                    break
+                hits = find(img)
+                # A cell that is clear again after its cooldown had its
+                # crosshair taken: forget the tap, so a crosshair that spawns
+                # there later is a new one and not a "miss" of the old tap.
+                # Without this a long session blacklists its own grid.
+                here = {(h.col, h.row) for h in hits}
+                for cell in [c for c in tapped_at
+                             if c not in here and ts - tapped_at[c] >= CELL_COOLDOWN_S]:
+                    del tapped_at[cell]
+                    misses.pop(cell, None)
+                for hit in hits:
+                    if now() - ts > TAP_WINDOW_S:
+                        break               # this frame is too old to prove the screen now
+                    reason = why_stop()
+                    if reason:
+                        stop(reason)
+                        break
+                    cell = (hit.col, hit.row)
+                    if misses.get(cell, 0) >= MAX_CELL_MISSES:
+                        continue
+                    since = ts - tapped_at.get(cell, 0.0)
+                    if cell in tapped_at and since < CELL_COOLDOWN_S:
+                        continue
+                    if cell in tapped_at:       # still there a cooldown later: the tap did nothing
+                        misses[cell] = misses.get(cell, 0) + 1
+                        out["missed"] += 1
+                        if misses[cell] >= MAX_CELL_MISSES:
+                            out["blacklisted"].append(f"{hit.x},{hit.y}")
+                            log(f"[XHAIR] cell ({hit.x}, {hit.y}) kept its crosshair "
+                                f"{MAX_CELL_MISSES} times: leaving it alone")
+                            continue
+                    if not tap(hit.x, hit.y, name="arch_crosshair"):
+                        stop("the tap failed")   # the input is broken: do not keep firing
+                        break
+                    out["seen"] += 1
+                    tapped_at[cell] = now()
+                    out["taps"] += 1
+                    log(f"[XHAIR] tap tapped at ({hit.x}, {hit.y}) cell {cell} {hit.px} px: "
+                        f"frame captured {ts:.3f}, tap sent +{now() - ts:.3f}s")
+                if out["ended"]:
+                    break
+    except SessionError as exc:
+        stop(str(exc))
+    finally:
+        out["seconds"] = round(now() - start, 1)
+        from features import ui_nav
+        try:
+            out["ended_on"] = ui_nav.back_to_mine(screen, tap, sleep, log)
+        except Exception as exc:                        # never leave the bot in a menu silently
+            out["ended_on"] = f"error: {type(exc).__name__}: {exc}"
+        log(f"[XHAIR] done: {out['taps']} tap(s) on {out['seen']} crosshair(s) in "
+            f"{out['seconds']:.0f}s, {out['frames']} frame(s), {out['missed']} missed "
+            f"-> {out['ended']} (on {out['ended_on']})")
+    return out
