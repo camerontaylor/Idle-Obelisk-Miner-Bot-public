@@ -131,7 +131,7 @@ def _summary(now):
         text += "; XP predictor never due"
     try:  # last readings before the prestige (pickaxe, contracts, bombs, gems)
         from features import metrics
-        extra = metrics.summary(_SUMMARY_METRICS)
+        extra = metrics.summary(_SUMMARY_METRICS, since=start, now=now)
         if extra:
             text += "; at prestige: " + extra
     except Exception:
