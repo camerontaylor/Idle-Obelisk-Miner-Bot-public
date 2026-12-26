@@ -192,6 +192,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
 
+### Agent jobs: a cancelled job no longer sends one more tap
+
+- Problem: cancel and the time limit were checked before a step looked for its
+  place, not before the tap itself. `expect` added a 0.15 s wait in between, so
+  a job cancelled there still tapped (found by CodeRabbit).
+- Every tap a step sends now checks first. The return to the mine is unchanged.
+
 ### Agent jobs: two jobs can no longer share an id
 
 - Problem: a job id ends in three random hex digits, so two jobs in the same

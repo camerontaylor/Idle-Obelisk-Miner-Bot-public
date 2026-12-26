@@ -337,8 +337,9 @@ def crop(ref, rect):
                 "crop_png": _crop_png(img, roi)}
 
 
-def _dry_source_image(ref, frames):
-    """Load an earlier job's capture once, refusing an ambiguous name."""
+def _dry_source_image(ref, frames, decode=True):
+    """Load an earlier job's capture once, refusing an ambiguous name.
+    Without `decode` only the reference is checked, and None is returned."""
     job_id, _, name = ref.partition("/")
     data = agent_jobs.result(job_id)
     if data:
@@ -351,6 +352,9 @@ def _dry_source_image(ref, frames):
             raise agent_jobs.JobStop(
                 f"capture: '{name}' matches more than one capture ({files}); "
                 "use the file name instead")
+    if not decode:
+        agent_jobs._capture_file(ref, "")
+        return None
     return agent_jobs._capture_frame(ref, "", frames)
 
 
@@ -418,7 +422,9 @@ def _dry_run(job):
                             f"no capture '{source}' to cut the rectangle from")
             return
         try:
-            frame = _dry_source_image(source, frames)
+            # Past the cap every check below is skipped, so nothing is decoded.
+            frame = _dry_source_image(source, frames,
+                                      decode=check_count[0] < MAX_DRY_RUN_CHECKS)
         except agent_jobs.JobStop as exc:
             add_problem(step_no, str(exc))
             return
