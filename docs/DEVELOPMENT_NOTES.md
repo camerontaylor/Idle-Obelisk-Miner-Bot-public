@@ -102,15 +102,21 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   known; read as gilded by the frame); f031 showed "Gilded Tier 1 Epic Arch
   Card" (the fourth card) and f032 "Polychrome Tier 1 Dirt Arch Card" (the first).
 
-**The card levels `arch_read` saves are labelled wrongly since the row grew
-(open, found 2026-12-26).** `read_cards` names cards by position (`CARD_X`,
-`CARD_NAMES` in `features/archaeology.py`), but the row now holds 15 cards:
-the slots it calls com1, rare1 and epic1 show Dirt II, Dirt III and Common I.
-It reports no failure. On the 2026-12-26 frame the levels still came out right
-(all rainbow) by coincidence. `tools/arch_optimizer.py` ignores these values
-unless `--game-cards` is passed; do not pass it, and check a level against a
-capture before using it. The fix, naming cards by their art, is planned in
-Agent Jobs v2.
+**Archaeology cards are named by their art (2026-12-26).** `read_cards` used to
+name the first four slots by position, which went wrong without any failure when
+the row grew to 15 cards. Reads saved before the change have no
+`cards_named_by_art` field, and `tools/arch_optimizer.py --game-cards` refuses
+them. What was learned about the tiles:
+
+- The sprite and its tier numeral are drawn the same at gold and rainbow; only
+  the frame and background change. So a card is compared on the sprite's own
+  pixels. Grey matching of the whole art window cannot work: the right card
+  scored as low as 0.73 and a wrong one as high as 0.89.
+- **Not seen yet: a card at silver and at another level.** If such a card is
+  reported "not identified", silver draws the sprite differently: add that
+  frame to `tools/cut_arch_cards.py`.
+- A new card needs one labelled frame in that tool, a new cut and a bot restart
+  (the templates are cached).
 
 ### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
 

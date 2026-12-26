@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Archaeology: cards are named by their art, not their position
+
+* **Problem.** `read_cards` named the first four slots dirt1, com1, rare1 and
+  epic1. Since the row grew to 15 cards those slots show dirt1, dirt2, dirt3
+  and com1, and no failure was reported.
+* **Change.** Every card in the section is named by comparing the sprite's own
+  pixels with 15 templates (`images/workflows/archaeology/cards/`, cut by
+  `tools/cut_arch_cards.py`); the level still comes from the frame colour, so a
+  card keeps its name when it is gilded. A card that is not clearly one name is
+  reported with its two nearest names, never guessed. `arch_read` now scrolls
+  on until the whole section is visible (same limit of 8 drags, no taps), so a
+  read may hold the action lock a little longer. `arch_optimizer --game-cards`
+  refuses reads saved before this change.
+* **Verified.** Rows of 4, 13 and 15 cards read exactly; `rare3` was inserted
+  into the middle of the 13-card row later, and that frame's test fails if
+  cards are named by position. Held out (templates cut without one kind of row,
+  then tried on it): right card at least 0.777, wrong card at most 0.735, limit
+  0.76, no wrong name. Nine live captures not used for cutting read exactly.
+  `tests.test_archaeology`, `tests.test_arch_plan`, `tests.test_arch_optimizer`
+  OK. No live `arch_read` yet; needs a bot restart.
+* **Not covered.** No card has been seen at silver and at another level.
+
 ### Text reader: `read_text` finds the label box and reports doubtful letters
 
 * **Problem.** `core/mono_text.py` measures ink against the median brightness

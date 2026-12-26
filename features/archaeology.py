@@ -15,9 +15,10 @@ The way (frames in tests/data/archaeology/, recorded 2026-12-20, v2.2.64):
   the five stat panels (Strength .. Luck); then the gem rows (blue cards), the
   fragment rows (brown cards) and "Highest Stage N To Unlock" rows (locked).
   Maxed rows are hidden (row 9 Flat Damage +1 at 25/25 since 2026-12-13);
-  -> main menu -> "Cards" tile (167,550) -> the Archaeology card row, the
-  last section of the Cards page: dirt, common, rare, epic (tier 1), read by
-  the card frame (silver 1, gold 2, rainbow 3).
+  -> main menu -> "Cards" tile (167,550) -> the Archaeology card section of
+  the Cards page: 15 cards in uneven groups (Dirt, Common and Rare have
+  three tiers, Epic, Legendary and Mythic two), named by their art
+  (read_cards) and read by the card frame (silver 1, gold 2, rainbow 3).
 
 What it never touches: the stat "-"/"+" buttons, any cost/buy button, the
 Digsite, Idols and locked tabs, Card Odds, Combine and the cards themselves.
@@ -40,6 +41,7 @@ import numpy as np
 
 from config.json_store import atomic_write_json
 from core import mono_text
+from core.image_io import read_image
 from features import floors, ui_nav
 
 TPL = "workflows/archaeology/"
@@ -90,10 +92,19 @@ POPUP_COLUMNS = ((98, 220, 447, 745), (484, 220, 845, 745))
 HEADER_X = (247, 394, 541, 689)
 HEADER_ROWS = ((115, 150), (165, 200))
 HEADER_NAMES = (("common", "rare", "epic", "legendary"), ("slot5", "slot6", "slot7", "slot8"))
-CARD_X = (80, 163, 247, 330)            # left edges of the four Archaeology cards
 CARD_W, CARD_H = 73, 106
-CARD_DY = 77                            # card top below the section title's top
-CARD_NAMES = ("dirt1", "com1", "rare1", "epic1")
+CARD_DY = 90                            # card top below the section title's top
+CARD_ROW_DY = 125                       # next card row below the previous one
+CARD_X0, CARD_DX_NUM, CARD_DX_DEN = 80, 667, 8   # x = 80 + round(col * 667 / 8)
+CARD_COLS = 9
+CARD_WINDOW = (8, 10, 66, 64)           # sprite window inside a tile (includes the tier numeral)
+CARD_TPL_DIR = TPL + "cards/"            # <name>.png, cut by tools/cut_arch_cards.py
+CARD_MASK_DIFF = 24                      # sprite mask: difference from the level's median background
+CARD_PIXEL_TOL = 20                      # a template pixel matches within this channel difference
+CARD_MIN_SCORE = 0.76                    # held out: right min 0.777, wrong max 0.735 (read_cards)
+CARD_MIN_LEAD = 0.10                     # held out: smallest right-over-second margin 0.133
+CARD_FRAME_VAL = 120                     # tile test: left frame strip mean V (real 153.8-232.3, empty 4.5-85.8)
+CARD_ROW_CUT_OFF = "cards: Archaeology row cut off"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = BASE_DIR / "temp" / "archaeology"
@@ -432,13 +443,52 @@ def read_split(img):
     return (split if len(split) == len(STATS) else None), (int(unspent) if unspent is not None else None), failed
 
 
+def _card_region(img, x, top):
+    """The template window plus a 1 px margin for the +/-1 px shift search."""
+    x1, y1, x2, y2 = CARD_WINDOW
+    return img[top + y1 - 1:top + y2 + 1, x + x1 - 1:x + x2 + 1]
+
+
+def _card_score(rgb, mask, region):
+    """Share of reference-sprite pixels whose largest channel difference is
+    at most CARD_PIXEL_TOL, best over shifts of -1..1 px in both axes."""
+    h, w = mask.shape
+    if region.shape[:2] != (h + 2, w + 2):
+        return 0.0
+    ys, xs = np.where(mask)
+    if not len(ys):
+        return 0.0
+    ref = rgb[ys, xs].astype(np.int16)
+    best = 0.0
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            cand = region[1 + dy:1 + dy + h, 1 + dx:1 + dx + w][ys, xs].astype(np.int16)
+            score = float((np.abs(ref - cand).max(axis=1) <= CARD_PIXEL_TOL).mean())
+            if score > best:
+                best = score
+    return best
+
+
+def _card_present(img, x, top):
+    """A real card tile has a bright left frame strip; empty cells are dark.
+    Measured over all labelled fixtures: real strip mean V 153.8-232.3,
+    empty 4.5-85.8, so CARD_FRAME_VAL 120 sits in the gap."""
+    strip = img[top + 15:top + 90, x + 1:x + 5]
+    if strip.size == 0:
+        return False
+    return float(strip.max(axis=2).mean()) >= CARD_FRAME_VAL
+
+
 def card_level(img, x, top):
-    """1 (silver), 2 (gold), 3 (rainbow) or None from a card's left frame."""
+    """1 (silver), 2 (gold), 3 (rainbow) or None from a card's left frame;
+    None when no tile is present (empty cells used to answer 3 on dark art)."""
     strip = img[top + 15:top + 90, x + 1:x + 5]
     if strip.size == 0:
         return None
     hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(float)
     hue_std, sat, val = float(hsv[:, 0].std()), float(hsv[:, 1].mean()), float(hsv[:, 2].mean())
+    if val < CARD_FRAME_VAL:
+        return None
     if sat < 60 and val > 170:
         return 1
     # Gold: nearly every saturated pixel in the gold hue band. A share, not
@@ -453,21 +503,139 @@ def card_level(img, x, top):
     return None
 
 
+# Card templates are cached on first use: a new file in
+# images/workflows/archaeology/cards/ needs a bot restart.
+_CARD_TEMPLATES = None
+
+
+def _card_templates():
+    """{name: (BGR rgb, bool mask)} loaded from CARD_TPL_DIR, cached."""
+    global _CARD_TEMPLATES
+    if _CARD_TEMPLATES is None:
+        folder = Path(BASE_DIR) / "images" / CARD_TPL_DIR
+        out = {}
+        for path in sorted(folder.glob("*.png")):
+            img = read_image(str(path), cv2.IMREAD_UNCHANGED)
+            if img is None or img.ndim != 3 or img.shape[2] != 4:
+                continue
+            mask = img[:, :, 3] > 0
+            if mask.any():
+                out[path.stem] = (img[:, :, :3].copy(), mask)
+        _CARD_TEMPLATES = out
+    return _CARD_TEMPLATES
+
+
 def read_cards(img):
     """({card: level}, [failed]) from a Cards page frame showing the whole
-    Archaeology row, or (None, [reason])."""
+    Archaeology section, or (None, [reason]).
+
+    Cards are identified by their art, not by position. Templates are cached
+    on first use, so a new template file needs a bot restart. Templates are one PNG
+    per card under images/workflows/archaeology/cards/, cut by
+    tools/cut_arch_cards.py: the 58 x 54 window (tile x 8-66, y 10-64, the
+    tier numeral included) with alpha marking the sprite's own pixels. A tile
+    scores as the share of the template's sprite pixels whose largest channel
+    difference from the tile is at most 20, best over shifts of -1..1 px in
+    both axes. Across the labelled 4-, 13- and 15-card rows the right card
+    scored 0.822-1.000, any wrong card at most 0.729, and the smallest lead
+    over the second best 0.174. Those frames also made the templates, so the
+    thresholds come from the harder test: templates cut without one kind of
+    row, then tried on it. There the right card scored at least 0.777 (leg1 at
+    a level its template had not seen), a wrong one at most 0.735, with a lead
+    of at least 0.133; CARD_MIN_SCORE 0.76 and CARD_MIN_LEAD 0.10 sit in those
+    gaps. The first is only 0.042 wide. The guard against naming by position
+    is the test on cards_arch_13_cards.png: rare3 was inserted into the middle
+    of that row later. A tile without a template, below the score or too
+    close to another card is reported in failed, never in the dict. Two
+    tiles with the same name are both reported and neither kept.
+
+    Geometry (900 x 1600): tiles 73 x 106, nine per row,
+    x = 80 + round(col * 667 / 8), rows 125 px apart, the first row 90 px
+    below the matched section label's top. An empty cell is not a card: the
+    left frame strip's mean V is 153.8-232.3 on real tiles and 4.5-85.8 on
+    empty cells across the fixtures, so CARD_FRAME_VAL 120 separates them.
+    The first non-card cell ends the section; a card after it in the same row
+    is reported, so a tile that looks empty cannot hide the rest. The first row cut off and a
+    full last row whose next row would lie below VIEW_BOTTOM both return
+    (None, ["cards: Archaeology row cut off"]) so the caller scrolls on.
+
+    Not tested: the silver direction. No card has been seen at silver and
+    at another level; every measured level change is between gold and
+    rainbow (com1, epic1, dirt3, leg1), and the rule assumes the sprite is
+    drawn the same at every level. What would falsify it is silver drawing
+    the sprite itself differently (size, inset or colours), not just the
+    frame. Indirect evidence against that, measured on
+    cards_arch_section.png: the tier numerals of silver cards sit in the
+    same place and size as on gold and rainbow (same pixels 0.86-0.92, best
+    shift 0 or 1 px, which is the column rounding). That covers the numeral,
+    not the sprite.
+    """
     m = _find(img, CARDS_LABEL_TPL, CARDS_LABEL_ROI, CARDS_LABEL_THRESHOLD)
     if not m["found"]:
         return None, ["cards: Archaeology row not visible"]
     top = m["y"] + CARD_DY
     if top + CARD_H > VIEW_BOTTOM:
-        return None, ["cards: Archaeology row cut off"]
+        return None, [CARD_ROW_CUT_OFF]
+    templates = _card_templates()
+    ordered = sorted(templates.items())
+    cells = []
+    row = 0
+    while True:
+        y = top + row * CARD_ROW_DY
+        full = True
+        for col in range(CARD_COLS):
+            x = CARD_X0 + round(col * CARD_DX_NUM / CARD_DX_DEN)
+            if not _card_present(img, x, y):
+                full = False
+                later = [c for c in range(col + 1, CARD_COLS)
+                         if _card_present(img, CARD_X0 + round(c * CARD_DX_NUM / CARD_DX_DEN), y)]
+                if later:
+                    n = row * CARD_COLS + col + 1
+                    cells.append({"n": n, "name": None, "level": None,
+                                  "failed": f"card {n}: looks empty, but {len(later)} card(s) "
+                                            "follow it in the row and were not read"})
+                break
+            n = row * CARD_COLS + col + 1
+            region = _card_region(img, x, y)
+            scores = [(name, _card_score(rgb, mask, region)) for name, (rgb, mask) in ordered]
+            scores.sort(key=lambda kv: (-kv[1], kv[0]))
+            if not scores:
+                cells.append({"n": n, "name": None, "level": None,
+                              "failed": f"card {n}: not identified (no card templates)"})
+                continue
+            name, score = scores[0]
+            second = scores[1][1] if len(scores) > 1 else 0.0
+            if score < CARD_MIN_SCORE or score - second < CARD_MIN_LEAD:
+                msg = f"card {n}: not identified (nearest {name} {score:.2f}"
+                if len(scores) > 1:
+                    msg += f", then {scores[1][0]} {second:.2f}"
+                cells.append({"n": n, "name": None, "level": None, "failed": msg + ")"})
+                continue
+            level = card_level(img, x, y)
+            if level is None:
+                cells.append({"n": n, "name": None, "level": None,
+                              "failed": f"card {n}: {name} frame colour not recognised"})
+                continue
+            cells.append({"n": n, "name": name, "level": level, "failed": None})
+        if not full:
+            break
+        next_y = y + CARD_ROW_DY
+        if next_y + CARD_H > VIEW_BOTTOM:
+            return None, [CARD_ROW_CUT_OFF]
+        row += 1
+    counts = {}
+    for c in cells:
+        if c["name"]:
+            counts[c["name"]] = counts.get(c["name"], 0) + 1
     out, failed = {}, []
-    for x, name in zip(CARD_X, CARD_NAMES):
-        level = card_level(img, x, top)
-        out[name] = level
-        if level is None:
-            failed.append(f"card {name}: frame colour not recognised (missing card?)")
+    for c in cells:
+        if c["failed"]:
+            failed.append(c["failed"])
+        elif counts[c["name"]] > 1:
+            others = [str(o["n"]) for o in cells if o["name"] == c["name"] and o is not c]
+            failed.append(f"card {c['n']}: duplicate {c['name']} (also card {', '.join(others)})")
+        else:
+            out[c["name"]] = c["level"]
     return out, failed
 
 
@@ -697,7 +865,7 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
     (data["frames_dir"], see save_frames)."""
     when = now if now is not None else time.time()
     data = {"version": 1, "read_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when)), "ts": when,
-            "complete": False, "failed": [], "popup": {}, "popup_text": {}, "split": None,
+            "cards_named_by_art": True, "complete": False, "failed": [], "popup": {}, "popup_text": {}, "split": None,
             "stat_points_unspent": None, "rows": [], "locked_stages": [], "fragments": {}, "cards": None,
             "frames_dir": None, "_frames": [], "_unknown_glyph": False}
     result = {"ok": False, "path": None, "data": data, "error": None, "ended_on": None}

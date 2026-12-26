@@ -15,13 +15,19 @@ os.environ.setdefault("OBELISK_NO_DEVICE", "1")
 from features import archaeology as arch  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data" / "archaeology"
+AGENT_DATA = Path(__file__).resolve().parent / "data" / "agent_jobs"
 MINE = Path(__file__).resolve().parent / "data" / "stats_export" / "mine.png"
 _frames = {}
 
 
 def frame(name):
     if name not in _frames:
-        path = MINE if name == "mine" else DATA / f"{name}.png"
+        if name == "mine":
+            path = MINE
+        else:
+            path = DATA / f"{name}.png"
+            if not path.exists():
+                path = AGENT_DATA / f"{name}.png"
         img = cv2.imread(str(path))
         assert img is not None, name
         _frames[name] = img
@@ -35,6 +41,36 @@ POPUP = {"arch_level": 44, "highest_stage": 15, "max_stamina": 170, "current_sta
          "exp_mod_gain": 3, "loot_mod_chance": 9.75, "loot_mod_gain": 5, "speed_mod_chance": 4.80,
          "speed_mod_gain": 10, "speed_mod_atk_rate": 2, "stamina_mod_chance": 5.25, "stamina_mod_gain": 5}
 LEVELS = {3: (1, 48), 4: (0, 25), 5: (3, 25), 20: (16, 25), 21: (14, 20), 22: (1, 10), 23: (2, 5)}
+
+CARD_LEVELS_15 = {
+    "dirt1": 3, "dirt2": 3, "dirt3": 3,
+    "com1": 3, "com2": 2, "com3": 2,
+    "rare1": 3, "rare2": 1, "rare3": 1,
+    "epic1": 3, "epic2": 1,
+    "leg1": 3, "leg2": 1,
+    "myth1": 2, "myth2": 1,
+}
+CARD_LEVELS_13 = {
+    "dirt1": 3, "dirt2": 3, "dirt3": 2,
+    "com1": 3, "com2": 2, "com3": 2,
+    "rare1": 3, "rare2": 1,
+    "epic1": 3, "epic2": 1,
+    "leg1": 2, "leg2": 1,
+    "myth1": 2,
+}
+CARD_LEVELS_4 = {"dirt1": 3, "com1": 2, "rare1": 3, "epic1": 2}
+CARD_FRAMES_15 = ("cards_arch_section", "cards_arch_section_low", "cards_refused_ambiguous_rect",
+                  "cards_tooltip_leg1_polychrome", "cards_tooltip_leg2_standard",
+                  "cards_tooltip_myth2_standard")
+
+
+def card_top(img):
+    m = arch._find(img, arch.CARDS_LABEL_TPL, arch.CARDS_LABEL_ROI, arch.CARDS_LABEL_THRESHOLD)
+    return m["y"] + arch.CARD_DY
+
+
+def card_x(col):
+    return arch.CARD_X0 + round(col * arch.CARD_DX_NUM / arch.CARD_DX_DEN)
 
 
 class ReaderTests(unittest.TestCase):
@@ -130,10 +166,122 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(cards, {"dirt1": 3, "com1": 2, "rare1": 3, "epic1": 2})
         cards, failed = arch.read_cards(frame("cards_mid"))
         self.assertIsNone(cards)
+        self.assertEqual(failed, ["cards: Archaeology row cut off"])
         # a gold card with a few stray blue pixels in its frame strip (2026-12-21)
         cards, failed = arch.read_cards(frame("cards_gold_stray"))
         self.assertEqual(failed, [])
         self.assertEqual(cards, {"dirt1": 3, "com1": 2, "rare1": 3, "epic1": 2})
+        cards, failed = arch.read_cards(frame("upgrades_open"))
+        self.assertEqual((cards, failed), (None, ["cards: Archaeology row not visible"]))
+
+    def test_cards_name_by_art_on_every_ground_truth_frame(self):
+        for name in CARD_FRAMES_15:
+            cards, failed = arch.read_cards(frame(name))
+            self.assertEqual(failed, [], name)
+            self.assertEqual(cards, CARD_LEVELS_15, name)
+        for name in ("cards_bottom", "cards_gold_stray"):
+            cards, failed = arch.read_cards(frame(name))
+            self.assertEqual(failed, [], name)
+            self.assertEqual(cards, CARD_LEVELS_4, name)
+
+    def test_rare3_inserted_later_guards_names_by_art_not_positions(self):
+        # rare3 did not exist on 2026-12-26 when cards_arch_13_cards.png was
+        # recorded; it was inserted into the middle of the row later. This
+        # frame makes the difference between naming the cards and numbering
+        # their positions observable (the 9th cell here is epic1, not rare3).
+        cards, failed = arch.read_cards(frame("cards_arch_13_cards"))
+        self.assertEqual(failed, [])
+        self.assertEqual(list(cards.items()), list(CARD_LEVELS_13.items()))
+        self.assertNotIn("rare3", cards)
+
+    def test_cards_empty_cells_are_not_cards(self):
+        for name, expected in [(n, CARD_LEVELS_15) for n in CARD_FRAMES_15] + [
+                ("cards_arch_13_cards", CARD_LEVELS_13),
+                ("cards_bottom", CARD_LEVELS_4), ("cards_gold_stray", CARD_LEVELS_4)]:
+            img = frame(name)
+            top = card_top(img)
+            row, col = divmod(len(expected), arch.CARD_COLS)
+            y = top + row * arch.CARD_ROW_DY
+            for c in range(col, arch.CARD_COLS):
+                x = card_x(c)
+                self.assertFalse(arch._card_present(img, x, y), (name, row, c))
+                self.assertIsNone(arch.card_level(img, x, y), (name, row, c))
+
+    def test_cards_full_last_row_cut_off_at_the_view_bottom(self):
+        img = frame("cards_arch_section_low").copy()
+        top = card_top(img)
+        y = top + arch.CARD_ROW_DY
+        src_x = card_x(0)
+        tile = img[y:y + arch.CARD_H, src_x:src_x + arch.CARD_W].copy()
+        for col in (6, 7, 8):
+            x = card_x(col)
+            img[y:y + arch.CARD_H, x:x + arch.CARD_W] = tile
+        cards, failed = arch.read_cards(img)
+        self.assertIsNone(cards)
+        self.assertEqual(failed, ["cards: Archaeology row cut off"])
+
+    def test_cards_pasted_zodiac_tile_is_not_identified_and_later_names_stay(self):
+        img = frame("cards_arch_section").copy()
+        top = card_top(img)
+        zodiac = img[492:492 + arch.CARD_H, 80:80 + arch.CARD_W].copy()
+        self.assertTrue(arch._card_present(img, 80, 492))
+        dst_x, dst_y = card_x(4), top
+        img[dst_y:dst_y + arch.CARD_H, dst_x:dst_x + arch.CARD_W] = zodiac
+        cards, failed = arch.read_cards(img)
+        expected = {k: v for k, v in CARD_LEVELS_15.items() if k != "com2"}
+        self.assertEqual(cards, expected)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("card 5: not identified", failed[0])
+
+    def test_cards_after_a_tile_that_looks_empty_are_reported_not_lost(self):
+        img = frame("cards_arch_section").copy()
+        top = card_top(img)
+        img[top:top + arch.CARD_H, card_x(4):card_x(4) + arch.CARD_W] = 20
+        cards, failed = arch.read_cards(img)
+        self.assertEqual(list(cards), ["dirt1", "dirt2", "dirt3", "com1"])
+        self.assertEqual(len(failed), 1)
+        self.assertIn("card 5: looks empty, but 4 card(s) follow it", failed[0])
+
+    def test_cards_duplicate_art_reports_both_cells(self):
+        img = frame("cards_arch_section").copy()
+        top = card_top(img)
+        y0 = top
+        tile = img[y0:y0 + arch.CARD_H, card_x(0):card_x(0) + arch.CARD_W].copy()
+        x6, y1 = card_x(6), top + arch.CARD_ROW_DY
+        img[y1:y1 + arch.CARD_H, x6:x6 + arch.CARD_W] = tile
+        cards, failed = arch.read_cards(img)
+        self.assertEqual(cards, {k: v for k, v in CARD_LEVELS_15.items() if k != "dirt1"})
+        self.assertEqual(len(failed), 2)
+        self.assertIn("card 1: duplicate dirt1", failed[0])
+        self.assertIn("card 16: duplicate dirt1", failed[1])
+
+    def test_cards_a_tie_with_another_template_is_not_named(self):
+        base = arch._card_templates()
+        rgb, mask = base["dirt1"]
+        with_extra = dict(base)
+        with_extra["dirt1_copy"] = (rgb.copy(), mask.copy())
+        with mock.patch.object(arch, "_CARD_TEMPLATES", with_extra):
+            cards, failed = arch.read_cards(frame("cards_arch_section"))
+        self.assertEqual(cards, {k: v for k, v in CARD_LEVELS_15.items() if k != "dirt1"})
+        self.assertEqual(failed, ["card 1: not identified (nearest dirt1 1.00, then dirt1_copy 1.00)"])
+
+    def test_cards_leave_one_template_out_reports_only_that_card(self):
+        base = arch._card_templates()
+        self.assertEqual(sorted(base), sorted(CARD_LEVELS_15))
+        rows = (("cards_arch_section", CARD_LEVELS_15), ("cards_arch_13_cards", CARD_LEVELS_13))
+        for missing in CARD_LEVELS_15:
+            reduced = {k: v for k, v in base.items() if k != missing}
+            for name, levels in rows:
+                with mock.patch.object(arch, "_CARD_TEMPLATES", reduced):
+                    cards, failed = arch.read_cards(frame(name))
+                self.assertEqual(cards, {k: v for k, v in levels.items() if k != missing},
+                                 (missing, name))
+                if missing in levels:
+                    n = list(levels).index(missing) + 1
+                    self.assertEqual(len(failed), 1, (missing, name, failed))
+                    self.assertIn(f"card {n}: not identified", failed[0], (missing, name))
+                else:
+                    self.assertEqual(failed, [], (missing, name))
 
     def test_identify(self):
         self.assertEqual(arch.identify("gem", "Max Stamina +2, Stamina Mod Chance +0.05%"), (3, False))
@@ -353,6 +501,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual((data["arch_level"], data["highest_stage"]), (44, 15))
         self.assertEqual(data["split"], {"Str": 3, "Agi": 2, "Per": 18, "Int": 0, "Luck": 21})
         self.assertEqual(data["cards"], {"dirt1": 3, "com1": 2, "rare1": 3, "epic1": 2})
+        self.assertTrue(data["cards_named_by_art"])
         self.assertEqual(data["fragments"]["common"], 90.03)
         self.assertEqual(data["locked_stages"], [17])
         engine = {int(k): v for k, v in data["engine_upgrades"].items()}
