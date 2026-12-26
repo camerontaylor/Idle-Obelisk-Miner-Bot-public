@@ -98,7 +98,8 @@ CARD_ROW_DY = 125                       # next card row below the previous one
 CARD_X0, CARD_DX_NUM, CARD_DX_DEN = 80, 667, 8   # x = 80 + round(col * 667 / 8)
 CARD_COLS = 9
 CARD_WINDOW = (8, 10, 66, 64)           # sprite window inside a tile (includes the tier numeral)
-CARD_TPL_DIR = TPL + "cards/"            # <name>.png, cut by tools/cut_arch_cards.py
+CARD_TPL_DIR = TPL + "cards/"            # card_<name>.png, cut by tools/cut_arch_cards.py
+CARD_TPL_PREFIX = "card_"                # Windows reserves com1..com9: git cannot check out com1.png there
 CARD_MASK_DIFF = 24                      # sprite mask: difference from the level's median background
 CARD_PIXEL_TOL = 20                      # a template pixel matches within this channel difference
 CARD_MIN_SCORE = 0.76                    # held out: right min 0.777, wrong max 0.735 (read_cards)
@@ -514,13 +515,13 @@ def _card_templates():
     if _CARD_TEMPLATES is None:
         folder = Path(BASE_DIR) / "images" / CARD_TPL_DIR
         out = {}
-        for path in sorted(folder.glob("*.png")):
+        for path in sorted(folder.glob(f"{CARD_TPL_PREFIX}*.png")):
             img = read_image(str(path), cv2.IMREAD_UNCHANGED)
             if img is None or img.ndim != 3 or img.shape[2] != 4:
                 continue
             mask = img[:, :, 3] > 0
             if mask.any():
-                out[path.stem] = (img[:, :, :3].copy(), mask)
+                out[path.stem[len(CARD_TPL_PREFIX):]] = (img[:, :, :3].copy(), mask)
         _CARD_TEMPLATES = out
     return _CARD_TEMPLATES
 

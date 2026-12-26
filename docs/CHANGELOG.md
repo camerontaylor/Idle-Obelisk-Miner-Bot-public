@@ -18,13 +18,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   epic1. Since the row grew to 15 cards those slots show dirt1, dirt2, dirt3
   and com1, and no failure was reported.
 * **Change.** Every card in the section is named by comparing the sprite's own
-  pixels with 15 templates (`images/workflows/archaeology/cards/`, cut by
+  pixels with 15 templates (`images/workflows/archaeology/cards/card_<name>.png`, cut by
   `tools/cut_arch_cards.py`); the level still comes from the frame colour, so a
   card keeps its name when it is gilded. A card that is not clearly one name is
   reported with its two nearest names, never guessed. `arch_read` now scrolls
   on until the whole section is visible (same limit of 8 drags, no taps), so a
   read may hold the action lock a little longer. `arch_optimizer --game-cards`
   refuses reads saved before this change.
+  The files carry a `card_` prefix because Windows reserves `com1`: git there
+  refuses the whole checkout. `tests/test_file_names.py` checks every tracked
+  path for this.
 * **Verified.** Rows of 4, 13 and 15 cards read exactly; `rare3` was inserted
   into the middle of the 13-card row later, and that frame's test fails if
   cards are named by position. Held out (templates cut without one kind of row,

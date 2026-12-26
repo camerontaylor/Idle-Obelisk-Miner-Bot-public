@@ -6,7 +6,7 @@ every labelled occurrence the sprite window (tile x 8-66, y 10-64, numeral
 included) is compared with the median window of its level across all labelled
 cards (gold cards occur in the 4-, 13- and 15-card rows); pixels differing by
 more than CARD_MASK_DIFF are the sprite's own pixels. One PNG per card is saved
-to images/workflows/archaeology/cards/<name>.png with an alpha mask marking
+to images/workflows/archaeology/cards/card_<name>.png with an alpha mask marking
 pixels present on every occurrence (background and frame change, the sprite
 does not). A provenance.tsv beside them records file, frame, rect and cut_on.
 
@@ -132,11 +132,13 @@ def cut():
         rgb = np.median(np.stack([o["win"] for o in occurrences]).astype(np.float32), axis=0)
         rgb = np.round(rgb).astype(np.uint8)
         out = np.dstack([rgb, np.where(mask, 255, 0).astype(np.uint8)])
-        cv2.imwrite(str(TPL_DIR / f"{name}.png"), out)
+        file = f"{arch.CARD_TPL_PREFIX}{name}.png"
+        if not cv2.imwrite(str(TPL_DIR / file), out):
+            raise SystemExit(f"could not write {TPL_DIR / file}")
         ref = occurrences[0]
         x1, y1, x2, y2 = ref["rect"]
-        provenance.append(f"{name}.png\t{ref['frame']}\t{x1},{y1},{x2},{y2}\t{today}")
-        print(f"{name}.png: {int(mask.sum())} sprite pixel(s) from {ref['frame']} "
+        provenance.append(f"{file}\t{ref['frame']}\t{x1},{y1},{x2},{y2}\t{today}")
+        print(f"{file}: {int(mask.sum())} sprite pixel(s) from {ref['frame']} "
               f"({len(occurrences)} labelled occurrence(s))")
     (TPL_DIR / "provenance.tsv").write_text("\n".join(provenance) + "\n")
     print(f"{len(by_name)} card template(s) written to {TPL_DIR}")
