@@ -61,7 +61,34 @@ Local, unversioned changes (`config/user_workflows.json`,
   tentatively. Two stale comments fixed in the same place: the stage 22-26
   rows are not all "never seen in game" (row 36 has been read; 33 and 35 have
   not), and the account's highest stage is 49, not 47.
-- Verified: 177 tests in `tests.test_archaeology`, `tests.test_arch_plan` and
+- **Two rows were missing from every read in silence, and one was then
+  assumed maxed.** `find_panels` needs two narrow strips to be pure panel
+  colour on every line of a panel; rows 38 and 39 have the longest
+  descriptions in the list and the text reaches into them, breaking the run of
+  lines so the panel measured short and was dropped. Row 39 was then "not
+  seen" and `engine_upgrades` assumed it maxed at 20/20, while the game shows
+  **3/20** - which is what made the stats popup contradict the read
+  (instacharge 3.90% is 3 levels, not 20). Found by the agent-jobs session in
+  the saved frames of the 20:29:33 read.
+- The fix closes a break of up to `PANEL_GAP` (24) lines in the strip mask
+  before measuring the panel; the longest measured intrusion is 18 lines and a
+  true gap between panels is 55-70, so two panels cannot merge, and `PANEL_H`
+  still bounds the run. Row 38 was also missing from `ROWS` entirely, and row
+  39's leading "A" had no matching large-font template; both added, with
+  `tests/data/archaeology/upgrades_s49.png` as a labelled fixture. The frame
+  now reads rows 37, 38, 39, 42, 43 at 11, 3, 3, 0, 0, all definite.
+- **The guard, which matters more than the fix:** a lost panel used to be
+  silent. `read_rows` now reports the gap between the panels either side of a
+  missing one as an unidentified row, so `engine_upgrades` infers nothing from
+  absence while one is outstanding - the same rule that already covers a row
+  whose text does not match. With the old behaviour reproduced, `assumed_max`
+  is empty instead of wrongly holding row 39.
+- Consequence for the stat work: with row 39 at 3 rather than 20, the fragment
+  rates are about 10% higher, the mean stage about 2.7 lower, and no split
+  passes stage 49. `arch_apply` was checked and never consumed `assumed_max`:
+  it buys only rows it sees with a level, so the bug blocked buying rows 38
+  and 39 rather than mis-buying anything.
+- Verified: 179 tests in `tests.test_archaeology`, `tests.test_arch_plan` and
   `tests.test_arch_optimizer` pass. Each of the three fixes was reverted in
   turn and the matching test went red. Not yet run against a live read.
 

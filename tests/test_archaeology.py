@@ -424,6 +424,34 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual((engine[30], engine[31]), (20, 10))
         self.assertIn(30, assumed)
 
+    def test_upgrades_s49_reads_the_two_rows_the_strips_used_to_lose(self):
+        # Rows 38 and 39 have the longest descriptions in the list, and the
+        # text reaches into the two colour strips find_panels needs. That broke
+        # the run of panel lines, the panel measured short and was dropped, and
+        # every read silently missed both rows - after which engine_upgrades
+        # assumed row 39 was maxed at 20/20 while the game showed 3/20.
+        rows = arch.read_rows(frame("upgrades_s49"))
+        self.assertEqual([r["row"] for r in rows], [37, 38, 39, 42, 43])
+        self.assertEqual([r["level"] for r in rows], [11, 3, 3, 0, 0])
+        self.assertEqual([r["tentative"] for r in rows], [False] * 5)
+
+    def test_a_gap_in_the_list_blocks_every_assumption(self):
+        # The guard, not the fix: if the strips lose a panel again, the gap
+        # between the panels either side of it is reported as an unidentified
+        # row, so nothing is inferred from absence.
+        img = frame("upgrades_s49")
+        gap = arch.PANEL_GAP
+        try:
+            arch.PANEL_GAP = 0                      # reproduce the old behaviour
+            rows = arch.read_rows(img)
+        finally:
+            arch.PANEL_GAP = gap
+        missed = [r for r in rows if r.get("missed")]
+        self.assertEqual(len(missed), 2)
+        self.assertTrue(all("not read" in r["failed"] for r in missed))
+        _engine, assumed, _failed = arch.engine_upgrades(rows, 49)
+        self.assertEqual(assumed, [])
+
     def test_row_36_is_identified_exactly_and_still_falls_back(self):
         # Row 36 matched only by `keys`, so every read reported it tentative.
         # Its wording was read in game on 2026-12-26.

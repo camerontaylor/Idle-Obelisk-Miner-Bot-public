@@ -81,6 +81,16 @@ POPUP_S49_RIGHT = ["Exp Gain: 3.15x", "Fragment Gain: 3.20x", "Exp Mod Chance: 5
 LABELS = {
     "popup_s49": [((98, 220, 447, 745), "small", POPUP_S49_LEFT),
                   ((484, 220, 845, 745), "small", POPUP_S49_RIGHT)],
+    # Stage 49 Upgrades list (2026-12-26 20:29:33 read, list_03). Rows 38 and
+    # 39 are the two whose text reaches into the panel colour strips; row 39's
+    # leading "A" also had no large-font template that matched it.
+    "upgrades_s49": _panel(412, ["Super Crit Chance +0.35%,", "Ultra Crit Chance +1%",
+                                 "+3.85%/+11% > +4.20%/+12%"], "11/20")
+    + _panel(602, ["Exp Mod Gain +0.10x,", "Exp Mod Chance +0.10%",
+                   "+0.30x/+0.30% > +0.40x/+0.40%"], "3/20")
+    + _panel(792, ["Ability Instacharge Ch. +0.30%,", "Maximum Stamina +4",
+                   "+0.90%/+12 > +1.20%/+16"], "3/20")
+    + _panel(982, ["Fragment Gain 1.25x", "+0x > +0.25x"], "0/1"),
     "popup": [((98, 220, 447, 740), "small", POPUP_LEFT), ((484, 220, 845, 740), "small", POPUP_RIGHT)],
     "upgrades_open": _header(("89.90", "76.62", "38.26", "1.51"))
     + _panel(325, ["Max Stamina +2,", "Stamina Mod Chance +0.05%", "+2/+0.05% > +4/+0.10%"], "1/48")

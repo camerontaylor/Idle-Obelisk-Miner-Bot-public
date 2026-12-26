@@ -80,6 +80,10 @@ VIEW_TOP, VIEW_BOTTOM = 214, 1360       # the scrolling list between header and 
 PANEL_BG = (25, 20, 15)                 # description panel (BGR), x 178-640
 LOCKED_BG = (13, 10, 8)                 # "Highest Stage N To Unlock" panel, x 198-702
 PANEL_H = (120, 135)                    # 127 px measured
+PANEL_DY = 190                          # next panel below the previous one
+PANEL_GAP = 24                          # text may break the colour strips for this many lines
+                                        # (longest measured 18, on row 39; a true inter-panel
+                                        # gap is 55-70, so this cannot merge two panels)
 LOCKED_H = (100, 114)                   # 107 px measured
 CARD_KIND_X = 170                       # card body left of the panel: blue = gem, brown = fragment
 STAT_POINTS_ROI = (340, 225, 585, 265)  # "Stat Points: N" when scrolled to the top
@@ -196,6 +200,8 @@ ROWS = (
     # is that all four cap-1 rows were already on screen at stage 44.
     {"row": 37, "kind": "fragment", "text": "SuperCritChance+0.35%,UltraCritChance+1%", "cap": 20,
      "hidden_max": True, "stage": 28},
+    {"row": 38, "kind": "fragment", "text": "ExpModGain+0.10x,ExpModChance+0.10%", "cap": 20,
+     "hidden_max": True, "stage": 30},
     {"row": 39, "kind": "fragment", "text": "AbilityInstachargeCh.+0.30%,MaximumStamina+4", "cap": 20,
      "hidden_max": True, "stage": 32},
     # Rows 42-45 are the four cap-1 "mega" upgrades, one per fragment tier:
@@ -326,13 +332,44 @@ def _colour_rows(img, x1, x2, colour, tol=6):
     return (np.abs(strip - np.array(colour)).max(axis=2) <= tol).all(axis=1)
 
 
+def _close(mask, gap):
+    """`mask` with runs of up to `gap` False lines between two True runs
+    filled in. The panel strips are pure panel colour except where a long
+    description's text reaches into them, and that breaks the run of lines
+    so the panel measures short and is dropped (rows 38 and 39 on
+    2026-12-26: every read missed them in silence). Closing the break
+    restores the panel; `_runs` still enforces PANEL_H, so two real panels
+    cannot be merged - they sit PANEL_DY apart, which leaves a true gap of
+    55-70 lines, far above PANEL_GAP."""
+    out = mask.copy()
+    n, y = len(out), 0
+    while y < n:
+        if not out[y]:
+            y += 1
+            continue
+        end = y + 1
+        while end < n and out[end]:
+            end += 1
+        nxt = end
+        while nxt < n and not out[nxt]:
+            nxt += 1
+        if nxt < n and nxt - end <= gap:
+            out[end:nxt] = True
+            y = end
+        else:
+            y = nxt
+    return out
+
+
 def find_panels(img):
     """[(top, bottom, locked)] of the description panels wholly inside the
     list view, top to bottom."""
     if img is None or img.ndim != 3:
         return []
-    unlocked = _colour_rows(img, 178, 192, PANEL_BG) & _colour_rows(img, 626, 636, PANEL_BG)
-    locked = _colour_rows(img, 200, 212, LOCKED_BG) & _colour_rows(img, 688, 700, LOCKED_BG)
+    unlocked = _close(_colour_rows(img, 178, 192, PANEL_BG)
+                      & _colour_rows(img, 626, 636, PANEL_BG), PANEL_GAP)
+    locked = _close(_colour_rows(img, 200, 212, LOCKED_BG)
+                    & _colour_rows(img, 688, 700, LOCKED_BG), PANEL_GAP)
     out = [(a, b, False) for a, b in _runs(unlocked, *PANEL_H)]
     out += [(a, b, True) for a, b in _runs(locked, *LOCKED_H)]
     # the level box sits 9 px above an unlocked panel; it must be on screen too
@@ -408,7 +445,19 @@ def read_rows(img):
     text, effect, level, max, row, tentative; locked rows as {"top",
     "locked_stage"}."""
     out = []
-    for top, bottom, locked in find_panels(img):
+    panels = find_panels(img)
+    # A panel the strips lose is otherwise silent, and `engine_upgrades` then
+    # assumes the missing row is maxed. Rows sit PANEL_DY apart, so a larger
+    # step between two found panels means rows in between were missed: report
+    # each as an unidentified row, which is exactly what it is, so that
+    # nothing is inferred from absence while one is outstanding.
+    for (top, _b, _l), (nxt, _b2, _l2) in zip(panels, panels[1:]):
+        for n in range(1, round((nxt - top) / PANEL_DY)):
+            out.append({"top": top + n * PANEL_DY, "row": None, "level": None, "max": None,
+                        "text": "", "missed": True,
+                        "failed": f"upgrade panel at {top + n * PANEL_DY} not read "
+                                  "(a gap in the list, not an empty slot)"})
+    for top, bottom, locked in panels:
         if locked:
             text, _ = mono_text.read_line(img, (205, top + 4, 695, bottom - 4), "large")
             m = re.fullmatch(r"HighestStage(\d+)ToUnlock", text.replace(" ", ""))
@@ -1008,7 +1057,9 @@ def finish(data):
     data["highest_stage"] = int(stage) if stage is not None else None
     unidentified = [r for r in data.get("rows", []) if r.get("row") is None]
     for r in unidentified:
-        data["failed"].append(f"unidentified row {r['kind']} {r['text']!r} {r['box']!r}")
+        # a missed panel carries its own message and has no kind or box
+        data["failed"].append(r.get("failed")
+                              or f"unidentified row {r['kind']} {r['text']!r} {r['box']!r}")
     if data.get("rows"):
         engine, assumed, failed = engine_upgrades(data["rows"], data["highest_stage"])
         data["engine_upgrades"] = {str(k): v for k, v in sorted(engine.items())}
