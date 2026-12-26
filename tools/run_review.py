@@ -35,6 +35,9 @@ EVENTS = (
     ("auto_on", re.compile(r"\[FLOOR_AUTO\] floor Auto is on again")),
     ("taps", re.compile(r"\[CATCH\] stars: (\d+) tap")),
     ("super", re.compile(r"\[CATCH\] super-star candidate")),
+    # run_tracker's continuously maintained best_level for the run that just
+    # ENDED, stamped at the new run's start -- i.e. at the ending run's t1.
+    ("run_best", re.compile(r"previous run: best level (\d+) after")),
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 # Lock time that is NOT the bot's own automatic play: an agent job, or any
@@ -209,9 +212,31 @@ def review(data, t0, t1, mode, cap, events=()):
     # continuously maintained `best_level` (the "[RUN] previous run: best
     # level N" log line), which is the figure to quote.
     best = max((v for _, v in levels), default=None)
-    out = [f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
-           f"best sampled level {best:.0f} (a floor; see [RUN] for the peak)"
-           if best else f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"]
+    # An exact invariant, not a tuned threshold: `best` is the maximum of periodic
+    # samples and `tracked` is maintained continuously, so the sample can only be
+    # lower. A sample above it is a misread, and the HUD reader does not always
+    # report one -- on 2026-12-27 02:32:32 it read 197 against a tracked 186 with
+    # no [LEVEL] failure logged. That fed `best - 100`, turning 86 level-ups into
+    # 97 and a below-average run into an above-average one. Say so rather than
+    # swapping silently: the rejected value is what points at the cause, and that
+    # misread sat behind a 2.7 min hole in a 1/min sample series.
+    tracked = next((_num(v) for ts, k, v in events
+                    if k == "run_best" and abs(ts - t1) <= 2 and _num(v) is not None), None)
+    rejected = None
+    if best is not None and tracked is not None and best > tracked:
+        rejected, best = best, tracked
+    if best is None:
+        head = f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"
+    elif rejected is not None:
+        head = (f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
+                f"best level {best:.0f} (tracked)")
+    else:
+        head = (f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
+                f"best sampled level {best:.0f} (a floor; see [RUN] for the peak)")
+    out = [head]
+    if rejected is not None:
+        out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f}"
+                   f" -- sampled value rejected as a misread; figures below use the tracked peak")
     out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")
