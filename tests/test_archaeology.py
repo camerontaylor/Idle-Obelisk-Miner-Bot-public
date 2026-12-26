@@ -455,6 +455,46 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual([r["level"] for r in rows], [11, 3, 3, 0, 0])
         self.assertEqual([r["tentative"] for r in rows], [False] * 5)
 
+    def test_an_aborted_read_does_not_replace_a_good_latest(self):
+        # Live 2026-12-26 23:41:03: a KeyError ended the read and save() then
+        # overwrote a latest.json holding a complete row list with nulls, so
+        # arch_apply, tools/arch_plan.py and the optimizer's --from-game all
+        # got nothing until the next good read.
+        with tempfile.TemporaryDirectory() as tmp:
+            good = {"rows": [{"row": 36, "level": 19}], "popup": {"arch_level": 63}, "failed": []}
+            arch.save(good, now=1, out_dir=tmp)
+            dead = {"rows": [], "popup": {}, "cards": None, "fragments": {},
+                    "failed": ["aborted: KeyError: 'kind'"]}
+            kept = arch.save(dead, now=2, out_dir=tmp)
+            with open(Path(tmp) / "latest.json") as fh:
+                self.assertEqual(json.load(fh)["rows"], good["rows"])   # not overwritten
+            with open(kept) as fh:
+                self.assertIn("aborted", json.load(fh)["failed"][0])     # still saved for diagnosis
+
+    def test_a_first_read_becomes_latest_even_if_it_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dead = {"rows": [], "popup": {}, "failed": ["aborted"]}
+            arch.save(dead, now=1, out_dir=tmp)
+            self.assertTrue((Path(tmp) / "latest.json").is_file())
+
+    def test_a_gap_placeholder_survives_the_merge(self):
+        # The guard turned a silent miss into a hard abort: _merge keys rows by
+        # r["kind"], which a placeholder does not have, so the whole read died
+        # with KeyError: 'kind' (live, 2026-12-26 23:41:03). Two placeholders
+        # must also both survive, so they cannot share a key.
+        img = frame("upgrades_s49")
+        gap = arch.PANEL_GAP
+        try:
+            arch.PANEL_GAP = 0
+            found = arch.read_rows(img)
+        finally:
+            arch.PANEL_GAP = gap
+        rows, data = {}, {"failed": [], "locked_stages": []}
+        arch._merge(rows, found, data)                      # must not raise
+        missed = [k for k in rows if k[0] == "missed"]
+        self.assertEqual(len(missed), 2)
+        self.assertEqual(sorted(k[1] for k in missed), [602, 792])
+
     def test_a_gap_in_the_list_blocks_every_assumption(self):
         # The guard, not the fix: if the strips lose a panel again, the gap
         # between the panels either side of it is reported as an unidentified

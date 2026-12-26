@@ -11,6 +11,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Hotfix: the gap guard aborted the whole read instead of reporting a gap
+
+- The first live read after the 23:21 deploy ended
+  `aborted: KeyError: 'kind'` (23:41:03) and returned nothing at all - no rows,
+  no fragments, no cards. Cause: the placeholder that reports a missed panel
+  has no `kind`, `text` or `box`, and `_merge` keys every row by
+  `(r["kind"], r["text"])`.
+- So the guard added earlier today turned a **silent** miss into a **hard
+  abort**, which is worse than the defect it was added for. `_merge` now keys a
+  placeholder by its position, so two missed panels are both kept and neither
+  can kill the read.
+- Why the tests did not catch it: they exercised `read_rows` and
+  `engine_upgrades` directly and never the `_merge` between them. The new test
+  runs the placeholder through `_merge` and fails with the same `KeyError` when
+  the fix is reverted.
+- **An aborted read also replaced a good `latest.json` with nulls**, so
+  `arch_apply`, `tools/arch_plan.py` and the optimizer's `--from-game` all got
+  nothing until the next good read. `save()` now writes the timestamped copy
+  always and advances `latest.json` only when the read carries something (rows,
+  popup, cards, balances or split); a first-ever read still becomes `latest`
+  even if it failed, so a fresh checkout behaves as before.
+- `tools/arch_optimizer.py`: `epic2` is **2** (gilded), not 1. The agent-jobs
+  session read it silver at 16:04 and gold at 23:38:33 on 2026-12-26, so it was
+  gilded in between - which also partly explains the ~1,977 gems that left the
+  account in that window.
+- Verified: 163 tests in `tests.test_archaeology` and `tests.test_arch_plan`,
+  each fix revert-checked. Not yet run against a live read.
+
 
 ### A restart pauses the bot itself: the deploy's own pause in the log (docs)
 
