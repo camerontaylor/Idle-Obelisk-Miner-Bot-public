@@ -82,6 +82,28 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(texts["Crit Chance"], "50.25%")
         self.assertEqual(texts["Atk Speed"], "1/sec")
 
+    def test_popup_s49_reads_the_two_ultra_lines(self):
+        # The capital U had no template in the small font, so these two lines
+        # read as 'Dltra Crit Chance' and 'Hltra Crit Damage' and failed on
+        # every read from 2026-12-26 12:20 on. Both halves are needed: the
+        # glyph, and the two POPUP_KEYS entries - with the glyph alone the text
+        # is right and the line still fails as an unknown label.
+        values, texts, failed = arch.read_popup(frame("popup_s49"))
+        self.assertEqual(failed, [])
+        self.assertEqual(texts["Ultra Crit Chance"], "11%")
+        self.assertEqual(texts["Ultra Crit Damage"], "3x")
+        self.assertEqual(values["ultra_crit_chance"], 11.0)
+        self.assertEqual(values["ultra_crit_damage"], 3.0)
+
+    def test_a_popup_without_the_ultra_lines_still_reads_clean(self):
+        # The stage-15 popup predates the upgrade that adds them. An optional
+        # key must not be reported missing, or adding one breaks every older
+        # popup.
+        values, _texts, failed = arch.read_popup(frame("popup"))
+        self.assertEqual(failed, [])
+        for key in arch.POPUP_OPTIONAL:
+            self.assertNotIn(key, values)
+
     def test_popup_template(self):
         self.assertTrue(arch.popup_open(frame("popup")))
         for name in ("popup_closed", "upgrades_open", "upgrades_top", "main_menu", "mine"):
@@ -315,11 +337,13 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(arch.identify("fragment", text), (row, False), text)
         # the wiki's wording is not what the game shows: no longer matched
         self.assertEqual(arch.identify("fragment", "Armor Penetration +2%, Ability Cooldown -1s", 10), (None, False))
-        # rows 33-36, still unseen: wiki wording, as the reader would join it (spaces dropped)
+        # rows 33 and 35, still unseen: wiki wording, as the reader would join
+        # it (spaces dropped). Row 36 was here until its in-game wording was
+        # read on 2026-12-26; it now matches exactly, see
+        # test_row_36_is_identified_exactly_and_still_falls_back.
         for text, mx, row in (("Perception Skill Buff", 5, 33),
                               ("Mod Chance +0.01% per Perception, Armor Pen +1 per Perception", 5, 33),
-                              ("Intellect Skill Buff", 5, 35),
-                              ("Damage +2%, Armor Penetration +3", 20, 36)):
+                              ("Intellect Skill Buff", 5, 35)):
             self.assertEqual(arch.identify("fragment", text, mx), (row, True), text)
             self.assertEqual(arch.identify("fragment", text), (row, True), text)
             # the card colour of legendary/rare/mythic rows is unknown: not checked
@@ -399,6 +423,56 @@ class ReaderTests(unittest.TestCase):
         engine, assumed, failed = arch.engine_upgrades(rows, 20)
         self.assertEqual((engine[30], engine[31]), (20, 10))
         self.assertIn(30, assumed)
+
+    def test_upgrades_s49_reads_the_two_rows_the_strips_used_to_lose(self):
+        # Rows 38 and 39 have the longest descriptions in the list, and the
+        # text reaches into the two colour strips find_panels needs. That broke
+        # the run of panel lines, the panel measured short and was dropped, and
+        # every read silently missed both rows - after which engine_upgrades
+        # assumed row 39 was maxed at 20/20 while the game showed 3/20.
+        rows = arch.read_rows(frame("upgrades_s49"))
+        self.assertEqual([r["row"] for r in rows], [37, 38, 39, 42, 43])
+        self.assertEqual([r["level"] for r in rows], [11, 3, 3, 0, 0])
+        self.assertEqual([r["tentative"] for r in rows], [False] * 5)
+
+    def test_a_gap_in_the_list_blocks_every_assumption(self):
+        # The guard, not the fix: if the strips lose a panel again, the gap
+        # between the panels either side of it is reported as an unidentified
+        # row, so nothing is inferred from absence.
+        img = frame("upgrades_s49")
+        gap = arch.PANEL_GAP
+        try:
+            arch.PANEL_GAP = 0                      # reproduce the old behaviour
+            rows = arch.read_rows(img)
+        finally:
+            arch.PANEL_GAP = gap
+        missed = [r for r in rows if r.get("missed")]
+        self.assertEqual(len(missed), 2)
+        self.assertTrue(all("not read" in r["failed"] for r in missed))
+        _engine, assumed, _failed = arch.engine_upgrades(rows, 49)
+        self.assertEqual(assumed, [])
+
+    def test_row_36_is_identified_exactly_and_still_falls_back(self):
+        # Row 36 matched only by `keys`, so every read reported it tentative.
+        # Its wording was read in game on 2026-12-26.
+        self.assertEqual(arch.identify("fragment", "Damage +2%, Armor Penetration +3", 20), (36, False))
+        # a misread glyph still matches loosely, and is still tentative
+        self.assertEqual(arch.identify("fragment", "Damage +2%, Armor Penetrati?n +3", 20), (36, True))
+
+    def test_row_20_hides_when_maxed_like_its_neighbours(self):
+        # Row 20 was the last row reported as "not read" on an otherwise clean
+        # read: it is maxed at 25/25 and therefore not drawn, but it had no
+        # hidden_max, so absence was a failure rather than an inference. Its
+        # stage 9 comes from the wiki's Ascension 0 table.
+        rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items() if r != 20]
+        engine, assumed, failed = arch.engine_upgrades(rows, 49)
+        self.assertEqual([f for f in failed if "row 20" in f], [])
+        self.assertEqual(engine[20], 25)
+        self.assertIn(20, assumed)
+        # and before stage 9 it is locked, not maxed
+        engine, assumed, _failed = arch.engine_upgrades(rows, 8)
+        self.assertEqual(engine[20], 0)
+        self.assertNotIn(20, assumed)
 
     def test_engine_rows(self):
         rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items()]
