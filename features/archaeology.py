@@ -361,6 +361,27 @@ def _close(mask, gap):
     return out
 
 
+def _merge_header(vals, failed, header):
+    """Keep every fragment balance that has read, from any frame of the walk.
+
+    The header ticks while the list is scrolled, so a frame caught mid-redraw
+    reads one box as "?" while every other frame reads it correctly. The walk
+    used to keep only the last frame's header, so a transient in the final
+    frame made the whole read incomplete: on 2026-12-26 22:02 `common` and
+    `slot5` failed in list_03 and list_07 and read 215 and 29.50 in the other
+    nine frames, which was the only thing left between the reader and a
+    complete read. A balance is reported as failed only when no frame read it.
+    """
+    new_vals, new_failed = header
+    for name, value in new_vals.items():
+        if value is not None:
+            vals[name] = value
+            failed.pop(name, None)
+        elif name not in vals:
+            failed[name] = next((f for f in new_failed if f.startswith(f"fragment {name} ")),
+                                f"fragment {name} not read")
+
+
 def find_panels(img):
     """[(top, bottom, locked)] of the description panels wholly inside the
     list view, top to bottom."""
@@ -897,7 +918,8 @@ def _read_list(screen, swipe, sleep, data, log, cancelled):
     data["failed"] += failed
     rows = {}
     _merge(rows, read_rows(img), data)
-    header = read_header(img)
+    balances, bfailed = {}, {}
+    _merge_header(balances, bfailed, read_header(img))
     sig = _signature(img)
     scrolls = 0
     while True:
@@ -915,15 +937,15 @@ def _read_list(screen, swipe, sleep, data, log, cancelled):
         if not _on_arch(img) or popup_open(img):
             raise ReadError("left the Archaeology Upgrades list while scrolling down")
         _merge(rows, read_rows(img), data)
-        header = read_header(img)
+        _merge_header(balances, bfailed, read_header(img))
         new = _signature(img)
         if new == sig:
             if scrolls == 1:            # the top is never the end: the drag did not scroll
                 data["failed"].append("upgrade list did not scroll")
             break                       # the list did not move: the end
         sig = new
-    data["fragments"], hfail = header
-    data["failed"] += hfail
+    data["fragments"] = balances
+    data["failed"] += [bfailed[name] for row in HEADER_NAMES for name in row if name in bfailed]
     data["rows"] = [{k: v for k, v in r.items() if k != "top"} for r in rows.values()]
     log(f"[ARCH] upgrade list: {len(rows)} row(s) read in {scrolls} scroll(s), locked stages {data['locked_stages']}")
 
