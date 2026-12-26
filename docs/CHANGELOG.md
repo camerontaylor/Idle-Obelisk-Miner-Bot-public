@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### "at the cap" in `run_review` was a running maximum reporting on itself
+
+- **Problem:** the Exp line read `at the cap N min`, where the cap came from
+  `max()` over every `bombs.exp` sample in the window
+  (`tools/run_review.py:272`) with 5 charges of slack. A run that *sets* the
+  maximum therefore reports time "at the cap" by construction, and the figure
+  cannot tell a real cap from the top of an oscillation. The estimate itself
+  rose 24916 -> 24931 between two reviews 10 minutes apart, which a real cap
+  cannot do.
+- **Why it mattered:** if Exp were genuinely capped, income would be discarded
+  and the bot should fire *more*. The metric was the only thing suggesting
+  that, and it was circular.
+- **Change:** the per-run line now reads `at the observed high`, and the
+  footer states how many samples reached it and whether that is evidence:
+  `(Exp observed high 24931, reached by 1 of 37 samples -- one touch of a
+  running maximum, NOT evidence of a cap)`. Three or more touches report a
+  plateau as plausible instead.
+- **Verified:** live output shows 1 of 37 samples, so no cap is binding --
+  consistent with the stock sitting in equilibrium (slope +0.24/min, r =
+  +0.08, mean 24,684 over 14 runs). Both verdict branches were exercised on
+  synthetic series: the live oscillating shape gives 1 touch and "NOT a cap",
+  a true plateau gives 6 and "cap plausible", and exactly 2 touches stays
+  conservative at "NOT a cap". 5 tests in `tests.test_run_review` pass.
+
 ### Two run-statistics findings: a systematic prestige lag, and an Exp stock that only looks like it is draining (docs)
 
 - **Prestige lag, systematic.** `hindsight best` in the `[RUN]` line was 84-93%

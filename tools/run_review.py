@@ -229,7 +229,7 @@ def review(data, t0, t1, mode, cap, events=()):
         rises = sum(max(0.0, b - a) for (_, a), (_, b) in zip(exp, exp[1:]))
         at_cap = sum(b_ts - a_ts for (a_ts, a), (b_ts, _) in zip(exp, exp[1:]) if cap and a >= cap - EXP_CAP_SLACK)
         out.append(f"  Exp: start {exp[0][1]:.0f}, end {exp[-1][1]:.0f}, low {min(v for _, v in exp):.0f}; "
-                   f"fired ~{drops:.0f}, gained ~{rises:.0f}; at the cap {at_cap / 60:.1f} min")
+                   f"fired ~{drops:.0f}, gained ~{rises:.0f}; at the observed high {at_cap / 60:.1f} min")
     first = next((ts for ts, v in fire if v == "exp"), None)
     if first:
         lv = next((v for ts, v in reversed(levels) if ts <= first), None)
@@ -278,7 +278,17 @@ def main():
     events.sort()
     for (t0, _), (t1, mode) in pairs:   # the mode named by the check that ended the run
         print("\n".join(review(data, t0, t1, mode, cap, events)))
-    print(f"(Exp cap taken as the highest count seen: {cap:.0f})")
+    # Not a known cap: `cap` is a running maximum over the window, so a run that
+    # SETS the maximum reports time "at" it by construction. A real cap shows as a
+    # plateau -- several samples resting on the same value while income continues.
+    # One touch is the top of an oscillation. Measured 2026-12-27: the figure rose
+    # 24916 -> 24931 between two reviews 10 min apart, which a real cap cannot do.
+    vals = [_num(v) or 0 for _, v in data.get("bombs.exp", [])]
+    touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
+    verdict = ("a plateau, so a real cap is plausible" if touch > 2
+               else "one touch of a running maximum, NOT evidence of a cap")
+    print(f"(Exp observed high {cap:.0f}, reached by {touch} of {len(vals)} samples"
+          f" -- {verdict})")
 
 
 if __name__ == "__main__":
