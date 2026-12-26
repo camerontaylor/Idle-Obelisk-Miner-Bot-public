@@ -644,6 +644,8 @@ def print_quiet(job):
             effect = result.get("effect")
             if effect and effect != "not checked":
                 line += f" effect={effect}"
+                if result.get("settled") is False:
+                    line += " (still changing)"
             print(line)
             continue
         text = str(result.get("text", "")).replace("\n", " | ")
