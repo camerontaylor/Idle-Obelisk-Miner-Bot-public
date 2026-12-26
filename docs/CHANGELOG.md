@@ -99,6 +99,46 @@ Local, unversioned changes (`config/user_workflows.json`,
   caught it (same class of miss as the `test_econ` positional-index break
   earlier today).
 
+### Craft + Buy aborted on Buy All: a swallowed pin tap (branch `runtime`)
+
+Owner 2026-12-26: "Craft and buy all appears to fail or get stuck on buy all."
+
+- **What happened.** `_open_page` taps the destination's pin and waits for that
+  page's own marker. A settle is *advisory*: on timeout it logs `(continuing)`
+  and the next step runs anyway, so the docstring's promise that "the next step
+  never runs on the page the tap started from" was not actually kept. When the
+  pin tap right after Craft All was swallowed, the Buy All click fired on the
+  **Craft** page and failed the step, aborting the workflow. The incident
+  bundle for 11:20:10 shows it plainly: `click_template 'upgrades/buy_all_tpl'
+  NOT found (score=0.276 thr=0.85)` with the Craft page in the frame.
+- **Why a longer timeout was the wrong fix** (the first one considered):
+  measured over both logs, the Upgrades page settles in **0.12-0.15 s whenever
+  it opens at all**, and never between 0.15 s and 1.0 s. The distribution is
+  bimodal, so the 75 settle timeouts today are swallowed taps, not slow pages,
+  and more patience would buy nothing.
+- **Fix.** The pin branch now checks the page marker itself and falls back to
+  the menu -> tile route, which starts from a known screen. Applies to every
+  `_open_page` caller; it only runs when the page failed to open, where the
+  alternative today is acting on the wrong page.
+- **Scale.** 2 of 33 timer-triggered runs aborted (10:18:18, 10:33:50), plus
+  all 3 manual retries at 11:20-11:21. Both rotated-log hours had 42 settle
+  timeouts and zero aborts, so the aborts are recent; the settle timeouts are
+  longstanding and usually harmless.
+- Note the knock-on: `craft_and_buy` step 5 is "close the page", so an abort at
+  step 2 or 4 leaves a menu page open over the mine.
+
+### Pulse transmute clicks: not firing, and not a fault (no change)
+
+Owner 2026-12-26: "pulsed transmute click appears to not be firing." Correct,
+and the cause is configuration, not a defect. `_click_burst` requires all of:
+`TRANSMUTE_HOLD_CLICKS > 0` (it is 4), `INPUT_METHOD == "grpc"` (it is), and
+the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**.
+The deepest floor reached today is **66**: the short-run prestige strategy
+tops out well below the gate the owner set on 2026-12-20, when runs went
+deeper. The pulse itself is healthy -- `[TRANSMUTE_HOLD] pulse` fired 125
+times today -- and its summary line reports `0 hand press(es)` accordingly.
+Lowering the gate is an owner decision; nothing changed.
+
 ### Contracts: bomb recharge bought early, and no scrolling past a locked row (branch `runtime`)
 
 Owner 2026-12-26, two requests.

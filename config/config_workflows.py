@@ -210,19 +210,42 @@ def _open_page(pin, menu_note, tile, tile_roi, tile_note, page=None):
     2026-12-06: the pins are on the mine and on every menu page; features/pins.py),
     else main menu -> tile as before. The pin tap reuses the condition's frame.
     Both branches wait for the destination's own marker (`_page_open`), so the
-    next step never runs on the page the tap started from; 1.0 s is the old wait."""
+    next step never runs on the page the tap started from; 1.0 s is the old wait.
+
+    A settle is advisory: on timeout it logs "(continuing)" and the next step
+    runs anyway, so that promise was not actually kept. Owner 2026-12-26,
+    "Craft and buy all appears to fail or get stuck on buy all": the pin tap
+    right after Craft All is sometimes swallowed, the page never changes, and
+    the Buy All click then fired on the Craft page and aborted the workflow
+    (score 0.276, incident bundles at 10:18, 10:33 and three manual retries at
+    11:20-11:21). Measured the same day, the Upgrades page settles in
+    0.12-0.15 s whenever it opens at all and never between 0.15 s and 1.0 s,
+    so the 75 timeouts are swallowed taps, not slow pages, and a longer
+    timeout would buy nothing. The pin branch now checks the marker itself and
+    falls back to the slower menu route, which starts from a known screen."""
     tpl = f'pins/{pin}_pin_tpl'
     open_cond = _page_open(page or pin)
+
+    def menu_route():
+        """A fresh list each call: the two uses must not share step dicts."""
+        return [_menu_open(menu_note, tile, tile_roi),
+                {'type': 'click_template', 'note': tile_note, 'template': tile,
+                 'roi': list(tile_roi), 'threshold': 0.9,
+                 'settle': open_cond, 'settle_timeout_s': 1.0}]
+
     return {'type': 'if', 'on_missing_template': 'false', 'note': f'{pin} pin, else the main menu',
             'branches': [{'condition': {'kind': 'template_visible', 'template': tpl, 'roi': PIN_ROI,
                                         'threshold': 0.9},
                           'steps': [{'type': 'click_template', 'note': f'{pin} pin', 'template': tpl,
                                      'roi': PIN_ROI, 'threshold': 0.9, 'use_prev_screenshot': True,
-                                     'settle': open_cond, 'settle_timeout_s': 1.0}]}],
-            'else_steps': [_menu_open(menu_note, tile, tile_roi),
-                           {'type': 'click_template', 'note': tile_note, 'template': tile,
-                            'roi': list(tile_roi), 'threshold': 0.9,
-                            'settle': open_cond, 'settle_timeout_s': 1.0}]}
+                                     'settle': open_cond, 'settle_timeout_s': 1.0},
+                                    {'type': 'if', 'on_missing_template': 'false',
+                                     'note': f'the {pin} pin tap was swallowed and the page did not '
+                                             f'open: take the menu route instead of running the next '
+                                             f'step on the page we started from',
+                                     'branches': [{'condition': {'kind': 'not', 'condition': open_cond},
+                                                   'steps': menu_route()}]}]}],
+            'else_steps': menu_route()}
 
 
 # settings CONTRACT_PLAN (owner 2026-12-11, docs/CONTRACTS.md "The plan to contract 800").
