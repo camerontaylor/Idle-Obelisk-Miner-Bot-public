@@ -44,16 +44,80 @@ The CLI is `tools/agent_job.py`. It uses only the Python standard library, so
 in the live checkout that can sync the running bot's environment.
 
 ```text
+run FILE | - | --step JSON    one job of several steps: the main command
+probe CAPTURE --read RECT     the text in a rectangle of a capture you already have
+probe CAPTURE --find RECT     is that rectangle unique in the capture?
 pages                         pages, their named taps, and readers with the age of their data
-look PAGE [options]           go to a page and capture it; the usual command
+look PAGE [options]           shorthand for the common job: go to a page and capture it
 read READER                   run an existing reader (arch_read, currency_panel, stats_export)
-run FILE | -                  submit a job written as JSON
 wait ID | list | cancel ID
 ```
 
 `look` options: `--tap NAME` (a named tap), `--seen CAPTURE X,Y --why TEXT` (see
 "Tapping something new"), `--scroll` (capture a whole list). `--tap` and
-`--seen` repeat and run in order, with a capture after each.
+`--seen` repeat and run in order, with a capture after each. `--print` shows
+the job it would submit, as a start for a `run` file.
+
+`--quiet` (on `run`, `look`, `read` and `wait`) prints the status, then one line
+per text and per capture: the name, a tab, the value. It still prints `error`,
+an `ended_on` other than the mine, and a negative `gems_delta`.
+
+### Example: one job, several answers
+
+Open a page, choose the tab, read a line and keep the picture. Plan the steps
+together: every job starts again from the mine.
+
+```text
+$ python3 tools/agent_job.py run --quiet --why "row costs on Upgrades" \
+    --step '{"type": "goto", "page": "archaeology"}' \
+    --step '{"type": "tap_named", "name": "upgrades"}' \
+    --step '{"type": "read_text", "rect": [170, 320, 650, 460], "name": "row1"}' \
+    --step '{"type": "capture", "name": "upgrades"}'
+done
+row1      Max Stamina +2, | Stamina Mod Chance +0.05% | +2/+0.05% > +4/+0.10%
+row1      /Users/.../temp/agent_jobs/1226-1810-a1c/01_row1.png
+upgrades  /Users/.../temp/agent_jobs/1226-1810-a1c/02_upgrades.png
+```
+
+A `why` inside a job file wins over `--why`.
+
+### Texts in the result
+
+Every `read_text` step adds an entry to `results`: `step`, `name`, `text`,
+`worst_score`, `unknown` (the number of "?"), `doubtful` (letters read as "?" or
+with a lead of less than 0.10 over the second-best letter) and `crop`, the path
+of the picture. Texts read before a later step failed are kept. A job that gave
+way to urgent work starts again, and only the last attempt's entries remain.
+
+### Ask a capture first: `probe`
+
+A question about a capture already on disk needs no job. `probe` takes no
+action lock, never touches the game and does not wait in the queue, so it also
+answers while the bot is paused.
+
+```text
+$ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png --read 52,190,850,390
+{"op": "read", ..., "read": {"text": "Standard Tier 2 Legendary Arch Card\nCard Bonus:\n...",
+ "worst_score": 0.93, "unknown": 0, "snapped": true, "lines": [...]},
+ "crop": "/tmp/obelisk-probe/1226-1539-fac_05_cards_52-190-850-390.png"}
+```
+
+- `CAPTURE` is `<job id>/<name>`. When a job used one name for several
+  captures, give the file name; a name that fits more than one is refused.
+- **`--read`** finds the dark label boxes inside the rectangle and reads each
+  line, so a loose rectangle is fine. The output lists doubtful letters: "?" or
+  a lead of less than 0.10 over the second-best letter (`--glyphs` lists all).
+  A "?" usually means the rectangle, not the font: tighten it first. A letter
+  the font lacks can still win by a clear lead, so compare with the crop when
+  the text matters.
+- **`--find`** cuts the rectangle out and looks for it in the same capture. The
+  best match is the rectangle itself; `second` is the answer. `tap_seen`
+  refuses a rectangle whose second place is within `unique_margin` (0.05).
+- The bot sends the pixels and the CLI writes the crop, to `--out` or a temp
+  folder. The bot itself writes nothing.
+- One probe runs at a time, on at most 300,000 px. In a simulated 100 ms frame
+  loop, reading without a pause raised the loop's work from 3.4 to 6.9 ms per
+  frame; one tooltip takes about 70 ms. Not measured in the live bot.
 
 ### Example: what is new in Archaeology?
 
@@ -112,7 +176,8 @@ submits the job twice.
 | `goto` | Mine -> main menu (or HUD button) -> page. Waits for the page's marker; fails if it does not appear. A page with no marker opens unconfirmed (see Pages) |
 | `tap_named` | A tap listed for the current page. Waits for that tap's marker |
 | `tap_seen` | Taps a rectangle an earlier capture shows, if it is still there and is the only one of its kind (below) |
-| `capture` | Fresh full-colour frame to a file. Optional `crop` ROI |
+| `capture` | Fresh full-colour frame to a file |
+| `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
 | `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames` |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
@@ -169,15 +234,15 @@ capture it already has, and the bot taps it if that rectangle is still there.**
 
 ```json
 {"type": "tap_seen", "capture": "1225-0951-k3f/archaeology",
- "rect": [340, 620, 620, 760], "at": [480, 690],
- "why": "the upgrade row I was reading"}
+ "rect": [480, 1375, 570, 1425], "at": [525, 1400],
+ "why": "the Idols tab"}
 ```
 
 `capture` is a capture of this job (`"archaeology"`) or of an earlier one
 (`"<job id>/<name>"`). `rect` is the thing to find, in screen pixels. `at` is
 where to tap and must lie inside the rectangle, so what was checked is what is
 tapped; it defaults to the centre. From the CLI:
-`--seen "archaeology:340,620,620,760 the row I was reading"`.
+`--seen "archaeology:480,1375,570,1425 the Idols tab"`.
 
 The engine cuts that rectangle out of the capture, takes a fresh frame, and
 finds it again. This is the "fresh screenshot before every tap" rule, done by
@@ -189,7 +254,7 @@ A tap goes out only when all of this holds:
 | It is still there | the rectangle matches at 0.9 or better, within 40 px of where it was |
 | It is the only one | no second place on the whole frame scores within 0.05 of the best |
 | It is the same one | the match being tapped is the whole frame's best, so a nearer lookalike cannot stand in for it |
-| The place is allowed | the tap point is not in a no-tap box, and the page proved which page it is |
+| The place is allowed | the tap point is not in a no-tap box, the page proved which page it is, and a locked page's body is avoided |
 | The job said why | `why` is required and goes in the log beside the tap |
 
 Anything else stops the job, and the frame that caused the refusal is saved
@@ -243,15 +308,19 @@ held in memory rather than loaded from a file, live.
 2. Never in a no-tap box of the page (`config/screens.py`): the buy columns,
    the stat "-"/"+", the bottom button bars.
 3. Never on a page that could not prove which page it is.
-4. On a page whose entry lists no boxes yet, only the header (y 100-215) and
-   the tab strip (y 1360-1470). To tap its body, list the page's boxes first.
+4. On a page whose entry is `body="locked"` (the default), only the header
+   (y 100-215) and the tab strip (y 1360-1470), however many no-tap boxes it
+   lists. To tap its body, list every button in its `no_tap` and set
+   `body="mapped"`; only Cards is mapped. Archaeology is locked because its
+   boxes fit the Upgrades tab only, and nothing on the frame says which tab
+   is up: on Idols, a button that spends fragments lies between them.
 
 Rules 2 and 4 are checked twice: when the job is submitted, so the agent is
 told at once, and again at the tap, against the page the job is really on and
 the place the rectangle moved to.
 
-**What remains possible:** a page whose entry lists no boxes could have a buy
-button in its header or tab strip, and `tap_seen` would press it. Every job
+**What remains possible:** a page could have a buy button in its header or
+tab strip, and `tap_seen` would press it. Every job
 therefore reads the HUD gem count before and after and returns `gems_before`,
 `gems_after` and `gems_delta`; a fall is logged as
 `GEMS FELL ... check what it touched`. **The count only exists on the mine**,
@@ -354,13 +423,14 @@ ignored by git.
 | `POST /api/agent_jobs` | Submit. 202 with the id, 400 with the reason. The CLI chooses the id, so a repeated POST does not queue twice |
 | `GET /api/agent_jobs` | Pending and recent jobs |
 | `GET /api/agent_jobs/<id>?wait=25` | State; answers early when the job ends |
-| `DELETE /api/agent_jobs/<id>` | Cancel, also while running |
+| `POST /api/agent_jobs/<id>/cancel` | Cancel, also while running |
+| `POST /api/agent_jobs/probe` | `{"op": "read" or "find", "capture", "rect", "font"?}`. 400 bad request, 404 no such capture, 503 another probe is still running |
 | `GET /api/agent_jobs/<id>/files/<name>` | One capture; only names listed in the result |
 | `GET /api/agent_jobs/pages` | Pages, taps, readers and data ages |
 
 The existing origin and LAN checks apply. This gives a LAN client less than the
-workflow editor API already does. With `--url` pointing at another host, the CLI
-downloads the captures and prints the local paths.
+workflow editor API already does. With `--url` pointing at another host, the
+paths a job prints are on that host; fetch a capture through the files route.
 
 ## Dashboard
 

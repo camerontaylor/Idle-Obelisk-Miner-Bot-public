@@ -62,8 +62,8 @@ SEEN_MAX = (460, 460)                # bigger drags in clocks and counters that 
 SEEN_THRESHOLD = 0.9
 SEEN_PAD = 40                        # how far from where it was the rectangle may have moved
 SEEN_UNIQUE_MARGIN = 0.05            # a second place this close to the best is "two of them"
-# Where a tap may land on a page with no no-tap boxes listed: the header and
-# the tab strip, never the body (rows and their prices live there).
+# Where a tap may land on a page whose body is locked: the header and the tab
+# strip, never the body (rows and their prices live there).
 SEEN_SAFE_BANDS = ((100, 215), (1360, 1470))
 HUD_GEMS_ROI = (560, 40, 668, 72)    # as features/workflows read_metrics
 READ_MIN = (8, 8)                    # read_text rect: smaller is not text
@@ -196,19 +196,19 @@ def _tap_point(value, rect, field):
 
 
 def _check_place(page, point, field):
-    """The tap may not land on a price, and not in the body of a page nobody
-    has mapped (docs/AGENT_JOBS.md). Checked here so a bad job is refused at
-    once, and again at run time against the page the job is really on."""
+    """The tap may not land on a price, and not in the body of a page whose
+    body is locked (docs/AGENT_JOBS.md). Checked here so a bad job is refused
+    at once, and again at run time against the page the job is really on."""
     x, y = point
     box = screens.in_no_tap(page, x, y)
     if box:
         _fail(f"{field}: ({x},{y}) is in the no-tap box {box} of '{page}': jobs never tap a price")
-    if not screens.get(page)["no_tap"]:
+    if screens.get(page)["body"] == "locked":
         if not any(low <= y <= high for low, high in SEEN_SAFE_BANDS):
             bands = " or ".join(f"y {low}-{high}" for low, high in SEEN_SAFE_BANDS)
-            _fail(f"{field}: '{page}' has no no-tap boxes listed, so a job may only tap its "
-                  f"header or tab strip ({bands}). List the page's boxes in config/screens.py "
-                  "to tap its body.")
+            _fail(f"{field}: the body of '{page}' is locked, so a job may only tap its "
+                  f"header or tab strip ({bands}). To open the body, list its buttons in "
+                  f"no_tap and set body=\"mapped\" in config/screens.py for '{page}'")
 
 
 def _validate_step(step, where_text, where, out):

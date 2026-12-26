@@ -12,6 +12,175 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Agent jobs: a job can read text, and `run` takes its steps directly
+
+* **Change.** New job step `read_text`: the text in a rectangle of a fresh
+  frame, its doubtful letters and the saved picture go into a new `results`
+  list, always present and kept when a later step fails. `agent_job.py run`
+  takes repeated `--step JSON` instead of a file, `look --print` shows the job
+  it would send, and `--quiet` prints one line per answer. The docs and the
+  skill now lead with `run`. Existing result fields are unchanged.
+* **Fixed in passing.** A job that gave way to urgent work and ran again kept
+  the `seen_taps` of the first attempt; captures, results and taps are now
+  cleared together. `AGENT_JOBS.md` listed a `crop` option for `capture` that
+  was never built.
+* **Verified.** `tests.test_agent_jobs` and `tests.test_agent_probe` OK on
+  recorded frames; leaving out the clearing, or reusing an older frame, each
+  turns a test red. No live job yet. Needs a bot restart.
+
+### Agent jobs: `probe` answers from a capture without the lock
+
+* **Problem.** Reading a text or checking whether a rectangle is unique needed
+  another job, or an image script, even when the capture was already on disk.
+* **Change.** `agent_job.py probe CAPTURE --read RECT | --find RECT` and
+  `POST /api/agent_jobs/probe` (`features/agent_probe.py`). It takes no action
+  lock, queues nothing and writes nothing on the bot's side; the CLI saves the
+  crop. Only captures listed in a job's own result can be read, and a name used
+  twice in a job is refused instead of silently meaning the first one.
+  `AGENT_JOBS.md` also named a cancel route and a download feature that do not
+  exist; both are corrected.
+* **Verified.** `tests.test_agent_probe` (28 tests) and `tests.test_agent_jobs`
+  OK; a test makes the lock, the queue and adb raise, and both questions still
+  answer. Load, simulated and not live: reading without a pause raised a 100 ms
+  frame loop's work from 3.4 to 6.9 ms (10.2 ms at the size limit, one frame
+  35.5 ms). **Needs a bot restart**: until then the CLI says so and exits 4.
+
+### Text reader: `read_text` finds the label box and reports doubtful letters
+
+* **Problem.** `core/mono_text.py` measures ink against the median brightness
+  of the rectangle it is given. A rectangle that also covers the red panel
+  around a dark label loses thin strokes, so a card name read as
+  "Stan?ar? Tier 2 Mythic Arch ?ar?" and looked like missing glyphs. Labels
+  change width with their text, so no fixed rectangle works. A second failure
+  was silent: the large font had no "B", which read as "8" at 0.915, and "E"
+  read as "F"; both pass `MIN_SCORE`, so no "?" appeared.
+* **Change.** `read_text()` snaps to the dark label boxes inside the rectangle,
+  tries both fonts per line, and returns the best and second-best character
+  with their margin for every glyph. `label_boxes()` is the box finder. 21
+  glyph samples were cut from the Cards tooltips (`tools/cut_arch_glyphs.py`
+  labels). The existing readers keep their code path. Nothing in the bot calls
+  `read_text` yet; it is step 1 of [Agent Jobs v2](AGENT_JOBS_V2.md).
+* **Verified.** The three tooltip fixtures read back exactly, all five lines,
+  from three loose rectangles each. `tools/run_tests.sh` for
+  `tests.test_read_text`, `tests.test_archaeology` and `tests.test_arch_plan`:
+  138 tests OK. Because glyphs are shared, 1,993 readings of the recorded
+  Archaeology frames were compared before and after: 24 changed, none of them
+  a digit and none in an area the bot reads. Offline only. **The new glyphs
+  need a bot restart** (templates are cached per process).
+
+### CI runs on pushes to `main` only, and on PRs
+
+- Owner 2026-12-26: turn CI off for branches except `main`, keep it for PRs.
+  A branch with an open PR no longer runs the tests twice.
+- Limit: direct pushes to `runtime` get no CI. To test one:
+  `gh workflow run tests.yml --ref runtime`.
+- No bot change, no restart needed.
+
+### Agent jobs: listing one no-tap box no longer opens the whole page
+
+* **Problem.** `_check_place` kept job taps in the header and tab strip only
+  when a page listed no no-tap boxes at all, so listing one box opened the
+  rest of the page. On Cards the only box was the header, which left the
+  "Gild" button (x 715-835, y 428-486, drawn once a card is selected; gilding
+  costs gems) within reach of `tap_seen`. Open in the same way: the Contracts
+  floor button and Auto Complete, the Sell row locks, "Export Stats", the
+  Archaeology Idols tab (its "Epic Idol" button spends fragments and lies
+  between boxes drawn for the Upgrades tab), and Craft, for which there is no
+  recorded frame. Found while reading the fixture
+  frames for Agent Jobs v2; no log shows a job pressing any of them.
+* **Change.** Every page in `config/screens.py` has an explicit `body`:
+  `locked` (the default: header and tab strip only, whatever boxes it lists)
+  or `mapped`. Only Cards is mapped. New boxes: the Gild
+  strip, three on Contracts, and the top of the Stats button row.
+  **Behaviour change:** `tap_seen` is refused in the body of Archaeology,
+  Contracts, Craft, Upgrades, Sell and Stats until someone maps them; captures, scrolls and
+  named taps are unchanged. `look --help` now shows `--seen` as the one quoted
+  argument it is.
+* **Verified.** `tools/run_tests.sh tests.test_agent_jobs
+  tests.test_archaeology` -> 118 tests OK. With the old condition put back,
+  the locked/mapped test and the Sell/Stats refusal test fail. Offline only:
+  no live job has run against it. Needs a bot restart.
+
+### CI tests only Python 3.13 unless asked for more
+
+- Owner 2026-12-26: disable the CI Python versions we do not use, keep the
+  capability. Pushes and PRs now run one job, Python 3.13 (the live bot's).
+- All of 3.10, 3.13 and 3.14: tick `all_pythons` on a manual run, or
+  `gh workflow run tests.yml --ref BRANCH -f all_pythons=true`.
+- Limit: Python 3.10 is still the documented minimum, but a change that breaks
+  3.10 or 3.14 no longer fails a PR.
+- No bot change, no restart needed.
+
+### Archaeology plan: a part-bought ladder over-priced every level that was left
+
+* **Problem** (CRQ on PR #188, unverified when reported, confirmed here). A
+  plan's `cost.amount` is the total for the whole ladder it was written for.
+  `level_costs` split that total across `to_go` levels - but after a partial
+  buy `to_go` shrinks while `amount` does not, so **the same total was spread
+  over fewer levels** and every remaining level came out too expensive. Row
+  30's 1040 legendary over levels 16-20, with three bought, priced the fourth
+  at **473 against a true 241**: nearly double, and the row then waited for
+  fragments it did not need. The error was always in the safe direction -
+  over-stating delays a buy and never mis-buys - which is exactly why it sat
+  there unnoticed.
+* **Change.** `cost` takes an optional `from_level`, the level the amount was
+  costed from. `level_costs` rebuilds the full original ladder and drops the
+  bought levels off the front, which is the ladder the game is actually
+  charging. A `from_level` that cannot be true - at or above the target, or
+  implying fewer levels than are really left - is ignored rather than
+  trusted. `tools/arch_plan.py` accepts `row:level:currency:amount:from_level`
+  and prints it; the plan's `costs` tuple grew a third, optional field so
+  every existing caller keeps working.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan` -> 99 OK, four new
+  tests: the stale ladder's 473/567 against the fixed 241/290 (and that the
+  fixed ladder is the original's tail to the last decimal), a whole ladder
+  unchanged, impossible `from_level` values ignored, and the allocator
+  affording level 19 on a 250 pocket with `from_level` where it waits
+  without. Revert-checked: dropping the rebuild turns two red.
+
+
+### Archaeology: the last nine upgrade rows have names, and five of them were blocking every read
+
+* **Problem.** The 18:01 `arch_read` of 2026-12-26 came back `complete: false`
+  with **five unidentified rows** and about twenty more reported as "not seen;
+  not assumed maxed while 5 row(s) on screen are unidentified". The reader's
+  `ROWS` table stopped at row 36, so everything past it read as text and
+  matched nothing. The second-order effect is the expensive one:
+  `engine_upgrades` deliberately refuses to assume *any* hidden row is maxed
+  while an unidentified row is on screen, because the unseen row could be that
+  one (PR #123). **Five unnamed rows therefore cost about twenty named ones**,
+  and no read had been complete since the account passed stage 36.
+* **Change.** `features/archaeology.py` `ROWS` gains rows **37, 39, 42, 43, 44
+  and 45** with their exact in-game wording. The engine numbering is confirmed
+  one-to-one against the optimizer's `UPGRADE_DEF` (37 "Super Crit/Ultra Crit
+  Chance", 39 "Ability Insta Chance/Max Sta", 42 "Frag Gain Mult", 43 "Sta Mod
+  Gain", 44 "All Mod Chances", 45 "Exp Gain/All Stat Cap Inc."), and their
+  `stage` values are the optimizer's existing unverified guesses, pinned to
+  that table by a test.
+* **What rows 42-45 are.** The owner spotted the pattern: **one cap-1 "mega"
+  upgrade per fragment tier**. 42 Fragment Gain 1.25x costs 9,000 **rare**;
+  43 Stamina Mod Gain +2 costs 8,000 **epic**; 44 All Mod Chances +1.50%
+  costs 7,000 **legendary**; 45 Exp Gain 2.00x / All Stat Point Caps +5 costs
+  5,000 **mythic**. Row 41, the common one (10,000), is already bought.
+  **Row 44 is the first cap-1 legendary purchase.** Legendary's other sink,
+  row 30, is maxed at 20/20, which is why 1,739 had piled up - not, as an
+  earlier draft of this entry said, because legendary had never had a sink.
+* **Row 45 invalidates stat splits, and the optimizer now knows it.** The
+  row raises *every* stat point cap by 5, so Luck's cap goes 25 -> 30 and
+  every split computed today is stale the moment it is bought. "Re-run the
+  optimizer" was not by itself enough advice: `CAP` was a fixed dict, so a
+  rerun would have kept the old bounds and never sampled Luck 26-30, quietly
+  returning the old answer (CodeRabbit). `profile_from_game` now rebuilds
+  `CAP` from row 45's level and says so in its notes.
+* **Verified.** `arch.identify()` returns the right row, non-tentative, for
+  all six texts, against the wording in the 18:01 frames. Two new tests, one
+  of them a regression test naming the exact five rows that failed that read.
+  `tools/run_tests.sh tests.test_archaeology` -> 35 OK. Revert-checked:
+  corrupting row 42's text turns two tests red.
+* **Not verified.** The unlock stages of 37-45 are still guesses; the only
+  datum is that all four cap-1 rows were already on screen at stage 44.
+
+
 ### Archaeology: setting the stat split read as a stuck click
 
 * **Problem.** The 16:32 `arch_apply` run moved the split from 12/7/18/0/25 to
