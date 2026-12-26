@@ -464,8 +464,23 @@ PRESETS = {
             # once a run regardless of the gate (config/config_workflows.py,
             # econ.w2_rows_unread), so the measurement no longer disappears with
             # it and the next comparison is on real numbers.
+            # Arm B of the Exp-start A/B (owner 2026-12-26 ~17:05: "you can run
+            # some runs starting exp earlier for comparison to some runs with
+            # full w1 plenty"). 43 is the first World 2 floor, so it is earlier
+            # than 55 and still satisfies the owner's other instruction, given
+            # to the contracts session, to start the Exp Bomb only after a World
+            # 2 floor is reached. 38 was not used for that reason.
+            #
+            # 43 is close to the full contrast despite looking timid: with the
+            # floor set to 38 the first logged Exp auto-fire was at floor 45,
+            # 42 and 42 across three runs, and floors 37-42 last ~0.9 min, so 43
+            # behaves almost like 38 minus a minute of late World 1.
+            #
+            # Arm A is from_floor=55 (the block above, kept in the history for
+            # the revert). Nothing else may change between the arms: prestige
+            # level, contracts rows and craft interval are all held fixed.
             "bombs.exp": dict(EXP_ORDER_DEFAULT, after_exp_gain=0,
-                              from_floor=55, excess_from_floor=55),
+                              from_floor=43, excess_from_floor=43),
         },
     },
     "pets": {
