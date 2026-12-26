@@ -98,8 +98,7 @@ stops on the first match; each condition rectangle must stay in the list area
 (x2 at most 888). `found: true` saves the matched frame under `name` and the
 job goes on. The saved name is not an anchor or a condition capture: a later
 `tap` uses the condition's capture and rectangle as its `anchor`, just as in
-the example. Every result has `from_end` (the first frame showed the thumb at
-the opposite end) and `covered` (each moved step had proven motion and no
+the example. Every result has `from_end` (a `scroll_top` right before it proved that the search began at the top) and `covered` (each moved step had proven motion and no
 condition could fit in an unseen gap). `found: false` ends the job `done` (exit
 0) only for an `absent` match, or for `end_of_list` when both `from_end` and
 `covered` are true. Otherwise `end_of_list`, `no_movement` and `max_drags`
@@ -139,8 +138,8 @@ too: those taps are not verified, although `valid` is true. They use a capture t
 same job makes, or come after the limit of 40 image checks. Refusals include a
 condition or tap that uses an earlier `scroll_until` name instead of its
 condition capture, and a `scroll_until` name that shadows an earlier capture;
-warnings include a bottom `scroll_until` with no `scroll_top` since the last
-`goto` or tap.
+warnings
+include a `scroll_until` whose starting point nothing proves.
 
 New pictures the bot does not recognise: `probe ... --unknown` lists the cells
 of a grid that match no template in a folder, and `probe ... --cut RECT --as

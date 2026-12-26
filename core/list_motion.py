@@ -91,8 +91,6 @@ def list_motion(previous, img, area, toward):
         for index in order:
             new_y = y1 + int(index)
             distance = y0 - new_y if toward == "bottom" else new_y - y0
-            if distance < 0:
-                continue
             if any(abs(distance - kept) <= MOTION_AGREE_PX for kept in peaks):
                 continue
             peaks.append(distance)
@@ -111,7 +109,9 @@ def list_motion(previous, img, area, toward):
                              "bands": {band_index}})
     supported = [cluster for cluster in clusters
                  if len(cluster["bands"]) >= MOTION_MIN_BANDS]
-    if len(supported) != 1:
+    # A shift the other way is no answer, but it does make this one doubtful:
+    # rows repeating every 600 px show a 940 px drag as 340 px and as -260 px.
+    if len(supported) != 1 or supported[0]["high"] < 0:
         return None
     distance = supported[0]["high"]
     in_view = sum(1 for y0 in bands

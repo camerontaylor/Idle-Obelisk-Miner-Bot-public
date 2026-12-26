@@ -51,6 +51,18 @@ class ListMotion(unittest.TestCase):
         tiled = np.vstack([row] * 8)
         self.assertIsNone(list_motion(tiled[:866], tiled[100:966], CARDS_AREA, "bottom"))
 
+    def test_a_shift_the_other_way_makes_the_distance_doubtful(self):
+        # Rows repeating every `pitch` px, dragged too far to measure: the frames
+        # also fit a shorter drag and one the other way.
+        for seed, pitch, drag in ((7, 600, 940), (8, 540, 900)):
+            tile = np.random.default_rng(seed).integers(0, 256, (pitch, 888, 3), dtype=np.uint8)
+            tiled = np.vstack([tile] * 4)
+            with self.subTest(pitch=pitch):
+                self.assertIsNone(list_motion(tiled[:866], tiled[drag:drag + 866],
+                                              CARDS_AREA, "bottom"))
+                self.assertIsNone(list_motion(tiled[drag:drag + 866], tiled[:866],
+                                              CARDS_AREA, "top"))
+
     def test_a_shifted_composite_of_350_px_on_archaeology_is_measured(self):
         arch = cv2.imread(str(HERE / "data" / "archaeology" / "upgrades_open.png"))
         self.assertIsNotNone(arch)

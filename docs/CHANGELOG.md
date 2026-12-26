@@ -29,16 +29,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   move is about 940-970 px by estimate, over 866 visible px.) So
   `core/list_motion.py` measures the shift between two frames; repeated rows that
   allow several shifts count as unknown. `covered` turns false when the shift is
-  unknown or could hide a condition rectangle, and `from_end`
-  records whether the first frame started at the opposite end. `end_of_list`
+  unknown or could hide a condition rectangle, and
+  `from_end` is true only when a `scroll_top` (or, for a search toward the top, a
+  `scroll_capture` that saw the end) confirmed the start and nothing moved since. `end_of_list`
   gives `found: false` and `done` only when both are true; otherwise it is
   `found: null` and `inconclusive`. `absent` stays false/done. Both keys are in
   every result, log line and `--quiet` line.
 - Condition rects beyond x2 888 are refused. An earlier `scroll_until` name is
   not a condition or tap anchor (use the condition's capture and rect), and a
   `scroll_until` name may not shadow an earlier capture name in the same job.
-  Dry run checks conditions and warns about a bottom search with no `scroll_top`
-  since the last `goto` or tap.
+  Dry run checks conditions and warns when nothing proves where a search starts.
 - Only `queued` and `running` mean "wait on" in the CLI and the API now, so a later new
   end state cannot make an old CLI wait for a finished job.
 - `inconclusive` is handled by the CLI, web API long poll, recovery/restart and
@@ -51,7 +51,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Known limit: the last rows of Contracts are identical ("Unlock World 4"), so a
   miss there stays `inconclusive`. Use the "World 4 Upgrades" heading as an
   `absent` condition instead.
-- Verified: 351 tests pass (263 agent jobs, 79 probe, 9 list motion); each rule was reverted
+- Verified: 354 tests pass (264 agent jobs, 80 probe, 10 list motion); each rule was reverted
   once and a test failed. Not run live.
 
 ### Correction: the prestige tail is mostly fixed workflow execution, not check lag (docs)

@@ -2948,9 +2948,19 @@ class ScrollUntil(JobTestCase):
         self.add_captures(captures or {"label": self.section})
         return job_id
 
-    def run_until(self, page, game, step, after=(), captures=None, **fields):
+    def run_until(self, page, game, step, after=(), captures=None, proven=None, **fields):
+        """`proven` is the end of the list an earlier step confirmed ("top" or
+        "end"); the end-to-end tests below run those steps for real."""
         job_id = self.start(page, step, after, captures, **fields)
-        return self.run_job(game), job_id
+        if proven is None:
+            return self.run_job(game), job_id
+        real = aj._Run.goto
+
+        def goto(run, goto_step):
+            real(run, goto_step)
+            run.list_at = proven
+        with mock.patch.object(aj._Run, "goto", new=goto):
+            return self.run_job(game), job_id
 
     def until(self, **fields):
         step = {"type": "scroll_until", "toward": "bottom",
@@ -3160,7 +3170,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CARDS, up_frames=[mid, end, end])
         record, _job_id = self.run_until(
             "cards", game, self.until(name="scan"),
-            after=[{"type": "capture", "name": "after"}])
+            after=[{"type": "capture", "name": "after"}], proven="top")
         self.assertEqual(record["status"], "done", record["error"])
         self.assertEqual(record["steps_done"], 2)
         self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
@@ -3186,7 +3196,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CONTRACTS, up_frames=[mid, end, end])
         game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 932)): CONTRACTS}
         record, _job_id = self.run_until(
-            "contracts", game, self.until(name="scan"))
+            "contracts", game, self.until(name="scan"), proven="top")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3205,7 +3215,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CARDS,
                          up_frames=[top, mid, mid, end, end])
         record, _job_id = self.run_until(
-            "cards", game, self.until(max_drags=5))
+            "cards", game, self.until(max_drags=5), proven="top")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3219,7 +3229,7 @@ class ScrollUntil(JobTestCase):
         top = self.shifted(mid, "cards", "cards_top", 100, toward="top")
         game = ThumbGame([end, mid, top, top], state=CARDS, drop={1})
         record, _job_id = self.run_until(
-            "cards", game, self.until(toward="top"))
+            "cards", game, self.until(toward="top"), proven="end")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3313,7 +3323,7 @@ class ScrollUntil(JobTestCase):
         mid = self.shifted(end, "cards", "cards_mid", 100, toward="top")
         top = self.shifted(mid, "cards", "cards_top", 100, toward="top")
         game = ThumbGame([end, mid, top, top], state=CARDS)
-        record, _job_id = self.run_until("cards", game, self.until(toward="top"))
+        record, _job_id = self.run_until("cards", game, self.until(toward="top"), proven="end")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
@@ -3331,7 +3341,7 @@ class ScrollUntil(JobTestCase):
         top = self.shifted(bottom, "archaeology", "upgrades_top", 200, toward="top")
         game = ThumbGame([bottom, top, top])
         record, _job_id = self.run_until("archaeology", game,
-                                         self.until(toward="top"))
+                                         self.until(toward="top"), proven="end")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3346,7 +3356,7 @@ class ScrollUntil(JobTestCase):
         top = self.paste(self.arch, "upgrades_top")
         game = ThumbGame([top, top])
         record, _job_id = self.run_until("archaeology", game,
-                                         self.until(toward="top"))
+                                         self.until(toward="top"), proven="end")
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3394,8 +3404,9 @@ class ScrollUntil(JobTestCase):
             self.start("archaeology", {"type": "scroll_top"})
             record = self.run_job(ThumbGame([mid, top, top]))
             self.assertEqual(record["status"], "done", record["error"])
-            self.start("archaeology", self.until(toward="top"))
-            record = self.run_job(ThumbGame([bottom, bottom_next, bottom_next]))
+            record, _job_id = self.run_until(
+                "archaeology", ThumbGame([bottom, bottom_next, bottom_next]),
+                self.until(toward="top"), proven="end")
             self.assertEqual(record["status"], "done", record["error"])
         self.assertEqual(len(made), 2)
 
@@ -3557,7 +3568,7 @@ class ScrollUntil(JobTestCase):
         end = self.shifted(mid, "cards", "cards_end", 100)
         game = ThumbGame([mid], state=CARDS, up_frames=[end, end])
         record, _job_id = self.run_until(
-            "cards", game, self.until(name="scan"))
+            "cards", game, self.until(name="scan"), proven="top")
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
@@ -3565,13 +3576,56 @@ class ScrollUntil(JobTestCase):
         self.assertIs(result["from_end"], False)
         self.assertIs(result["covered"], True)
 
+    def list_game(self, views, at=0):
+        """A list that keeps its place: drags step through `views` both ways."""
+        class ListGame(ThumbGame):
+            def scroll(game, direction, **kwargs):
+                game.scrolls.append(direction)
+                step = 1 if direction == "up" else -1
+                game.at = min(max(game.at + step, 0), len(game.frames) - 1)
+                return True
+        game = ListGame(views, state=CARDS)
+        game.at = at
+        return game
+
+    def test_only_a_confirmed_start_proves_a_miss(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        views = [top, mid, self.shifted(mid, "cards", "cards_end", 100)]
+        scroll_top = {"type": "scroll_top"}
+        shot = {"type": "capture", "name": "shot"}
+        scan = {"type": "scroll_capture", "name": "list"}
+        up = self.until(toward="top")
+        cases = [
+            # The thumb is at the top in one frame only: not proven.
+            ("one frame", [self.until()], 0, None),
+            ("scroll_top", [scroll_top, self.until()], 0, False),
+            ("scroll_top from the end", [scroll_top, shot, self.until()], 2, False),
+            ("moved since", [scroll_top, {"type": "goto", "page": "cards"}, self.until()], 0, None),
+            ("one frame, upward", [up], 2, None),
+            ("a scan that saw the end", [scan, up], 0, False),
+            ("a scan that stopped early", [{**scan, "max_frames": 2}, up], 0, None),
+            ("the other end", [scan, self.until()], 0, None),
+        ]
+        for label, steps, at, found in cases:
+            with self.subTest(case=label):
+                self.queue([{"type": "goto", "page": "cards"}, *steps])
+                self.add_captures({"label": self.section})
+                record = self.run_job(self.list_game(views, at))
+                result = record["results"][-1]
+                self.assertEqual(result["type"], "scroll_until", record["error"])
+                self.assertIs(result["found"], found)
+                self.assertIs(result["from_end"], found is False)
+                self.assertEqual(record["status"],
+                                 "done" if found is False else "inconclusive")
+
     def test_unmoved_pixels_with_a_moved_thumb_are_not_covered_and_stay_so(self):
         top = self.paste(self.cards, "cards_top")
         unmoved = self.paste(self.cards, "cards_mid")
         end = self.shifted(unmoved, "cards", "cards_end", 100)
         game = ThumbGame([top], state=CARDS, up_frames=[unmoved, end, end])
         record, _job_id = self.run_until(
-            "cards", game, self.until(name="scan"))
+            "cards", game, self.until(name="scan"), proven="top")
         self.assertEqual(record["status"], "inconclusive", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3592,7 +3646,7 @@ class ScrollUntil(JobTestCase):
                 game = ThumbGame([top], state=CARDS, up_frames=[mid, end, end])
                 with mock.patch("core.list_motion.list_motion", return_value=distance):
                     record, _job_id = self.run_until(
-                        "cards", game, self.until(name="scan"))
+                        "cards", game, self.until(name="scan"), proven="top")
                 self.assertEqual(record["status"], status, record["error"])
                 result = record["results"][0]
                 self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3624,7 +3678,7 @@ class ScrollUntil(JobTestCase):
         for label, game, step, captures, found, matched, box, stopped in cases:
             with self.subTest(outcome=label):
                 record, _job_id = self.run_until("cards", game, step,
-                                                 captures=captures)
+                                                 captures=captures, proven="top")
                 result = record["results"][0]
                 self.assertEqual(set(result), self.RESULTS_KEYS)
                 self.assertEqual((result["type"], result["step"], result["name"]),

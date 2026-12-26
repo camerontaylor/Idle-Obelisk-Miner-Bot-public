@@ -1043,8 +1043,8 @@ class DryRunScrollUntil(ProbeTestCase):
         summary = next(w for w in result["warnings"] if w["step"] is None)
         self.assertIn("1 captures", summary["text"])
         warning = next(w for w in result["warnings"] if w["step"] == 2)
-        self.assertIn("starts where the list was left", warning["text"])
-        self.assertIn("put scroll_top before it", warning["text"])
+        self.assertIn("nothing proves it starts at the top", warning["text"])
+        self.assertIn("without a scroll_top right before it", warning["text"])
         # A second input class: the Upgrades page's list area is its own.
         result = ap.dry_run(self.job([
             {"type": "goto", "page": "archaeology"},
@@ -1114,6 +1114,27 @@ class DryRunScrollUntil(ProbeTestCase):
         self.assertIn("found[0]: anchor is covered or not unique",
                       result["problems"][0]["text"])
 
+    def test_a_patch_framed_outside_the_list_area_is_unchecked_not_refused(self):
+        # The same rectangle is inside the Upgrades list and above the Cards list.
+        for page, unchecked in (("cards", 1), ("archaeology", 0)):
+            for group in ("found", "absent"):
+                with self.subTest(page=page, group=group):
+                    cond = {"capture": self.upgrades_ref, "rect": self.ARCH_UNIQUE}
+                    result = ap.dry_run(self.job([
+                        {"type": "goto", "page": page},
+                        self.until(**{"found": [cond], group: [cond]})]))
+                    self.assertTrue(result["valid"], result["problems"])
+                    texts = [u["text"] for u in result["unchecked"]
+                             if u["text"].startswith(f"{group}[0]:")]
+                    self.assertEqual(len(texts), unchecked, texts)
+        # Below the list counts too: the tab strip of the Upgrades page.
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "archaeology"},
+            self.until(found=[{"capture": self.upgrades_ref,
+                               "rect": [130, 1415, 320, 1475]}])]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertIn("outside the list area", result["unchecked"][0]["text"])
+
     def test_missing_cropped_and_duplicate_condition_sources(self):
         for group in ("found", "absent"):
             with self.subTest(group=group, kind="missing"):
@@ -1181,20 +1202,27 @@ class DryRunScrollUntil(ProbeTestCase):
             ("tap_seen after scroll_top", [{"type": "goto", "page": "cards"},
                                            {"type": "scroll_top"}, tap_seen,
                                            self.until()], 4),
-            ("toward top needs none", [{"type": "goto", "page": "cards"},
-                                       self.until(toward="top")], None),
+            ("a scan after scroll_top", [{"type": "goto", "page": "cards"},
+                                         {"type": "scroll_top"},
+                                         {"type": "scroll_capture", "name": "list"},
+                                         self.until()], 4),
+            ("toward top alone", [{"type": "goto", "page": "cards"},
+                                  self.until(toward="top")], 2),
+            ("toward top after a scan", [{"type": "goto", "page": "cards"},
+                                         {"type": "scroll_capture", "name": "list"},
+                                         self.until(toward="top")], None),
         ]
         for label, steps, step_no in cases:
             with self.subTest(case=label):
                 result = ap.dry_run(self.job(steps))
                 self.assertTrue(result["valid"], result["problems"])
                 warnings = [w for w in result["warnings"]
-                            if "starts where the list was left" in w["text"]]
+                            if "nothing proves it starts at" in w["text"]]
                 if step_no is None:
                     self.assertEqual(warnings, [])
                 else:
                     self.assertEqual([w["step"] for w in warnings], [step_no])
-                    self.assertIn("put scroll_top before it, or a miss is inconclusive",
+                    self.assertIn("so a miss is inconclusive",
                                   warnings[0]["text"])
 
 

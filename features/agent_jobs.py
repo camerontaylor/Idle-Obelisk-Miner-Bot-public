@@ -122,6 +122,7 @@ SCROLL_UNTIL_DRAGS = 12                # default max_drags
 SCROLL_UNTIL_MAX_DRAGS = 20
 SCROLL_UNTIL_MAX_CONDITIONS = 4
 SCROLL_UNTIL_STILL_VIEWS = 2           # still views in a row stop as no_movement
+LIST_STAYS = ("capture", "read_text", "wait", "wait_stable", "scroll_until")   # no move before it looks
 SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
 SCROLL_UNTIL_DRAG_PX = 500             # slow drag in both directions; travel not measured live
 SCROLL_UNTIL_DRAG_MS = 1500
@@ -982,6 +983,7 @@ class _Run:
         self.confirmed = False       # its marker was seen
         self.index = 0
         self.step_number = 0
+        self.list_at = None          # "top"/"end" while a step has confirmed it and nothing moved since
 
     # -- helpers ----------------------------------------------------------
     def screen(self):
@@ -1539,6 +1541,7 @@ class _Run:
         if result["at_top"] is not True:
             raise JobStop(f"the top of the list was not confirmed ({result['why']}); "
                           "what follows relies on it")
+        self.list_at = "top"
 
     def _until_conditions(self, step, frame):
         """Cut and check every scroll_until condition's patch once."""
@@ -1596,8 +1599,13 @@ class _Run:
         img = self._list_frame()
         conditions = self._until_conditions(step, img)
         first_thumb = scrollbar.thumb(img, track)
-        from_end = (_at_list_top(first_thumb, tops) if toward == "bottom"
-                    else _at_list_end(first_thumb, track))
+        # One frame cannot prove an end: within a few px of it the thumb looks the
+        # same, and each px of thumb is several px of list. An earlier step must
+        # have confirmed it with a second view.
+        confirmed, self.list_at = self.list_at, None
+        from_end = (confirmed == "top" and _at_list_top(first_thumb, tops)
+                    if toward == "bottom"
+                    else confirmed == "end" and _at_list_end(first_thumb, track))
         covered = True
         seeker = _TopSeeker(tops) if toward == "top" else None
         if seeker is not None:
@@ -1697,6 +1705,7 @@ class _Run:
             state = "moved" if previous is None else _list_state(previous, img, track)
             if state == "end":
                 self.record["captures"][-1]["end_of_list"] = True
+                self.list_at = "end" if track is not None else None
                 self.log(f"[JOB] scroll_capture: the list stopped after {frame_no} frame(s)")
                 return
             if state == "still":     # a dropped drag, or an end nothing proves
@@ -1754,6 +1763,8 @@ class _Run:
             if self.io.get("urgent") and self.io["urgent"]():
                 raise _Yield(number)
             self.step_number = number
+            if step["type"] not in LIST_STAYS:
+                self.list_at = None
             try:
                 doers[step["type"]](step)
             except _Stopped as stop:

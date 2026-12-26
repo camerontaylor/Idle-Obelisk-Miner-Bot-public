@@ -249,9 +249,9 @@ counted from 1, and a text:
   an earlier capture name in the same job.
 - `warnings`: allowed, but look again. A bare `at`; a tap without `expect` before
   a `read_text` or `capture`; a named tap without a marker before a `read_text`;
-  a region under the new-floor banner; a `scroll_until` toward `bottom` without
-  a `scroll_top` between it and the last `goto` or tap ("starts where the list
-  was left; put scroll_top before it, or a miss is inconclusive"); and the
+  a region under the new-floor banner; a `scroll_until`
+  whose start nothing proves (toward `bottom` without a `scroll_top` right before
+  it, toward `top` without a `scroll_capture`), because a miss is then inconclusive; and the
   job's own waits against `max_s`.
 - `unchecked`: what could not be checked. A capture this same job will make has
   no pixels yet, and one dry run does at most 40 image checks.
@@ -430,17 +430,19 @@ always `inconclusive`: use the "World 4 Upgrades" heading as an `absent`
 condition. A distance of 0 contradicts a moved thumb. `covered` starts true and
 stays false if any moved step has no proven motion distance, a nonpositive
 distance, or a distance plus the tallest condition rectangle taller than the
-list area (a condition could fit in the unobserved gap). `from_end` says the
-first frame showed the thumb at the opposite end from the requested direction
-(top for `bottom`, bottom of the track for `top`; false when unreadable).
+list area (a condition could fit in the unobserved gap). `from_end` says the search
+provably began at the opposite end: toward `bottom` after a `scroll_top`, toward
+`top` after a `scroll_capture` that saw the end, with nothing that moves the list
+in between, and the thumb still there. One frame is not proof: within a few px
+of the end the thumb looks the same, and 1 px of thumb is several px of list.
 
 `found: true` saves the match as `name` and goes on. `found: false` is `done`
 and stops later steps: always for an `absent` match, and for `end_of_list` only
 when `from_end` and `covered` are both true. Otherwise `end_of_list`,
 `no_movement` and `max_drags` end `inconclusive` with `found: null`. Every
 result has `from_end` and `covered`, so a miss that was not proven says so.
-For a bottom search put `scroll_top` before `scroll_until`; `--dry-run` warns
-when there was no `scroll_top` since the last `goto` or tap. A later tap's
+For a bottom search put `scroll_top` right before `scroll_until`; `--dry-run`
+warns when it is missing. A later tap's
 `anchor` uses the condition capture and rectangle, not the `scroll_until`
 name.
 

@@ -350,9 +350,10 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   match at it; a distance of 0 contradicts a moved thumb.
   `covered` starts true and stays false if a moved step has no proven distance,
   a nonpositive distance, or a distance plus the tallest condition rectangle
-  taller than the list area. `from_end` is true when the first frame showed
-  the thumb at the opposite end from the search (top for `bottom`, bottom of
-  the track for `top`; false when unreadable).
+  taller than the list area. `from_end` is true only when an earlier step
+  confirmed the opposite end with two views (`scroll_top` for a search toward
+  `bottom`, a `scroll_capture` that saw the end for one toward `top`), nothing
+  moved the list since, and the first frame still shows the thumb there.
 - **Toward bottom or top** is the drag direction: `toward: "top" | "bottom"`,
   not `direction`.
 
@@ -460,8 +461,8 @@ it, and an exit path can be skipped by a failure or a yield.
   **Built 2026-12-26** as `run --dry-run` (probe op `dry_run`). It shares the
   run's own checks, so the two cannot disagree on a rule. It warns about every
   tap without `expect` that is followed by a read or a capture, because `expect`
-  has no default region to warn about. It also warns about a `scroll_until`
-  toward `bottom` with no `scroll_top` since the last `goto` or tap, and its
+  has no default region to warn about. It also warns about a `scroll_until` whose start
+  no step right before it proves, and its
   problem checks include the `scroll_until` name/reference and x2 bounds rules.
 
 ### 4.7 From investigation to template — the loop this serves

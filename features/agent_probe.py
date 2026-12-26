@@ -491,6 +491,14 @@ def _dry_run(job):
             return problem
         if run_check(step_no, f"{label} patch flatness", flat) == "problem":
             return
+        if cond["rect"][1] < roi[1] or cond["rect"][3] > roi[3]:
+            # Framed on another page, perhaps: the job can still find it in the list.
+            unchecked.append({
+                "step": step_no,
+                "text": f"{label}: {cond['rect']} lies outside the list area of '{page}' "
+                        f"(y {roi[1]}-{roi[3]}) in its own capture, so its uniqueness "
+                        "in the list cannot be checked here"})
+            return
 
         def unique():
             patch = cut(frame, cond["rect"])
@@ -549,19 +557,18 @@ def _dry_run(job):
                 for index, cond in enumerate(step.get(group, ())):
                     check_until_condition(step_no, page, f"{group}[{index}]",
                                           cond, step["why"])
-            if step["toward"] == "bottom":
-                saw_scroll_top = False
-                for earlier in reversed(steps[:step_no - 1]):
-                    if earlier["type"] == "scroll_top":
-                        saw_scroll_top = True
-                        break
-                    if earlier["type"] in ("goto", "tap", "tap_seen", "tap_named"):
-                        break
-                if not saw_scroll_top:
-                    warnings.append({
-                        "step": step_no,
-                        "text": "scroll_until toward bottom starts where the list was left; "
-                                "put scroll_top before it, or a miss is inconclusive"})
+            # The start counts as proven only while nothing has moved the list since.
+            before = next((earlier["type"] for earlier in reversed(steps[:step_no - 1])
+                           if earlier["type"] == "scroll_until"
+                           or earlier["type"] not in agent_jobs.LIST_STAYS), None)
+            needs, end = (("scroll_top", "top") if step["toward"] == "bottom"
+                          else ("scroll_capture", "end"))
+            if before != needs:
+                warnings.append({
+                    "step": step_no,
+                    "text": f"scroll_until toward {step['toward']} without a {needs} right "
+                            f"before it: nothing proves it starts at the {end} of the list, "
+                            "so a miss is inconclusive"})
         if kind == "capture":
             state = made.setdefault(step["name"], {"full": None, "cropped": None})
             key = "cropped" if "rect" in step else "full"
