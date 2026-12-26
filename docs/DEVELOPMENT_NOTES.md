@@ -2095,8 +2095,13 @@ highest gold/h of all) flipped the apparent direction.
 run before grouping at all, and report the correlation rather than the group
 means.**
 
-**The companion rule: a linear correlation of zero rules out a monotone effect,
-not an effect.** Applied to the same gold column one run later, this one caught
+**The companion rule: a near-zero linear correlation is a failed detection, not
+a finding.** It fails to establish a straight-line relationship, and that is
+all. It does not show there is no effect: not a curved one, and not even a
+monotone one, because 12 or 13 noisy runs have little power to detect a weak
+trend. To argue absence you need the effect size bounded, not `r` near zero --
+state the slope with its units and show that the hypothesised effect would have
+moved the data further than the observed range allows. Applied to the same gold column one run later, this one caught
 the first real structure in it. Sorted by deepest floor, all 13 runs trace an
 inverted U -- 9.8e13/h at floor 48, rising to 6.1e14-1.1e15/h at floor 54,
 falling to 1.2e14-4.2e14/h by floors 62-65, and collapsing to 1.7e13/h at floor
@@ -3550,7 +3555,12 @@ grouped into tracks: tap on the first detection, retap a track still seen
   measured, so a run can report `fired ~316, gained ~0`. Two adjacent runs
   implied a 13/min drain and exhaustion in ~31 h; across all 14 runs of the
   night the slope is +0.24/min (r = +0.08) around a mean of 24,684 with range
-  24,489-24,916 and stdev 116. Read the series, never two runs: this is the
+  24,489-24,916 and stdev 116. That conclusion rests on the effect size, not on
+  `r`: the hypothesised 13/min drain would have removed ~1,520 charges over the
+  117 minutes measured, against an observed net of -131 and a total range of
+  427, so the data excludes it by more than an order of magnitude. A near-zero
+  `r` alone would not have been enough -- see the companion rule under
+  "correlate before grouping". Read the series, never two runs: this is the
   two-point form of the grouping error recorded under "Reading run statistics:
   correlate before grouping".
 

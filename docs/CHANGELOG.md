@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### "a correlation of zero rules out a monotone effect" was itself an over-claim (docs)
+
+- **Problem:** CodeRabbit on PR #225 flagged the companion rule in
+  `docs/DEVELOPMENT_NOTES.md`: with 12-13 noisy runs, a genuinely monotone
+  relationship can still produce a near-zero sample correlation, so near-zero
+  `r` rules out nothing. The wording also contradicted the inverted-U example
+  it introduced, which exists precisely to show that low `r` hid real
+  structure.
+- **Change:** the rule now reads that a near-zero correlation is a failed
+  detection rather than a finding, and that arguing absence requires the effect
+  size bounded -- the slope with its units, shown to be smaller than the
+  hypothesised effect would require.
+- **Also corrected a conclusion that depended on it:** the Exp-equilibrium open
+  item now states why it is sound on its own terms. The hypothesised 13/min
+  drain would have removed ~1,520 charges over the 117 minutes measured,
+  against an observed net of -131 and a total range of 427 -- excluded by more
+  than an order of magnitude. `r = +0.08` alone would not have carried it.
+- **Verified:** no other copy of the old wording remains in `docs/` or
+  `AGENTS.md`. Accepted as a correct review finding, not argued down.
+
 ### "at the cap" in `run_review` was a running maximum reporting on itself
 
 - **Problem:** the Exp line read `at the cap N min`, where the cap came from
