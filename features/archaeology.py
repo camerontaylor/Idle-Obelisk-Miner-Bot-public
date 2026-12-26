@@ -901,6 +901,12 @@ def _merge(rows, found, data):
             if r.get("locked_stage") is not None and r["locked_stage"] not in data["locked_stages"]:
                 data["locked_stages"].append(r["locked_stage"])
             continue
+        if r.get("missed"):
+            # a gap placeholder has no kind, text or box: key it by position so
+            # two missed panels are both kept, and so this cannot KeyError the
+            # whole read (it did, live, at 2026-12-26 23:41:03)
+            rows[("missed", r["top"])] = r
+            continue
         key = (r["kind"], r["text"].replace(" ", ""))
         if key in rows:
             old = rows[key]

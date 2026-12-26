@@ -455,6 +455,24 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual([r["level"] for r in rows], [11, 3, 3, 0, 0])
         self.assertEqual([r["tentative"] for r in rows], [False] * 5)
 
+    def test_a_gap_placeholder_survives_the_merge(self):
+        # The guard turned a silent miss into a hard abort: _merge keys rows by
+        # r["kind"], which a placeholder does not have, so the whole read died
+        # with KeyError: 'kind' (live, 2026-12-26 23:41:03). Two placeholders
+        # must also both survive, so they cannot share a key.
+        img = frame("upgrades_s49")
+        gap = arch.PANEL_GAP
+        try:
+            arch.PANEL_GAP = 0
+            found = arch.read_rows(img)
+        finally:
+            arch.PANEL_GAP = gap
+        rows, data = {}, {"failed": [], "locked_stages": []}
+        arch._merge(rows, found, data)                      # must not raise
+        missed = [k for k in rows if k[0] == "missed"]
+        self.assertEqual(len(missed), 2)
+        self.assertEqual(sorted(k[1] for k in missed), [602, 792])
+
     def test_a_gap_in_the_list_blocks_every_assumption(self):
         # The guard, not the fix: if the strips lose a panel again, the gap
         # between the panels either side of it is reported as an unidentified
