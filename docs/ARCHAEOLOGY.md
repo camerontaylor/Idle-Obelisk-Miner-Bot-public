@@ -867,8 +867,11 @@ stage, damage, stamina, armour penetration, every chance and multiplier as
 shown; `popup_text` the raw strings), `split` (Str/Agi/Per/Int/Luck),
 `stat_points_unspent`, `rows` (text, effect line, level, max, engine row),
 `locked_stages`, `engine_upgrades` (engine row -> level), `assumed_max`,
-`tentative_rows`, `cards` (dirt1/com1/rare1/epic1), `fragments` (common, rare,
-epic, legendary and the four second-row slots), `failed` and `complete`.
+`tentative_rows`, `cards` (card name -> level 1-3, for each card in the section
+that was named by its art, 15 on 2026-12-26; `cards_named_by_art` is true, and
+a file without that field has positional, unreliable names), `fragments`
+(common, rare, epic, legendary and the four second-row slots), `failed` and
+`complete`.
 Anything that did not read is listed in `failed` and left out (never zero);
 `complete` is true only when nothing failed.
 
@@ -1030,7 +1033,7 @@ highest stage raises damage and stamina, which reaches deeper still.
 ability cooldowns -3%, -6%, -10% at card level 1, 2, 3. Owned **Gilded** =
 -6% (owner screenshot 2026-12-24).
 
-**The card row no longer matches the reader.** The Archaeology section of the
+**The card row stopped matching the reader (fixed 2026-12-26, see below).** The Archaeology section of the
 Cards page held 6 cards on 2026-12-23 and 7 on 2026-12-24. Tapped in game
 (owner screenshots 2026-12-24), the row reads left to right:
 
@@ -1049,12 +1052,11 @@ Gilded is -20% block health and +20% exp/loot for that block, Polychrome
 badge is its **tier**, not its level; the level is the frame (gold = gilded,
 rainbow = polychrome).
 
-`features/archaeology.py` maps positions 1-4 to dirt1, com1, rare1, epic1,
-which is now wrong for three of the four, so `tools/arch_optimizer.py` ignores
-the read's card block (`--game-cards` to use it anyway) and keeps `CARDS`
-hand-set. A reader fix needs the card identity, not its position; the badge
-plus a drop in badge number marks the next rarity group, but that breaks if a
-tier-2 card is found before its tier 1.
+At that time `features/archaeology.py` mapped positions 1-4 to dirt1, com1,
+rare1 and epic1, which was wrong for three of the four. Since 2026-12-26 (PR
+#198) `read_cards` names each card by its art. `tools/arch_optimizer.py` still
+uses the hand-set `CARDS` unless `--game-cards` is passed, and it refuses reads
+saved before that change.
 
 Per minute, 7,500 runs per split (scripts `~/scratch/arch/sim/run48.py`,
 `fin48.py`; all 48 points spent):
