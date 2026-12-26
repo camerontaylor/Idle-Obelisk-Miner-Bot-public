@@ -31,7 +31,7 @@ from multiprocessing import Pool
 
 # --- Account profile: update from the game screens before every run -----------
 READ_ON = "2026-12-26"
-ARCH_LEVEL = 60        # Digsite: small number left of the XP bar (= total stat points)
+ARCH_LEVEL = 62        # Digsite: small number left of the XP bar (= total stat points)
 MAX_FLOOR = 44         # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
 # Calibrated 2026-12-26 against the stats popup of the level-60 read: the five
@@ -41,7 +41,7 @@ MAX_FLOOR = 44         # Digsite: small number left of "Stage:" (highest stage)
 # crit 11.90% fixes row 20 + row 37 at 25 + 9, exp mod gain 3.20x / chance 5.50%
 # fixes row 38 at 2, ability instacharge 0.90% fixes row 39 at 3.
 UPGRADES = {
-    3: 23, 4: 6, 5: 12,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance (read)
+    3: 25, 4: 6, 5: 13,  # gem rows: Max Stamina, Exp Gain, Fragment Gain / Loot Mod Chance (read)
     8: 3,              # Unlock New Ability (3/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
     10: 25,            # Armor Penetration +1
@@ -58,13 +58,16 @@ UPGRADES = {
     25: 5,             # Strength Skill Buff (common, stage 13)
     26: 5,             # Agility Skill Buff (stage 15)
     28: 15, 29: 10, 31: 10, 33: 5, 35: 5,   # stage 17-24 rows, all maxed and hidden
-    30: 19,            # Crit Damage / Super Crit Damage (read, 19/20)
-    36: 15,            # Damage +2% / Armor Penetration +3 (read, 15/20)
+    30: 20,            # Crit Damage / Super Crit Damage (maxed 2026-12-26, hidden)
+    36: 18,            # Damage +2% / Armor Penetration +3 (read, 18/20)
     37: 9,             # Super Crit Chance +0.35% / Ultra Crit Chance +1% (stage 28)
-    38: 2,             # Exp Mod Gain +0.1 / Exp Mod Chance +0.1% (stage 30)
+    38: 3,             # Exp Mod Gain +0.1 / Exp Mod Chance +0.1% (stage 30)
     39: 3,             # Ability Insta Chance +0.3% / Max Stamina +4 (stage 32)
     40: 0,             # Ultra Crit Damage / Stamina Mod Chance (stage 34)
-    41: 0, 42: 0, 43: 0, 44: 0, 45: 0,      # the cap-1 rows on screen at 0/1
+    41: 1,             # Polychrome Archaeology Card Bonus +15% (bought 2026-12-26
+                       # for 10k common; the owner's tooltip then read -50%/+50%,
+                       # which is exactly the engine's 0.35 + u('F41'))
+    42: 0, 43: 0, 44: 0, 45: 0,             # the other cap-1 rows, still 0/1
 }
 # Rows unlocked from highest stage 17 (wiki Ascension 0 table, oldid 35056):
 # engine row -> (stage, cap, description). Not in UPGRADES above (level 0 in
@@ -92,12 +95,23 @@ LATE_ROWS = {
     45: (44, 1, 'Exp Gain 2.00x / All Stat Point Caps +5'),
 }
 AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: popup Fragment Gain 2.34x fits rank 8; 2026-12-20: arch_read popup Fragment Gain 2.55x fits rank 7; 2026-12-15: Fragment Gain 1.91x = (1.56 + 0.02) x 1.21; was 1.77x = rank 3 on 2026-12-13)
-# Block cards: 1 = owned, 2 = gilded, 3 = polychrome, 4 = infernal (Ascension
-# 1 only). Read off the Cards page in game 2026-12-24 (owner taps): the
-# Archaeology row is dirt1, dirt2, com1, com2, rare1, epic1, leg1, so a card's
-# POSITION does not give its name. The reader's `cards` block is positional and
-# is therefore ignored unless --game-cards is passed.
-CARDS = {'dirt1': 3, 'dirt2': 2, 'com1': 3, 'com2': 2, 'rare1': 3, 'epic1': 2, 'leg1': 2}
+# Block cards: 1 = standard, 2 = gilded, 3 = polychrome, 4 = infernal
+# (Ascension 1 only). The whole Archaeology row read in game 2026-12-26 from
+# an agent-job capture: 15 cards, the frame colour giving the level and three
+# `tap_seen` taps giving the names. The groups are UNEVEN - Dirt, Common and
+# Rare have three tiers each, Epic, Legendary and Mythic only two - so a
+# card's position does not give its name and must be re-read, not counted.
+# The taps that pinned it: position 12 "Polychrome Tier 1 Legendary Arch
+# Card", 13 "Standard Tier 2 Legendary", 15 "Standard Tier 2 Mythic".
+# Before this read the profile carried 7 cards and silently treated the other
+# 8 as absent, which understated deep-block kill speed badly: adding them
+# moved the best depth split from 0.22% of runs past stage 44 to 28.6%.
+CARDS = {'dirt1': 3, 'dirt2': 3, 'dirt3': 3,
+         'com1': 3, 'com2': 2, 'com3': 2,
+         'rare1': 3, 'rare2': 1, 'rare3': 1,
+         'epic1': 3, 'epic2': 1,
+         'leg1': 3, 'leg2': 1,
+         'myth1': 2, 'myth2': 1}
 # Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
 # not show them). Engine externals 12/13/14: damage and max stamina +1% per
 # level per highest stage, Speed Mod Gain +15 flat per level. Level 1 in each
@@ -108,7 +122,7 @@ BLOCK_BONKER = {12: 1, 13: 1, 14: 1}
 # at card level 1/2/3 (wiki Cards, Misc tab). -1 = not owned. Unverified: the
 # stats popup does not show cooldowns.
 ARCH_ABILITY_CARD = 2     # Gilded in game 2026-12-24 (-6%)
-CURRENT = {'Str': 18, 'Agi': 16, 'Per': 1, 'Int': 0, 'Luck': 25}
+CURRENT = {'Str': 16, 'Agi': 21, 'Per': 0, 'Int': 0, 'Luck': 25}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')
