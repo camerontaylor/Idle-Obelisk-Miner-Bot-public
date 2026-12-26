@@ -11,6 +11,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: the top of the Cards list is known, and a list that does not move ends the drag
+
+- First live scans of `scroll_capture` with the scrollbar (2026-12-27 01:12).
+  Contracts: top confirmed after one drag, 8.6 s of lock in all. Cards: 16 drags at
+  the top without a confirmation, 31.7 s of lock.
+- Cause: the Cards top was set to y 494, the edge of the list, without a frame that
+  showed it. The bar stops at 540. `scroll_top` could never succeed on Cards.
+- `list_tops` for Cards is 540. Three drags that do not move the bar now end the
+  search (`why: "not moving"`), so a wrong value costs seconds, not half a minute.
+- Verified: unit tests, and the frames of that scan. Needs a bot restart; not run
+  live.
+
 
 ### Archaeology cards stay readable after they are gilded
 
@@ -104,7 +116,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Agent jobs: `scroll_top`, and `scroll_capture` says whether it started at the top
 
 - **Problem.** `scroll_capture` promised to start at the top with six fast
-  drags. Measured on 16 saved scans: 6 began below the top, and nothing said
+  drags. Measured on 16 saved scans: 4 (first counted as 6) began below the top, and nothing said
   so. A list left scrolled down breaks readers that expect its top.
 - **Change.** New step `scroll_top`: slow drags (1000 px, 900 ms, 0.6 s
   settle) toward the top, at most 16, confirming with the scrollbar thumb

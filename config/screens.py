@@ -26,7 +26,9 @@ One entry per page:
               to its bottom edge, not the header or the tab strip.
     list_tops (y, least height) of the thumb when the list is at its top, or
               None. Read the same way on frames of the list at its top, one
-              pair per tab that has a list of its own. The height tells the
+              pair per tab that has a list of its own. Take it from a frame that
+              shows the first row, not from the edge of the list: the bar need
+              not reach the edge (Cards stops at 540 in a track from 494). The height tells the
               tabs apart: an Upgrades thumb (about 129 px) that rests at the
               Idols top is not the top of the Idols list (279 px).
     no_tap    boxes a job's taps must stay out of (buy and spend buttons).
@@ -125,7 +127,7 @@ PAGES = {
     "cards": _page(
         _menu(0, 2, "workflows/archaeology/cards_tile_tpl.png"), _CARDS,
         scroll=(845, 520, 875, 1340),
-        track=(494, 1360), list_tops=((494, 0),),
+        track=(494, 1360), list_tops=((540, 0),),   # seen: job 1227-0111-cb7
         no_tap=((0, 100, 900, 180),      # Card Odds in the header
                 (0, 415, 900, 492)),     # the strip under the card panel (Gild)
         body="mapped",
