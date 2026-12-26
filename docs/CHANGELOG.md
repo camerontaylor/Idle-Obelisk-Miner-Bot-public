@@ -153,7 +153,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   the same check functions. `run --print` shows a job built from `--step`.
 - `capture` accepts `rect` and saves only that part. Without `rect` nothing
   changes.
-- VERIFIED_LINE
+- Verified: unit tests on recorded frames only. Not yet run against the live bot.
 
 ### Agent jobs: `expect` notices a tap the game dropped
 
