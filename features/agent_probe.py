@@ -24,9 +24,11 @@ CELL_GROW = 3                 # px of search around a rounded cell on each side
 CELL_MIN = 16                 # a smaller cell cannot hold meaningful art
 MAX_CELLS = 60
 MAX_TEMPLATES = 100
-# Search pixels summed over every cell and template. Matching costs about 10 ns
-# per search pixel whatever the sizes (measured on saturn, 2026-12-26), so this
-# is about 0.2 s. The other limits alone allow a request of about 12 s.
+# Search pixels summed over every cell and template. Measured on saturn at load
+# 7 (2026-12-26): 8 to 26 ns per search pixel, dearest for small cells, so the
+# slowest request allowed takes about 0.3 s (60 cells of 48 px against 100
+# templates; 0.37 s at worst). 6000 of the smallest matches take 0.08 s. The
+# other limits alone would allow a request of about 12 s.
 MAX_SEARCH_PIXELS = 20_000_000
 TEMPLATES_MAX_BYTES = 2 * 1024 * 1024   # all templates of a request together
 TEMPLATE_MIN_SIZE = 8
