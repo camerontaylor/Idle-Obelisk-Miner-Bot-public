@@ -11,6 +11,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: the scrollbar settles an ambiguous list move on Cards
+
+- Problem: a search from the top of Cards for something that is not there could end
+  `inconclusive`. Live job 1227-0554-h9d (the first with `moves`) showed why: the first
+  drag moved the list 502 px, but the Ores rows look so much like the Bars rows that
+  -400 px fits too, and `core/list_motion.py` refuses when two distances fit. The same
+  drag was measured in 1227-0510-mj3 (493 px), so it depends on a few pixels.
+- When more than one distance fits, only those within 40 px of what the scrollbar thumb
+  says are kept, and exactly one must be left. The thumb never supplies a distance itself.
+  Used by `scroll_until` and `scroll_capture`.
+- New page value `px_per_thumb` in `config/screens.py`: 6.5 for Cards. Other pages have not
+  been measured and keep refusing.
+- Colour matching was tried first and is not enough: the wrong distance still scored up to
+  0.92.
+- Verified on all saved Cards frames: only the ambiguous pair changes (unknown -> 502 px),
+  and the thumb is within 8 px of every measured move. Not run live yet; needs a restart.
+
 ### Agent jobs: a near match is no proof that something is absent
 
 - Problem, in the live `scroll_until`: a heading that is in view can score under the

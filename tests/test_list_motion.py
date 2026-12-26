@@ -2,6 +2,9 @@
 
 Real list-area crops come from the 2026-12-27 live scans:
 - Cards 1227-0111-cb7: frames 06 -> 07 overlap by 75 px; 02 -> 03 do not.
+- Cards 1227-0554-h9d: the drag moved 502 px, but the frames also support
+  -400 px; the thumb went 540 -> 617 (77 px, 6.5 px of list each), which
+  settles it.
 - Contracts 1227-0112-6t5: repeated rows allow several shifts, so the
   distance is unknown.
 """
@@ -67,6 +70,58 @@ class ListMotion(unittest.TestCase):
         tiled = np.vstack([row] * 8)
         self.assertIsNone(list_motion(tiled[:866], tiled[100:966], CARDS_AREA, "bottom"))
 
+    def test_the_scrollbar_settles_an_ambiguous_cards_move(self):
+        before, after = crop("cards_gap_before.png"), crop("cards_gap_after.png")
+        self.assertIsNone(list_motion(before, after, CARDS_AREA, "bottom"))
+        self.assertEqual(list_motion(before, after, CARDS_AREA, "bottom",
+                                     expected=77 * 6.5), 502)
+        self.assertEqual(list_motion(after, before, CARDS_AREA, "top",
+                                     expected=77 * 6.5), 502)
+        for hint, answer in ((464, 502), (540, 502), (460, None), (544, None)):     # 40 px of room
+            with self.subTest(hint=hint):
+                self.assertEqual(list_motion(before, after, CARDS_AREA, "bottom",
+                                             expected=hint), answer)
+        # The hint never supplies a distance: far from every supported shift
+        # it leaves none.
+        self.assertIsNone(list_motion(before, after, CARDS_AREA, "bottom",
+                                      expected=350))
+
+    def test_the_scrollbar_hint_only_picks_between_supported_shifts(self):
+        # Second input class: one 50 px tile repeated every 50 px, so every
+        # multiple of 50 plus 20 px is supported. A hint 25 px from two of them
+        # leaves both, so the distance is still unknown.
+        tile = np.random.default_rng(21).integers(0, 256, (50, 888, 3), dtype=np.uint8)
+        tiled = np.vstack([tile] * 24)
+        before, after = tiled[:866], tiled[220:1086]
+        for toward, one, other in (("bottom", before, after),
+                                   ("top", after, before)):
+            with self.subTest(toward=toward):
+                self.assertIsNone(list_motion(one, other, CARDS_AREA, toward))
+                self.assertEqual(list_motion(one, other, CARDS_AREA, toward,
+                                             expected=120), 120)
+                self.assertEqual(list_motion(one, other, CARDS_AREA, toward,
+                                             expected=122), 120)
+                self.assertIsNone(list_motion(one, other, CARDS_AREA, toward,
+                                              expected=145))   # 25 from 120, 170
+                self.assertIsNone(list_motion(one, other, CARDS_AREA, toward,
+                                              expected=900))
+
+    def test_a_hint_against_one_supported_shift_changes_nothing(self):
+        six, seven = crop("cards_06.png"), crop("cards_07.png")
+        for one, other, toward, expected in (
+                (six, seven, "bottom", 500), (six, seven, "bottom", -75),
+                (seven, six, "top", 600)):
+            with self.subTest(toward=toward, expected=expected):
+                self.assertEqual(list_motion(one, other, CARDS_AREA, toward,
+                                             expected=expected), 75)
+        arch = cv2.imread(str(HERE / "data" / "archaeology" / "upgrades_open.png"))
+        area = aj._list_area("archaeology")
+        x1, y1, x2, y2 = area
+        moved = arch.copy()
+        moved[y1:y2] = 0
+        moved[y1:y2 - 350] = arch[y1 + 350:y2]
+        self.assertEqual(list_motion(arch, moved, area, "bottom", expected=700), 350)
+
     def test_a_shift_the_other_way_makes_the_distance_doubtful(self):
         # Rows repeating every `pitch` px, dragged too far to measure: the frames
         # also fit a shorter drag and one the other way.
@@ -78,6 +133,10 @@ class ListMotion(unittest.TestCase):
                                               CARDS_AREA, "bottom"))
                 self.assertIsNone(list_motion(tiled[drag:drag + 866], tiled[:866],
                                               CARDS_AREA, "top"))
+                # The thumb knows the real distance, so it picks neither of them.
+                for off in (-8, 0, 8):
+                    self.assertIsNone(list_motion(tiled[:866], tiled[drag:drag + 866],
+                                                  CARDS_AREA, "bottom", expected=drag + off))
 
     def test_a_shifted_composite_of_350_px_on_archaeology_is_measured(self):
         arch = cv2.imread(str(HERE / "data" / "archaeology" / "upgrades_open.png"))

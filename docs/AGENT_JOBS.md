@@ -450,6 +450,9 @@ in px, 0 when it did not move, null when that could not be measured. The first p
 of frames that may have skipped something (not measured, not forward, or too far)
 is saved as `<name>-gap-before` and `<name>-gap-after`.
 
+When look-alike rows allow more than one distance, the scrollbar chooses between
+them, on pages where the px of list per px of thumb is known (`px_per_thumb` in
+`config/screens.py`; only Cards so far). On other pages such a move stays null.
 
 The step takes `toward` (`bottom` or `top`), `why`, `found` and optional
 `absent` (each 1 to 4 picture conditions `{"capture", "rect"}`), `max_drags`
