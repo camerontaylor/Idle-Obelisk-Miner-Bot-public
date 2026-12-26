@@ -1472,7 +1472,7 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    the rest: `CARDS` (or pass `--game-cards` to use the read's levels; reads
    saved before 2026-12-26's change are refused), `AXOLOTL`, `BLOCK_BONKER` and `ARCH_ABILITY_CARD`.
    If you choose `--game-cards`, put it beside `--from-game` in **every** command
-   below; one run without it silently uses the hand-set `CARDS` again. Without
+   below; a run without it uses the hand-set `CARDS` and says so in its notes. Without
    `--from-game` the whole block is hand-set, including `READ_ON`; that is
    the path to use when the owner sends screenshots instead.
 4. **Check** `python3 tools/arch_optimizer.py --from-game check`: damage, max stamina,
