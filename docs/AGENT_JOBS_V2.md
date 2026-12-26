@@ -571,6 +571,9 @@ stronger and different thing.
 - the CLI stays standard-library only — **it writes the cut files and the bot
   returns pixels**: every crop, stitch and glyph read happens bot-side where
   `cv2` lives, and the CLI never decodes an image to decide anything;
+- **a template to compare with is sent by the caller**, never read from a path
+  the caller names: the bot cannot see undeployed templates, and a path would
+  let a LAN client probe its disk;
 - **the bot returns pixels and text, never a decision**: a job reports what a
   rect said and how confidently; what that means is the caller's to judge;
 - no new way to reach a page the owner has reserved.

@@ -99,6 +99,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   OK. No live `arch_read` yet; needs a bot restart.
 * **Not covered.** No card has been seen at silver and at another level.
 
+### Agent jobs: `probe --unknown` and `--cut` turn a look into templates
+
+* **Change.** `probe --unknown GRID --against DIR` lists the cells of a grid
+  that score under 0.95 against every template in a folder, with their two
+  nearest names. `probe --cut RECT --as NAME` saves a rectangle as
+  `images/NAME.png` with a line in `provenance.tsv` beside it. The caller's CLI
+  reads and writes the files, never the bot, so the LAN API cannot write into
+  the repo; the live bot's checkout is refused. This completes step 1 of
+  [Agent Jobs v2](AGENT_JOBS_V2.md).
+* **Limit, accepted by the Archaeology session.** A template belongs to one
+  card at one level. When a card is gilded it becomes unknown, with its own
+  name as the nearest in the cases measured, until it is cut again.
+* **Verified.** On the recorded card row: with 12 cards cut, exactly the other
+  3 are unknown; with all 15, none is, also on a second frame (lowest score
+  0.997). An older frame with com1 at another level scores 0.82 and stays
+  unknown. 15 cells against 15 templates take about 30 ms. Offline only; needs
+  a bot restart. No card templates are added here; `arch_read` gets its own
+  from `tools/cut_arch_cards.py` in a separate PR.
+
 ### Agent jobs: a job can read text, and `run` takes its steps directly
 
 * **Change.** New job step `read_text`: the text in a rectangle of a fresh
