@@ -892,6 +892,77 @@ class PlanRunTests(unittest.TestCase):
                        now=0, out_dir=self.out)
         self.assertEqual(seen, ["baseline"])
 
+    def test_an_over_scrolled_list_is_scrolled_to_the_top_instead_of_failing(self):
+        """The list keeps its scroll position between visits. Parked past its
+        last row it shows no rows at all, `_upgrades_visible` is correctly
+        false, and before this fix the run died with "Upgrades list did not
+        show" - a healthy page reported as a broken one. The bot caused the
+        state itself: a `scroll_capture` agent job ends at the bottom. Five
+        arch_apply runs failed this way on 2026-12-26 from 18:47, and four
+        more earlier the same day cost 40 minutes."""
+        from features import ui_nav
+        game = FakeList(rows={}, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 24},
+                        unspent=1)
+        game.list_visible = False           # parked past the last row
+        game.tap = lambda *a, **k: None     # the tab tap is not what is under test
+        scrolled = []
+
+        def scroll_to_top(*_a, **_k):
+            scrolled.append(True)
+            game.list_visible = True        # the rows come back
+            return "frame"
+
+        def poll(_screen, _sleep, test, _timeout, cancelled=None):
+            return "frame", bool(test("frame"))
+
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", poll),
+            mock.patch.object(arch, "_find", lambda *a, **k: {"found": True, "cx": 1, "cy": 2}),
+            mock.patch.object(arch, "_scroll_to_top", scroll_to_top),
+            mock.patch.object(arch, "read_header", lambda _i: ({}, [])),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        out = act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                             plan={"enabled": True, "buys": [],
+                                   "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
+                             now=0, out_dir=self.out)
+        self.assertIsNone(out.get("error"))
+        self.assertTrue(scrolled, "it gave up without ever scrolling to the top")
+
+    def test_a_list_still_missing_at_the_top_fails_and_says_so(self):
+        """Scrolling is a recovery, not a way to paper over a real problem:
+        if the rows are still not there at the top, that is a genuine
+        failure and the message says the top was tried."""
+        from features import ui_nav
+        game = FakeList(rows={}, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 24},
+                        unspent=1)
+        game.list_visible = False
+        game.tap = lambda *a, **k: None
+
+        def poll(_screen, _sleep, test, _timeout, cancelled=None):
+            return "frame", bool(test("frame"))
+
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", poll),
+            mock.patch.object(arch, "_find", lambda *a, **k: {"found": True, "cx": 1, "cy": 2}),
+            mock.patch.object(arch, "_scroll_to_top", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "read_header", lambda _i: ({}, [])),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        out = act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                             plan={"enabled": True, "buys": [],
+                                   "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
+                             now=0, out_dir=self.out)
+        self.assertIn("even at the top", str(out.get("error")))
+
     def test_a_plan_with_a_split_and_no_buys_still_sets_the_split(self):
         # The "inert" shorthand is only true when the plan has neither buys
         # nor a split: apply_plan returns early on both being empty, so a
