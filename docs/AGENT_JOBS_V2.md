@@ -376,7 +376,8 @@ A page without a track, or a frame without a thumb, stops after two still views
 or six drags and returns `at_top: null`, never true. `scroll_capture` calls the same
 function instead of its six fast drags and records `from_top` (true, false or
 null) on its first capture; it does not stop when the top is unconfirmed.
-Measured on 16 saved scans: 6 of the old six-fast-drag starts began below the
+A thumb that three drags do not move, at no known top, ends it with false.
+Measured on 16 saved scans: 4 of the old six-fast-drag starts began below the
 top, and nothing said so.
 
 **The rule this implies, which belongs in `AGENT_JOBS.md` as well:** scroll

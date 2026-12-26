@@ -29,7 +29,7 @@ x 888-898. The values below are `thumb()` with the page's own track.
 | `upgrades_mid.png` | 457-586 | the same list scrolled down |
 | `idols_top.png` | 497-776 | the Idols tab: its top is the second `list_top` |
 | `idols_mid.png` | 668-947 | the Idols tab scrolled down |
-| `cards_near_top.png` | 540-779 | cards just below the top: refused |
+| `cards_top.png` | 540-779 | the top of the Cards list ("Ores"): the bar stops short of the list edge |
 | `cards_mid.png`, `cards_end.png` | 832-1071, 1145-1360 | cards in the middle and at the end |
 | `contracts_mid.png`, `contracts_end.png` | 718-969, 1180-1377 | Contracts; the page header sits above the track, where the old `upgrade_rows.scroll_thumb` reads it as the bar |
 | `contracts_top.png` | 445-662 | Contracts at the top |
