@@ -704,6 +704,19 @@ class GapFallLoggingTests(StarBuffStartTests):
                               if c.args and c.args[0] == "buffzone_star_seconds"],
                              "a gap-inferred end has no usable duration")
 
+    def test_the_pre_gap_time_is_what_was_seen_not_the_span_across_the_gap(self):
+        # Frames at 1000.0 .. 1004.0 (dt 0.5): the rise fires on the second
+        # consecutive hit (1001.0) and the last frame to see the icon is at
+        # 1004.0, so 3s of running was actually observed. The absent frame
+        # lands at 1400.0, making the gap 396s and `now - rise_ts` 399s.
+        # Reporting 399s would claim the whole menu as buff time -- the exact
+        # inflation the comment above the log line warns about.
+        self.run_frames([self.off] + [self.on] * 8)
+        buff_zone.star_buff_start_detect(make_frame(self.off, ts=1400.0))
+        msg = self._logged()
+        self.assertIn("seen running 3s before the gap", msg)
+        self.assertNotIn("399", msg)
+
     def test_an_ordinary_end_still_reports_its_duration_and_metric(self):
         # The guard must not suppress the normal path.
         with mock.patch("features.metrics.record") as rec:

@@ -261,8 +261,12 @@ def star_buff_start_detect(frame):
             # `lasted` would count the menu time as buff time. An inflated
             # number is worse than none -- buffzone_star_seconds is already
             # biased towards short buffs for exactly this reason.
+            # `now - gap` is the last frame that still saw the icon, so the
+            # difference from rise_ts is the running time actually observed;
+            # `lasted` itself spans the gap and must not be reported here.
+            seen = max(0.0, (now - gap) - _zone["rise_ts"]) if _zone["rise_ts"] else 0.0
             _log(f"star buff ended during a {gap:.0f}s gap in frames; "
-                 f"duration unknown (was running {lasted:.0f}s before the gap)")
+                 f"duration unknown (seen running {seen:.0f}s before the gap)")
         elif _zone["rise_ts"]:
             _log(f"star buff ended after {lasted:.0f}s; zodiac box "
                  f"{'was seen' if _zone['box_seen'] else 'never seen'}")
