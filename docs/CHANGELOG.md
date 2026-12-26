@@ -263,6 +263,55 @@ Local, unversioned changes (`config/user_workflows.json`,
   pattern matches 7 lines and the new one 8. Markdown setext headings would
   be a false positive, but this file uses ATX (`##`) headings only.
 
+- Root cause of the Exp count misread: a template tie broken by dictionary
+  insertion order (`ab979484`, `6a7c449b`, `c9fada2e`; frames in
+  `~/scratch/obs/glyph/`). Captured from the bot's own working frames while the
+  fault was live, with a control: a count AT ITS CAP renders yellow,
+  `digit_reader._mostly_yellow` then selects the yellow template set, and there
+  `3_yellow.png` matches a rendered 5 at exactly the score the 5 template gets
+  (`_classify` returns `('3', 0.8828125)` with the yellow set and
+  `('5', 0.8828125)` with the white set -- identical to the last bit).
+  `_classify` keeps `if score > best`, so the tie goes to whichever class was
+  inserted first, and `_templates` inserts 0..9, so 3 wins. The misread is
+  therefore deterministic and happens if and only if the frame was capped,
+  which also explains why 25001, 25007, 25012, 25016, 25019 and 25029 all read
+  correctly: those frames were below the cap. Three earlier explanations were
+  wrong and are recorded in the development notes so they are not re-derived
+  (the `panel` directory, the size gate, and "that digit had never been a 5");
+  so was "render noise", retracted the same hour. Not fixed here: a new
+  `5_yellow` variant would have to STRICTLY beat 0.8828125 because the
+  tie-break favours 3 at equality, so the better fixes are to make `_classify`
+  fail closed on a tie (`read_text` already discards a read containing a None
+  glyph, and "missing means never") or to replace the defective `3_yellow.png`.
+  Both are bot code needing a restart and sit with the owner's open item.
+  Consequence applied: the review footer had been printing "NOT evidence of a
+  cap" while the series carried proof of one, so a misread is now reported as
+  the cap detector it is, and the old wording is narrowed to "no cap evidence
+  in THIS window". Verified with three mutation-checked tests over the branches
+  (17 in the module) and against the live log.
+
+- The Exp bomb panel reads 25,0xx as 23,0xx, and it corrupted the run reports
+  (`8b9e89ec`, `tools/run_review.py`; tests `tests/test_run_review.py`).
+  From 03:12 the `bombs.exp` reader began returning values exactly 2000 low --
+  a confident 5-read-as-3 in the thousands digit, with no `[LEVEL]`-style
+  failure logged. It first became possible that same minute, when the stock
+  crossed 25,000 for the first time: before tonight that digit had never been
+  a 5. Five occurrences, each within 2000 of a true neighbour, the readings
+  alternating between the two families (23007, 23007, 25007, 23013, 23013,
+  25012). `fired` and `gained` are both sums over consecutive differences, so
+  one spurious dip inflates both by its depth: run 03:12 was reported as 2352
+  fired / 3999 gained against ~390 / ~330 on every other run that night, with
+  its `start` and `low` being the bad sample itself. `run_review` now flags any
+  rise over 1000 and says the figures are not usable for that run. It flags,
+  and does not repair: no second source is tracked for this count, so unlike
+  the level peak there is nothing authoritative to substitute, and dropping a
+  sample because its value looks wrong is exclusion on value. No decision is
+  affected -- the Exp rules are keyed on floor (`from_floor`,
+  `excess_from_floor`), not on the count -- so this is a telemetry defect, and
+  the reader fix is filed for the owner rather than built. Verified in both
+  directions over the last six runs (flags only 03:12, twice) and with four
+  mutation-checked tests; 14 tests in the module pass.
+
 ### `run_review` says when another agent held the lock during a run
 
 - **Problem:** `tools/run_review.py` reported contracts, gold and levels but

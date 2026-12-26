@@ -50,6 +50,18 @@ LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 # were quietly contaminated.
 WF_START = re.compile(r"\[WF:(\w+)\] starting \(\d+ step\(s\), (\w+)\)")
 WF_DONE = re.compile(r"\[WF:(\w+)\] completed")
+EXP_MAX_RISE = 1000.0
+# The Exp stock rises only by accrual, so a rise bounds what is possible in a
+# way a drop does not: firing removes many charges at once, but nothing adds
+# them in a hurry. The bound is on the absolute rise, not on a rate, because
+# the misread it catches is a fixed-size digit substitution (a 5 read as a 3
+# in the thousands place is exactly 2000) whose size is set by the digit
+# place and not by the elapsed time; dividing by the sample interval only
+# adds noise, and a per-minute bound of 500 fired on two legitimate 7-15 s
+# gaps. Measured over every consecutive pair on 2026-12-27: the legitimate
+# rises top out at 305 and the artefacts are 1995, 1999 and 2000, with
+# nothing in between, so 1000 sits in the middle of an empty interval at 3.3x
+# the largest real rise and half the smallest bad one.
 EXP_CAP_SLACK = 5   # charges below the highest count seen that still count as "at the cap"
 # Owner 2026-12-26: "the contracts XP is (contract count - 750), so anything
 # beyond that can get a 'per minute' as a target". The first 750 completions
@@ -272,6 +284,27 @@ def review(data, t0, t1, mode, cap, events=()):
         at_cap = sum(b_ts - a_ts for (a_ts, a), (b_ts, _) in zip(exp, exp[1:]) if cap and a >= cap - EXP_CAP_SLACK)
         out.append(f"  Exp: start {exp[0][1]:.0f}, end {exp[-1][1]:.0f}, low {min(v for _, v in exp):.0f}; "
                    f"fired ~{drops:.0f}, gained ~{rises:.0f}; at the observed high {at_cap / 60:.1f} min")
+        # A reader misread, not a game event: from 03:12 on 2026-12-27 the bomb
+        # panel began reading 25,0xx as 23,0xx -- a confident 5-read-as-3 in the
+        # thousands digit, with no failure logged, which first became possible
+        # when the stock crossed 25,000 that same minute (five occurrences, each
+        # within 2000 of a true neighbour). Both figures above are sums over
+        # consecutive differences, so one spurious dip inflates `fired` AND
+        # `gained` by its depth: run 03:12 read 2352 fired / 3999 gained against
+        # ~390 / ~330 on every other run that night, and its `start` and `low`
+        # were the bad sample itself.
+        #
+        # Flag it, do not repair it. Which sample is the bad one is not
+        # established from the series alone, and dropping a reading because its
+        # value looks wrong is exactly the exclusion-on-value this tool should
+        # not do. No second source is tracked for this count, so unlike the
+        # level there is nothing authoritative to substitute.
+        for (a_ts, a), (b_ts, b) in zip(exp, exp[1:]):
+            if b - a > EXP_MAX_RISE:
+                out.append(f"  Exp ROSE {b - a:.0f} in {b_ts - a_ts:.0f} s at"
+                           f" {datetime.fromtimestamp(b_ts):%H:%M:%S}, over the"
+                           f" {EXP_MAX_RISE:.0f} accrual bound -- a reader misread,"
+                           f" so fired/gained above are NOT usable for this run")
     first = next((ts for ts, v in fire if v == "exp"), None)
     if first:
         lv = next((v for ts, v in reversed(levels) if ts <= first), None)
@@ -292,6 +325,32 @@ def review(data, t0, t1, mode, cap, events=()):
         out.append(f"  gold spent on Buy All: {sum(buys):.3g} ({len(buys)} buys)")
     out += star_summary(events, fire, t0, t1)
     return out
+
+
+def cap_verdict(vals, cap):
+    touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
+    # The cap is PROVEN once a misread appears, and that outranks the sample
+    # count above. Established 2026-12-27 from captured frames: a count at its
+    # cap renders yellow, `_mostly_yellow` then selects digit_reader's yellow
+    # template set, and in that set `3_yellow.png` matches a rendered 5 at
+    # exactly the score the 5 template gets (0.8828125 both ways). `_classify`
+    # keeps `if score > best`, so the tie falls to whichever class was inserted
+    # first -- 0..9, so 3 takes it. The misread therefore occurs if and only if
+    # the count was capped on that frame, which makes it a cap detector. The
+    # true value is about 2000 above the misread, so the cap is at least the
+    # observed high; the uncapped control frame read 25001 and the capped ones
+    # 25040, so do not quote the high as the cap itself.
+    misread = any(b - a > EXP_MAX_RISE for a, b in zip(vals, vals[1:]))
+    if misread:
+        verdict = ("a misread is present, which only a CAPPED (yellow) frame"
+                   " produces -- the count reached its cap, and the cap is at"
+                   " or just above this high")
+    elif touch > 2:
+        verdict = "a plateau, so a real cap is plausible"
+    else:
+        verdict = "one touch of a running maximum, no cap evidence in THIS window"
+    return (f"(Exp observed high {cap:.0f}, reached by {touch} of {len(vals)} samples"
+          f" -- {verdict})")
 
 
 def main():
@@ -324,7 +383,9 @@ def main():
     # SETS the maximum reports time "at" it by construction. A real cap shows as a
     # plateau -- several samples resting on the same value while income continues.
     # One touch is the top of an oscillation. Measured 2026-12-27: the figure rose
-    # 24916 -> 24931 between two reviews 10 min apart, which a real cap cannot do.
+    # 24916 -> 24931 between two reviews 10 min apart. That ruled out a cap AT
+    # 24916, not a cap as such -- the stock was still climbing towards one, and
+    # the misread branch below later proved the cap exists just above 25001.
     # Dedupe by timestamp: the metrics writer emits the same reading twice at the
     # same second often enough to matter here (2026-12-27 03:01:04 logged 24983
     # twice, and 02:55:59 logged 24731 twice). Counting a duplicate as a second
@@ -336,11 +397,7 @@ def main():
             continue
         seen.add(ts)
         vals.append(_num(v) or 0)
-    touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
-    verdict = ("a plateau, so a real cap is plausible" if touch > 2
-               else "one touch of a running maximum, NOT evidence of a cap")
-    print(f"(Exp observed high {cap:.0f}, reached by {touch} of {len(vals)} samples"
-          f" -- {verdict})")
+    print(cap_verdict(vals, cap))
 
 
 if __name__ == "__main__":
