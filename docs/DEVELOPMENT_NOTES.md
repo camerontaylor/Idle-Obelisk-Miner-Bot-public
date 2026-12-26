@@ -120,16 +120,44 @@ them. What was learned about the tiles:
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
-- **Crosshair taps are free: they cost no stamina. OWNER OBSERVATION
-  (2026-12-26), from playing; never measured in game.** It is the premise the
-  whole crosshair mode rests on, and it is not a verified fact: the wiki says a
-  tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
-  separately, "1 stamina per hit, 1 hit per second", without connecting the
-  two, and IoM-Arch-Optimizer spends no stamina on crosshair damage only as its
-  model of the Ascension 1 auto-tap (its 3.5 s spawn interval is called a rough
-  estimate there). If the mode ever underperforms, test this premise first.
-- Still worth measuring, and only a recording can give it: the crosshair spawn
-  rate and the real hit rate (1/s or 2/s, see the speed-mod counter below).
+- **Crosshair taps are free: MEASURED 2026-12-26 21:45-21:51.** The owner
+  tapped crosshairs by hand on the live Digsite while `tools/digsite_record.py`
+  captured read only: 782 frames over 340 s, 776 on the Digsite, 0 errors
+  (recording kept as the owner's own, not committed). **Extra stamina per
+  crosshair hit: -0.076, sd 0.53, se 0.079, n=46; 95% interval -0.23 to
+  +0.08. A cost of 1 stamina per hit predicts +1.000 and is 13.6 se away.**
+  The pooled passes agree and are weaker: loose -0.017/s, strict -0.19/s.
+  So a hit costs less than a quarter of a stamina point. This began as an
+  owner observation and is now a measurement; the observation held.
+- The test that carries that result is **per event, not per stretch**:
+  compare the stamina drop in each interval where a crosshair disappeared
+  against the rate in the intervals where none did (2.022/s against 2.198/s).
+  It needs events, not regular blocks, which is why it survived a protocol
+  that was not the designed one - the owner tapped irregularly ("a bunch of
+  clicks with some gap"), giving 104 stretches of median 3.3 s instead of six
+  of 30 s, so the paired stretch comparison was reported as inapplicable.
+- These were taps rather than crosshairs expiring: **median crosshair lifetime
+  0.9 s** (min 0.2, max 12.7). Even if only a quarter of the 46 events were
+  real hits the bound would be +/-0.92 and a 1-stamina cost still excluded.
+- **The dig drains ~2.2 stamina/s, not the wiki's 1/s** (game speed 2.83 at the
+  time), so the "1 stamina per hit, 1 hit per second" line does not describe
+  this account's dig rate.
+- **The Digsite gives stamina back mid-dig, and nothing had written this
+  down.** In 340 s: **35 gains totalling 278 stamina** against 706 spent, so
+  the dig returns about 28% of what it spends. Almost all are **+6 or +7**,
+  with the stage and the maximum unchanged - not a dig restarting (that is a
+  refill to full with the stage reset, seen twice, e.g. stage 39 -> 1 with
+  stamina 1 -> 461). **They are not crosshair refunds:** 32% fell within 3 s
+  of a crosshair disappearing against a 35% baseline. `digsite_measure`
+  counts `restarts` and `gains` separately for this reason; calling both
+  "restart" hid the fact for a day.
+- **"Banked Seconds:" is conditional furniture - do not use it as a marker.**
+  The owner: "banked shows there when there are more than 0 seconds." It is
+  therefore present in every frame anyone captures for a fixture and absent
+  exactly when the bank runs dry, which nothing predicts. It scored 0.135 on
+  the live Digsite. `on_digsite` now requires "Stage: N" and the stamina bar's
+  "N/M" to read, both always drawn; checked against all 23 saved Archaeology
+  frames, where only the Digsite ones pass.
 - The Digsite tab shows live stamina (`435/730`), the stage, the speed-mod
   counter and the banked seconds. `core.mono_text.read_line(img, roi, "large")`
   reads all four on the three frames: ROIs (120,335,300,365), (130,398,300,426),

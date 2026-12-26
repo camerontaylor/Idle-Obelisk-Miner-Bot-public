@@ -65,7 +65,10 @@ from features import arch_crosshairs as ch     # noqa: E402
 
 # A frame counts as "tapping" when a crosshair went away since the frame
 # before, which is what a landed tap looks like from the outside.
-TAP_GAP_S = 3.0        # a tap's effect is credited to this much of the recording
+TAP_GAP_S = 3.0               # a tap's effect is credited to this much of the recording
+# A rise to at least this share of the maximum (or a stage that went
+# backwards) is a dig restarting; anything smaller is a mid-dig gain.
+RESTART_FRACTION = 0.9
 
 
 def rows(folder: Path):
@@ -135,21 +138,31 @@ def _stretches(marks):
 def _paired(stretches):
     """Tapping stretch 1 against idle stretch 1, 2 against 2, and so on.
 
-    Three paired differences say much more than one pooled difference: drift
+    Consecutive stretches of opposite kind, so the two halves of a pair are
+    always neighbours in time. Three paired differences say much more than
+    one pooled difference: drift
     from any source - a slower emulator, a different dig stage, CPU load that
     rises over the recording - falls on both halves of each pair, where in a
     pooled reading it falls on whichever arm came later. If the pairs disagree
     with each other, the pooled number never meant anything and must not be
     reported as though it did."""
-    taps = [r for r in stretches if r["kind"] == "while_tapping"]
-    idles = [r for r in stretches if r["kind"] == "while_idle"]
+    # Pair on adjacency in time, not on index. Zipping the i-th tapping
+    # stretch with the i-th idle one assumes they alternate; on the owner's
+    # irregular recording of 2026-12-26 (37 tapping against 33 idle) the two
+    # indices drifted apart until pair 11 compared stretches a minute apart,
+    # which defeats the whole point of pairing. A clean 30/30 protocol hides
+    # the bug, because there the two orderings agree.
+    runs = [r for r in stretches if r["kind"] in ("while_tapping", "while_idle")
+            and r["per_second"] is not None]
     pairs = []
-    for tap, idle in zip(taps, idles):
-        if tap["per_second"] is None or idle["per_second"] is None:
+    for one, two in zip(runs, runs[1:]):
+        if one["kind"] == two["kind"]:
             continue
+        tap, idle = (one, two) if one["kind"] == "while_tapping" else (two, one)
         pairs.append({"tapping_per_second": tap["per_second"],
                       "idle_per_second": idle["per_second"],
                       "extra_per_second": round(tap["per_second"] - idle["per_second"], 3),
+                      "apart_s": round(abs(tap["t_start"] - idle["t_start"]), 2),
                       "tapping_from": tap["wall_start"], "idle_from": idle["wall_start"]})
     out = {"pairs": pairs, "count": len(pairs)}
     if pairs:
@@ -167,6 +180,7 @@ def summarise(frames):
     out = {"frames": len(frames), "frames_on_digsite": len(seen),
            "first": None, "last": None, "spent": 0, "elapsed_s": 0.0,
            "gone": 0, "while_tapping": {}, "while_idle": {}, "restarts": 0,
+           "gains": 0, "gained": 0,
            "taps_look_free": None, "tap_rate_from_stamina": None,
            "extra_per_second_while_tapping": None, "stretches": [],
            "paired": {"pairs": [], "count": 0}}
@@ -188,10 +202,21 @@ def summarise(frames):
     for before, after in zip(seen, seen[1:]):
         step = after["t"] - before["t"]
         drop = before["stamina"] - after["stamina"]
-        if drop < 0:                      # the dig restarted at full stamina
-            out["restarts"] += 1
-            marks.append({"before": before, "after": after, "kind": "restart",
-                          "strict_kind": "restart", "drop": 0, "step": step})
+        if drop < 0:
+            # Two different things raise the reading, and calling both
+            # "restart" hid a game fact for a day (measured 2026-12-26): an
+            # emptied dig refills to full and resets the stage, but the
+            # Digsite ALSO grants small amounts back mid-dig - 31 gains of
+            # +6 or +7 in one 340 s recording, stage and max unchanged. Those
+            # gains are not crosshair refunds; they fell within 3 s of a
+            # crosshair disappearing 32% of the time against a 35% baseline.
+            refill = (after["stamina"] >= RESTART_FRACTION * (after["stamina_max"] or 0)
+                      or (before["stage"] or 0) > (after["stage"] or 0))
+            kind = "restart" if refill else "gain"
+            out["restarts" if refill else "gains"] += 1
+            out["gained"] += 0 if refill else -drop
+            marks.append({"before": before, "after": after, "kind": kind,
+                          "strict_kind": kind, "drop": 0, "step": step})
             continue
         out["spent"] += drop
         near = any(abs(after["t"] - g) <= TAP_GAP_S for g in gone_at)
