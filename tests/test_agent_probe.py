@@ -547,6 +547,15 @@ class Cli(unittest.TestCase):
                                                "--read", "30,170,880,410")
         self.assertNotEqual(Path(json.loads(stdout)["crop"]).parent, crop.parent)
 
+    def test_a_malformed_rect_in_the_answer_does_not_break_the_crop_name(self):
+        for bad in ([1, 2], "x", [1.5, 2, 3, 4]):
+            self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("read", rect=bad))})
+            with mock.patch("tempfile.gettempdir", return_value=self.tmp.name):
+                code, stdout, err = self.run_cli("probe", "1226-0715-pro/02_tooltip.png",
+                                                 "--read", "30,170,880,410")
+            self.assertEqual(code, 0, err)
+            self.assertTrue(json.loads(stdout)["crop"].endswith("_30-170-880-410.png"))
+
     def test_a_refused_probe_exits_two_and_writes_nothing(self):
         for status, body in (
                 (400, {"ok": False, "error": "rect: at most 300000 px in area"}),
