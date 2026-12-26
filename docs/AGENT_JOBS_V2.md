@@ -198,10 +198,9 @@ agent_job.py probe <capture> --read X1,Y1,X2,Y2 [--font auto|large|small]
 agent_job.py probe <capture> --find X1,Y1,X2,Y2      # uniqueness + best match
 ```
 
-**Open: the load on the live bot is not measured.** Built 2026-12-26 with only
-a simulated figure: in a 100 ms frame loop, reads without a pause raised the
-median work per frame from 3.4 to 6.9 ms, one tooltip taking about 70 ms.
-Compare the real frame loop's timing with and without a probe after the deploy.
+**Load on the live bot: measured 2026-12-26, no slowdown of the frame loop**
+with one probe a second or with probes without a pause. Figures and what they do
+not cover: `docs/AGENT_JOBS.md`, `probe`.
 
 This alone removes the twelve steps the card read cost today, and it is also
 the honest home for `--dry-run` (§4.6), because the uniqueness check needs
@@ -630,7 +629,8 @@ prove the game.
    cards **by template rather than by position**, and a test proves it still
    does when a new tier is inserted in the middle of the row — which is the
    failure `CARD_NAMES` had. *Reader and test built 2026-12-26 (cards named by
-   the sprite's own pixels); the live run is open.*
+   the sprite's own pixels). Live: the `arch_read` of 2026-12-26 20:29:33 named
+   all 15 cards with no card failures. `probe --unknown` has not run live yet.*
 9. Every new primitive has a test that fails when the primitive is reverted
    (wiring) **and** a second test with a different input class (generality).
    Both: on 2026-12-26 a revert-check passed on a coarse grid that silently
