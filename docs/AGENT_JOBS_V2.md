@@ -265,6 +265,9 @@ the process lifetime (`core/mono_text.py:34`).
 {"type": "capture", "name": "tooltip", "rect": [40, 200, 900, 480]}
 ```
 
+**`rect` built 2026-12-26**; the contact sheet is not. A cropped capture is
+refused as a tap source, and the full frame is not kept beside it.
+
 - `rect` — capture what was asked for. Full frames are the default today and
   most of a 900x1600 PNG is usually irrelevant. (`capture` has no `crop` in
   the validator at `agent_jobs.py:232` although v1's doc lists one: doc/code
@@ -396,6 +399,10 @@ it, and an exit path can be skipped by a failure or a yield.
   Archaeology stat panel is a `no_tap` box and is also the thing the reader
   reads. The one rule is `_tap_point`'s (`agent_jobs.py:157`): the point that
   is tapped is inside the rect that was checked.
+  **Built 2026-12-26** as `run --dry-run` (probe op `dry_run`). It shares the
+  run's own checks, so the two cannot disagree on a rule. It warns about every
+  tap without `expect` that is followed by a read or a capture, because `expect`
+  has no default region to warn about.
 
 ### 4.7 From investigation to template — the loop this serves
 

@@ -16,6 +16,7 @@ captures are. Standard library only, so plain `python3` works everywhere.
     python3 tools/agent_job.py read READER            arch_read | currency_panel | stats_export
     python3 tools/agent_job.py run FILE | -           a job as JSON
     python3 tools/agent_job.py run --step JSON [--step JSON ...]   one job from steps
+    python3 tools/agent_job.py run FILE --dry-run     check a job without submitting it
     python3 tools/agent_job.py wait ID | list | cancel ID
 
 Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
@@ -284,17 +285,24 @@ def _filter_glyphs(result):
         line["glyphs"] = glyphs
 
 
-def _probe_call(args, payload):
+def _probe_call(args, payload, op=None):
     """POST one probe request, or return (None, exit code) after saying why."""
     status, body = call(args.url, "/api/agent_jobs/probe", body=payload)
     if status in (404, 405) and not (isinstance(body, dict) and "ok" in body):
-        note("the running bot does not have `probe` yet; restart it to load the route")
+        if op == "dry_run":
+            note("the running bot does not have `probe` yet; restart it to load `dry_run`")
+        else:
+            note("the running bot does not have `probe` yet; restart it to load the route")
+        return None, UNREACHABLE
+    error = body.get("error") if isinstance(body, dict) else None
+    if (op == "dry_run" and status == 400 and isinstance(error, str)
+            and error.startswith("op: expected")):
+        note("the running bot's `probe` does not have the `dry_run` op yet; restart it to load it")
         return None, UNREACHABLE
     if status in (400, 404):
-        note((body.get("error") if isinstance(body, dict) else None) or f"refused ({status})")
+        note(error or f"refused ({status})")
         return None, REFUSED
     if status >= 400:
-        error = body.get("error") if isinstance(body, dict) else None
         note(f"the bot answered with an error: {status} {error or ''}".strip())
         return None, UNREACHABLE
     if not isinstance(body, dict) or not body.get("ok"):
@@ -529,6 +537,9 @@ def cmd_probe(args):
 
 
 def cmd_run(args):
+    if args.dry_run and args.print_job:
+        note("run: --dry-run and --print cannot be combined")
+        return REFUSED
     if args.file is not None and args.step:
         note("run: give either a FILE or --step, not both")
         return REFUSED
@@ -559,6 +570,22 @@ def cmd_run(args):
         if not isinstance(job, dict) or "steps" not in job:
             note("expected an object with a \"steps\" list")
             return REFUSED
+    if args.print_job:
+        print(json.dumps(_job_payload(args, job), indent=1))
+        return OK
+    if args.dry_run:
+        checked_job = dict(job)
+        checked_job.pop("id", None)
+        body, code = _probe_call(
+            args, {"op": "dry_run", "job": _job_payload(args, checked_job)}, op="dry_run")
+        if code != OK:
+            return code
+        if body.get("op") != "dry_run" or not isinstance(body.get("problems"), list):
+            note("the bot answered with something unexpected")
+            return UNREACHABLE
+        result = {k: v for k, v in body.items() if k != "ok"}
+        print(json.dumps(result, indent=1))
+        return OK if body.get("valid") and not body["problems"] else REFUSED
     return submit_and_wait(args, job)
 
 
@@ -749,6 +776,10 @@ def build_parser():
     p.add_argument("file", nargs="?", help="a job JSON file, or - for stdin")
     p.add_argument("--step", action="append", metavar="JSON",
                    help="a step as a JSON object; repeatable, in order (instead of a file)")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true",
+                   help="ask the bot to validate and check the job without queueing it")
+    p.add_argument("--print", dest="print_job", action="store_true",
+                   help="print the job JSON without contacting the bot")
     p.add_argument("--quiet", action="store_true",
                    help="print the status and one line per result or capture")
     p.set_defaults(run=cmd_run)
