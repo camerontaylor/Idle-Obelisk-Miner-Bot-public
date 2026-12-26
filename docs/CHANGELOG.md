@@ -17,8 +17,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   thought this was testing the consequences of removing the rule. Remove
   permanently. Add back if data indicates drastic cost." Arm C is
   `after_exp_gain=0, from_floor=30, excess_from_floor=22` in `config/strategies.py`
-  (`bb583966`, bot restarted 20:25:51). Because the Exp stock sits at its cap,
-  the excess tier governs, so 22 is the effective start floor.
+  (`bb583966`, bot restarted 20:25:51). The Exp count (~24,400) sits well above
+  the configured excess threshold `BOMB_EXCESS` (10,000), so `stock_level`
+  (`features/policy/facts.py:173`) returns `excess` and the excess tier of
+  `_exp_start` governs: 22 is the effective start floor, not 30. This is about
+  the policy's excess threshold, not the game's maximum count - the run review
+  reports Exp "at the cap 0.0 min" every run, so the stock is never at the cap.
 - Result: Exp uptime rose to 83-91% of checks (arm A 27-64%, arm B 55-73%),
   runs shortened to 12.4-13.9 min, and base PP/h was the best of the night.
   Contracts came in at 928 and 946, against arm A's 1026 +/- 19.
