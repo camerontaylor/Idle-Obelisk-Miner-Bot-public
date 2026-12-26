@@ -579,6 +579,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   premise is the owner's observation and not a measurement, and the detector is
   calibrated on three recorded frames.
 
+### CI also runs on pushes to `runtime`
+
+- Owner 2026-12-26: allow automatic checks on `runtime` too. The live branch
+  takes quick tweaks that never see a PR, so it now gets tests on every push.
+- Push branches are `main` and `runtime`; any other branch still needs a PR or
+  a manual run.
+- No bot change, no restart needed.
+
 ### CI runs on pushes to `main` only, and on PRs
 
 - Owner 2026-12-26: turn CI off for branches except `main`, keep it for PRs.
