@@ -142,6 +142,9 @@ them. What was learned about the tiles:
   its bottom stops moving; reading the top alone confirms early.
 - 4 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
   and nothing recorded it.
+- **A card upgrade recolours the card's frame and the background behind its picture**
+  (gold to rainbow seen on two cards, scans 1226-0210-4c6 and 1227-0510-mj3); the picture
+  itself stays. The strip at the bottom of a card fills up between scans.
 - On Cards the list moves about 6.5 px per px of the thumb's top (6.1 to 6.6 on every
   pair whose pixels gave a distance; within 8 px of it at 6.5). Good enough to choose between two distances
   that both fit the pixels, not to measure one. Other pages: not measured.

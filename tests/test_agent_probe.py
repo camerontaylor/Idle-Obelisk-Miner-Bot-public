@@ -1083,7 +1083,25 @@ class DryRunScrollUntil(ProbeTestCase):
                             and "limited to 1 checks" in u["text"]
                             for u in result["unchecked"]), result["unchecked"])
 
+    def twin(self):
+        """The Cards capture with the AMBIG card also in another card's place."""
+        two = self.card_frame.copy()
+        x1, y1, x2, y2 = self.AMBIG
+        two[798:904, x1:x2] = self.card_frame[y1:y2, x1:x2]
+        return two
+
+    def test_a_lookalike_in_other_colours_is_no_problem_here_either(self):
+        # Grey alone gives 1.00 and 0.98 (the anchor rule still refuses it); the
+        # run tells the two cards apart by their colours, so the dry run does too.
+        for group in ("found", "absent"):
+            with self.subTest(group=group):
+                result = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.until(**{group: [{"capture": self.cards_ref, "rect": self.AMBIG}]})]))
+                self.assertEqual((result["valid"], result["problems"]), (True, []))
+
     def test_ambiguous_or_flat_conditions_are_problems_named_by_entry(self):
+        self.assertTrue(cv2.imwrite(str(self.cards), self.twin()))
         for group in ("found", "absent"):
             with self.subTest(group=group, kind="ambiguous"):
                 result = ap.dry_run(self.job([
@@ -1094,7 +1112,7 @@ class DryRunScrollUntil(ProbeTestCase):
                 problem = result["problems"][0]
                 self.assertEqual(problem["step"], 2)
                 for needle in (f"{group}[0]: anchor is covered or not unique",
-                               "1.00", "0.98", "margin 0.05"):
+                               "matches 1.00 and 1.00", "margin 0.05"):
                     self.assertIn(needle, problem["text"])
             with self.subTest(group=group, kind="flat"):
                 result = ap.dry_run(self.job([

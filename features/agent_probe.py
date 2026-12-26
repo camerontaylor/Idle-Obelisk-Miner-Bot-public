@@ -502,9 +502,8 @@ def _dry_run(job):
 
         def unique():
             patch = cut(frame, cond["rect"])
-            detail = vision.find_template_detail(
-                frame, patch, roi=roi, threshold=agent_jobs.SEEN_THRESHOLD)
-            return agent_jobs._until_problem(detail, label, why)
+            detail, fits, _rejected = agent_jobs._until_places(frame, patch, patch, roi)
+            return agent_jobs._until_problem(detail, fits, label, why)
         run_check(step_no, f"{label} uniqueness in the list area", unique)
 
     page = None

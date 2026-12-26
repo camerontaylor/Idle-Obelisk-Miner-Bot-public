@@ -11,6 +11,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: `scroll_until` tells look-alikes apart by colour
+
+- Problem: conditions are matched in grey. On two saved Cards scans (106 cards) the
+  sprite of 12 cards matched a wrong card at 0.90 or more, up to 0.98: 11 of them bars,
+  which share one shape and differ only in colour. Whole cards: 46 of 106. A search could
+  stop at the green bar and say it had found the silver one. The advice in the entry
+  below, to frame the sprite, came from 16 cards and was wrong.
+- A place now counts only when its colours fit too (`core/colour.py`): the largest
+  difference of any 8x8 px patch, at most 45. Right places measured at most 29.6 (289
+  sightings), wrong matches at least 60.3 (280).
+- The right shape in other colours makes a miss `inconclusive`, because a card can change
+  its look. `colour_diff` is in every result and in `nearest`.
+- With that check the grey limit of `scroll_until` could go from 0.90 to 0.85. Headings in
+  view score 0.859 and up, so 0.90 found 4 of their 13 sightings and 0.85 all 13, with no wrong
+  hit for any of the 222 rectangles tried.
+- Two places in the right colours are still refused; a look-alike in other colours no
+  longer is. A second place counts from 0.80, so 0.87 beside 0.84 is refused too. A
+  picture that matches in 100 places or more is refused. The dry run uses the same rules.
+- Known limit: an upgraded card looks so different as a whole (0.69 to 0.71 on two cards seen
+  before and after) that a search for the whole card can end `found: false`. The picture
+  inside still scores 0.90 and gives `inconclusive`, so the guide says to frame that. Found
+  after a question from the automator.
+- Known limit, not new: labels that differ in one character are not told apart (86 of 108
+  such swaps in "Archaeology" are still a hit; nearly all were at 0.90 in grey).
+- Not changed: `tap` and `tap_seen` still match in grey.
+- Verified on saved frames only; not run live, needs a restart.
+
 ### Agent jobs: the scrollbar settles an ambiguous list move on Cards
 
 - Problem: a search from the top of Cards for something that is not there could end
