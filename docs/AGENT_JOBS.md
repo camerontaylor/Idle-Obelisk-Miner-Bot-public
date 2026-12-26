@@ -154,7 +154,8 @@ far the list moved since the frame before, null when `core/list_motion.py`
 cannot tell) and `overlap_px` (list area height minus `moved_px`, null). Its
 last capture has `complete`: true only when the first has `from_top` true, the
 last has `end_of_list` true and every pair of frames overlapped by at least
-190 px (one Upgrades row, the tallest row known); otherwise false.
+190 px (one Upgrades row, the tallest row known); otherwise false. The view at
+the end is saved once more unless its pixels show that the list did not move.
 
 ### Ask a capture first: `probe`
 
@@ -357,8 +358,7 @@ and the next frame started at Pets: no frame showed that row whole, though the
 scan said `from_top` and `end_of_list` both true. A scan that skips a row still
 says `from_top` true and `end_of_list` true, so read `complete`:
 
-- `complete: true` means no row can be missing (at most the last few px of the
-  list are unseen): the scan started at a
+- `complete: true` means no row can be missing: the scan started at a
   confirmed top, saw the end of the list, and each frame moved the list less
   than the list height minus 190 px, so consecutive frames overlap by at least
   one Upgrades row (the tallest row known). Then "not in the scan" means "not in

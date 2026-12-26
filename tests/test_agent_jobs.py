@@ -2577,13 +2577,15 @@ class ScrollTop(JobTestCase):
 
     def test_a_scan_ends_at_the_bottom_though_the_mine_moves(self):
         """Job 1226-2337-p23 took the last view three times. A thumb that stays
-        in the middle is a dropped drag, not the end."""
+        in the middle is a dropped drag, not the end. Here so much of the view
+        changes that nothing proves the list stood still, so the last view is
+        kept once more; real ones read as 0 px (that job's frames did)."""
         def view(name, shade):
             img = strip_frame(name, CARDS)
             img[500:1350, 100:800] = shade
             return img
         top = strip_frame("cards_top", CARDS)
-        for name, frames, ended in (("cards_end", 2, True), ("cards_mid", 2, False)):
+        for name, frames, ended in (("cards_end", 3, True), ("cards_mid", 2, False)):
             with self.subTest(thumb=name):
                 game = ThumbGame([top], up_frames=[view(name, 40 + 150 * (n % 2)) for n in range(6)],
                                  state=CARDS)
@@ -3001,11 +3003,35 @@ class ScanCapture(JobTestCase):
                 game = self.page_game([one], [two, two], page=page)
                 record = self.scan(game, page, max_frames=6)
                 self.assertEqual(record["status"], "done", record["error"])
-                one, two = record["captures"]
+                one, two = record["captures"][:2]
                 self.assertIs(one["from_top"], True)
                 self.assertEqual((two["moved_px"], two["overlap_px"]), (None, None))
-                self.assertIs(two["end_of_list"], True)
-                self.assertIs(two["complete"], False)
+                self.assertIs(record["captures"][-1]["end_of_list"], True)
+                self.assertIs(record["captures"][-1]["complete"], False)
+
+    def test_a_last_small_move_under_the_same_thumb_is_kept_and_counted(self):
+        # 1 px of thumb is several px of list: the same thumb at the end does not
+        # mean the same view.
+        for page, strips, crops in (
+                ("cards", ("cards_top", "cards_end"), ("cards_06.png", "cards_07.png")),
+                ("archaeology", ("upgrades_top", "upgrades_mid"), (None, None))):
+            down = 0 if page == "cards" else 780
+            base = 0 if page == "cards" else 100
+            one = scan_view(page, strips[0], crop=crops[0])
+            two = scan_view(page, strips[1], crop=crops[1], shift=base, strip_shift=down)
+            last = scan_view(page, strips[1], crop=crops[1], shift=base + 12, strip_shift=down)
+            with self.subTest(page=page):
+                record = self.scan(self.page_game([one], [two, last, last], page=page), page)
+                caps = record["captures"]
+                self.assertEqual([c.get("moved_px") for c in caps], [None, base or 75, 12])
+                self.assertNotIn("end_of_list", caps[1])
+                self.assertIs(caps[2]["end_of_list"], True)
+                self.assertIs(caps[2]["complete"], True)
+            with self.subTest(page=page, last="unknown"):
+                with mock.patch("core.list_motion.list_motion", side_effect=[100, None]):
+                    record = self.scan(self.page_game([one], [two, last, last], page=page), page)
+                self.assertEqual(len(record["captures"]), 3)
+                self.assertIs(record["captures"][-1]["complete"], False)
 
     def test_a_full_contracts_scan_is_not_complete_repeated_rows(self):
         # The "Unlock World 4" rows at the end of Contracts repeat every
@@ -3038,7 +3064,7 @@ class ScanCapture(JobTestCase):
                 with self.subTest(page=page, moved=moved):
                     game = self.page_game([one], [two, three, three], page=page)
                     with mock.patch("core.list_motion.list_motion",
-                                    side_effect=[limit, moved]):
+                                    side_effect=[limit, moved, 0]):
                         record = self.scan(game, page, max_frames=6)
                     caps = record["captures"]
                     self.assertEqual((caps[1]["moved_px"], caps[1]["overlap_px"]),

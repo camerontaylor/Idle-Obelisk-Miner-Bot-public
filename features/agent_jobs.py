@@ -1732,6 +1732,24 @@ class _Run:
             self.check()
             img = self._list_frame()     # the page marker, waiting out the floor banner
             state = "moved" if previous is None else _list_state(previous, img, track)
+            moved = overlap = None
+            if previous is not None and state != "still":
+                moved = list_motion(previous, img, roi, "bottom")
+                overlap = None if moved is None else area_height - moved
+            # "end" allows the thumb a px or two, and that is several px of list. So
+            # the last view is dropped only when its pixels show that it did not move.
+            last_view = state == "end" and moved != 0
+            if state == "moved" or last_view:
+                if frame_no and not _scan_pair_overlaps(moved, overlap):
+                    overlapped = False
+                frame_no, still, previous = frame_no + 1, 0, img
+                self.capture(step, img, suffix=f"-{frame_no}")
+                kept = self.record["captures"][-1]
+                if frame_no == 1:
+                    kept["from_top"] = top["at_top"]
+                else:
+                    kept["moved_px"] = moved
+                    kept["overlap_px"] = overlap
             if state == "end":
                 last = self.record["captures"][-1]
                 last["end_of_list"] = True
@@ -1751,23 +1769,8 @@ class _Run:
                              f"frame(s), and its scrollbar is not at the end, "
                              f"complete {_json_word(last['complete'])}")
                     return
-            else:
-                moved = overlap = None
-                if frame_no:
-                    moved = list_motion(previous, img, roi, "bottom")
-                    overlap = None if moved is None else area_height - moved
-                    if not _scan_pair_overlaps(moved, overlap):
-                        overlapped = False
-                frame_no, still, previous = frame_no + 1, 0, img
-                self.capture(step, img, suffix=f"-{frame_no}")
-                kept = self.record["captures"][-1]
-                if frame_no == 1:
-                    kept["from_top"] = top["at_top"]
-                else:
-                    kept["moved_px"] = moved
-                    kept["overlap_px"] = overlap
-                if frame_no >= step["max_frames"]:
-                    break
+            elif frame_no >= step["max_frames"]:
+                break
             # A failed scroll must not read as "the list ended": the next
             # unchanged frame would close the scan as complete (CodeRabbit).
             if not scroll("up", area=area, distance=LIST_DRAG_PX,
