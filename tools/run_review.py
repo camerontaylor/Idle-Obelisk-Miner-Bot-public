@@ -35,8 +35,21 @@ EVENTS = (
     ("auto_on", re.compile(r"\[FLOOR_AUTO\] floor Auto is on again")),
     ("taps", re.compile(r"\[CATCH\] stars: (\d+) tap")),
     ("super", re.compile(r"\[CATCH\] super-star candidate")),
+    # run_tracker's continuously maintained best_level for the run that just
+    # ENDED, stamped at the new run's start -- i.e. at the ending run's t1.
+    ("run_best", re.compile(r"previous run: best level (\d+) after")),
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
+# Lock time that is NOT the bot's own automatic play: an agent job, or any
+# workflow someone ran by hand. Both hold `state.ingame_action_lock`, so the
+# mine is idle for their duration and the run's contracts and gold are
+# depressed. Measured 2026-12-27: disturbed runs averaged 12.83/min against
+# 15.06 clean at prestige target 200, and 16.12 against 23.74 at target 185 --
+# the same direction in two conditions, so this is a real cost and not noise.
+# It was invisible here until then, which is why half of one night's samples
+# were quietly contaminated.
+WF_START = re.compile(r"\[WF:(\w+)\] starting \(\d+ step\(s\), (\w+)\)")
+WF_DONE = re.compile(r"\[WF:(\w+)\] completed")
 EXP_CAP_SLACK = 5   # charges below the highest count seen that still count as "at the cap"
 # Owner 2026-12-26: "the contracts XP is (contract count - 750), so anything
 # beyond that can get a 'per minute' as a target". The first 750 completions
@@ -77,14 +90,50 @@ def log_events(log_path, since, tail_bytes=20_000_000):
             m = LINE_TS.match(line)
             if not m:
                 continue
+            ts = _ts(m.group(1))
+            w = WF_START.search(line)
+            if w and (w.group(2) == "manual" or w.group(1) == "agent_jobs"):
+                if ts >= since:
+                    out.append((ts, "lock_start", w.group(1)))
+                continue
+            w = WF_DONE.search(line)
+            if w and ts >= since:
+                out.append((ts, "lock_done", w.group(1)))
+                continue
             for kind, rx in EVENTS:
                 e = rx.search(line)
                 if e:
-                    ts = _ts(m.group(1))
                     if ts >= since:
                         out.append((ts, kind, e.group(1) if e.groups() else None))
                     break
     return out
+
+
+def foreign_lock(events, t0, t1):
+    """["  lock held by others: ..."] for agent jobs and hand-run workflows.
+
+    Pairs each `lock_start` with the next `completed` of the same slug. A run
+    with any of these is not a sample at constant conditions: exclude it, or
+    say so. Decide that from this line before reading the figures below it,
+    not after one of them looks odd -- the exclusion criterion has to be fixed
+    before the value is known, or it only ever removes inconvenient points."""
+    open_, spans = {}, []
+    for ts, kind, slug in events:
+        if kind == "lock_start":
+            open_[slug] = ts
+        elif kind == "lock_done" and slug in open_:
+            spans.append((slug, open_.pop(slug), ts))
+    spans = [(s, a, b) for s, a, b in spans if t0 < a <= t1]
+    if not spans:
+        return []
+    total = sum(b - a for _, a, b in spans)
+    by = defaultdict(int)
+    for s, _, _ in spans:
+        by[s] += 1
+    what = ", ".join(f"{n} x {s}" for s, n in sorted(by.items()))
+    share = total / max(1e-9, t1 - t0)
+    return [f"  lock held by others: {total:.0f} s ({what}) = {share:.1%} of the run"
+            f" -- NOT a clean sample"]
 
 
 def star_summary(events, fire, t0, t1):
@@ -163,9 +212,49 @@ def review(data, t0, t1, mode, cap, events=()):
     # continuously maintained `best_level` (the "[RUN] previous run: best
     # level N" log line), which is the figure to quote.
     best = max((v for _, v in levels), default=None)
-    out = [f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
-           f"best sampled level {best:.0f} (a floor; see [RUN] for the peak)"
-           if best else f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"]
+    # An exact invariant, not a tuned threshold: `best` is the maximum of periodic
+    # samples and `tracked` is maintained continuously, so the sample can only be
+    # lower. A sample above it is a misread, and the HUD reader does not always
+    # report one -- on 2026-12-27 02:32:32 it read 197 against a tracked 186 with
+    # no [LEVEL] failure logged. That fed `best - 100`, turning 86 level-ups into
+    # 97 and a below-average run into an above-average one. Say so rather than
+    # swapping silently: the rejected value is what points at the cause, and that
+    # misread sat behind a 2.7 min hole in a 1/min sample series.
+    #
+    # Which reader is wrong is NOT established, so do not say. Over ten runs on
+    # 2026-12-27 the gap was +11 once (clearly a bad sample) and +1 once, where
+    # the sample sat 41 s before the prestige rather than at the boundary, so it
+    # is not the documented seam effect either; run_tracker missing a final level
+    # is as consistent with it. The size is printed so the reader can tell an
+    # off-by-one from a wild value.
+    tracked = next((_num(v) for ts, k, v in events
+                    if k == "run_best" and abs(ts - t1) <= 2 and _num(v) is not None), None)
+    # Prefer `tracked` whenever it exists, in BOTH directions. Trusting it only
+    # when it contradicts the sample downward would be incoherent -- either
+    # run_tracker's continuous figure is authoritative or it is not -- and the
+    # sample reads 1-2 levels low in the usual case, which understated the
+    # level-up rate on every run (the 02:33 run on 2026-12-27: sampled 182
+    # against a tracked 185, reported as 82 level-ups = 8.86/min instead of
+    # 85 = 9.19/min). Only flag the direction that cannot happen honestly.
+    rejected = None
+    if best is not None and tracked is not None and best > tracked:
+        rejected = best
+    if tracked is not None:
+        best = tracked
+    if best is None:
+        head = f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"
+    elif tracked is not None:
+        head = (f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
+                f"best level {best:.0f} (tracked)")
+    else:
+        head = (f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
+                f"best sampled level {best:.0f} (a floor; no [RUN] line in range)")
+    out = [head]
+    if rejected is not None:
+        out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f} by"
+                   f" {rejected - tracked:.0f} -- impossible, so one reader is wrong;"
+                   f" figures below use the tracked peak")
+    out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")
     marks = []
@@ -182,7 +271,7 @@ def review(data, t0, t1, mode, cap, events=()):
         rises = sum(max(0.0, b - a) for (_, a), (_, b) in zip(exp, exp[1:]))
         at_cap = sum(b_ts - a_ts for (a_ts, a), (b_ts, _) in zip(exp, exp[1:]) if cap and a >= cap - EXP_CAP_SLACK)
         out.append(f"  Exp: start {exp[0][1]:.0f}, end {exp[-1][1]:.0f}, low {min(v for _, v in exp):.0f}; "
-                   f"fired ~{drops:.0f}, gained ~{rises:.0f}; at the cap {at_cap / 60:.1f} min")
+                   f"fired ~{drops:.0f}, gained ~{rises:.0f}; at the observed high {at_cap / 60:.1f} min")
     first = next((ts for ts, v in fire if v == "exp"), None)
     if first:
         lv = next((v for ts, v in reversed(levels) if ts <= first), None)
@@ -231,7 +320,27 @@ def main():
     events.sort()
     for (t0, _), (t1, mode) in pairs:   # the mode named by the check that ended the run
         print("\n".join(review(data, t0, t1, mode, cap, events)))
-    print(f"(Exp cap taken as the highest count seen: {cap:.0f})")
+    # Not a known cap: `cap` is a running maximum over the window, so a run that
+    # SETS the maximum reports time "at" it by construction. A real cap shows as a
+    # plateau -- several samples resting on the same value while income continues.
+    # One touch is the top of an oscillation. Measured 2026-12-27: the figure rose
+    # 24916 -> 24931 between two reviews 10 min apart, which a real cap cannot do.
+    # Dedupe by timestamp: the metrics writer emits the same reading twice at the
+    # same second often enough to matter here (2026-12-27 03:01:04 logged 24983
+    # twice, and 02:55:59 logged 24731 twice). Counting a duplicate as a second
+    # independent touch biases this straight towards declaring a plateau, which
+    # is the verdict that would reopen "fire more because income is wasted".
+    seen, vals = set(), []
+    for ts, v in data.get("bombs.exp", []):
+        if ts in seen:
+            continue
+        seen.add(ts)
+        vals.append(_num(v) or 0)
+    touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
+    verdict = ("a plateau, so a real cap is plausible" if touch > 2
+               else "one touch of a running maximum, NOT evidence of a cap")
+    print(f"(Exp observed high {cap:.0f}, reached by {touch} of {len(vals)} samples"
+          f" -- {verdict})")
 
 
 if __name__ == "__main__":

@@ -887,20 +887,31 @@ class StepTest(unittest.TestCase):
             found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
             self.assertEqual([st.get("label") for st in found], labels, slug)
         # owner 2026-12-26: in the buy cycle while the Exp Bomb's gate is unmet,
-        # and (2026-12-26, after the gate went off) once a run regardless, so the
-        # World 2 total can still count the rows the game hides at their cap.
+        # and nothing else. The once-a-run data-collection route went the same
+        # evening: "remove the scrolls from the buy entirely ... the upgrades are
+        # in the stats export so data collection was supposed to be removed."
         gated = [br for st in walk(cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"])
                  for br in st.get("branches", []) or []
-                 if br["condition"] == {"kind": "any", "conditions": [
-                     {"kind": "exp_bomb_gate_unmet"}, {"kind": "w2_rows_unread"}]}]
+                 if br["condition"] == {"kind": "exp_bomb_gate_unmet"}]
         self.assertEqual([[st["type"] for st in br["steps"]] for br in gated], [["read_upgrade_rows"]])
 
-    def test_the_row_scan_is_not_reachable_only_through_the_exp_gain_gate(self):
-        """The regression of 2026-12-26: the only route to the mid-run scan was
-        `exp_bomb_gate_unmet`, so switching the gate off (after_exp_gain 0) also
-        switched off the reading the World 2 total needs, and the total silently
-        lost the 106 levels in rows the game hides at their cap. A route that
-        does not mention the gate must exist."""
+    def test_the_gate_is_the_only_route_and_a_zero_gate_needs_no_reading(self):
+        """Owner 2026-12-26, later the same evening: "remove the scrolls from the
+        buy entirely. When buy all is used they are redundant. And I think the
+        upgrades are in the stats export so data collection was supposed to be
+        removed." So `exp_bomb_gate_unmet` is deliberately the ONLY route again.
+
+        That is safe, where the earlier gate-only arrangement was not, because
+        `econ.exp_gain_at_least` returns True for a gate of 0 without needing a
+        reading: with the live `after_exp_gain=0` nothing scans, and a non-zero
+        gate brings the scan back by itself. The earlier regression was a gate
+        that waited for a reading nobody took, which fails SHUT.
+
+        The cost, accepted: without a mid-run scan the bot's own World 2 total
+        undercounts rows the game hides at their cap (~106 levels on
+        2026-12-26). `stats.regular_upgrades_array` in the stats export is the
+        replacement source and needs no scrolling.
+        """
         import config.config_workflows as cw
         from config import strategies
 
@@ -916,10 +927,13 @@ class StepTest(unittest.TestCase):
         self.assertTrue(routes, "no branch reaches read_upgrade_rows at all")
         leaves = {c["kind"] for br in routes
                   for c in (br["condition"].get("conditions") or [br["condition"]])}
-        self.assertIn("w2_rows_unread", leaves)
-        # and the preset that actually runs live has the gate off, which is what
-        # made the gate-only route dead in the first place
+        self.assertEqual(leaves, {"exp_bomb_gate_unmet"})
+        # the live preset has the gate off, so no scan runs ...
         self.assertEqual(strategies.preset("pets")["bombs.exp"]["after_exp_gain"], 0)
+        # ... and a zero gate is satisfied without any reading, so the route is
+        # dormant rather than stuck shut.
+        from features import econ
+        self.assertTrue(econ.exp_gain_at_least(0))
 
 
 if __name__ == "__main__":
