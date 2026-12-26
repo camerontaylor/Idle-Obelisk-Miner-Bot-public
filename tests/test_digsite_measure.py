@@ -131,6 +131,23 @@ class RateTests(unittest.TestCase):
                         out["strict"]["extra_per_second_while_tapping"])
         self.assertGreater(out["strict"]["dropped"]["seconds"], 0)
 
+    def test_an_interval_spanning_a_tap_window_is_dropped_not_called_idle(self):
+        """A gap in readable frames (a tooltip, a frame off the Digsite) makes
+        one long interval that starts inside a tap window and ends outside it.
+        Judging it by its end alone put it in the strict idle baseline with
+        tap-contaminated seconds in it, which shrinks the excess and so biases
+        towards "free" (CodeRabbit, PR #201)."""
+        # A crosshair goes at t=1, then nothing readable until t=5: the
+        # interval 1 -> 5 overlaps the 3 s window but ends outside it.
+        spec = [(0.0, 100, {0}), (1.0, 97, set()), (5.0, 85, set()),
+                (6.0, 84, set()), (7.0, 83, set()), (8.0, 82, set())]
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["gone"], 1)
+        self.assertEqual(out["strict"]["dropped"]["seconds"], 4.0)
+        # The idle baseline keeps only the three clean seconds after t=5.
+        self.assertEqual(out["strict"]["while_idle"]["seconds"], 3.0)
+        self.assertEqual(out["strict"]["while_idle"]["per_second"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

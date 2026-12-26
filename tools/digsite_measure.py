@@ -27,8 +27,11 @@ dilute the excess towards zero -- it biases towards "the taps are free", which
 is the answer under test, so the bias runs the wrong way. The `strict` block
 reports the same figures counting an interval as tapping only when a crosshair
 went away inside it and as idle only when none went away within `TAP_GAP_S`,
-discarding the rest. If the two passes disagree, the conclusion depends on the
-windowing and neither number should be reported as the answer.
+discarding the rest. The strict pass tests the whole interval against each
+window, not just its end, because a gap in readable frames (a tooltip, a frame
+off the Digsite) can produce one interval that spans a boundary. If the two
+passes disagree, the conclusion depends on the windowing and neither number
+should be reported as the answer.
 
 A dig that empties restarts at full stamina. A rise in the reading is that
 restart, never a refund, and counting it as a gain would subtract from real
@@ -106,11 +109,17 @@ def summarise(frames):
         buckets[key][0] += drop
         buckets[key][1] += step
         # Strict pass: an interval counts as tapping only when a crosshair went
-        # away inside it, as idle only when none went away within TAP_GAP_S,
-        # and is discarded in between. See `strict` in the docstring.
+        # away inside it, as idle only when the whole interval lies outside
+        # every tap window, and is discarded in between. See `strict` in the
+        # docstring. `near` above tests only the interval's end, so an interval
+        # that spans a window boundary - which a gap in readable frames
+        # produces - would otherwise land in the strict idle baseline with
+        # tap-contaminated seconds in it (CodeRabbit, PR #201).
+        overlaps = any(g - TAP_GAP_S <= after["t"] and before["t"] <= g + TAP_GAP_S
+                       for g in gone_at)
         if after["t"] in gone_at:
             skey = "while_tapping"
-        elif not near:
+        elif not overlaps:
             skey = "while_idle"
         else:
             skey = "dropped"
