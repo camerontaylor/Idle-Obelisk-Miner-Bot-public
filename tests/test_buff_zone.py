@@ -625,3 +625,93 @@ class StarburstTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GapFallTests(unittest.TestCase):
+    """A buff that ends while the frame loop is not feeding this watcher must
+    still produce a "fall".
+
+    Live defect, 2026-12-27: the gap branch adopted the new raw value
+    silently, so the end was dropped, the caller never cleared its rise_ts,
+    and no later "rise" could be logged. The star buff read "running" for
+    21.6 min and then logged a SECOND "started" with no end between them --
+    impossible for an edge tracker. run_review counts rising edges, so two
+    runs reported "stars: 0 buff(s)" while the game granted buffs normally."""
+
+    def test_a_buff_gone_after_a_gap_falls(self):
+        e = buff_zone.Edge()
+        e.update(True, 0.0)
+        self.assertTrue(e.present)
+        self.assertEqual(e.update(False, 300.0), "fall")
+        self.assertFalse(e.present)
+        self.assertEqual(e.gap_fall_s, 300.0)
+
+    def test_a_buff_still_there_after_a_gap_is_no_edge(self):
+        # Nothing ended, so nothing to report; the baseline just restarts.
+        e = buff_zone.Edge()
+        e.update(True, 0.0)
+        self.assertIsNone(e.update(True, 300.0))
+        self.assertTrue(e.present)
+        self.assertEqual(e.gap_fall_s, 0.0)
+
+    def test_a_buff_absent_before_the_gap_is_still_only_a_baseline(self):
+        # Unchanged behaviour: we cannot tell a rise from a buff that was
+        # already running, so adopting it quietly is right here.
+        e = buff_zone.Edge()
+        e.update(False, 0.0)
+        self.assertIsNone(e.update(True, 300.0))
+        self.assertTrue(e.present)
+
+    def test_a_rise_can_follow_a_gap_fall(self):
+        # The actual symptom: before the fix no rise could ever follow,
+        # because present stayed True.
+        e = buff_zone.Edge()
+        e.update(True, 0.0)
+        self.assertEqual(e.update(False, 300.0), "fall")
+        self.assertIsNone(e.update(True, 300.5))
+        self.assertEqual(e.update(True, 301.0), "rise")
+
+    def test_gap_fall_s_does_not_leak_into_a_later_ordinary_fall(self):
+        e = buff_zone.Edge()
+        e.update(True, 0.0)
+        self.assertEqual(e.update(False, 300.0), "fall")
+        self.assertEqual(e.gap_fall_s, 300.0)
+        self.assertIsNone(e.update(True, 300.5))
+        self.assertEqual(e.update(True, 301.0), "rise")
+        self.assertEqual(e.gap_fall_s, 0.0, "a real fall must not look gap-inferred")
+        for t in (302.0, 302.5, 303.0, 304.0):
+            e.update(False, t)
+        self.assertFalse(e.present)
+        self.assertEqual(e.gap_fall_s, 0.0)
+
+
+class GapFallLoggingTests(StarBuffStartTests):
+    """The gap-inferred end must not be given a duration: rise_ts predates the
+    gap, so it would count menu time as buff time (the live 1051s)."""
+
+    def _logged(self):
+        return " | ".join(str(c.args[0]) for c in self.log.call_args_list if c.args)
+
+    def test_the_end_is_logged_without_a_duration_and_no_metric(self):
+        with mock.patch("features.metrics.record") as rec:
+            self.run_frames([self.off, self.on, self.on])        # buff starts
+            buff_zone.star_buff_start_detect(make_frame(self.off, ts=1000.0 + 400))
+            msg = self._logged()
+            self.assertIn("gap in frames", msg)
+            self.assertIn("duration unknown", msg)
+            self.assertNotIn("ended after", msg)
+            self.assertFalse([c for c in rec.call_args_list
+                              if c.args and c.args[0] == "buffzone_star_seconds"],
+                             "a gap-inferred end has no usable duration")
+
+    def test_an_ordinary_end_still_reports_its_duration_and_metric(self):
+        # The guard must not suppress the normal path.
+        with mock.patch("features.metrics.record") as rec:
+            self.run_frames([self.off, self.on, self.on])
+            for k, t in enumerate((2.0, 2.5, 3.0, 4.0)):
+                buff_zone.star_buff_start_detect(make_frame(self.off, ts=1000.0 + t))
+            msg = self._logged()
+            self.assertIn("ended after", msg)
+            self.assertNotIn("gap in frames", msg)
+            self.assertTrue([c for c in rec.call_args_list
+                             if c.args and c.args[0] == "buffzone_star_seconds"])
