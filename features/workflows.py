@@ -2562,7 +2562,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden){why}", wf)
             i, row_taps = i + 1, 0
             continue
-        if stop_below_locked and not m["found"] and locked_path and find_template(
+        # The last entry needs its hidden-maxed patience first (2026-12-26):
+        # a final row the game hides at its cap looks exactly like a row below
+        # a locked badge, because the locked rows sit at the bottom of the list
+        # and are in view whenever the end of it is. See the note on the stop.
+        last_entry_waiting = i == len(entries) - 1 and hidden_maxed and not last_entry_done
+        if stop_below_locked and not last_entry_waiting and not m["found"] and locked_path and find_template(
                 gray, locked_path, roi=(rx1, ry1, rx2, ry2), threshold=0.85)["found"]:
             # Rows unlock top to bottom, so nothing below this badge can be
             # bought and scrolling further only costs drags. This sits after
@@ -2578,6 +2583,20 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             # row" at 0 scrolls, where that row had just been unlocked by the
             # tap above it. A genuinely locked row is caught accurately by the
             # `state_ == "locked"` strict stop, which reads that row's own box.
+            #
+            # `last_entry_waiting` is load-bearing for the same reason, at the
+            # other end of the list. Base Game Speed is the last entry of the
+            # contracts pass 1 and the row that pass exists to max; the game
+            # hides it at its cap, and the locked rows (Supernova and below) are
+            # in view whenever the bottom of the list is. So from 2026-12-26
+            # 11:08 every pass after the max reported "'base_game_speed_tpl' is
+            # below a locked row" instead of "not shown (maxed, hidden)". That is
+            # a stop, so `last_step_ok` was false and contracts pass 2 - the vein,
+            # Super Star Spawn and Rainbow Floor Multi rows - never ran once: zero
+            # taps on all four across both log files, 11,131 points unspent with
+            # rows costing 63-85 available. It also held the 2-minute cadence (the
+            # `defer` to 10 min is in the same branch), so each pass spent 6 drags
+            # to buy nothing.
             stop = f"'{name}' is below a locked row"
             break
         band = gray[ry1:ry2, rx1:rx2].astype(float)
