@@ -5,6 +5,7 @@ The fixture frames are the ones from the first heavy agent-job use
 """
 import base64
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -628,6 +629,32 @@ class Api(ProbeTestCase):
         body = answer.get_json()
         self.assertFalse(body["ok"])
         self.assertIn("4 MB", body["error"])
+
+    def stream(self, size, **environ):
+        """POST valid JSON of `size` bytes as the server passes a chunked body on: it ends by itself."""
+        head, tail = b'{"op": "nope", "x": "', b'"}'
+        data = head + b"A" * (size - len(head) - len(tail)) + tail
+        self.assertEqual(len(data), size)
+        return self.client.open("/api/agent_jobs/probe", method="POST", input_stream=io.BytesIO(data),
+                                content_type="application/json",
+                                environ_overrides={"wsgi.input_terminated": True, **environ})
+
+    def test_the_body_limit_counts_bytes_not_headers(self):
+        limit = 4 * 1024 * 1024
+        for headers in ({"HTTP_TRANSFER_ENCODING": "chunked"},                          # no length at all
+                        {"HTTP_TRANSFER_ENCODING": "Chunked", "CONTENT_LENGTH": "10"}):  # a wrong one
+            answer = self.stream(limit + 1, **headers)
+            self.assertEqual(answer.status_code, 400, headers)
+            self.assertIn("4 MB", answer.get_json()["error"], headers)
+
+    def test_a_chunked_body_at_the_limit_is_read(self):
+        answer = self.stream(4 * 1024 * 1024, HTTP_TRANSFER_ENCODING="chunked")
+        self.assertIn("op: expected", answer.get_json()["error"])
+
+    def test_a_body_that_is_not_declared_as_json_is_refused(self):
+        answer = self.client.post("/api/agent_jobs/probe", data=b'{"op": "read"}', content_type="text/plain")
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("JSON object", answer.get_json()["error"])
 
     def test_a_failure_inside_probe_is_a_500_with_the_shape(self):
         with mock.patch.object(ap, "read", side_effect=RuntimeError("boom")):

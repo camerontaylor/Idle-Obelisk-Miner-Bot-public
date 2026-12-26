@@ -28,7 +28,7 @@ MAX_TEMPLATES = 100
 # per search pixel whatever the sizes (measured on saturn, 2026-12-26), so this
 # is about 0.2 s. The other limits alone allow a request of about 12 s.
 MAX_SEARCH_PIXELS = 20_000_000
-TEMPLATE_MAX_BYTES = 2 * 1024 * 1024
+TEMPLATES_MAX_BYTES = 2 * 1024 * 1024   # all templates of a request together
 TEMPLATE_MIN_SIZE = 8
 TEMPLATE_MAX_SIZE = 460
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -256,7 +256,7 @@ def _parse_templates(value):
             raise ValueError(f"template '{name}': png is not valid base64") from exc
         width, height = _png_size(raw, name)
         total_bytes += len(raw)
-        if total_bytes > TEMPLATE_MAX_BYTES:
+        if total_bytes > TEMPLATES_MAX_BYTES:
             raise ValueError(f"templates: at most 2 MB of decoded PNG bytes in all, "
                              f"got {total_bytes}")
         templates.append({"name": name, "raw": raw, "width": width, "height": height})

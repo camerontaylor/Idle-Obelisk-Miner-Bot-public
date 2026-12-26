@@ -14,6 +14,7 @@ do to the workflow editor. The id comes from the client, so a repeated POST
 (a retried request, a second CLI) answers with the job already queued instead
 of running it twice.
 """
+import json
 import time
 
 from flask import Blueprint, jsonify, request, send_file
@@ -34,6 +35,25 @@ PROBE_FIELDS = {
 }
 
 
+def _probe_body():
+    """The JSON body, or None when it is not JSON. The limit counts the raw
+    bytes that arrive, before JSON and base64: a chunked request has no
+    Content-Length, and neither Flask nor the web server limits it."""
+    if (request.content_length or 0) > PROBE_MAX_BODY:
+        raise ValueError("request body: at most 4 MB")
+    if not request.is_json:
+        return None
+    raw = bytearray()
+    while chunk := request.stream.read(min(65536, PROBE_MAX_BODY + 1 - len(raw))):
+        raw += chunk
+        if len(raw) > PROBE_MAX_BODY:
+            raise ValueError("request body: at most 4 MB")
+    try:
+        return json.loads(bytes(raw))
+    except (ValueError, RecursionError):
+        return None
+
+
 @agent_jobs_bp.get("/api/agent_jobs/pages")
 def pages():
     return jsonify({"ok": True, "pages": screens.describe(),
@@ -46,9 +66,10 @@ def pages():
 def probe():
     """A lock-free question about a capture already on disk."""
     from features import agent_probe
-    if (request.content_length or 0) > PROBE_MAX_BODY:
-        return jsonify({"ok": False, "error": "request body: at most 4 MB"}), 400
-    body = request.get_json(silent=True)
+    try:
+        body = _probe_body()
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
     if not isinstance(body, dict):
         return jsonify({"ok": False, "error": "expected a JSON object"}), 400
     op = body.get("op")
