@@ -327,6 +327,32 @@ def review(data, t0, t1, mode, cap, events=()):
     return out
 
 
+def cap_verdict(vals, cap):
+    touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
+    # The cap is PROVEN once a misread appears, and that outranks the sample
+    # count above. Established 2026-12-27 from captured frames: a count at its
+    # cap renders yellow, `_mostly_yellow` then selects digit_reader's yellow
+    # template set, and in that set `3_yellow.png` matches a rendered 5 at
+    # exactly the score the 5 template gets (0.8828125 both ways). `_classify`
+    # keeps `if score > best`, so the tie falls to whichever class was inserted
+    # first -- 0..9, so 3 takes it. The misread therefore occurs if and only if
+    # the count was capped on that frame, which makes it a cap detector. The
+    # true value is about 2000 above the misread, so the cap is at least the
+    # observed high; the uncapped control frame read 25001 and the capped ones
+    # 25040, so do not quote the high as the cap itself.
+    misread = any(b - a > EXP_MAX_RISE for a, b in zip(vals, vals[1:]))
+    if misread:
+        verdict = ("a misread is present, which only a CAPPED (yellow) frame"
+                   " produces -- the count reached its cap, and the cap is at"
+                   " or just above this high")
+    elif touch > 2:
+        verdict = "a plateau, so a real cap is plausible"
+    else:
+        verdict = "one touch of a running maximum, no cap evidence in THIS window"
+    return (f"(Exp observed high {cap:.0f}, reached by {touch} of {len(vals)} samples"
+          f" -- {verdict})")
+
+
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser()
@@ -357,7 +383,9 @@ def main():
     # SETS the maximum reports time "at" it by construction. A real cap shows as a
     # plateau -- several samples resting on the same value while income continues.
     # One touch is the top of an oscillation. Measured 2026-12-27: the figure rose
-    # 24916 -> 24931 between two reviews 10 min apart, which a real cap cannot do.
+    # 24916 -> 24931 between two reviews 10 min apart. That ruled out a cap AT
+    # 24916, not a cap as such -- the stock was still climbing towards one, and
+    # the misread branch below later proved the cap exists just above 25001.
     # Dedupe by timestamp: the metrics writer emits the same reading twice at the
     # same second often enough to matter here (2026-12-27 03:01:04 logged 24983
     # twice, and 02:55:59 logged 24731 twice). Counting a duplicate as a second
@@ -369,11 +397,7 @@ def main():
             continue
         seen.add(ts)
         vals.append(_num(v) or 0)
-    touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
-    verdict = ("a plateau, so a real cap is plausible" if touch > 2
-               else "one touch of a running maximum, NOT evidence of a cap")
-    print(f"(Exp observed high {cap:.0f}, reached by {touch} of {len(vals)} samples"
-          f" -- {verdict})")
+    print(cap_verdict(vals, cap))
 
 
 if __name__ == "__main__":
