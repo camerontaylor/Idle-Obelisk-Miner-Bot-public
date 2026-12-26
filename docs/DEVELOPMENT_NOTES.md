@@ -158,8 +158,8 @@ them. What was learned about the tiles:
   in the 2026-12-27 01:11 Cards scan the first row of the Drones section is cut
   off at the bottom of one frame and the next frame starts at Pets, with no
   frame showing that row whole. `scroll_capture` and `scroll_until` now share
-  `LIST_DRAG_PX`/`LIST_DRAG_MS` (575 px / 450 ms, about 505 px by the rule; not measured
-  yet), and `scroll_capture` measures each frame pair and
+  `LIST_DRAG_PX`/`LIST_DRAG_MS` (575 px / 450 ms, measured on Cards: 493-560 px,
+  mean 515; the rule gives 505), and `scroll_capture` measures each frame pair and
   reports `complete`.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)

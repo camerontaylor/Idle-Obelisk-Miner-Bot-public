@@ -285,7 +285,7 @@ refused as a tap source, and the full frame is not kept beside it.
 
 Flaky scrolling is the biggest source of failed reads. The step takes several
 conditions at once, because "it is not here" is a normal outcome. **Built
-2026-12-27** (not yet run in the game).
+2026-12-27** (live results: `docs/AGENT_JOBS.md`, "scroll_until").
 
 ```json
 {"type": "scroll_until", "toward": "bottom",
@@ -329,7 +329,7 @@ conditions at once, because "it is not here" is a normal outcome. **Built
 - **Drags.** Both directions use `LIST_DRAG_PX`/`LIST_DRAG_MS` (575 px over
   450 ms, settle 0.6 s), the drag `scroll_capture` shares. The list acts like a
   joystick and moves about `0.0039 * distance * duration_ms / 2` px (game fact,
-  `docs/DEVELOPMENT_NOTES.md`): about 505 px here, not measured yet.
+  `docs/DEVELOPMENT_NOTES.md`): about 515 px here, measured on Cards.
   `_list_state` decides after each:
   - bottom: the thumb at the end of its track is `stopped_by: "end_of_list"`.
   - top: the thumb at one of the page's `list_tops`, confirmed by one more drag,
@@ -365,7 +365,9 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   "matched": "found[0]"|"absent[1]"|null, "box": [x1,y1,x2,y2]|null,
   "score": float|null, "stopped_by":
   null|"absent"|"end_of_list"|"no_movement"|"max_drags", "drags": n,
-  "from_end": bool, "covered": bool}`.
+  "from_end": bool, "covered": bool, "moves": [px|null, ...],
+  "nearest": {"condition", "score", "box"}|null}`. A near match (0.82 or more, under
+  the 0.90 limit) makes a miss `null`: thin text in view scored as low as 0.859.
 - **`found: true`**: the job goes on. The frame it matched on is saved under
   `name`. A later `tap` finds the thing again with the condition's capture and
   rect as its `anchor`; there is no new anchor form, and the saved `name` is

@@ -74,7 +74,8 @@ per text and per capture: the name, a tab, the value. A `scroll_top` result is
 one line (`at_top`, `why`, `drags`, and the thumb when one was seen). A
 `scroll_until` result is one line:
 `scroll_until<TAB>name found=... matched=... stopped_by=... drags=...
-from_end=... covered=...`, with `box=` and `score=` when there is a match. A
+from_end=... covered=...`, with `box=` and `score=` when there is a match and
+`nearest=` for the best score that was no match. A
 scan whose first capture has
 `from_top` false or null prints `from_top=false` or `from_top=null` after its
 path. A capture whose pair did not overlap prints `overlap_px=...` after its
@@ -131,7 +132,7 @@ A `scroll_until` step adds an entry to `results` with the same keys in every
 outcome: `step`, `type`, `name`, `found` (true, false or null), `matched`
 (`found[0]`, `absent[1]` or null), `box`, `score`, `stopped_by` (null,
 `absent`, `end_of_list`, `no_movement` or `max_drags`), `drags`, `from_end` and
-`covered` (both booleans). `found: true` saves the matched frame as the named
+`covered` (both booleans), `moves` and `nearest`. `found: true` saves the matched frame as the named
 capture and the job goes on. `found: false` (`absent`, or `end_of_list` when
 `from_end` and `covered` are both true) means the list was seen to its end: the
 job ends `done` and later steps do not run. `found: null` (`no_movement`,
@@ -342,8 +343,8 @@ the job could not answer, not that the thing is absent.
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
 
-`scroll_until` was built and tested on recorded frames on 2026-12-27; it has
-not run live yet.
+`scroll_until` ran live for the first time on 2026-12-27; see
+[its section](#scroll_until).
 
 **Scroll position outlives the job.** On 2026-12-26 a list left at its end made
 five `arch_apply` runs fail: past its last row the Upgrades list draws no rows
@@ -371,10 +372,12 @@ says `from_top` true and `end_of_list` true, so read `complete`:
   `overlap_px=...`; with `complete: false` treat the scan as a sample.
 
 `scroll_capture` drags as `scroll_until` does (575 px over 450 ms, settle
-0.6 s after each drag), which should move the list about 505 px. The first live
+0.6 s after each drag), which moves the list about 515 px. The first live
 scan (Cards, job 1227-0452-ah2, 8 frames, 14.7 s of lock) used 650 px and moved
 528 to 618 px. All pairs overlapped, but the check can measure at most 600 px on Cards, so
-that scan said `complete: false`; hence the shorter drag, not yet run live.
+that scan said `complete: false`. With 575 px (job 1227-0510-mj3, 9 frames,
+17.6 s of lock) the moves were 493 to 560 px and the scan said
+`complete: true`.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.
@@ -426,7 +429,27 @@ Special cases:
 
 ## scroll_until
 
-Built and tested on recorded frames on 2026-12-27; not run in the game yet.
+First live run on 2026-12-27 (Cards, job 1227-0511-3os): it found the Drones
+heading after 3 drags. A search for something that is not there ended
+`inconclusive`, because one pair of frames could not be measured. Which one was
+not recorded then; `moves` and the gap frames below are there for that.
+
+**A match is not certain, in either direction** (measured on two Cards scans):
+
+- *A target in view can score under 0.90.* Lists are drawn at fractions of a
+  pixel, so thin text changes from frame to frame: headings in view scored 0.859
+  and up. `nearest` names the best score that was no match, and
+  where it was, in every result. At 0.82 or more a miss is never `found: false`,
+  not even at an `absent` landmark.
+- *A look-alike can score over 0.90.* A rectangle around a whole card matched
+  other cards at up to 0.95; the sprite inside the card, at most 0.88. Frame the
+  sprite, and look at the saved frame before you rely on a hit.
+
+Each result also has `moves`: how far the list moved per drag, null when that
+could not be measured. The first such pair is saved as `<name>-gap-before` and
+`<name>-gap-after`.
+
+
 The step takes `toward` (`bottom` or `top`), `why`, `found` and optional
 `absent` (each 1 to 4 picture conditions `{"capture", "rect"}`), `max_drags`
 (1 to 20, default 12) and `name`. Conditions are pictures only: no text or

@@ -100,7 +100,9 @@ To find a picture in a list without knowing where it is, use `scroll_until`:
  "found": [{"capture": "1225-0951-k3f/cards", "rect": [50, 708, 218, 736]}]}
 ```
 
-Conditions are pictures only (`capture` and `rect`). It checks the starting
+Conditions are pictures only (`capture` and `rect`). For a card, frame the
+sprite, not the whole card: look-alike cards match otherwise. Check the saved
+frame before you rely on a hit. It checks the starting
 frame, drags toward `bottom` or `top` (1 to 20 drags, default 12; the same
 575 px / 450 ms drag `scroll_capture` uses), and
 stops on the first match; each condition rectangle must stay in the list area
@@ -110,8 +112,9 @@ job goes on. The saved name is not an anchor or a condition capture: a later
 the example. Every result has `from_end` (a `scroll_top` right before it proved that the search began at the top) and `covered` (each moved step had proven motion and no
 condition could fit in an unseen gap). `found: false` ends the job `done` (exit
 0) only for an `absent` match, or for `end_of_list` when both `from_end` and
-`covered` are true. Otherwise `end_of_list`, `no_movement` and `max_drags`
-give `found: null` and `inconclusive` (exit 1): the bot could not prove the
+`covered` are true. Otherwise `end_of_list`, `no_movement` and `max_drags`, or a near match
+(`nearest`: a picture in view can score just under the limit), give
+`found: null` and `inconclusive` (exit 1): the bot could not prove the
 target is not there, so never report it as absent. Put `scroll_top` before a
 bottom search, or a bottom miss is inconclusive (`--dry-run` warns). Details
 and examples: `docs/AGENT_JOBS.md`, "scroll_until".
