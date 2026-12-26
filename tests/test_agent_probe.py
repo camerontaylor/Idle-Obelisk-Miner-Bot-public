@@ -832,7 +832,8 @@ class DryRun(ProbeTestCase):
             {"type": "capture", "name": "shot"}]))
         self.assertTrue(result["valid"], result["problems"])
         summary = next(w for w in result["warnings"] if w["step"] is None)
-        for needle in ("1.5s", "0 taps", "1 reads", "1 captures", "max_s 45s"):
+        for needle in ("1.5s", "0 taps", "1 reads", "1 captures",
+                       f"max_s {aj.DEFAULT_MAX_S:.0f}s"):
             self.assertIn(needle, summary["text"])
 
         result = ap.dry_run(self.job([{"type": "goto", "page": "archaeology"}]))

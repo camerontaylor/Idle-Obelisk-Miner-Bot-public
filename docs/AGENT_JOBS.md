@@ -77,8 +77,10 @@ one line (`at_top`, `why`, `drags`, and the thumb when one was seen). A
 from_end=... covered=...`, with `box=` and `score=` when there is a match. A
 scan whose first capture has
 `from_top` false or null prints `from_top=false` or `from_top=null` after its
-path. It still prints `error`, an `ended_on` other than the mine, and a
-negative `gems_delta`.
+path. A capture whose pair did not overlap prints `overlap_px=...` after its
+path, and a last capture with `complete` false prints `complete=false`; a good
+scan prints nothing extra. It still prints `error`, an `ended_on` other than
+the mine, and a negative `gems_delta`.
 
 ### Example: one job, several answers
 
@@ -147,6 +149,13 @@ also has `from_top` with the same true, false or null. Its last capture has
 without a known scrollbar: when two views were alike), false at `max_frames` or
 when the list did not move twice with the thumb elsewhere. The second case may
 still be the end: the Archaeology Upgrades rows stop with the thumb half way.
+Every capture of a `scroll_capture` after the first also has `moved_px` (how
+far the list moved since the frame before, null when `core/list_motion.py`
+cannot tell) and `overlap_px` (list area height minus `moved_px`, null). Its
+last capture has `complete`: true only when the first has `from_top` true, the
+last has `end_of_list` true and every pair of frames overlapped by at least
+190 px (one Upgrades row, the tallest row known); otherwise false. The view at
+the end is saved once more unless its pixels show that the list did not move.
 
 ### Ask a capture first: `probe`
 
@@ -327,9 +336,9 @@ the job could not answer, not that the thing is absent.
 | `tap` | Taps a point found from a landmark, or a fixed one, after checking it in place (below) |
 | `capture` | Fresh full-colour frame to a file. Optional `name`, and `rect` to save only that part. A part cannot be the source of a later tap: that needs a full frame |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
-| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job. Known gap (2026-12-27): consecutive captures may not overlap, so a scan can miss a row; see below |
+| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames` (1 to 16, default 12). **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job. Its last capture says `complete`: true only when the scan started at the top, saw the end and every pair of frames overlapped; see below |
 | `scroll_top` | Drags the list to its top and confirms it with the scrollbar thumb: the thumb top at one of the page's list tops, and one more drag that leaves both ends still. Stops the job unless the top is confirmed |
-| `scroll_until` | Drags a list slowly toward `bottom` or `top` until a picture condition matches or the list is seen to its end. `found`/`absent` are lists of 1 to 4 `{"capture", "rect"}` conditions, checked in the list area only; `max_drags` is 1 to 20 (default 12). Result `found` is true (goes on), false (`done`, later steps do not run) or null (`inconclusive`). A later tap's anchor uses the condition's capture and rect, not the saved name. See [`scroll_until`](#scroll_until) |
+| `scroll_until` | Drags a list toward `bottom` or `top` until a picture condition matches or the list is seen to its end. `found`/`absent` are lists of 1 to 4 `{"capture", "rect"}` conditions, checked in the list area only; `max_drags` is 1 to 20 (default 12). Result `found` is true (goes on), false (`done`, later steps do not run) or null (`inconclusive`). A later tap's anchor uses the condition's capture and rect, not the saved name. See [`scroll_until`](#scroll_until) |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
 
@@ -343,17 +352,31 @@ the page. Do not rely on another job to put the list back. `scroll_top` goes
 to the top and confirms it with the scrollbar thumb; `scroll_capture` starts
 with the same check and records `from_top` on its first capture.
 
-**Known gap in `scroll_capture` (2026-12-27):** a scan can miss a row, even with
-`from_top` and `end_of_list` both true. In the 2026-12-27 01:11 Cards scan the
-first row of the Drones section is cut off at the bottom of one frame and the
-next frame starts at Pets: no frame shows that row whole.
-The drag coasts, and by estimate moved the list 940-970 px with 866 px visible.
-So "not in the scan" does not mean "not in the list".
-Its fix is a separate change.
+**What `complete` means in `scroll_capture` (2026-12-27).** In a live Cards
+scan the first row of the Drones section was cut off at the bottom of one frame
+and the next frame started at Pets: no frame showed that row whole, though the
+scan said `from_top` and `end_of_list` both true. A scan that skips a row still
+says `from_top` true and `end_of_list` true, so read `complete`:
+
+- `complete: true` means no row can be missing: the scan started at a
+  confirmed top, saw the end of the list, and each frame moved the list less
+  than the list height minus 190 px, so consecutive frames overlap by at least
+  one Upgrades row (the tallest row known). Then "not in the scan" means "not in
+  the list".
+- `complete: false` means a row could be missing: a pair of frames did not
+  overlap, or moved by an unknown distance (repeated rows, such as the "Unlock
+  World 4" rows at the end of Contracts), or the scan did not start at the top
+  or did not see the end (it hit `max_frames` or stopped moving twice).
+  A capture whose pair did not overlap is marked in `--quiet` with
+  `overlap_px=...`; with `complete: false` treat the scan as a sample.
+
+`scroll_capture` drags as `scroll_until` does (650 px over 450 ms, settle
+0.6 s after each drag), which moves the list about 570 px by estimate. That
+has not been measured on Cards yet, and a scan has not run live.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.
-`max_s` is at most 120 and binds between steps, inside a scroll and inside
+`max_s` is at most 120 (default 60) and binds between steps, inside a scroll and inside
 every wait; a job whose own waits add up to more than it is refused. The one
 step it cannot cut short is `call_workflow`: a reader runs to its own end
 (`arch_read` takes about 20 s). At most 10 jobs may be pending.
@@ -412,15 +435,17 @@ must use an earlier or same-job capture, never the bare name of an earlier
 name also may not equal an earlier capture name in the same job. It searches
 the current frame before the first drag; `found` wins if both match.
 
-It moves slowly in both directions (500 px over 1500 ms, settle 0.6 s; the live
-travel is not measured) and checks cancel and the time limit before every
-drag. The thumb rules are shared with `scroll_top` and `scroll_capture`: at
+It drags in both directions with the drag `scroll_capture` uses (650 px over
+450 ms, settle 0.6 s; see the game fact in
+[DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)) and checks cancel and the time
+limit before every drag. The thumb rules are shared with `scroll_top` and
+`scroll_capture`: at
 the bottom of the track is `end_of_list`; at the top requires the shared
 two-view confirmation; two still views in a row are `no_movement` (on a page
 without a track, alike views are never the end here).
 
-A coasting drag can travel farther than the visible list, so consecutive frames
-may not overlap. Every drag between two moved-thumb frames is checked with
+Consecutive frames may not overlap. Every drag between two moved-thumb frames
+is checked with
 `core/list_motion.py`: repeated 120 px horizontal bands (60 px step, x 60-600,
 score at least 0.9, minimum grey std 10, at least 3 bands agreeing within
 2 px) give the distance. It is unknown when repeated rows allow several

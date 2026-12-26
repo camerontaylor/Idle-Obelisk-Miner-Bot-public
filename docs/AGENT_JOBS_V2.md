@@ -140,7 +140,7 @@ result records `verified: "page"` so a reader can see it was the weak form.
   origin. A whole-frame `anchor` drops that, which is necessary after a
   `scroll_until`. Keep the *place* check on the moved point.
 - `at` + `verify` without uniqueness can validate against periodic content: if
-  a row hides or the list coasts one pitch, an identical cell sits at the same
+  a row hides or the list moves one row pitch, an identical cell sits at the same
   spot. The harm is a wrong read reported as verified, not a wrong spend. So
   still compute the runner-up, do not refuse, and report
   `identity: "position"` with both scores.
@@ -326,8 +326,11 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   anchor does. A second match within the margin is refused as `_anchor_problem`
   does: the caller must frame something unique. A match partly outside the
   list area does not count.
-- **Drags.** Both directions use a slow drag, 500 px over 1500 ms, settle
-  0.6 s (live travel not yet measured). `_list_state` decides after each:
+- **Drags.** Both directions use `LIST_DRAG_PX`/`LIST_DRAG_MS` (650 px over
+  450 ms, settle 0.6 s), the drag `scroll_capture` shares. The list acts like a
+  joystick and moves about `0.0039 * distance * duration_ms / 2` px (game fact,
+  `docs/DEVELOPMENT_NOTES.md`): about 570 px here, not measured on Cards yet.
+  `_list_state` decides after each:
   - bottom: the thumb at the end of its track is `stopped_by: "end_of_list"`.
   - top: the thumb at one of the page's `list_tops`, confirmed by one more drag,
     is `end_of_list`. `_TopSeeker` is shared with `_scroll_to_top`; there is no
@@ -338,8 +341,8 @@ conditions at once, because "it is not here" is a normal outcome. **Built
     its own rule).
 - `self.check()` runs before every drag (cancel and the time limit). A drag for
   which `scroll()` is False raises JobStop.
-- **A miss must be proven.** A coasting drag can travel farther than the visible
-  list. In the 2026-12-27 01:11 Cards scan the
+- **A miss must be proven.** One drag can move the list farther than its visible
+  height. In the 2026-12-27 01:11 Cards scan the
   first row of the Drones section is cut off at the bottom of one frame and the
   next frame starts at Pets: no frame shows that row whole. Every moved-thumb
   step is checked by `core/list_motion.py`: repeated 120 px horizontal bands
@@ -398,7 +401,7 @@ check `from_top` before calling a scan complete, or put `scroll_top` before it t
 stop the job instead. The first half means a caller need not pay for both; the second half is the one that breaks the next reader. `scroll_top` is
 for the case where the top is wanted *without* capturing the list.
 
-**Built 2026-12-26.** `scroll_top` drags toward the top in slow drags (1000 px
+**Built 2026-12-26.** `scroll_top` drags toward the top (1000 px
 over 900 ms, then 0.6 s; `upgrades_nav.to_top` shows the style that works) and
 confirms the top with the scrollbar thumb: at most 16 drags, the thumb top
 within 3 px of one of the page's list tops, and one more drag that leaves both
@@ -732,6 +735,22 @@ prove the game.
    round-2 miss-proof rules (inside `list_motion`, `from_end`, `covered`, slow
    drags); the propagation into the workflows is not.**
 4. **The job script**, after the owner's §7 decision.
+
+**`scroll_capture` completeness built 2026-12-27 (slice 3c).** A live Cards
+scan cut off the first Drones row at the bottom of one frame and started the
+next frame at Pets, yet reported `from_top: true` and `end_of_list: true`.
+`scroll_capture` now drags with `LIST_DRAG_PX`/`LIST_DRAG_MS` (shared with
+`scroll_until`), takes each frame with `_list_frame`, and records `moved_px`
+and `overlap_px` on every capture after the first. A pair overlaps when
+`moved_px > 0` and `overlap_px >= SCAN_MIN_OVERLAP_PX` (190 px, one Upgrades
+row, the tallest row known). The last capture records `complete`: true only
+when the first has `from_top` true, `end_of_list` is true and every pair
+overlapped. Repeated rows (the "Unlock World 4" rows at the end of Contracts)
+give `moved_px: null`, so a full Contracts scan is `complete: false`. Default
+`max_frames` is 12 (maximum 16), `max_s` 60 (limit 120 unchanged), and
+`--quiet` adds `overlap_px=...` and `complete=false` only when they apply.
+`list_at = "end"` after a scan that saw the end is unchanged whatever
+`complete` says. Tested on recorded frames; not run live.
 
 ## 12. Review log
 

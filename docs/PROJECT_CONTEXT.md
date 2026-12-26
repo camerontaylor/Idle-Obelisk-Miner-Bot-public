@@ -539,8 +539,9 @@ conditions read these values.
   Steps: `goto`, `tap_named`, `tap_seen` (tap a rectangle an earlier capture
   shows, if it is still there and is the only one of its kind), `tap` (a point
   found from a landmark, or a fixed one, checked in place), `capture`, `read_text`,
-  `scroll_capture`, `scroll_top` (drags a list to its top, confirmed with the
-  scrollbar thumb), `scroll_until` (slow drags toward `top`/`bottom` until a
+  `scroll_capture` (records `from_top`, each frame pair's `moved_px` and
+  `overlap_px`, and `complete`), `scroll_top` (drags a list to its top, confirmed with the
+  scrollbar thumb), `scroll_until` (drags toward `top`/`bottom` until a
   picture condition matches or its end is seen; `found` true/false/null with
   `from_end`/`covered`, so an `end_of_list` miss is false/`done` only when
   both are true, otherwise `inconclusive`; condition and tap anchors use the

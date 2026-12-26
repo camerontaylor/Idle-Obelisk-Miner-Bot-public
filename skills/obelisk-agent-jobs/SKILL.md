@@ -83,6 +83,14 @@ thumb and stops the job if the top cannot be confirmed. `scroll_capture` does
 the same check first and marks its first capture `from_top`; false in
 `--quiet` output means the scan could not be confirmed to start
 at the top, null that the page shows no scrollbar the bot can read.
+A scan can still skip a row: in a live Cards scan the first Drones row was cut
+off at the bottom of one frame and the next frame started at Pets. So read the
+last capture's `complete`: true means the scan started at the top, saw the end
+and every pair of frames overlapped (no row can be missing); false means a row
+could be (a pair did not overlap, its distance was unknown on repeated rows, or
+the scan did not start at the top or reach the end). `--quiet` adds
+`overlap_px=...` on a capture whose pair did not overlap and `complete=false`
+on the last; treat such a scan as a sample, not the whole list.
 
 To find a picture in a list without knowing where it is, use `scroll_until`:
 
@@ -93,7 +101,8 @@ To find a picture in a list without knowing where it is, use `scroll_until`:
 ```
 
 Conditions are pictures only (`capture` and `rect`). It checks the starting
-frame, drags slowly toward `bottom` or `top` (1 to 20 drags, default 12), and
+frame, drags toward `bottom` or `top` (1 to 20 drags, default 12; the same
+650 px / 450 ms drag `scroll_capture` uses), and
 stops on the first match; each condition rectangle must stay in the list area
 (x2 at most 888). `found: true` saves the matched frame under `name` and the
 job goes on. The saved name is not an anchor or a condition capture: a later

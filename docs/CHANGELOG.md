@@ -11,22 +11,54 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
-### Agent jobs: `scroll_until` drags a list slowly until a picture matches or its end is proven
+### Agent jobs: `scroll_capture` says when a row can be missing
+
+- Problem: in the 2026-12-27 01:11 Cards scan the first row of the Drones
+  section is cut off at the bottom of one frame and the next frame starts at
+  Pets, so no frame shows that row whole; the scan still said `from_top: true`
+  and `end_of_list: true`, which reads as complete.
+- `scroll_capture` now drags with the shared `LIST_DRAG_PX`/`LIST_DRAG_MS`
+  (650 px over 450 ms, settle 0.6 s) in place of the old `speed="mid"` drag,
+  and takes every frame with `_list_frame` (the page marker, waiting out the
+  floor banner). Every capture after the first records `moved_px` (null when
+  `core/list_motion.py` cannot tell) and `overlap_px` (list area height minus
+  `moved_px`). A pair overlaps when `moved_px > 0` and `overlap_px` is at
+  least `SCAN_MIN_OVERLAP_PX` (190 px, one Archaeology Upgrades row, the
+  tallest row known). The last capture records `complete`: true only when the
+  first has `from_top` true, `end_of_list` is true and every pair overlapped.
+- A full Contracts scan is `complete: false`: the "Unlock World 4" rows at its
+  end repeat every 150 px, so the distance is unknown (`moved_px: null`).
+  `list_at = "end"` after a scan that saw the end is unchanged, whatever
+  `complete` says.
+- `max_frames` default 12 (maximum 16), `max_s` default 60 (limit 120
+  unchanged), because shorter moves need more frames for the same list: about
+  570 px a drag by estimate (`0.0039 * distance * duration_ms / 2`, the list acts
+  like a joystick, so a slower drag moves it farther) needs 7 drags for Cards and 8 for Contracts. The CLI
+  `look --scroll` sends 12.
+- CLI `--quiet` prints `overlap_px=...` after a capture whose pair did not
+  overlap and `complete=false` after the last capture, and nothing extra for a
+  good scan. Job status and exit code do not change.
+- Verified on recorded frames only: every rule was reverted once in the
+  mutation harness and a test failed. 650 px / 450 ms has not been measured on
+  Cards, and a scan has not run live.
+
+### Agent jobs: `scroll_until` drags a list until a picture matches or its end is proven
 
 - Problem: finding something in a long list (Cards, Contracts, Archaeology) meant a
   `scroll_capture` and guessing which frame it was on.
-- New `scroll_until` step drags slowly toward `bottom` or `top` (500 px over
-  1500 ms, settle 0.6 s; live travel not measured) until 1 to 4 picture conditions
+- New `scroll_until` step drags toward `bottom` or `top` (now 650 px over
+  450 ms, settle 0.6 s, shared with `scroll_capture`; the list acts like a
+  joystick) until 1 to 4 picture conditions
   match, or the list is seen to its end; `max_drags` is 1 to 20, default 12.
   Conditions are pictures only: no text condition (`mono_text.read_text` over a
   whole list area returns nothing, measured 2026-12-27 on Cards and Contracts
   captures, so it would report "absent" for what is there; a text condition can
   come later for named headings) and no repo-template condition (the caller sends
   what to compare with).
-- A coasting drag can move farther than the visible list. In the 2026-12-27 01:11 Cards scan the
+- One drag can move the list farther than its visible height. In the 2026-12-27 01:11 Cards scan the
   first row of the Drones section is cut off at the bottom of one frame and the
   next frame starts at Pets: no frame shows that row whole. (The
-  move is about 940-970 px by estimate, over 866 visible px.) So
+  `mid` drag moved the list about 955 px by estimate, over 866 visible px.) So
   `core/list_motion.py` measures the shift between two frames; repeated rows that
   allow several shifts count as unknown. `covered` turns false when the shift is
   unknown or could hide a condition rectangle, and
@@ -46,8 +78,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   and the skill updated. The guide now says every live job holds the action lock
   and may cost contracts (not established, no figure), so ask for saved captures
   and `--dry-run` first, combine questions and keep it short; longer queue waits
-  and exit 3 are normal with Craft + Buy every 60 s. `scroll_capture` records its
-  known gap (consecutive scan frames may not overlap; separate fix).
+  and exit 3 are normal with Craft + Buy every 60 s.
 - Known limit: the last rows of Contracts are identical ("Unlock World 4"), so a
   miss there stays `inconclusive`. Use the "World 4 Upgrades" heading as an
   `absent` condition instead.

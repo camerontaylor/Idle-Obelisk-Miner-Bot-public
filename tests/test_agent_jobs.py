@@ -5,6 +5,7 @@ known place changes which frame `screen()` returns, exactly as the real menu
 does. No device, no workflow engine, no web server.
 """
 import json
+import math
 import os
 import tempfile
 import unittest
@@ -221,7 +222,7 @@ class Validation(unittest.TestCase):
                                      {"type": "scroll_capture"}]})
         self.assertEqual(job["max_s"], aj.DEFAULT_MAX_S)
         self.assertEqual(job["steps"][1], {"type": "scroll_capture", "name": "archaeology",
-                                           "max_frames": 6})
+                                           "max_frames": aj.DEFAULT_MAX_FRAMES})
 
     def test_a_scroll_after_a_tab_tap_is_named_after_the_tab(self):
         # exactly what `look archaeology --tap idols --scroll` sends: the CLI
@@ -301,6 +302,18 @@ class Validation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "max_s"):
             aj.validate({"by": "a", "why": "b", "max_s": aj.MAX_S_LIMIT + 1,
                          "steps": [{"type": "capture"}]})
+
+    def test_scroll_capture_frame_limits(self):
+        def job(frames):
+            return aj.validate({"by": "a", "why": "b", "steps": [
+                {"type": "goto", "page": "cards"},
+                {"type": "scroll_capture", "max_frames": frames}]})["steps"][1]
+        self.assertEqual(job(1)["max_frames"], 1)
+        self.assertEqual(job(aj.MAX_FRAMES)["max_frames"], aj.MAX_FRAMES)
+        self.assertEqual(job(aj.DEFAULT_MAX_FRAMES)["max_frames"], aj.DEFAULT_MAX_FRAMES)
+        for bad in (0, aj.MAX_FRAMES + 1, True, "6"):
+            with self.subTest(max_frames=bad), self.assertRaises(ValueError):
+                job(bad)
 
     def test_every_listed_tap_is_outside_the_no_tap_boxes(self):
         for name, page in screens.PAGES.items():
@@ -2368,6 +2381,42 @@ def strip_frame(name, base=None, shift=0):
     return img
 
 
+LIST_MOTION = DATA / "agent_jobs" / "list_motion"
+SCAN_BASE = {"cards": CARDS, "contracts": CONTRACTS, "archaeology": ARCH, "stats": STATS}
+
+
+def list_crop(name):
+    """A list-area crop saved from the 2026-12-27 live scans."""
+    img = cv2.imread(str(LIST_MOTION / name))
+    assert img is not None, name
+    return img
+
+
+def scan_view(page, strip_name, crop=None, shift=0, strip_shift=0):
+    """A full frame of `page` (its recorded base frame, so the page marker is
+    there) with the saved scrollbar strip `strip_name` pasted at x 870. The
+    list area is the saved list_motion `crop` (None: the frame's own list)
+    moved up by `shift` px; `strip_shift` moves the thumb down, for a
+    position no saved strip has (an end or a mid position off the strip). A
+    page without a scrollbar passes strip_name None."""
+    img = frame(SCAN_BASE[page]).copy()
+    x1, y1, x2, y2 = aj._list_area(page)
+    if crop is not None:
+        img[y1:y2, :x2] = list_crop(crop)[:y2 - y1]
+    if shift:
+        region = img[y1:y2].copy()
+        img[y1:y2] = 0
+        img[y1:y2 - shift] = region[shift:]
+    if strip_name is not None:
+        s = strip(strip_name)
+        if strip_shift:
+            img[strip_shift:, 870:900] = s[:1600 - strip_shift]
+            img[:strip_shift, 870:900] = 0
+        else:
+            img[:, 870:900] = s
+    return img
+
+
 class ThumbGame(FakeGame):
     """A page whose list moves on each drag toward the top. `frames` are the
     views after each drag down, in order, repeating the last; `up_frames` are
@@ -2528,13 +2577,15 @@ class ScrollTop(JobTestCase):
 
     def test_a_scan_ends_at_the_bottom_though_the_mine_moves(self):
         """Job 1226-2337-p23 took the last view three times. A thumb that stays
-        in the middle is a dropped drag, not the end."""
+        in the middle is a dropped drag, not the end. Here so much of the view
+        changes that nothing proves the list stood still, so the last view is
+        kept once more; real ones read as 0 px (that job's frames did)."""
         def view(name, shade):
             img = strip_frame(name, CARDS)
             img[500:1350, 100:800] = shade
             return img
         top = strip_frame("cards_top", CARDS)
-        for name, frames, ended in (("cards_end", 2, True), ("cards_mid", 2, False)):
+        for name, frames, ended in (("cards_end", 3, True), ("cards_mid", 2, False)):
             with self.subTest(thumb=name):
                 game = ThumbGame([top], up_frames=[view(name, 40 + 150 * (n % 2)) for n in range(6)],
                                  state=CARDS)
@@ -2850,6 +2901,390 @@ class ScrollTop(JobTestCase):
         self.assertEqual(record["results"][0]["thumb"], [216, 364])
 
 
+class ScanCapture(JobTestCase):
+    """`scroll_capture` says whether a row can be missing (docs/AGENT_JOBS.md):
+    every capture after the first records moved_px and overlap_px, and the last
+    records complete."""
+
+    def page_game(self, frames, up_frames=(), page="cards", **kwargs):
+        state = {"cards": CARDS, "contracts": CONTRACTS, "archaeology": ARCH,
+                 "stats": STATS}[page]
+        game = ThumbGame(frames, up_frames=up_frames, state=state, **kwargs)
+        if page == "contracts":
+            game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 932)): CONTRACTS}
+        elif page == "stats":
+            game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (167, 1200)): STATS}
+        return game
+
+    def scan(self, game, page="cards", max_frames=6):
+        self.queue([{"type": "goto", "page": page},
+                    {"type": "scroll_capture", "name": "list", "max_frames": max_frames}])
+        return self.run_job(game)
+
+    def saved(self, record, name):
+        entry = next(c for c in record["captures"] if c["name"] == name)
+        img = cv2.imread(entry["path"])
+        self.assertIsNotNone(img, entry)
+        return img
+
+    def test_a_complete_scan_records_the_pair_and_drags_shared(self):
+        # The real Cards pair cards_06 -> cards_07 overlaps by 75 px.
+        near = scan_view("cards", "cards_top", crop="cards_06.png")
+        far = scan_view("cards", "cards_end", crop="cards_07.png")
+        game = self.page_game([near], [far, far])
+        calls = []
+        real_scroll = game.scroll
+
+        def record_scroll(direction, **kw):
+            calls.append((direction, kw))
+            return real_scroll(direction, **kw)
+        game.scroll = record_scroll
+        record = self.scan(game, "cards", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        one, two = record["captures"]
+        self.assertIs(one["from_top"], True)
+        self.assertNotIn("moved_px", one)
+        self.assertNotIn("overlap_px", one)
+        self.assertNotIn("complete", one)
+        self.assertEqual((two["moved_px"], two["overlap_px"]), (75, 866 - 75))
+        self.assertIs(two["end_of_list"], True)
+        self.assertIs(two["complete"], True)
+        area = screens.get("cards")["scroll"]
+        drag = {"area": area, "distance": aj.LIST_DRAG_PX, "duration_ms": aj.LIST_DRAG_MS}
+        self.assertEqual([c for c in calls if c[0] == "up"], [("up", drag)] * 2)
+        self.assertEqual(game.sleeps.count(aj.SCROLL_TOP_SETTLE_S), 3)  # one down, two up
+        self.assertNotIn(0.4, game.sleeps)                              # no coast sleep
+        self.assertTrue(any("complete true" in line for line in self.logged), self.logged)
+
+    def test_a_complete_scan_needs_every_pair_to_overlap(self):
+        # Second input class: Archaeology, three frames (two pairs).
+        one = scan_view("archaeology", "upgrades_top")
+        two = scan_view("archaeology", "upgrades_mid", shift=100)
+        three = scan_view("archaeology", "upgrades_mid", shift=200, strip_shift=780)
+        game = self.page_game([one], [two, three, three], page="archaeology")
+        record = self.scan(game, "archaeology", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        one, two, three = record["captures"]
+        self.assertIs(one["from_top"], True)
+        self.assertEqual((two["moved_px"], two["overlap_px"]), (100, 1144 - 100))
+        self.assertEqual((three["moved_px"], three["overlap_px"]), (100, 1144 - 100))
+        self.assertIs(three["end_of_list"], True)
+        self.assertIs(three["complete"], True)
+
+    def test_a_gap_in_the_middle_marks_that_capture_and_is_not_complete(self):
+        # The gap is the real cards_02 -> cards_03 non-pair (shifted cards_02
+        # to cards_03); the pairs before and after it are measured.
+        one = scan_view("cards", "cards_top", crop="cards_02.png")
+        two = scan_view("cards", "cards_mid", crop="cards_02.png", shift=100)
+        three = scan_view("cards", "cards_mid", crop="cards_03.png", strip_shift=150)
+        four = scan_view("cards", "cards_end", crop="cards_03.png", shift=100)
+        game = self.page_game([one], [two, three, four, four])
+        record = self.scan(game, "cards", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        one, two, three, four = record["captures"]
+        self.assertEqual((two["moved_px"], two["overlap_px"]), (100, 766))
+        self.assertEqual((three["moved_px"], three["overlap_px"]), (None, None))
+        self.assertEqual((four["moved_px"], four["overlap_px"]), (100, 766))
+        self.assertIs(four["end_of_list"], True)
+        self.assertIs(four["complete"], False)
+        self.assertNotIn("complete", one)
+        self.assertNotIn("complete", three)
+        self.assertTrue(any("complete false" in line for line in self.logged), self.logged)
+
+    def test_unknown_motion_on_a_real_pair_is_not_complete(self):
+        for sub, page, near, far, strips in (
+                ("cards", "cards", "cards_02.png", "cards_03.png",
+                 ("cards_top", "cards_end")),
+                ("contracts", "contracts", "contracts_06.png",
+                 "contracts_07.png", ("contracts_top", "contracts_end"))):
+            with self.subTest(page=sub):
+                one = scan_view(page, strips[0], crop=near)
+                two = scan_view(page, strips[1], crop=far)
+                game = self.page_game([one], [two, two], page=page)
+                record = self.scan(game, page, max_frames=6)
+                self.assertEqual(record["status"], "done", record["error"])
+                one, two = record["captures"][:2]
+                self.assertIs(one["from_top"], True)
+                self.assertEqual((two["moved_px"], two["overlap_px"]), (None, None))
+                self.assertIs(record["captures"][-1]["end_of_list"], True)
+                self.assertIs(record["captures"][-1]["complete"], False)
+
+    def test_a_last_small_move_under_the_same_thumb_is_kept_and_counted(self):
+        # 1 px of thumb is several px of list: the same thumb at the end does not
+        # mean the same view.
+        for page, strips, crops in (
+                ("cards", ("cards_top", "cards_end"), ("cards_06.png", "cards_07.png")),
+                ("archaeology", ("upgrades_top", "upgrades_mid"), (None, None))):
+            down = 0 if page == "cards" else 780
+            base = 0 if page == "cards" else 100
+            one = scan_view(page, strips[0], crop=crops[0])
+            two = scan_view(page, strips[1], crop=crops[1], shift=base, strip_shift=down)
+            last = scan_view(page, strips[1], crop=crops[1], shift=base + 12, strip_shift=down)
+            with self.subTest(page=page):
+                record = self.scan(self.page_game([one], [two, last, last], page=page), page)
+                caps = record["captures"]
+                self.assertEqual([c.get("moved_px") for c in caps], [None, base or 75, 12])
+                self.assertNotIn("end_of_list", caps[1])
+                self.assertIs(caps[2]["end_of_list"], True)
+                self.assertIs(caps[2]["complete"], True)
+            with self.subTest(page=page, last="unknown"):
+                with mock.patch("core.list_motion.list_motion", side_effect=[100, None]):
+                    record = self.scan(self.page_game([one], [two, last, last], page=page), page)
+                self.assertEqual(len(record["captures"]), 3)
+                self.assertIs(record["captures"][-1]["complete"], False)
+
+    def test_a_full_contracts_scan_is_not_complete_repeated_rows(self):
+        # The "Unlock World 4" rows at the end of Contracts repeat every
+        # 150 px, so the distance is unknown and complete is false.
+        one = scan_view("contracts", "contracts_top", crop="contracts_06.png")
+        two = scan_view("contracts", "contracts_end", crop="contracts_07.png")
+        game = self.page_game([one], [two, two], page="contracts")
+        record = self.scan(game, "contracts", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["captures"][-1]["moved_px"], None)
+        self.assertIs(record["captures"][-1]["end_of_list"], True)
+        self.assertIs(record["captures"][-1]["complete"], False)
+
+    def test_the_overlap_boundary_is_190_px_on_cards_and_contracts(self):
+        # Cards list area 866 px, Contracts 933 px: a move of height - 190
+        # overlaps by exactly 190 px and passes; one px more fails.
+        self.assertEqual(aj.SCAN_MIN_OVERLAP_PX, 190)
+        cases = (
+            ("cards", 866,
+             scan_view("cards", "cards_top"), scan_view("cards", "cards_mid"),
+             scan_view("cards", "cards_end")),
+            ("contracts", 933,
+             scan_view("contracts", "contracts_top"),
+             scan_view("contracts", "contracts_mid"),
+             scan_view("contracts", "contracts_end")),
+        )
+        for page, height, one, two, three in cases:
+            limit = height - aj.SCAN_MIN_OVERLAP_PX
+            for moved, complete in ((limit, True), (limit + 1, False)):
+                with self.subTest(page=page, moved=moved):
+                    game = self.page_game([one], [two, three, three], page=page)
+                    with mock.patch("core.list_motion.list_motion",
+                                    side_effect=[limit, moved, 0]):
+                        record = self.scan(game, page, max_frames=6)
+                    caps = record["captures"]
+                    self.assertEqual((caps[1]["moved_px"], caps[1]["overlap_px"]),
+                                     (limit, aj.SCAN_MIN_OVERLAP_PX))
+                    self.assertEqual((caps[2]["moved_px"], caps[2]["overlap_px"]),
+                                     (moved, height - moved))
+                    self.assertIs(caps[-1]["end_of_list"], True)
+                    self.assertIs(caps[-1]["complete"], complete)
+
+    def test_a_zero_move_is_no_overlap_though_the_overlap_is_the_whole_list(self):
+        for page, height, one, two in (
+                ("cards", 866, scan_view("cards", "cards_top"),
+                 scan_view("cards", "cards_end")),
+                ("archaeology", 1144, scan_view("archaeology", "upgrades_top"),
+                 scan_view("archaeology", "upgrades_mid", strip_shift=780))):
+            with self.subTest(page=page):
+                game = self.page_game([one], [two, two], page=page)
+                with mock.patch("core.list_motion.list_motion", return_value=0):
+                    record = self.scan(game, page, max_frames=6)
+                caps = record["captures"]
+                self.assertEqual((caps[1]["moved_px"], caps[1]["overlap_px"]), (0, height))
+                self.assertIs(caps[-1]["end_of_list"], True)
+                self.assertIs(caps[-1]["complete"], False)
+
+    def test_complete_is_about_this_scan_not_the_first_capture_of_the_job(self):
+        near = scan_view("cards", "cards_top", crop="cards_06.png")
+        far = scan_view("cards", "cards_end", crop="cards_07.png")
+        # An ordinary capture before the scan has no from_top.
+        self.queue([{"type": "goto", "page": "cards"},
+                    {"type": "capture", "name": "before"},
+                    {"type": "scroll_capture", "name": "list"}])
+        record = self.run_job(self.page_game([near], [far, far]))
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIs(record["captures"][-1]["complete"], True)
+        # Two scans, and only the first one starts at a confirmed top.
+        for tops in ((True, False), (False, True)):
+            with self.subTest(tops=tops):
+                self.queue([{"type": "goto", "page": "cards"},
+                            {"type": "scroll_capture", "name": "one"},
+                            {"type": "scroll_capture", "name": "two"}])
+                game = self.page_game([near], [far, far])
+                answers = iter(tops)
+
+                def to_top(run, game=game, answers=answers):
+                    game.up_at = -1          # back at the first view
+                    return {"at_top": next(answers), "why": "thumb", "drags": 1, "thumb": None}
+                with mock.patch.object(aj._Run, "_scroll_to_top", new=to_top):
+                    record = self.run_job(game)
+                self.assertEqual(record["status"], "done", record["error"])
+                self.assertEqual([c["complete"] for c in record["captures"] if "complete" in c],
+                                 list(tops))
+
+    def test_a_scan_not_from_the_top_is_not_complete(self):
+        mid_strip = scan_view("cards", "cards_mid", crop="cards_02.png")
+        two = scan_view("cards", "cards_mid", crop="cards_02.png", shift=100,
+                        strip_shift=150)
+        three = scan_view("cards", "cards_end", crop="cards_02.png", shift=200)
+        game = self.page_game([mid_strip], [two, three, three])
+        record = self.scan(game, "cards", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        one, two, three = record["captures"]
+        self.assertIs(one["from_top"], False)
+        self.assertEqual((two["moved_px"], two["overlap_px"]), (100, 766))
+        self.assertEqual((three["moved_px"], three["overlap_px"]), (100, 766))
+        self.assertIs(three["end_of_list"], True)
+        self.assertIs(three["complete"], False)
+        self.assertTrue(any("from_top false" in line for line in self.logged), self.logged)
+        # Second input class: Contracts.
+        start = scan_view("contracts", "contracts_mid")
+        end = scan_view("contracts", "contracts_end", shift=100)
+        game = self.page_game([start], [end, end], page="contracts")
+        record = self.scan(game, "contracts", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIs(record["captures"][0]["from_top"], False)
+        self.assertEqual((record["captures"][1]["moved_px"],
+                          record["captures"][1]["overlap_px"]), (100, 833))
+        self.assertIs(record["captures"][-1]["end_of_list"], True)
+        self.assertIs(record["captures"][-1]["complete"], False)
+
+    def test_max_frames_stops_the_scan_incomplete_with_complete_present(self):
+        one = scan_view("cards", "cards_top")
+        two = scan_view("cards", "cards_mid", shift=100)
+        three = scan_view("cards", "cards_end", shift=200)
+        game = self.page_game([one], [two, three, three])
+        record = self.scan(game, "cards", max_frames=2)
+        self.assertEqual(record["status"], "done", record["error"])
+        caps = record["captures"]
+        self.assertEqual([c["name"] for c in caps], ["list-1", "list-2"])
+        self.assertEqual((caps[1]["moved_px"], caps[1]["overlap_px"]), (100, 766))
+        self.assertIs(caps[1]["end_of_list"], False)
+        self.assertIs(caps[1]["complete"], False)
+        self.assertTrue(any("stopped at max_frames 2" in line and "complete false" in line
+                           for line in self.logged), self.logged)
+        # The same frames with room for the end frame are complete.
+        game = self.page_game([one], [two, three, three])
+        record = self.scan(game, "cards", max_frames=4)
+        self.assertEqual(len(record["captures"]), 3)    # the end costs one drag, no frame
+        self.assertIs(record["captures"][-1]["complete"], True)
+        # A one-frame scan: the last capture is the first, with no pair keys.
+        game = self.page_game([one], [two, three, three])
+        record = self.scan(game, "cards", max_frames=1)
+        self.assertEqual(len(record["captures"]), 1)
+        self.assertIs(record["captures"][0]["from_top"], True)
+        self.assertNotIn("moved_px", record["captures"][0])
+        self.assertIs(record["captures"][0]["end_of_list"], False)
+        self.assertIs(record["captures"][0]["complete"], False)
+        # Second input class: Archaeology stopped at max_frames.
+        game = self.page_game([scan_view("archaeology", "upgrades_top")],
+                         [scan_view("archaeology", "upgrades_mid", shift=100),
+                          scan_view("archaeology", "upgrades_mid", shift=200,
+                                    strip_shift=780)],
+                         page="archaeology")
+        record = self.scan(game, "archaeology", max_frames=2)
+        self.assertEqual((record["captures"][1]["moved_px"],
+                          record["captures"][1]["overlap_px"]), (100, 1044))
+        self.assertIs(record["captures"][1]["complete"], False)
+
+    def test_two_dropped_drags_stop_the_scan_while_one_is_skipped(self):
+        one = scan_view("cards", "cards_top")
+        two = scan_view("cards", "cards_mid", shift=100)
+        three = scan_view("cards", "cards_end", shift=200)
+        game = self.page_game([one], [two, two, two])
+        record = self.scan(game, "cards", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        caps = record["captures"]
+        self.assertEqual([c["name"] for c in caps], ["list-1", "list-2"])
+        self.assertEqual((caps[1]["moved_px"], caps[1]["overlap_px"]), (100, 766))
+        self.assertIs(caps[1]["end_of_list"], False)
+        self.assertIs(caps[1]["complete"], False)
+        self.assertTrue(any("did not move twice" in line and "complete false" in line
+                            for line in self.logged), self.logged)
+        # Second input class: Archaeology, one dropped drag skipped, complete.
+        one = scan_view("archaeology", "upgrades_top")
+        two = scan_view("archaeology", "upgrades_mid", shift=100)
+        three = scan_view("archaeology", "upgrades_mid", shift=200, strip_shift=780)
+        game = self.page_game([one], [one, two, three, three], page="archaeology")
+        record = self.scan(game, "archaeology", max_frames=6)
+        caps = record["captures"]
+        self.assertEqual([c["name"] for c in caps], ["list-1", "list-2", "list-3"])
+        self.assertEqual((caps[1]["moved_px"], caps[2]["moved_px"]), (100, 100))
+        self.assertIs(caps[-1]["end_of_list"], True)
+        self.assertIs(caps[-1]["complete"], True)
+
+    def test_a_page_without_a_track_is_never_complete(self):
+        one = scan_view("stats", None)
+        two = scan_view("stats", None, shift=100)
+        three = scan_view("stats", None, shift=200)
+        game = self.page_game([one], [two, three, three], page="stats")
+        record = self.scan(game, "stats", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        caps = record["captures"]
+        self.assertIs(caps[0]["from_top"], None)
+        self.assertEqual((caps[1]["moved_px"], caps[1]["overlap_px"]), (100, 1240 - 100))
+        self.assertEqual((caps[2]["moved_px"], caps[2]["overlap_px"]), (100, 1240 - 100))
+        self.assertIs(caps[-1]["end_of_list"], True)
+        self.assertIs(caps[-1]["complete"], False)
+        # Second input class: alike views are the end, one frame.
+        game = self.page_game([one], [one], page="stats")
+        record = self.scan(game, "stats", max_frames=6)
+        self.assertEqual(len(record["captures"]), 1)
+        self.assertIs(record["captures"][0]["from_top"], None)
+        self.assertIs(record["captures"][0]["end_of_list"], True)
+        self.assertIs(record["captures"][0]["complete"], False)
+
+    def test_a_scan_leaves_the_page_it_left_the_marker_lost(self):
+        top = scan_view("cards", "cards_top")
+        game = self.page_game([top], [frame(MINE)])
+        record = self.scan(game, "cards", max_frames=6)
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["failed_step"], "2 (scroll_capture)")
+        self.assertIn("left page 'cards'", record["error"])
+        self.assertEqual([c["name"] for c in record["captures"]], ["list-1"])
+        self.assertNotIn("complete", record["captures"][0])
+
+    def test_a_scan_frame_under_the_floor_banner_is_looked_at_again(self):
+        one = scan_view("contracts", "contracts_top")
+        two = scan_view("contracts", "contracts_end", shift=100)
+        game = self.page_game([one], [two, two], page="contracts")
+        real = game.screen
+        hidden = []
+
+        def screen():
+            img = real()
+            if game.up_at >= 0 and not hidden:
+                hidden.append(img.copy())
+                hidden[0][100:310, 0:340] = frame("agent_jobs/floor_banner_menu_f16.png")
+                return hidden[0]
+            return img
+        game.screen = screen
+        record = self.scan(game, "contracts", max_frames=6)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertTrue(hidden, "the hidden frame never came up")
+        self.assertEqual([c["name"] for c in record["captures"]], ["list-1", "list-2"])
+        self.assertTrue(np.array_equal(self.saved(record, "list-2"), two))
+        self.assertEqual((record["captures"][1]["moved_px"],
+                          record["captures"][1]["overlap_px"]), (100, 833))
+        self.assertIs(record["captures"][-1]["complete"], True)
+
+    def test_the_defaults_cover_a_full_scan(self):
+        # Travel measured on the live scans: Cards ~3800 px, Contracts ~4500 px.
+        # A drag moves about 0.0039 * distance * duration_ms / 2 px (2026-12-27,
+        # job 1227-0402-buk) and each costs about 1.2 s with its settle and
+        # frame. scroll_capture drags to the top first: up to SCROLL_TOP_DRAGS
+        # drags at about 2 s each, after about 5 s to open and frame the page.
+        move = 0.0039 * aj.LIST_DRAG_PX * aj.LIST_DRAG_MS / 2
+        for page, travel in (("cards", 3800), ("contracts", 4500)):
+            frames = math.ceil(travel / move) + 1    # the top frame and one per drag
+            with self.subTest(page=page):
+                self.assertGreaterEqual(aj.DEFAULT_MAX_FRAMES, frames + 1)
+                self.assertLessEqual(aj.DEFAULT_MAX_FRAMES, aj.MAX_FRAMES)
+                self.assertGreaterEqual(aj.SCROLL_UNTIL_DRAGS, frames)
+                self.assertGreaterEqual(aj.SCROLL_UNTIL_MAX_DRAGS, aj.SCROLL_UNTIL_DRAGS)
+                _, y1, _, y2 = aj._list_area(page)
+                self.assertGreaterEqual(y2 - y1 - move, aj.SCAN_MIN_OVERLAP_PX)
+        needed = 5 + aj.SCROLL_TOP_DRAGS * 2.0 + aj.DEFAULT_MAX_FRAMES * 1.2
+        self.assertGreaterEqual(aj.DEFAULT_MAX_S, needed)
+        self.assertLessEqual(aj.DEFAULT_MAX_S, aj.MAX_S_LIMIT)
+        self.assertEqual(aj.MAX_S_LIMIT, 120.0)
+
+
 class ScrollTopValidation(unittest.TestCase):
     def test_scroll_top_is_accepted_where_scroll_capture_is(self):
         for page in ("archaeology", "cards", "contracts", "challenges", "stats"):
@@ -3043,10 +3478,10 @@ class ScrollUntil(JobTestCase):
                           result["stopped_by"]), (True, "found[0]", 2, None))
         self.assertEqual(result["box"], self.LABEL)
         area = screens.get("cards")["scroll"]
-        self.assertEqual(calls, [("up", {"area": area, "distance": 500,
-                                          "duration_ms": 1500}),
-                                 ("up", {"area": area, "distance": 500,
-                                          "duration_ms": 1500})])
+        self.assertEqual(calls, [("up", {"area": area, "distance": aj.LIST_DRAG_PX,
+                                          "duration_ms": aj.LIST_DRAG_MS}),
+                                 ("up", {"area": area, "distance": aj.LIST_DRAG_PX,
+                                          "duration_ms": aj.LIST_DRAG_MS})])
         self.assertEqual(game.sleeps.count(0.6), 2)
         saved = self.saved(record, "arch_section")
         self.assertEqual(scrollbar.thumb(saved, screens.get("cards")["track"]),
@@ -3331,8 +3766,8 @@ class ScrollUntil(JobTestCase):
         self.assertIs(result["from_end"], True)
         self.assertIs(result["covered"], True)
         area = screens.get("cards")["scroll"]
-        self.assertEqual(game.drag_kwargs, [{"area": area, "distance": 500,
-                                             "duration_ms": 1500}] * 3)
+        self.assertEqual(game.drag_kwargs, [{"area": area, "distance": aj.LIST_DRAG_PX,
+                                             "duration_ms": aj.LIST_DRAG_MS}] * 3)
         self.assertEqual(game.sleeps.count(0.6), 3)
         self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
                                          screens.get("cards")["track"]), (540, 779))
@@ -3587,6 +4022,45 @@ class ScrollUntil(JobTestCase):
         game = ListGame(views, state=CARDS)
         game.at = at
         return game
+
+    def test_a_scan_that_saw_the_end_proves_the_top_though_not_complete(self):
+        """`list_at` is set by a scan that saw the end whatever complete says:
+        this scan starts below the top, so complete is false, and a search
+        toward the top after it is still a proven miss."""
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        end = self.shifted(mid, "cards", "cards_end", 100)
+        game = self.list_game([top, mid, end], at=1)
+        real_scroll = game.scroll
+        moved_up = [False]
+
+        def stuck_scroll(direction, **kwargs):
+            if direction == "up":
+                moved_up[0] = True
+            if direction == "down" and not moved_up[0]:
+                game.scrolls.append(direction)
+                return True            # below its top: _scroll_to_top cannot move it
+            return real_scroll(direction, **kwargs)
+        game.scroll = stuck_scroll
+        record, _job_id = self.run_until(
+            "cards", game,
+            {"type": "scroll_capture", "name": "list", "max_frames": 6},
+            after=[self.until(toward="top",
+                              found=[{"capture": self.ref("upgrades"),
+                                      "rect": self.ARCH_MARK}])],
+            captures={"upgrades": self.arch})
+        self.assertEqual(record["status"], "done", record["error"])
+        scan = {c["name"]: c for c in record["captures"]}
+        self.assertIs(scan["list-1"]["from_top"], False)
+        self.assertEqual((scan["list-2"]["moved_px"], scan["list-2"]["overlap_px"]),
+                         (100, 766))
+        self.assertIs(scan["list-2"]["end_of_list"], True)
+        self.assertIs(scan["list-2"]["complete"], False)
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
+                         (False, "end_of_list", 3))
+        self.assertIs(result["from_end"], True)
+        self.assertIs(result["covered"], True)
 
     def test_only_a_confirmed_start_proves_a_miss(self):
         top = self.paste(self.cards, "cards_top")
@@ -4493,6 +4967,96 @@ class Cli(unittest.TestCase):
             code, out, err = self.run_cli(*argv)
             self.assertEqual(code, 0, (argv, err))
             self.assertEqual(out.splitlines(), ["done"], argv)
+
+    def test_quiet_prints_nothing_extra_for_a_complete_scan(self):
+        done = {
+            "id": "1227-0402-ok1", "status": "done", "results": [],
+            "captures": [
+                {"name": "list-1", "path": "/tmp/01_list-1.png", "from_top": True},
+                {"name": "list-2", "path": "/tmp/02_list-2.png", "moved_px": 75,
+                 "overlap_px": 791},
+                {"name": "list-3", "path": "/tmp/03_list-3.png", "moved_px": 100,
+                 "overlap_px": 766, "end_of_list": True, "complete": True},
+            ],
+        }
+        type(self).answers = {"/api/agent_jobs/1227-0402-ok1": (200, {"ok": True, "job": done})}
+        code, out, err = self.run_cli("wait", "1227-0402-ok1", "--quiet")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines(), [
+            "done",
+            "list-1\t/tmp/01_list-1.png",
+            "list-2\t/tmp/02_list-2.png",
+            "list-3\t/tmp/03_list-3.png",
+        ])
+        # Second input class: the same fields keep an unconfirmed top's mark.
+        done["captures"][0]["from_top"] = False
+        type(self).answers = {"/api/agent_jobs/1227-0402-ok1": (200, {"ok": True, "job": done})}
+        code, out, err = self.run_cli("wait", "1227-0402-ok1", "--quiet")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines()[1], "list-1\t/tmp/01_list-1.png\tfrom_top=false")
+
+    def test_quiet_marks_a_gap_and_an_incomplete_scan(self):
+        gap = {
+            "id": "1227-0402-gap", "status": "done", "results": [],
+            "captures": [
+                {"name": "list-1", "path": "/tmp/01_list-1.png", "from_top": True},
+                {"name": "list-2", "path": "/tmp/02_list-2.png", "moved_px": 75,
+                 "overlap_px": 791},
+                {"name": "list-3", "path": "/tmp/03_list-3.png", "moved_px": None,
+                 "overlap_px": None},
+                {"name": "list-4", "path": "/tmp/04_list-4.png", "moved_px": 100,
+                 "overlap_px": 766, "end_of_list": True, "complete": False},
+            ],
+        }
+        type(self).answers = {"/api/agent_jobs/1227-0402-gap": (200, {"ok": True, "job": gap})}
+        code, out, err = self.run_cli("wait", "1227-0402-gap", "--quiet")
+        self.assertEqual(code, 0, err)          # a scan is evidence, not a verdict
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines(), [
+            "done",
+            "list-1\t/tmp/01_list-1.png",
+            "list-2\t/tmp/02_list-2.png",
+            "list-3\t/tmp/03_list-3.png\toverlap_px=null",
+            "list-4\t/tmp/04_list-4.png\tcomplete=false",
+        ])
+        # Second input class: not from the top, a small overlap on the last
+        # capture, and a zero move on another; 190 px passes, 189 does not.
+        for moved, overlap, mark in (
+                (676, 190, None), (677, 189, "\toverlap_px=189"),
+                (0, 866, "\toverlap_px=866"), (700, None, "\toverlap_px=null")):
+            with self.subTest(moved=moved, overlap=overlap):
+                job = {
+                    "id": "1227-0402-bad", "status": "done", "results": [],
+                    "captures": [
+                        {"name": "list-1", "path": "/tmp/01_list-1.png",
+                         "from_top": False},
+                        {"name": "list-2", "path": "/tmp/02_list-2.png",
+                         "moved_px": moved, "overlap_px": overlap,
+                         "end_of_list": True, "complete": mark is None},
+                    ],
+                }
+                type(self).answers = {"/api/agent_jobs/1227-0402-bad":
+                                      (200, {"ok": True, "job": job})}
+                code, out, err = self.run_cli("wait", "1227-0402-bad", "--quiet")
+                self.assertEqual(code, 0, err)
+                expected = "list-2\t/tmp/02_list-2.png" + (mark or "")
+                if mark is not None:
+                    expected += "\tcomplete=false"
+                self.assertEqual(out.splitlines()[2], expected)
+                self.assertEqual(out.splitlines()[1],
+                                 "list-1\t/tmp/01_list-1.png\tfrom_top=false")
+
+    def test_look_scroll_sends_the_default_max_frames(self):
+        type(self).seen, type(self).bodies = [], []
+        type(self).answers = {"/api/agent_jobs": (500, {"error": "must not be called"})}
+        code, out, err = self.run_cli("--why", "whole list", "look", "cards",
+                                      "--scroll", "--print")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(type(self).seen, [])
+        job = aj.validate(json.loads(out))
+        self.assertEqual(job["steps"][-1]["type"], "scroll_capture")
+        self.assertEqual(job["steps"][-1]["max_frames"], aj.DEFAULT_MAX_FRAMES)
 
     def test_look_help_shows_seen_as_one_quoted_argument(self):
         import io as _io
