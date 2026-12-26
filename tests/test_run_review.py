@@ -129,3 +129,41 @@ class SampledVersusTrackedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpRiseTest(unittest.TestCase):
+    """The Exp stock only rises by accrual, so a big jump is a reader misread."""
+
+    def _out(self, series):
+        t0 = 1000.0
+        data = {"bombs.exp": [(t0 + dt, str(v)) for dt, v in series]}
+        return run_review.review(data, t0, t0 + 560, "pets", 25016)
+
+    def test_the_real_misread_is_flagged_and_the_figures_disowned(self):
+        # 2026-12-27 03:12: the panel read 25,0xx as 23,0xx (5 as 3 in the
+        # thousands digit), which inflated fired to 2352 and gained to 3999
+        out = self._out([(15, 23007), (25, 23007), (56, 25007), (67, 23013),
+                         (98, 23013), (128, 25012), (166, 24993)])
+        rose = [line for line in out if "Exp ROSE" in line]
+        self.assertEqual(len(rose), 2, out)
+        self.assertIn("ROSE 2000 in 31 s", rose[0])
+        self.assertIn("NOT usable for this run", rose[0])
+        self.assertIn("ROSE 1999 in 30 s", rose[1])
+
+    def test_the_largest_legitimate_rise_of_the_night_stays_quiet(self):
+        # 305 over one interval was the biggest real rise across every
+        # consecutive pair on 2026-12-27; the artefacts began at 1995
+        out = self._out([(15, 24596), (45, 24901), (75, 24780)])
+        self.assertFalse([line for line in out if "Exp ROSE" in line], out)
+
+    def test_a_short_interval_rise_is_not_judged_as_a_rate(self):
+        # a 500/min bound flagged 187 charges over a 7 s gap (1603/min) and 126
+        # over 15 s; both are ordinary, and the misread is a fixed-size digit
+        # error, so the bound is on the absolute rise
+        out = self._out([(15, 24593), (22, 24780), (37, 24906)])
+        self.assertFalse([line for line in out if "Exp ROSE" in line], out)
+
+    def test_a_fall_of_the_same_size_is_not_flagged(self):
+        # firing really does remove charges in bulk, so only rises are bounded
+        out = self._out([(15, 25007), (46, 23007)])
+        self.assertFalse([line for line in out if "Exp ROSE" in line], out)
