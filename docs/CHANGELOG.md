@@ -11,6 +11,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+
+### Agent jobs: `tap` aims from a landmark and checks the target in place
+
+* **Problem.** `tap_seen` needs a rectangle that is unique on the screen, so a
+  job could not press one card in a row of look-alikes. Separately, the template
+  branch of `tap_named` pressed without checking the page marker or the no-tap
+  boxes. Its only entry (Archaeology stats button) lies outside every box, so no
+  job was affected.
+* **Change.** New step `tap` with `anchor`, `at` and `verify`
+  ([AGENT_JOBS.md](AGENT_JOBS.md)). It takes one fresh frame, requires the page
+  marker, applies the place rules to the final point, and refuses flat patches
+  and dimmed or changed ones. `at` alone is allowed on a confirmed page, so "no
+  raw tap" no longer holds. Up to 60 steps per job instead of 20; the lock limit
+  stays 120 s. `tap_named` checks marker and no-tap boxes in both branches.
+* **Verified.** `tests.test_agent_jobs`; each guard was reverted and its test
+  failed. Offline only, on recorded frames; needs a bot restart. Not covered: a
+  dropped tap is not noticed yet (`expect` comes next).
+
 ### `assumed_max` recorded as an inference, with the row that contradicts it
 
 - Docs only. The 20:08 Archaeology read was the first with PR #190's row names

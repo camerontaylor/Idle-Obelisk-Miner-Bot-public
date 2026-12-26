@@ -1,6 +1,7 @@
-# Agent Jobs v2 — ad-hoc instrumentation (spec, not built)
+# Agent Jobs v2 — ad-hoc instrumentation (spec, partly built)
 
-Status: **reviewed draft**, 2026-12-26. Written by the Archaeology session
+Status: **reviewed; step 1 of section 11 is built, step 2 has started** (`tap`),
+2026-12-26. Written by the Archaeology session
 after the first heavy use of agent jobs (reading the Archaeology card list),
 reviewed by Fable, revised to consensus. Section 12 records what the review
 changed and the one decision left to the owner. To be owned and built by a
@@ -148,6 +149,19 @@ result records `verified: "page"` so a reader can see it was the weak form.
 a path is `click_template`, which v1 refuses. The first draft's
 `archaeology/idols_tpl.png` example was wrong twice over: the tabs are xy
 taps and that file does not exist.)
+
+**Built 2026-12-26** (step type `tap`), with three rules the draft above lacks:
+
+- **Flat patches are refused** (grey standard deviation under 12; empty cells
+  measure up to 10, card art 54 and more). Normalised matching scores a
+  constant patch 1.0 everywhere, so an in-place `verify` on plain background
+  would approve any tap.
+- **The contrast must match** (0.8 to 1.25 times the capture's). The score
+  ignores brightness, so a page dimmed behind a dialog still scores 1.0. A
+  difference in mean grey is not enough: dark targets lose only 10-13 levels.
+- **The page marker is needed for every form**, on the same frame, not only for
+  bare `at`. `tap_named` now checks marker and no-tap boxes in both branches; its
+  template branch checked neither.
 
 ### 4.2 Grids: target grammar, not a step type
 

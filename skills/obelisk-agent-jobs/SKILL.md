@@ -87,6 +87,10 @@ matters: a letter the font lacks can read as another one without a "?".
 `--find` shows the second-best place; if it scores within 0.05 of the best, a
 `--seen` tap on that rectangle will be refused.
 
+One of many look-alikes (a card in a row): use a `tap` step in `run`, with a
+unique landmark as `anchor` and the card as `at`. `--seen` is refused there.
+Prefer it to `at` alone, which checks only that the right page is open.
+
 New pictures the bot does not recognise: `probe ... --unknown` lists the cells
 of a grid that match no template in a folder, and `probe ... --cut RECT --as
 NAME` saves one as a template. Work in a worktree, not in the bot's checkout.
@@ -111,10 +115,9 @@ again. Details: `docs/AGENT_JOBS.md`, "From a look to a template".
 
 - **Plan the captures and put them in one job.** The bot mines poorly while a
   job holds the lock; a job may hold it for at most 45 s by default.
-- **Jobs look, they do not spend.** There is no raw `tap x y`, and buy
-  buttons, the Store, Cloud and the obelisk are out of reach by design: a
-  `--seen` rectangle whose tap point lands on a price is refused when you
-  submit it. If you
+- **Jobs look, they do not spend.** Buy buttons, the Store, Cloud and
+  the obelisk are out of reach by design: a tap whose point lands on a price is
+  refused, when you submit it or just before the tap. If you
   want something bought, say so to the owner or use the build targets.
 - **Never send adb taps or swipes of your own while the bot runs**, even with
   the lock free. That is what this tool is for. A pause is only for what a job
