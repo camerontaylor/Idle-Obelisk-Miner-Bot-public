@@ -1363,14 +1363,17 @@ Three things follow.
 bought when its own currency reaches the number and never competes with the
 others. "Buy the mega, then everything else to Idols" is the whole policy.
 
-**Row 44 is the first sink legendary has ever had.** 1,739 legendary had piled
-up against no purchase; that was an open question earlier today and this
+**Row 44 is the first cap-1 legendary purchase.** Legendary's other sink is
+row 30, and that is maxed at 20/20 - which is why 1,739 legendary had piled
+up against no purchase. That was an open question earlier today and this
 answers it.
 
 **Row 45 invalidates every split in this document.** All Stat Point Caps +5
 takes Luck's cap from 25 to 30, and every split here was computed against
 25 - including the Luck-25 result that the whole analysis turns on. Re-run
-the optimizer with the new caps before writing a plan after that purchase.
+the optimizer before writing a plan after that purchase: since PR #190
+`profile_from_game` reads row 45 and raises `CAP` itself, so a rerun on a
+fresh read picks the new bounds up without being told.
 Mythic is also the slowest tier (9.49/h on the farming split), so there is
 plenty of warning.
 

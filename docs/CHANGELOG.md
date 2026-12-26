@@ -78,11 +78,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   43 Stamina Mod Gain +2 costs 8,000 **epic**; 44 All Mod Chances +1.50%
   costs 7,000 **legendary**; 45 Exp Gain 2.00x / All Stat Point Caps +5 costs
   5,000 **mythic**. Row 41, the common one (10,000), is already bought.
-  **Row 44 is the first sink legendary has ever had** - 1,739 were sitting
-  unspent with nothing to buy.
-* **Row 45 invalidates stat splits.** It raises *every* stat point cap by 5,
-  so Luck's cap goes 25 -> 30 and every split computed today is stale the
-  moment it is bought. Re-run `tools/arch_optimizer.py` after that purchase.
+  **Row 44 is the first cap-1 legendary purchase.** Legendary's other sink,
+  row 30, is maxed at 20/20, which is why 1,739 had piled up - not, as an
+  earlier draft of this entry said, because legendary had never had a sink.
+* **Row 45 invalidates stat splits, and the optimizer now knows it.** The
+  row raises *every* stat point cap by 5, so Luck's cap goes 25 -> 30 and
+  every split computed today is stale the moment it is bought. "Re-run the
+  optimizer" was not by itself enough advice: `CAP` was a fixed dict, so a
+  rerun would have kept the old bounds and never sampled Luck 26-30, quietly
+  returning the old answer (CodeRabbit). `profile_from_game` now rebuilds
+  `CAP` from row 45's level and says so in its notes.
 * **Verified.** `arch.identify()` returns the right row, non-tentative, for
   all six texts, against the wording in the 18:01 frames. Two new tests, one
   of them a regression test naming the exact five rows that failed that read.
