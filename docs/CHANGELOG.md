@@ -53,7 +53,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   *base*; row 41 was bought on 2026-12-26 and lifts it to -50%/+50%, which the
   owner's tooltip confirms. A profile leaving row 41 at 0 undervalues all
   seven rainbow cards.
-- Verified: 176 tests in `tests.test_archaeology`, `tests.test_arch_plan` and
+- **Row 36 is no longer tentative on every read.** It matched only by `keys`
+  (`damage`, `armorpen`), so `tentative_rows` held it on every read since it
+  appeared. Its in-game wording was read on 2026-12-26 ("Damage +2%, Armor
+  Penetration +3", 18/20) and is now an exact text; `keys` stays as the
+  fallback, so a frame with a misread glyph still matches loosely and
+  tentatively. Two stale comments fixed in the same place: the stage 22-26
+  rows are not all "never seen in game" (row 36 has been read; 33 and 35 have
+  not), and the account's highest stage is 49, not 47.
+- Verified: 177 tests in `tests.test_archaeology`, `tests.test_arch_plan` and
   `tests.test_arch_optimizer` pass. Each of the three fixes was reverted in
   turn and the matching test went red. Not yet run against a live read.
 

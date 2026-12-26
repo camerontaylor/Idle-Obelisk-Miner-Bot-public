@@ -337,11 +337,13 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(arch.identify("fragment", text), (row, False), text)
         # the wiki's wording is not what the game shows: no longer matched
         self.assertEqual(arch.identify("fragment", "Armor Penetration +2%, Ability Cooldown -1s", 10), (None, False))
-        # rows 33-36, still unseen: wiki wording, as the reader would join it (spaces dropped)
+        # rows 33 and 35, still unseen: wiki wording, as the reader would join
+        # it (spaces dropped). Row 36 was here until its in-game wording was
+        # read on 2026-12-26; it now matches exactly, see
+        # test_row_36_is_identified_exactly_and_still_falls_back.
         for text, mx, row in (("Perception Skill Buff", 5, 33),
                               ("Mod Chance +0.01% per Perception, Armor Pen +1 per Perception", 5, 33),
-                              ("Intellect Skill Buff", 5, 35),
-                              ("Damage +2%, Armor Penetration +3", 20, 36)):
+                              ("Intellect Skill Buff", 5, 35)):
             self.assertEqual(arch.identify("fragment", text, mx), (row, True), text)
             self.assertEqual(arch.identify("fragment", text), (row, True), text)
             # the card colour of legendary/rare/mythic rows is unknown: not checked
@@ -421,6 +423,13 @@ class ReaderTests(unittest.TestCase):
         engine, assumed, failed = arch.engine_upgrades(rows, 20)
         self.assertEqual((engine[30], engine[31]), (20, 10))
         self.assertIn(30, assumed)
+
+    def test_row_36_is_identified_exactly_and_still_falls_back(self):
+        # Row 36 matched only by `keys`, so every read reported it tentative.
+        # Its wording was read in game on 2026-12-26.
+        self.assertEqual(arch.identify("fragment", "Damage +2%, Armor Penetration +3", 20), (36, False))
+        # a misread glyph still matches loosely, and is still tentative
+        self.assertEqual(arch.identify("fragment", "Damage +2%, Armor Penetrati?n +3", 20), (36, True))
 
     def test_row_20_hides_when_maxed_like_its_neighbours(self):
         # Row 20 was the last row reported as "not read" on an otherwise clean

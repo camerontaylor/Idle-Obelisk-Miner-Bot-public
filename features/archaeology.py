@@ -161,8 +161,8 @@ ROWS = (
     {"row": 31, "kind": "fragment", "text": "QuakeAttacks+1,QuakeCooldown-2s", "cap": 10, "hidden_max": True,
      "stage": 20},
     # Stage 22-26 rows (wiki Archaeology, Ascension 0 upgrade table, oldid
-    # 35056; never seen in game yet). The in-game wording is unknown, so they
-    # match by `keys`: lower-case fragments of the description (spaces
+    # 35056). Rows 33 and 35 have never been seen in game and their in-game
+    # wording is unknown, so they match by `keys`: lower-case fragments of the description (spaces
     # removed) that must all appear in order, where an unknown glyph ("?")
     # stands for any one character. Their card colour (rare, mythic
     # fragments) is unknown too, so `kind` is not checked. Ambiguous
@@ -170,7 +170,12 @@ ROWS = (
     # unidentified.
     {"row": 33, "kind": "fragment", "keys": ("perception",), "cap": 5, "hidden_max": True, "stage": 22},
     {"row": 35, "kind": "fragment", "keys": ("intellect",), "cap": 5, "hidden_max": True, "stage": 24},
-    {"row": 36, "kind": "fragment", "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
+    # Row 36's wording was read in game 2026-12-26 ("Damage +2%, Armor
+    # Penetration +3", level 18/20), so it now matches exactly and is no longer
+    # reported as tentative on every read. `keys` stays as the fallback for a
+    # frame with a misread glyph, which still matches loosely and tentatively.
+    {"row": 36, "kind": "fragment", "text": "Damage+2%,ArmorPenetration+3",
+     "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
     # Rows 37-45, exact as read in game 2026-12-26 at highest stage 47, with
     # the engine numbering confirmed one-to-one against the optimizer's
     # UPGRADE_DEF (37 "Super Crit/Ultra Crit Chance", 39 "Ability Insta
@@ -186,7 +191,8 @@ ROWS = (
     # tools/arch_optimizer.py LATE_ROWS already carries, and a test pins the
     # two tables to each other. It is only used to decide "below this stage
     # the row cannot exist, so it is 0"; the account is at 47, above all of
-    # them, so a wrong guess cannot affect a read today. The one real datum
+    # them (49 since 2026-12-26 20:08), so a wrong guess cannot affect a read
+    # today. The one real datum
     # is that all four cap-1 rows were already on screen at stage 44.
     {"row": 37, "kind": "fragment", "text": "SuperCritChance+0.35%,UltraCritChance+1%", "cap": 20,
      "hidden_max": True, "stage": 28},
