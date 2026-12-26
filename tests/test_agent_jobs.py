@@ -2626,6 +2626,17 @@ class ScrollTop(JobTestCase):
         result = self.run_top(game, [{"type": "goto", "page": "cards"}, {"type": "scroll_top"}])["results"][0]
         self.assertEqual((result["at_top"], result["thumb"], result["drags"]), (True, [540, 779], 3))
 
+    def test_a_bar_that_creeps_to_the_top_gets_its_confirming_drag(self):
+        views = [strip_frame("upgrades_top", ARCH, shift=n) for n in (9, 8, 7, 6, 6)]   # tops 222 to 219
+        result = self.run_top(ThumbGame(views))["results"][0]
+        self.assertEqual((result["at_top"], result["thumb"][0], result["drags"]), (True, 219, 4))
+
+    def test_an_unreadable_bar_starts_the_count_of_still_drags_again(self):
+        mid, top = strip_frame("upgrades_mid", ARCH), strip_frame("upgrades_top", ARCH)
+        blind = strip_frame("digsite_none", ARCH)
+        result = self.run_top(ThumbGame([mid, mid, mid, blind, mid, top, top]))["results"][0]
+        self.assertEqual((result["at_top"], result["drags"]), (True, 6))
+
     def test_a_list_that_keeps_moving_ends_at_the_drag_limit(self):
         views = [strip_frame("upgrades_mid", ARCH, shift=300 - 10 * n) for n in range(25)]
         result = self.run_top(ThumbGame(views))["results"][0]

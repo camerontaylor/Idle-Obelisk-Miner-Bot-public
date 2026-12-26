@@ -1371,6 +1371,7 @@ class _Run:
         drags, candidate, still, stuck = 0, None, 0, 0
         previous = self._list_frame()
         thumb = scrollbar.thumb(previous, track)
+        last = thumb                 # the reading before this drag, None if unreadable
         if thumb is not None and at_a_top(thumb):
             candidate = thumb        # already there: one confirming drag is enough
         while drags < SCROLL_TOP_DRAGS:
@@ -1383,19 +1384,19 @@ class _Run:
             img = self._list_frame()
             seen = scrollbar.thumb(img, track)
             if seen is not None:
-                stuck = stuck + 1 if _same_thumb(thumb, seen) else 0
-                thumb = seen
+                stuck = stuck + 1 if _same_thumb(last, seen) else 0
+                thumb = last = seen
                 at_top = at_a_top(seen)
                 if at_top and _same_thumb(candidate, seen):
                     return {"at_top": True, "why": "thumb", "drags": drags,
                             "thumb": [seen[0], seen[1]]}
-                if stuck >= SCROLL_TOP_STILL_DRAGS:
+                if stuck >= SCROLL_TOP_STILL_DRAGS and not at_top:
                     return {"at_top": False, "why": "not moving", "drags": drags,
                             "thumb": [seen[0], seen[1]]}
                 candidate = seen if at_top else None
                 still, previous = 0, img
                 continue      # a thumb seen: the still-view rule does not apply
-            candidate = None
+            candidate, last, stuck = None, None, 0
             still = still + 1 if _same_view(previous, img) else 0
             previous = img
             if still >= SCROLL_TOP_STILL_VIEWS or (thumb is None and drags >= SCROLL_TOP_BLIND_DRAGS):
