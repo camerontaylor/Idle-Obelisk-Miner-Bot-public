@@ -107,9 +107,10 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 `CARD_NAMES` in `features/archaeology.py`), but the row now holds 15 cards:
 the slots it calls com1, rare1 and epic1 show Dirt II, Dirt III and Common I.
 It reports no failure. On the 2026-12-26 frame the levels still came out right
-(all rainbow) by coincidence. `tools/arch_optimizer.py` uses these values, so
-check them against a capture first. The fix, naming cards by their art, is
-planned in Agent Jobs v2.
+(all rainbow) by coincidence. `tools/arch_optimizer.py` ignores these values
+unless `--game-cards` is passed; do not pass it, and check a level against a
+capture before using it. The fix, naming cards by their art, is planned in
+Agent Jobs v2.
 
 ### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
 
