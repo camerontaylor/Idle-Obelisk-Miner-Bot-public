@@ -45,6 +45,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   seen live.
 
 
+### CI runs on pushes to `main` only, and on PRs
+
+- Owner 2026-12-26: turn CI off for branches except `main`, keep it for PRs.
+  A branch with an open PR no longer runs the tests twice.
+- Limit: direct pushes to `runtime` get no CI. To test one:
+  `gh workflow run tests.yml --ref runtime`.
+- No bot change, no restart needed.
+
 ### CI tests only Python 3.13 unless asked for more
 
 - Owner 2026-12-26: disable the CI Python versions we do not use, keep the
