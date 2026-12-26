@@ -325,7 +325,17 @@ def main():
     # plateau -- several samples resting on the same value while income continues.
     # One touch is the top of an oscillation. Measured 2026-12-27: the figure rose
     # 24916 -> 24931 between two reviews 10 min apart, which a real cap cannot do.
-    vals = [_num(v) or 0 for _, v in data.get("bombs.exp", [])]
+    # Dedupe by timestamp: the metrics writer emits the same reading twice at the
+    # same second often enough to matter here (2026-12-27 03:01:04 logged 24983
+    # twice, and 02:55:59 logged 24731 twice). Counting a duplicate as a second
+    # independent touch biases this straight towards declaring a plateau, which
+    # is the verdict that would reopen "fire more because income is wasted".
+    seen, vals = set(), []
+    for ts, v in data.get("bombs.exp", []):
+        if ts in seen:
+            continue
+        seen.add(ts)
+        vals.append(_num(v) or 0)
     touch = sum(1 for v in vals if cap and v >= cap - EXP_CAP_SLACK)
     verdict = ("a plateau, so a real cap is plausible" if touch > 2
                else "one touch of a running maximum, NOT evidence of a cap")
