@@ -48,7 +48,7 @@ DEFAULT_MAX_S = 60.0                 # a full scroll_capture at MAX_FRAMES: abou
 DEFAULT_EXPIRES_S = 900.0            # dropped if it could not start in this long
 MAX_FRAMES = 16                      # most scroll_capture frames
 DEFAULT_MAX_FRAMES = 12              # scroll_capture frames: Cards ~3800 px and Contracts
-                                     # ~4500 px of travel are 7-8 drags at LIST_DRAG_PX
+                                     # ~4500 px of travel are 8-9 drags at LIST_DRAG_PX
 JOBS_KEPT = 200
 BYTES_KEPT = 500 * 1024 * 1024
 ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
@@ -132,12 +132,13 @@ SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
 # The list acts like a joystick: it moves for as long as the finger is away from
 # its press point, faster the farther away. Moved px is about
 # 0.0039 * distance * duration_ms / 2 (game fact from observation, 2026-12-27).
-# That fits three drags: 650/450 -> 540-598 px on Upgrades (measured), 700/700
-# -> about 955 px on Cards (estimate), 500/1500 -> about 1450 px on Cards
-# (estimate, job 1227-0402-buk, more than the old mid drag). 650/450 is the
-# arch_read drag (features/archaeology.py:71) and should move about 570 px;
-# on Cards itself 650/450 has not been measured yet.
-LIST_DRAG_PX = 650
+# That fits 650/450 -> 540-598 px on Upgrades and 528-618 px on Cards (measured,
+# job 1227-0452-ah2), 700/700 -> about 955 px and 500/1500 -> about 1450 px on
+# Cards (estimates). `list_motion` needs three bands of the old view still in
+# sight, so on Cards (866 px) it can measure a move of at most 600 px, and one
+# 650/450 drag of that job went farther. 575/450 should move about 505 px, 550 if
+# it varies as much; not measured yet.
+LIST_DRAG_PX = 575
 LIST_DRAG_MS = 450
 # `scroll_capture` says whether a row can be missing (docs/AGENT_JOBS.md). Two
 # frames overlap by the list area height minus how far the list moved; an

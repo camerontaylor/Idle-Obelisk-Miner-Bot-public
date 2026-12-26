@@ -326,10 +326,10 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   anchor does. A second match within the margin is refused as `_anchor_problem`
   does: the caller must frame something unique. A match partly outside the
   list area does not count.
-- **Drags.** Both directions use `LIST_DRAG_PX`/`LIST_DRAG_MS` (650 px over
+- **Drags.** Both directions use `LIST_DRAG_PX`/`LIST_DRAG_MS` (575 px over
   450 ms, settle 0.6 s), the drag `scroll_capture` shares. The list acts like a
   joystick and moves about `0.0039 * distance * duration_ms / 2` px (game fact,
-  `docs/DEVELOPMENT_NOTES.md`): about 570 px here, not measured on Cards yet.
+  `docs/DEVELOPMENT_NOTES.md`): about 505 px here, not measured yet.
   `_list_state` decides after each:
   - bottom: the thumb at the end of its track is `stopped_by: "end_of_list"`.
   - top: the thumb at one of the page's `list_tops`, confirmed by one more drag,
@@ -750,7 +750,7 @@ give `moved_px: null`, so a full Contracts scan is `complete: false`. Default
 `max_frames` is 12 (maximum 16), `max_s` 60 (limit 120 unchanged), and
 `--quiet` adds `overlap_px=...` and `complete=false` only when they apply.
 `list_at = "end"` after a scan that saw the end is unchanged whatever
-`complete` says. Tested on recorded frames; not run live.
+`complete` says. First live scan: job 1227-0452-ah2 (`docs/AGENT_JOBS.md`).
 
 ## 12. Review log
 

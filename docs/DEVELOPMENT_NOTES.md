@@ -142,23 +142,24 @@ them. What was learned about the tiles:
   its bottom stops moving; reading the top alone confirms early.
 - 4 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
   and nothing recorded it.
-- **A list acts like a joystick (inferred 2026-12-27 from three drags, a working
-  rule, not a law):** it moves for as long as the finger is away from its press
+- **A list acts like a joystick (inferred 2026-12-27 from a few drags, a
+  working rule, not a law):** it moves for as long as the finger is away from its press
   point, and faster the farther away. Moved px is about
   `0.0039 * distance * duration_ms / 2`. 650 px over 450 ms moved the Archaeology Upgrades
-  list 540-598 px (measured row by row); 700 px over 700 ms (`mid`) moved Cards
-  about 955 px and 500 px over 1500 ms about 1450 px (job 1227-0402-buk). The two
-  Cards figures are estimates made with the same scrollbar scale, so they are not
+  list 540-598 px and Cards 528-618 px (measured; job 1227-0452-ah2); 700 px over 700 ms (`mid`) moved Cards
+  about 955 px and 500 px over 1500 ms about 1450 px (job 1227-0402-buk). The last
+  two figures are estimates made with the same scrollbar scale, so they are not
   independent. 866 px are visible on Cards. **A slower drag moves a list farther.**
   If the rule holds, the presets in `core/scroll.py` are not what their names say:
   `slow` (400 px, 1200 ms) and `mid` move a list about equally far (~940 and
   ~960 px) and `fast` (1000 px, 350 ms) the least (~680 px). None of the three has
-  been measured row by row. So one `mid` drag can skip a whole row:
+  been measured row by row. An older changelog note (a 650 px drag in 600 ms moved a
+  list "~1:1") is below what the rule gives, about 760 px. So one `mid` drag can skip a whole row:
   in the 2026-12-27 01:11 Cards scan the first row of the Drones section is cut
   off at the bottom of one frame and the next frame starts at Pets, with no
   frame showing that row whole. `scroll_capture` and `scroll_until` now share
-  `LIST_DRAG_PX`/`LIST_DRAG_MS` (650 px / 450 ms, about 570 px by estimate; not
-  measured on Cards yet), and `scroll_capture` measures each frame pair and
+  `LIST_DRAG_PX`/`LIST_DRAG_MS` (575 px / 450 ms, about 505 px by the rule; not measured
+  yet), and `scroll_capture` measures each frame pair and
   reports `complete`.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
