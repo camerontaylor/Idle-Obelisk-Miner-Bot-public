@@ -451,6 +451,12 @@ not recorded then; `moves` and the gap frames below are there for that.
   absence either (the card may be gilded or locked now), so the miss is
   `inconclusive`. An `absent` picture in other colours is simply not seen: it says
   nothing about what you search for.
+- *Never search for a whole card to learn whether it is there.* An upgrade (gold to
+  rainbow, say) changes the frame and the background, and the strip at the bottom fills up.
+  On two cards seen before and after, the whole card then scored only 0.69 to 0.71: no near
+  match, so `found: false` for a card that is there. The picture inside scored 0.90 and 0.91,
+  in other colours, which gives `inconclusive`. So frame the picture inside the card. After
+  such an `inconclusive`, a `scroll_capture` shows the card's new look.
 - *One character is too little to tell two labels apart.* With one letter of
   "Archaeology" swapped, 86 of 108 labels were still a hit. Where that matters ("World 3" or
   "World 4"), read the text on the saved frame (`probe --read`) before you use the hit.

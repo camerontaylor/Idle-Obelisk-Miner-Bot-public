@@ -4233,6 +4233,27 @@ class ScrollUntil(JobTestCase):
         self.assertTrue(any("in other colours (75.0)" in line for line in self.logged))
         self.assertGreater(nearest["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
 
+    def test_an_upgraded_card_is_not_reported_as_absent(self):
+        # One card on 2026-12-26 (gold) and a day later (rainbow): the upgrade
+        # changes the frame and the background behind the picture. Framed inside
+        # the card, it is still seen in other colours.
+        gold, rainbow = (frame(f"agent_jobs/colour/card_{name}.png")
+                         for name in ("gold", "rainbow"))
+        at = (747, 880)
+        inside = [757, 888, 810, 936]
+        for label, then, now in (("upgraded", gold, rainbow), ("the other way", rainbow, gold)):
+            with self.subTest(case=label):
+                top, end = (self.cards_with(now, at, strip_name=name)
+                            for name in ("cards_top", "cards_end"))
+                record, _job_id = self.run_until(
+                    "cards", ThumbGame([top], state=CARDS, up_frames=[end, end]),
+                    self.until(found=[{"capture": self.ref("then"), "rect": inside}]),
+                    captures={"then": self.cards_with(then, at)}, proven="top")
+                self.assertEqual(record["status"], "inconclusive", record["error"])
+                nearest = record["results"][0]["nearest"]
+                self.assertGreater(nearest["score"], aj.SCROLL_UNTIL_SCORE)
+                self.assertGreater(nearest["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+
     def test_a_synthetic_same_luminance_lookalike_is_skipped_for_the_true_hue(self):
         true, look = self.hue_pair()
         self.assertTrue(np.array_equal(cv2.cvtColor(true, cv2.COLOR_BGR2GRAY),

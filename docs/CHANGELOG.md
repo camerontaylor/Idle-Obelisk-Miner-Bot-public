@@ -29,6 +29,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Two places in the right colours are still refused; a look-alike in other colours no
   longer is. A second place counts from 0.80, so 0.87 beside 0.84 is refused too. A
   picture that matches in 100 places or more is refused. The dry run uses the same rules.
+- Known limit: an upgraded card looks so different as a whole (0.69 to 0.71 on two cards seen
+  before and after) that a search for the whole card can end `found: false`. The picture
+  inside still scores 0.90 and gives `inconclusive`, so the guide says to frame that. Found
+  after a question from the automator.
 - Known limit, not new: labels that differ in one character are not told apart (86 of 108
   such swaps in "Archaeology" are still a hit; nearly all were at 0.90 in grey).
 - Not changed: `tap` and `tap_seen` still match in grey.
