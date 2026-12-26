@@ -178,9 +178,14 @@ submits the job twice.
 | `tap_seen` | Taps a rectangle an earlier capture shows, if it is still there and is the only one of its kind (below) |
 | `capture` | Fresh full-colour frame to a file |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
-| `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames` |
+| `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
+
+**Scroll position outlives the job.** On 2026-12-26 a list left at its end made
+five `arch_apply` runs fail: past its last row the Upgrades list draws no rows
+at all. A reader must therefore scroll to the top before it checks what is on
+the page. Do not rely on another job to put the list back.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.
