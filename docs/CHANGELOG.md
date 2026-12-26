@@ -38,6 +38,51 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not changed: `tap` and `tap_seen` still match in grey.
 - Verified on saved frames only; not run live, needs a restart.
 
+### Buff watchers: a buff that ends while the bot is in a menu is no longer lost
+
+`Edge.update()` restarts its baseline when frames arrive more than
+`GAP_S` (60 s) apart, which happens whenever the bot spends over a minute off
+the mine -- `craft_and_buy`, `buy_rows`, `star_levels` and agent jobs all do.
+It adopted the new value silently, so an icon that *was* present and had gone
+produced no `"fall"`. The caller never cleared its `rise_ts`, and because the
+tracker still believed the buff was running, no later `"rise"` could be logged
+either.
+
+Live effect on 2026-12-27: the star buff read "running" from 06:44:09 for 21.6
+minutes with no end, then logged a second "started" at 07:09:58 with nothing
+between them -- impossible for an edge tracker, which is what identified the
+branch. `tools/run_review.py` counts rising edges, so the 06:45 and 06:54 runs
+both reported `stars: 0 buff(s)` while the game was granting buffs normally. An
+earlier episode ran 05:42:42 to 06:11:25, about 29 minutes.
+
+A known-present icon that is gone after a gap now reports `"fall"`. Nothing
+else changes: a buff still present after a gap is no edge, and a buff that was
+absent before the gap is still only a baseline, because a rise cannot be told
+from a buff that was already running.
+
+The end is deliberately logged **without** a duration ("ended during a 312s gap
+in frames; duration unknown"), and `buffzone_star_seconds` /
+`buffzone_exp_seconds` are not recorded for it: `rise_ts` predates the gap, so
+the figure would count menu time as buff time. That is what produced
+`3x Experience buff ended after 1051s`. Both metrics were already biased
+towards short buffs for the same reason, so they should not be used for a
+duration distribution.
+
+Safe for the other three trackers sharing `Edge` (`_recharge`, `_exp`,
+`_starburst`): a spurious release is a no-op, since
+`floors.release_buff_park()` returns early when nothing is parked, and the
+recharge fall only logs. No rises are added, so the Chaos Totem trigger is
+untouched.
+
+Verified: `tests.test_buff_zone` and `tests.test_buff_no_park_log` 64 OK (12
+new, covering the fall, a buff still present after a gap, the unchanged
+absent-before-gap baseline, a rise following a gap fall, the flag not leaking
+into a later ordinary fall, and the logging/metric behaviour both ways);
+`tests.test_watch_list`, `tests.test_floor_auto`, `tests.test_floor_actuator`
+and `tests.test_arbiter` 87 OK. One of the new tests caught a real leak in the
+first version of the fix, where the flag was never cleared and the next
+ordinary fall would have been mislabelled.
+
 ### Agent jobs: the scrollbar settles an ambiguous list move on Cards
 
 - Problem: a search from the top of Cards for something that is not there could end

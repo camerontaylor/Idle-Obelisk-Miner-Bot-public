@@ -113,14 +113,39 @@ class Edge:
         self.hits = 0
         self.misses = 0
         self.miss_since = 0.0
+        self.gap_fall_s = 0.0      # >0: the last "fall" was inferred across a frame gap
 
     def update(self, raw: bool, now: float):
         if not self.started or now - self.last_ts > GAP_S:
+            # Frames this far apart mean the loop stopped feeding this watcher:
+            # the bot spent over GAP_S off the mine, which craft_and_buy,
+            # buy_rows, star_levels and agent jobs all do. The baseline has to
+            # restart -- nothing can be inferred about what happened in the gap.
+            #
+            # But an icon that WAS present and is now gone did end, even though
+            # we cannot say when. Adopting the new value silently dropped that
+            # end: no "fall" was emitted, so the caller never cleared its
+            # rise_ts and no later "rise" could be logged either. On 2026-12-27
+            # that held the star buff "running" for 21.6 min (06:44:09, no end)
+            # and then logged a second "started" at 07:09:58 with no end
+            # between them -- impossible for an edge tracker, which is what
+            # identified this branch. run_review counts rising edges, so two
+            # whole runs reported "stars: 0 buff(s)" while the game was
+            # granting buffs normally.
+            gap = now - self.last_ts if self.started else 0.0
+            was_present = self.started and self.present
             self.reset()
             self.started = True
             self.last_ts = now
             self.present = bool(raw)
+            if was_present and not self.present:
+                self.gap_fall_s = gap
+                return "fall"
             return None
+        # Consumed by the caller on the "fall" that set it, i.e. before this
+        # next ordinary frame. Clearing it here keeps a later real fall from
+        # being logged as gap-inferred and losing its duration metric.
+        self.gap_fall_s = 0.0
         self.last_ts = now
         if raw:
             self.misses = 0
@@ -229,17 +254,30 @@ def star_buff_start_detect(frame):
             return "star buff started"
         return None
     if edge == "fall":
+        gap = _star.gap_fall_s
         lasted = now - _zone["rise_ts"] if _zone["rise_ts"] else 0.0
-        if _zone["rise_ts"]:
+        if gap:
+            # Do not record a duration here: rise_ts predates the gap, so
+            # `lasted` would count the menu time as buff time. An inflated
+            # number is worse than none -- buffzone_star_seconds is already
+            # biased towards short buffs for exactly this reason.
+            # `now - gap` is the last frame that still saw the icon, so the
+            # difference from rise_ts is the running time actually observed;
+            # `lasted` itself spans the gap and must not be reported here.
+            seen = max(0.0, (now - gap) - _zone["rise_ts"]) if _zone["rise_ts"] else 0.0
+            _log(f"star buff ended during a {gap:.0f}s gap in frames; "
+                 f"duration unknown (seen running {seen:.0f}s before the gap)")
+        elif _zone["rise_ts"]:
             _log(f"star buff ended after {lasted:.0f}s; zodiac box "
                  f"{'was seen' if _zone['box_seen'] else 'never seen'}")
         else:
             _log("star buff ended (it was already running when tracking started)")
-        try:
-            from features import metrics
-            metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)
-        except Exception:
-            pass
+        if not gap:
+            try:
+                from features import metrics
+                metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)
+            except Exception:
+                pass
         _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False)
         _publish(star_end_ts=now)
         return None
@@ -283,13 +321,20 @@ def exp_buff_detect(frame):
         _publish(exp_start_ts=now)
         return "3x Experience buff started" if want else None
     if edge == "fall":
+        gap = _exp.gap_fall_s
         start, _zone["exp_rise_ts"] = _zone["exp_rise_ts"], 0.0
         lasted = now - start if start else 0.0
-        _log(f"3x Experience buff ended after {lasted:.0f}s" if start
-             else "3x Experience buff ended (it was already running when tracking started)")
+        # Same as the star buff: a gap-inferred end has no usable duration,
+        # because `start` predates the gap. The 1051s this logged on
+        # 2026-12-27 was menu time, not buff time.
+        _log(f"3x Experience buff ended during a {gap:.0f}s gap in frames; duration unknown"
+             if gap else
+             (f"3x Experience buff ended after {lasted:.0f}s" if start
+              else "3x Experience buff ended (it was already running when tracking started)"))
         try:
             from features import metrics
-            metrics.record("buffzone_exp_seconds", round(lasted, 1), log=False)
+            if not gap:
+                metrics.record("buffzone_exp_seconds", round(lasted, 1), log=False)
         except Exception:
             pass
         _publish(exp_end_ts=now)
