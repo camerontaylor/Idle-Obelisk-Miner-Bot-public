@@ -46,14 +46,22 @@ Local, unversioned changes (`config/user_workflows.json`,
   which does restart the clock, so the window survived; *Pause* alone would have
   let the auto-resume fire mid-recording with nothing in the log to explain it.
   The guidance worked by luck of interpretation, not by mechanism.
-- **Change.** The paragraph now states that raising `AUTO_RESUME_PAUSE_MIN` is
-  the only way to lengthen a pause in progress, that pressing *Pause* again
-  does nothing, and that *Resume* then *Pause* works but leaves the bot running
-  in between -- the third clause nobody had written down, and the gap that
+- **Change.** The paragraph now states that, for a positive
+  `AUTO_RESUME_PAUSE_MIN`, raising it is the only way to lengthen a pause in
+  progress, that pressing *Pause* again does nothing, and that *Resume* then
+  *Pause* works but leaves the bot running in between -- the third clause nobody had written down, and the gap that
   released a 515 s-old agent job the same evening.
-- **Verified.** The early return read directly in `bot_app.py`; the
-  "asked again, nothing changed" log line is the observable signature. Docs
-  only, no code change, no restart.
+- **Two edges added after CodeRabbit review**, both with the sign opposite to
+  the intuition, because `due()` compares against the pause *start*: setting the
+  timer to 0 turns auto-resume off so the pause never expires (and raising it
+  from 0 can resume on the next tick, because `automation_paused_since` was
+  recorded whatever the limit was), and a limit chosen to match the operation
+  length expires partway through a pause that was already running -- it must be
+  elapsed pause time plus remaining operation time.
+- **Verified.** The early return read directly in `bot_app.py`, the `limit <= 0`
+  branch and `paused_min` in `features/auto_resume.py`; the "asked again,
+  nothing changed" log line is the observable signature. Docs only, no code
+  change, no restart.
 
 ### The last two read failures: a header balance read in any frame now counts
 

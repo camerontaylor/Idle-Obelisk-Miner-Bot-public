@@ -144,8 +144,9 @@ protects against acting *while* paused and is blind to a pause that lapses
 mid-operation. Any operation needing a lasting pause must extend the timer,
 not merely check the pause once.
 
-**Raising `AUTO_RESUME_PAUSE_MIN` is the only way to lengthen a pause that is
-already in force.** Pressing *Pause* again does nothing: `_dispatch` returns at
+**With a positive `AUTO_RESUME_PAUSE_MIN`, raising it is the only way to
+lengthen a pause that is already in force.** Pressing *Pause* again does
+nothing: `_dispatch` returns at
 `want == state.automation_paused` before `auto_resume.note_pause` runs
 (`bot_app.py`), so the timer is not renewed and the automatic resume still
 arrives at its original time, with only an "asked again, nothing changed" line
@@ -153,11 +154,25 @@ in the log to say so. *Resume* then *Pause* does restart the clock, because the
 second command really does change the state, but it leaves the bot running in
 between: that is the gap which released a 515 s-old agent job on 2026-12-26 and
 walked the game off the page a human was working on. The expiry is recomputed
-live from the pause start plus the setting, so raising the setting extends a
-pause in progress and lowering it shortens one (reverting 40 to 15 while paused
-would have expired the pause in the past). Set the timer to cover the whole
-operation before starting it, and put the revert in the script that ends the
-operation so it cannot be forgotten.
+live from the pause start plus the setting, so for a positive setting raising
+it extends a pause in progress and lowering it shortens one (reverting 40 to 15
+while paused would have expired the pause in the past).
+
+Two edges follow from `due()` comparing against the pause *start*
+(`features/auto_resume.py`), and both have a sign opposite to the intuition:
+
+- **0 is off, not short.** `due()` returns `None` for `limit <= 0`, so setting
+  the timer to 0 gives the pause no expiry at all, and raising it from 0 does
+  not extend anything -- `automation_paused_since` was recorded when the pause
+  began whatever the limit was, so a pause already older than the new limit
+  resumes on the very next tick.
+- **The limit covers the whole pause, not the rest of it.** A pause that began
+  14 minutes ago, given a 20-minute limit for a 10-minute operation, expires
+  6 minutes into the operation. Set the limit to **elapsed pause time plus
+  remaining operation time**, and read `pause.paused_s` from `/api/state` to
+  find the elapsed part rather than guessing it.
+
+Put the revert in the script that ends the operation so it cannot be forgotten.
 
 The button stays usable while the dashboard reconnects (a phone freezes the tab
 whenever it is left). The page carries the bot's state, a page that comes back
