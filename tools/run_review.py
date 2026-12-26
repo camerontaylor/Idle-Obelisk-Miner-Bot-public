@@ -50,6 +50,18 @@ LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 # were quietly contaminated.
 WF_START = re.compile(r"\[WF:(\w+)\] starting \(\d+ step\(s\), (\w+)\)")
 WF_DONE = re.compile(r"\[WF:(\w+)\] completed")
+EXP_MAX_RISE = 1000.0
+# The Exp stock rises only by accrual, so a rise bounds what is possible in a
+# way a drop does not: firing removes many charges at once, but nothing adds
+# them in a hurry. The bound is on the absolute rise, not on a rate, because
+# the misread it catches is a fixed-size digit substitution (a 5 read as a 3
+# in the thousands place is exactly 2000) whose size is set by the digit
+# place and not by the elapsed time; dividing by the sample interval only
+# adds noise, and a per-minute bound of 500 fired on two legitimate 7-15 s
+# gaps. Measured over every consecutive pair on 2026-12-27: the legitimate
+# rises top out at 305 and the artefacts are 1995, 1999 and 2000, with
+# nothing in between, so 1000 sits in the middle of an empty interval at 3.3x
+# the largest real rise and half the smallest bad one.
 EXP_CAP_SLACK = 5   # charges below the highest count seen that still count as "at the cap"
 # Owner 2026-12-26: "the contracts XP is (contract count - 750), so anything
 # beyond that can get a 'per minute' as a target". The first 750 completions
@@ -272,6 +284,27 @@ def review(data, t0, t1, mode, cap, events=()):
         at_cap = sum(b_ts - a_ts for (a_ts, a), (b_ts, _) in zip(exp, exp[1:]) if cap and a >= cap - EXP_CAP_SLACK)
         out.append(f"  Exp: start {exp[0][1]:.0f}, end {exp[-1][1]:.0f}, low {min(v for _, v in exp):.0f}; "
                    f"fired ~{drops:.0f}, gained ~{rises:.0f}; at the observed high {at_cap / 60:.1f} min")
+        # A reader misread, not a game event: from 03:12 on 2026-12-27 the bomb
+        # panel began reading 25,0xx as 23,0xx -- a confident 5-read-as-3 in the
+        # thousands digit, with no failure logged, which first became possible
+        # when the stock crossed 25,000 that same minute (five occurrences, each
+        # within 2000 of a true neighbour). Both figures above are sums over
+        # consecutive differences, so one spurious dip inflates `fired` AND
+        # `gained` by its depth: run 03:12 read 2352 fired / 3999 gained against
+        # ~390 / ~330 on every other run that night, and its `start` and `low`
+        # were the bad sample itself.
+        #
+        # Flag it, do not repair it. Which sample is the bad one is not
+        # established from the series alone, and dropping a reading because its
+        # value looks wrong is exactly the exclusion-on-value this tool should
+        # not do. No second source is tracked for this count, so unlike the
+        # level there is nothing authoritative to substitute.
+        for (a_ts, a), (b_ts, b) in zip(exp, exp[1:]):
+            if b - a > EXP_MAX_RISE:
+                out.append(f"  Exp ROSE {b - a:.0f} in {b_ts - a_ts:.0f} s at"
+                           f" {datetime.fromtimestamp(b_ts):%H:%M:%S}, over the"
+                           f" {EXP_MAX_RISE:.0f} accrual bound -- a reader misread,"
+                           f" so fired/gained above are NOT usable for this run")
     first = next((ts for ts, v in fire if v == "exp"), None)
     if first:
         lv = next((v for ts, v in reversed(levels) if ts <= first), None)
