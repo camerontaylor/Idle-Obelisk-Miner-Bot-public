@@ -266,6 +266,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
 
+### The World 2 row scan runs once a run, not only while the Exp Gain gate is unmet
+
+- **Problem.** The mid-run `read_upgrade_rows` scan in `craft_and_buy` was
+  reachable only through the `exp_bomb_gate_unmet` branch, because reading the
+  Exp Gain level was the reason it was kept after 2026-12-16. Switching the gate
+  off for the `prestige` preset (91a937e6) therefore switched the scan off too -
+  and the World 2 total needs it: `upgrade_rows` counts a row the game hides at
+  its cap only when an earlier scan in the same run saw it, so with a single
+  `before_prestige` scan the nine rows that max out early (106 levels) count 0.
+  The reported total fell from 251-262 to 153/155 with no change in what the bot
+  bought. The change had disabled its own instrument.
+- **Change.** A new per-run counter `econ._w2_row_scans` (reset at the prestige,
+  persisted in `temp/econ_state.json` like `buy_all_passes`, so a restart inside
+  a run keeps it), a helper `econ.note_row_scan()` called from the step once it
+  has rows, a condition kind `w2_rows_unread`, and the branch condition widened
+  to `any(exp_bomb_gate_unmet, w2_rows_unread)`. With the gate on nothing
+  changes; with it off the scan runs once per run on World 2, costing one ~8 s
+  scroll per run instead of one per pass.
+- `econ.in_world2()` no longer raises when the deepest floor is unknown - it
+  reads as World 1. `read_upgrade_rows` is documented never to fail and now
+  calls into it.
+- **Not a behaviour change to what is bought.** The Exp start floor stays at 55
+  (owner 2026-12-26 ~16:05, start only after a World 2 floor); see the
+  correction in the entry above for the counting artefact, and the gold-held
+  figures for the real cost of the early start.
+- Verified: 341 tests (test_econ, test_upgrade_rows, test_policy_autofire,
+  test_plenty_first, test_strategy_replay, test_workflow_engine) OK; the 35
+  workflow definitions load clean under `-W error::RuntimeWarning`. The two new
+  `test_econ` tests were mutation-checked - ignoring the counter in
+  `w2_rows_unread`, and letting `note_row_scan` count a World 1 scan, each give
+  `FAILED (failures=1)`. Not yet verified in game: that a run under this build
+  reports a `maxed (hidden)` block again.
+
 ### Early Exp Bomb and contract completion: measured (docs only, no behaviour change)
 
 - Owner 2026-12-26 ~16:05: start the Exp Bomb only after a World 2 floor, and

@@ -465,9 +465,18 @@ WORKFLOWS = {
                     # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
                     # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
                     # opens the Exp Bomb's gate (owner 2026-12-26).
+                    # It also runs once per run whatever the gate does (2026-12-26): the World 2
+                    # total only counts a row the game hides at its cap when an earlier scan in the
+                    # same run saw it, so with the gate off (after_exp_gain 0) the single
+                    # before_prestige scan reported 153-155 levels against a 251-262 baseline - the
+                    # missing 106 were that block, not upgrades the bot failed to buy.
                     {'type': 'if', 'on_missing_template': 'false',
-                     'note': 'only while the Exp Bomb waits for its Exp Gain level (features/econ.exp_bomb_gate_unmet)',
-                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
+                     'note': 'while the Exp Bomb waits for its Exp Gain level, and once a run for the '
+                             'World 2 total (features/econ.exp_bomb_gate_unmet, econ.w2_rows_unread)',
+                     'branches': [{'condition': {'kind': 'any', 'conditions': [
+                         {'kind': 'exp_bomb_gate_unmet'},
+                         {'kind': 'w2_rows_unread'},
+                     ]}, 'steps': [
                          {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
                           'label': 'craft_and_buy'},
                      ]}]},
