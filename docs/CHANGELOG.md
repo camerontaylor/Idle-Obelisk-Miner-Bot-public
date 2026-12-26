@@ -27,7 +27,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   known-disturbed runs with the hand-derived figures (00:44 15 s / 1 x
   arch_read, 01:09 39 s / 2 x agent_jobs, 01:26 23 s / 1 x arch_read) and is
   absent on 00:53, 01:01 and 01:18. Both outcomes were checked: a detector
-  that cannot stay quiet is not evidence.
+  that cannot stay quiet is not evidence. `tests/test_run_review.py` pins all
+  four cases (fires with the right share, stays silent, a span from the
+  previous run is not charged to this one, two slugs counted separately);
+  mutation-checked by dropping the `t0 < a` boundary, by always emitting, and
+  by dividing the share by the wrong denominator -- each fails a test.
 - **Why it matters beyond tidiness:** disturbed runs scored lower in both
   conditions measured -- 12.83/min against 15.06 clean at prestige target 200,
   and 16.12 against 23.74 at target 185. Same direction twice, so the lock

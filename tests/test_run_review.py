@@ -28,5 +28,41 @@ class BoundaryTest(unittest.TestCase):
         self.assertTrue(any("first on auto-fire at 17 min (level 140.0, floor 45.0)" in line for line in out), out)
 
 
+class ForeignLockTest(unittest.TestCase):
+    """The provenance line: a run an agent disturbed is not a clean sample."""
+
+    def test_a_job_inside_the_run_is_reported_with_its_share(self):
+        # 2026-12-27 01:09: two agent_jobs spans totalling 39 s in an 8.8 min run
+        t0, t1 = 1000.0, 1000.0 + 528
+        ev = [(t0 + 111, "lock_start", "agent_jobs"), (t0 + 142, "lock_done", "agent_jobs"),
+              (t0 + 144, "lock_start", "agent_jobs"), (t0 + 152, "lock_done", "agent_jobs")]
+        out = run_review.foreign_lock(ev, t0, t1)
+        self.assertEqual(len(out), 1)
+        self.assertIn("lock held by others: 39 s (2 x agent_jobs) = 7.4% of the run", out[0])
+        self.assertIn("NOT a clean sample", out[0])
+
+    def test_an_undisturbed_run_says_nothing(self):
+        # A detector that cannot stay quiet is not evidence: 00:53, 01:01 and
+        # 01:18 were clean and the line must be absent, not zero-valued.
+        t0, t1 = 1000.0, 1000.0 + 528
+        self.assertEqual(run_review.foreign_lock([], t0, t1), [])
+        ev = [(t0 + 60, "buff_on", ""), (t0 + 90, "fire", "exp")]
+        self.assertEqual(run_review.foreign_lock(ev, t0, t1), [])
+
+    def test_a_job_from_the_previous_run_is_not_charged_to_this_one(self):
+        # The span must start inside (t0, t1]; one that began before the
+        # prestige belongs to the run that was interrupted, not to this run.
+        t0, t1 = 1000.0, 1000.0 + 528
+        ev = [(t0 - 30, "lock_start", "arch_read"), (t0 + 10, "lock_done", "arch_read")]
+        self.assertEqual(run_review.foreign_lock(ev, t0, t1), [])
+
+    def test_two_different_slugs_are_counted_separately(self):
+        t0, t1 = 1000.0, 1000.0 + 1000
+        ev = [(t0 + 10, "lock_start", "arch_read"), (t0 + 25, "lock_done", "arch_read"),
+              (t0 + 40, "lock_start", "agent_jobs"), (t0 + 45, "lock_done", "agent_jobs")]
+        out = run_review.foreign_lock(ev, t0, t1)
+        self.assertIn("20 s (1 x agent_jobs, 1 x arch_read) = 2.0% of the run", out[0])
+
+
 if __name__ == "__main__":
     unittest.main()
