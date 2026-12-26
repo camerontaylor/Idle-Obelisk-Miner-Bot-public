@@ -87,6 +87,16 @@ LABELS = {
     + [((170, 300 + 200 * i, 330, 329 + 200 * i), "large", [name])
        for i, name in enumerate(("Strength", "Agility", "Perception", "Intellect", "Luck"))]
     + [((232, 380 + 200 * i, 269, 409 + 200 * i), "large", [v]) for i, v in enumerate(("4", "4", "23", "0", "13"))],
+    # Level 60 / stage 44 (2026-12-26): the stat values after the owner set
+    # 12/7/16/0/25 by hand. Perception's "6" read as "?" at 0.796 against
+    # MIN_SCORE 0.80 - it is drawn one ink column narrower than the three
+    # templates cut at stage 20 - which aborted every arch_apply run.
+    # (the "Stat Points" line is covered by upgrades_top_s20; this frame draws
+    # it against the header art, which puts extra ink in the same row)
+    "upgrades_top_s44": [((170, 302 + 200 * i, 330, 331 + 200 * i), "large", [name])
+       for i, name in enumerate(("Strength", "Agility", "Perception", "Intellect", "Luck"))]
+    + [((232, 382 + 200 * i, 269, 411 + 200 * i), "large", [v])
+       for i, v in enumerate(("12", "7", "16", "0", "25"))],
     "upgrades_s20": _panel(260, ["Max Stamina +4,", "Stamina Mod Gain +1", "+8/+2 > +12/+3"], "2/5")
     + _panel(450, ["Archaeology Exp Gain +5%,", "Maximum Stamina +1%", "+0%/+0% > +5%/+1%"], "0/15")
     + _panel(640, ["Armor Penetration +2%,", "Ability Cooldowns -1s", "+0%/0s > +2%/-1s"], "0/10")
