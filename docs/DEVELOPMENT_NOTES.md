@@ -162,14 +162,32 @@ them. What was learned about the tiles:
   fell within 3 s of a crosshair disappearing against a 35% baseline.
   `digsite_measure` counts `restarts` and `gains` separately; calling both
   "restart" discarded a third of the recording.
-- **The gain timing does not match a fixed cooldown, so Flurry explains what
-  they are but not when they come.** Gaps between gains: median 4.5 s, range
-  **0.2 s to 49.5 s**, cv **1.29** (a fixed cooldown would be near 0, random
-  near 1.0). Their rate also falls over the recording - 9, 12, 7, 1, 5, 1 per
-  minute - while the attack rate stays flat at ~2.2/s, so it is not simply
-  proportional to attacks either. Either the trigger is not a plain cooldown
-  or something else modulates it; unresolved, and worth knowing before anyone
-  models Flurry's contribution.
+- **Flurry fires on a kill, not on a timer and not per attack.** The gaps
+  between gains are more irregular than random (median 4.5 s, range 0.2 s to
+  49.5 s, cv **1.29**; a fixed cooldown would be near 0), and the rate falls
+  over the recording - 9, 12, 7, 1, 5, 1 per minute - while the attack rate
+  stays flat at ~2.2/s. Measured against the stage instead of the clock, over
+  stages 11 -> 39:
+
+  | | stages 11-27 | stages 31-39 |
+  | --- | --- | --- |
+  | gains per minute | 9.8 | 2.6 |
+  | gains **per stage** | 1.19 | 0.89 |
+  | seconds per stage | 7.3 | 20.2 |
+
+  **Per minute falls 3.7x; per stage falls only 1.34x, while seconds per stage
+  rise 2.8x.** So the gains track stages cleared, not elapsed time. Block
+  health rises with the stage, so attacks per kill rise and kills per minute
+  fall even though attacks per minute do not - which is what a kill trigger
+  predicts, and what a timer cannot produce. A per-attack chance is ruled out
+  by the same flat attack rate. (Hypothesis from the Archaeology session,
+  checked against the frames; the residual 1.34x is unexplained and may be
+  blocks per stage.)
+- **This finding exists only because the capture ran 340 s instead of the 240 s
+  designed for.** At four minutes the per-minute series would have read 9, 12,
+  7 and "Flurry fires roughly every 5 seconds" would have gone into these
+  notes as a fact. A window sized to the hypothesis can only confirm or refute
+  *that* hypothesis; the unasked questions live in the overrun. Over-capture.
 - **"Banked Seconds:" is conditional furniture - do not use it as a marker.**
   The owner: "banked shows there when there are more than 0 seconds." It is
   therefore present in every frame anyone captures for a fixture and absent

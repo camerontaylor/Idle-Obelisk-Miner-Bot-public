@@ -344,11 +344,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   crosshairs. The owner identified the cause: upgrade **row 22
   `FlurryStaminaGain+1,FlurryCooldown-1s`, 10/10 on this account**, a row the
   reader already reports. `summarise` now counts `restarts` and `gains`
-  separately with `RESTART_FRACTION`. The gain *timing* does not fit a fixed
-  cooldown (gaps 0.2-49.5 s, cv 1.29, and the rate falls 9/12/7/1/5/1 per
-  minute while the attack rate holds at ~2.2/s), so Flurry explains what the
-  gains are but not when they arrive; recorded as unresolved rather than
-  assumed.
+  separately with `RESTART_FRACTION`. **Flurry fires on a kill**, not on a
+  timer: the gains fall 3.7x per minute from stage 11-27 to stage 31-39 but
+  only 1.34x per stage, while seconds per stage rise 2.8x and the attack rate
+  stays flat at ~2.2/s. They track stages cleared, not the clock, which rules
+  out both a cooldown and a per-attack chance. The declining rate is visible
+  only because the capture ran 340 s rather than the 240 s designed for.
 * **Fix 3: the Digsite marker was conditional.** `banked_seconds_tpl.png`
   matches a label the owner says "shows there when there are more than 0
   seconds" - present in every fixture, absent unpredictably, and scoring 0.135
