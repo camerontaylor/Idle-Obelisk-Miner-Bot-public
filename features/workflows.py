@@ -36,6 +36,7 @@ import contextlib
 import math
 import os
 import random
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -2305,6 +2306,22 @@ _BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131)
                "infinity": (591, 1231)}
 
 
+# The Contracts page header, "Contract 988": the contract in progress, so 987 are
+# completed. Its box shrinks with the number; below three digits the box borders
+# fall inside the ROI and read as separate "?" marks. A "?" touching the number
+# is an unread digit and rejects the read.
+_CONTRACT_HEADER_ROI = (345, 116, 555, 150)
+_CONTRACT_HEADER_RE = re.compile(r"(?:\?\s+)?Contract\s+([1-9]\d*)(?:\s+\?)?")
+
+
+def _contracts_completed(img):
+    """Contracts completed this run from the Contracts page header, or None."""
+    from core import mono_text
+    text, _score = mono_text.read_line(img, _CONTRACT_HEADER_ROI, "large")
+    match = _CONTRACT_HEADER_RE.fullmatch((text or "").strip())
+    return int(match.group(1)) - 1 if match else None
+
+
 def _step_read_metrics(step: dict, wf: dict) -> bool:
     """Read numbers from the current page and record them (features/metrics.py).
     kind: "gems" (HUD, any page with the top bar; `label` adds gems_<label>,
@@ -2315,7 +2332,8 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
     gold_<label>; label "after_X" also records against the last "before_X"
     gold_from_sell (X sell) or gold_spent_X, and "after_buy_all" counts a
     Buy All pass for BUY_ALL_PASSES), "pickaxe" (Upgrades page scrolled to the top:
-    the Upgrade Pickaxe level box). Never fails; unreadable values are
+    the Upgrade Pickaxe level box), "contracts" (Contracts page: contracts
+    completed this run, `contracts_completed`). Never fails; unreadable values are
     skipped."""
     from core.digit_reader import read_fraction, read_gold, read_int
     from features import metrics
@@ -2375,6 +2393,12 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
             _log_step("[WF] read_metrics: pickaxe level unreadable", wf)
             return True
         metrics.record("pickaxe_level", f"{level[0]}/{level[1]}")
+    elif kind == "contracts":
+        completed = _contracts_completed(img)
+        if completed is None:
+            _log_step("[WF] read_metrics: contract count unreadable", wf)
+            return True
+        metrics.record("contracts_completed", completed)
     else:
         _log_step(f"[WF] read_metrics: unknown kind '{kind}'", wf)
     return True

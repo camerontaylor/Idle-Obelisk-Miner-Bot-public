@@ -67,7 +67,7 @@ const STEP_TYPES = [
   {value:'exp_gain',        label:'Exp Gain (Upgrades page: buy Experience Gain to EXP_GAIN_TARGET)'},
   {value:'read_upgrade_rows', label:'Read Upgrade Rows (Upgrades page: row levels from the bottom, temp/upgrade_rows.jsonl)'},
   {value:'read_currency_panel', label:'Read Currencies (HUD cart panel: chests, ores, stars)'},
-  {value:'read_metrics',    label:'Read Metrics (gems, bombs, gold, pickaxe)'},
+  {value:'read_metrics',    label:'Read Metrics (gems, bombs, gold, pickaxe, contracts)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
   {value:'grainbow',        label:'Grainbow: mark a paused rainbow floor, then finish'},
@@ -310,7 +310,7 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'read_metrics': [
-    {k:'kind',                label:'Kind',                           type:'select', options:['gems','bombs','gold','pickaxe'], hint:'gems: HUD gem count; bombs: charge counts (bomb panel open); gold: HUD gold balance (label after_sell also records gold_from_sell); pickaxe: Upgrade Pickaxe level (Upgrades page at the top). Logged as [METRIC] and saved to temp/metrics.csv.'},
+    {k:'kind',                label:'Kind',                           type:'select', options:['gems','bombs','gold','pickaxe','contracts'], hint:'gems: HUD gem count; bombs: charge counts (bomb panel open); gold: HUD gold balance (label after_sell also records gold_from_sell); pickaxe: Upgrade Pickaxe level (Upgrades page at the top); contracts: contracts completed this run (Contracts page header). Logged as [METRIC] and saved to temp/metrics.csv.'},
     {k:'label',               label:'Label',                          type:'text', hint:'Optional; gems only. "before_bombs" / "after_bombs" also record the gems the bombs produced.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],

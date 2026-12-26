@@ -531,7 +531,7 @@ STEPS = {
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)},
-    "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe"), "label": text},
+    "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe", "contracts"), "label": text},
     "sell_surplus": {},
     "exp_gain": {},
     "read_upgrade_rows": {"frames": optional(number(1, 10, integer=True)), "label": optional(text)},

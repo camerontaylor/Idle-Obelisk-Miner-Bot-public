@@ -547,6 +547,9 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted (10 points each); Auto Complete does not do it while the page is open',
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
+            # Owner 2026-12-26: write the completion count whenever this workflow runs
+            # (the stats export has no contract count).
+            {'type': 'read_metrics', 'note': 'contracts completed this run (metrics contracts_completed)', 'kind': 'contracts'},
             {'type': 'click_template', 'note': 'Buy 1 mode (green when selected; a buy needs no confirm)',
              'template': 'menu/this_prestige/contracts/buy_1_tpl', 'roi': [100, 1400, 300, 1465], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'swipe', 'note': 'scroll to the top in the right margin', 'direction': 'down', 'speed': 'fast',
