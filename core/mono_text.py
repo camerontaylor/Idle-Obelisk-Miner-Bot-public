@@ -21,6 +21,13 @@ labelled frames by tools/cut_arch_glyphs.py. Fonts:
   large - the upgrade descriptions, level boxes, stat names and values
           (18-19 px capitals), pitch 15 px.
 Built 2026-12-20 for features/archaeology.py.
+
+templates() memoises per font in `_cache` and nothing in the bot invalidates
+it (the only clear_cache() caller is tools/cut_arch_glyphs.py), so a new
+template file is a silent no-op for a font the running process has already
+loaded: **deploying a glyph change means restarting the bot**, not just
+copying the PNG (2026-12-26, PR #182). Every other image template in this
+repo is re-read per match; this one is not.
 """
 from pathlib import Path
 
