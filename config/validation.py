@@ -518,6 +518,7 @@ STEPS = {
                  "distance_px": optional(number(1, integer=True)),
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
+                 "stop_below_locked": boolean,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
     "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min),
                      "bomb": optional(choice("exp", "plenty", "transmuter", "veinmorph", "before_prestige"))},

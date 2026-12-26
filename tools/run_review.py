@@ -148,9 +148,16 @@ def review(data, t0, t1, mode, cap, events=()):
     exp = [(ts, _num(v)) for ts, v in within("bombs.exp") if _num(v) is not None]
     fire = within("autofire_bomb")
     minutes = (t1 - t0) / 60
+    # A floor, not the peak: `levels` are periodic metrics samples, and the
+    # highest level of a run is reached in the seconds before prestige, so the
+    # true peak usually falls after the last sample. Measured 2026-12-26 over
+    # three runs, this read 1-2 levels low every time against run_tracker's
+    # continuously maintained `best_level` (the "[RUN] previous run: best
+    # level N" log line), which is the figure to quote.
     best = max((v for _, v in levels), default=None)
-    out = [f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, best level "
-           f"{best:.0f}" if best else f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"]
+    out = [f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
+           f"best sampled level {best:.0f} (a floor; see [RUN] for the peak)"
+           if best else f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"]
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")
     marks = []
