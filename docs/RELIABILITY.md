@@ -115,6 +115,19 @@ An unattributed `[CMD] automation_pause` at 21:30:40 on 2026-12-26 cost four
 sessions an evening of clearing themselves one at a time. Tests:
 `test_dashboard_security.py`.
 
+**A restart pauses the bot itself, so a deploy always leaves a pause in the
+log.** `obelisk-bot restart` runs `pause_bot` before stopping the process, so
+the current game action finishes instead of being killed mid-menu, and that
+sends one `automation_pause_toggle` from `127.0.0.1` about three seconds after
+the command. The pause is re-applied afterwards only if the bot was *already*
+paused when the script looked (`WAS_PAUSED`), so a deploy that found the bot
+running leaves a pause with no matching resume in the log. It is normal. On
+2026-12-26 one of these was investigated for an evening as an unexplained pause
+and the owner was asked twice whether it was theirs. Anything reading the log
+for a pause that a restart cleared must exclude this one by its attribution tag
+-- a real click reads `dashboard button at <ip>` -- because a check keyed on
+`automation_pause` alone fires on every single deploy.
+
 **A pause does not stop queued work; it accumulates it.** Queued workflow runs
 and agent jobs stay queued until resume and then fire at once, so the longer a
 pause lasts the larger the burst behind it. On 2026-12-26 a two-second
@@ -128,8 +141,38 @@ state to persist.** `auto_resume` (`AUTO_RESUME_PAUSE_MIN`, a `LIVE_KEYS`
 setting) is the only actor that changes pause state with no command behind it,
 so a pause expires on its own. `deploy_phase.sh` aborting when it sees a pause
 protects against acting *while* paused and is blind to a pause that lapses
-mid-operation. Any operation needing a lasting pause must extend the timer or
-re-apply the pause, not merely check it once.
+mid-operation. Any operation needing a lasting pause must extend the timer,
+not merely check the pause once.
+
+**With a positive `AUTO_RESUME_PAUSE_MIN`, raising it is the only way to
+lengthen a pause that is already in force.** Pressing *Pause* again does
+nothing: `_dispatch` returns at
+`want == state.automation_paused` before `auto_resume.note_pause` runs
+(`bot_app.py`), so the timer is not renewed and the automatic resume still
+arrives at its original time, with only an "asked again, nothing changed" line
+in the log to say so. *Resume* then *Pause* does restart the clock, because the
+second command really does change the state, but it leaves the bot running in
+between: that is the gap which released a 515 s-old agent job on 2026-12-26 and
+walked the game off the page a human was working on. The expiry is recomputed
+live from the pause start plus the setting, so for a positive setting raising
+it extends a pause in progress and lowering it shortens one (reverting 40 to 15
+while paused would have expired the pause in the past).
+
+Two edges follow from `due()` comparing against the pause *start*
+(`features/auto_resume.py`), and both have a sign opposite to the intuition:
+
+- **0 is off, not short.** `due()` returns `None` for `limit <= 0`, so setting
+  the timer to 0 gives the pause no expiry at all, and raising it from 0 does
+  not extend anything -- `automation_paused_since` was recorded when the pause
+  began whatever the limit was, so a pause already older than the new limit
+  resumes on the very next tick.
+- **The limit covers the whole pause, not the rest of it.** A pause that began
+  14 minutes ago, given a 20-minute limit for a 10-minute operation, expires
+  6 minutes into the operation. Set the limit to **elapsed pause time plus
+  remaining operation time**, and read `pause.paused_s` from `/api/state` to
+  find the elapsed part rather than guessing it.
+
+Put the revert in the script that ends the operation so it cannot be forgotten.
 
 The button stays usable while the dashboard reconnects (a phone freezes the tab
 whenever it is left). The page carries the bot's state, a page that comes back
