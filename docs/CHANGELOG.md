@@ -262,6 +262,40 @@ Local, unversioned changes (`config/user_workflows.json`,
   1.0 on Digsite frames and at most 0.454 on 29 frames of the other tabs -
   but the multi-tap window it pointed at was real and is what `TAP_WINDOW_S`
   now bounds.
+* **Follow-up, tools and tests only.** `summarise` also reports a `strict`
+  block: `TAP_GAP_S` counts the seconds just after a crosshair goes as
+  "tapping", so a few idle seconds land in the tapping bucket at every
+  boundary, which can only dilute the excess towards zero and therefore biases
+  towards "the taps are free" - the answer under test. The strict pass counts
+  an interval as tapping only when a crosshair went away inside it and as idle
+  only when none went away within `TAP_GAP_S`. On the 3/s-against-1/s fixture
+  the loose pass reads 1.54 and the strict pass the true 2.0. Disagreement
+  between the two passes on the live recording means the conclusion depends on
+  the windowing and neither number is the answer. The strict pass tests the
+  whole interval against each tap window rather than its end alone: a gap in
+  readable frames (a tooltip, a frame off the Digsite) makes one interval that
+  spans a boundary, and judging it by its end put tap-contaminated seconds in
+  the strict idle baseline - which shrinks the excess, biasing towards "free"
+  again (CodeRabbit on PR #201; revert-checked). (Prompted by the Archaeology
+  session's point that a load *transition* mid-recording lands as a rate
+  difference exactly where the cost of a tap is being looked for; the 30 s on /
+  30 s off interleaving already spreads any drift over both arms.)
+* **Per-stretch readings (before the recording, not after).** `summarise` also
+  reports `stretches`: one row per run of consecutive tapping or idle
+  intervals - the owner's 30 s on / 30 s off x 3 gives six - each with the
+  stamina and both clocks at its start and end, and `paired`, which compares
+  tapping stretch 1 against idle stretch 1, 2 against 2 and 3 against 3. Three
+  paired differences survive drift that one pooled difference does not, because
+  drift falls on both halves of a pair but on only one arm of a pool;
+  `all_agree_on_sign` false means the pairs contradict each other and the
+  pooled number never meant anything. Segmenting uses the loose
+  classification and the rates come from the strict one: segmenting strictly
+  would cut a tapping block into alternating slivers, since only the intervals
+  a crosshair actually vanished in count as strict tapping. On a simulated
+  3/s-against-1/s protocol the pooled loose reading is 1.78, the pooled strict
+  1.91 and the three pairs 2.0, 1.87 and 1.87 against a true 2.0. This could
+  not have been retrofitted: the stretch boundaries are unrecoverable from a
+  pooled total once the frames are captured.
 * **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
   tests.test_digsite_record tests.test_archaeology tests.test_arch_plan
   tests.test_stuck_guard tests.test_workflow_engine tests.test_workflow_safety
