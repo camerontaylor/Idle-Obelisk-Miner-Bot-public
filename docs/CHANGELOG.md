@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Agent jobs: `probe` answers from a capture without the lock
+
+* **Problem.** Reading a text or checking whether a rectangle is unique needed
+  another job, or an image script, even when the capture was already on disk.
+* **Change.** `agent_job.py probe CAPTURE --read RECT | --find RECT` and
+  `POST /api/agent_jobs/probe` (`features/agent_probe.py`). It takes no action
+  lock, queues nothing and writes nothing on the bot's side; the CLI saves the
+  crop. Only captures listed in a job's own result can be read, and a name used
+  twice in a job is refused instead of silently meaning the first one.
+  `AGENT_JOBS.md` also named a cancel route and a download feature that do not
+  exist; both are corrected.
+* **Verified.** `tests.test_agent_probe` (28 tests) and `tests.test_agent_jobs`
+  OK; a test makes the lock, the queue and adb raise, and both questions still
+  answer. Load, simulated and not live: `--read` without a pause raised a
+  100 ms frame loop's median work from 3.4 to 6.9 ms (10.2 ms at the size
+  limit, worst single frame 12.6 ms at host load 4, 95 ms at load 11); `--find` left it at
+  3.5-3.6 ms up to its own limit of 460x460. **Needs a bot restart**: until then the CLI says so and exits 4.
+
 ### Text reader: `read_text` finds the label box and reports doubtful letters
 
 * **Problem.** `core/mono_text.py` measures ink against the median brightness
