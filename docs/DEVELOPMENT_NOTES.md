@@ -2058,6 +2058,64 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   11275, two 125m bars, grey and lavender icons), row 2 "Deepsea Vein Spawn
   Rate 2x" (500 gems, Glacialite + Twinklestone 85.2m each).
 
+### Reading run statistics: correlate before grouping (2026-12-27)
+
+Four false findings in one night shared a single shape -- a mechanism fitted to
+a comparison of two groups of runs, dead as soon as a middle band or a third
+variable arrived. The cause is measurable before any grouping is done. Gold
+spent per run on Buy All spans **5.7e12 to 1.4e14 at fixed settings**; with
+within-group variance that large and two to four runs per group, the group means
+are mostly sampling noise, so almost any partition yields a convincing monotone
+"effect" whose direction depends on which runs happened to land where.
+
+Worked example. Four level-200 runs against the two 6.1-minute runs gave "gold/h
+fell 2.3e14 -> 7.7e13 as the deepest floor fell 63 -> 48", with a plausible
+mechanism (gold income scales with depth). Across all 12 clean runs from
+`tools/run_review.py --last 14` (the 23:20 run excluded, the owner paused it):
+
+| relationship | r |
+| --- | --- |
+| minutes vs gold/h | -0.24 |
+| deepest floor vs gold/h | -0.16 |
+| deepest floor vs gold per run | +0.06 |
+| deepest floor vs gold per Buy All pass | -0.09 |
+| minutes vs contracts surplus/min | **-0.89** |
+| minutes vs deepest floor | **+0.90** |
+
+The two 6.1-minute runs were simply the two worst gold runs in the set, and the
+deepest run of the night (floor 73, 31.5 min) spent 9.0e12 -- second from the
+bottom. Adding one middle band (8.5-8.9 min, which turned out to have the
+highest gold/h of all) flipped the apparent direction.
+
+**The rule: correlate the quantity against the candidate driver across every
+run before grouping at all, and report the correlation rather than the group
+means.**
+
+**The companion rule: a linear correlation of zero rules out a monotone effect,
+not an effect.** Applied to the same gold column one run later, this one caught
+the first real structure in it. Sorted by deepest floor, all 13 runs trace an
+inverted U -- 9.8e13/h at floor 48, rising to 6.1e14-1.1e15/h at floor 54,
+falling to 1.2e14-4.2e14/h by floors 62-65, and collapsing to 1.7e13/h at floor
+73. A quadratic in floor gives R^2 0.32 against the linear fit's 0.06, peaking
+near floor 58. A symmetric peak produces near-zero linear correlation by
+construction, so "r = -0.16, therefore depth does not predict gold" was a
+statement about straight lines mistaken for a statement about the data.
+
+The two rules are the method together and each is misleading alone: the first
+says do not partition the data to find a relationship, the second says do not
+conclude absence from a straight-line test. Plot or sort by the candidate driver
+before concluding either way.
+
+Treat the peak itself as suggestive and nothing more: n=13 against 3 parameters,
+R^2 still only 0.32, and depth is confounded with run length (r = +0.90). The
+honest statement is that the gold column has a shape, not a driver. In
+particular, a quadratic fitted after the owner had already set the prestige
+target to 185 is not evidence that 185 was right. If r is near zero there is no effect to explain, and no mechanism
+should be proposed for it. Banded tables are for presenting a relationship once
+it is established, never for discovering one. Note which of the two robust
+relationships above survived without any favourable grouping: a real effect does
+not need one.
+
 ### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
 
 - Star buffs in the HUD buff column (2026-12-08, frame `tests/data/hud/star_gen_buff_active.png`):

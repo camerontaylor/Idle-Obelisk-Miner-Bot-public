@@ -12,6 +12,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### Correlate before grouping: four false findings from two-group comparisons (docs)
+
+- **Problem:** gold spent per run on Buy All spans 5.7e12 to 1.4e14 at fixed
+  settings. At two to four runs per group the group means are mostly sampling
+  noise, so a banded table fabricates a monotone effect from almost any
+  partition. Four mechanisms were proposed and retired in one night this way,
+  including "gold income scales with depth, so short runs never reach the
+  high-income floors".
+- **Change:** `docs/DEVELOPMENT_NOTES.md` gained "Reading run statistics:
+  correlate before grouping" under Verification Methods -- the correlation
+  table, the worked example, and the rule.
+- **Verified:** computed over the 12 clean runs from `tools/run_review.py
+  --last 14` (the 23:20 run excluded, owner pause). r(floor, gold/h) = -0.16,
+  r(floor, gold per run) = +0.06, r(floor, gold per pass) = -0.09; the deepest
+  run of the night (floor 73) spent 9.0e12, second from the bottom. The two
+  relationships that are real need no grouping: r(minutes, contracts
+  surplus/min) = -0.89 and r(minutes, deepest floor) = +0.90.
+
+
+### Workflow timers are a `runtime` tweak, and the UI route freezes the set (docs)
+
+
+- **Problem:** the owner asked (2026-12-27) that workflow timers be simple to
+  change from the UI and from an agent tweak, and that the intent of the
+  `runtime` branch -- "rapid non-complicated changes that don't require a large
+  ritual. Like 120 vs 60" -- be written down. It was not.
+- **Change:** `AGENTS.md` now states that intent next to the two-branch rule,
+  and `docs/RELIABILITY.md` gained "Changing a workflow timer": the two routes,
+  why the commit route needs a restart rather than `reload_cfg`, and why the
+  dashboard editor's save is not yet the simple one.
+- **Verified:** read in `config/config_workflows.py:2381-2411` -- once
+  `config/user_workflows.json` exists, every slug in it is used verbatim and
+  only slugs *absent* from it are refilled from `RESTORED_WORKFLOWS`, so one
+  timer edit through `POST /api/config/workflows/full` shadows all shipped
+  definitions from then on. The file does not exist on the live bot.
+- **Open:** the narrow per-slug interval override that would make a timer change
+  reloadable without adopting the whole collection is not built.
+
 ### Archaeology cards stay readable after they are gilded
 
 - Problem: Epic II was gilded on 2026-12-26 and `arch_read` reported "card 11: not
@@ -100,6 +138,61 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: 163 tests in `tests.test_archaeology` and `tests.test_arch_plan`,
   each fix revert-checked. Not yet run against a live read.
 
+
+### The buy no longer scrolls the Upgrades list for data
+
+- **Request.** Owner 2026-12-26 (~00:10): "remove the scrolls from the buy
+  entirely. When buy all is used they are redundant. And I think the upgrades
+  are in the stats export so data collection was supposed to be removed."
+- **Confirmed before changing anything.** `stats.regular_upgrades_array` (93
+  entries) is in `temp/stats_export/latest.json`, alongside
+  `gem_upgrades_array`, `challenge_upgrades_array` and
+  `stars_regular_upgrades_array`. The export needs no scrolling.
+- **Change.** `craft_and_buy`'s row-scan branch loses the `w2_rows_unread`
+  condition and keeps only `exp_bomb_gate_unmet`. With the live preset's
+  `bombs.exp.after_exp_gain = 0` no scan runs at all, so the buy cycle stops
+  spending ~8 s scrolling the Upgrades page.
+- **Why this is dormant rather than a landmine.** `econ.exp_gain_at_least`
+  returns True for a gate of 0 *without needing a reading* (`if n <= 0 or
+  _released: return True`), verified live, so a non-zero `after_exp_gain` brings
+  the scan back by itself. The 2026-12-26 regression this looks like was the
+  opposite case: a gate that waited for a reading nobody took, which fails SHUT
+  and cost ~45% of a run's PP/h.
+- **Accepted cost.** Without a mid-run scan the bot's own World 2 upgrade total
+  undercounts rows the game hides at their cap (~106 levels), because
+  `upgrade_rows` only counts such a row when an earlier scan in the same run saw
+  it. The `before_prestige` scan in the `prestige` workflow still runs. The
+  stats export is the accurate source.
+- **Verified.** `tests.test_upgrade_rows` 72 tests pass; the two tests that
+  pinned the old two-condition route were rewritten to the new intent, and both
+  were mutation-checked (restoring the old condition fails them). One of them,
+  `test_the_row_scan_is_not_reachable_only_through_the_exp_gain_gate`, asserted
+  the opposite of this change and was renamed rather than deleted, because it
+  encoded a decision the owner has now overridden. Needs a restart.
+
+
+### Craft All + Buy All every 1 minute (was 2)
+
+- **Request.** Owner 2026-12-26 (~23:50): "Reduce craft+buy all timer to 1m",
+  alongside lowering the prestige level.
+- **Change.** `config/config_workflows.py` `craft_and_buy` trigger `every_s`
+  120 -> 60.
+- **Cost, measured before the change.** A pass takes 9-27 s (seven samples from
+  `bot.log`), so the workflow now holds the action lock roughly 15-45% of the
+  time instead of 8-22%. That is deliberate: a run on 2026-12-26 that was paused
+  for 15 of its 17.4 minutes still produced 102 level-ups but only 876 contracts
+  and 14 pickaxe levels against the usual ~944 and ~60, so levels accrue without
+  the bot while contracts and upgrades do not. More menu time buys the scarce
+  output with the free one.
+- **Verified.** `tests.test_econ.EconStateTest.test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor`
+  and `tests.test_dashboard_state` pass, and the interval assertion was
+  mutation-checked (restoring 120 makes it fail). Needs a restart: a workflow
+  reload re-reads `config/user_workflows.json`, which does not exist here, and
+  otherwise falls back to the already-imported module.
+- **Note on the local test run.** `tests.test_econ` run on its own reports 8
+  failures in buy-all limits and sell-bar targets. They are present on the clean
+  merge without this change and CI is green on the same code, so they are an
+  isolation artefact of running that module alone, not a regression.
 
 ### Agent jobs: `scroll_top`, and `scroll_capture` says whether it started at the top
 

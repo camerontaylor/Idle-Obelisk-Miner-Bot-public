@@ -375,8 +375,14 @@ WORKFLOWS = {
     'craft_and_buy': {
         'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps); the Buy part only with settings CRAFT_BUY_UPGRADES on',
         'enabled_default': True,
-        # Owner 2026-12-26: "Craft and buy all to 120s period" (was 300).
-        'triggers': [{'every_s': 120}],
+        # Owner 2026-12-26: "Craft and buy all to 120s period" (was 300), then
+        # "Reduce craft+buy all timer to 1m" the same evening. A pass takes
+        # 9-27 s, so at 60 s it holds the action lock 15-45% of the time (was
+        # 8-22%): deliberate, because a 2026-12-26 run that was paused for 15 of
+        # its 17.4 minutes still gained 102 levels but only 876 contracts and 14
+        # pickaxe levels -- levels accrue without the bot, contracts and
+        # upgrades do not.
+        'triggers': [{'every_s': 60}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
@@ -465,18 +471,23 @@ WORKFLOWS = {
                     # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
                     # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
                     # opens the Exp Bomb's gate (owner 2026-12-26).
-                    # It also runs once per run whatever the gate does (2026-12-26): the World 2
-                    # total only counts a row the game hides at its cap when an earlier scan in the
-                    # same run saw it, so with the gate off (after_exp_gain 0) the single
-                    # before_prestige scan reported 153-155 levels against a 251-262 baseline - the
-                    # missing 106 were that block, not upgrades the bot failed to buy.
+                    #
+                    # The once-per-run data-collection route went the same evening: owner, "remove
+                    # the scrolls from the buy entirely. When buy all is used they are redundant.
+                    # And I think the upgrades are in the stats export so data collection was
+                    # supposed to be removed." It is - `stats.regular_upgrades_array` in
+                    # temp/stats_export carries the row levels without scrolling anything.
+                    #
+                    # `exp_bomb_gate_unmet` stays, and is why this is dormant rather than a
+                    # landmine: `econ.exp_gain_at_least` returns True for a gate of 0 without
+                    # needing a reading, so with the live after_exp_gain=0 nothing scans, while a
+                    # non-zero gate brings the scan back by itself. Do not remove this branch too -
+                    # a gate that waits for a reading nobody takes fails SHUT, which cost ~45% of a
+                    # run's PP/h on 2026-12-26.
                     {'type': 'if', 'on_missing_template': 'false',
-                     'note': 'while the Exp Bomb waits for its Exp Gain level, and once a run for the '
-                             'World 2 total (features/econ.exp_bomb_gate_unmet, econ.w2_rows_unread)',
-                     'branches': [{'condition': {'kind': 'any', 'conditions': [
-                         {'kind': 'exp_bomb_gate_unmet'},
-                         {'kind': 'w2_rows_unread'},
-                     ]}, 'steps': [
+                     'note': 'while the Exp Bomb waits for its Exp Gain level '
+                             '(features/econ.exp_bomb_gate_unmet)',
+                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
                          {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
                           'label': 'craft_and_buy'},
                      ]}]},
