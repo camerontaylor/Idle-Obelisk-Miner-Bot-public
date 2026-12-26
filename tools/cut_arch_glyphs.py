@@ -79,6 +79,13 @@ POPUP_S49_RIGHT = ["Exp Gain: 3.15x", "Fragment Gain: 3.20x", "Exp Mod Chance: 5
                    "Stamina Mod Gain: +8"]
 
 LABELS = {
+    # The Cards page's "Archaeology" section title. Its glyphs render
+    # differently from the row text every other label was cut from: with 5
+    # stored "o" variants the reader still returned "Archaeulugy", losing both
+    # o's to u. Not a missing character - a rendering the stored variants do
+    # not cover, which is the same fault as a card template cut from one level.
+    # Needed because scroll_until wanted to search list text and could not.
+    "cards_arch_heading": [((30, 704, 420, 748), "large", ["Archaeology"])],
     "popup_s49": [((98, 220, 447, 745), "small", POPUP_S49_LEFT),
                   ((484, 220, 845, 745), "small", POPUP_S49_RIGHT)],
     # Stage 49 Upgrades list (2026-12-26 20:29:33 read, list_03). Rows 38 and
