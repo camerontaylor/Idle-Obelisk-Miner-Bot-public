@@ -144,6 +144,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
 
+### Agent jobs: `run --dry-run` checks a job first; `capture` takes a `rect`
+
+- Problem: an ambiguous rectangle, a flat patch or a missing capture was only
+  found when the job ran, after the bot had left the mine for it.
+- `run FILE --dry-run` (probe op `dry_run`) reports `problems`, `warnings` and
+  `unchecked` without queueing or writing anything. The run and the dry run call
+  the same check functions. `run --print` shows a job built from `--step`.
+- `capture` accepts `rect` and saves only that part. Without `rect` nothing
+  changes.
+- VERIFIED_LINE
+
 ### Agent jobs: `expect` notices a tap the game dropped
 
 * **Problem.** A dropped tap in a sweep makes the next read return the previous

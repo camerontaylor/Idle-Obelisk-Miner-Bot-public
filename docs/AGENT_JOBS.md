@@ -46,6 +46,7 @@ in the live checkout that can sync the running bot's environment.
 
 ```text
 run FILE | - | --step JSON    one job of several steps: the main command
+run ... --dry-run             check that job now, without queueing it
 probe CAPTURE --read RECT     the text in a rectangle of a capture you already have
 probe CAPTURE --find RECT     is that rectangle unique in the capture?
 probe CAPTURE --unknown GRID  which cells of a grid match no known template?
@@ -60,7 +61,8 @@ wait ID | list | cancel ID
 "Tapping something new"), `--scroll` (capture a whole list). Both taps repeat,
 with a capture after each: first every `--tap`, then every `--seen`, whatever
 their order on the command line. Use `run` to mix them. `--print` shows
-the job it would submit, as a start for a `run` file.
+the job it would submit, as a start for a `run` file. `run --print` does the
+same for a job built from `--step`.
 
 `--quiet` (on `run`, `look`, `read` and `wait`) prints the status, then one line
 per text and per capture: the name, a tab, the value. It still prints `error`,
@@ -169,6 +171,32 @@ $ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png \
   and 20 million search pixels over all cells and templates (0.1 to 0.4 s): 60
   card-sized cells fit about 37 templates.
 
+### Check a job before you queue it: `run --dry-run`
+
+A refused tap costs a whole visit to the game. `--dry-run` finds most refusals
+first. It queues nothing, takes no lock and writes nothing:
+
+```text
+$ python3 tools/agent_job.py run job.json --dry-run
+```
+
+It answers with `valid` and three lists; each entry has the step's number,
+counted from 1, and a text:
+
+- `problems`: the job would be refused. Exit code 2. These are the submit rules
+  (only the first one broken is named), then for each `tap` and `tap_seen` that
+  uses an earlier job's capture: the capture exists and is a full frame, the
+  patch is not flat, and the anchor or rectangle is unique in that capture.
+- `warnings`: allowed, but look again. A bare `at`; a tap without `expect` before
+  a `read_text` or `capture`; and the job's own waits against `max_s`.
+- `unchecked`: what could not be checked. A capture this same job will make has
+  no pixels yet, and one dry run does at most 40 image checks.
+
+The checks are the ones the run itself uses, on the capture instead of the live
+screen. So `valid` does not promise that the job succeeds: the list may have
+scrolled or a badge may cover the anchor by then. A capture name used twice in
+one job is a problem here, while the run takes the first; name the file instead.
+
 ### Example: what is new in Archaeology?
 
 ```text
@@ -227,7 +255,7 @@ submits the job twice.
 | `tap_named` | A tap listed for the current page. Waits for that tap's marker |
 | `tap_seen` | Taps a rectangle an earlier capture shows, if it is still there and is the only one of its kind (below) |
 | `tap` | Taps a point found from a landmark, or a fixed one, after checking it in place (below) |
-| `capture` | Fresh full-colour frame to a file |
+| `capture` | Fresh full-colour frame to a file. Optional `name`, and `rect` to save only that part. A part cannot be the source of a later tap: that needs a full frame |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
 | `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
@@ -465,6 +493,11 @@ them general-purpose, is how an agent spends fragments by accident.
 
 ## How it runs in the bot
 
+**A pause does not cancel queued jobs.** They wait, and run the moment the pause
+lifts. On 2026-12-26 a waiting job moved the game off the Digsite at 21:42:31,
+just when the owner wanted that screen to stay. Before a time when the screen
+must not move, check `list` and `cancel` what is waiting.
+
 New module `features/agent_jobs.py` (list, files, step) and one shipped workflow:
 
 ```python
@@ -547,7 +580,7 @@ ignored by git.
 | `GET /api/agent_jobs` | Pending and recent jobs |
 | `GET /api/agent_jobs/<id>?wait=25` | State; answers early when the job ends |
 | `POST /api/agent_jobs/<id>/cancel` | Cancel, also while running |
-| `POST /api/agent_jobs/probe` | `{"op": "read", "capture", "rect", "font"?}`, `{"op": "find" or "crop", "capture", "rect"}` or `{"op": "unknown", "capture", "grid", "templates"}`, at most 4 MB. 400 bad request, 404 no such capture, 503 another probe is still running |
+| `POST /api/agent_jobs/probe` | `{"op": "read", "capture", "rect", "font"?}`, `{"op": "find" or "crop", "capture", "rect"}`, `{"op": "unknown", "capture", "grid", "templates"}` or `{"op": "dry_run", "job"}`, at most 4 MB. 400 bad request, 404 no such capture, 503 another probe is still running |
 | `GET /api/agent_jobs/<id>/files/<name>` | One capture; only names listed in the result |
 | `GET /api/agent_jobs/pages` | Pages, taps, readers and data ages |
 
