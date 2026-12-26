@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### Correlate before grouping: four false findings from two-group comparisons (docs)
+
+- **Problem:** gold spent per run on Buy All spans 5.7e12 to 1.4e14 at fixed
+  settings. At two to four runs per group the group means are mostly sampling
+  noise, so a banded table fabricates a monotone effect from almost any
+  partition. Four mechanisms were proposed and retired in one night this way,
+  including "gold income scales with depth, so short runs never reach the
+  high-income floors".
+- **Change:** `docs/DEVELOPMENT_NOTES.md` gained "Reading run statistics:
+  correlate before grouping" under Verification Methods -- the correlation
+  table, the worked example, and the rule.
+- **Verified:** computed over the 12 clean runs from `tools/run_review.py
+  --last 14` (the 23:20 run excluded, owner pause). r(floor, gold/h) = -0.16,
+  r(floor, gold per run) = +0.06, r(floor, gold per pass) = -0.09; the deepest
+  run of the night (floor 73) spent 9.0e12, second from the bottom. The two
+  relationships that are real need no grouping: r(minutes, contracts
+  surplus/min) = -0.89 and r(minutes, deepest floor) = +0.90.
+
+
 ### Workflow timers are a `runtime` tweak, and the UI route freezes the set (docs)
 
 
