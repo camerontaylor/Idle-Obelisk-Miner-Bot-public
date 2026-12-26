@@ -55,6 +55,43 @@ Local, unversioned changes (`config/user_workflows.json`,
   3.10 or 3.14 no longer fails a PR.
 - No bot change, no restart needed.
 
+### Archaeology: the last nine upgrade rows have names, and five of them were blocking every read
+
+* **Problem.** The 18:01 `arch_read` of 2026-12-26 came back `complete: false`
+  with **five unidentified rows** and about twenty more reported as "not seen;
+  not assumed maxed while 5 row(s) on screen are unidentified". The reader's
+  `ROWS` table stopped at row 36, so everything past it read as text and
+  matched nothing. The second-order effect is the expensive one:
+  `engine_upgrades` deliberately refuses to assume *any* hidden row is maxed
+  while an unidentified row is on screen, because the unseen row could be that
+  one (PR #123). **Five unnamed rows therefore cost about twenty named ones**,
+  and no read had been complete since the account passed stage 36.
+* **Change.** `features/archaeology.py` `ROWS` gains rows **37, 39, 42, 43, 44
+  and 45** with their exact in-game wording. The engine numbering is confirmed
+  one-to-one against the optimizer's `UPGRADE_DEF` (37 "Super Crit/Ultra Crit
+  Chance", 39 "Ability Insta Chance/Max Sta", 42 "Frag Gain Mult", 43 "Sta Mod
+  Gain", 44 "All Mod Chances", 45 "Exp Gain/All Stat Cap Inc."), and their
+  `stage` values are the optimizer's existing unverified guesses, pinned to
+  that table by a test.
+* **What rows 42-45 are.** The owner spotted the pattern: **one cap-1 "mega"
+  upgrade per fragment tier**. 42 Fragment Gain 1.25x costs 9,000 **rare**;
+  43 Stamina Mod Gain +2 costs 8,000 **epic**; 44 All Mod Chances +1.50%
+  costs 7,000 **legendary**; 45 Exp Gain 2.00x / All Stat Point Caps +5 costs
+  5,000 **mythic**. Row 41, the common one (10,000), is already bought.
+  **Row 44 is the first sink legendary has ever had** - 1,739 were sitting
+  unspent with nothing to buy.
+* **Row 45 invalidates stat splits.** It raises *every* stat point cap by 5,
+  so Luck's cap goes 25 -> 30 and every split computed today is stale the
+  moment it is bought. Re-run `tools/arch_optimizer.py` after that purchase.
+* **Verified.** `arch.identify()` returns the right row, non-tentative, for
+  all six texts, against the wording in the 18:01 frames. Two new tests, one
+  of them a regression test naming the exact five rows that failed that read.
+  `tools/run_tests.sh tests.test_archaeology` -> 35 OK. Revert-checked:
+  corrupting row 42's text turns two tests red.
+* **Not verified.** The unlock stages of 37-45 are still guesses; the only
+  datum is that all four cap-1 rows were already on screen at stage 44.
+
+
 ### Archaeology: setting the stat split read as a stuck click
 
 * **Problem.** The 16:32 `arch_apply` run moved the split from 12/7/18/0/25 to
