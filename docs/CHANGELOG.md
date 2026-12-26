@@ -51,7 +51,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   a position cannot be trusted to give a name.
 * **Result.** The earlier conclusion that depth was damage-limited and a
   respec would not break stage 44 **was wrong**: the best depth split passes
-  stage 44 in 27-29% of runs, about one record per 40 minutes, where the
+  stage 44 in 27-29% of runs, about 40 minutes to the **first** record past
+  44 (not a per-hour yield: each record raises the bar, and the measured
+  stint went 44 -> 47 in ~50 minutes and then stopped), where the
   7-card profile said 0.22%. Best farming split is 12/4/21/0/25 (mythic
   9.49/h, legendary 44.1/h), best depth 16/21/0/0/25.
 * **Verified.** Read from an agent-job capture: frame colour for the level,

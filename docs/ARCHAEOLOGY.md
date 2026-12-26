@@ -1331,7 +1331,16 @@ Mythic cards are still standard or gilded.
 The earlier conclusion that **"depth is damage-limited and a respec will not
 break stage 44" was wrong**: with the Mythic cards and a polychrome Legendary
 Tier 1 (1,950 HP -> 975) in the model, the best depth split passes stage 44 in
-more than a quarter of runs, about one record per 40 minutes. 6.2 million
+more than a quarter of runs - about 40 minutes to the **first** record past
+44, and no longer than that.
+
+**That rate is for one record, not a stream of them.** 27.3% is the chance of
+passing stage 44; once a run has banked 45, only a run past 45 is a record,
+and the column above is a distribution with a thin tail. The measured stint
+bears this out and is the honest shape: 44 -> 47 in about 50 minutes, three
+records in quick succession and then nothing, because each record moves the
+bar it has to clear. Read the percentage as "the next record is near", never
+as a per-hour yield. 6.2 million
 simulated digs at +-0.2% could not find that; three taps on a game screen
 did, in about 90 seconds. **Precision on a stale profile buys nothing.**
 
