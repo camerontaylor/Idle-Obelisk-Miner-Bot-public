@@ -220,23 +220,40 @@ def review(data, t0, t1, mode, cap, events=()):
     # 97 and a below-average run into an above-average one. Say so rather than
     # swapping silently: the rejected value is what points at the cause, and that
     # misread sat behind a 2.7 min hole in a 1/min sample series.
+    #
+    # Which reader is wrong is NOT established, so do not say. Over ten runs on
+    # 2026-12-27 the gap was +11 once (clearly a bad sample) and +1 once, where
+    # the sample sat 41 s before the prestige rather than at the boundary, so it
+    # is not the documented seam effect either; run_tracker missing a final level
+    # is as consistent with it. The size is printed so the reader can tell an
+    # off-by-one from a wild value.
     tracked = next((_num(v) for ts, k, v in events
                     if k == "run_best" and abs(ts - t1) <= 2 and _num(v) is not None), None)
+    # Prefer `tracked` whenever it exists, in BOTH directions. Trusting it only
+    # when it contradicts the sample downward would be incoherent -- either
+    # run_tracker's continuous figure is authoritative or it is not -- and the
+    # sample reads 1-2 levels low in the usual case, which understated the
+    # level-up rate on every run (the 02:33 run on 2026-12-27: sampled 182
+    # against a tracked 185, reported as 82 level-ups = 8.86/min instead of
+    # 85 = 9.19/min). Only flag the direction that cannot happen honestly.
     rejected = None
     if best is not None and tracked is not None and best > tracked:
-        rejected, best = best, tracked
+        rejected = best
+    if tracked is not None:
+        best = tracked
     if best is None:
         head = f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"
-    elif rejected is not None:
+    elif tracked is not None:
         head = (f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
                 f"best level {best:.0f} (tracked)")
     else:
         head = (f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
-                f"best sampled level {best:.0f} (a floor; see [RUN] for the peak)")
+                f"best sampled level {best:.0f} (a floor; no [RUN] line in range)")
     out = [head]
     if rejected is not None:
-        out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f}"
-                   f" -- sampled value rejected as a misread; figures below use the tracked peak")
+        out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f} by"
+                   f" {rejected - tracked:.0f} -- impossible, so one reader is wrong;"
+                   f" figures below use the tracked peak")
     out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")
