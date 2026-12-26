@@ -13,9 +13,12 @@ behind its back.
   uv run python tools/arch_plan.py run [--wait 300]
   uv run python tools/arch_plan.py status
 
-A buy is `row:level[:currency:amount]`. The cost is what the row's next
-levels are expected to take altogether; it is only used to work out when the
-fragments will have accrued, never to decide what to pay. Gem rows need
+A buy is `row:level[:currency:amount[:from_level]]`. The cost is what the
+row's next levels are expected to take altogether; it is only used to work
+out when the fragments will have accrued, never to decide what to pay.
+`from_level` is the level that total was costed from - give it when you know
+it, because a part-bought ladder otherwise leaves every remaining level
+priced too high. Gem rows need
 --allow-gems, which is the authorisation to spend a currency the rest of the
 bot uses too.
 """
@@ -65,12 +68,19 @@ def parse_split(text):
 
 def parse_buy(text):
     parts = text.split(":")
-    if len(parts) not in (2, 4):
-        raise SystemExit(f"--buy: expected row:level or row:level:currency:amount, got {text!r}")
+    if len(parts) not in (2, 4, 5):
+        raise SystemExit("--buy: expected row:level, row:level:currency:amount or "
+                         f"row:level:currency:amount:from_level, got {text!r}")
     try:
         buy = {"row": int(parts[0]), "level": int(parts[1])}
-        if len(parts) == 4:
+        if len(parts) >= 4:
             buy["cost"] = {"currency": parts[2], "amount": float(parts[3])}
+        if len(parts) == 5:
+            # The level the amount was costed from. Give it whenever you know
+            # it: without it, a run that buys only part of the ladder leaves
+            # the plan over-pricing every level that is left, because `amount`
+            # still covers levels that are already bought.
+            buy["cost"]["from_level"] = int(parts[4])
     except ValueError:
         raise SystemExit(f"--buy: expected numbers, got {text!r}")
     return buy
@@ -86,7 +96,9 @@ def show(state, verbose=True):
     for buy in plan["buys"]:
         cost = buy.get("cost")
         print(f"  row {buy['row']:>3} -> level {buy['level']}"
-              + (f"  ({cost['amount']:g} {cost['currency']})" if cost else "")
+              + (f"  ({cost['amount']:g} {cost['currency']}"
+                 + (f" from {cost['from_level']}" if cost.get("from_level") is not None else "")
+                 + ")" if cost else "")
               + (f"  {buy['note']}" if buy.get("note") else ""))
     if not plan["buys"]:
         print("  (no buys)")

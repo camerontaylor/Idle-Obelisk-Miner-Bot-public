@@ -92,13 +92,22 @@ def _check_split(value, where):
 def _check_cost(value, where):
     if value is None:
         return
-    if not isinstance(value, dict) or sorted(value) != ["amount", "currency"]:
-        raise ValueError(f'{where}: expected {{"currency": ..., "amount": n}}')
+    if not isinstance(value, dict) or sorted(value) not in (["amount", "currency"],
+                                                            ["amount", "currency", "from_level"]):
+        raise ValueError(f'{where}: expected {{"currency": ..., "amount": n}} '
+                         'with an optional "from_level"')
     if value["currency"] not in CURRENCIES:
         raise ValueError(f"{where}.currency: expected one of {', '.join(CURRENCIES)}")
     amount = value["amount"]
     if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount < 1e12:
         raise ValueError(f"{where}.amount: expected a positive number")
+    # The level `amount` was costed from. Without it a partial buy makes the
+    # estimate wrong: `to_go` shrinks while `amount` still covers the whole
+    # original ladder, so the remaining levels are each priced too high.
+    from_level = value.get("from_level")
+    if from_level is not None and (isinstance(from_level, bool)
+                                   or not isinstance(from_level, int) or from_level < 0):
+        raise ValueError(f"{where}.from_level: expected a whole number of 0 or more")
 
 
 def _check_buys(buys, allow_gems, where):

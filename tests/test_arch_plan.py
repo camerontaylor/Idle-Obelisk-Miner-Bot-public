@@ -379,6 +379,48 @@ class SplitTests(_Fake):
             self.apply(game, {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
 
 
+class StaleLadderTests(unittest.TestCase):
+    """A plan's `amount` covers the whole ladder it was written for. After a
+    partial buy `to_go` shrinks but `amount` does not, so without
+    `from_level` the same total is spread over fewer levels and every
+    remaining level is priced too high (CRQ on PR #188). The error is in the
+    safe direction - it delays a buy, never mis-buys - which is why it sat
+    unnoticed."""
+
+    def test_the_stale_ladder_nearly_doubles_the_next_level(self):
+        # row 30: 1040 legendary for levels 16-20, three already bought
+        full = act.level_costs(1040, 5, 1.2)
+        self.assertEqual([round(x) for x in full], [140, 168, 201, 241, 290])
+        stale = act.level_costs(1040, 2, 1.2)
+        self.assertEqual([round(x) for x in stale], [473, 567])
+        fixed = act.level_costs(1040, 2, 1.2, 15, 20)
+        self.assertEqual([round(x) for x in fixed], [241, 290])
+        # the fixed ladder is the tail of the original, to the last decimal
+        self.assertEqual(fixed, full[3:])
+
+    def test_a_whole_ladder_is_unchanged(self):
+        self.assertEqual(act.level_costs(1040, 5, 1.2, 15, 20),
+                         act.level_costs(1040, 5, 1.2))
+
+    def test_a_from_level_that_cannot_be_true_is_ignored(self):
+        # from_level at or above the target, or a plan claiming fewer levels
+        # than are actually left: fall back rather than return a short ladder
+        for frm, to in ((20, 20), (21, 20), (19, 20)):
+            got = act.level_costs(1040, 5, 1.2, frm, to)
+            self.assertEqual(len(got), 5, (frm, to))
+            self.assertEqual(got, act.level_costs(1040, 5, 1.2), (frm, to))
+
+    def test_the_allocator_takes_the_third_cost_field_and_lives_without_it(self):
+        # 241 is the real price of level 19; the stale estimate says 473
+        pocket = {"legendary": 250.0}
+        with_from = act.allocate({30: 20}, [30], {30: (18, 20, True)}, 25,
+                                          {30: ("legendary", 1040.0, 15)}, pocket)[0]
+        without = act.allocate({30: 20}, [30], {30: (18, 20, True)}, 25,
+                                        {30: ("legendary", 1040.0)}, pocket)[0]
+        self.assertEqual(with_from.get(30), 1)      # affords the next level
+        self.assertNotEqual(without.get(30), 1)     # over-priced, so it waits
+
+
 class BuyTests(_Fake):
     def apply(self, game, wanted, **kw):
         return self.run_with(game, lambda log: act.apply_buys(

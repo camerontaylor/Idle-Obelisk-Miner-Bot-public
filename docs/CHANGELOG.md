@@ -55,6 +55,34 @@ Local, unversioned changes (`config/user_workflows.json`,
   3.10 or 3.14 no longer fails a PR.
 - No bot change, no restart needed.
 
+### Archaeology plan: a part-bought ladder over-priced every level that was left
+
+* **Problem** (CRQ on PR #188, unverified when reported, confirmed here). A
+  plan's `cost.amount` is the total for the whole ladder it was written for.
+  `level_costs` split that total across `to_go` levels - but after a partial
+  buy `to_go` shrinks while `amount` does not, so **the same total was spread
+  over fewer levels** and every remaining level came out too expensive. Row
+  30's 1040 legendary over levels 16-20, with three bought, priced the fourth
+  at **473 against a true 241**: nearly double, and the row then waited for
+  fragments it did not need. The error was always in the safe direction -
+  over-stating delays a buy and never mis-buys - which is exactly why it sat
+  there unnoticed.
+* **Change.** `cost` takes an optional `from_level`, the level the amount was
+  costed from. `level_costs` rebuilds the full original ladder and drops the
+  bought levels off the front, which is the ladder the game is actually
+  charging. A `from_level` that cannot be true - at or above the target, or
+  implying fewer levels than are really left - is ignored rather than
+  trusted. `tools/arch_plan.py` accepts `row:level:currency:amount:from_level`
+  and prints it; the plan's `costs` tuple grew a third, optional field so
+  every existing caller keeps working.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan` -> 99 OK, four new
+  tests: the stale ladder's 473/567 against the fixed 241/290 (and that the
+  fixed ladder is the original's tail to the last decimal), a whole ladder
+  unchanged, impossible `from_level` values ignored, and the allocator
+  affording level 19 on a 250 pocket with `from_level` where it waits
+  without. Revert-checked: dropping the rebuild turns two red.
+
+
 ### Archaeology: the last nine upgrade rows have names, and five of them were blocking every read
 
 * **Problem.** The 18:01 `arch_read` of 2026-12-26 came back `complete: false`
