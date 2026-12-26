@@ -315,7 +315,8 @@ In addition to the existing tests, `test_action_results.py`,
 atomic file operations and failures, concurrent readers/writers, nested
 workflows, cancellation, reload and LAN-device access. JavaScript tests cover
 connection handling and editor serialization. `.github/workflows/tests.yml`
-runs the checks on Windows with Python 3.10 and 3.13 and Node 22. A local test
+runs the checks on Windows with Python 3.13 and Node 22
+(`all_pythons` on a manual run adds 3.10 and 3.14). A local test
 run does not confirm that the workflow has already run on GitHub.
 
 After an intentional restart, check manually:
