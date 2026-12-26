@@ -26,6 +26,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   `assumed_max`.
 - [ARCHAEOLOGY.md](ARCHAEOLOGY.md) now says so where "Hidden rows" is
   described, so a later reader does not take `complete: true` for ground truth.
+- The inference reaches `--from-game` (CodeRabbit on PR #202):
+  `engine_upgrades` does not separate read levels from assumed ones, so
+  importing the 20:08 read sets row 39 to 20 and overwrites the calibrated 3.
+  Verified: `--from-game-path` on that read reports a max stamina mismatch
+  (engine 579, game 463) and `--set 39=3` removes exactly that mismatch.
+- Also recorded: the stats popup can be captured mid-ability. Between the
+  19:45 and 20:08 reads only damage (342 -> 453), crit damage (3.01 -> 4.96)
+  and current stamina changed, with nothing bought in between, so a
+  mid-ability read shows those two as mismatches and nothing else.
 - Verified: the figures above are from
   `temp/archaeology/arch_20261226_200822.json` on the live bot (read-only); no
   code changed and no test was affected.
