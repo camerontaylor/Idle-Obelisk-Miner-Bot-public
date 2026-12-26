@@ -11,6 +11,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The `[RUN]` line said "at prestige" for readings taken in an earlier run
+
+- **Problem.** `features/metrics.py` `summary()` returned the last value ever
+  recorded for each key, with no age bound, and `run_tracker._summary` labelled
+  the result "at prestige". A page not visited during a run therefore
+  contributed the *previous* run's figure as though it had been read at the
+  prestige.
+- **Observed twice on 2026-12-26.** The 23:38 prestige reported `gems=2629`
+  when the true balance was 652 (the owner had gilded a card during a pause),
+  and the 23:54 prestige reported `contracts_completed=926`, which was the
+  23:46:57 sample from the *previous* run -- the 23:47 run had no contracts
+  sample at all, which is why `tools/run_review.py` printed no contracts line
+  for it. The gems one nearly produced a false report about an agent job
+  spending gems.
+- **Change.** `summary(keys, since=None, now=None)` marks a reading older than
+  the run start as `(stale N min)` rather than dropping it: a carried value is
+  still evidence, it just must not be read as a prestige-time figure.
+  `run_tracker` passes the run start.
+- **Why it matters more now.** The owner lowered the prestige target twice on
+  2026-12-26 (200 -> 190 -> 180), so runs fell from ~13.3 min to ~7.2 min while
+  the page-visit cadence did not change. Shorter runs mean more keys go
+  unsampled within a run, so carried values become the norm.
+- **Verified.** `tests/test_metrics_summary.py` (4 tests), mutation-checked:
+  removing the marker makes the age assertion fail. Needs a restart.
+
 ### Hotfix: the gap guard aborted the whole read instead of reporting a gap
 
 - The first live read after the 23:21 deploy ended
