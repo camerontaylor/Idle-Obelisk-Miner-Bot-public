@@ -192,7 +192,7 @@ checkout.
 `read_text` remains as a **job step** for text the job has not captured yet:
 
 ```json
-{"type": "read_text", "rect": [90, 230, 840, 290], "font": "auto",
+{"type": "read_text", "rect": [52, 190, 850, 390], "font": "auto",
  "name": "card_name"}
 ```
 
@@ -542,10 +542,12 @@ stronger and different thing.
   whatever boxes it lists. v1 inferred this from the box list being empty
   (`agent_jobs.py:182`), so listing one box *unlocked the rest of the page*:
   a partial list was less safe than none, which is the opposite of what
-  adding a box looks like. Five pages were exposed this way — Cards (Gild),
+  adding a box looks like. Six pages were exposed this way — Cards (Gild),
   Contracts (the floor button, Auto Complete, the top of Respec), Sell (the
-  row locks), Stats (Export Stats), and Craft, unchecked for want of a
-  recorded frame. Mapping is a decision someone makes per page, not a
+  row locks), Stats (Export Stats), Archaeology (the Idols tab's "Epic Idol"
+  button spends fragments; the boxes were drawn from the Upgrades tab), and
+  Craft, unchecked for want of a recorded frame. A page with tabs is mapped
+  only when every tab is. Mapping is a decision someone makes per page, not a
   side effect of editing a list;
 - refusals say why, in words, and save the frame;
 - a job yields to urgent work and must be **restart-safe** (it reruns from
