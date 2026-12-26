@@ -124,6 +124,14 @@ Owner 2026-12-26, two requests.
   instead of spending drags. Measured before the change, today's passes that
   bought nothing still spent 14-15 scrolls (2 passes each at 14 and 15).
   Default off in code, so no other workflow changes behaviour.
+- **Fixed within five minutes of shipping:** the first pass after the deploy
+  logged `'super_crit_chance_tpl' is below a locked row` at 0 scrolls, two
+  levels into a fresh ladder, on the row the tap above had just unlocked. A
+  row that IS on screen but sits below `low` takes neither handling branch
+  and fell through to the new short circuit, where it should have had the
+  half-length scroll that makes room for its below-row check. The guard is
+  `not m["found"]`; a genuinely locked row is still caught accurately by the
+  `state_ == "locked"` strict stop, which reads that row's own box.
 - The new field had to be registered in `config/validation.py`; without it
   `load_workflow_definitions()` warned `stop_below_locked: unknown field` and
   **fell back to the built-in defaults**, which the test run caught. Verified

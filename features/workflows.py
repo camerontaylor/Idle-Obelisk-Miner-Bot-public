@@ -2562,12 +2562,22 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden){why}", wf)
             i, row_taps = i + 1, 0
             continue
-        if stop_below_locked and locked_path and find_template(
+        if stop_below_locked and not m["found"] and locked_path and find_template(
                 gray, locked_path, roi=(rx1, ry1, rx2, ry2), threshold=0.85)["found"]:
             # Rows unlock top to bottom, so nothing below this badge can be
             # bought and scrolling further only costs drags. This sits after
             # the hidden-maxed test so a maxed row is still skipped, and
             # before the scroll so the drag never happens.
+            #
+            # `not m["found"]` is load-bearing. A row that IS on screen but
+            # sits below `low` takes neither branch above and falls through to
+            # here; it only needs the half-length scroll at the bottom of the
+            # loop to make room for its below-row check. Without this guard the
+            # pass stopped on it instead: live 2026-12-26 11:13:24, two levels
+            # into a fresh ladder, "'super_crit_chance_tpl' is below a locked
+            # row" at 0 scrolls, where that row had just been unlocked by the
+            # tap above it. A genuinely locked row is caught accurately by the
+            # `state_ == "locked"` strict stop, which reads that row's own box.
             stop = f"'{name}' is below a locked row"
             break
         band = gray[ry1:ry2, rx1:rx2].astype(float)
