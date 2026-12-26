@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### The CHANGELOG marker check missed one of the six marker forms (docs)
+
+- **Problem:** `AGENTS.md` told everyone to end a CHANGELOG resolution with
+  `grep -n '^<<<<<<<\|^=======$\|^>>>>>>>\|^|||||||'`. A recursive merge with
+  two merge bases builds a virtual ancestor and writes **nine**-character
+  markers for conflicts inside it. Three of the four alternatives are
+  unanchored at the end and match those anyway; `^=======$` is not, so
+  `=========` is the single form that escapes the documented check.
+- **Found:** resolving `fork/runtime` into `backport/runtime-to-main` on
+  2026-12-27 produced `<<<<<<<<< Temporary merge branch 1`, `|||||||||
+  46dc1cf9` and `=========` in `docs/CHANGELOG.md`. The documented grep
+  returned 7 of the 8 marker lines and would have passed the file with
+  `=========` still in it -- the same way four `>>>>>>>` lines reached `main`
+  on 2026-12-25.
+- **Change:** the documented check is now
+  `grep -nE '^(<{7}|={7}|>{7}|\|{7})' docs/CHANGELOG.md`, which matches seven
+  **or more** of each character.
+- **Verified:** on a probe file containing all six marker forms, the old
+  pattern matches 7 lines and the new one 8. Markdown setext headings would
+  be a false positive, but this file uses ATX (`##`) headings only.
+
 ### `run_review` says when another agent held the lock during a run
 
 - **Problem:** `tools/run_review.py` reported contracts, gold and levels but
