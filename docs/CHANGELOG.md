@@ -11,6 +11,138 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### Exp Bomb starts in World 1 (arm C), and why the night's A/B/C is unresolved
+
+- Owner 2026-12-26 ~20:20, on the World 2-only rule for the Exp Bomb: "I
+  thought this was testing the consequences of removing the rule. Remove
+  permanently. Add back if data indicates drastic cost." Arm C is
+  `after_exp_gain=0, from_floor=30, excess_from_floor=22` in `config/strategies.py`
+  (`bb583966`, bot restarted 20:25:51). The Exp count (~24,400) sits well above
+  the configured excess threshold `BOMB_EXCESS` (10,000), so `stock_level`
+  (`features/policy/facts.py:173`) returns `excess` and the excess tier of
+  `_exp_start` governs: 22 is the effective start floor, not 30. This is about
+  the policy's excess threshold, not the game's maximum count - the run review
+  reports Exp "at the cap 0.0 min" every run, so the stock is never at the cap.
+- Result: Exp uptime rose to 83-91% of checks (arm A 27-64%, arm B 55-73%),
+  runs shortened to 12.4-13.9 min, and base PP/h was the best of the night.
+  Contracts came in at 928 and 946, against arm A's 1026 +/- 19.
+- **The contract decline is not attributable to the setting, and the design is
+  why.** The three arms were run in stages across one evening, with Exp uptime
+  raised at each stage, so across ten runs: corr(uptime, contracts) = -0.777,
+  corr(time, contracts) = -0.807, and **corr(time, uptime) = +0.856**. Clock
+  time and Exp uptime are nearly the same variable in this dataset. Arm B's own
+  seven runs fall -0.556 contracts/min (r = -0.679, residual sd 18.2) with no
+  code change at all; on that slope the evening accounts for ~83 of the
+  98-contract arm A -> arm C gap. After removing the time trend, uptime's
+  partial correlation is -0.145 and the 64% -> 91% swing predicts **-5
+  contracts**.
+- **The bound, which is what the data supports**: the contract cost of arm C
+  lies somewhere between ~5 (time-adjusted) and ~98 (raw). Both ends are far
+  above the 750 a run needs for pet levels, and arm C gives the best PP/h and
+  the shortest runs, so the setting is worth keeping on those grounds
+  regardless of where in that range the truth sits. Not kept because the cost
+  was shown to be zero — it was not measured.
+- **Design lesson, worth more than the numbers**: the +0.856 collinearity was
+  manufactured by the experiment's own schedule, not found in the system. Any
+  future arm rolled out in stages over an evening has the same defect, and the
+  fix (alternate arms run by run) costs nothing if it is decided before the
+  first run and cannot be bought at any price after the last.
+- An attempt to reproduce arm A late in the evening as a control, by patching
+  the live key `EXP_MIN_FLOOR` to 55, **failed**: guard 7 substitutes the
+  Veinmorpher rather than leaving Plenty to win, so the run was neither arm and
+  was discarded. See `DECISION_INVENTORY.md` section 5.18; the instrument for a
+  future arm A reproduction is to remove Exp as a candidate early in the table,
+  not to raise `EXP_MIN_FLOOR`.
+- Verified: resolved presets after the edit (`prestige`, `pets`, `happybot` all
+  gate=0 from=30 excess=22); contract counts cross-checked two ways, by the
+  bot's own `[RUN]` line and by re-reading the saved Contracts captures with
+  `_CONTRACT_HEADER_ROI` (993 and 965 agreed exactly). Unverified: everything
+  causal above the bound. Three measurements were withdrawn during the night
+  (a contract-count interpolation that measured read lag on a step function; a
+  W1 ore gradient confounded with sample time; a Buy All gold comparison whose
+  arm B range spans 17x).
+
+### Exp start floor 55 vs 43 (arm A vs arm B): no detectable contract cost
+
+- Owner 2026-12-26 ~17:05, after the contract counter landed: test whether
+  starting the Exp Bomb earlier costs contracts, since a run needs 750 for pet
+  levels and "should land a bit over 1k" when nothing is wrong. Arm A is the
+  live `from_floor=55, excess_from_floor=55`; arm B is `43, 43`, the first
+  World 2 floor (`0729f9e6`, bot restarted 18:46:04). Nothing else moved
+  between the arms: prestige level, contracts rows and craft interval were all
+  held fixed.
+- Contract counts per run, from the `[RUN]` summary line (`contracts_completed`)
+  and the minute-11.5 agent-job samples:
+
+  | run start | arm | contracts | minutes | base PP/h | first Exp auto-fire | star buffs | deepest |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 16:57 | A (>= 55) | 1047 | 16.5 | 1.98e8 | floor 55, 11.5 min | 2 | - |
+  | 17:13 | A | 1011 | 13.2 | 2.47e8 | floor 55, 10.1 min | 1 | - |
+  | 18:10 | A | 1019 | 14.0 | 2.33e8 | floor 55, 10.1 min | 3 | 62 |
+  | 19:06 | B (>= 43) | 1026 | 12.7 | 2.57e8 | floor 46, 4.85 min | 2 | 57 |
+  | 19:19 | B | 1021 | 13.3 | 2.45e8 | floor 50, 6.6 min | 3 | 62 |
+  | 19:32 | B | 973 | 17.4 | 2.20e8 | floor 48, 6.0 min | 0 | 68 |
+  | 19:49 | B | 965 | 12.6 | 2.58e8 | floor 45, 4.3 min | 2 | 54 |
+
+  The 18:53 run was arm B and clean (1022 contracts, 13.2 min) but is dropped:
+  an Archaeology workflow held the action lock during it.
+  The 20:02-20:16 run (993 contracts, 13.7 min) is dropped for the same
+  reason in reverse: the 20:04:24 restart landed two minutes into it.
+- **Result: arm A 1026 +/- 19, arm B 996 +/- 32; difference -29 (-2.9%),
+  t ~ 1.4, p ~ 0.2.** Not significant. The honest statement is *no detectable
+  cost, and the data cannot exclude a real cost of up to about 5%.* Every run
+  in both arms cleared the 750 the pet levels need, by minute 5.
+- Validity of the arm: arm B fired its first Exp at floors 45-50 at 4.3-6.6 min
+  against arm A's floor 55 at 10.1-11.5 min, so the manipulation worked. The
+  spread within arm B is bomb recharge cadence plus `contracts_buy` holding the
+  lock in a menu - a normal every-run workflow, so systematic across both arms.
+- **Unexplained: arm B declined monotonically (1026, 1021, 973, 965) while arm A
+  had no trend.** Five covariates were checked and all five fail to order the
+  runs: run length, star buffs, host load, run quality against the run's own
+  hindsight optimum, and depth. The 973 run was the *deepest* at floor 68 and
+  the 965 run the *shallowest* at 54; the 965 run was the night's best on speed
+  and base PP/h and its worst on contracts. Host load is ruled out by the
+  Archaeology session's optimizer batch times: the slow 973 run was under
+  four-worker load for only its last ~53 s of 17.4 min, while the fastest run
+  (965) was under load for ~10.8 of its 12.6 min.
+- What does hold: **the shortfall is in the early burst, not the tail.** The
+  973 run was already ~90 behind by minute 4.7 (883, against 982 at 5.0 min in
+  the 1019 run), so it did not lose contracts by running long. It also had
+  *more* crafts than the 1026 run (7 against 5) and fewer contracts, so the
+  binding constraint is neither craft cadence nor wall-clock but how much ore
+  each craft had to convert.
+- **The World 1 stock gradient cannot answer the owner's question, and an
+  earlier reading of it is withdrawn.** The least-stocked World 1 resources are
+  unambiguously in the last floors (Currencies W1 at 11.9 min, in floor order:
+  Tin 20.8e12 ... Cranium 1.03e12, a monotone decline of ~23x, ~100x in a later
+  capture). But a contract's progress bar *is* that resource's bar balance -
+  confirmed twice in game, Enemite 464e9/464e9 and Cranium 55.6e9/55.6e9 - so a
+  near-empty tail ore is the *consequence* of contracts completing as much as a
+  possible cause of them stopping. Both hypotheses predict the same table.
+- Two measurement notes worth keeping. The count is a **step function clocked by
+  crafts** (~2.4 min), not a continuous quantity: an earlier `t(900) = 5.12`
+  figure was interpolation measuring read lag and is withdrawn. And **contracts
+  per minute (A 71.0, B 72.5) is near-meaningless** here, because ~95% of a
+  run's completions land by minute 5-6 and the flat tail after that penalises
+  long runs mechanically.
+- Bomb stock over the same six runs, firing 84-443 Exp bombs: the stock stayed
+  in the 24,000-24,250 band against a *rising* cap (24,253 -> 24,266 -> 24,282
+  -> 24,327) and still spent 0.5-0.7 min pinned at the cap at arm B rates. The
+  owner's "income exceeds possible expenditure" premise holds, and the stock is
+  still overflowing - which argues for an earlier start independent of
+  contracts.
+- Owner 2026-12-26 ~20:00, on the World 2-only rule: "I thought this was
+  testing the consequences of removing the rule. Remove permanently. Add back
+  if data indicates drastic cost." Arm C (`from_floor=30,
+  excess_from_floor=22`, the happybot values, and a World 1 start) is approved
+  and runs after the Archaeology crosshair recording window. It also needs
+  `EXP_MIN_FLOOR` lowered from 30 (live `config/user_settings.json`; the
+  default is 0), or `exp_floor_blocked` will silently make
+  `excess_from_floor=22` inert - it never bound at 55 or 43.
+- Verified: the arms by the live preset dump after each restart
+  (`gate=0 from=43 excess=43` at 18:46), counts from `[RUN]` lines and job
+  captures, zero tracebacks across both arms. Not verified: any causal story
+  for the arm B decline; n=3 and n=4 do not support one.
 
 ### Agent jobs: `look options` tapped the wrong tile; six tiles never matched
 
