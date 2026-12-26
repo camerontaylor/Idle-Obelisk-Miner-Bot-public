@@ -37,6 +37,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   the locked/mapped test and the Sell/Stats refusal test fail. Offline only:
   no live job has run against it. Needs a bot restart.
 
+### CI tests only Python 3.13 unless asked for more
+
+- Owner 2026-12-26: disable the CI Python versions we do not use, keep the
+  capability. Pushes and PRs now run one job, Python 3.13 (the live bot's).
+- All of 3.10, 3.13 and 3.14: tick `all_pythons` on a manual run, or
+  `gh workflow run tests.yml --ref BRANCH -f all_pythons=true`.
+- Limit: Python 3.10 is still the documented minimum, but a change that breaks
+  3.10 or 3.14 no longer fails a PR.
+- No bot change, no restart needed.
+
 ### Archaeology: setting the stat split read as a stuck click
 
 * **Problem.** The 16:32 `arch_apply` run moved the split from 12/7/18/0/25 to
@@ -62,6 +72,39 @@ Local, unversioned changes (`config/user_workflows.json`,
   - removing the `with` block, or removing the scope from the exclusion set,
   each turns the first one red. `tests.test_stuck_guard` pins the exclusion
   set and also proves 40 taps in the new scope fire nothing.
+
+### Archaeology: the card list was two thirds of a card list (docs and tool)
+
+* **Problem.** `tools/arch_optimizer.py` carried 7 Archaeology cards. The game
+  shows **15**, and the engine treated the missing 8 as absent - including
+  both Mythic cards and a Legendary Tier 1 the owner has polychromed, which
+  are exactly the cards that cut deep-block HP. Every depth figure published
+  earlier on 2026-12-26 was computed on that profile.
+* **Change** (`cb11a965`, PR #185, `tools/` and `docs/` only, no bot change). The
+  profile carries the full card row read in game, row 41 at 1/1, rows 30/36/38
+  at their current levels, and the level-62 split. The card block now says why
+  a position cannot be trusted to give a name.
+* **Result.** The earlier conclusion that depth was damage-limited and a
+  respec would not break stage 44 **was wrong**: the best depth split passes
+  stage 44 in 27-29% of runs, about 40 minutes to the **first** record past
+  44 (not a per-hour yield: each record raises the bar, and the measured
+  stint went 44 -> 47 in ~50 minutes and then stopped), where the
+  7-card profile said 0.22%. Best farming split is 12/4/21/0/25 (mythic
+  9.49/h, legendary 44.1/h), best depth 16/21/0/0/25.
+* **Verified.** Read from an agent-job capture: frame colour for the level,
+  three `tap_seen` taps for the names (position 12 "Polychrome Tier 1
+  Legendary", 13 "Standard Tier 2 Legendary", 15 "Standard Tier 2 Mythic"),
+  and `archaeology.card_level` agreed with all three. The groups are uneven -
+  Dirt/Common/Rare have three tiers, Epic/Legendary/Mythic two. Row 41 is
+  confirmed twice over: the owner's tooltip read -50%/+50%, which is exactly
+  the engine's `0.35 + u('F41')`, and the row has since vanished from the
+  Upgrades list, which is how a maxed row behaves. Leaders re-confirmed at
+  20,000 runs each.
+* **Not verified.** The unlock stages of rows 40-45 are still a guess, and
+  Ability Instacharge reads 3.9% against 0.9% from the rows: attributed to a
+  skill-tree node, because max stamina (an exact match) rules out row 39
+  being the source.
+
 ### The transmute pulse is active on every floor; the `long` hold is removed
 
 - Owner 2026-12-26 reported "Transmute pulse seems not to be firing". It was
@@ -121,6 +164,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `77:pulse,60:long,1:pulse` | **`1:pulse`** (patched 15:3x, live) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
+
 ### Exp start floor raised to 55: the gate-off cost 40% of the W2 upgrades per run
 
 - Switching the Exp Gain gate off (commit 91a937e6) handed the start decision
@@ -300,6 +344,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   reports "all labels read back exactly", and
   `tools/run_tests.sh tests.test_archaeology tests.test_arch_plan` passes
   126 tests.
+
 ### Prestige target raised to level 200, chosen from the per-run World 2 yield (local config)
 
 - Owner 2026-12-26: "Find a level that gives reliable W2 upgrade buys, time
@@ -1363,6 +1408,7 @@ Neither was the interval.
   two-press limit, a game that ignores the short press, and the frames being
   kept). **Not verified in game**: whether the longer press buys. That is
   what the next live run is for.
+
 ### Star signs: wait for the floor panel tab to finish drawing (branch `fix/sign-read-settle`)
 
 - Problem (seen live 2026-12-25 after Orion went in): the sign read reported
@@ -3346,6 +3392,7 @@ Neither was the interval.
 - Upgrades page targets: each page visit stores the level and the bar and gold costs (`_note_upgrade_needs`); between visits `_upgrades_data_check` takes the bar from the Currencies panel and the gold from the HUD and keeps the page closed while one is short (logged "(from the data; page closed)"). The page opens to buy, after a purchase (new level), after a prestige, and every 30 min.
 - Tests: `tests/test_game_data.py` (prestige cutoff for panel, HUD, needs and export; run tracker prestige time; HUD gold and gems; ensure_export; the export step's sharing; the Platinize 9 amounts; a tile tap that does not take; four failed opens stay armed, the fifth releases; Upgrades data check). `tests/test_upgrade_targets.py` step-order tests skip the trailing Platinize 9 step (moved last earlier today; they had not been run then). Also test_targets, test_workflow_safety, test_config_safety, test_zodiac, test_stats_export, test_econ, test_currency_panel, test_autoplay, test_policy_buy, test_workflow_engine, test_settings_patch_api, test_prestige_safety, test_policy_prestige, test_prestige_hold, test_report, test_screenshot_consumers, test_smart_craft, test_veinmorph; node test_dashboard_editors.cjs.
 - Not verified live yet: the Upgrades data path (no Upgrades target is active), the on-demand export (the hourly export is younger than an hour).
+
 ### Volcano veins farmed on floor 70 (owner, runtime)
 
 - Request: "Specify target floor for the collection of volcano veins to floor 70. That's the one that doesn't impact gem income (either directly on the first 2, or via game speed on the final 2)."
@@ -3479,6 +3526,7 @@ Neither was the interval.
 - Owner: "Why is bot on deepest floor?" After the 12:57 restart (PR #117 deploy) the miner climbed to floor 72 (STAR_CHASE_FROM_FLOOR; the climb state is not kept over a restart). The first star floor panel look at 12:58:16 (the first gRPC input after the start) did not open Floor Select; `refresh_sign_floors` returned None without a log line, and `_sign_looked` made the next look wait SIGN_RECHECK_S (600 s). A star buff ran 13:00-13:05 with "known star floors []" and the miner stayed on 72.
 - `refresh_sign_floors` logs "[FLOORS] star floor panel did not open: signs not read, retry in 60s"; `_star_signs_due` retries after `floors.SIGN_RETRY_S` (60 s) when the last look is newer than the last read. A good read keeps the 600 s re-read.
 - Verified: `tests.test_star_parity` (two new tests), `tests.test_sign_rotation`, `tests.test_buff_no_park_log`, `tests.test_policy_activities`. Unverified: why that one panel open failed (a lost first gRPC tap or a game screen not ready).
+
 ### Currencies panel: the logged scan duration (fix)
 
 - Live 2026-12-18 16:05: `[CURRENCY] read ores_w2 in 1791963560.7s`. `_publish`
@@ -4107,6 +4155,7 @@ Unverified: the cause itself; read the line at the next buff.
   exactly (24/24 lines, 227/227 glyphs, lowest score 0.893), recorded in the
   tool's docstring. Full Python suite and CI on the PR head. Not verified in
   the live game (read-only change; the fixtures are the only cost frames).
+
 ### Exp Bomb: gated on Exp Gain by its own level, Buy All left ungated
 
 - Owner 2026-12-15 ~04:25: "Switch the exp bomb use back to being limited to when the exp buff had
@@ -4130,6 +4179,7 @@ Unverified: the cause itself; read the line at the next buff.
   `test_autoplay` (pets gate names 24), `test_upgrade_rows` (the scan feeds the level); the
   gate and feed tests fail without the change.
 - Unverified live: the first run with the bomb waiting while Buy All runs.
+
 ### gRPC: fork() no longer breaks adb calls or hangs gRPC calls; input follows capture to adb; hang diagnostics
 
 - Incident (automator, 2026-12-15): from 01:18 adb calls failed with gRPC's own fatal log in their
@@ -5817,6 +5867,7 @@ path is untouched.
   old `floors.STAR_MAX_FLOOR` overwrites a saved `account.veins_unlocked_to`),
   `test_settings_migration` (17 tests including the pinned lists); targeted
   suite OK; CI is the authority.
+
 ### Phase timing: fixed latency and period, anchor fitted over recent frames, landing log
 
 - Problem: the inverted hold's phase timing (`TRANSMUTE_HOLD_HAND_TIMING`
@@ -6197,6 +6248,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   and 4d suites on the merged tree. Unverified live: nothing on this branch
   has run in game, and the protocol is still shadow (`SUIT_PROTOCOL_ACTUATE`
   off) with the live interim as the only actuator.
+
 ### Phase 4d: the live settled grid read, and the live merge into 4c
 
 - Merge (`68bb3c8`, `1a76361`): `fork/saturn-autoplay` at `1364c36`
@@ -6233,6 +6285,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap. Unverified live: the settled
   read has not run a real swap on this branch; the interim on live is the
   one that has.
+
 ### Phase 4c: merged the live base `eea501c` (bomb cutover, activities shadow, suit fixes)
 
 - Merge of `fork/saturn-autoplay` at `eea501c` (PR #3, #4, #7 the bomb
@@ -6272,6 +6325,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   `test_strategy_store`, `test_strategy_adapter` 329 tests OK; full suite and
   node results are in the PR body. Unverified live: nothing on this branch
   has run in game.
+
 ### PR #7 review: the two sweep groups explained, the body's live/rollback section completed
 
 Review of PR #7 head `75f1d7c` (Sonnet PASS) asked for two sweep groups to be
@@ -6951,6 +7005,7 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   branch's `tuning.SUIT_ACTUATE` drop (rerere resolved the same conflict the
   same way). Verified after the merge: full Python suite 1615 tests OK (1
   skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap; no game action.
+
 ### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
 
 - Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR
@@ -7116,6 +7171,7 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   automator tests; full-suite result in the PR.
 - Still unverified: live behavior; the inverted-hold exception remains design
   only.
+
 ### Phase 4a: rebased on the live cutover base
 
 Branch `arch/p4a-activities-shadow`, PR #5. Merged `fork/saturn-autoplay` at
@@ -7397,6 +7453,7 @@ actuation is the table's. Deleting it is an open item of the plan.
   journals and reports the reverse-shadow count.
 - Not deployed: the coordinator watches one deep-run hour and one star park
   (the plan's deploy note).
+
 ### Phase 3c review follow-up 2 (CodeRabbit): trace, force switch, counts
 
 - F1 (floors/arbiter): `last_trace["autofire"]` carried `decision.bomb`, the
@@ -7445,6 +7502,7 @@ actuation is the table's. Deleting it is an open item of the plan.
   suite 1535 OK, `node --test tests/*.cjs` 74 pass. Not verified in the real
   game: that the arbiter now journals a failed switch is only shown with fake
   frames.
+
 ### Phase 3c review follow-up 1 (Muse): the hold worker and three table guards
 
 - B1 (transmute_hold): the worker fell back to `HAND_HOLD` in two places
@@ -11741,6 +11799,7 @@ rule itself in `100e1ca`.
   All mode icon match (1.0; slow 0.28, rapid 0.33).
 - Verified: tests/test_bomb_chain.py, full Python and node suites. Expected
   ~1.6 s per bomb; live timing below once measured.
+
 ### Star stream: rolling star/rainbow tracker (experiment, shadow first)
 
 - Owner 2026-12-05: replace the Stars worker's bursts (three frames every 2 s)
@@ -12363,6 +12422,7 @@ rule itself in `100e1ca`.
   compared too; a difference is logged when it changes (the journal counts
   repeats); the dashboard read changes no memory.
 - Unverified: never run live; the disagreement rate on saturn is unknown.
+
 ### Dev ergonomics: settings registry and recognition inspector (experiment branch, not deployed)
 - Branch `exp/dev-ergonomics` on the fork; not merged into `saturn-autoplay`,
   not deployed, bot not restarted, no adb used.

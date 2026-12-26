@@ -1291,6 +1291,63 @@ the argument for 12/7/16/0/25 over 4/7/24/0/25 while row 36 is the target: it
 is the best mythic split and still +46% legendary, so it feeds both of the
 plan's remaining buys.
 
+### The card list, re-read 2026-12-26 (and why the first answer was wrong)
+
+Everything above was computed against a profile carrying **7 cards**. The game
+actually shows **15**, and the 8 missing ones were silently treated as absent.
+Read from an agent-job capture of the Cards page, the frame colour giving the
+level and three `tap_seen` taps giving the names:
+
+| Position | Card | Level | | Position | Card | Level |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1-3 | Dirt I, II, III | 3, 3, 3 | | 10-11 | Epic I, II | 3, 1 |
+| 4-6 | Common I, II, III | 3, 2, 2 | | 12-13 | Legendary I, II | 3, 1 |
+| 7-9 | Rare I, II, III | 3, 1, 1 | | 14-15 | Mythic I, II | 2, 1 |
+
+**The groups are uneven** - Dirt, Common and Rare have three tiers, Epic,
+Legendary and Mythic only two - so a position does not give a name and the row
+must be re-read rather than counted. The taps that pinned it: position 12
+"Polychrome Tier 1 Legendary Arch Card", 13 "Standard Tier 2 Legendary", 15
+"Standard Tier 2 Mythic". The colour reader (`archaeology.card_level`) agreed
+with all three.
+
+Row 41 "Polychrome Archaeology Card Bonus +15%" was bought the same day for
+10,000 common. The engine models it exactly: `poly_bonus = 0.35 + u('F41')`
+(`core/player.py:270`), so a polychrome card goes from -35%/+35% to
+**-50%/+50% health/loot**, which is what the game's tooltip then showed. Its
+payout lands on the tiers whose cards are already polychrome: +9.9% rare and
++6.0% common against +1.4% legendary, because the Epic II, Legendary II and
+Mythic cards are still standard or gilded.
+
+**What the missing cards cost the analysis.** With the true set (20,000 runs):
+
+| Split | Mythic/h | Legendary/h | Mean stage | Runs past 44 |
+| --- | --- | --- | --- | --- |
+| 12/7/18/0/25 | 9.42 | 41.0 | 38.06 | 0% |
+| **12/4/21/0/25** (best farm) | **9.49** | **44.1** | 36.77 | 0% |
+| **16/21/0/0/25** (best depth) | 6.01 | 27.0 | **44.01** | **27.3%** |
+| 14/23/0/0/25 | 5.85 | 26.3 | 44.04 | 28.6% |
+
+The earlier conclusion that **"depth is damage-limited and a respec will not
+break stage 44" was wrong**: with the Mythic cards and a polychrome Legendary
+Tier 1 (1,950 HP -> 975) in the model, the best depth split passes stage 44 in
+more than a quarter of runs - about 40 minutes to the **first** record past
+44, and no longer than that.
+
+**That rate is for one record, not a stream of them.** 27.3% is the chance of
+passing stage 44; once a run has banked 45, only a run past 45 is a record,
+and the column above is a distribution with a thin tail. The measured stint
+bears this out and is the honest shape: 44 -> 47 in about 50 minutes, three
+records in quick succession and then nothing, because each record moves the
+bar it has to clear. Read the percentage as "the next record is near", never
+as a per-hour yield. 6.2 million
+simulated digs at +-0.2% could not find that; three taps on a game screen
+did, in about 90 seconds. **Precision on a stale profile buys nothing.**
+
+Each banked stage is also worth +1% damage and +1% max stamina permanently
+through the Block Bonker nodes, so the record is a multiplier on everything
+after it, not a trophy.
+
 ### Cost of the search, and a cheaper recipe
 
 The full grid of 60 points is 413,986 splits. Measured cost per simulated dig
