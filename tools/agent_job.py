@@ -677,10 +677,21 @@ def print_quiet(job):
                     line += " (still changing)"
             print(line)
             continue
+        if result.get("type") == "scroll_top":
+            line = (f"scroll_top\tat_top={json.dumps(result.get('at_top'))} "
+                    f"why={result.get('why', '')} drags={result.get('drags', 0)}")
+            thumb = result.get("thumb")
+            if thumb:
+                line += f" thumb={thumb[0]},{thumb[1]}"
+            print(line)
+            continue
         text = str(result.get("text", "")).replace("\n", " | ")
         print(f"{result.get('name', '')}\t{text}")
     for capture in job.get("captures") or []:
-        print(f"{capture.get('name', '')}\t{capture.get('path', '')}")
+        line = f"{capture.get('name', '')}\t{capture.get('path', '')}"
+        if "from_top" in capture and capture["from_top"] is not True:
+            line += f"\tfrom_top={json.dumps(capture['from_top'])}"
+        print(line)
     if job.get("error"):
         print(f"error\t{job['error']}")
     # The two things a reader must not miss, even in the short form.

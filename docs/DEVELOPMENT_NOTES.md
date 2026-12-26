@@ -118,6 +118,25 @@ them. What was learned about the tiles:
 - A new card needs one labelled frame in that tool, a new cut and a bot restart
   (the templates are cached).
 
+### List scrollbars (2026-12-26, list frames saved by the agent jobs)
+
+- A full-page list draws a translucent scrollbar thumb at x 887-899, right of
+  the list and left of the screen edge. Its brightness alone does not tell it
+  from the page behind; its columns (x 888-898) against the columns just left
+  of them (x 874-884) read its top and bottom rows (`core/scrollbar.py`, on
+  the 12 strips in `tests/data/agent_jobs/thumb/`).
+- The thumb's top at the list's top (the page's `list_tops`): y 216 on the
+  Archaeology Upgrades tab and the Challenges list, y 497 on the Archaeology
+  Idols tab, y 494 on Cards, y 445 on Contracts (its track starts below the
+  page header, which the older `upgrade_rows.scroll_thumb` read as the bar).
+  The Digsite tab draws no scrollbar at all.
+- The thumb is about 129 px high on the Archaeology Upgrades tab and 279 px on
+  Idols, which tells an Upgrades list resting at y 497 from the top of Idols.
+- At the top the bar is clipped, so its top reaches the edge slightly before
+  its bottom stops moving; reading the top alone confirms early.
+- 6 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
+  and nothing recorded it.
+
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
 - **Crosshair taps are free: MEASURED 2026-12-26 21:45-21:51.** The owner
