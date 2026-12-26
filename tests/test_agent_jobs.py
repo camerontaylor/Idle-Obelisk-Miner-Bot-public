@@ -220,6 +220,14 @@ class Validation(unittest.TestCase):
                     self.assertEqual(screens.in_no_tap(name, tap[1], tap[2]), "",
                                      f"{name}.{tap_name} sits in a no-tap box")
 
+    def test_only_archaeology_and_cards_have_a_mapped_body(self):
+        mapped = sorted(name for name, page in screens.PAGES.items() if page["body"] == "mapped")
+        self.assertEqual(mapped, ["archaeology", "cards"])
+        for name, page in screens.PAGES.items():
+            self.assertEqual(screens.describe()[name]["body"], page["body"])
+        with self.assertRaises(ValueError):
+            screens._page(("menu", 0, 0, None), body="open")
+
     def test_every_page_template_file_exists(self):
         root = Path(__file__).resolve().parent.parent / "images"
         for name, page in screens.PAGES.items():
@@ -390,6 +398,23 @@ class TapSeen(JobTestCase):
         self.assertEqual(aj.result(job_id)["status"], "done")
         return f"{job_id}/archaeology"
 
+    def captured_cards(self):
+        """The same for Cards; returns "<job id>/cards"."""
+        job_id = self.queue([{"type": "goto", "page": "cards"},
+                             {"type": "capture", "name": "cards"}])
+        self.run_job(FakeGame())
+        self.assertEqual(aj.result(job_id)["status"], "done")
+        return f"{job_id}/cards"
+
+    @staticmethod
+    def tap_at(page, at, rect=None):
+        x, y = at
+        rect = rect or [x - 30, y - 30, x + 30, y + 30]
+        return {"by": "a", "why": "b",
+                "steps": [{"type": "goto", "page": page},
+                          {"type": "tap_seen", "capture": "c", "rect": rect,
+                           "at": list(at), "why": "a spot on the page"}]}
+
     @staticmethod
     def list_scrolled(dy=8):
         """The Archaeology frame with its list moved up `dy` px and its
@@ -502,6 +527,63 @@ class TapSeen(JobTestCase):
                              "steps": [{"type": "goto", "page": page},
                                        {"type": "tap_seen", "capture": "c", "rect": rect,
                                         "why": "x"}]})
+
+    def test_the_gild_button_is_refused_and_a_card_tile_is_allowed(self):
+        with self.assertRaisesRegex(ValueError, "no-tap box"):
+            aj.validate({"by": "a", "why": "b",
+                         "steps": [{"type": "goto", "page": "cards"},
+                                   {"type": "tap_seen", "capture": "c",
+                                    "rect": [715, 428, 835, 486], "at": [775, 455],
+                                    "why": "the Gild button"}]})
+        aj.validate({"by": "a", "why": "b",
+                     "steps": [{"type": "goto", "page": "cards"},
+                               {"type": "tap_seen", "capture": "c",
+                                "rect": [330, 923, 403, 1029], "why": "a card tile"}]})
+
+    def test_a_rectangle_that_moved_into_the_gild_strip_is_refused(self):
+        """Allowed where it was captured, but the tap follows the rectangle
+        into the Gild strip at run time: refused and no tap goes out."""
+        reference = self.captured_cards()
+        self.queue([{"type": "goto", "page": "cards"},
+                    {"type": "capture", "name": "before"},
+                    {"type": "tap_seen", "capture": reference, "rect": [330, 493, 403, 560],
+                     "why": "a card tile"},
+                    {"type": "capture", "name": "after"}])
+        moved = {"found": True, "score": 0.97,
+                 "best": {"x": 330, "y": 453, "w": 73, "h": 67, "cx": 366, "cy": 486,
+                          "score": 0.97},
+                 "second": {"x": 330, "y": 900, "score": 0.40}}
+        game = FakeGame()
+        with mock.patch("core.vision.find_template_detail", side_effect=[moved, moved]):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("no-tap box", record["error"])
+        self.assertFalse(record.get("seen_taps"))
+        self.assertEqual([tap for tap in game.taps if 415 <= tap[1] <= 492], [])
+
+    def test_contracts_floor_button_sell_row_and_stats_export_are_refused(self):
+        for at in ((750, 190), (150, 230), (177, 362)):   # Respec edge, Auto Complete, floor button
+            with self.assertRaisesRegex(ValueError, "no-tap box"):
+                aj.validate(self.tap_at("contracts", at))
+        with self.assertRaisesRegex(ValueError, r"body of 'sell' is locked"):
+            aj.validate(self.tap_at("sell", (80, 270)))
+        with self.assertRaisesRegex(ValueError, r"body of 'stats' is locked"):
+            aj.validate(self.tap_at("stats", (124, 1066)))
+
+    def test_a_locked_body_stays_locked_even_when_boxes_are_listed(self):
+        """One no-tap box is not a mapped page: a tap in the body outside
+        that box is refused while the body is locked, and accepted only when
+        the page is marked mapped."""
+        page = screens._page(("menu", 167, 250, None), None, no_tap=((0, 0, 10, 10),))
+        with mock.patch.dict(screens.PAGES, {"test_locked": page}):
+            with self.assertRaisesRegex(ValueError, r"body of 'test_locked' is locked") as caught:
+                aj._check_place("test_locked", [450, 700], "tap_seen")
+            self.assertIn("y 100-215 or y 1360-1470", str(caught.exception))
+            self.assertIn('body="mapped"', str(caught.exception))
+            aj._check_place("test_locked", [450, 150], "tap_seen")   # header still allowed
+        mapped = dict(page, body="mapped")
+        with mock.patch.dict(screens.PAGES, {"test_mapped": mapped}):
+            aj._check_place("test_mapped", [450, 700], "tap_seen")
 
     def test_an_unmapped_page_allows_only_its_header_and_tabs(self):
         body = [300, 700, 420, 780]
@@ -920,6 +1002,20 @@ class Cli(unittest.TestCase):
         checked = aj.validate({k: v for k, v in sent.items() if k != "id"})
         self.assertEqual([step.get("name") for step in checked["steps"]],
                          [None, "archaeology", "idols", "idols", "idols"])
+
+    def test_look_help_shows_seen_as_one_quoted_argument(self):
+        import io as _io
+        from contextlib import redirect_stdout
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "agent_job_cli", Path(__file__).resolve().parent.parent / "tools" / "agent_job.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = _io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit) as exited:
+            cli.main(["look", "--help"])
+        self.assertEqual(exited.exception.code, 0)
+        self.assertIn('--seen "CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY"', out.getvalue())
 
 
 class Api(JobTestCase):

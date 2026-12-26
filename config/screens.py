@@ -20,6 +20,11 @@ One entry per page:
               with an optional "marker" of its own that proves the tap arrived.
     scroll    the drag strip for scroll_capture, well away from any button.
     no_tap    boxes a job's taps must stay out of (buy and spend buttons).
+    body      "locked" (default) or "mapped". A locked page allows a job's
+              taps only in the header (y 100-215) and tab strip (y 1360-1470),
+              however many no_tap boxes it lists. "mapped" is a claim that
+              someone looked at the page and every button in its body that
+              must not be pressed is in no_tap.
     note      one line for `agent_job.py pages`.
 
 Only markers that the bot already relies on elsewhere are listed, so a
@@ -61,10 +66,13 @@ _ROW_BUTTONS = ((600, 200, 900, 1390),)     # the buy column of a rows page
 _BOTTOM_BUTTONS = ((0, 1380, 900, 1470),)   # Buy All / Craft All / Buy Max ...
 
 
-def _page(open_how, marker=None, taps=None, scroll=None, no_tap=(), note="", capture_only=False):
+def _page(open_how, marker=None, taps=None, scroll=None, no_tap=(), note="", capture_only=False,
+          body="locked"):
+    if body not in ("locked", "mapped"):
+        raise ValueError(f"body: expected 'locked' or 'mapped', got {body!r}")
     return {"open": open_how, "marker": marker, "taps": dict(taps or {}),
             "scroll": scroll, "no_tap": tuple(no_tap), "note": note,
-            "capture_only": bool(capture_only)}
+            "capture_only": bool(capture_only), "body": body}
 
 
 def _menu(column, row, template=None):
@@ -86,17 +94,25 @@ PAGES = {
                               (95, 110, 200, 205),
                               ("workflows/archaeology/popup_tpl.png", (80, 212, 330, 262), 0.85))},
         scroll=LIST_STRIP, no_tap=_ARCH_NO_TAP,
+        body="mapped",
         note="opens on Upgrades; `arch_read` reads all of it into temp/archaeology/latest.json"),
     "cards": _page(
         _menu(0, 2, "workflows/archaeology/cards_tile_tpl.png"), _CARDS,
-        scroll=(845, 520, 875, 1340), no_tap=((0, 100, 900, 180),),
+        scroll=(845, 520, 875, 1340),
+        no_tap=((0, 100, 900, 180),      # Card Odds in the header
+                (0, 415, 900, 492)),     # the strip under the card panel (Gild)
+        body="mapped",
         note="Card Odds in the header costs nothing, but is not tapped by jobs"),
     "stats": _page(
         _menu(0, 5, "workflows/menu/misc/stats_tile_tpl.png"), _STATS,
-        scroll=LIST_STRIP, no_tap=_BOTTOM_BUTTONS,
+        scroll=LIST_STRIP, no_tap=_BOTTOM_BUTTONS + ((0, 1350, 900, 1380),),
         note="the in-game summary; `stats_export` already saves its JSON hourly"),
     "contracts": _page(_menu(3, 4, "workflows/menu/this_prestige/contracts_tpl.png"), _CONTRACTS,
-                       scroll=(850, 420, 900, 1380), no_tap=_ROW_BUTTONS + _BOTTOM_BUTTONS,
+                       scroll=(850, 420, 900, 1380),
+                       no_tap=_ROW_BUTTONS + _BOTTOM_BUTTONS
+                       + ((600, 180, 900, 200),    # Respec button's top edge
+                          (100, 200, 200, 260),    # Auto Complete checkbox
+                          (130, 335, 225, 390)),   # the contract's floor button
                        note="buy buttons everywhere: read only"),
     "craft": _page(_menu(0, 4, "workflows/menu/this_prestige/craft_tpl.png"), _CRAFT,
                    scroll=LIST_STRIP, no_tap=_ROW_BUTTONS + _BOTTOM_BUTTONS),
@@ -195,5 +211,5 @@ def describe():
         out[name] = {"opens": page["open"][0], "confirmed": bool(page["marker"]),
                      "taps": sorted(page["taps"]), "scrollable": bool(page["scroll"]),
                      "capture_only": page["capture_only"], "reader": READERS.get(name, (None, None))[0],
-                     "note": page["note"]}
+                     "body": page["body"], "note": page["note"]}
     return out

@@ -189,7 +189,7 @@ A tap goes out only when all of this holds:
 | It is still there | the rectangle matches at 0.9 or better, within 40 px of where it was |
 | It is the only one | no second place on the whole frame scores within 0.05 of the best |
 | It is the same one | the match being tapped is the whole frame's best, so a nearer lookalike cannot stand in for it |
-| The place is allowed | the tap point is not in a no-tap box, and the page proved which page it is |
+| The place is allowed | the tap point is not in a no-tap box, the page proved which page it is, and a locked page's body is avoided |
 | The job said why | `why` is required and goes in the log beside the tap |
 
 Anything else stops the job, and the frame that caused the refusal is saved
@@ -243,15 +243,17 @@ held in memory rather than loaded from a file, live.
 2. Never in a no-tap box of the page (`config/screens.py`): the buy columns,
    the stat "-"/"+", the bottom button bars.
 3. Never on a page that could not prove which page it is.
-4. On a page whose entry lists no boxes yet, only the header (y 100-215) and
-   the tab strip (y 1360-1470). To tap its body, list the page's boxes first.
+4. On a page whose entry is `body="locked"` (the default), only the header
+   (y 100-215) and the tab strip (y 1360-1470), however many no-tap boxes it
+   lists. To tap its body, list every button in its `no_tap` and set
+   `body="mapped"`; only Archaeology and Cards are mapped.
 
 Rules 2 and 4 are checked twice: when the job is submitted, so the agent is
 told at once, and again at the tap, against the page the job is really on and
 the place the rectangle moved to.
 
-**What remains possible:** a page whose entry lists no boxes could have a buy
-button in its header or tab strip, and `tap_seen` would press it. Every job
+**What remains possible:** a page could have a buy button in its header or
+tab strip, and `tap_seen` would press it. Every job
 therefore reads the HUD gem count before and after and returns `gems_before`,
 `gems_after` and `gems_delta`; a fall is logged as
 `GEMS FELL ... check what it touched`. **The count only exists on the mine**,
