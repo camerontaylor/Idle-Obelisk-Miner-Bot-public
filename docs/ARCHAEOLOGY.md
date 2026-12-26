@@ -1210,6 +1210,126 @@ Verdict: **spend about half an hour on 18/32/0/0/0, bank stage 30, then respec
 to 18/8/1/0/23 and farm.** Do not buy rows 37 or 38 with the mythic; they stay
 unlocked and worthless until row 36 is much deeper.
 
+## Level 60, Stage 44: Farming and Depth Are Different Questions (2026-12-26)
+
+Owner 2026-12-26: "Calculate new best splits given new best level and upgrades.
+Find both best farming split and best deep level split (presumably how much
+strength vs agi for the latter)."
+
+Profile from the `arch_read` job at 09:53 (level 60, highest stage 44, max
+stamina 626, damage 364, armor pen 92, split 18/16/1/0/25, 0 unspent;
+fragments common 5567, rare 4032, epic 2321, legendary 318, mythic 8.34).
+
+### Calibrating the profile
+
+The tool's hand-set upgrade table was still the level-42 one, so the first
+`check` mismatched 13 of 22 popup values. One hypothesis fixed all of them:
+**every row the Upgrades list does not show is maxed**, because the game hides
+a maxed row. With the five rows the reader identified (gem 3/4/5 at 23/6/12,
+row 30 at 19/20, row 36 at 15/20) and everything else at its cap, three levels
+remained, and the popup pins each of them:
+
+| popup value | fixes |
+| --- | --- |
+| Super Crit Chance 11.90% (= 0.35% x 34) | row 20 at 25 and row 37 at 9 |
+| Exp Mod Gain 3.20x, Exp Mod Chance 5.50% | row 38 at 2 |
+| Ability Instacharge 0.90% (= 0.3% x 3) | row 39 at 3 |
+
+That leaves **21 of 22 popup values exact**. The exception is Atk Speed (game
+2/sec, engine `atk_spd` hard-coded 1.0): a display convention, not a model
+error - see the income check below.
+
+The seven rows the reader could not name are engine rows **37** (Super Crit
+Chance +0.35% / Ultra Crit Chance +1%, 9/20) and **41-45**, all 0/1:
+Polychrome Archaeology Card Bonus +15%, Fragment Gain 1.25x, Stamina Mod Gain
++2, All Mod Chances +1.50%, and **Exp Gain 2.00x / All Stat Point Caps +5**.
+
+### The engine against measured income
+
+Independent of the popup: the engine gives the current split 0.327
+legendary/min (19.6/h) and 0.082 mythic/min (4.94/h). The rates differenced
+out of the bot's own `apply_*.json` balance history overnight were **19.6/h
+legendary and 5.5/h mythic**. A simulator fed by screen-read upgrade levels
+and a differenced sequence of balances agree to 1% and 10% - which is also
+what retires the Atk Speed worry, since halving the hit rate would halve the
+income.
+
+### Farming (20,000 runs each, per hour)
+
+| Split | Legendary | Mythic | Rare | Epic | Mean stage | XP/min |
+| --- | --- | --- | --- | --- | --- | --- |
+| current 18/16/1/0/25 | 19.6 | 4.94 | 37.6 | 28.3 | 40.4 | 441 |
+| **best legendary 4/7/24/0/25** | **32.2** | 5.06 | 52.0 | 46.6 | 32.6 | 286 |
+| **best mythic 12/7/16/0/25** | 28.7 | **5.70** | 51.6 | 39.6 | 35.0 | 346 |
+| compromise 12/5/18/0/25 | 30.4 | 5.57 | 51.1 | 42.2 | 34.2 | 335 |
+| best depth 13/22/0/0/25 | 17.4 | 4.54 | 33.1 | 26.1 | 40.9 | 415 |
+
+**The deep split is the worst fragment farmer of the five, including for the
+deep-tier fragments.** Fragments per minute is blocks broken x fragment gain,
+and depth rewards neither: Perception multiplies fragment gain and Luck drives
+the loot mods, while going deeper buys harder blocks that break more slowly.
+Legendary blocks appear from stage 12; what is needed is killing them quickly,
+not finding them deeper.
+
+### Depth (20,000 runs each)
+
+| Split | Mean stage | Runs past 44 | Deepest seen |
+| --- | --- | --- | --- |
+| **best depth 13/22/0/0/25** | **40.92** | 0.01% | 45 |
+| current 18/16/1/0/25 | 40.40 | 0.01% | 45 |
+
+Strength against Agility for depth: about **13 Str to 22 Agi, Luck capped at
+25, Perception and Intellect at zero**. The ridge is broad - 12/23 to 15/20 is
+within noise - and past Agi 23 the extra stamina stops paying for the lost
+damage.
+
+The current split is already a depth split and within 1.3% of the best one,
+and no split meaningfully breaks stage 44: the best does it in 2 runs out of
+20,000, exactly like the current one. **Depth is no longer respec-limited, it
+is damage-limited**, and the damage is row 36 - which costs mythic. That is
+the argument for 12/7/16/0/25 over 4/7/24/0/25 while row 36 is the target: it
+is the best mythic split and still +46% legendary, so it feeds both of the
+plan's remaining buys.
+
+### Cost of the search, and a cheaper recipe
+
+The full grid of 60 points is 413,986 splits. Measured cost per simulated dig
+is 1.9 ms (shallow build) to 3.4 ms (stage-40 build) - cost is blocks broken.
+
+| Phase | Digs | Wall (5 jobs) |
+| --- | --- | --- |
+| first pass, 15 runs/split | 6.21 M | 4,234 s |
+| finalists, 446 builds x 3,000 runs | 1.34 M | included above |
+
+Enumeration, not precision, is where the time goes, so the saving is in the
+grid. `--step 2 --radius 2 --refine-runs 200` ran the same question in
+**950 s, 4.5x faster**, and was checked against the exhaustive answer above:
+
+- legendary, floor and reach: the **same winning build, to the same decimal**.
+- mythic: it ranked 19/4/12/0/25 first and 12/7/16/0/25 third, a 0.5% spread;
+  at 20,000 runs 12/7/16/0/25 is ahead (0.0950 against 0.0944). The mythic top
+  is a flat plateau, so its ordering is noise-limited, not grid-limited.
+- 19/4/12/0/25 never reached the exhaustive run's finalists at all: its 15-run
+  prelim score dropped it. The funnel's 200-run middle pass shortlists better
+  than an exhaustive pass at 15 runs, which is worth more than the enumeration
+  it skips.
+
+One trap found by review (CodeRabbit on PR #181): a coarse grid must include
+each stat's cap endpoint. The caps are not all even, so stepping by 2 stops
+Perception and Intellect at 24, every sampled stat is then even, and Luck -
+which takes the remainder - can only be even too, silently excluding every
+Luck-25 split. Those are all of the good ones. At the 175-point cap the grid
+came out empty. Fixed in `_steps()`; the step-2 grid at 60 points went from
+28,491 splits to 30,802, so the figures above (measured before the fix) are
+for a strict subset of what it now searches.
+
+A step-2 grid alone would also be wrong - the response surface has damage
+breakpoints (a block dying in 4 hits instead of 5 is a 25% step, see level 34
+and 36 above), and a coarse sample can straddle one. `--radius` is what buys
+that back: it re-walks every split within R single-point moves of each leader
+at full resolution. `--step` buys the speed; `--radius` buys back the
+correctness it spent.
+
 ## Enacting a Plan in Game
 
 Since 2026-12-25 the bot can set the stat split and buy the upgrade rows itself, from a plan written by whoever did the maths: [ARCH_PLAN.md](ARCH_PLAN.md) (`config/arch_plan.json`, the `arch_apply` workflow, `tools/arch_plan.py`). The numbers below are what such a plan should contain; that file is how it reaches the game.
@@ -1267,9 +1387,33 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    crit, fragment gain (1 + 4% per Perception) and exp gain must match the
    game's numbers. If fragment gain is off by a 3% step, set `AXOLOTL` (Axolotl skin rank, -1 = not owned); otherwise the pet-skin rows (6-7) are
    wrong; if damage differs, an upgrade row is wrong.
-5. **Search** `nice python3 tools/arch_optimizer.py --from-game search --jobs 6` (estimated
-   5-6 minutes with 6 jobs, 28 minutes measured single-threaded; `--target common|epic|xp` for other goals).
-   It runs every split at 60 runs, then the top 40 at 3,000 runs.
+   The reader only names the rows the list still shows, so start from **every
+   other unlocked row at its cap** - the game hides a maxed row - and then pin
+   what is left with single popup values (Super Crit Chance is 0.35% per level
+   of rows 20 and 37 together, Ability Instacharge 0.3% per level of row 39,
+   Exp Mod Gain 0.1 per level of row 38). That reproduced all 21 comparable
+   values at level 60 (2026-12-26); Atk Speed never matches (`atk_spd` is
+   hard-coded 1.0 against the game's 2/sec) and is not a model error.
+5. **Search.** The cheap recipe, measured at level 60 against the exhaustive
+   answer (same winners on three of four targets, see the 2026-12-26 section):
+
+   ```text
+   nice python3 tools/arch_optimizer.py --from-game search --jobs 5 \
+       --step 2 --radius 2 --runs 15 --refine-runs 200 \
+       --target legendary --target mythic --target floor
+   ```
+
+   Three passes: a step-2 grid at 15 runs, then every split within 2
+   single-point moves of its leaders at 200 runs, then the finalists at 3,000.
+   About 16 minutes at 60 points; the exhaustive `--step 1` equivalent took 71.
+   `--target` repeats, and the first pass does not depend on it, so asking for
+   farming and depth together costs one pass. Targets are
+   `common|rare|epic|legendary|mythic|xp|floor|reach`; **legendary and mythic
+   are the ones the rows past stage 20 cost**. Drop `--step`/`--radius` for an
+   exhaustive pass when the answer has to be provably the best rather than
+   within noise of it. Grid size at 60 points: 413,986 splits, which is where
+   the time goes - about 2.4 ms per simulated dig, 1.9 ms for a shallow build
+   and 3.4 ms for a stage-40 one.
 6. **Confirm** the leaders and the current build at 20,000 runs:
    `python3 tools/arch_optimizer.py --from-game compare 27/0/6/0/0 8/6/10/0/8`. Builds
    are Str/Agi/Per/Int/Luck. `--set 8=3` tries an upgrade first (here the
