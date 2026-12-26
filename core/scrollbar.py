@@ -43,7 +43,7 @@ def thumb(img, track):
     best = None
     start = last = None
     for i in np.flatnonzero(on):
-        if start is None or i - last > THUMB_GAP:
+        if start is None or i - last - 1 > THUMB_GAP:
             start = i
         last = i
         if best is None or last - start > best[1] - best[0]:

@@ -2414,6 +2414,16 @@ class Scrollbar(unittest.TestCase):
     """core.scrollbar.thumb on the saved strips (x 870-900, pasted at x 870 of
     a black 900x1600 frame)."""
 
+    def test_a_gap_of_the_allowed_size_is_bridged_and_one_more_row_is_not(self):
+        from core import scrollbar
+        for gap, thumb in ((scrollbar.THUMB_GAP, (300, 459 + scrollbar.THUMB_GAP)),
+                           (scrollbar.THUMB_GAP + 1, (300, 379))):
+            with self.subTest(gap=gap):
+                img = np.zeros((1600, 900, 3), np.uint8)
+                img[300:380, 886:900] = 90
+                img[380 + gap:460 + gap, 886:900] = 90
+                self.assertEqual(scrollbar.thumb(img, (216, 1360)), thumb)
+
     def test_each_saved_strip_reads_its_thumb(self):
         cases = [
             ("contracts_top", "contracts", (445, 662)),
@@ -2540,6 +2550,18 @@ class ScrollTop(JobTestCase):
         self.assertEqual([aj._list_state(a, b, t) for a, b, t in (
             (mid, mid, track), (end, end, track), (mid, end, track), (mid, mid, None))],
             ["still", "end", "moved", "end"])          # no scrollbar known: as before
+        hidden = frame(CARDS)
+        hidden[:, 870:900] = 0                         # a thumb that cannot be read
+        moved = hidden.copy()
+        moved[500:1300, 100:800] = 255 - moved[500:1300, 100:800]
+        self.assertEqual([aj._list_state(a, b, track) for a, b in (
+            (hidden, hidden), (hidden, moved))], ["still", "moved"])
+
+    def test_an_upgrades_thumb_at_the_idols_top_is_not_a_top(self):
+        mid = strip_frame("upgrades_mid", ARCH, shift=497 - 457)
+        game = ThumbGame([mid, mid])
+        result = self.run_top(game)["results"][0]
+        self.assertEqual((result["at_top"], result["why"], result["thumb"][0]), (False, "drag limit", 497))
 
     def test_dropped_drags_in_a_scan_are_tried_again(self):
         """Two of them, not in a row: the count starts again after a move."""

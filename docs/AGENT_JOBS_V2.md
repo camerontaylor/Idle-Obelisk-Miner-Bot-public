@@ -359,9 +359,10 @@ called that the fix, but it ends at the bottom, and it only worked when the
 list happened to stop in a good place. **Built 2026-12-26** (step type
 `scroll_top`, [AGENT_JOBS.md](AGENT_JOBS.md)).
 
-**`scroll_capture` starts at the top and leaves the list where its last frame
-was, usually the bottom.** The first half means a caller need not pay for
-both; the second half is the one that breaks the next reader. `scroll_top` is
+**`scroll_capture` drags to the top first and leaves the list where its last
+frame was, usually the bottom.** It carries on when the top is not confirmed, so
+check `from_top` before calling a scan complete, or put `scroll_top` before it to
+stop the job instead. The first half means a caller need not pay for both; the second half is the one that breaks the next reader. `scroll_top` is
 for the case where the top is wanted *without* capturing the list.
 
 **Built 2026-12-26.** `scroll_top` drags toward the top in slow drags (1000 px

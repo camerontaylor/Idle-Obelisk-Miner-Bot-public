@@ -1345,7 +1345,8 @@ class _Run:
         one of the page's list_tops and one more drag left both ends of the
         thumb within SCROLL_TOP_STILL_PX (at the edge the bar is clipped, so its
         top alone reaches the edge slightly early).
-        at_top False, why "drag limit": a thumb was seen but never got there.
+        at_top False, why "drag limit": a thumb was seen but the top was not
+        confirmed (a list that arrives with the last drag has none left for it).
         at_top None, why "no scrollbar": the page has no track or no thumb was
         seen; two still views in a row end it, or SCROLL_TOP_BLIND_DRAGS (the
         mine moving behind the list can keep any view from being still), and it
@@ -1360,7 +1361,8 @@ class _Run:
         area = entry["scroll"]
 
         def at_a_top(seen):
-            return any(abs(seen[0] - y) <= SCROLL_TOP_EDGE_PX for y in tops)
+            return any(abs(seen[0] - y) <= SCROLL_TOP_EDGE_PX and seen[1] - seen[0] >= height
+                       for y, height in tops)
 
         drags, candidate, still = 0, None, 0
         previous = self._list_frame()
@@ -1514,11 +1516,14 @@ def _list_state(previous, img, track):
     bottom of its track; a thumb that stayed anywhere else is "still": a dropped
     drag, or a list that stops early. The views cannot decide: the mine moving
     behind the list hides a stopped one (job 1226-2337-p23 took the last view
-    three times). Without a scrollbar two alike views are the end, as before."""
+    three times). On a page without a track two alike views are the end, as before;
+    on one with a track, a thumb that cannot be read proves no end."""
     from core import scrollbar
+    if track is None:
+        return "end" if _same_view(previous, img) else "moved"
     was, now = scrollbar.thumb(previous, track), scrollbar.thumb(img, track)
     if was is None or now is None:
-        return "end" if _same_view(previous, img) else "moved"
+        return "still" if _same_view(previous, img) else "moved"
     if not _same_thumb(was, now):
         return "moved"
     return "end" if now[1] >= track[1] - 1 - SCROLL_TOP_EDGE_PX else "still"

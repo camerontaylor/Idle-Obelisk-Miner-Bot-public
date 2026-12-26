@@ -603,7 +603,7 @@ temp/agent_jobs/<id>/01_<name>.png   captures in order
 
 Each capture in `result.json` also has its time, page, floor and level. The
 first capture of a `scroll_capture` also has `from_top`: true when the
-scrollbar thumb confirmed the list was at its top, false when it was not, null
+scrollbar thumb confirmed the list was at its top, false when it did not, null
 when the thumb could not be read, and the log line says so. A `scroll_top`
 step adds its entry to `results` (above). The newest 200 jobs are kept, at most
 500 MB (a frame is about 0.26 MB). `temp/` is ignored by git.

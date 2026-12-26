@@ -76,8 +76,8 @@ A list may still be scrolled down from an earlier job or reader. Put
 capture of the first rows): it drags to the top, confirms it with the scrollbar
 thumb and stops the job if the top cannot be confirmed. `scroll_capture` does
 the same check first and marks its first capture `from_top`; false in
-`--quiet` output means the scan did not start at the top, null that it could not
-be told.
+`--quiet` output means the scan could not be confirmed to start
+at the top, null that the page shows no scrollbar the bot can read.
 
 ### Ask the capture before you queue another job
 

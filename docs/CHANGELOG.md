@@ -40,7 +40,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   each fix revert-checked. Not yet run against a live read.
 
 
-### Agent jobs: `scroll_top`, and `scroll_capture` really starts at the top
+### Agent jobs: `scroll_top`, and `scroll_capture` says whether it started at the top
 
 - **Problem.** `scroll_capture` promised to start at the top with six fast
   drags. Measured on 16 saved scans: 6 began below the top, and nothing said
@@ -50,7 +50,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`core/scrollbar.py`: the thumb at x 887-899 against the pixels just left of
   it). `at_top: true` only when the thumb top is within 3 px of one of the
   page's list tops and one more drag leaves both ends within 2 px; `false`
-  (`drag limit`) when a thumb was seen but never got there; `null`
+  (`drag limit`) when a thumb was seen but the top was not confirmed; `null`
   (`no scrollbar`) after two still views or six drags when there is no track or
   no thumb.
   `scroll_top` stops the job unless `at_top` is true. `scroll_capture` calls

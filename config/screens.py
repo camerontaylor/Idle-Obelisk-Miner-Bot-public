@@ -24,10 +24,11 @@ One entry per page:
               scrollbar.thumb on the list frames saved by the 2026-12-26 agent
               jobs: the rows the thumb is drawn in, from the list's top edge
               to its bottom edge, not the header or the tab strip.
-    list_tops the y of the thumb's top when the list is at its top, or None.
-              Read the same way on frames of the list at its top, one value
-              per tab that has a list of its own (Archaeology's Upgrades tab
-              216, Idols tab 497).
+    list_tops (y, least height) of the thumb when the list is at its top, or
+              None. Read the same way on frames of the list at its top, one
+              pair per tab that has a list of its own. The height tells the
+              tabs apart: an Upgrades thumb (about 129 px) that rests at the
+              Idols top is not the top of the Idols list (279 px).
     no_tap    boxes a job's taps must stay out of (buy and spend buttons).
     body      "locked" (default) or "mapped". A locked page allows a job's
               taps only in the header (y 100-215) and tab strip (y 1360-1470),
@@ -119,12 +120,12 @@ PAGES = {
         # does not say which tab is up. On Idols the lit "Epic Idol" button
         # (x 468-617, y 267-315, spends fragments) sits between them.
         scroll=LIST_STRIP, no_tap=_ARCH_NO_TAP,
-        track=(216, 1360), list_tops=(216, 497),   # Upgrades tab, Idols tab
+        track=(216, 1360), list_tops=((216, 0), (497, 230)),   # Upgrades tab, Idols tab
         note="opens on Upgrades; `arch_read` reads all of it into temp/archaeology/latest.json"),
     "cards": _page(
         _menu(0, 2, "workflows/archaeology/cards_tile_tpl.png"), _CARDS,
         scroll=(845, 520, 875, 1340),
-        track=(494, 1360), list_tops=(494,),
+        track=(494, 1360), list_tops=((494, 0),),
         no_tap=((0, 100, 900, 180),      # Card Odds in the header
                 (0, 415, 900, 492)),     # the strip under the card panel (Gild)
         body="mapped",
@@ -135,7 +136,7 @@ PAGES = {
         note="the in-game summary; `stats_export` already saves its JSON hourly"),
     "contracts": _page(_menu(3, 4, "workflows/menu/this_prestige/contracts_tpl.png"), _CONTRACTS,
                        scroll=(850, 420, 900, 1380),
-                       track=(445, 1378), list_tops=(445,),
+                       track=(445, 1378), list_tops=((445, 0),),
                        no_tap=_ROW_BUTTONS + _BOTTOM_BUTTONS
                        + ((600, 180, 900, 200),    # Respec button's top edge
                           (100, 200, 200, 260),    # Auto Complete checkbox
@@ -171,7 +172,7 @@ PAGES = {
     "skill_tree": _page(_menu(2, 1, "workflows/menu/permanent/Skilltree_tpl.png"), None, scroll=LIST_STRIP,
                         note="purchases are the owner's"),
     "challenges": _page(_menu(3, 1, "workflows/menu/permanent/challenges_tpl.png"), None, scroll=LIST_STRIP,
-                        track=(216, 1360), list_tops=(216,)),
+                        track=(216, 1360), list_tops=((216, 0),)),
     "pets": _page(_menu(1, 2), None, scroll=LIST_STRIP, note="no tile template yet: tapped by position"),
     "construct": _page(_menu(2, 2, "workflows/menu/permanent/construct_tpl.png"), None, scroll=LIST_STRIP),
     "stargazing": _page(_menu(3, 2, "workflows/menu/permanent/stargazing_tpl.png"), None, scroll=LIST_STRIP),

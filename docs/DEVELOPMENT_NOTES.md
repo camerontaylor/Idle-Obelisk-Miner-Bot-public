@@ -130,6 +130,8 @@ them. What was learned about the tiles:
   Idols tab, y 494 on Cards, y 445 on Contracts (its track starts below the
   page header, which the older `upgrade_rows.scroll_thumb` read as the bar).
   The Digsite tab draws no scrollbar at all.
+- The thumb is about 129 px high on the Archaeology Upgrades tab and 279 px on
+  Idols, which tells an Upgrades list resting at y 497 from the top of Idols.
 - At the top the bar is clipped, so its top reaches the edge slightly before
   its bottom stops moving; reading the top alone confirms early.
 - 6 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
