@@ -106,8 +106,8 @@ CARD_TPL_DIR = TPL + "cards/"            # card_<name>.png, cut by tools/cut_arc
 CARD_TPL_PREFIX = "card_"                # Windows reserves com1..com9: git cannot check out com1.png there
 CARD_MASK_DIFF = 24                      # sprite mask: difference from the level's median background
 CARD_PIXEL_TOL = 20                      # a template pixel matches within this channel difference
-CARD_MIN_SCORE = 0.76                    # held out: right min 0.777, wrong max 0.735 (read_cards)
-CARD_MIN_LEAD = 0.10                     # held out: smallest right-over-second margin 0.133
+CARD_MIN_SCORE = 0.79                    # held out: right min 0.827, wrong max 0.758 (read_cards)
+CARD_MIN_LEAD = 0.10                     # held out: smallest right-over-second margin 0.119
 CARD_FRAME_VAL = 120                     # tile test: left frame strip mean V (real 153.8-232.3, empty 4.5-85.8)
 CARD_ROW_CUT_OFF = "cards: Archaeology row cut off"
 CARD_END_UNSEEN = "cards: end of the Archaeology section not seen"
@@ -634,25 +634,28 @@ def read_cards(img, need_end=False):
     tier numeral included) with alpha marking the sprite's own pixels. A tile
     scores as the share of the template's sprite pixels whose largest channel
     difference from the tile is at most 20, best over shifts of -1..1 px in
-    both axes. Across the labelled 4-, 13- and 15-card rows the right card
-    scored 0.822-1.000, any wrong card at most 0.729, and the smallest lead
-    over the second best 0.174. Those frames also made the templates, so the
-    thresholds come from the harder test: templates cut without one kind of
-    row, then tried on it. There the right card scored at least 0.777 (leg1 at
-    a level its template had not seen), a wrong one at most 0.735, with a lead
-    of at least 0.133; CARD_MIN_SCORE 0.76 and CARD_MIN_LEAD 0.10 sit in those
-    gaps. The first is only 0.042 wide. The guard against naming by position
-    is the test on cards_arch_13_cards.png: rare3 was inserted into the middle
-    of that row later. A tile without a template, below the score or too
+    both axes. The templates leave out what gilding changes: the shading behind
+    the sprite and every pixel seen in two colours. Before that (2026-12-26)
+    Epic II, known only in silver, scored 0.690 the day it was gilded; cut from
+    silver alone it now scores 1.000 in gold. On the labelled 4-, 13- and
+    15-card rows the right card scores 1.000, any wrong card at most 0.826, and
+    the smallest lead is 0.174. The limits come from harder tests: templates cut
+    without one kind of row, or from a card's lowest level only, then tried on
+    the rest. There the right card scored at least 0.827, a wrong one at most
+    0.758, with a lead of at least 0.119; CARD_MIN_SCORE 0.79 and CARD_MIN_LEAD
+    0.10 sit in those gaps. The cutting rule was chosen on the same frames.
+    The guard against naming by position is the test on
+    cards_arch_13_cards.png: rare3 was inserted into the middle of that row
+    later. A tile without a template, below the score or too
     close to another card is reported in failed, never in the dict.
 
     Two tiles with the same name are both reported and neither kept. This is
     not tidiness, do not remove it: it is the last guard against a card the
-    game adds later, which has no template. The thresholds come first (with
-    any one of the 15 templates left out, its card was never given another
-    name), but a new card that resembles an old one closely enough passes
-    them, and then only the old card's own tile, scoring as the same name,
-    gives it away. That needs the old card on screen: while it is not owned,
+    game adds later, which has no template. With any one of the 15 templates left
+    out no card got a wrong name, but Leg II then scores 0.826 as Leg I, and only
+    this rule stops it. The same goes for a new card that resembles an old one
+    closely enough to pass the limits: only the old card's own tile, scoring as
+    the same name, gives it away. That needs the old card on screen: while it is not owned,
     such a new card gets a wrong name without a failure. More tiles than
     templates needs no check of its own: they cannot all have different
     names, so at least one is already reported.
@@ -671,16 +674,9 @@ def read_cards(img, need_end=False):
     short, so the caller scrolls on. Without it that answer is given: only for
     a frame known to show the end of the list, or a labelled one.
 
-    Not tested: the silver direction. No card has been seen at silver and
-    at another level; every measured level change is between gold and
-    rainbow (com1, epic1, dirt3, leg1), and the rule assumes the sprite is
-    drawn the same at every level. What would falsify it is silver drawing
-    the sprite itself differently (size, inset or colours), not just the
-    frame. Indirect evidence against that, measured on
-    cards_arch_section.png: the tier numerals of silver cards sit in the
-    same place and size as on gold and rainbow (same pixels 0.86-0.92, best
-    shift 0 or 1 px, which is the column rounding). That covers the numeral,
-    not the sprite.
+    The sprite is drawn the same at every level, checked on com1, epic1, dirt3
+    and leg1 (gold and rainbow) and epic2 (silver and gold). Not seen: one card
+    in silver and in rainbow.
     """
     m = _find(img, CARDS_LABEL_TPL, CARDS_LABEL_ROI, CARDS_LABEL_THRESHOLD)
     if not m["found"]:

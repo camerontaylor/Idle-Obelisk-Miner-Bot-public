@@ -108,13 +108,15 @@ the row grew to 15 cards. Reads saved before the change have no
 `cards_named_by_art` field, and `tools/arch_optimizer.py --game-cards` refuses
 them. What was learned about the tiles:
 
-- The sprite and its tier numeral are drawn the same at gold and rainbow; only
-  the frame and background change. So a card is compared on the sprite's own
+- The sprite and its tier numeral are drawn the same at every level seen (gold
+  and rainbow on four cards, silver and gold on Epic II); only the frame and
+  background change. So a card is compared on the sprite's own
   pixels. Grey matching of the whole art window cannot work: the right card
   scored as low as 0.73 and a wrong one as high as 0.89.
-- **Not seen yet: a card at silver and at another level.** If such a card is
-  reported "not identified", silver draws the sprite differently: add that
-  frame to `tools/cut_arch_cards.py`.
+- Gilding a card must not need a new cut. Epic II failed (0.69) when it was
+  gilded on 2026-12-26 because its template held 326 pixels of background
+  shading. `tools/cut_arch_cards.py` now leaves those out. If a card is still "not
+  identified" after a level change, add that frame to the tool and cut again.
 - A new card needs one labelled frame in that tool, a new cut and a bot restart
   (the templates are cached).
 

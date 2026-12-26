@@ -321,7 +321,28 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(cards, {k: v for k, v in CARD_LEVELS_15.items() if k != "dirt1"})
         self.assertEqual(failed, ["card 1: not identified (nearest dirt1 1.00, then dirt1_copy 1.00)"])
 
+    def test_cards_a_card_gilded_since_its_template_was_cut(self):
+        """Epic II was known in silver only and gilded on 2026-12-26: the read
+        failed with 0.69. The saved templates, and one cut from silver alone."""
+        gilded = frame("cards_arch_epic2_gilded")
+        levels = {**CARD_LEVELS_15, "epic2": 2}
+        self.assertEqual(arch.read_cards(gilded), (levels, []))
+        import importlib.util
+        path = Path(__file__).resolve().parent.parent / "tools" / "cut_arch_cards.py"
+        spec = importlib.util.spec_from_file_location("cut_arch_cards_test", path)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        silver = [o for o in tool._occurrences() if (o["name"], o["level"]) != ("epic2", 2)]
+        mask = tool._masks(silver)["epic2"]
+        win = next(o["win"] for o in silver if o["name"] == "epic2")
+        x, y = next((o["x"], o["y"]) for o in tool._occurrences()
+                    if (o["name"], o["level"]) == ("epic2", 2))
+        self.assertGreater(arch._card_score(win, mask, arch._card_region(gilded, x, y)), 0.95)
+
     def test_cards_leave_one_template_out_reports_only_that_card(self):
+        # Leg II resembles Leg I (0.826), so without its template both tiles
+        # read "leg1" and the duplicate rule reports both. Never a wrong name.
+        lookalike = {"leg2": "leg1"}
         base = arch._card_templates()
         self.assertEqual(sorted(base), sorted(CARD_LEVELS_15))
         rows = (("cards_arch_section", CARD_LEVELS_15), ("cards_arch_13_cards", CARD_LEVELS_13))
@@ -330,9 +351,12 @@ class ReaderTests(unittest.TestCase):
             for name, levels in rows:
                 with mock.patch.object(arch, "_CARD_TEMPLATES", reduced):
                     cards, failed = arch.read_cards(frame(name))
-                self.assertEqual(cards, {k: v for k, v in levels.items() if k != missing},
+                lost = {missing, lookalike.get(missing)}
+                self.assertEqual(cards, {k: v for k, v in levels.items() if k not in lost},
                                  (missing, name))
-                if missing in levels:
+                if missing in lookalike and missing in levels:
+                    self.assertEqual(len(failed), 2, (missing, name, failed))
+                elif missing in levels:
                     n = list(levels).index(missing) + 1
                     self.assertEqual(len(failed), 1, (missing, name, failed))
                     self.assertIn(f"card {n}: not identified", failed[0], (missing, name))
