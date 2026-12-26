@@ -102,6 +102,40 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   known; read as gilded by the frame); f031 showed "Gilded Tier 1 Epic Arch
   Card" (the fourth card) and f032 "Polychrome Tier 1 Dirt Arch Card" (the first).
 
+### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
+
+- **Open: does tapping a crosshair cost stamina?** Not established. The wiki
+  says a tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
+  separately, "1 stamina per hit, 1 hit per second"; it does not connect the
+  two. IoM-Arch-Optimizer spends no stamina on crosshair damage, but that is
+  its model of the Ascension 1 auto-tap, and its 3.5 s spawn interval is called
+  a rough estimate there. If a tap costs stamina, the crosshair mode is
+  worthless for depth and is not built.
+- The Digsite tab shows live stamina (`435/730`), the stage, the speed-mod
+  counter and the banked seconds. `core.mono_text.read_line(img, roi, "large")`
+  reads all four on the three frames: ROIs (120,335,300,365), (130,398,300,426),
+  (284,560,390,590), (690,560,800,590); the bar ends read as "?" around stamina.
+- The Archaeology page opens on the tab that was used last, not always on
+  Upgrades (job 1225-2232-bba opened on Digsite). The tab strip marker
+  (`digsite_tab_tpl.png`) proves the page, not the tab. The "Banked Seconds:"
+  label proves the Digsite: 1.0 there, at most 0.454 on 29 other-tab frames.
+- **On Upgrades the grid's coordinates are the stat -/+ and the cost buttons**
+  (`config/screens.py` `_ARCH_NO_TAP` covers grid columns x 183, 290 and 717).
+- Grid: 6 x 4 cells, pitch 107 px, first centre (183,710). A red crosshair is
+  one flat colour, HSV (178,205,226), about 70 px across, 1029-1157 px at any
+  spin angle; the worst cell without one has 245 px (HP bar). A loose red test
+  matches about 8,000 px of a bare dirt cell.
+- Gold, from one owner JPEG only: a ring of 69 x 60 px on the cell centre, hue
+  about 17-22 (the red ones measure about 70 x 70 px in the owner's other JPEG).
+  Very likely the gold crosshair; not confirmed by the owner, no PNG frame yet.
+- The speed-mod counter read 381e3 at 17:23 and 382e3 at 17:38 and 17:40.
+  **Inference:** banked speed-mod attacks, so digs run at 2 hits/s; to be
+  checked by counting stamina per second.
+- Not checked: whether the mine itself keeps going while a menu page is open.
+  Only the bot's own actions certainly stop.
+- `tools/digsite_record.py` saves every new `/api/screenshot` frame (one per
+  0.43 s, also while the bot is paused) for up to 15 min. Read only.
+
 **The card levels `arch_read` saves are labelled wrongly since the row grew
 (open, found 2026-12-26).** `read_cards` names cards by position (`CARD_X`,
 `CARD_NAMES` in `features/archaeology.py`), but the row now holds 15 cards:

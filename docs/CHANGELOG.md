@@ -79,6 +79,21 @@ Local, unversioned changes (`config/user_workflows.json`,
   for `scroll_top` as a first-class step. The step is still worth having;
   this change means a plan run no longer depends on anyone remembering it.
 
+### Archaeology: crosshair detector and frame recorder (nothing uses them yet)
+
+* **Problem.** Owner request 2026-12-26: tap the Digsite's crosshairs during a
+  deep push. Whether such a tap costs stamina is unknown and decides whether
+  that is worth anything, so only the parts that do not tap are built.
+* **Change.** `features/arch_crosshairs.py` finds red crosshairs on one frame
+  and returns nothing unless the same frame proves the Digsite tab
+  (`banked_seconds_tpl.png`). `tools/digsite_record.py` records the screen read
+  only for the hand test. No bot code imports the detector: no behaviour
+  change, no setting, no restart needed.
+* **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
+  tests.test_digsite_record tests.test_archaeology`; the recorder saved 17
+  frames in 6 s from the live dashboard.
+* **Unverified.** Gold crosshairs (disabled, no PNG sample), the stamina cost,
+  and detection on more than three recorded frames.
 
 ### CI runs on pushes to `main` only, and on PRs
 
