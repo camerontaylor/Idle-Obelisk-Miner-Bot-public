@@ -12,6 +12,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### `run_review` prefers the tracked peak in both directions, and no longer names a cause
+
+- **Problem 1, an incoherent asymmetry.** The invariant check added an hour
+  earlier used run_tracker's continuous peak only when it *contradicted* the
+  sample downward, and ignored it when it was higher. Either that figure is
+  authoritative or it is not. Because the periodic sample reads 1-2 levels low
+  in the ordinary case, this understated the level-up rate on most runs: the
+  02:33 run reported 82 level-ups = 8.86/min where the tracked peak gives 85 =
+  9.19/min, and the 02:12 run 86 = 8.40/min where it gives 89 = 8.70/min.
+- **Problem 2, a cause asserted without evidence.** The line read "sampled
+  value rejected as a misread". Across ten runs the gap was +11 once and **+1**
+  once, and for the +1 the sample sat 41 s before the prestige rather than at
+  the boundary, so it is not the documented seam effect either -- run_tracker
+  missing a final level fits it equally well. Which reader is wrong is not
+  established.
+- **Change:** `tracked` is now used whenever present, in both directions. The
+  flag reads `best sampled 197 EXCEEDS tracked 186 by 11 -- impossible, so one
+  reader is wrong`, printing the size so an off-by-one is distinguishable from
+  a wild value, and naming no cause. Where no `[RUN]` line is in range the
+  sampled value stands, labelled `(a floor; no [RUN] line in range)`.
+- **A second violation came to light:** run 01:36 had sampled 187 against
+  tracked 186, unnoticed until the check was applied to ten runs rather than
+  one. Two of ten runs violate the invariant, not one of eight.
+- **Verified:** 10 tests pass; mutation-checked by restoring the asymmetry and
+  by re-asserting a cause, each failing a test. The loop was **ended on a
+  passing run** with the implementation confirmed present, after the earlier
+  commit tonight that shipped tests without code.
+
 ### `run_review` enforces that a sampled peak cannot exceed the tracked one
 
 - **Problem:** `best sampled level` is the maximum of periodic `level` samples;
@@ -22,10 +50,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   logged**, and `best - 100` turned 86 level-ups into 97, recording a
   below-average run (7.85/min) as an above-average one (8.86/min).
 - **How it was caught, and why that is the problem:** by comparing the two
-  numbers by hand at 02:40. The two sources agreed exactly on seven of the
-  eight most recent runs and diverged only on this one, which is what
-  identified the 197 as the error rather than the peak. That comparison lived
-  in one agent's head.
+  numbers by hand at 02:40. That comparison lived in one agent's head.
+  **Correction (02:55):** the supporting claim first published here -- "the two
+  sources agreed exactly on seven of the eight most recent runs" -- was wrong.
+  It came from reading two lists side by side without pairing each run to the
+  `[RUN]` line that closed it, which is offset by one. Paired correctly, the
+  sampled and tracked peaks differ on four of eight runs, in both directions.
+  The conclusion about the 197 never rested on that count: it violates an exact
+  invariant on its own. But the count was cited as evidence and was not
+  evidence.
 - **Change:** `run_review` now parses the `[RUN]` line into a `run_best` event
   and, when the sample exceeds it, prints `best sampled N EXCEEDS tracked M --
   sampled value rejected as a misread` and uses the tracked peak for every
