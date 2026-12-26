@@ -799,6 +799,16 @@ class DryRun(ProbeTestCase):
             {"type": "capture", "name": "after"}]))
         self.assertFalse(any("no expect" in w["text"] for w in result["warnings"]))
 
+        # The capture after the next goto shows another page, not this tap.
+        result = ap.dry_run(self.job([
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": self.cards_ref, "rect": self.SECTION},
+                     why="last tap here"),
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "elsewhere"}]))
+        self.assertTrue(result["valid"], result["problems"])
+        self.assertFalse(any("no expect" in w["text"] for w in result["warnings"]))
+
         result = ap.dry_run(self.job([
             {"type": "goto", "page": "cards"},
             self.tap(at=[450, 800], why="bare point")]))
