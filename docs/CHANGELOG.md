@@ -54,6 +54,248 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: 351 tests pass (263 agent jobs, 79 probe, 9 list motion); each rule was reverted
   once and a test failed. Not run live.
 
+### Correction: the prestige tail is mostly fixed workflow execution, not check lag (docs)
+
+- **What was claimed earlier tonight:** every run ends ~1.2 min after its
+  target level is reached, that the shortfall "is one `auto_prestige`
+  interval", and that halving `every_s` to 30 would recover 35-40 s per run,
+  about 7% more cycles per hour.
+- **What is actually true:** the `prestige` workflow takes a near-constant
+  **45 s** (42-48 s, median 45, n=10) from `[WF:prestige] starting` to the next
+  `[RUN]`, and no timer affects it. On the 02:42 run the best level was reached
+  at 02:49:43 and the check fired DUE at 02:49:51 -- **8 s** of lag -- with the
+  other 46 s being execution. The ~72 s tail is ~45 s fixed plus ~27 s of check
+  lag, so halving `every_s` recovers perhaps 15 s, about **3%**.
+- **Why the error was easy to make and hard to see:** the realised check gap
+  (median 70 s) and the mean hindsight shortfall (~72 s) are nearly equal, so
+  "the shortfall is one check interval" fits the aggregate perfectly. So does
+  "45 s fixed plus half an interval". Only the per-run decomposition
+  distinguishes them, and the aggregate match is what made the wrong one look
+  established.
+- **Corrected before the owner acted on it;** the proposal in
+  `docs/DEVELOPMENT_NOTES.md` now carries the real figure, and the watcher was
+  told to replace the 7%.
+
+### `run_review` prefers the tracked peak in both directions, and no longer names a cause
+
+- **Problem 1, an incoherent asymmetry.** The invariant check added an hour
+  earlier used run_tracker's continuous peak only when it *contradicted* the
+  sample downward, and ignored it when it was higher. Either that figure is
+  authoritative or it is not. Because the periodic sample reads 1-2 levels low
+  in the ordinary case, this understated the level-up rate on most runs: the
+  02:33 run reported 82 level-ups = 8.86/min where the tracked peak gives 85 =
+  9.19/min, and the 02:12 run 86 = 8.40/min where it gives 89 = 8.70/min.
+- **Problem 2, a cause asserted without evidence.** The line read "sampled
+  value rejected as a misread". Across ten runs the gap was +11 once and **+1**
+  once, and for the +1 the sample sat 41 s before the prestige rather than at
+  the boundary, so it is not the documented seam effect either -- run_tracker
+  missing a final level fits it equally well. Which reader is wrong is not
+  established.
+- **Change:** `tracked` is now used whenever present, in both directions. The
+  flag reads `best sampled 197 EXCEEDS tracked 186 by 11 -- impossible, so one
+  reader is wrong`, printing the size so an off-by-one is distinguishable from
+  a wild value, and naming no cause. Where no `[RUN]` line is in range the
+  sampled value stands, labelled `(a floor; no [RUN] line in range)`.
+- **A second violation came to light:** run 01:36 had sampled 187 against
+  tracked 186, unnoticed until the check was applied to ten runs rather than
+  one. Two of ten runs violate the invariant, not one of eight.
+- **Verified:** 10 tests pass; mutation-checked by restoring the asymmetry and
+  by re-asserting a cause, each failing a test. The loop was **ended on a
+  passing run** with the implementation confirmed present, after the earlier
+  commit tonight that shipped tests without code.
+
+### `run_review` enforces that a sampled peak cannot exceed the tracked one
+
+- **Problem:** `best sampled level` is the maximum of periodic `level` samples;
+  `[RUN] previous run: best level N` is run_tracker's continuously maintained
+  figure. The sample can only be lower, and the file already said so in a
+  comment -- but nothing checked it. On 2026-12-27 02:32:32 the HUD reader
+  returned **197** against a tracked **186** with **no `[LEVEL]` failure
+  logged**, and `best - 100` turned 86 level-ups into 97, recording a
+  below-average run (7.85/min) as an above-average one (8.86/min).
+- **How it was caught, and why that is the problem:** by comparing the two
+  numbers by hand at 02:40. That comparison lived in one agent's head.
+  **Correction (02:55):** the supporting claim first published here -- "the two
+  sources agreed exactly on seven of the eight most recent runs" -- was wrong.
+  It came from reading two lists side by side without pairing each run to the
+  `[RUN]` line that closed it, which is offset by one. Paired correctly, the
+  sampled and tracked peaks differ on four of eight runs, in both directions.
+  The conclusion about the 197 never rested on that count: it violates an exact
+  invariant on its own. But the count was cited as evidence and was not
+  evidence.
+- **Change:** `run_review` now parses the `[RUN]` line into a `run_best` event
+  and, when the sample exceeds it, prints `best sampled N EXCEEDS tracked M --
+  sampled value rejected as a misread` and uses the tracked peak for every
+  derived figure. This is an exact invariant, not a tuned outlier threshold:
+  it is calibrated to no particular value and would have fired unattended.
+- **Deliberately not silent.** The rejected value is what points at the cause --
+  this misread sat behind a 2.7 minute hole in a roughly 1/min sample series,
+  and swapping the number quietly would have hidden that.
+- **Deliberately not a change to `detect_level`.** A confident wrong HUD read
+  with no logged failure is worth fixing at the reader, but that is one
+  instance in that reader, and every wrong mechanism proposed tonight began
+  with one instance.
+- **Verified:** live, both directions -- fires on the 02:22 run (197 vs 186,
+  level-ups corrected 97 -> 86, 8.86 -> 7.85/min) and silent on 01:52, 02:02
+  and 02:12. Five tests in `tests.test_run_review` (reject, usual case silent,
+  equality not a rejection, no tracked value degrades gracefully, a tracked
+  value from another run is not used), mutation-checked four ways: disabling
+  the comparison, using `>=`, dropping the t1 window, and substituting
+  silently each fail a test. 10 tests pass.
+
+### "a correlation of zero rules out a monotone effect" was itself an over-claim (docs)
+
+- **Problem:** CodeRabbit on PR #225 flagged the companion rule in
+  `docs/DEVELOPMENT_NOTES.md`: with 12-13 noisy runs, a genuinely monotone
+  relationship can still produce a near-zero sample correlation, so near-zero
+  `r` rules out nothing. The wording also contradicted the inverted-U example
+  it introduced, which exists precisely to show that low `r` hid real
+  structure.
+- **Change:** the rule now reads that a near-zero correlation is a failed
+  detection rather than a finding, and that arguing absence requires the effect
+  size bounded -- the slope with its units, shown to be smaller than the
+  hypothesised effect would require.
+- **Also corrected a conclusion that depended on it:** the Exp-equilibrium open
+  item now states why it is sound on its own terms. The hypothesised 13/min
+  drain would have removed ~1,520 charges over the 117 minutes measured,
+  against an observed net of -131 and a total range of 427 -- excluded by more
+  than an order of magnitude. `r = +0.08` alone would not have carried it.
+- **Verified:** no other copy of the old wording remains in `docs/` or
+  `AGENTS.md`. Accepted as a correct review finding, not argued down.
+
+### "at the cap" in `run_review` was a running maximum reporting on itself
+
+- **Problem:** the Exp line read `at the cap N min`, where the cap came from
+  `max()` over every `bombs.exp` sample in the window
+  (`tools/run_review.py:272`) with 5 charges of slack. A run that *sets* the
+  maximum therefore reports time "at the cap" by construction, and the figure
+  cannot tell a real cap from the top of an oscillation. The estimate itself
+  rose 24916 -> 24931 between two reviews 10 minutes apart, which a real cap
+  cannot do.
+- **Why it mattered:** if Exp were genuinely capped, income would be discarded
+  and the bot should fire *more*. The metric was the only thing suggesting
+  that, and it was circular.
+- **Change:** the per-run line now reads `at the observed high`, and the
+  footer states how many samples reached it and whether that is evidence:
+  `(Exp observed high 24931, reached by 1 of 37 samples -- one touch of a
+  running maximum, NOT evidence of a cap)`. Three or more touches report a
+  plateau as plausible instead.
+- **Verified:** live output shows 1 of 37 samples, so no cap is binding --
+  consistent with the stock sitting in equilibrium (slope +0.24/min, r =
+  +0.08, mean 24,684 over 14 runs). Both verdict branches were exercised on
+  synthetic series: the live oscillating shape gives 1 touch and "NOT a cap",
+  a true plateau gives 6 and "cap plausible", and exactly 2 touches stays
+  conservative at "NOT a cap". 5 tests in `tests.test_run_review` pass.
+
+### Two run-statistics findings: a systematic prestige lag, and an Exp stock that only looks like it is draining (docs)
+
+- **Prestige lag, systematic.** `hindsight best` in the `[RUN]` line was 84-93%
+  on 14 of 14 runs (mean ~88%): every run continues ~1.2 min after its target
+  level is reached. Measured cause: `prestige_check` is a step inside
+  `auto_prestige` (`every_s: 60`), whose realised gaps were median 70 s / mean
+  83 s because `_next_due` is computed at completion. The shortfall is one
+  interval. `every_s: 30` would recover ~35-40 s per 8.6 min run (~7% more
+  cycles/h) against twice the level reads. **Not deployed** -- the owner has
+  moved three prestige knobs in two days and this is their weighting to set;
+  recorded in `docs/DEVELOPMENT_NOTES.md` as a proposal.
+- **Exp stock is not draining.** `gained` is derived (`end - start + fired`),
+  so a run can read `fired ~316, gained ~0`. Two adjacent runs implied a
+  13/min drain and exhaustion in ~31 h. Over all 14 runs the slope is
+  +0.24/min, r = +0.08, mean 24,684, range 24,489-24,916, stdev 116 -- an
+  equilibrium. The two-point form of the grouping error already recorded under
+  "correlate before grouping".
+- **Checked and clear:** `min_run_s` is 300 since the owner's 2026-12-26
+  change and runs are 8.4-10.3 min, so the 5-minute floor they asked to be
+  told about is not binding.
+- **Verified:** figures from `tools/run_review.py` and the `[RUN]` lines of
+  bot.log 00:15-02:12; cadence from the `[WF] prestige_check` gaps; no bot
+  change made, so nothing to verify live.
+
+### The CHANGELOG marker check missed one of the six marker forms (docs)
+
+- **Problem:** `AGENTS.md` told everyone to end a CHANGELOG resolution with
+  `grep -n '^<<<<<<<\|^=======$\|^>>>>>>>\|^|||||||'`. A recursive merge with
+  two merge bases builds a virtual ancestor and writes **nine**-character
+  markers for conflicts inside it. Three of the four alternatives are
+  unanchored at the end and match those anyway; `^=======$` is not, so
+  `=========` is the single form that escapes the documented check.
+- **Found:** resolving `fork/runtime` into `backport/runtime-to-main` on
+  2026-12-27 produced `<<<<<<<<< Temporary merge branch 1`, `|||||||||
+  46dc1cf9` and `=========` in `docs/CHANGELOG.md`. The documented grep
+  returned 7 of the 8 marker lines and would have passed the file with
+  `=========` still in it -- the same way four `>>>>>>>` lines reached `main`
+  on 2026-12-25.
+- **Change:** the documented check is now
+  `grep -nE '^(<{7}|={7}|>{7}|\|{7})' docs/CHANGELOG.md`, which matches seven
+  **or more** of each character.
+- **Verified:** on a probe file containing all six marker forms, the old
+  pattern matches 7 lines and the new one 8. Markdown setext headings would
+  be a false positive, but this file uses ATX (`##`) headings only.
+
+### `run_review` says when another agent held the lock during a run
+
+- **Problem:** `tools/run_review.py` reported contracts, gold and levels but
+  not who else held `state.ingame_action_lock`, so a run disturbed by an agent
+  job or a hand-run workflow looked identical to a clean one in the artefact
+  people actually read. Six of 21 runs on 2026-12-26/27 were disturbed and
+  nothing said so; two wrong conclusions were drawn from them and retracted,
+  and one disturbed run was quoted as clean three times.
+- **Change:** each run now prints `lock held by others: N s (k x slug) = P% of
+  the run -- NOT a clean sample` immediately under its header, before any
+  figure. Counts `agent_jobs` and any workflow run with the `manual` trigger.
+- **Verified:** against the live log, the line appears on exactly the three
+  known-disturbed runs with the hand-derived figures (00:44 15 s / 1 x
+  arch_read, 01:09 39 s / 2 x agent_jobs, 01:26 23 s / 1 x arch_read) and is
+  absent on 00:53, 01:01 and 01:18. Both outcomes were checked: a detector
+  that cannot stay quiet is not evidence. `tests/test_run_review.py` pins all
+  four cases (fires with the right share, stays silent, a span from the
+  previous run is not charged to this one, two slugs counted separately);
+  mutation-checked by dropping the `t0 < a` boundary, by always emitting, and
+  by dividing the share by the wrong denominator -- each fails a test.
+- **Why it matters beyond tidiness:** disturbed runs scored lower in both
+  conditions measured -- 12.83/min against 15.06 clean at prestige target 200,
+  and 16.12 against 23.74 at target 185. Same direction twice, so the lock
+  time has a real cost and these runs are not merely noisier.
+
+
+### Correlate before grouping: four false findings from two-group comparisons (docs)
+
+- **Problem:** gold spent per run on Buy All spans 5.7e12 to 1.4e14 at fixed
+  settings. At two to four runs per group the group means are mostly sampling
+  noise, so a banded table fabricates a monotone effect from almost any
+  partition. Four mechanisms were proposed and retired in one night this way,
+  including "gold income scales with depth, so short runs never reach the
+  high-income floors".
+- **Change:** `docs/DEVELOPMENT_NOTES.md` gained "Reading run statistics:
+  correlate before grouping" under Verification Methods -- the correlation
+  table, the worked example, and the rule.
+- **Verified:** computed over the 12 clean runs from `tools/run_review.py
+  --last 14` (the 23:20 run excluded, owner pause). r(floor, gold/h) = -0.16,
+  r(floor, gold per run) = +0.06, r(floor, gold per pass) = -0.09; the deepest
+  run of the night (floor 73) spent 9.0e12, second from the bottom. The two
+  relationships that are real need no grouping: r(minutes, contracts
+  surplus/min) = -0.89 and r(minutes, deepest floor) = +0.90.
+
+
+### Workflow timers are a `runtime` tweak, and the UI route freezes the set (docs)
+
+
+- **Problem:** the owner asked (2026-12-27) that workflow timers be simple to
+  change from the UI and from an agent tweak, and that the intent of the
+  `runtime` branch -- "rapid non-complicated changes that don't require a large
+  ritual. Like 120 vs 60" -- be written down. It was not.
+- **Change:** `AGENTS.md` now states that intent next to the two-branch rule,
+  and `docs/RELIABILITY.md` gained "Changing a workflow timer": the two routes,
+  why the commit route needs a restart rather than `reload_cfg`, and why the
+  dashboard editor's save is not yet the simple one.
+- **Verified:** read in `config/config_workflows.py:2381-2411` -- once
+  `config/user_workflows.json` exists, every slug in it is used verbatim and
+  only slugs *absent* from it are refilled from `RESTORED_WORKFLOWS`, so one
+  timer edit through `POST /api/config/workflows/full` shadows all shipped
+  definitions from then on. The file does not exist on the live bot.
+- **Open:** the narrow per-slug interval override that would make a timer change
+  reloadable without adopting the whole collection is not built.
+
 ### The Cards page heading read as "Archaeulugy"
 
 - The agent-jobs session dropped text search from `scroll_until` after testing
@@ -177,6 +419,61 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: 163 tests in `tests.test_archaeology` and `tests.test_arch_plan`,
   each fix revert-checked. Not yet run against a live read.
 
+
+### The buy no longer scrolls the Upgrades list for data
+
+- **Request.** Owner 2026-12-26 (~00:10): "remove the scrolls from the buy
+  entirely. When buy all is used they are redundant. And I think the upgrades
+  are in the stats export so data collection was supposed to be removed."
+- **Confirmed before changing anything.** `stats.regular_upgrades_array` (93
+  entries) is in `temp/stats_export/latest.json`, alongside
+  `gem_upgrades_array`, `challenge_upgrades_array` and
+  `stars_regular_upgrades_array`. The export needs no scrolling.
+- **Change.** `craft_and_buy`'s row-scan branch loses the `w2_rows_unread`
+  condition and keeps only `exp_bomb_gate_unmet`. With the live preset's
+  `bombs.exp.after_exp_gain = 0` no scan runs at all, so the buy cycle stops
+  spending ~8 s scrolling the Upgrades page.
+- **Why this is dormant rather than a landmine.** `econ.exp_gain_at_least`
+  returns True for a gate of 0 *without needing a reading* (`if n <= 0 or
+  _released: return True`), verified live, so a non-zero `after_exp_gain` brings
+  the scan back by itself. The 2026-12-26 regression this looks like was the
+  opposite case: a gate that waited for a reading nobody took, which fails SHUT
+  and cost ~45% of a run's PP/h.
+- **Accepted cost.** Without a mid-run scan the bot's own World 2 upgrade total
+  undercounts rows the game hides at their cap (~106 levels), because
+  `upgrade_rows` only counts such a row when an earlier scan in the same run saw
+  it. The `before_prestige` scan in the `prestige` workflow still runs. The
+  stats export is the accurate source.
+- **Verified.** `tests.test_upgrade_rows` 72 tests pass; the two tests that
+  pinned the old two-condition route were rewritten to the new intent, and both
+  were mutation-checked (restoring the old condition fails them). One of them,
+  `test_the_row_scan_is_not_reachable_only_through_the_exp_gain_gate`, asserted
+  the opposite of this change and was renamed rather than deleted, because it
+  encoded a decision the owner has now overridden. Needs a restart.
+
+
+### Craft All + Buy All every 1 minute (was 2)
+
+- **Request.** Owner 2026-12-26 (~23:50): "Reduce craft+buy all timer to 1m",
+  alongside lowering the prestige level.
+- **Change.** `config/config_workflows.py` `craft_and_buy` trigger `every_s`
+  120 -> 60.
+- **Cost, measured before the change.** A pass takes 9-27 s (seven samples from
+  `bot.log`), so the workflow now holds the action lock roughly 15-45% of the
+  time instead of 8-22%. That is deliberate: a run on 2026-12-26 that was paused
+  for 15 of its 17.4 minutes still produced 102 level-ups but only 876 contracts
+  and 14 pickaxe levels against the usual ~944 and ~60, so levels accrue without
+  the bot while contracts and upgrades do not. More menu time buys the scarce
+  output with the free one.
+- **Verified.** `tests.test_econ.EconStateTest.test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor`
+  and `tests.test_dashboard_state` pass, and the interval assertion was
+  mutation-checked (restoring 120 makes it fail). Needs a restart: a workflow
+  reload re-reads `config/user_workflows.json`, which does not exist here, and
+  otherwise falls back to the already-imported module.
+- **Note on the local test run.** `tests.test_econ` run on its own reports 8
+  failures in buy-all limits and sell-bar targets. They are present on the clean
+  merge without this change and CI is green on the same code, so they are an
+  isolation artefact of running that module alone, not a regression.
 
 ### Agent jobs: `scroll_top`, and `scroll_capture` says whether it started at the top
 

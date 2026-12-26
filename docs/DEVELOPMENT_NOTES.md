@@ -2068,6 +2068,69 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   11275, two 125m bars, grey and lavender icons), row 2 "Deepsea Vein Spawn
   Rate 2x" (500 gems, Glacialite + Twinklestone 85.2m each).
 
+### Reading run statistics: correlate before grouping (2026-12-27)
+
+Four false findings in one night shared a single shape -- a mechanism fitted to
+a comparison of two groups of runs, dead as soon as a middle band or a third
+variable arrived. The cause is measurable before any grouping is done. Gold
+spent per run on Buy All spans **5.7e12 to 1.4e14 at fixed settings**; with
+within-group variance that large and two to four runs per group, the group means
+are mostly sampling noise, so almost any partition yields a convincing monotone
+"effect" whose direction depends on which runs happened to land where.
+
+Worked example. Four level-200 runs against the two 6.1-minute runs gave "gold/h
+fell 2.3e14 -> 7.7e13 as the deepest floor fell 63 -> 48", with a plausible
+mechanism (gold income scales with depth). Across all 12 clean runs from
+`tools/run_review.py --last 14` (the 23:20 run excluded, the owner paused it):
+
+| relationship | r |
+| --- | --- |
+| minutes vs gold/h | -0.24 |
+| deepest floor vs gold/h | -0.16 |
+| deepest floor vs gold per run | +0.06 |
+| deepest floor vs gold per Buy All pass | -0.09 |
+| minutes vs contracts surplus/min | **-0.89** |
+| minutes vs deepest floor | **+0.90** |
+
+The two 6.1-minute runs were simply the two worst gold runs in the set, and the
+deepest run of the night (floor 73, 31.5 min) spent 9.0e12 -- second from the
+bottom. Adding one middle band (8.5-8.9 min, which turned out to have the
+highest gold/h of all) flipped the apparent direction.
+
+**The rule: correlate the quantity against the candidate driver across every
+run before grouping at all, and report the correlation rather than the group
+means.**
+
+**The companion rule: a near-zero linear correlation is a failed detection, not
+a finding.** It fails to establish a straight-line relationship, and that is
+all. It does not show there is no effect: not a curved one, and not even a
+monotone one, because 12 or 13 noisy runs have little power to detect a weak
+trend. To argue absence you need the effect size bounded, not `r` near zero --
+state the slope with its units and show that the hypothesised effect would have
+moved the data further than the observed range allows. Applied to the same gold column one run later, this one caught
+the first real structure in it. Sorted by deepest floor, all 13 runs trace an
+inverted U -- 9.8e13/h at floor 48, rising to 6.1e14-1.1e15/h at floor 54,
+falling to 1.2e14-4.2e14/h by floors 62-65, and collapsing to 1.7e13/h at floor
+73. A quadratic in floor gives R^2 0.32 against the linear fit's 0.06, peaking
+near floor 58. A symmetric peak produces near-zero linear correlation by
+construction, so "r = -0.16, therefore depth does not predict gold" was a
+statement about straight lines mistaken for a statement about the data.
+
+The two rules are the method together and each is misleading alone: the first
+says do not partition the data to find a relationship, the second says do not
+conclude absence from a straight-line test. Plot or sort by the candidate driver
+before concluding either way.
+
+Treat the peak itself as suggestive and nothing more: n=13 against 3 parameters,
+R^2 still only 0.32, and depth is confounded with run length (r = +0.90). The
+honest statement is that the gold column has a shape, not a driver. In
+particular, a quadratic fitted after the owner had already set the prestige
+target to 185 is not evidence that 185 was right. If r is near zero there is no effect to explain, and no mechanism
+should be proposed for it. Banded tables are for presenting a relationship once
+it is established, never for discovering one. Note which of the two robust
+relationships above survived without any favourable grouping: a real effect does
+not need one.
+
 ### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
 
 - Star buffs in the HUD buff column (2026-12-08, frame `tests/data/hud/star_gen_buff_active.png`):
@@ -3470,6 +3533,54 @@ grouped into tracks: tap on the first detection, retap a track still seen
   not been run live on this branch.
 
 ## Open Items
+
+- Every run ends about one `auto_prestige` interval after its target level is
+  already reached (measured 2026-12-27, **owner decision, not deployed**). The
+  `[RUN]` line's `hindsight best` shortfall is systematic, not noise: 14 of 14
+  runs that night realised 84-93% of it, mean ~88%, so each run continues
+  ~1.2 min past the point where its target level was reached. Cause measured
+  rather than guessed: `prestige_check` is a step inside the `auto_prestige`
+  workflow (`config/config_workflows.py`, order 70), which has `every_s: 60`;
+  realised gaps were median 70 s, mean 83 s, because `_next_due` is computed at
+  completion so `every_s` is a gap between passes, not a cadence. The ~72 s
+  shortfall is one interval. **Corrected 02:55, and the correction matters
+  before anyone acts on this:** that attributed the whole shortfall to the
+  check interval. It is not. Measured over 10 runs, the `prestige` workflow
+  itself (37 steps: selling, transmuting, pets) takes a near-constant **45 s**
+  (42-48 s, median 45) between `[WF:prestige] starting` and the next `[RUN]`,
+  and no timer change touches it. On the 02:42 run the best level was reached
+  at 02:49:43, the check fired DUE at 02:49:51 -- a lag of **8 s** -- and the
+  remaining 46 s was prestige execution. So the ~72 s mean tail is roughly 45 s
+  fixed execution plus ~27 s of check lag, and halving `every_s` to 30 would
+  recover perhaps 15 s per run, about **3%**, not the 7% first claimed.
+  The two stories both fit the aggregate -- a 70 s median check gap and a 72 s
+  mean shortfall look like the same quantity -- and only the per-run
+  decomposition separates them. The larger target is the 45 s itself, about
+  8-9% of all elapsed time at 7 runs/hour, but it is doing real work and is not
+  an overnight change.
+  Not changed, deliberately: the owner moved three prestige knobs in two days
+  (`at_level` 200 -> 190 -> 185, `min_run_s` 600 -> 300), so this is the
+  weighting they are actively steering; the tail minutes are not pure waste
+  because they still complete contracts, although r(minutes, contracts
+  surplus/min) = -0.89 says they are the least contract-productive minutes;
+  and prestige is the safety-critical path, where 7% does not justify
+  pre-empting the owner. Checked and clear while measuring this: `min_run_s`
+  is 300 and runs are 8.4-10.3 min, so the floor the owner asked to be told
+  about is not binding.
+
+- Exp bomb stock is in equilibrium, and adjacent runs will suggest otherwise
+  (2026-12-27). `[RUN]`'s `gained` is derived (`end - start + fired`), not
+  measured, so a run can report `fired ~316, gained ~0`. Two adjacent runs
+  implied a 13/min drain and exhaustion in ~31 h; across all 14 runs of the
+  night the slope is +0.24/min (r = +0.08) around a mean of 24,684 with range
+  24,489-24,916 and stdev 116. That conclusion rests on the effect size, not on
+  `r`: the hypothesised 13/min drain would have removed ~1,520 charges over the
+  117 minutes measured, against an observed net of -131 and a total range of
+  427, so the data excludes it by more than an order of magnitude. A near-zero
+  `r` alone would not have been enough -- see the companion rule under
+  "correlate before grouping". Read the series, never two runs: this is the
+  two-point form of the grouping error recorded under "Reading run statistics:
+  correlate before grouping".
 
 - Archaeology rows at stages 28 and 30 have no entry (live saturn,
   2026-12-25): the account reached highest stage 32, and two upgrade rows

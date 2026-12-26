@@ -250,6 +250,40 @@ dashboard exposes `pending`, `applied` or `error`, including an error message;
 logs distinguish the request from completion. **General settings still require
 a process restart.**
 
+## Changing a workflow timer
+
+Owner, 2026-12-27: "it should be simple to configure the timers for workflows,
+on the UI and from an agent tweak. That kind of tweak is the entire reason we
+have a 'runtime' branch." A timer change is a number, not a design decision, and
+it should not cost a PR, a CI wait or a review. There are two routes; they are
+not equivalent, and the difference is not about effort.
+
+**The route in use: a `runtime` commit.** Edit the workflow's `triggers` in
+`config/config_workflows.py`, commit to `runtime`, deploy, and PR it back to
+`main` afterwards. The shipped definitions stay the single source. This needs a
+**process restart, not `reload_cfg`**: `load_workflow_definitions()` reads
+`config/user_workflows.json`, and with no such file it falls back to the
+already-imported Python module, so a reload re-reads the same objects.
+
+**The dashboard editor route, and why it is not yet the simple one.** The
+workflow editor already has an `every_s` field per trigger, and `POST
+/api/config/workflows/full` plus *Reload* applies it without a restart. But that
+endpoint writes the **entire** collection to `config/user_workflows.json`, and
+from then on `load_workflow_definitions()` prefers the saved body for every slug
+it contains (`config/config_workflows.py:2388`). Only slugs absent from the file
+are refilled from `RESTORED_WORKFLOWS`. So one edit to one number freezes all
+~40 workflows against every future code-side change, silently: shipped step
+fixes, new watchers and retired steps stop arriving on this install. That file
+deliberately does not exist on the live bot, which is why a 120 -> 60 change went
+through a commit instead.
+
+**Open item.** The gap to close is a narrow override -- a per-slug interval map
+applied over the shipped definitions, writable from the UI and from
+`/api/config`, carrying no other workflow content -- so that a timer tweak is
+reloadable without adopting the whole collection. Until that exists, the
+`runtime` commit is the route, and it is still a small one: one line, one
+commit, one restart, no ritual.
+
 ## Stuck Guard (experiment, branch `exp/stuck-guard`)
 
 `core/stuck_guard.py` adapts AzurLaneAutoScript's click record and stuck
