@@ -358,6 +358,11 @@ def _dry_source_image(ref, frames, decode=True):
     return agent_jobs._capture_frame(ref, "", frames)
 
 
+def _under_banner(rect):
+    x1, y1, x2, y2 = screens.MENU_BANNER
+    return rect[0] < x2 and rect[2] > x1 and rect[1] < y2 and rect[3] > y1
+
+
 def _dry_run(job):
     """Check a job without queueing, writing or tapping anything.
 
@@ -480,6 +485,15 @@ def _dry_run(job):
                     "text": f"tap_named '{step['name']}' has no marker, so a dropped tap would go "
                             "unnoticed and the read_text after it could read another tab; "
                             "add a capture between them"})
+        looked = (step.get("expect") or {}).get("changed") or (
+            step["rect"] if kind == "read_text" else None)
+        if looked and _under_banner(looked):
+            risk = ("the banner coming or going counts as a change, so a dropped tap can pass"
+                    if step.get("expect") else "it can hide the text, which then reads as ?")
+            warnings.append({
+                "step": step_no,
+                "text": f"{looked} is partly under the new-floor banner {list(screens.MENU_BANNER)}: "
+                        f"{risk}"})
         if kind in ("tap", "tap_seen"):
             check_source(step_no, step)
             anchor = step.get("anchor")

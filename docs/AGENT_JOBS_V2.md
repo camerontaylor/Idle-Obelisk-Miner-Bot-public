@@ -383,7 +383,9 @@ it, and an exit path can be skipped by a failure or a yield.
   page known to answer elsewhere takes the default.
   **Built 2026-12-26, without a default region**: the default described above
   calls a working card tap dropped, so a tap without `expect` reports `effect:
-  "not checked"` instead. A change is 30 pixels or more, not a share of the
+  "not checked"` instead. **First live run 2026-12-26 23:38**
+  (`1226-2337-p23`): the tap worked, but the new-floor banner covers part of
+  the tooltip, so watch the part below y 306 (docs/AGENT_JOBS.md). A change is 30 pixels or more, not a share of the
   region: rare2 and rare3 differ in one digit, 0.05 % of the tooltip.
 - **`wait_until`** — a predicate plus timeout, sharing §4.5's predicates.
 - **`dismiss`** — `ui_nav.locate` never taps an unknown screen, so this is

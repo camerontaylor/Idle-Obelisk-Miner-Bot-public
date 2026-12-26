@@ -192,6 +192,19 @@ Local, unversioned changes (`config/user_workflows.json`,
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
 
+### Agent jobs: the new-floor banner could hide a dropped tap from `expect`
+
+- First live run of `tap`, `expect` and `--dry-run` (job `1226-2337-p23`, 23:38):
+  the first Archaeology card opened, checked by eye, gems unchanged, 13.8 s. An
+  ambiguous landmark was refused by the dry run.
+- Problem it showed: the documented `expect` region for a card tooltip lies partly
+  under the banner. With nothing tapped it changed by 8,700 to 31,800 px between
+  frames; 30 count as a change.
+- The docs and the skill now name `[40, 310, 870, 400]`, below the banner (0 px in
+  25 saved frames; the tap changed 30,962). `--dry-run` warns when an `expect` or
+  `read_text` region overlaps the banner. The run itself does not refuse it.
+- Not verified: the new region in a live job, and a tap that is really dropped.
+
 ### Agent jobs: a cancelled job no longer sends one more tap
 
 - Problem: cancel and the time limit were checked before a step looked for its
