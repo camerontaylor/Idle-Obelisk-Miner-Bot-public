@@ -10,7 +10,29 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-27
+
+### Workflow timers are a `runtime` tweak, and the UI route freezes the set (docs)
+
+
+- **Problem:** the owner asked (2026-12-27) that workflow timers be simple to
+  change from the UI and from an agent tweak, and that the intent of the
+  `runtime` branch -- "rapid non-complicated changes that don't require a large
+  ritual. Like 120 vs 60" -- be written down. It was not.
+- **Change:** `AGENTS.md` now states that intent next to the two-branch rule,
+  and `docs/RELIABILITY.md` gained "Changing a workflow timer": the two routes,
+  why the commit route needs a restart rather than `reload_cfg`, and why the
+  dashboard editor's save is not yet the simple one.
+- **Verified:** read in `config/config_workflows.py:2381-2411` -- once
+  `config/user_workflows.json` exists, every slug in it is used verbatim and
+  only slugs *absent* from it are refilled from `RESTORED_WORKFLOWS`, so one
+  timer edit through `POST /api/config/workflows/full` shadows all shipped
+  definitions from then on. The file does not exist on the live bot.
+- **Open:** the narrow per-slug interval override that would make a timer change
+  reloadable without adopting the whole collection is not built.
+
 ## 2026-12-26
+
 ### The buy no longer scrolls the Upgrades list for data
 
 - **Request.** Owner 2026-12-26 (~00:10): "remove the scrolls from the buy
