@@ -117,6 +117,9 @@ them. What was learned about the tiles:
   gilded on 2026-12-26 because its template held 326 pixels of background
   shading. `tools/cut_arch_cards.py` now leaves those out. If a card is still "not
   identified" after a level change, add that frame to the tool and cut again.
+- **The rule for any masked template:** cut from one sighting, it can hold
+  background that nobody sees until the thing changes its look. Leave out what
+  belongs to the background, and test the template on a state it was not cut from.
 - A new card needs one labelled frame in that tool, a new cut and a bot restart
   (the templates are cached).
 
@@ -129,14 +132,15 @@ them. What was learned about the tiles:
   the 12 strips in `tests/data/agent_jobs/thumb/`).
 - The thumb's top at the list's top (the page's `list_tops`): y 216 on the
   Archaeology Upgrades tab and the Challenges list, y 497 on the Archaeology
-  Idols tab, y 494 on Cards, y 445 on Contracts (its track starts below the
+  Idols tab, y 540 on Cards (the bar does not reach the edge of the list at 494; first
+  taken as 494 without a frame of the top, corrected after a live scan), y 445 on Contracts (its track starts below the
   page header, which the older `upgrade_rows.scroll_thumb` read as the bar).
   The Digsite tab draws no scrollbar at all.
 - The thumb is about 129 px high on the Archaeology Upgrades tab and 279 px on
   Idols, which tells an Upgrades list resting at y 497 from the top of Idols.
 - At the top the bar is clipped, so its top reaches the edge slightly before
   its bottom stops moving; reading the top alone confirms early.
-- 6 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
+- 4 of 16 saved `scroll_capture` starts (six fast drags) began below the top,
   and nothing recorded it.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)

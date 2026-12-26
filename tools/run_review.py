@@ -37,6 +37,16 @@ EVENTS = (
     ("super", re.compile(r"\[CATCH\] super-star candidate")),
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
+# Lock time that is NOT the bot's own automatic play: an agent job, or any
+# workflow someone ran by hand. Both hold `state.ingame_action_lock`, so the
+# mine is idle for their duration and the run's contracts and gold are
+# depressed. Measured 2026-12-27: disturbed runs averaged 12.83/min against
+# 15.06 clean at prestige target 200, and 16.12 against 23.74 at target 185 --
+# the same direction in two conditions, so this is a real cost and not noise.
+# It was invisible here until then, which is why half of one night's samples
+# were quietly contaminated.
+WF_START = re.compile(r"\[WF:(\w+)\] starting \(\d+ step\(s\), (\w+)\)")
+WF_DONE = re.compile(r"\[WF:(\w+)\] completed")
 EXP_CAP_SLACK = 5   # charges below the highest count seen that still count as "at the cap"
 # Owner 2026-12-26: "the contracts XP is (contract count - 750), so anything
 # beyond that can get a 'per minute' as a target". The first 750 completions
@@ -77,14 +87,50 @@ def log_events(log_path, since, tail_bytes=20_000_000):
             m = LINE_TS.match(line)
             if not m:
                 continue
+            ts = _ts(m.group(1))
+            w = WF_START.search(line)
+            if w and (w.group(2) == "manual" or w.group(1) == "agent_jobs"):
+                if ts >= since:
+                    out.append((ts, "lock_start", w.group(1)))
+                continue
+            w = WF_DONE.search(line)
+            if w and ts >= since:
+                out.append((ts, "lock_done", w.group(1)))
+                continue
             for kind, rx in EVENTS:
                 e = rx.search(line)
                 if e:
-                    ts = _ts(m.group(1))
                     if ts >= since:
                         out.append((ts, kind, e.group(1) if e.groups() else None))
                     break
     return out
+
+
+def foreign_lock(events, t0, t1):
+    """["  lock held by others: ..."] for agent jobs and hand-run workflows.
+
+    Pairs each `lock_start` with the next `completed` of the same slug. A run
+    with any of these is not a sample at constant conditions: exclude it, or
+    say so. Decide that from this line before reading the figures below it,
+    not after one of them looks odd -- the exclusion criterion has to be fixed
+    before the value is known, or it only ever removes inconvenient points."""
+    open_, spans = {}, []
+    for ts, kind, slug in events:
+        if kind == "lock_start":
+            open_[slug] = ts
+        elif kind == "lock_done" and slug in open_:
+            spans.append((slug, open_.pop(slug), ts))
+    spans = [(s, a, b) for s, a, b in spans if t0 < a <= t1]
+    if not spans:
+        return []
+    total = sum(b - a for _, a, b in spans)
+    by = defaultdict(int)
+    for s, _, _ in spans:
+        by[s] += 1
+    what = ", ".join(f"{n} x {s}" for s, n in sorted(by.items()))
+    share = total / max(1e-9, t1 - t0)
+    return [f"  lock held by others: {total:.0f} s ({what}) = {share:.1%} of the run"
+            f" -- NOT a clean sample"]
 
 
 def star_summary(events, fire, t0, t1):
@@ -166,6 +212,7 @@ def review(data, t0, t1, mode, cap, events=()):
     out = [f"run {datetime.fromtimestamp(t0):%m-%d %H:%M} ({mode or '?'}): {minutes:.1f} min, "
            f"best sampled level {best:.0f} (a floor; see [RUN] for the peak)"
            if best else f"run {datetime.fromtimestamp(t0):%m-%d %H:%M}: no level readings"]
+    out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")
     marks = []

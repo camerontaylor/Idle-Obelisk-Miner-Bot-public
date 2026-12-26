@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### `run_review` says when another agent held the lock during a run
+
+- **Problem:** `tools/run_review.py` reported contracts, gold and levels but
+  not who else held `state.ingame_action_lock`, so a run disturbed by an agent
+  job or a hand-run workflow looked identical to a clean one in the artefact
+  people actually read. Six of 21 runs on 2026-12-26/27 were disturbed and
+  nothing said so; two wrong conclusions were drawn from them and retracted,
+  and one disturbed run was quoted as clean three times.
+- **Change:** each run now prints `lock held by others: N s (k x slug) = P% of
+  the run -- NOT a clean sample` immediately under its header, before any
+  figure. Counts `agent_jobs` and any workflow run with the `manual` trigger.
+- **Verified:** against the live log, the line appears on exactly the three
+  known-disturbed runs with the hand-derived figures (00:44 15 s / 1 x
+  arch_read, 01:09 39 s / 2 x agent_jobs, 01:26 23 s / 1 x arch_read) and is
+  absent on 00:53, 01:01 and 01:18. Both outcomes were checked: a detector
+  that cannot stay quiet is not evidence.
+- **Why it matters beyond tidiness:** disturbed runs scored lower in both
+  conditions measured -- 12.83/min against 15.06 clean at prestige target 200,
+  and 16.12 against 23.74 at target 185. Same direction twice, so the lock
+  time has a real cost and these runs are not merely noisier.
+
+
 ### Correlate before grouping: four false findings from two-group comparisons (docs)
 
 - **Problem:** gold spent per run on Buy All spans 5.7e12 to 1.4e14 at fixed
@@ -49,6 +71,19 @@ Local, unversioned changes (`config/user_workflows.json`,
   definitions from then on. The file does not exist on the live bot.
 - **Open:** the narrow per-slug interval override that would make a timer change
   reloadable without adopting the whole collection is not built.
+
+### Agent jobs: the top of the Cards list is known, and a list that does not move ends the drag
+
+- First live scans of `scroll_capture` with the scrollbar (2026-12-27 01:12).
+  Contracts: top confirmed after one drag, 8.6 s of lock in all. Cards: 16 drags at
+  the top without a confirmation, 31.7 s of lock.
+- Cause: the Cards top was set to y 494, the edge of the list, without a frame that
+  showed it. The bar stops at 540. `scroll_top` could never succeed on Cards.
+- `list_tops` for Cards is 540. Three drags that do not move the bar now end the
+  search (`why: "not moving"`), so a wrong value costs seconds, not half a minute.
+- Verified: unit tests, and the frames of that scan. Needs a bot restart; not run
+  live.
+
 
 ### Archaeology cards stay readable after they are gilded
 
@@ -197,7 +232,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Agent jobs: `scroll_top`, and `scroll_capture` says whether it started at the top
 
 - **Problem.** `scroll_capture` promised to start at the top with six fast
-  drags. Measured on 16 saved scans: 6 began below the top, and nothing said
+  drags. Measured on 16 saved scans: 4 (first counted as 6) began below the top, and nothing said
   so. A list left scrolled down breaks readers that expect its top.
 - **Change.** New step `scroll_top`: slow drags (1000 px, 900 ms, 0.6 s
   settle) toward the top, at most 16, confirming with the scrollbar thumb
