@@ -309,9 +309,26 @@ def review(data, t0, t1, mode, cap, events=()):
     if first:
         lv = next((v for ts, v in reversed(levels) if ts <= first), None)
         fl = next((v for ts, v in reversed(floors) if ts <= first), None)
-        on = sum(1 for _, v in fire if v == "exp") / max(1, len(fire))
+        # Count the percentage over READ checks, not over all of them. "unknown"
+        # is the reader's marker for having failed to identify the armed bomb,
+        # not an observation that the bomb was something other than Exp, so
+        # putting it in the denominator asserts a fact the data never carried.
+        # This is exclusion on provenance, not the exclusion-on-value the Exp
+        # comment above forbids: the sample is dropped because of how it was
+        # produced, whatever it says.
+        #
+        # It mattered at this sample size. On 2026-12-27 three consecutive runs
+        # read 75%, 67% and 75% against a prior ~86%, which looked like a
+        # regression at the 03:58 restart and was investigated as one; the
+        # 04:15 run was exp 6 / plenty 1 / unknown 1, so the headline moved 11
+        # points on one failed read out of eight. Print the unknowns and the
+        # denominator so a small n cannot masquerade as a trend again.
+        read = [v for _, v in fire if v != "unknown"]
+        unknown = len(fire) - len(read)
+        on = sum(1 for v in read if v == "exp") / max(1, len(read))
+        note = f" ({unknown} unread)" if unknown else ""
         out.append(f"  Exp Bomb first on auto-fire at {(first - t0) / 60:.0f} min (level {lv or '?'}, "
-                   f"floor {fl or '?'}); on in {on:.0%} of the checks")
+                   f"floor {fl or '?'}); on in {on:.0%} of {len(read)} read checks{note}")
     contracts = [_num(v) for _, v in within("contracts_completed")]
     contracts = [c for c in contracts if c is not None]
     if contracts:
