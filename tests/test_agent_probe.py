@@ -850,6 +850,21 @@ class DryRun(ProbeTestCase):
         self.assertEqual([p["step"] for p in result["problems"]], [3])
         self.assertIn("no capture", result["problems"][0]["text"])
 
+    def test_a_region_under_the_floor_banner_warns(self):
+        def warned(step):
+            result = ap.dry_run(self.job([{"type": "goto", "page": "cards"}, step]))
+            self.assertTrue(result["valid"], result["problems"])
+            return [w["text"] for w in result["warnings"] if "new-floor banner" in w["text"]]
+
+        for rect, expected in (([40, 170, 870, 410], 1), ([40, 310, 870, 400], 0), ([340, 170, 870, 410], 0)):
+            with self.subTest(rect=rect):
+                texts = warned(self.tap(at=[450, 800], expect={"changed": rect}))
+                self.assertEqual(len(texts), expected)
+                self.assertTrue(all("dropped tap can pass" in t for t in texts))
+                texts = warned({"type": "read_text", "rect": rect})
+                self.assertEqual(len(texts), expected)
+                self.assertTrue(all("reads as ?" in t for t in texts))
+
     def test_a_named_tap_without_a_marker_warns_before_a_read(self):
         read = {"type": "read_text", "rect": [184, 329, 636, 449]}
         shot = {"type": "capture", "name": "tab"}

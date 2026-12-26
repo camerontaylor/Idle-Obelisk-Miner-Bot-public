@@ -1535,6 +1535,22 @@ class TapExpect(JobTestCase):
         self.assertEqual(len(refused), 1)
         self.assertTrue(Path(refused[0]["path"]).is_file())
 
+    def test_the_floor_banner_is_no_effect_below_it(self):
+        """A dropped tap while the banner appears: the whole tooltip panel calls
+        it a change (why the docs name the part below), that part does not."""
+        banner = self.section.copy()
+        banner[100:310, 0:340] = frame("agent_jobs/floor_banner_menu_f16.png")
+        below = [40, 310, 870, 400]
+        for rect, shown, effect in ((self.TOOLTIP_RECT, banner, "changed"), (below, banner, "none"),
+                                    (below, self.leg2, "changed")):
+            with self.subTest(rect=rect, effect=effect):
+                record = self.run_with(
+                    [{"type": "goto", "page": "cards"},
+                     self.tap(at=[450, 800], expect=self.expect(changed=rect))],
+                    SwitchGame([self.section], {(450, 800): {"frames": [shown]}}))
+                self.assertEqual(record["results"][0]["effect"], effect)
+        self.assertLessEqual(screens.MENU_BANNER[3], below[1])
+
     def test_a_change_outside_the_region_only_is_none(self):
         after = self.section.copy()
         after[1000:1060, 100:160] = (0, 0, 255)
