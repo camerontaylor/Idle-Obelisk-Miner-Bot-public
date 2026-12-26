@@ -10,6 +10,23 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-27
+### Archaeology cards stay readable after they are gilded
+
+- Problem: Epic II was gilded on 2026-12-26 and `arch_read` reported "card 11: not
+  identified (nearest epic2 0.69)". Its template had only been cut from the silver
+  card, and 326 of its 1,052 pixels were background shading, which gilding turns
+  brown. Every card seen at one level only had the same fault.
+- `tools/cut_arch_cards.py` leaves out pixels in the level's background colours
+  and pixels that differ between two sightings. All 15 templates are cut again.
+- `CARD_MIN_SCORE` 0.76 -> 0.79, the middle of the new gap (held out: right at
+  least 0.827, wrong at most 0.758). The limit was not lowered to admit the card.
+- Known cost: without a Leg II template, Leg I and Leg II are both reported instead
+  of one. No card gets a wrong name.
+- Verified: a template cut from silver alone reads the gold card at 1.000. All 24
+  saved live captures that show the whole section read without a failure. Needs a
+  bot restart (templates are cached); not run live.
+
 ## 2026-12-26
 ### The `[RUN]` line said "at prestige" for readings taken in an earlier run
 
@@ -90,8 +107,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `end_of_list: false` and no duplicate frame.
 - **Behaviour change** for existing jobs: a scan that used to stop with
   `end_of_list: true` on the Archaeology Upgrades list now says false.
-- **Verified.** The reader was right on all 158 saved frames of the four pages
-  with a track. `tests.test_agent_jobs` (Scrollbar, ScrollTop,
+- **Verified.** On 162 saved frames of the four pages with a track the reader found
+  the bar in all 158 list frames and none on the four Digsite frames. `tests.test_agent_jobs` (Scrollbar, ScrollTop,
   ScrollTopValidation, Cli); each rule was reverted in a copy and its test
   failed. Offline only, on the saved strips in `tests/data/agent_jobs/thumb/`;
   needs a bot restart. Not yet run live.
