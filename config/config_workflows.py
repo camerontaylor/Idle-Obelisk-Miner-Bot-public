@@ -2265,8 +2265,28 @@ WORKER_AUTO_SEEDS = {
 # workflows added after a collection was last saved, which would otherwise
 # never reach an existing install (review of PR #157). Their Auto switch
 # still comes from the saved choice, and a saved definition is left alone.
-# web/static/js/dashboard-workflow-editor-core.js mirrors this set.
-RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs")
+# web/static/js/dashboard-workflow-editor-core.js mirrors this set, and
+# tests/test_dashboard_editors.cjs compares the two as sets.
+#
+# Two reasons to be in here, because 30 of the 35 shipped workflows are
+# deliberately NOT:
+#   1. The bot's own plumbing. `agent_jobs`, `star_levels` and `arch_apply` are
+#      machinery that other code and other agents submit work to, so an install
+#      missing them has a broken mechanism rather than a changed strategy.
+#   2. Shipped after a collection was last saved. `arch_crosshairs` is run only
+#      by hand, so by (1) alone it would not qualify - but an install that never
+#      receives it cannot offer the owner the choice at all.
+# What does NOT qualify is an owner's play choice: somebody who deletes
+# `prestige` or `craft_and_buy` means it and must not have it come back.
+# Adding a workflow here means adding it to the dashboard mirror too.
+#
+# `agent_jobs` and `star_levels` were missing until 2026-12-26 (found by a crq
+# review of PR #159's branch). On the live saturn bot config/user_workflows.json
+# does not exist, so the restore path never runs and all 35 workflows come from
+# the shipped defaults: the fault was latent there, and would have appeared the
+# first time anyone saved a workflow collection from the dashboard.
+RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs",
+                                                 "agent_jobs", "star_levels")
 
 
 def max_if_depth():

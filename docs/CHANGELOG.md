@@ -28,6 +28,44 @@ Local, unversioned changes (`config/user_workflows.json`,
   recorded frames; leaving out the clearing, or reusing an older frame, each
   turns a test red. No live job yet. Needs a bot restart.
 
+### `agent_jobs` and `star_levels` are restored on an install with a saved collection
+
+* **Problem.** `load_workflow_definitions` puts back only the slugs listed in
+  `RESTORED_WORKFLOWS`. A workflow missing from it never reaches an install
+  whose `config/user_workflows.json` predates the workflow, so the feature that
+  submits work to it has no engine to submit to. `agent_jobs` and `star_levels`
+  were both missing (found by a crq review of PR #159's branch).
+* **Latent, not live.** The saturn bot has no `config/user_workflows.json`, so
+  the restore path never runs there and all 35 workflows come from the shipped
+  defaults. It would have appeared the first time anyone saved a workflow
+  collection from the dashboard.
+* **Change.** Both slugs added to `RESTORED_WORKFLOWS` and to the dashboard
+  mirror `WFE_RESTORED_WORKFLOWS`. The comment now records the criterion,
+  because 30 of the 35 shipped workflows are deliberately not restored and a
+  blanket rule would be wrong: an owner who deletes `prestige` means it. The
+  line is the bot's own plumbing against the owner's play choices.
+* **Verified.** `tests.test_config_safety tests.test_arch_plan` -> 124 OK, and
+  the two lists compared as sets outside the suite: both are the same seven
+  slugs, all of them shipped.
+* **No new test, deliberately.** `tests/test_dashboard_editors.cjs` already
+  compares the two lists as sets - which is exactly why both were wrong in the
+  same way and passed. It checks consistency, not completeness. A completeness
+  test needs an explicit list of the 30 workflows that must *not* be restored,
+  which is a ledger rather than a fix.
+* **Rebased onto PR #193**, which added `arch_crosshairs` to the same tuple.
+  Resolving that conflict improved the comment: `arch_crosshairs` is run only
+  by hand and so does not meet the "plumbing other code depends on" criterion,
+  but it still belongs in the tuple under the original second reason - a
+  workflow shipped after a collection was saved never reaches the install at
+  all, so the owner cannot even choose to run it. The comment now states both
+  reasons instead of only the first.
+* **Unverified / worth knowing.** Three tests in `test_dashboard_editors.cjs`,
+  including that set comparison, do not run on saturn: they shell out to
+  `.venv/bin/python` of the checkout and then bare `python`, and a worktree
+  without its own `.venv` has neither with `cv2`. They fail identically with
+  this change stashed, so they are environmental - but a guard that silently
+  does not run on the host where the work happens is worth fixing separately.
+
 ### Agent jobs: `probe` answers from a capture without the lock
 
 * **Problem.** Reading a text or checking whether a rectangle is unique needed
