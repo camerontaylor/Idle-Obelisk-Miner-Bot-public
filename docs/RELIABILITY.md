@@ -128,8 +128,23 @@ state to persist.** `auto_resume` (`AUTO_RESUME_PAUSE_MIN`, a `LIVE_KEYS`
 setting) is the only actor that changes pause state with no command behind it,
 so a pause expires on its own. `deploy_phase.sh` aborting when it sees a pause
 protects against acting *while* paused and is blind to a pause that lapses
-mid-operation. Any operation needing a lasting pause must extend the timer or
-re-apply the pause, not merely check it once.
+mid-operation. Any operation needing a lasting pause must extend the timer,
+not merely check the pause once.
+
+**Raising `AUTO_RESUME_PAUSE_MIN` is the only way to lengthen a pause that is
+already in force.** Pressing *Pause* again does nothing: `_dispatch` returns at
+`want == state.automation_paused` before `auto_resume.note_pause` runs
+(`bot_app.py`), so the timer is not renewed and the automatic resume still
+arrives at its original time, with only an "asked again, nothing changed" line
+in the log to say so. *Resume* then *Pause* does restart the clock, because the
+second command really does change the state, but it leaves the bot running in
+between: that is the gap which released a 515 s-old agent job on 2026-12-26 and
+walked the game off the page a human was working on. The expiry is recomputed
+live from the pause start plus the setting, so raising the setting extends a
+pause in progress and lowering it shortens one (reverting 40 to 15 while paused
+would have expired the pause in the past). Set the timer to cover the whole
+operation before starting it, and put the revert in the script that ends the
+operation so it cannot be forgotten.
 
 The button stays usable while the dashboard reconnects (a phone freezes the tab
 whenever it is left). The page carries the bot's state, a page that comes back

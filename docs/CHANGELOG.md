@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### Pressing Pause twice does not extend a pause (docs)
+
+- **Problem.** `docs/RELIABILITY.md` told operators that an operation needing a
+  lasting pause could "extend the timer or re-apply the pause". The second half
+  is false. `bot_app.py` `_dispatch` returns at `want ==
+  state.automation_paused` before `auto_resume.note_pause` runs, so a second
+  *Pause* while already paused renews nothing and the automatic resume still
+  fires at its original time. Found by CodeRabbit on PR #212, on text that PR
+  did not touch.
+- **Why it mattered.** On 2026-12-26 that advice was given to the owner while a
+  recording window was closing. They happened to press *Resume* then *Pause*,
+  which does restart the clock, so the window survived; *Pause* alone would have
+  let the auto-resume fire mid-recording with nothing in the log to explain it.
+  The guidance worked by luck of interpretation, not by mechanism.
+- **Change.** The paragraph now states that raising `AUTO_RESUME_PAUSE_MIN` is
+  the only way to lengthen a pause in progress, that pressing *Pause* again
+  does nothing, and that *Resume* then *Pause* works but leaves the bot running
+  in between -- the third clause nobody had written down, and the gap that
+  released a 515 s-old agent job the same evening.
+- **Verified.** The early return read directly in `bot_app.py`; the
+  "asked again, nothing changed" log line is the observable signature. Docs
+  only, no code change, no restart.
+
 ### The last two read failures: a header balance read in any frame now counts
 
 - After the 22:01 deploy the Archaeology read came back with **32 rows
