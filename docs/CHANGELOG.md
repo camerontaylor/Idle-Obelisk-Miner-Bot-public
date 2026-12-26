@@ -11,6 +11,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The buy no longer scrolls the Upgrades list for data
+
+- **Request.** Owner 2026-12-26 (~00:10): "remove the scrolls from the buy
+  entirely. When buy all is used they are redundant. And I think the upgrades
+  are in the stats export so data collection was supposed to be removed."
+- **Confirmed before changing anything.** `stats.regular_upgrades_array` (93
+  entries) is in `temp/stats_export/latest.json`, alongside
+  `gem_upgrades_array`, `challenge_upgrades_array` and
+  `stars_regular_upgrades_array`. The export needs no scrolling.
+- **Change.** `craft_and_buy`'s row-scan branch loses the `w2_rows_unread`
+  condition and keeps only `exp_bomb_gate_unmet`. With the live preset's
+  `bombs.exp.after_exp_gain = 0` no scan runs at all, so the buy cycle stops
+  spending ~8 s scrolling the Upgrades page.
+- **Why this is dormant rather than a landmine.** `econ.exp_gain_at_least`
+  returns True for a gate of 0 *without needing a reading* (`if n <= 0 or
+  _released: return True`), verified live, so a non-zero `after_exp_gain` brings
+  the scan back by itself. The 2026-12-26 regression this looks like was the
+  opposite case: a gate that waited for a reading nobody took, which fails SHUT
+  and cost ~45% of a run's PP/h.
+- **Accepted cost.** Without a mid-run scan the bot's own World 2 upgrade total
+  undercounts rows the game hides at their cap (~106 levels), because
+  `upgrade_rows` only counts such a row when an earlier scan in the same run saw
+  it. The `before_prestige` scan in the `prestige` workflow still runs. The
+  stats export is the accurate source.
+- **Verified.** `tests.test_upgrade_rows` 72 tests pass; the two tests that
+  pinned the old two-condition route were rewritten to the new intent, and both
+  were mutation-checked (restoring the old condition fails them). One of them,
+  `test_the_row_scan_is_not_reachable_only_through_the_exp_gain_gate`, asserted
+  the opposite of this change and was renamed rather than deleted, because it
+  encoded a decision the owner has now overridden. Needs a restart.
+
 
 ### Craft All + Buy All every 1 minute (was 2)
 
