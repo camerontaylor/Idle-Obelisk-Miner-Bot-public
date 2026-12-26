@@ -94,6 +94,8 @@ class RateTests(unittest.TestCase):
         self.assertEqual(out["extra_per_second_while_tapping"], 0.0)
         # The taps cost nothing, so stamina cannot show how fast they were.
         self.assertIsNone(out["tap_rate_from_stamina"])
+        # The strict pass must agree: a window artefact cannot create a cost.
+        self.assertEqual(out["strict"]["extra_per_second_while_tapping"], 0.0)
 
     def test_a_faster_rate_while_tapping_is_the_cost_of_the_taps(self):
         """3 stamina/s while crosshairs vanish against 1/s afterwards.
@@ -111,6 +113,23 @@ class RateTests(unittest.TestCase):
         # Non-zero, so the taps are paid for and their rate is the excess.
         self.assertEqual(out["tap_rate_from_stamina"],
                          out["extra_per_second_while_tapping"])
+
+    def test_the_strict_pass_recovers_the_excess_the_window_dilutes(self):
+        """The same 3/s-against-1/s data: TAP_GAP_S smears idle seconds into
+        the tapping bucket and shrinks the excess, which biases towards "free".
+        The strict pass counts only intervals a crosshair vanished in, so it
+        reads the true 2/s. A disagreement between the two means the answer
+        depends on the windowing."""
+        spec = [(float(t), 100 - 3 * t, {0} if t % 2 else set()) for t in range(0, 11)]
+        spec += [(float(t), 70 - (t - 10), {0}) for t in range(11, 31)]
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["strict"]["while_tapping"]["per_second"], 3.0)
+        self.assertEqual(out["strict"]["while_idle"]["per_second"], 1.0)
+        self.assertEqual(out["strict"]["extra_per_second_while_tapping"], 2.0)
+        # The loose pass understates it, which is the bias worth knowing about.
+        self.assertLess(out["extra_per_second_while_tapping"],
+                        out["strict"]["extra_per_second_while_tapping"])
+        self.assertGreater(out["strict"]["dropped"]["seconds"], 0)
 
 
 if __name__ == "__main__":

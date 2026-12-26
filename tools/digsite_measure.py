@@ -21,6 +21,15 @@ rate observable, and `tap_rate_from_stamina` is therefore None when the taps
 look free. Do not read a "the dig runs at 1/s" conclusion out of the idle
 rate and a "taps are free" conclusion out of the same figure at once.
 
+`TAP_GAP_S` counts the seconds just after a crosshair goes as "tapping", so a
+few idle seconds land in the tapping bucket at every boundary. That can only
+dilute the excess towards zero -- it biases towards "the taps are free", which
+is the answer under test, so the bias runs the wrong way. The `strict` block
+reports the same figures counting an interval as tapping only when a crosshair
+went away inside it and as idle only when none went away within `TAP_GAP_S`,
+discarding the rest. If the two passes disagree, the conclusion depends on the
+windowing and neither number should be reported as the answer.
+
 A dig that empties restarts at full stamina. A rise in the reading is that
 restart, never a refund, and counting it as a gain would subtract from real
 spending: an aggregate over a restart can report the clean answer "taps are
@@ -84,6 +93,7 @@ def summarise(frames):
             gone_at.append(after["t"])
     out["gone"] = len(gone_at)
     buckets = {"while_tapping": [0, 0.0], "while_idle": [0, 0.0]}
+    strict = {"while_tapping": [0, 0.0], "while_idle": [0, 0.0], "dropped": [0, 0.0]}
     for before, after in zip(seen, seen[1:]):
         step = after["t"] - before["t"]
         drop = before["stamina"] - after["stamina"]
@@ -95,9 +105,26 @@ def summarise(frames):
         key = "while_tapping" if near else "while_idle"
         buckets[key][0] += drop
         buckets[key][1] += step
+        # Strict pass: an interval counts as tapping only when a crosshair went
+        # away inside it, as idle only when none went away within TAP_GAP_S,
+        # and is discarded in between. See `strict` in the docstring.
+        if after["t"] in gone_at:
+            skey = "while_tapping"
+        elif not near:
+            skey = "while_idle"
+        else:
+            skey = "dropped"
+        strict[skey][0] += drop
+        strict[skey][1] += step
     for key, (spent, seconds) in buckets.items():
         out[key] = {"stamina_spent": spent, "seconds": round(seconds, 2),
                     "per_second": round(spent / seconds, 3) if seconds else None}
+    out["strict"] = {k: {"stamina_spent": spent, "seconds": round(seconds, 2),
+                         "per_second": round(spent / seconds, 3) if seconds else None}
+                     for k, (spent, seconds) in strict.items()}
+    sa, sb = out["strict"]["while_tapping"]["per_second"], out["strict"]["while_idle"]["per_second"]
+    out["strict"]["extra_per_second_while_tapping"] = (
+        round(sa - sb, 3) if sa is not None and sb is not None else None)
     free = None
     a, b = out["while_tapping"]["per_second"], out["while_idle"]["per_second"]
     if a is not None and b is not None and b > 0:
