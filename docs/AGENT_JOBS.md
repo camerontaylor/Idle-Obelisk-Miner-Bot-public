@@ -188,14 +188,15 @@ counted from 1, and a text:
   uses an earlier job's capture: the capture exists and is a full frame, the
   patch is not flat, and the anchor or rectangle is unique in that capture.
 - `warnings`: allowed, but look again. A bare `at`; a tap without `expect` before
-  a `read_text` or `capture`; and the job's own waits against `max_s`.
+  a `read_text` or `capture`; a named tap without a marker before a `read_text`; and the job's own waits against `max_s`.
 - `unchecked`: what could not be checked. A capture this same job will make has
   no pixels yet, and one dry run does at most 40 image checks.
 
 The checks are the ones the run itself uses, on the capture instead of the live
 screen. So `valid` does not promise that the job succeeds: the list may have
 scrolled or a badge may cover the anchor by then. A capture name used twice in
-one job is a problem here, while the run takes the first; name the file instead.
+one job is a problem here, while the run takes the first; name the file
+instead (`1226-1539-fac/05_cards.png`).
 
 ### Example: what is new in Archaeology?
 

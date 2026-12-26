@@ -2147,6 +2147,15 @@ class CaptureRect(JobTestCase):
         self.assertNotIn("rect", kept)
         self.assertEqual(cv2.imread(kept["path"]).shape[:2], (1600, 900))
 
+    def test_a_capture_may_be_named_by_file_only_with_its_job(self):
+        self.assertEqual(aj._capture_ref("1226-1539-fac/05_cards.png", "capture"),
+                         "1226-1539-fac/05_cards.png")
+        for bad in ("05_cards.png", "1226-1539-fac/cards.png", "1226-1539-fac/05_cards.jpg",
+                    "1226-1539-fac/../05_cards.png", "1226-1539-fac/05_...png",
+                    "1226-1539-fac/05_a.b.png", "../05_cards.png"):
+            with self.subTest(ref=bad), self.assertRaises(ValueError):
+                aj._capture_ref(bad, "capture")
+
     def test_capture_rect_uses_read_rect_limits_and_ignores_no_tap_boxes(self):
         checked = aj.validate({"by": "a", "why": "b", "steps": [
             {"type": "goto", "page": "archaeology"},

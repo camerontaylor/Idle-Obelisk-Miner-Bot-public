@@ -17,6 +17,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from config import screens
 from core import mono_text, vision
 from features import agent_jobs
 
@@ -458,8 +459,21 @@ def _dry_run(job):
                 return problem
             run_check(step_no, "verify patch flatness", verify_flat)
 
+    page = None
     for step_no, step in enumerate(steps, 1):
         kind = step["type"]
+        if kind == "goto":
+            page = step["page"]
+        elif kind == "tap_named" and screens.get(page)["taps"][step["name"]][-1] is None:
+            # A capture after it shows which tab came up; a read does not.
+            later = next((s for s in steps[step_no:]
+                          if s["type"] in ("goto", "capture", "read_text")), None)
+            if later and later["type"] == "read_text":
+                warnings.append({
+                    "step": step_no,
+                    "text": f"tap_named '{step['name']}' has no marker, so a dropped tap would go "
+                            "unnoticed and the read_text after it could read another tab; "
+                            "add a capture between them"})
         if kind in ("tap", "tap_seen"):
             check_source(step_no, step)
             anchor = step.get("anchor")

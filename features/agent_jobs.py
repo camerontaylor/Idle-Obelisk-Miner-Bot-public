@@ -48,6 +48,7 @@ JOBS_KEPT = 200
 BYTES_KEPT = 500 * 1024 * 1024
 ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
+FILE_RE = re.compile(r"^\d{2,3}_[a-z0-9][a-z0-9_-]{0,31}\.png$")   # as _save_png names them
 RUNNING_STATES = ("queued", "running")
 
 # Readers a job may call. Each is an existing workflow that reads and saves.
@@ -170,12 +171,15 @@ def _job_waits(steps):
 
 
 def _capture_ref(value, field):
-    """"<name>" (a capture of this job) or "<job-id>/<name>" (an earlier job's)."""
+    """"<name>" (a capture of this job) or "<job-id>/<name>" (an earlier job's).
+    An earlier job's may also be named by its file, "<job-id>/05_cards.png":
+    the only way to choose between two captures of one name."""
     text = str(value or "").strip().lower()
     job_id, _, name = text.rpartition("/")
     if job_id and not ID_RE.match(job_id):
         _fail(f"{field}: expected \"<name>\" or \"<job id>/<name>\"")
-    _text(name, field)
+    if not (job_id and FILE_RE.match(name)):
+        _text(name, field)
     return text
 
 

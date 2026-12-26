@@ -94,8 +94,9 @@ read something after a tap, add `expect` with the region that must change, or a
 dropped tap gives you the previous text.
 
 Before a job with a `tap` or `--seen` tap, run it with `--dry-run` (`run FILE
---dry-run`). It names what would be refused and queues nothing. A capture the same
-job makes is listed as `unchecked`.
+--dry-run`). It names what would be refused and queues nothing. Read `unchecked`
+too: those taps are not verified, although `valid` is true. They use a capture the
+same job makes, or come after the limit of 40 image checks.
 
 New pictures the bot does not recognise: `probe ... --unknown` lists the cells
 of a grid that match no template in a folder, and `probe ... --cut RECT --as

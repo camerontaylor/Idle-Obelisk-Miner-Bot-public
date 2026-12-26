@@ -717,6 +717,14 @@ class DryRun(ProbeTestCase):
         self.assertIn("matches more than one capture", text)
         self.assertIn("06_dup_a.png", text)
         self.assertIn("07_dup_b.png", text)
+        # The advice works: the file name picks one of the two.
+        for name, valid in (("07_dup_b.png", True), ("05_crop.png", False), ("09_gone.png", False)):
+            with self.subTest(file=name):
+                by_file = ap.dry_run(self.job([
+                    {"type": "goto", "page": "cards"},
+                    self.tap(anchor={"capture": f"{JOB}/{name}", "rect": self.SECTION},
+                             why="by file name")]))
+                self.assertEqual(by_file["valid"], valid, by_file["problems"])
 
         # A crop that shares the full capture's name is skipped by the run, so
         # it does not make the name ambiguous here either.
@@ -830,6 +838,20 @@ class DryRun(ProbeTestCase):
         result = ap.dry_run(self.job([{"type": "goto", "page": "archaeology"}]))
         self.assertTrue(result["valid"], result["problems"])
         self.assertEqual(result["warnings"], [])
+
+    def test_a_named_tap_without_a_marker_warns_before_a_read(self):
+        read = {"type": "read_text", "rect": [184, 329, 636, 449]}
+        shot = {"type": "capture", "name": "tab"}
+        for name, after, warned in (("idols", [read], True),
+                                    ("idols", [shot, read], False),
+                                    ("idols", [{"type": "goto", "page": "cards"}, read], False),
+                                    ("stats_popup", [read], False)):
+            with self.subTest(name=name, after=[s["type"] for s in after]):
+                result = ap.dry_run(self.job([{"type": "goto", "page": "archaeology"},
+                                              {"type": "tap_named", "name": name}] + after))
+                self.assertTrue(result["valid"], result["problems"])
+                self.assertEqual([w["step"] for w in result["warnings"] if "no marker" in w["text"]],
+                                 [2] if warned else [])
 
     def test_nothing_is_written_queued_or_run(self):
         before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
