@@ -210,6 +210,10 @@ def validate_cut_name(name):
                          "and must stay under images/")
     if any(part in ("", ".", "..") for part in name.split("/")):
         raise ValueError("NAME must stay under images/")
+    for part in name.split("/"):
+        if re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])", part):
+            raise ValueError(f"{part!r} is a device name on Windows, where git could not check the repo "
+                             f"out; use a prefix such as card_{part}")
     return name
 
 

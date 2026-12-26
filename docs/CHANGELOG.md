@@ -28,8 +28,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   3 are unknown; with all 15, none is, also on a second frame (lowest score
   0.997). An older frame with com1 at another level scores 0.82 and stays
   unknown. 15 cells against 15 templates take about 30 ms. Offline only; needs
-  a bot restart. No card templates are added yet, so `arch_read` still names
-  cards by position.
+  a bot restart. No card templates are added here; `arch_read` gets its own
+  from `tools/cut_arch_cards.py` in a separate PR.
 
 ### Agent jobs: a job can read text, and `run` takes its steps directly
 

@@ -1085,7 +1085,7 @@ class Cli(unittest.TestCase):
         root = self.checkout(name="repo-names")
         self.serve({"/api/agent_jobs/probe": (200, self.probe_answer("crop"))})
         names = ("../evil", "/abs", "cards//x", "cards/", "bad name",
-                 "bad.name", "cards/../evil", "")
+                 "bad.name", "cards/../evil", "", "cards/com1", "NUL/leg2")
         for name in names:
             code, stdout, err = self.run_cli(
                 "probe", "j/cards", "--cut", "80,798,153,904", "--as", name)
