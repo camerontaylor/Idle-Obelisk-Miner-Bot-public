@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### CI runs on pushes to `main` only, and on PRs
+
+- Owner 2026-12-26: turn CI off for branches except `main`, keep it for PRs.
+  A branch with an open PR no longer runs the tests twice.
+- Limit: direct pushes to `runtime` get no CI. To test one:
+  `gh workflow run tests.yml --ref runtime`.
+- No bot change, no restart needed.
+
 ### Agent jobs: listing one no-tap box no longer opens the whole page
 
 * **Problem.** `_check_place` kept job taps in the header and tab strip only
