@@ -325,7 +325,7 @@ def farm_bomb(early, applied, ex, ex_range, ore=False):
     return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
 
 
-def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False, mode="long",
+def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False, mode="pulse",
                         vein=None, hand_bomb="plenty", start=0, running=False):
     """Owner 2026-12-11: with the transmute hold on (TRANSMUTE_HOLD,
     features/transmute_hold.py), wherever the policy picks a resource bomb

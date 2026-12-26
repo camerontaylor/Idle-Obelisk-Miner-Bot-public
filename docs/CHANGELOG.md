@@ -11,6 +11,182 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The transmute pulse is active on every floor; the `long` hold is removed
+
+- Owner 2026-12-26 reported "Transmute pulse seems not to be firing". It was
+  firing - 706 clicks in the 15:25-15:30 window, the most of the day, at 3.9
+  of 4 per tick against 1.9-2.0 earlier - but there were two dead stretches:
+  the 15:01:49-15:16:50 pause, and floors 60-76.
+- Cause of the floor gap: each click burst is dropped with "not a pulse floor"
+  when `floor_mode(floor) != "pulse"` (`features/transmute_hold.py`, the
+  `why` chain before the burst). The live bands were
+  `77:pulse,60:long,1:pulse`, so floors 60-76 ran the continuous `long` hold,
+  which has no pulse and therefore no clicks. That band was never measured:
+  `60:long` is the migrated form of the old `TRANSMUTE_HOLD=long` +
+  `TRANSMUTE_HOLD_MIN_FLOOR` 60 (`docs/INVERTED_HOLD.md` section 4), and
+  `77:pulse` was carved out on top of it for the floor-77 clicks trial.
+- Owner decision: "Remove long as a mechanism, for simplicity. Just pulse now.
+  Set active everywhere."
+- Done at once, live and without a restart: `TRANSMUTE_HOLD_BANDS`
+  `77:pulse,60:long,1:pulse` -> `1:pulse` (local config, table below), checked
+  with `floor_mode` for floors 1-84.
+- Then removed as a mechanism (this commit, no behaviour change on top of the
+  band switch):
+  - `features/policy/hold_bands.py`: `long` out of `MODES` and `SLOT_BOMB`;
+    new `RETIRED = {"long": "pulse"}` applied in `canon`, so a saved `long`
+    reads as `pulse` in a band text and as the master switch instead of
+    raising.
+  - `features/transmute_hold.py`: the `fm == "long"` branch, `_long_hold_stop`,
+    `LONG_HAND` and `PRIME_TAP` deleted. `io["hold"]` had no other caller, so
+    the worker no longer holds Fire at all. The `holds`, `held_s` and `yields`
+    counters were only incremented there, so they and their summary fields
+    ("N hold(s) Ns", "gave way N time(s)") are gone.
+  - `config/registry.py`: `long` out of the `TRANSMUTE_HOLD` choices and the
+    bands hint. A stored `long` is dropped per-key by
+    `user_overrides.salvage_user_settings` (back to the default), so no
+    migration machinery is needed and no other override is lost.
+  - `tools/strategy_replay.py`: `ADOPTED` was `("long", "off")`, so `pulse`
+    counted as a trial mode and its journal records were skipped. Now
+    `("pulse", "off")`, with `alternate`/`inverted` the remaining trial modes.
+  - `features/bomb_policy.py`, `features/policy/legacy_autofire.py`,
+    `features/policy/facts.py`: the three `long` defaults and docstrings.
+- Verified: 579 tests across test_transmute_hold, test_transmute_pulse,
+  test_inverted_hold, test_hold_stock_start, test_policy_chain_drones,
+  test_settings_patch_api, test_policy_autofire, test_policy_journal,
+  test_policy_facts, test_strategy_replay and test_econ - OK. The tests of the
+  deleted mechanism (`LongHoldStopTest`, `test_long_primes_then_holds_fire`)
+  are removed; the rest used `long` only as a generic band token and now use
+  `pulse`. New `test_the_retired_long_mode_reads_as_pulse` covers the
+  migration and was mutation-checked: dropping the `RETIRED` lookup from
+  `canon` makes it fail.
+- Confirmed live: `exp_autofire: switched to exp` at 15:36 and no
+  `Plenty until Exp Gain` line since the gate change. Not yet verified in game
+  for floors 60-76 specifically - the run at the time of writing had not gone
+  past 55.
+
+| File | Key | Before | After |
+|---|---|---|---|
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_CLICKS_MIN_FLOOR` | 77 | **43** (patched 14:21:30, live) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `77:pulse,60:long,1:pulse` | **`1:pulse`** (patched 15:3x, live) |
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
+### Exp start floor raised to 55: the gate-off cost 40% of the W2 upgrades per run
+
+- Switching the Exp Gain gate off (commit 91a937e6) handed the start decision
+  to `excess_from_floor` 38. Because Exp is permanently in excess (owner
+  2026-12-26, bombs are not scarce), that put the Exp Bomb on auto-fire far
+  earlier than the gate ever had: **floor 45 at 5 min, 64% of the checks**,
+  against floor 55 at 10 min and 27-36% on the runs before it.
+- Measured cost, run 15:32-15:45: **W2 upgrades 153**, against a baseline of
+  251, 256, 257, 258, 259, 262 over the preceding six clean runs - a 40% fall
+  with no overlap at all. Gold spent on Buy All fell the same way, 2.23e+14
+  over 4 buys against 7.1e+14 over 2. The run was otherwise normal (12.6 min,
+  level 200, deepest floor 55, 94% of its own hindsight optimum), so the
+  mechanism is the intended one: Plenty funds the bars the World 2 rows cost,
+  and Exp only produces levels.
+- Owner 2026-12-26 attached the condition "Just ensure adequate upgrades are
+  being purchased", so the start floor is raised rather than the gate put back:
+  `bombs.exp` for `prestige` (and `pets`, which extends it) is now
+  `after_exp_gain=0, from_floor=55, excess_from_floor=55`.
+- 55 is where the old gate actually opened on the healthy runs, so this keeps
+  the proven timing while still removing the fail-shut failure mode the gate
+  had (an unread level held Plenty for a whole run; see the entry below).
+- Verified: 215 tests (test_econ, test_policy_autofire, test_plenty_first,
+  test_strategy_replay) OK; workflow definitions load clean under
+  `-W error::RuntimeWarning`. The W2 recovery itself is not yet verified - it
+  needs the next clean run.
+- n=1 on the 153 reading. Acted on it anyway because the gap to the baseline
+  band is large, the mechanism is understood, and each further run at that
+  yield costs ~100 World 2 upgrades.
+
+### Bombs are no longer a scarce resource: notes updated (docs only)
+
+- Owner 2026-12-26: "Update any notes about preserving or optimising bombs as
+  a scarce resource. Income now exceeds possible expenditure (at auto rates).
+  For all bombs."
+- This closes a progression the notes had only recorded in halves: bomb
+  scarcity "largely solved" (owner 2026-12-15, `autofire.fallback_pick`),
+  "remove the charge saving" (owner 2026-12-16, `autofire.abundant`, PR #98),
+  "there is no more scarcity for bombs" for the Veinmorpher privilege (owner
+  2026-12-18, runtime 94c6c2e). The new statement is stronger and
+  unconditional: income exceeds *possible* expenditure at auto rates, for
+  every bomb, so no stock can be drawn down by auto-fire at all.
+- Updated (no behaviour change):
+  - `docs/DEVELOPMENT_NOTES.md`: the 2026-12-03 "start a farming target only
+    with a large stockpile, about 1700 in total" rule is marked superseded.
+    `min_charges` / `bombs_to_start` (`features/targets.py:1762`,
+    `features/target_queue.py:55`) is still in the code but is satisfied on
+    arrival, so it can only add a wait state that never binds.
+  - `docs/DECISION_INVENTORY.md`: the `target_upgrade` row's "its toggle banks
+    bombs" is annotated as pointless rather than deliberate.
+  - `docs/AUTOPLAY.md`: the prestige buffer's "the best level is where the
+    charges run out" premise is marked void. `PRESTIGE_EXP_OUT` (60 charges,
+    `features/workflows.py:1608`) is unreachable, so between the target and
+    the max only the max and `max_stall_s` decide.
+- Evidence for the Exp Bomb specifically, run 2026-12-26 14:44-14:57: fired
+  ~143 times, gained ~13 net, 0.6 min pinned at the ~23777 cap. The preceding
+  run (14:32-14:44) went 23646 -> 23747, i.e. net positive across a full run
+  with the bomb on auto-fire 30% of the checks.
+- Not changed: this is a notes-only update. The threshold-shaped rules that
+  remain in the code (`min_charges`, `PRESTIGE_EXP_OUT`, the `bombs.order`
+  "excess" qualifiers, `BOMB_EXCESS_RANGE`) are now dead weight rather than
+  live policy; removing them is a code change and is not in this commit.
+  `BOMB_EXCESS_RANGE`'s original justification was auto-fire toggle thrash
+  (owner 2026-12-07), not scarcity, so it needs its own decision.
+- Verified: wording and links only; no code touched, no restart.
+
+### The prestige watcher fired from level 74, so every run overshot its target (local config)
+
+- Owner 2026-12-26: "make the necessary changes to the configs to allow
+  efficient w2 upgrade purchases per minute."
+- Every `[RUN]` line today reports the run at 90-93% of its own hindsight
+  optimum, at every target level tried: the run reaches its peak level and
+  then plays on for another 0.8-1.2 min before the prestige fires. At a mean
+  run of 13.6 min that is ~8% of every run.
+- Cause: `auto_prestige` has two triggers, `{'every_s': 60}` and the urgent
+  `prestige_level` watcher. `detect_level.prestige_level_detect` returns a hit
+  whenever `best_level >= prestige.mode_level`, and the active `prestige`
+  preset carried `mode_level` 74. So the watcher hit continuously from level
+  74 on, spent its 45 s cooldown long before the target, and carried no
+  information about crossing 200. The 60 s timer was what actually caught the
+  target, which matches the observed check spacing (13:31:27, 13:32:27,
+  13:33:31) and the ~48 s of overshoot.
+- Change, applied live at 13:33:54 with no restart (local config, git does not
+  track `config/user_settings.json`): `prestige.mode_level` 74 -> 200 on the
+  `prestige` preset, via `POST /api/strategy/field`. All three prestige fields
+  are now 200 and self-consistent. The watcher checks every 5 s
+  (`features/watch_list.py`), so the first hit should now land within seconds
+  of the level crossing instead of up to 60 s later.
+- Safe because `mode_level` feeds nothing else: `detect_level.py:288` is its
+  only consumer, and the `floors.mode_prestige_level()` delegate has no
+  callers. `at_level` alone decides the prestige (`features/workflows.py`).
+- Not changed, and why: the owner's suggested mechanism was "exp allowed
+  earlier". The within-run World 2 curve from `temp/upgrade_rows.jsonl`
+  (`craft_and_buy` scans, which run only while the Exp gate is unmet) says
+  that would cost yield rather than save time:
+
+  | minute in run | level | floor | W2 bought |
+  | --- | --- | --- | --- |
+  | 4-6 | 159-168 | 43-48 | 0 |
+  | 7-9 | 167-173 | 50-54 | 144-170 |
+  | 10.7 | 176 | 55 | 206 |
+  | 12.1 | 198 | 57 | 251 |
+  | 14.7 | 201 | 64 | 256 |
+
+  World 2 levels per minute peak at ~20.7 around minute 12 and fall off both
+  sides (19.3 at 10.7 min, 17.4 at 14.7 min). The Exp Bomb currently reaches
+  auto-fire at minute 9-11, which happens to land level 200 at the same time
+  the World 2 rows reach their per-run ceiling of ~253. Opening the gate
+  earlier would reach 200 sooner but with fewer bars, prestiging at ~206 World
+  2 levels around minute 10.5 - about 19.6/min against 20.9. The two
+  constraints are currently synchronised and moving the gate desynchronises
+  them. `bombs.exp` is also in `strategies.INTERNAL_FIELD_KEYS`, so that gate
+  cannot be changed from the store at all; it needs a code change and a deploy.
+- Verified: store holds all three prestige fields at 200; log shows
+  `[STRATEGY] owner: prestige prestige.mode_level 200 (dashboard)` at 13:33:54.
+  Not yet verified: that the overshoot actually falls: it needs the next few
+  `[RUN]` lines to report above 93%.
+
 
 ### Archaeology: the optimizer scores legendary and mythic, and a coarse search recipe
 
@@ -240,7 +416,8 @@ Owner 2026-12-26: "Craft and buy all appears to fail or get stuck on buy all."
 Owner 2026-12-26: "pulsed transmute click appears to not be firing." Correct,
 and the cause is configuration, not a defect. `_click_burst` requires all of:
 `TRANSMUTE_HOLD_CLICKS > 0` (it is 4), `INPUT_METHOD == "grpc"` (it is), and
-the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**.
+the read floor at least `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, which is **77**
+(lowered to **43** later the same day, see the pulse entry above).
 The deepest floor reached today is **66**: the short-run prestige strategy
 tops out well below the gate the owner set on 2026-12-20, when runs went
 deeper. The pulse itself is healthy -- `[TRANSMUTE_HOLD] pulse` fired 125

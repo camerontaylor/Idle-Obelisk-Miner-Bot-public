@@ -70,7 +70,10 @@ if str(ROOT) not in sys.path:
     # with tools/ as sys.path[0] (review follow-up 1, F5).
     sys.path.insert(0, str(ROOT))
 DEFAULT = ROOT / "temp" / "decisions.jsonl"
-ADOPTED = ("long", "off")
+# Owner 2026-12-26 retired the "long" hold and adopted "pulse" everywhere
+# (features/policy/hold_bands.RETIRED maps a saved "long" to "pulse"), so
+# "pulse" moved from the trial side to the adopted side here.
+ADOPTED = ("pulse", "off")
 # The activity that claims the floor -> the floor owner name the pre-4b
 # reverse shadow used. A yield clears the floor claim but leaves the target's
 # prestige hold alone (targets.yield_floor).
@@ -127,7 +130,7 @@ def _hold_trace(record):
 
 def is_trial(record):
     """Whether the record was written during a TRANSMUTE_HOLD trial: FORCE on,
-    or a mode that is not the adopted `long`/`off`.
+    or a mode that is not the adopted `pulse`/`off`.
 
     Journals written before the phase 3a deploy do not record TRANSMUTE_HOLD
     or TRANSMUTE_HOLD_FORCE, so the live trace's "forced on the hold floor"
@@ -140,7 +143,7 @@ def is_trial(record):
     if force == "hold_floor":
         return True
     bands = str(settings.get("TRANSMUTE_HOLD_BANDS") or "").lower()
-    if any(m in bands for m in ("pulse", "alternate", "inverted")):
+    if any(m in bands for m in ("alternate", "inverted")):
         return True                 # a band with a trial mode (docs/INVERTED_HOLD.md)
     mode = settings.get("TRANSMUTE_HOLD")
     if mode is None:
@@ -240,8 +243,10 @@ def _record_facts(beliefs, record):
         patch["climb_floor"] = climb
     if _hold_trace(record).startswith("transmute hold"):
         # The live build applied the hold (TRANSMUTE_HOLD); the journal does
-        # not record which mode, and the adopted mode is `long`.
-        patch["transmute_hold"] = "long"
+        # not record which mode, and the adopted mode is `pulse` (owner
+        # 2026-12-26 retired `long`; a replayed older journal would otherwise
+        # patch in a mode that no longer exists).
+        patch["transmute_hold"] = "pulse"
     if not patch:
         return beliefs
     out = dict(beliefs)

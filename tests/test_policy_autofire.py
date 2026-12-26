@@ -549,20 +549,20 @@ class TransmuteHoldTest(unittest.TestCase):
     models (Plenty auto-fires while the Transmuter is held)."""
 
     def test_plenty_takes_the_slot_when_both_have_charges(self):
-        b = make(floor=30, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
+        b = make(floor=30, plenty=300, transmuter=400, cfg={"transmute_hold": "pulse"})
         self.assertEqual(run(b)[0], "plenty")
         self.assertIn("transmute hold", run(b, None)[1])
 
     def test_no_hold_when_one_stock_is_empty(self):
         b = make(floor=30, applied="transmuter", plenty=0, transmuter=400,
-                 cfg={"transmute_hold": "long"})
+                 cfg={"transmute_hold": "pulse"})
         self.assertEqual(run(b)[0], "transmuter")
         b = make(floor=30, applied="plenty", plenty=300, transmuter=0,
-                 cfg={"transmute_hold": "long"})
+                 cfg={"transmute_hold": "pulse"})
         self.assertEqual(run(b)[0], "plenty")
 
     def test_no_hold_while_hunting(self):
-        b = make(floor=20, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
+        b = make(floor=20, plenty=300, transmuter=400, cfg={"transmute_hold": "pulse"})
         bomb, why = run(b, rainbow())
         self.assertEqual(bomb, "plenty")                     # the hunt's fallback keeps the applied bomb, not held
         self.assertNotIn("transmute hold", why)
@@ -571,7 +571,7 @@ class TransmuteHoldTest(unittest.TestCase):
         # The live chain holds the Transmuter on a farm target too (3b journal,
         # 197 ticks: the table's farm row said Transmuter, the slot fired Plenty).
         b = make(floor=30, applied="plenty", plenty=400, transmuter=2600,
-                 cfg={"transmute_hold": "long"})
+                 cfg={"transmute_hold": "pulse"})
         b["target_floor"] = belief(30)
         self.assertEqual(run(b)[0], "plenty")
         self.assertIn("transmute hold", run(b, None)[1])
@@ -579,17 +579,17 @@ class TransmuteHoldTest(unittest.TestCase):
     def test_the_hand_is_the_held_transmuter_exactly_where_plenty_takes_the_slot(self):
         # Owner 2026-12-12: the decision says which background input the
         # worker must send. Today: Plenty in the slot, {"transmuter", "hold"}.
-        b = make(floor=30, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
+        b = make(floor=30, plenty=300, transmuter=400, cfg={"transmute_hold": "pulse"})
         self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
 
     def test_no_hand_wherever_plenty_has_no_hold(self):
         off = make(floor=30, plenty=300, transmuter=400)          # hold off
         self.assertEqual(hand(off), ("transmuter", None))
         empty = make(floor=30, plenty=0, transmuter=400,
-                     cfg={"transmute_hold": "long"})             # no Plenty charges
+                     cfg={"transmute_hold": "pulse"})             # no Plenty charges
         self.assertEqual(hand(empty), ("transmuter", None))
         hunting = make(floor=20, plenty=300, transmuter=400,
-                       cfg={"transmute_hold": "long"})
+                       cfg={"transmute_hold": "pulse"})
         self.assertEqual(hand(hunting, rainbow()), ("plenty", None))
 
     def test_the_swap_only_where_the_hold_worker_holds(self):
@@ -600,7 +600,7 @@ class TransmuteHoldTest(unittest.TestCase):
         from the floor the hold's swap applies; below it, and on a guessed
         floor, the pick stays what the rule chose - the Transmuter included -
         and the decision carries no hand."""
-        cfg = {"transmute_hold": "long", "transmute_hold_min_floor": 60}
+        cfg = {"transmute_hold": "pulse", "transmute_hold_min_floor": 60}
         # the same counts on both floors: the minimum decides (the Transmuter
         # in excess is the value rows' pick on either)
         b = make(floor=60, plenty=300, transmuter=1200, cfg=cfg)
@@ -611,7 +611,7 @@ class TransmuteHoldTest(unittest.TestCase):
         self.assertEqual(hand(b), ("transmuter", None))
         # the minimum 0 means "no minimum" (floors.transmute_hold_here)
         b = make(floor=20, plenty=300, transmuter=400,
-                 cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+                 cfg={"transmute_hold": "pulse", "transmute_hold_min_floor": 0})
         self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
 
     def test_the_forced_hold_survives_a_contract_claim(self):
@@ -620,7 +620,7 @@ class TransmuteHoldTest(unittest.TestCase):
         transmute_force_here forced on the hold floor regardless; requiring
         the top claim made the force inert (found 2026-12-12)."""
         b = make(floor=75, plenty=2700, transmuter=2700,      # both in excess: a contract claims
-                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor",
+                 cfg={"transmute_hold": "pulse", "transmute_hold_force": "hold_floor",
                       "deep_hold_floor": 75})
         b["star_floor_active"] = belief(True)
         b["parked_floor"] = belief(75)
@@ -638,16 +638,16 @@ class TransmuteHoldTest(unittest.TestCase):
         Veinmorpher is the auto-fire bomb, not only Plenty; it needs the
         Veinmorpher and the Transmuter stocked, not Plenty."""
         b = make(floor=30, plenty=0, transmuter=400, veinmorph=300,
-                 cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+                 cfg={"transmute_hold": "pulse", "transmute_hold_min_floor": 0})
         f = facts.build(b, deep(), now=NOW)
         self.assertEqual(autofire.hand(f, "veinmorph"), {"bomb": "transmuter", "style": "hold"})
         empty = make(floor=30, plenty=300, transmuter=0, veinmorph=300,
-                     cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+                     cfg={"transmute_hold": "pulse", "transmute_hold_min_floor": 0})
         self.assertIsNone(autofire.hand(facts.build(empty, deep(), now=NOW), "veinmorph"))
         # Owner 2026-12-20: any auto-fire bomb but the Transmuter itself
         for slot in ("exp", "mega", "infinity", "founders"):
             b = make(floor=30, plenty=0, transmuter=400, veinmorph=0, **{slot: 300},
-                     cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+                     cfg={"transmute_hold": "pulse", "transmute_hold_min_floor": 0})
             self.assertEqual(autofire.hand(facts.build(b, deep(), now=NOW), slot),
                              {"bomb": "transmuter", "style": "hold"}, slot)
         self.assertIsNone(autofire.hand(f, "transmuter"))
@@ -663,12 +663,12 @@ class TransmuteHoldTest(unittest.TestCase):
         floor. Off it the hold keeps its own conditions (legacy `on` never
         looked at the force), so a resource pick still becomes Plenty."""
         b = make(floor=30, plenty=300, transmuter=400,
-                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor"})
+                 cfg={"transmute_hold": "pulse", "transmute_hold_force": "hold_floor"})
         self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
         # on the hold floor, forced: any pick that is not a resource bomb
         # becomes Plenty too
         b = make(floor=75, plenty=300, transmuter=400,
-                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor",
+                 cfg={"transmute_hold": "pulse", "transmute_hold_force": "hold_floor",
                       "deep_hold_floor": 75})
         b["star_floor_active"] = belief(True)
         b["parked_floor"] = belief(75)
@@ -692,7 +692,7 @@ class TransmuteHoldTest(unittest.TestCase):
         """Review follow-up 2 (F4): legacy `_transmute_force_here` excluded
         prestige runs, and a run that prestiges is not parked for good."""
         b = make(floor=75, plenty=2700, transmuter=2700,
-                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor",
+                 cfg={"transmute_hold": "pulse", "transmute_hold_force": "hold_floor",
                       "deep_hold_floor": 75})
         b["star_floor_active"] = belief(True)
         b["parked_floor"] = belief(75)
@@ -1283,8 +1283,8 @@ class ExpGainPlentyRowTest(unittest.TestCase):
         self.assertEqual(run(b, prestige())[0], "exp")
 
     def test_the_live_pulse_hold_keeps_plenty_in_the_slot(self):
-        # live 2026-12-15: TRANSMUTE_HOLD pulse, bands 60:long,1:pulse
-        cfg = {"transmute_hold": "pulse", "transmute_hold_bands": "60:long,1:pulse"}
+        # live 2026-12-15: TRANSMUTE_HOLD pulse, bands 60:pulse,1:pulse
+        cfg = {"transmute_hold": "pulse", "transmute_hold_bands": "60:pulse,1:pulse"}
         b = self.b(cfg=cfg, transmuter=800)
         self.assertEqual(run(b, prestige())[0], "plenty")
         self.assertEqual(hand(b, prestige())[1]["bomb"], "transmuter")

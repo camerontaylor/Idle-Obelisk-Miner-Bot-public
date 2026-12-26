@@ -134,7 +134,7 @@ class SettingsPatchApiTest(unittest.TestCase):
     def test_transmute_hold_bands_patch_is_validated_and_applied_live(self):
         """docs/INVERTED_HOLD.md 4: the bands are a live text field; a malformed
         band list is refused and changes nothing."""
-        for name, value in (("TRANSMUTE_HOLD_BANDS", ""), ("TRANSMUTE_HOLD", "long"),
+        for name, value in (("TRANSMUTE_HOLD_BANDS", ""), ("TRANSMUTE_HOLD", "pulse"),
                             ("TRANSMUTE_HOLD_HAND_BOMB", "plenty"), ("TRANSMUTE_HOLD_HAND_EVERY_MS", 750),
                             ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100), ("TRANSMUTE_HOLD_HAND_TIMING", "mark"),
                             ("TRANSMUTE_HOLD_PHASE_OFFSET_MS", 60), ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 300),
@@ -143,7 +143,7 @@ class SettingsPatchApiTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         before = self.path.read_text(encoding="utf-8")
-        for bad in ("60:long,1:off", "0:inverted", "1000:long", "60:long,60:inverted", "60", "x:long",
+        for bad in ("60:pulse,1:off", "0:inverted", "1000:pulse", "60:pulse,60:inverted", "60", "x:long",
                     "1:sideways", 60):
             r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": bad}})
             self.assertEqual(r.status_code, 400, bad)
@@ -158,7 +158,7 @@ class SettingsPatchApiTest(unittest.TestCase):
             self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(s.TRANSMUTE_HOLD_BANDS, "")
-        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD": "inverted",
+        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": "60:pulse,1:inverted", "TRANSMUTE_HOLD": "inverted",
                                   "TRANSMUTE_HOLD_HAND_BOMB": "auto", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1250,
                                   "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_TIMING": "phase",
                                   "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 90, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 450,
@@ -170,10 +170,10 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual((s.TRANSMUTE_HOLD_BANDS, s.TRANSMUTE_HOLD, s.TRANSMUTE_HOLD_HAND_BOMB,
                           s.TRANSMUTE_HOLD_HAND_EVERY_MS),
                          # the old name "inverted" is accepted and saved as transmute+pulse (owner 2026-12-13)
-                         ("60:long,1:transmute+pulse", "transmute+pulse", "auto", 1250))
+                         ("60:pulse,1:transmute+pulse", "transmute+pulse", "auto", 1250))
         self.assertEqual((s.TRANSMUTE_HOLD_HAND_TIMING, s.TRANSMUTE_HOLD_PHASE_OFFSET_MS,
                           s.TRANSMUTE_HOLD_PHASE_LATENCY_MS, s.GAME_SPEED), ("phase", 90, 450, 2.12))
-        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:transmute+pulse")
+        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:pulse,1:transmute+pulse")
 
     def test_a_full_settings_save_keeps_the_strategy_store(self):
         self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},

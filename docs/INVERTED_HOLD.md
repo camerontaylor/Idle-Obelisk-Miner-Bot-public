@@ -9,6 +9,16 @@
 > `autofire._pulsed_on_auto`, and the worker queues the floor check on its
 > "Transmuter empty" stop. The rest of this document uses the old name.
 
+> **The `long` hold was REMOVED on 2026-12-26** (owner: "Remove long as a
+> mechanism, for simplicity. Just pulse now. Set active everywhere."). Live
+> bands are `1:pulse`, so every floor pulses. `long` is gone from
+> `hold_bands.MODES`, `SLOT_BOMB` and the `TRANSMUTE_HOLD` choices, and
+> `transmute_hold._long_hold_stop` with it; a saved `long` reads as `pulse`
+> (`hold_bands.RETIRED`) and the hold summary no longer logs holds, seconds
+> held or "gave way". **Every mention of `long` below is historical**, kept
+> as the record of how the mode was designed and compared - do not read it as
+> current behaviour.
+
 Owner 2026-12-12: "Have an agent design a new mechanism like the auto plus
 intermittent click. But inverted. Auto fire transmute and manual fire either
 BoP or veinmorpher. We can experiment with timing between manual fires to see

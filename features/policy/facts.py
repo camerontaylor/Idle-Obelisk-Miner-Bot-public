@@ -46,7 +46,7 @@ The facts:
   2026-12-12). The leave hook (features/floors.resume_drones_for_leaving)
   supplies it; the floor check passes False.
 - `hold_mode`: the transmute hold in force on the read floor ("off", or the
-  configured kind such as "long"); the drone right toggle's inverted-hold row
+  configured kind such as "pulse"); the drone right toggle's inverted-hold row
   reads it. `features/floors.transmute_hold_mode(floor)` supplies it.
 
 `activity` derives the design's nine activities from today's flags: the

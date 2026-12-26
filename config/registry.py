@@ -451,11 +451,14 @@ SETTINGS = (
                  'mode every TRANSMUTE_HOLD_HAND_EVERY_MS (low floors; drones and Chain stay paused there); '
                  'when the Transmuter runs out the pulsed bomb goes on auto-fire at once. Leave MINE_HOLDS off '
                  'with it',
-            choices=("off", "long", "pulse", "alternate", "transmute+pulse")),
+            # Owner 2026-12-26: "Remove long as a mechanism, for simplicity. Just pulse
+            # now." A saved "long" is dropped by salvage_user_settings (back to the
+            # default) and reads as "pulse" in a band text (hold_bands.RETIRED).
+            choices=("off", "pulse", "alternate", "transmute+pulse")),
     # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md section 4): the floor picks the mode.
     Setting("TRANSMUTE_HOLD_BANDS", "transmute_hold", "", "text",
-            hint='per-floor hold modes as from:mode,... e.g. 60:long,1:transmute+pulse: on a read floor the '
-                 'band with the highest from-floor at or below it wins; below every band: off. Modes: long, '
+            hint='per-floor hold modes as from:mode,... e.g. 60:pulse,1:transmute+pulse: on a read floor the '
+                 'band with the highest from-floor at or below it wins; below every band: off. Modes: '
                  'pulse, alternate, transmute+pulse; from-floors 1-999, each once. Empty (default): TRANSMUTE_HOLD from '
                  'TRANSMUTE_HOLD_MIN_FLOOR. TRANSMUTE_HOLD off still turns every band off'),
     Setting("TRANSMUTE_HOLD_HAND_BOMB", "transmute_hold", "plenty", "choice",

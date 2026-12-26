@@ -140,7 +140,7 @@ class JournalTest(unittest.TestCase):
         """Owner 2026-12-12: the decision says which background input the
         worker sends, so the journal must carry it (TRANSMUTE_HOLD=long)."""
         snap = make()
-        snap["cfg"] = belief({**CFG, "transmute_hold": "long"})
+        snap["cfg"] = belief({**CFG, "transmute_hold": "pulse"})
         d = arbiter.decide(snap, NOW)
         self.assertEqual(d.bomb, "plenty")
         self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})

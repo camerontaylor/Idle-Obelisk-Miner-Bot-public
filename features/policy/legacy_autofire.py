@@ -79,7 +79,7 @@ class Obs:
     mine_holds: bool = False
     mine_holds_min: int = 300
     hold_on: bool = False          # the hold's swap applies here (floors.transmute_hold_here)
-    hold_mode: str = "long"        # the floor's band mode when hold_on (floors.transmute_hold_mode)
+    hold_mode: str = "pulse"       # the floor's band mode when hold_on (floors.transmute_hold_mode)
     hold_hand: str = "plenty"      # TRANSMUTE_HOLD_HAND_BOMB (inverted: auto | plenty | veinmorph)
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)

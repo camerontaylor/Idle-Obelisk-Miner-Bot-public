@@ -166,7 +166,13 @@ class EconStateTest(unittest.TestCase):
 
         def record(after):
             return SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=after)))
-        for name in ("prestige", "pets"):
+        # owner 2026-12-26: the prestige preset's Exp Gain gate is off (its
+        # floor tiers gate instead). `pets` extends prestige without overriding
+        # bombs.exp, so it inherits the gate-off; the independent presets keep
+        # the gate at 24.
+        for name in ("prestige", "pets", "happybot"):
+            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 0, name)
+        for name in ("deep", "farm", "platinize", "leveling"):
             self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 24, name)
         with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True), \
                 mock.patch("features.policy.strategy.current", return_value=record(24)) as current:

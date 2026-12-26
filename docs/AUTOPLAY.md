@@ -420,7 +420,13 @@ is where the charges run out (`tools/prestige_hold.py`). Settings:
 upper (170). From the target to the max, `prestige_check` (every 60 s)
 prestiges once the latest `bombs.exp` reading (at most 5 min old) is under
 60; at the max it prestiges regardless, so a large stockpile is split over
-several runs. An unread stock keeps levelling. With the max at 0 the target
+several runs. **The "charges run out" premise no longer holds (owner 2026-12-26: bomb
+income exceeds possible expenditure at auto rates, for all bombs).** Measured
+2026-12-26 14:44-14:57: the Exp Bomb fired ~143 times and gained ~13 net,
+spending 0.6 min pinned at its ~23777 cap, so `PRESTIGE_EXP_OUT` (60
+charges, features/workflows.py:1608) is unreachable and the target-to-max
+deferral never fires on the Exp condition; only the max and `max_stall_s`
+decide. An unread stock keeps levelling. With the max at 0 the target
 alone decides, as before.
 
 ### Hold: a due prestige waits for buffs and a half-full XP bar (owner 2026-12-11)

@@ -69,7 +69,7 @@ class ChainTableTest(unittest.TestCase):
         self.assertEqual(ch(floor=2, hold_mode="inverted", hunting=True), "running")
         self.assertIsNone(ch(floor=2, exact=False, hold_mode="inverted"))
         self.assertIsNone(ch(floor=2, hold_mode="inverted", paused=True))
-        for mode in ("off", "long"):
+        for mode in ("off", "pulse"):
             self.assertEqual(ch(floor=2, hold_mode=mode), "running", mode)
 
     def test_always_running_row(self):
@@ -216,7 +216,7 @@ class RightToggleTest(unittest.TestCase):
         self.assertEqual(right(floor=2, hold_mode="inverted", strategy=self.rows(rainbow=True)), "running")
         self.assertEqual(right(floor=2, hold_mode="inverted", away=True, strategy=rows), "running")
         self.assertIsNone(right(floor=2, exact=False, hold_mode="inverted", strategy=rows))
-        for mode in ("off", "long"):
+        for mode in ("off", "pulse"):
             self.assertEqual(right(floor=2, hold_mode=mode, strategy=rows), "running", mode)
 
     def test_a_bad_row_reads_as_off(self):

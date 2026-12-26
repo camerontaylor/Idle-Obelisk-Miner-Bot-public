@@ -429,13 +429,38 @@ PRESETS = {
             # the slot (`value order: veinmorph -> veinmorph`, live at floor 68
             # on 2026-12-26 08:2x).
             #
-            # The Exp Gain gate (after_exp_gain 24) stays: the Exp Bomb waits
-            # for the upgrades (owner 2026-12-26, "switching on prior to the exp
-            # upgrades threshold"). Craft + Buy's row scan reads the level.
+            # The Exp Gain gate is OFF for this preset (after_exp_gain 0):
+            # the floor tiers are the gate, so Exp takes the slot from
+            # excess_from_floor 38 (Exp is always in excess since owner
+            # 2026-12-26, "income now exceeds possible expenditure ... for all
+            # bombs") instead of from_floor 44. Owner 2026-12-26: "You may
+            # switch off the delay for exp bomb use at a level that suits
+            # (including before the relevant floor). Just ensure adequate
+            # upgrades are being purchased."
+            #
+            # It replaced the gate at 24, which failed SHUT on an unread level:
+            # the level resets to None each run (features/econ.py:102) and only
+            # Craft + Buy's row scan sets it, so a 15-min pause at 15:01 on
+            # 2026-12-26 left `Exp Gain unread/24` for a whole run - Plenty held
+            # the slot, the Exp Bomb fired ~0 times and base PP/h halved to
+            # 1.46e+08 from 2.57e+08. `pets` extends this preset and does not
+            # override `bombs.exp`, so it inherits the gate-off; `happybot`
+            # already had it off. The independent presets (`deep`, `farm`,
+            # `platinize`, `leveling`) set EXP_ORDER_DEFAULT themselves and
+            # keep the gate at 24.
             "bombs.order": (("exp", None), ("resource", "excess"),
                             ("veinmorph", None), ("destruct", None)),
             "bombs.park": PRESTIGE_BOMB_PARK,
-            "bombs.exp": dict(EXP_ORDER_DEFAULT),
+            # Exp start floor raised to 55 (2026-12-26 15:45): with the gate off
+            # and Exp permanently in excess, excess_from_floor 38 put Exp on
+            # auto-fire at floor 45 / 5 min / 64% of checks, and W2 upgrades per
+            # run fell to 153 from a 251-262 baseline - Plenty funds the bars the
+            # W2 rows cost. 55 is where the old Exp Gain gate actually opened on
+            # the healthy runs (floor 55, 10 min, 27-36%), so this keeps the
+            # proven timing without depending on a level read that can be unread.
+            # Owner 2026-12-26: "Just ensure adequate upgrades are being purchased."
+            "bombs.exp": dict(EXP_ORDER_DEFAULT, after_exp_gain=0,
+                              from_floor=55, excess_from_floor=55),
         },
     },
     "pets": {

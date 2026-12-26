@@ -582,7 +582,8 @@ def _hold_applies(f, mode=None, slot=None):
     Owner 2026-12-12 (live da87107): the worker holds the Transmuter only
     from TRANSMUTE_HOLD_MIN_FLOOR (60), so the swap belongs to those floors
     only; below them, and on a guessed floor, the rule that picked keeps its
-    bomb. The bands carry that minimum: "60:long" is the live value."""
+    bomb. The bands carry that minimum; "1:pulse" is the live value
+    (owner 2026-12-26: pulse on every floor, the `long` mode retired)."""
     mode = hold_mode(f) if mode is None else mode
     if mode not in hold_bands.MODES:
         return False
