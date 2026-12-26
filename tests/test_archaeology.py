@@ -525,8 +525,47 @@ class FlowTests(unittest.TestCase):
         arch_taps = [(p, x, y) for p, x, y in game.taps if p.startswith(("upgrades", "popup"))]
         self.assertEqual([p for p, _x, _y in arch_taps], ["upgrades_open", "popup", "upgrades_s3"])
         self.assertEqual(game.page, "mine")
-        # it stopped at the first locked row instead of scrolling to the end
-        self.assertEqual([d for _p, d in game.swipes], ["down", "up", "up", "up", "up"])
+        # it stopped at the first locked row instead of scrolling to the end; the Cards list
+        # took one drag to the section and two that moved nothing (the row below stays out of view)
+        self.assertEqual([p if p.startswith("cards") else d for p, d in game.swipes],
+                         ["down", "up", "up", "up", "cards_mid", "cards_bottom", "cards_bottom"])
+
+    def read_cards_flow(self, pages):
+        """_read_cards on a list whose n-th drag shows pages[n] (the last one stays)."""
+        at, data, drags = [0], {"failed": [], "_frames": []}, []
+
+        def swipe(direction, *_a):
+            drags.append(direction)
+            at[0] = min(at[0] + 1, len(pages) - 1)
+
+        with mock.patch.object(arch, "_open_from_menu", lambda *_a, **_k: pages[0]):
+            arch._read_cards(lambda: pages[at[0]], None, swipe, lambda _s: None, data, lambda _m: None, None)
+        return data, drags
+
+    def test_cards_scrolls_on_until_the_end_of_the_section_is_in_view(self):
+        # the last visible row starts with a tile that looks empty, and the row below is out of view
+        low = frame("cards_arch_section_low").copy()
+        y = card_top(low) + arch.CARD_ROW_DY
+        low[y:y + arch.CARD_H, card_x(0):card_x(0) + arch.CARD_W] = 20
+        low[y:y + arch.CARD_H, card_x(1):] = 20
+        self.assertEqual(len(arch.read_cards(low)[0]), 9)                   # looks complete, is short
+        data, drags = self.read_cards_flow([low, frame("cards_arch_section")])
+        self.assertEqual((data["cards"], data["failed"], drags), (CARD_LEVELS_15, [], ["up"]))
+
+    def test_cards_one_dropped_drag_is_not_the_end_of_the_list(self):
+        low, whole = frame("cards_arch_section_low"), frame("cards_arch_section")
+        data, drags = self.read_cards_flow([low, low, whole])
+        self.assertEqual((data["cards"], data["failed"], len(drags)), (CARD_LEVELS_15, [], 2))
+
+    def test_cards_list_end_before_the_next_row_is_accepted(self):
+        data, drags = self.read_cards_flow([frame("cards_bottom")])
+        self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, []))
+        self.assertEqual(len(drags), arch.CARD_END_STILL_DRAGS)
+
+    def test_cards_section_lost_after_a_short_read_is_reported(self):
+        lost = frame("cards_mid")
+        data, _drags = self.read_cards_flow([frame("cards_bottom"), lost])
+        self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, [arch.CARD_END_UNSEEN]))
 
     def test_popup_that_does_not_open_is_marked(self):
         game = FakeGame(popup_opens=False)

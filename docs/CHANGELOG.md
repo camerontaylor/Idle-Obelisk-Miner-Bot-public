@@ -22,7 +22,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tools/cut_arch_cards.py`); the level still comes from the frame colour, so a
   card keeps its name when it is gilded. A card that is not clearly one name is
   reported with its two nearest names, never guessed. `arch_read` now scrolls
-  on until the whole section is visible (same limit of 8 drags, no taps), so a
+  on until the row after the last card is in view or two drags in a row move
+  nothing (same limit of 8 drags, no taps), so a
   read may hold the action lock a little longer. `arch_optimizer --game-cards`
   refuses reads saved before this change.
   The files carry a `card_` prefix because Windows reserves `com1`: git there

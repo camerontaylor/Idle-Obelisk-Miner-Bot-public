@@ -106,6 +106,8 @@ CARD_MIN_SCORE = 0.76                    # held out: right min 0.777, wrong max 
 CARD_MIN_LEAD = 0.10                     # held out: smallest right-over-second margin 0.133
 CARD_FRAME_VAL = 120                     # tile test: left frame strip mean V (real 153.8-232.3, empty 4.5-85.8)
 CARD_ROW_CUT_OFF = "cards: Archaeology row cut off"
+CARD_END_UNSEEN = "cards: end of the Archaeology section not seen"
+CARD_END_STILL_DRAGS = 2                 # drags in a row that move nothing: the list end, not one dropped drag
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = BASE_DIR / "temp" / "archaeology"
@@ -532,7 +534,7 @@ def _cards_present(img, y, first_col=0):
                if _card_present(img, CARD_X0 + round(c * CARD_DX_NUM / CARD_DX_DEN), y))
 
 
-def read_cards(img):
+def read_cards(img, need_end=False):
     """({card: level}, [failed]) from a Cards page frame showing the whole
     Archaeology section, or (None, [reason]).
 
@@ -553,8 +555,18 @@ def read_cards(img):
     gaps. The first is only 0.042 wide. The guard against naming by position
     is the test on cards_arch_13_cards.png: rare3 was inserted into the middle
     of that row later. A tile without a template, below the score or too
-    close to another card is reported in failed, never in the dict. Two
-    tiles with the same name are both reported and neither kept.
+    close to another card is reported in failed, never in the dict.
+
+    Two tiles with the same name are both reported and neither kept. This is
+    not tidiness, do not remove it: it is the last guard against a card the
+    game adds later, which has no template. The thresholds come first (with
+    any one of the 15 templates left out, its card was never given another
+    name), but a new card that resembles an old one closely enough passes
+    them, and then only the old card's own tile, scoring as the same name,
+    gives it away. That needs the old card on screen: while it is not owned,
+    such a new card gets a wrong name without a failure. More tiles than
+    templates needs no check of its own: they cannot all have different
+    names, so at least one is already reported.
 
     Geometry (900 x 1600): tiles 73 x 106, nine per row,
     x = 80 + round(col * 667 / 8), rows 125 px apart, the first row 90 px
@@ -563,7 +575,9 @@ def read_cards(img):
     empty cells across the fixtures, so CARD_FRAME_VAL 120 separates them.
     The first non-card cell ends the section; a card after it in the same row,
     or in the next row while that is in view, is reported, so a tile that looks
-    empty does not hide the rest without a failure. The first row cut off and a
+    empty does not hide the rest without a failure. With need_end, a section
+    whose next row is not in view returns (None, [CARD_END_UNSEEN]) instead of
+    an answer that could be short. The first row cut off and a
     full last row whose next row would lie below VIEW_BOTTOM both return
     (None, ["cards: Archaeology row cut off"]) so the caller scrolls on.
 
@@ -598,6 +612,8 @@ def read_cards(img):
                 later = _cards_present(img, y, col + 1)
                 if y + CARD_ROW_DY + CARD_H <= VIEW_BOTTOM:
                     later += _cards_present(img, y + CARD_ROW_DY)
+                elif need_end:
+                    return None, [CARD_END_UNSEEN]
                 if later:
                     n = row * CARD_COLS + col + 1
                     cells.append({"n": n, "name": None, "level": None,
@@ -846,9 +862,18 @@ def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
                           lambda i: _find(i, CARD_ODDS_TPL, CARD_ODDS_ROI)["found"], "Cards", cancelled)
     img = _settled(screen, sleep, cancelled) if img is None else img
     _keep(data, "cards_00", img)
-    cards, failed = read_cards(img)
-    scrolls = 0
+    # Scroll until the row after the last card is in view. Archaeology is the
+    # last section, so the list can end before that: then drags move nothing.
+    cards, failed = read_cards(img, need_end=True)
+    scrolls = still = 0
+    short = None                         # the last frame with a section whose end was not in view
     while cards is None and scrolls < MAX_CARD_SCROLLS:
+        if failed == [CARD_END_UNSEEN]:
+            y = _find(img, CARDS_LABEL_TPL, CARDS_LABEL_ROI, CARDS_LABEL_THRESHOLD)["y"]
+            still = still + 1 if short is not None and abs(y - short[1]) <= 2 else 0
+            short = (img, y)
+            if still >= CARD_END_STILL_DRAGS:
+                break
         if cancelled and cancelled():
             raise ReadError("cancelled")
         swipe("up", CARDS_SCROLL_AREA, SCROLL_DISTANCE, SCROLL_MS)
@@ -858,7 +883,11 @@ def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
         _keep(data, f"cards_{scrolls:02d}", img)
         if not _find(img, CARD_ODDS_TPL, CARD_ODDS_ROI)["found"]:
             raise ReadError("left the Cards page while scrolling")
-        cards, failed = read_cards(img)
+        cards, failed = read_cards(img, need_end=True)
+    if cards is None and short is not None:
+        cards, failed = read_cards(short[0])
+        if still < CARD_END_STILL_DRAGS:
+            failed = failed + [CARD_END_UNSEEN]
     data["cards"] = cards
     data["failed"] += failed
     log(f"[ARCH] cards: {cards} after {scrolls} scroll(s)")
