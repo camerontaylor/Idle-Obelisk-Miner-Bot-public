@@ -239,10 +239,10 @@ def main():
         """Mock of bot_app's command dispatch: edits the snapshot only."""
         while True:
             try:
-                command = webapp.command_queue.get(timeout=0.5)
+                command, source = webapp.command_queue.get(timeout=0.5)
             except Empty:
                 continue
-            webapp.push_log(f"[CMD] {command} (preview: nothing sent to the game)")
+            webapp.push_log(f"[CMD] {command} ({source}; preview: nothing sent to the game)")
             if command == "automation_pause":
                 state["automation_paused"] = True
                 state["action_lock"] = {"locked": True}        # "Pausing..." for a few seconds

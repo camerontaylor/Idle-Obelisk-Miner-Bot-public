@@ -97,6 +97,40 @@ tap, two browsers, a resend after a reconnect) would undo itself, so the
 dashboard never sends it; it also ignores further taps until the bot confirms
 the change in its state.
 
+**Who paused it is in the log** (owner 2026-12-26). The dashboard's buttons
+emit over Socket.IO (`on_command`); a script, tool or agent POSTs to
+`/api/command`. These are two different endpoints, so the distinction is
+structural rather than a guess from headers or the user agent. Both producers
+queue `(command, source)` and `_dispatch` names the source in every `[CMD]`
+line and in the pause lines:
+
+```text
+[PAUSE] automation paused after the current action - requested by dashboard button at 192.168.0.12
+[PAUSE] automation resumed - requested by API request from 127.0.0.1
+[PAUSE] automation resumed - requested by auto-resume (AUTO_RESUME_PAUSE_MIN)
+[PAUSE] already paused - API request from 127.0.0.1 asked again, nothing changed
+```
+
+An unattributed `[CMD] automation_pause` at 21:30:40 on 2026-12-26 cost four
+sessions an evening of clearing themselves one at a time. Tests:
+`test_dashboard_security.py`.
+
+**A pause does not stop queued work; it accumulates it.** Queued workflow runs
+and agent jobs stay queued until resume and then fire at once, so the longer a
+pause lasts the larger the burst behind it. On 2026-12-26 a two-second
+resume/pause cycle released an agent job that had waited 515 s, which navigated
+the game off the page a human was working on. Before a pause that exists so
+the bot stays quiet, drain or cancel the queue (`tools/agent_job.py list`, then
+`cancel ID`) rather than trusting the pause alone.
+
+**A guard that tests current state cannot protect a window that needs the
+state to persist.** `auto_resume` (`AUTO_RESUME_PAUSE_MIN`, a `LIVE_KEYS`
+setting) is the only actor that changes pause state with no command behind it,
+so a pause expires on its own. `deploy_phase.sh` aborting when it sees a pause
+protects against acting *while* paused and is blind to a pause that lapses
+mid-operation. Any operation needing a lasting pause must extend the timer or
+re-apply the pause, not merely check it once.
+
 The button stays usable while the dashboard reconnects (a phone freezes the tab
 whenever it is left). The page carries the bot's state, a page that comes back
 into view reconnects at once, and a command given before the socket is up waits
