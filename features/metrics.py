@@ -71,11 +71,31 @@ def entry(key):
         return dict(_load().get(key) or {})
 
 
-def summary(keys):
-    """'key=value, ...' for the keys that have a value."""
+def summary(keys, since=None, now=None):
+    """'key=value, ...' for the keys that have a value.
+
+    A reading taken before `since` (the run start) did not come from this run:
+    it is the last value ever recorded, which is not the same thing. Mark it
+    with its age rather than dropping it, because a stale reading is still
+    evidence - it just must not be read as "at prestige". On 2026-12-26 a
+    carried `gems=2629` (the true value was 652) and a carried
+    `contracts_completed=926` from the previous run were both reported as
+    prestige-time readings, and both cost real analysis time.
+    """
+    now = time.time() if now is None else now
     with _lock:
         data = _load()
-        return ", ".join(f"{k}={data[k]['value']}" for k in keys if k in data)
+        out = []
+        for k in keys:
+            rec = data.get(k)
+            if not rec:
+                continue
+            text = f"{k}={rec['value']}"
+            ts = rec.get("ts") or 0
+            if since and ts and ts < float(since):
+                text += f" (stale {(now - ts) / 60:.0f} min)"
+            out.append(text)
+        return ", ".join(out)
 
 
 def reset_for_tests():

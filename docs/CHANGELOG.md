@@ -51,6 +51,59 @@ Local, unversioned changes (`config/user_workflows.json`,
   reloadable without adopting the whole collection is not built.
 
 ## 2026-12-26
+### The `[RUN]` line said "at prestige" for readings taken in an earlier run
+
+- **Problem.** `features/metrics.py` `summary()` returned the last value ever
+  recorded for each key, with no age bound, and `run_tracker._summary` labelled
+  the result "at prestige". A page not visited during a run therefore
+  contributed the *previous* run's figure as though it had been read at the
+  prestige.
+- **Observed twice on 2026-12-26.** The 23:38 prestige reported `gems=2629`
+  when the true balance was 652 (the owner had gilded a card during a pause),
+  and the 23:54 prestige reported `contracts_completed=926`, which was the
+  23:46:57 sample from the *previous* run -- the 23:47 run had no contracts
+  sample at all, which is why `tools/run_review.py` printed no contracts line
+  for it. The gems one nearly produced a false report about an agent job
+  spending gems.
+- **Change.** `summary(keys, since=None, now=None)` marks a reading older than
+  the run start as `(stale N min)` rather than dropping it: a carried value is
+  still evidence, it just must not be read as a prestige-time figure.
+  `run_tracker` passes the run start.
+- **Why it matters more now.** The owner lowered the prestige target twice on
+  2026-12-26 (200 -> 190 -> 180), so runs fell from ~13.3 min to ~7.2 min while
+  the page-visit cadence did not change. Shorter runs mean more keys go
+  unsampled within a run, so carried values become the norm.
+- **Verified.** `tests/test_metrics_summary.py` (4 tests), mutation-checked:
+  removing the marker makes the age assertion fail. Needs a restart.
+
+### Hotfix: the gap guard aborted the whole read instead of reporting a gap
+
+- The first live read after the 23:21 deploy ended
+  `aborted: KeyError: 'kind'` (23:41:03) and returned nothing at all - no rows,
+  no fragments, no cards. Cause: the placeholder that reports a missed panel
+  has no `kind`, `text` or `box`, and `_merge` keys every row by
+  `(r["kind"], r["text"])`.
+- So the guard added earlier today turned a **silent** miss into a **hard
+  abort**, which is worse than the defect it was added for. `_merge` now keys a
+  placeholder by its position, so two missed panels are both kept and neither
+  can kill the read.
+- Why the tests did not catch it: they exercised `read_rows` and
+  `engine_upgrades` directly and never the `_merge` between them. The new test
+  runs the placeholder through `_merge` and fails with the same `KeyError` when
+  the fix is reverted.
+- **An aborted read also replaced a good `latest.json` with nulls**, so
+  `arch_apply`, `tools/arch_plan.py` and the optimizer's `--from-game` all got
+  nothing until the next good read. `save()` now writes the timestamped copy
+  always and advances `latest.json` only when the read carries something (rows,
+  popup, cards, balances or split); a first-ever read still becomes `latest`
+  even if it failed, so a fresh checkout behaves as before.
+- `tools/arch_optimizer.py`: `epic2` is **2** (gilded), not 1. The agent-jobs
+  session read it silver at 16:04 and gold at 23:38:33 on 2026-12-26, so it was
+  gilded in between - which also partly explains the ~1,977 gems that left the
+  account in that window.
+- Verified: 163 tests in `tests.test_archaeology` and `tests.test_arch_plan`,
+  each fix revert-checked. Not yet run against a live read.
+
 
 ### The buy no longer scrolls the Upgrades list for data
 
@@ -337,6 +390,19 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`gate=0 from=43 excess=43` at 18:46), counts from `[RUN]` lines and job
   captures, zero tracebacks across both arms. Not verified: any causal story
   for the arm B decline; n=3 and n=4 do not support one.
+
+### Agent jobs: the new-floor banner could hide a dropped tap from `expect`
+
+- First live run of `tap`, `expect` and `--dry-run` (job `1226-2337-p23`, 23:38):
+  the first Archaeology card opened, checked by eye, gems unchanged, 13.8 s. An
+  ambiguous landmark was refused by the dry run.
+- Problem it showed: the documented `expect` region for a card tooltip lies partly
+  under the banner. With nothing tapped it changed by 8,700 to 31,800 px between
+  frames; 30 count as a change.
+- The docs and the skill now name `[40, 310, 870, 400]`, below the banner (0 px in
+  25 saved frames; the tap changed 30,962). `--dry-run` warns when an `expect` or
+  `read_text` region overlaps the banner. The run itself does not refuse it.
+- Not verified: the new region in a live job, and a tap that is really dropped.
 
 ### Agent jobs: a cancelled job no longer sends one more tap
 

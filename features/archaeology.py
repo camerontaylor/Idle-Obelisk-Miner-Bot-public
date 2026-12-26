@@ -901,6 +901,12 @@ def _merge(rows, found, data):
             if r.get("locked_stage") is not None and r["locked_stage"] not in data["locked_stages"]:
                 data["locked_stages"].append(r["locked_stage"])
             continue
+        if r.get("missed"):
+            # a gap placeholder has no kind, text or box: key it by position so
+            # two missed panels are both kept, and so this cannot KeyError the
+            # whole read (it did, live, at 2026-12-26 23:41:03)
+            rows[("missed", r["top"])] = r
+            continue
         key = (r["kind"], r["text"].replace(" ", ""))
         if key in rows:
             old = rows[key]
@@ -1145,13 +1151,31 @@ def save_frames(frames, data, now=None, out_dir=None) -> Path:
     return folder
 
 
+def _usable(data) -> bool:
+    """True when a read carries anything at all. An aborted read carries
+    nothing: no rows, no popup, no cards, no balances."""
+    return any((data or {}).get(key) for key in ("rows", "popup", "cards", "fragments", "split"))
+
+
 def save(data, now=None, out_dir=None) -> Path:
+    """Write the timestamped copy always; advance `latest.json` only when the
+    read carries something.
+
+    An aborted read used to replace a good `latest.json` with nulls, so every
+    consumer - `arch_apply`, `tools/arch_plan.py`, the optimizer's
+    `--from-game` - got nothing until the next good read. That happened live on
+    2026-12-26 23:41:03: a `KeyError` ended the read and wiped a `latest.json`
+    that had held a complete row list. The timestamped file is still written
+    either way, so nothing is lost for diagnosis.
+    """
     out = Path(out_dir) if out_dir else OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now if now is not None else time.time()))
     path = out / f"arch_{stamp}.json"
     atomic_write_json(path, data)
-    atomic_write_json(out / "latest.json", data)
+    latest = out / "latest.json"
+    if _usable(data) or not latest.is_file():
+        atomic_write_json(latest, data)
     return path
 
 

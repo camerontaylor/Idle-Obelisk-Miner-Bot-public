@@ -62,6 +62,10 @@ _STAT_PAGES = ("workflows/hud/stat_pages_tpl.png", (370, 145, 610, 195), 0.85)
 LIST_STRIP = (845, 260, 875, 1340)
 PANEL_STRIP = (845, 220, 875, 1300)
 
+# Where the game draws the new-floor banner over a menu page, for about a second
+# per floor (docs/DEVELOPMENT_NOTES.md "Floor banner over menus").
+MENU_BANNER = (20, 100, 335, 306)
+
 # Boxes no job tap may land in. Prices and confirmations live here.
 _ARCH_NO_TAP = ((160, 214, 340, 1360),      # the stat panels' "-" and "+"
                 (640, 214, 900, 1360))      # level boxes and the gem/fragment cost buttons

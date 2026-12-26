@@ -188,7 +188,8 @@ counted from 1, and a text:
   uses an earlier job's capture: the capture exists and is a full frame, the
   patch is not flat, and the anchor or rectangle is unique in that capture.
 - `warnings`: allowed, but look again. A bare `at`; a tap without `expect` before
-  a `read_text` or `capture`; a named tap without a marker before a `read_text`; and the job's own waits against `max_s`.
+  a `read_text` or `capture`; a named tap without a marker before a `read_text`;
+  a region under the new-floor banner; and the job's own waits against `max_s`.
 - `unchecked`: what could not be checked. A capture this same job will make has
   no pixels yet, and one dry run does at most 40 image checks.
 
@@ -396,12 +397,19 @@ the *previous* tooltip, a wrong answer that looks right. `tap` and `tap_seen`
 take an optional region that must look different afterwards:
 
 ```json
-"expect": {"changed": [40, 170, 870, 410], "timeout_s": 1.5}
+"expect": {"changed": [40, 310, 870, 400], "timeout_s": 1.5}
 ```
 
 - **Name the place where the result shows**, not the button: a card's tooltip
-  opens above the row and the card itself does not change. With an anchor,
-  `"relative": true` moves the region along with it.
+  opens above the row, and the card itself only gets a yellow outline, drawn over
+  the moving mine. With an anchor, `"relative": true` moves the region along
+  with it.
+- **Keep it clear of the new-floor banner** (x 20-335, y 100-306 on every menu
+  page, about 1 s per floor) and of the mine showing between cards. While the bot
+  climbs, the whole tooltip panel (y 170-410) changed by 8,700 to 31,800 px
+  between frames with nothing tapped, so a dropped tap would pass there. The part
+  in the example, below the banner, changed by 0 px in 25 frames, and the two most
+  similar cards still differ by 216 px in it. `--dry-run` warns about an overlap.
 - `effect` in the result is `changed`, `none`, `unknown` (the job's time ran out
   while it waited) or `not checked` (no `expect`).
 - `settled: false` beside `changed` means the region was still moving when
@@ -409,7 +417,7 @@ take an optional region that must look different afterwards:
 - `none` stops the job. The tap is never repeated: a second tap on a card closes
   the tooltip.
 - 30 changed pixels are enough, because neighbouring cards can differ in one
-  digit (103 px). Unchanged regions differ by 0 px between live captures.
+  digit (103 px). A still panel differs by 0 px between live captures.
 - A region that already moves before the tap is refused: frame it tighter.
 - `timeout_s` (0.2 to 5) counts towards the job's `max_s`.
 

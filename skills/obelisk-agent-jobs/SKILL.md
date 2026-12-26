@@ -91,7 +91,10 @@ One of many look-alikes (a card in a row): use a `tap` step in `run`, with a
 unique landmark as `anchor` and the card as `at`. `--seen` is refused there.
 Prefer it to `at` alone, which checks only that the right page is open. When you
 read something after a tap, add `expect` with the region that must change, or a
-dropped tap gives you the previous text.
+dropped tap gives you the previous text. The region must stay still when nothing
+is tapped: keep it out of the new-floor banner (x 20-335, y 100-306) and off the
+mine background. For a card use `"expect": {"changed": [40, 310, 870, 400]}`. If a
+read under the banner returns "?", read again.
 
 Before a job with a `tap` or `--seen` tap, run it with `--dry-run` (`run FILE
 --dry-run`). It names what would be refused and queues nothing. Read `unchecked`
