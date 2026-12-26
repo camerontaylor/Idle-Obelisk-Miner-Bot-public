@@ -209,7 +209,7 @@ def _clamped_roi(img, roi):
         return None
     try:
         x1, y1, x2, y2 = (int(v) for v in roi)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     h, w = img.shape[:2]
     x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
@@ -224,7 +224,7 @@ def _rect_list(roi):
         return []
     try:
         return [int(v) for v in roi]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return []
 
 
