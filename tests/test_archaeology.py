@@ -455,6 +455,28 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual([r["level"] for r in rows], [11, 3, 3, 0, 0])
         self.assertEqual([r["tentative"] for r in rows], [False] * 5)
 
+    def test_an_aborted_read_does_not_replace_a_good_latest(self):
+        # Live 2026-12-26 23:41:03: a KeyError ended the read and save() then
+        # overwrote a latest.json holding a complete row list with nulls, so
+        # arch_apply, tools/arch_plan.py and the optimizer's --from-game all
+        # got nothing until the next good read.
+        with tempfile.TemporaryDirectory() as tmp:
+            good = {"rows": [{"row": 36, "level": 19}], "popup": {"arch_level": 63}, "failed": []}
+            arch.save(good, now=1, out_dir=tmp)
+            dead = {"rows": [], "popup": {}, "cards": None, "fragments": {},
+                    "failed": ["aborted: KeyError: 'kind'"]}
+            kept = arch.save(dead, now=2, out_dir=tmp)
+            with open(Path(tmp) / "latest.json") as fh:
+                self.assertEqual(json.load(fh)["rows"], good["rows"])   # not overwritten
+            with open(kept) as fh:
+                self.assertIn("aborted", json.load(fh)["failed"][0])     # still saved for diagnosis
+
+    def test_a_first_read_becomes_latest_even_if_it_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dead = {"rows": [], "popup": {}, "failed": ["aborted"]}
+            arch.save(dead, now=1, out_dir=tmp)
+            self.assertTrue((Path(tmp) / "latest.json").is_file())
+
     def test_a_gap_placeholder_survives_the_merge(self):
         # The guard turned a silent miss into a hard abort: _merge keys rows by
         # r["kind"], which a placeholder does not have, so the whole read died

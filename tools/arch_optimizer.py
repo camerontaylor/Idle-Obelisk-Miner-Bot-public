@@ -112,7 +112,7 @@ AXOLOTL = 8           # Axolotl quest skin rank, -1 = not owned (2026-12-23: pop
 CARDS = {'dirt1': 3, 'dirt2': 3, 'dirt3': 3,
          'com1': 3, 'com2': 2, 'com3': 2,
          'rare1': 3, 'rare2': 1, 'rare3': 1,
-         'epic1': 3, 'epic2': 1,
+         'epic1': 3, 'epic2': 2,   # epic2 gilded between 22:02 and 23:38 on 2026-12-26
          'leg1': 3, 'leg2': 1,
          'myth1': 2, 'myth2': 1}
 # Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
