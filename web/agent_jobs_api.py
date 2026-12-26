@@ -25,7 +25,6 @@ agent_jobs_bp = Blueprint("agent_jobs_api", __name__)
 
 WAIT_MAX_S = 60.0
 POLL_S = 0.3
-DONE = ("done", "inconclusive", "failed", "cancelled", "expired", "lost")
 PROBE_MAX_BODY = 4 * 1024 * 1024
 PROBE_FIELDS = {
     "read": {"op", "capture", "rect", "font"},
@@ -140,7 +139,7 @@ def one(job_id):
         record = agent_jobs.result(job_id)
         if record is None:
             return jsonify({"ok": False, "error": f"no job '{job_id}'"}), 404
-        if record.get("status") in DONE or time.monotonic() >= deadline:
+        if record.get("status") not in agent_jobs.RUNNING_STATES or time.monotonic() >= deadline:
             return jsonify({"ok": True, "job": record})
         time.sleep(POLL_S)
 

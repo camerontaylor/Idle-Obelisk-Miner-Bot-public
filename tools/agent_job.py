@@ -42,7 +42,9 @@ from pathlib import Path
 DEFAULT_URL = os.environ.get("OBELISK_URL", "http://localhost:6001")
 DEFAULT_TIMEOUT_S = 100.0          # under the usual 120 s shell limit
 WAIT_CHUNK_S = 20.0
-DONE = ("done", "inconclusive", "failed", "cancelled", "expired", "lost")
+# Only these mean "wait on". Any other status ends the wait, so a bot newer than
+# this file cannot make it wait for a job that is over.
+UNFINISHED = ("queued", "running")
 
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
 GLYPH_DOUBT = 0.10
@@ -650,7 +652,7 @@ def wait_for(args, job_id):
             note(body.get("error", "no such job"))
             return REFUSED
         job = body.get("job", {})
-        if job.get("status") in DONE or left <= 0:
+        if job.get("status") not in UNFINISHED or left <= 0:
             break
     if getattr(args, "quiet", False):
         print_quiet(job)
@@ -664,6 +666,10 @@ def wait_for(args, job_id):
              "the result's stopped_by says why (not 'not there')")
         return FAILED
     if state in ("failed", "cancelled", "expired", "lost"):
+        return FAILED
+    if state not in UNFINISHED:
+        note(f"the job {job_id} ended with a status this tool does not know: {state}; "
+             "read the result, do not submit it again")
         return FAILED
     note(f"still {state} after {args.timeout:.0f}s: run "
          f"`agent_job.py wait {job_id}` later; do not submit it again")

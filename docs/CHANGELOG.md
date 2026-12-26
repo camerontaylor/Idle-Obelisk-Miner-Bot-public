@@ -39,6 +39,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `scroll_until` name may not shadow an earlier capture name in the same job.
   Dry run checks conditions and warns about a bottom search with no `scroll_top`
   since the last `goto` or tap.
+- Only `queued` and `running` mean "wait on" in the CLI and the API now, so a later new
+  end state cannot make an old CLI wait for a finished job.
 - `inconclusive` is handled by the CLI, web API long poll, recovery/restart and
   `--quiet` (one line per result); docs `AGENT_JOBS_V2.md` 4.5/5/11, `AGENT_JOBS.md`,
   and the skill updated. The guide now says every live job holds the action lock
@@ -49,7 +51,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Known limit: the last rows of Contracts are identical ("Unlock World 4"), so a
   miss there stays `inconclusive`. Use the "World 4 Upgrades" heading as an
   `absent` condition instead.
-- Verified: 349 tests pass (261 agent jobs, 79 probe, 9 list motion); each rule was reverted
+- Verified: 351 tests pass (263 agent jobs, 79 probe, 9 list motion); each rule was reverted
   once and a test failed. Not run live.
 
 ### The Cards page heading read as "Archaeulugy"

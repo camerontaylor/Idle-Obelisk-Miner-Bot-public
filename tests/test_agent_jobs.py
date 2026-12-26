@@ -4454,6 +4454,18 @@ class Cli(unittest.TestCase):
         self.assertEqual(exited.exception.code, 0)
         self.assertIn('--seen "CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY"', out.getvalue())
 
+    def test_wait_ends_at_once_on_a_status_it_does_not_know(self):
+        import time
+        for state in ("superseded", None):
+            with self.subTest(state=state):
+                type(self).answers = {"/api/agent_jobs/1225-0951-new": (
+                    200, {"ok": True, "job": {"id": "1225-0951-new", "status": state}})}
+                started = time.monotonic()
+                code, _out, err = self.run_cli("--timeout", "1", "wait", "1225-0951-new")
+                self.assertEqual(code, 1)
+                self.assertLess(time.monotonic() - started, 0.75)
+                self.assertIn(f"does not know: {state}", err)
+
     def test_wait_ends_at_once_on_an_inconclusive_job_and_exits_one(self):
         import time
         job = {
@@ -4577,6 +4589,18 @@ class Api(JobTestCase):
         self.run_job(FakeGame())
         body = self.client.get(f"/api/agent_jobs/{job_id}?wait=5").get_json()["job"]
         self.assertEqual(body["status"], "done")
+
+    def test_waiting_ends_on_any_status_that_is_not_queued_or_running(self):
+        import time
+        for state in ("failed", "superseded"):
+            with self.subTest(state=state):
+                job_id = self.queue([{"type": "goto", "page": "cards"}])
+                with aj._lock:
+                    aj._jobs[job_id]["status"] = state
+                started = time.monotonic()
+                body = self.client.get(f"/api/agent_jobs/{job_id}?wait=3").get_json()["job"]
+                self.assertEqual(body["status"], state)
+                self.assertLess(time.monotonic() - started, 1.0)
 
     def test_waiting_ends_on_an_inconclusive_job(self):
         import time
