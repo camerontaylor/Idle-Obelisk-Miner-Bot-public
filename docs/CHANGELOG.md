@@ -23,8 +23,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   gives the best such score and its place in every result, so the limit can be judged
   from real use.
   0.82 lies between the best wrong place for a heading (0.817) and the worst right one.
-- `moves` records how far each drag moved the list, and the first pair that could not be
-  measured is saved as `<name>-gap-before` / `-gap-after`. In the first live search (job
+- `moves` has one entry per drag: the px the list moved, 0 for no movement, null when it
+  could not be measured. The first pair of frames that may have skipped something is
+  saved as `<name>-gap-before` / `-gap-after`. In the first live search (job
   1227-0511-3os) one such pair made a miss `inconclusive`, and nothing showed which.
 - Known, not fixed: a rectangle around a whole card can match a look-alike card (up to
   0.95). The docs say to frame the sprite.

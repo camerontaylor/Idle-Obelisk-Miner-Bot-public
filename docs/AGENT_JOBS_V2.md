@@ -365,7 +365,7 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   "matched": "found[0]"|"absent[1]"|null, "box": [x1,y1,x2,y2]|null,
   "score": float|null, "stopped_by":
   null|"absent"|"end_of_list"|"no_movement"|"max_drags", "drags": n,
-  "from_end": bool, "covered": bool, "moves": [px|null, ...],
+  "from_end": bool, "covered": bool, "moves": [px|0|null, ...],
   "nearest": {"condition", "score", "box"}|null}`. A near match (0.82 or more, under
   the 0.90 limit) makes a miss `null`: thin text in view scored as low as 0.859.
 - **`found: true`**: the job goes on. The frame it matched on is saved under

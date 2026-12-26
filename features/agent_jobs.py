@@ -54,7 +54,9 @@ BYTES_KEPT = 500 * 1024 * 1024
 ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
 ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
-FILE_RE = re.compile(r"^\d{2,3}_[a-z0-9][a-z0-9_-]{0,31}\.png$")   # as _save_png names them
+# A saved capture may add to its step's name ("-12", "-gap-before"), so a reference is longer.
+REF_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,34}$")
+FILE_RE = re.compile(r"^\d{2,3}_[a-z0-9][a-z0-9_-]{0,34}\.png$")   # as _save_png names them
 RUNNING_STATES = ("queued", "running")
 
 # Readers a job may call. Each is an existing workflow that reads and saves.
@@ -236,7 +238,7 @@ def _capture_ref(value, field):
     if job_id and not ID_RE.match(job_id):
         _fail(f"{field}: expected \"<name>\" or \"<job id>/<name>\"")
     if not (job_id and FILE_RE.match(name)):
-        _text(name, field)
+        _text(name, field, REF_NAME_RE)
     return text
 
 
@@ -492,22 +494,26 @@ def _check_until_reference(ref, field, state):
               "capture; use the capture of the condition")
 
 
+def _until_saves(name):
+    """Every capture name a scroll_until called `name` may save."""
+    return (name, f"{name}-gap-before", f"{name}-gap-after")
+
+
 def _check_until_name(name, field, state):
     """A scroll_until may not reuse an earlier capture name in the same job."""
-    if isinstance(state, dict) and name in state.get("capture_names", ()):
-        _fail(f"{field}: '{name}' is already a capture name in this job; the "
-              "scroll_until would save another capture under it and shadow it; "
-              "choose another name")
+    for saved in _until_saves(name):
+        if isinstance(state, dict) and saved in state.get("capture_names", ()):
+            _fail(f"{field}: '{saved}' is already a capture name in this job; the "
+                  "scroll_until would save another capture under it and shadow it; "
+                  "choose another name")
 
 
 def _register_names(kind, clean, state):
     if kind in ("capture", "read_text"):
         state["capture_names"].add(clean["name"])
     elif kind == "scroll_until":
-        state["capture_names"].add(clean["name"])
+        state["capture_names"].update(_until_saves(clean["name"]))
         state["until_names"].add(clean["name"])
-        for part in ("before", "after"):
-            state["capture_names"].add(f"{clean['name']}-gap-{part}")
     elif kind == "scroll_capture":
         for frame_no in range(1, clean["max_frames"] + 1):
             state["capture_names"].add(f"{clean['name']}-{frame_no}")
@@ -1591,7 +1597,8 @@ class _Run:
     def _until_match(self, frame, conditions, roi, step, nearest):
         """The first scroll_until condition matching in the list area, found
         before absent. Not unique refuses, as an anchor does. `nearest` (a
-        dict) keeps the best score a `found` picture reached without matching."""
+        dict) keeps the best score a `found` picture reached without matching, not
+        rounded: it is compared with the limit."""
         from core.vision import find_template_detail
         x1, y1, x2, y2 = roi
         for cond in conditions:
@@ -1602,7 +1609,7 @@ class _Run:
                 continue
             box = [best["x"], best["y"], best["x"] + best["w"], best["y"] + best["h"]]
             if not detail["found"]:
-                score = round(float(detail["score"]), 3)
+                score = float(detail["score"])
                 if cond["group"] == "found" and score > nearest.get("score", 0):
                     nearest.update(condition=cond["label"], score=score, box=box)
                 continue
@@ -1647,18 +1654,19 @@ class _Run:
         if seeker is not None:
             seeker.see(first_thumb)
         previous, drags, still = img, 0, 0
-        moves, nearest = [], {}      # px per drag that moved (None: unknown); the best score without a match
+        moves, nearest = [], {}      # px per drag (0: none, None: unknown); the best score without a match
 
         def near():
             return nearest.get("score", 0) >= SCROLL_UNTIL_NEAR
 
         def record_answer(found, matched, box, score, stopped_by, frame):
             path = self.keep(step["name"], frame)
+            best = dict(nearest, score=round(nearest["score"], 3)) if nearest else None
             result = {"type": "scroll_until", "step": self.step_number,
                       "name": step["name"], "found": found, "matched": matched,
                       "box": box, "score": score, "stopped_by": stopped_by,
                       "drags": drags, "from_end": from_end, "covered": covered,
-                      "moves": moves, "nearest": dict(nearest) or None}
+                      "moves": moves, "nearest": best}
             self.record["results"].append(result)
             line = f"[JOB] scroll_until {step['name']}: found {_json_word(found)}"
             if matched:
@@ -1667,7 +1675,7 @@ class _Run:
                      f", from_end {_json_word(from_end)}, covered {_json_word(covered)}"
                      f" -> {path}: {step['why']}")
             if near():
-                line += f", nearest {nearest['condition']} {nearest['score']} at {nearest['box']}"
+                line += f", nearest {best['condition']} {best['score']} at {best['box']}"
             self.log(line)
             return result
 
@@ -1707,6 +1715,8 @@ class _Run:
                         self.keep(f"{step['name']}-gap-before", previous)
                         self.keep(f"{step['name']}-gap-after", img)
                     covered = False
+            else:
+                moves.append(0)
             match = self._until_match(img, conditions, roi, step, nearest)
             if match is not None:
                 answer_match(match, img)

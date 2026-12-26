@@ -445,9 +445,10 @@ not recorded then; `moves` and the gap frames below are there for that.
   other cards at up to 0.95; the sprite inside the card, at most 0.88. Frame the
   sprite, and look at the saved frame before you rely on a hit.
 
-Each result also has `moves`: how far the list moved per drag, null when that
-could not be measured. The first such pair is saved as `<name>-gap-before` and
-`<name>-gap-after`.
+Each result also has `moves`, one entry per drag in order: how far the list moved
+in px, 0 when it did not move, null when that could not be measured. The first pair
+of frames that may have skipped something (not measured, not forward, or too far)
+is saved as `<name>-gap-before` and `<name>-gap-after`.
 
 
 The step takes `toward` (`bottom` or `top`), `why`, `found` and optional

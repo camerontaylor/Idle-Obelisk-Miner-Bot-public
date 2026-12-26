@@ -3614,6 +3614,31 @@ class ScrollUntil(JobTestCase):
                 self.assertLess(result["nearest"]["score"], aj.SCROLL_UNTIL_NEAR)
                 self.assertFalse(any("nearest" in line for line in self.logged))
 
+    def test_the_near_limit_and_the_best_place_use_the_unrounded_score(self):
+        from core import vision
+        real = vision.find_template_detail
+        top = self.paste(self.cards, "cards_top")
+        end = self.shifted(top, "cards", "cards_end", 100)
+        for raw, found in ((0.8196, False), (0.8204, None)):      # both are reported as 0.82
+            def detail(*args, **kwargs):
+                answer = real(*args, **kwargs)
+                return answer if answer["found"] else {**answer, "score": raw}
+            with self.subTest(raw=raw), mock.patch("core.vision.find_template_detail", detail):
+                record, _job_id = self.run_until(
+                    "cards", ThumbGame([top], state=CARDS, up_frames=[end, end]), self.until(),
+                    captures={"label": self.nowhere}, proven="top")
+                result = record["results"][0]
+                self.assertIs(result["found"], found)
+                self.assertEqual(result["nearest"]["score"], 0.82)
+        # Two places that round to the same score: the better one is kept.
+        nearest = {}
+        cond = {"group": "found", "label": "found[0]", "gray": None}
+        for raw, y in ((0.8916, 300), (0.8924, 500), (0.8921, 700)):
+            answer = {"found": False, "score": raw, "best": {"x": 50, "y": y, "w": 100, "h": 30}}
+            with mock.patch("core.vision.find_template_detail", return_value=answer):
+                aj._Run._until_match(None, None, [cond], (0, 0, 900, 1600), {}, nearest)
+        self.assertEqual(nearest["box"], [50, 500, 150, 530])
+
     def test_moves_are_recorded_and_the_first_gap_keeps_its_frames(self):
         top = self.paste(self.cards, "cards_top")
         mid = self.shifted(top, "cards", "cards_mid", 100)
@@ -3623,7 +3648,8 @@ class ScrollUntil(JobTestCase):
             "cards", ThumbGame([top], state=CARDS, up_frames=[mid, mid, gap, end, end]),
             self.until(name="scan"), captures={"label": self.nowhere}, proven="top")
         result = record["results"][0]
-        self.assertEqual(result["moves"], [100, None, 60])     # a dropped drag adds none
+        # One entry per drag, so that a position in it is the drag's number.
+        self.assertEqual(result["moves"], [100, 0, None, 60, 0])
         self.assertEqual((result["found"], result["covered"], result["drags"]), (None, False, 5))
         self.assertEqual([c["name"] for c in record["captures"]],
                          ["scan-gap-before", "scan-gap-after", "scan"])
@@ -4432,6 +4458,34 @@ class ScrollUntilValidation(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "already a capture name"):
                             aj.validate(job)
+
+    def test_a_gap_frame_cannot_shadow_an_earlier_capture(self):
+        rect = [50, 708, 218, 736]
+        for first in ({"type": "capture", "name": "scan-gap-before"},
+                      {"type": "read_text", "name": "scan-gap-after", "rect": rect},
+                      self.good(name="scan-gap-after")):
+            for name, ok in (("scan", False), ("scan2", True)):
+                job = self.job(self.good(name=name))
+                job["steps"].insert(-1, first)
+                with self.subTest(first=first["name"], kind=first["type"], name=name):
+                    if ok:
+                        aj.validate(job)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "already a capture name"):
+                            aj.validate(job)
+
+    def test_every_saved_name_can_be_used_as_a_reference(self):
+        longest = "a" * 24
+        aj._text(longest, "name")
+        for name in (*aj._until_saves(longest), f"{longest}-16"):
+            for ref in (name, f"{self.JOB}/{name}", f"{self.JOB}/05_{name}.png"):
+                with self.subTest(ref=ref):
+                    self.assertEqual(aj._capture_ref(ref, "capture"), ref)
+        with self.assertRaises(ValueError):          # a step's own name stays short
+            aj._text(longest + "a", "name")
+        for bad in ("a" * 36, f"{self.JOB}/05_{'a' * 36}.png"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                aj._capture_ref(bad, "capture")
 
     def test_a_scroll_until_name_cannot_shadow_an_earlier_capture(self):
         base = self.good()
