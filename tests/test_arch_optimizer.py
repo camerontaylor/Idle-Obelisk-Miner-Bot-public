@@ -1,6 +1,13 @@
 """Stat-split enumeration in tools/arch_optimizer.py. Offline: the engine is
 only loaded by load_engine(), which these tests never call."""
+import contextlib
+import io
+import json
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tools import arch_optimizer as opt
 from tools.arch_optimizer import CAP, STATS, fmt, grid, neighbours
@@ -114,3 +121,55 @@ class Row45CapTests(unittest.TestCase):
             opt.CAP.update(saved)
         # and back to 25 once the profile is undone
         self.assertFalse(any(b["Luck"] == 30 for b in opt.grid(34)))
+
+
+class CardReadMarkerTests(unittest.TestCase):
+    def _write(self, data):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "latest.json"
+        path.write_text(json.dumps(data))
+        return str(path)
+
+    def _read(self, **extra):
+        data = {"read_at": "2026-12-25T10:00:00", "arch_level": 47, "highest_stage": 22,
+                "cards": {"dirt1": 2, "com1": 3},
+                "split": {"Str": 3, "Agi": 2, "Per": 18, "Int": 0, "Luck": 24}}
+        data.update(extra)
+        return self._write(data)
+
+    def test_game_cards_refuses_an_old_positional_read(self):
+        path = self._read()
+        with self.assertRaises(ValueError) as cm:
+            opt.profile_from_game(path, use_cards=True)
+        self.assertIn("positional", str(cm.exception))
+        self.assertIn("Run the Archaeology read again", str(cm.exception))
+
+    def test_game_cards_uses_a_read_named_by_art(self):
+        path = self._read(cards_named_by_art=True)
+        prof, _popup, notes = opt.profile_from_game(path, use_cards=True)
+        self.assertEqual(prof["CARDS"], {"dirt1": 2, "com1": 3})
+        self.assertFalse([n for n in notes if "positional" in n])
+
+    def test_an_old_read_is_ignored_without_game_cards(self):
+        prof, _popup, notes = opt.profile_from_game(self._read())
+        self.assertNotIn("CARDS", prof)
+        self.assertTrue(any("positional" in n and "ignored" in n for n in notes), notes)
+
+    def test_a_new_read_without_game_cards_is_ignored_without_the_old_warning(self):
+        prof, _popup, notes = opt.profile_from_game(self._read(cards_named_by_art=True))
+        self.assertNotIn("CARDS", prof)
+        self.assertTrue(any("ignored" in n and "--game-cards" in n for n in notes), notes)
+        self.assertFalse(any("positional" in n for n in notes), notes)
+
+    def test_the_cli_refuses_old_game_cards_with_a_clear_message(self):
+        path = self._read()
+        argv = ["arch_optimizer.py", "--from-game-path", path, "--game-cards", "check"]
+        err = io.StringIO()
+        with mock.patch.object(sys, "argv", argv):
+            with contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
+                    opt.main()
+        self.assertNotEqual(cm.exception.code, 0)
+        self.assertIn("positional", err.getvalue())
+        self.assertIn("Run the Archaeology read again", err.getvalue())

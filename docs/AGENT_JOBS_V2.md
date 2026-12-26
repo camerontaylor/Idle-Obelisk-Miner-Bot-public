@@ -612,7 +612,8 @@ prove the game.
    reports zero unknown tiles, the Archaeology card reader identifies all 15
    cards **by template rather than by position**, and a test proves it still
    does when a new tier is inserted in the middle of the row — which is the
-   failure `CARD_NAMES` has today.
+   failure `CARD_NAMES` had. *Reader and test built 2026-12-26 (cards named by
+   the sprite's own pixels); the live run is open.*
 9. Every new primitive has a test that fails when the primitive is reverted
    (wiring) **and** a second test with a different input class (generality).
    Both: on 2026-12-26 a revert-check passed on a coarse grid that silently
