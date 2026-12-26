@@ -10,12 +10,23 @@ tapped against while they were not.
 
     uv run python tools/digsite_measure.py temp/digsite_record/<folder>
 
-Stamina is 1 per hit, so stamina spent per second IS the hit rate. If tapping
-costs nothing, the rate is the same in both halves and the premise holds; if
-it is higher while tapping, the difference is how much each tap costs.
+Stamina is 1 per hit, so a fall in the reading counts hits. The primary
+number is `extra_per_second_while_tapping`: the free-hit premise predicts the
+two rates are the same, and any excess while tapping is what one tap costs.
 
-A dig that empties restarts at full stamina, so a rise in the reading is a
-restart and not a gain: only the falls are counted.
+That identity does not run backwards. If the premise holds the taps are
+invisible in stamina precisely because they are free, so the tap rate cannot
+also be read off the same number -- only a non-zero difference makes the tap
+rate observable, and `tap_rate_from_stamina` is therefore None when the taps
+look free. Do not read a "the dig runs at 1/s" conclusion out of the idle
+rate and a "taps are free" conclusion out of the same figure at once.
+
+A dig that empties restarts at full stamina. A rise in the reading is that
+restart, never a refund, and counting it as a gain would subtract from real
+spending: an aggregate over a restart can report the clean answer "taps are
+free" from data that says the opposite, which is the one failure mode where
+a measurement is worse than none, because it carries a number. Only falls
+are counted, and the restarts are reported so a reader can see they happened.
 """
 import argparse
 import json
@@ -58,7 +69,8 @@ def summarise(frames):
     out = {"frames": len(frames), "frames_on_digsite": len(seen),
            "first": None, "last": None, "spent": 0, "elapsed_s": 0.0,
            "gone": 0, "while_tapping": {}, "while_idle": {}, "restarts": 0,
-           "taps_look_free": None}
+           "taps_look_free": None, "tap_rate_from_stamina": None,
+           "extra_per_second_while_tapping": None}
     if len(seen) < 2:
         out["note"] = "not enough readable Digsite frames"
         return out
@@ -91,6 +103,10 @@ def summarise(frames):
     if a is not None and b is not None and b > 0:
         free = bool(abs(a - b) / b < 0.15)       # within noise of the same rate
         out["extra_per_second_while_tapping"] = round(a - b, 3)
+        # A tap costs 1 stamina or nothing, so the excess is the tap rate --
+        # but only when there is an excess. When the taps look free they are
+        # unobservable here by construction, and a number would be invented.
+        out["tap_rate_from_stamina"] = None if free else round(a - b, 3)
     out["taps_look_free"] = free
     return out
 

@@ -70,5 +70,48 @@ class MeasureTests(unittest.TestCase):
         self.assertIsNone(out["taps_look_free"])
 
 
+def rows_from(spec):
+    """Hand-built rows (t, stamina, cells) in the shape dm.rows returns, so the
+    arithmetic can be pinned without a frame that happens to read that way."""
+    return [{"file": f"{i:04d}.png", "t": t, "wall": 1000.0 + t, "digsite": True,
+             "cells": set(cells), "stage": 1, "stamina": stamina, "stamina_max": 900}
+            for i, (t, stamina, cells) in enumerate(spec)]
+
+
+class RateTests(unittest.TestCase):
+    """The free-hit premise is what is under test, so it must not also be an
+    assumption of the reading (automator, 2026-12-26)."""
+
+    def test_an_equal_rate_reports_free_taps_and_no_tap_rate(self):
+        # 1 stamina/s throughout; crosshairs vanish early, so t 0-10 counts as
+        # tapping and t 20-30 as idle.
+        spec = [(float(t), 100 - t, {0} if t % 2 else set()) for t in range(0, 11)]
+        spec += [(float(t), 100 - t, {0}) for t in range(20, 31)]
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["while_tapping"]["per_second"],
+                         out["while_idle"]["per_second"])
+        self.assertTrue(out["taps_look_free"])
+        self.assertEqual(out["extra_per_second_while_tapping"], 0.0)
+        # The taps cost nothing, so stamina cannot show how fast they were.
+        self.assertIsNone(out["tap_rate_from_stamina"])
+
+    def test_a_faster_rate_while_tapping_is_the_cost_of_the_taps(self):
+        """3 stamina/s while crosshairs vanish against 1/s afterwards.
+
+        The excess is asserted as a direction and an identity, not as exactly
+        2.0: TAP_GAP_S keeps counting a few seconds as "tapping" after the last
+        crosshair goes, which dilutes the measured excess. That smearing is the
+        windowing's business (tested separately) and pinning a number here
+        would pin the window's width into an unrelated test."""
+        spec = [(float(t), 100 - 3 * t, {0} if t % 2 else set()) for t in range(0, 11)]
+        spec += [(float(t), 70 - (t - 10), {0}) for t in range(11, 31)]
+        out = dm.summarise(rows_from(spec))
+        self.assertFalse(out["taps_look_free"])
+        self.assertGreater(out["extra_per_second_while_tapping"], 0.5)
+        # Non-zero, so the taps are paid for and their rate is the excess.
+        self.assertEqual(out["tap_rate_from_stamina"],
+                         out["extra_per_second_while_tapping"])
+
+
 if __name__ == "__main__":
     unittest.main()

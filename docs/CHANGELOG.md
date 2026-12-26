@@ -105,12 +105,28 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`/api/screenshot`), and `tools/digsite_measure.py` reads a recording back:
   stamina, stage and crosshairs per frame, the stamina before the first tap
   and after the last with timestamps, and stamina spent per second while
-  tapping against while idle. Stamina is 1 per hit, so that rate **is** the
-  hit rate, and the difference between the two halves is what a tap costs.
-  A dig that empties restarts at full stamina, so only falls are counted.
+  tapping against while idle. The primary number is
+  `extra_per_second_while_tapping`: stamina is 1 per hit, so the excess while
+  tapping is what one tap costs. The identity does not run backwards - if the
+  taps are free they are unobservable in stamina by construction, so
+  `tap_rate_from_stamina` is reported only when the difference is non-zero and
+  "taps are free" and "the dig runs at 1/s" cannot both be read off the one
+  figure (automator, 2026-12-26). A dig that empties restarts at full stamina,
+  so only falls are counted: a restart scored as a gain would offset real
+  spending and could report "free" from data that says the opposite.
 * **Review (CodeRabbit on PR #193), all addressed.** The workflow is in
   `RESTORED_WORKFLOWS` (and the editor's mirror), or a saved
-  `user_workflows.json` - which the live bot has - would never have seen it.
+  `user_workflows.json` would never have seen it. `agent_jobs` and
+  `star_levels` were missing from both lists as well; **that fix is PR #199,
+  not this one** - it was briefly carried here and handed back, because #199
+  exists for it and two branches editing one tuple is how a fix loses in a
+  merge. The live saturn bot has **no** `user_workflows.json`, so that gap is
+  latent rather than live (checked on the live checkout, after it was twice
+  asserted the other way). `tests/test_arch_crosshairs.py` compares the two
+  lists as sets, which catches a slug added to one only and **cannot catch a
+  slug missing from both** - `tests/test_dashboard_editors.cjs` already
+  asserted the same equality and passed throughout the defect. Both traps are
+  written up under DEVELOPMENT_NOTES "Adding a workflow".
   A **queued** `auto_prestige` ends the session whatever its priority: a
   Run-now click queues it at normal priority, so the urgent snapshot alone
   would have let the mode delay a prestige. The stop conditions are checked

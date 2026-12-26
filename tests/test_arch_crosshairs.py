@@ -318,12 +318,28 @@ class WorkflowWiringTests(unittest.TestCase):
         from features import workflows
         self.assertIn("arch_crosshairs", workflows._STEP_EXECUTORS)
 
-    def test_the_editor_mirrors_the_restore_list(self):
+    def test_the_editor_mirrors_the_whole_restore_list(self):
+        """Catches a slug added to one list only: the editor would offer to
+        restore what the backend will not, or hide what it would.
+
+        It does NOT catch a slug missing from both, which is the defect found
+        on 2026-12-26 (`agent_jobs` and `star_levels`, fixed in PR #199). A set
+        comparison cannot see an absence shared by both sides, and
+        tests/test_dashboard_editors.cjs - which has asserted the same equality
+        all along - passed throughout. There is no test available for the
+        shared absence: 35 workflows ship and 5 are restored, the other 30
+        deliberately not (an owner who deletes `auto_prestige` means it), so
+        the criterion lives in the comment on the tuple instead of a list of
+        exceptions. This duplicate on the Python side only exists because that
+        is where the tuple is edited."""
+        import re
+        import config.config_workflows as cw
         js = (Path(__file__).resolve().parent.parent / "web" / "static" / "js"
               / "dashboard-workflow-editor-core.js").read_text()
-        line = [l for l in js.splitlines() if "WFE_RESTORED_WORKFLOWS" in l][0]
-        for slug in ("arch_apply", "arch_crosshairs"):
-            self.assertIn(f"'{slug}'", line)
+        body = re.search(r"WFE_RESTORED_WORKFLOWS\s*=\s*new Set\(\[(.*?)\]\)", js, re.S)
+        self.assertIsNotNone(body, "the editor's restore list moved or was renamed")
+        self.assertEqual(set(re.findall(r"'([^']+)'", body.group(1))),
+                         set(cw.RESTORED_WORKFLOWS))
 
 
 if __name__ == "__main__":

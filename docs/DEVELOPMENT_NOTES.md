@@ -1849,6 +1849,37 @@ manager, lootbug, founders, screenshot viewer and the rest in
 lists, nested dicts, free-form strings) stay hand-written next to the registry
 rules; a `kind` can be added to `registry.KINDS` and `validation.rule_for`.
 
+## Adding a workflow (two traps, both found on PR #193, 2026-12-26)
+
+Facts about this repo, not about that PR. Both cost nothing to avoid and are
+invisible in testing, because a fresh checkout has no saved collection.
+
+- **A new shipped workflow must be added to `RESTORED_WORKFLOWS` in
+  `config/config_workflows.py` AND to `WFE_RESTORED_WORKFLOWS` in
+  `web/static/js/dashboard-workflow-editor-core.js`.** Without the first, an
+  install whose `config/user_workflows.json` predates the workflow never sees
+  it: `load_workflow_definitions` returns the saved collection, and a slug
+  that is not in it simply does not exist. New code with tests passing and no
+  error anywhere, and on an install that has saved one, missing. (The live
+  saturn bot has **no** `user_workflows.json`, checked 2026-12-26, so the trap
+  is latent there and every workflow comes from the shipped defaults - until
+  the first dashboard save. It was asserted twice that evening that the bot
+  did have one; it does not.)
+  `tests/test_dashboard_editors.cjs` and `tests/test_arch_crosshairs.py`
+  compare the two lists as sets, which catches a slug added to one list only.
+  **No test catches a slug missing from both** - that is how `agent_jobs` and
+  `star_levels` went unnoticed while the equality assertion passed - and none
+  is available: 35 workflows ship, 5 are restored and the other 30
+  deliberately are not, so "assert every workflow is restored" is wrong and a
+  list of 30 exceptions would be a ledger rather than a fix. **The criterion
+  in the comment on the tuple is the guard. Read it when you add a
+  workflow.**
+- **A prestige queued by Run now sits in `workflows_waiting`, not
+  `workflows_waiting_urgent`.** Any long-running step that yields to a pending
+  prestige must check both queues; an urgent-only check silently lets a
+  Run-now prestige wait for the step to finish. The guarantee you think you
+  are making is only made for the automatic path.
+
 ## Inspector
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
