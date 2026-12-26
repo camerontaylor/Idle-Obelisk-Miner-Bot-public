@@ -56,6 +56,21 @@ Except on Cards, only a page's header and tab strip can be tapped this way:
 the body of every other page is locked until someone has checked its buttons
 on every tab and marked it `mapped` in `config/screens.py`.
 
+### Several things at once: `run`
+
+`look` covers one page with a few taps. For anything more, write the steps, and
+let the bot read text for you instead of opening pictures:
+
+```bash
+python3 tools/agent_job.py run --quiet --why "first upgrade row" \
+    --step '{"type": "goto", "page": "archaeology"}' \
+    --step '{"type": "tap_named", "name": "upgrades"}' \
+    --step '{"type": "read_text", "rect": [170, 320, 650, 460], "name": "row1"}'
+```
+
+`look ... --print` prints the job it would send, which is a good start for a
+file: `run job.json`. The step types are in `docs/AGENT_JOBS.md`, "Job format".
+
 ### Ask the capture before you queue another job
 
 Text and uniqueness can be read from a capture you already have. This takes no

@@ -18,9 +18,6 @@ from features import agent_jobs
 
 LOCK_WAIT_S = 5.0
 _lock = threading.Lock()
-READ_MAX_WIDTH = 900
-READ_MAX_AREA = 300000
-READ_MIN = (8, 8)
 
 
 class NotFound(ValueError):
@@ -116,23 +113,6 @@ def load(ref):
         return path, img
 
 
-def _read_rect(value, field="rect"):
-    if (not isinstance(value, (list, tuple)) or len(value) != 4
-            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
-        raise ValueError(f"{field}: expected four whole numbers [x1, y1, x2, y2]")
-    x1, y1, x2, y2 = (int(v) for v in value)
-    width, height = x2 - x1, y2 - y1
-    if width < READ_MIN[0] or height < READ_MIN[1]:
-        raise ValueError(f"{field}: at least {READ_MIN[0]}x{READ_MIN[1]} px, got {width}x{height}")
-    if width > READ_MAX_WIDTH:
-        raise ValueError(f"{field}: at most {READ_MAX_WIDTH} px wide, got {width}")
-    if width * height > READ_MAX_AREA:
-        raise ValueError(f"{field}: at most {READ_MAX_AREA} px in area, got {width * height}")
-    if x1 < 0 or y1 < 0 or x2 > 900 or y2 > 1600:
-        raise ValueError(f"{field}: outside the 900x1600 screen")
-    return [x1, y1, x2, y2]
-
-
 def _check_in_image(rect, img, name):
     height, width = img.shape[:2]
     if rect[2] > width or rect[3] > height:
@@ -153,7 +133,7 @@ def read(ref, rect, font="auto"):
     """
     with _guard():
         path, img, capture = _locate(ref)
-        roi = _read_rect(rect, "rect")
+        roi = agent_jobs._read_rect(rect, "rect")
         _check_in_image(roi, img, path.name)
         return {"op": "read", "capture": capture, "file": path.name, "rect": roi,
                 "read": mono_text.read_text(img, roi, font=font),

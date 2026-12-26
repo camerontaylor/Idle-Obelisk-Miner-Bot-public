@@ -44,18 +44,51 @@ The CLI is `tools/agent_job.py`. It uses only the Python standard library, so
 in the live checkout that can sync the running bot's environment.
 
 ```text
-pages                         pages, their named taps, and readers with the age of their data
-look PAGE [options]           go to a page and capture it; the usual command
+run FILE | - | --step JSON    one job of several steps: the main command
 probe CAPTURE --read RECT     the text in a rectangle of a capture you already have
 probe CAPTURE --find RECT     is that rectangle unique in the capture?
+pages                         pages, their named taps, and readers with the age of their data
+look PAGE [options]           shorthand for the common job: go to a page and capture it
 read READER                   run an existing reader (arch_read, currency_panel, stats_export)
-run FILE | -                  submit a job written as JSON
 wait ID | list | cancel ID
 ```
 
 `look` options: `--tap NAME` (a named tap), `--seen CAPTURE X,Y --why TEXT` (see
-"Tapping something new"), `--scroll` (capture a whole list). `--tap` and
-`--seen` repeat and run in order, with a capture after each.
+"Tapping something new"), `--scroll` (capture a whole list). Both taps repeat,
+with a capture after each: first every `--tap`, then every `--seen`, whatever
+their order on the command line. Use `run` to mix them. `--print` shows
+the job it would submit, as a start for a `run` file.
+
+`--quiet` (on `run`, `look`, `read` and `wait`) prints the status, then one line
+per text and per capture: the name, a tab, the value. It still prints `error`,
+an `ended_on` other than the mine, and a negative `gems_delta`.
+
+### Example: one job, several answers
+
+Open a page, choose the tab, read a line and keep the picture. Plan the steps
+together: every job starts again from the mine.
+
+```text
+$ python3 tools/agent_job.py run --quiet --why "row costs on Upgrades" \
+    --step '{"type": "goto", "page": "archaeology"}' \
+    --step '{"type": "tap_named", "name": "upgrades"}' \
+    --step '{"type": "read_text", "rect": [170, 320, 650, 460], "name": "row1"}' \
+    --step '{"type": "capture", "name": "upgrades"}'
+done
+row1      Max Stamina +2, | Stamina Mod Chance +0.05% | +2/+0.05% > +4/+0.10%
+row1      /Users/.../temp/agent_jobs/1226-1810-a1c/01_row1.png
+upgrades  /Users/.../temp/agent_jobs/1226-1810-a1c/02_upgrades.png
+```
+
+A `why` inside a job file wins over `--why`.
+
+### Texts in the result
+
+Every `read_text` step adds an entry to `results`: `step`, `name`, `text`,
+`worst_score`, `unknown` (the number of "?"), `doubtful` (letters read as "?" or
+with a lead of less than 0.10 over the second-best letter) and `crop`, the path
+of the picture. Texts read before a later step failed are kept. A job that gave
+way to urgent work starts again, and only the last attempt's entries remain.
 
 ### Ask a capture first: `probe`
 
@@ -154,10 +187,16 @@ submits the job twice.
 | `goto` | Mine -> main menu (or HUD button) -> page. Waits for the page's marker; fails if it does not appear. A page with no marker opens unconfirmed (see Pages) |
 | `tap_named` | A tap listed for the current page. Waits for that tap's marker |
 | `tap_seen` | Taps a rectangle an earlier capture shows, if it is still there and is the only one of its kind (below) |
-| `capture` | Fresh full-colour frame to a file. Optional `crop` ROI |
-| `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames` |
+| `capture` | Fresh full-colour frame to a file |
+| `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
+| `scroll_capture` | Scrolls to the top, then captures and scrolls until the list stops moving or `max_frames`. **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
+
+**Scroll position outlives the job.** On 2026-12-26 a list left at its end made
+five `arch_apply` runs fail: past its last row the Upgrades list draws no rows
+at all. A reader must therefore scroll to the top before it checks what is on
+the page. Do not rely on another job to put the list back.
 
 Anything else is refused at submit. In particular `tap_xy`, `click_template`,
 `trigger_workflow` and all buying, bomb and floor steps are not available.

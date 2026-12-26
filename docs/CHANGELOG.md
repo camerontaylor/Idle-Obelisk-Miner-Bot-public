@@ -37,6 +37,22 @@ Local, unversioned changes (`config/user_workflows.json`,
   OK. No live `arch_read` yet; needs a bot restart.
 * **Not covered.** No card has been seen at silver and at another level.
 
+### Agent jobs: a job can read text, and `run` takes its steps directly
+
+* **Change.** New job step `read_text`: the text in a rectangle of a fresh
+  frame, its doubtful letters and the saved picture go into a new `results`
+  list, always present and kept when a later step fails. `agent_job.py run`
+  takes repeated `--step JSON` instead of a file, `look --print` shows the job
+  it would send, and `--quiet` prints one line per answer. The docs and the
+  skill now lead with `run`. Existing result fields are unchanged.
+* **Fixed in passing.** A job that gave way to urgent work and ran again kept
+  the `seen_taps` of the first attempt; captures, results and taps are now
+  cleared together. `AGENT_JOBS.md` listed a `crop` option for `capture` that
+  was never built.
+* **Verified.** `tests.test_agent_jobs` and `tests.test_agent_probe` OK on
+  recorded frames; leaving out the clearing, or reusing an older frame, each
+  turns a test red. No live job yet. Needs a bot restart.
+
 ### Agent jobs: `probe` answers from a capture without the lock
 
 * **Problem.** Reading a text or checking whether a rectangle is unique needed
