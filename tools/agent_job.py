@@ -7,6 +7,8 @@ captures are. Standard library only, so plain `python3` works everywhere.
 
     python3 tools/agent_job.py pages [PAGE]
     python3 tools/agent_job.py look PAGE [--tap NAME ...] [--seen RECT ...] [--scroll] [--why TEXT]
+    python3 tools/agent_job.py probe CAPTURE (--read|--find) X1,Y1,X2,Y2 [--font auto|large|small]
+                       [--out FILE] [--glyphs]
     python3 tools/agent_job.py read READER            arch_read | currency_panel | stats_export
     python3 tools/agent_job.py run FILE | -           a job as JSON
     python3 tools/agent_job.py wait ID | list | cancel ID
@@ -16,13 +18,16 @@ Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
 submit it again), 4 the bot could not be reached or answered with an error.
 """
 import argparse
+import base64
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 DEFAULT_URL = os.environ.get("OBELISK_URL", "http://localhost:6001")
 DEFAULT_TIMEOUT_S = 100.0          # under the usual 120 s shell limit
@@ -30,6 +35,7 @@ WAIT_CHUNK_S = 20.0
 DONE = ("done", "failed", "cancelled", "expired", "lost")
 
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
+GLYPH_DOUBT = 0.10
 
 
 def note(message):
@@ -154,6 +160,86 @@ def cmd_read(args):
     return submit_and_wait(args, {"steps": [{"type": "call_workflow", "target": args.reader}]})
 
 
+def parse_probe_rect(value):
+    try:
+        rect = [int(n) for n in value.split(",")]
+    except (AttributeError, ValueError):
+        raise ValueError(f"expected X1,Y1,X2,Y2 with whole numbers, got {value!r}")
+    if len(rect) != 4:
+        raise ValueError(f"expected X1,Y1,X2,Y2 with whole numbers, got {value!r}")
+    return rect
+
+
+def _filter_glyphs(result):
+    """Keep every glyph with --glyphs, else only the doubtful ones."""
+    read = result.get("read")
+    if not isinstance(read, dict):
+        return
+    for line in read.get("lines", []):
+        glyphs = []
+        for glyph in line.get("glyphs", []):
+            margin = glyph.get("margin")
+            if (glyph.get("char") != "?" and isinstance(margin, (int, float))
+                    and margin >= GLYPH_DOUBT):
+                continue
+            glyphs.append(glyph)
+        line["glyphs"] = glyphs
+
+
+def cmd_probe(args):
+    op, value, flag = (("read", args.read, "--read") if args.read is not None
+                       else ("find", args.find, "--find"))
+    try:
+        rect = parse_probe_rect(value)
+    except ValueError as exc:
+        note(f"{flag}: {exc}")
+        return REFUSED
+    payload = {"op": op, "capture": args.capture, "rect": rect}
+    if op == "read":
+        payload["font"] = args.font
+    status, body = call(args.url, "/api/agent_jobs/probe", body=payload)
+    if status in (404, 405) and not (isinstance(body, dict) and "ok" in body):
+        note("the running bot does not have `probe` yet; restart it to load the route")
+        return UNREACHABLE
+    if status in (400, 404):
+        note((body.get("error") if isinstance(body, dict) else None) or f"refused ({status})")
+        return REFUSED
+    if status >= 400:
+        error = body.get("error") if isinstance(body, dict) else None
+        note(f"the bot answered with an error: {status} {error or ''}".strip())
+        return UNREACHABLE
+    if not isinstance(body, dict) or not body.get("ok"):
+        note("the bot answered with something unexpected")
+        return UNREACHABLE
+    result = {k: v for k, v in body.items() if k not in ("ok", "crop_png")}
+    if args.out:
+        crop = Path(args.out).expanduser()
+    else:
+        job_id = args.capture.strip().partition("/")[0] or "capture"
+        stem = Path(str(result.get("file") or "capture")).stem
+        x1, y1, x2, y2 = result["rect"]
+        crop = (Path(tempfile.gettempdir()) / "obelisk-probe"
+                / f"{job_id}_{stem}_{x1}-{y1}-{x2}-{y2}.png")
+    try:
+        raw = base64.b64decode(str(body.get("crop_png") or ""), validate=True)
+    except (TypeError, ValueError):
+        raw = b""
+    if not raw:
+        note("the bot did not send a crop")
+        return UNREACHABLE
+    try:
+        crop.parent.mkdir(parents=True, exist_ok=True)
+        crop.write_bytes(raw)
+    except OSError as exc:
+        note(f"could not write the crop: {exc}")
+        return UNREACHABLE
+    result["crop"] = str(crop)
+    if op == "read" and not args.glyphs:
+        _filter_glyphs(result)
+    print(json.dumps(result, indent=1))
+    return OK
+
+
 def cmd_run(args):
     text = sys.stdin.read() if args.file == "-" else open(args.file, encoding="utf-8").read()
     try:
@@ -275,6 +361,19 @@ def build_parser():
     p = sub.add_parser("read", help="run a reader the bot already has", parents=[common])
     p.add_argument("reader")
     p.set_defaults(run=cmd_read)
+
+    p = sub.add_parser("probe", help="read or check a capture already on disk", parents=[common])
+    p.add_argument("capture", help="<job id>/<capture name or file name>")
+    kind = p.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--read", metavar="X1,Y1,X2,Y2", help="read the text in this rectangle")
+    kind.add_argument("--find", metavar="X1,Y1,X2,Y2",
+                      help="where this rectangle matches best, and its second place")
+    p.add_argument("--font", default="auto", metavar="auto|large|small",
+                   help="the monospaced font (reads only; default auto)")
+    p.add_argument("--out", help="write the crop PNG here (default: a temp folder)")
+    p.add_argument("--glyphs", action="store_true",
+                   help="include every glyph of a read, not only the doubtful ones")
+    p.set_defaults(run=cmd_probe)
 
     p = sub.add_parser("run", help="submit a job written as JSON", parents=[common])
     p.add_argument("file")
