@@ -422,6 +422,21 @@ class UnknownValidation(ProbeTestCase):
         with self.assertRaisesRegex(ValueError, "expected an object"):
             ap.unknown(f"{JOB}/cards", [], [])
 
+    def test_large_overlapping_cells_are_refused_before_matching(self):
+        # inside every other limit: 12 cells, 10 templates, 460 px
+        grid = {"rect": [0, 0, 900, 1600], "cols": 3, "rows": 4, "cell": [460, 460]}
+        templates = [png_template(f"t{i}", fake_png_header(460, 460)) for i in range(10)]
+        with mock.patch.object(ap.cv2, "matchTemplate", side_effect=AssertionError("matched")):
+            message = self.refused(grid, templates, "search")
+        self.assertIn("12 cells against 10 templates", message)
+
+    def test_many_small_templates_are_refused_only_over_the_work_limit(self):
+        # 15 cells of 79x112 px search area: 132,720 px per template, so 100 fit and a lower limit does not
+        templates = [png_template(f"t{i}", seed=i) for i in range(100)]
+        self.assertEqual(len(ap.unknown(f"{JOB}/cards", dict(ARCH_GRID), templates)["cells"]), 15)
+        with mock.patch.object(ap, "MAX_SEARCH_PIXELS", 13_271_999):
+            self.refused(dict(ARCH_GRID), templates, "13272000 px")
+
     def test_every_template_limit_and_bad_png_is_named(self):
         too_many = [png_template(f"t{index}", seed=index) for index in range(101)]
         self.refused(dict(ARCH_GRID), too_many, "100")

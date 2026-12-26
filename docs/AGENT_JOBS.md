@@ -164,7 +164,9 @@ $ python3 tools/agent_job.py probe 1226-1539-fac/05_cards.png \
   replace a file without `--force`, and refuses the live bot's checkout (branch
   `runtime`). Commit both files.
 - Templates come from your disk (`--against DIR`), so new ones can be tried
-  before they are deployed. Limits: 60 cells, 100 templates, 2 MB in all.
+  before they are deployed. Limits: 60 cells, 100 templates, 2 MB in all,
+  and 20 million search pixels over all cells and templates (about 0.2 s): 60
+  card-sized cells fit about 37 templates.
 
 ### Example: what is new in Archaeology?
 

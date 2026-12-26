@@ -24,6 +24,10 @@ CELL_GROW = 3                 # px of search around a rounded cell on each side
 CELL_MIN = 16                 # a smaller cell cannot hold meaningful art
 MAX_CELLS = 60
 MAX_TEMPLATES = 100
+# Search pixels summed over every cell and template. Matching costs about 10 ns
+# per search pixel whatever the sizes (measured on saturn, 2026-12-26), so this
+# is about 0.2 s. The other limits alone allow a request of about 12 s.
+MAX_SEARCH_PIXELS = 20_000_000
 TEMPLATE_MAX_BYTES = 2 * 1024 * 1024
 TEMPLATE_MIN_SIZE = 8
 TEMPLATE_MAX_SIZE = 460
@@ -341,6 +345,11 @@ def unknown(ref, grid, templates):
                         f"template '{template['name']}': {template['width']}x"
                         f"{template['height']} is larger than the {aw}x{ah} search "
                         f"area of cell {cell['index']}")
+        work = len(loaded) * sum((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in areas)
+        if work > MAX_SEARCH_PIXELS:
+            raise ValueError(f"grid and templates: {len(cells)} cells against {len(loaded)} templates "
+                             f"search {work} px in all, at most {MAX_SEARCH_PIXELS}; ask for fewer cells "
+                             "or templates at a time")
         gray_image = vision.to_gray(img)
         for template in loaded:
             decoded = cv2.imdecode(np.frombuffer(template["raw"], np.uint8),
