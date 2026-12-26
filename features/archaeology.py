@@ -80,6 +80,10 @@ VIEW_TOP, VIEW_BOTTOM = 214, 1360       # the scrolling list between header and 
 PANEL_BG = (25, 20, 15)                 # description panel (BGR), x 178-640
 LOCKED_BG = (13, 10, 8)                 # "Highest Stage N To Unlock" panel, x 198-702
 PANEL_H = (120, 135)                    # 127 px measured
+PANEL_DY = 190                          # next panel below the previous one
+PANEL_GAP = 24                          # text may break the colour strips for this many lines
+                                        # (longest measured 18, on row 39; a true inter-panel
+                                        # gap is 55-70, so this cannot merge two panels)
 LOCKED_H = (100, 114)                   # 107 px measured
 CARD_KIND_X = 170                       # card body left of the panel: blue = gem, brown = fragment
 STAT_POINTS_ROI = (340, 225, 585, 265)  # "Stat Points: N" when scrolled to the top
@@ -123,11 +127,16 @@ ROWS = (
     {"row": 3, "kind": "gem", "text": "MaxStamina+2,StaminaModChance+0.05%"},
     {"row": 4, "kind": "gem", "text": "ArchaeologyExpGain+5%,ExpModChance+0.05%"},
     {"row": 5, "kind": "gem", "text": "FragmentGain+2%,LootModChance+0.05%"},
-    {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25},
+    {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25,
+     "hidden_max": True, "stage": 9},
     # Rows 21-23 hide once maxed, like the older ones (row 23 maxed and gone
     # from the list on 2026-12-23, with Max Stamina 321 / Stamina Mod Gain +8
-    # in the stats popup confirming 5/5). Row 20's unlock stage is unknown, so
-    # it stays a failure when it is not read.
+    # in the stats popup confirming 5/5). Row 20 hides the same way: it was the
+    # last row the reader reported as "not read" on an otherwise clean read
+    # (2026-12-26). Its stage 9 is the wiki's Ascension 0 table (oldid 35056),
+    # recorded in docs/ARCHAEOLOGY.md; the level is confirmed independently by
+    # the stats popup, where super crit chance 12.60% is 0.35% x (25 + 11) with
+    # row 37 read as 11/20.
     {"row": 21, "kind": "fragment", "text": "ArchaeologyExpGain+3%,FragmentGain+2%", "cap": 20,
      "hidden_max": True, "stage": 10},
     {"row": 22, "kind": "fragment", "text": "FlurryStaminaGain+1,FlurryCooldown-1s", "cap": 10,
@@ -156,8 +165,8 @@ ROWS = (
     {"row": 31, "kind": "fragment", "text": "QuakeAttacks+1,QuakeCooldown-2s", "cap": 10, "hidden_max": True,
      "stage": 20},
     # Stage 22-26 rows (wiki Archaeology, Ascension 0 upgrade table, oldid
-    # 35056; never seen in game yet). The in-game wording is unknown, so they
-    # match by `keys`: lower-case fragments of the description (spaces
+    # 35056). Rows 33 and 35 have never been seen in game and their in-game
+    # wording is unknown, so they match by `keys`: lower-case fragments of the description (spaces
     # removed) that must all appear in order, where an unknown glyph ("?")
     # stands for any one character. Their card colour (rare, mythic
     # fragments) is unknown too, so `kind` is not checked. Ambiguous
@@ -165,7 +174,12 @@ ROWS = (
     # unidentified.
     {"row": 33, "kind": "fragment", "keys": ("perception",), "cap": 5, "hidden_max": True, "stage": 22},
     {"row": 35, "kind": "fragment", "keys": ("intellect",), "cap": 5, "hidden_max": True, "stage": 24},
-    {"row": 36, "kind": "fragment", "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
+    # Row 36's wording was read in game 2026-12-26 ("Damage +2%, Armor
+    # Penetration +3", level 18/20), so it now matches exactly and is no longer
+    # reported as tentative on every read. `keys` stays as the fallback for a
+    # frame with a misread glyph, which still matches loosely and tentatively.
+    {"row": 36, "kind": "fragment", "text": "Damage+2%,ArmorPenetration+3",
+     "keys": ("damage", "armorpen"), "cap": 20, "hidden_max": True, "stage": 26},
     # Rows 37-45, exact as read in game 2026-12-26 at highest stage 47, with
     # the engine numbering confirmed one-to-one against the optimizer's
     # UPGRADE_DEF (37 "Super Crit/Ultra Crit Chance", 39 "Ability Insta
@@ -181,10 +195,13 @@ ROWS = (
     # tools/arch_optimizer.py LATE_ROWS already carries, and a test pins the
     # two tables to each other. It is only used to decide "below this stage
     # the row cannot exist, so it is 0"; the account is at 47, above all of
-    # them, so a wrong guess cannot affect a read today. The one real datum
+    # them (49 since 2026-12-26 20:08), so a wrong guess cannot affect a read
+    # today. The one real datum
     # is that all four cap-1 rows were already on screen at stage 44.
     {"row": 37, "kind": "fragment", "text": "SuperCritChance+0.35%,UltraCritChance+1%", "cap": 20,
      "hidden_max": True, "stage": 28},
+    {"row": 38, "kind": "fragment", "text": "ExpModGain+0.10x,ExpModChance+0.10%", "cap": 20,
+     "hidden_max": True, "stage": 30},
     {"row": 39, "kind": "fragment", "text": "AbilityInstachargeCh.+0.30%,MaximumStamina+4", "cap": 20,
      "hidden_max": True, "stage": 32},
     # Rows 42-45 are the four cap-1 "mega" upgrades, one per fragment tier:
@@ -215,6 +232,7 @@ POPUP_KEYS = {
     "Current Stamina": "current_stamina", "Damage": "damage", "Armor Penetration": "armor_pen",
     "Atk Speed": "atk_speed", "Crit Chance": "crit_chance", "Crit Damage": "crit_damage",
     "Super Crit Chance": "super_crit_chance", "Super Crit Damage": "super_crit_damage",
+    "Ultra Crit Chance": "ultra_crit_chance", "Ultra Crit Damage": "ultra_crit_damage",
     "Ability Instacharge": "ability_instacharge", "Gold Crosshair Chance": "gold_crosshair_chance",
     "Gold Crosshair Multi": "gold_crosshair_multi", "Exp Gain": "exp_gain", "Fragment Gain": "fragment_gain",
     "Exp Mod Chance": "exp_mod_chance", "Exp Mod Gain": "exp_mod_gain", "Loot Mod Chance": "loot_mod_chance",
@@ -222,6 +240,11 @@ POPUP_KEYS = {
     "Speed Mod Atk Rate": "speed_mod_atk_rate", "Stamina Mod Chance": "stamina_mod_chance",
     "Stamina Mod Gain": "stamina_mod_gain",
 }
+# Lines the popup only draws once the account has the upgrade behind them: the
+# two Ultra Crit lines appeared between the stage-15 and stage-49 popups. They
+# are read when present and never reported missing, so a popup without them
+# still reads clean (the stage-15 fixture has neither).
+POPUP_OPTIONAL = ("ultra_crit_chance", "ultra_crit_damage")
 
 
 class ReadError(RuntimeError):
@@ -272,6 +295,8 @@ def read_popup(img):
                 continue
             values[key] = number
     for label, key in POPUP_KEYS.items():
+        if key in POPUP_OPTIONAL:
+            continue
         if key not in values and not any(label in f for f in failed):
             failed.append(f"popup {label!r} not found")
     return values, texts, failed
@@ -307,13 +332,44 @@ def _colour_rows(img, x1, x2, colour, tol=6):
     return (np.abs(strip - np.array(colour)).max(axis=2) <= tol).all(axis=1)
 
 
+def _close(mask, gap):
+    """`mask` with runs of up to `gap` False lines between two True runs
+    filled in. The panel strips are pure panel colour except where a long
+    description's text reaches into them, and that breaks the run of lines
+    so the panel measures short and is dropped (rows 38 and 39 on
+    2026-12-26: every read missed them in silence). Closing the break
+    restores the panel; `_runs` still enforces PANEL_H, so two real panels
+    cannot be merged - they sit PANEL_DY apart, which leaves a true gap of
+    55-70 lines, far above PANEL_GAP."""
+    out = mask.copy()
+    n, y = len(out), 0
+    while y < n:
+        if not out[y]:
+            y += 1
+            continue
+        end = y + 1
+        while end < n and out[end]:
+            end += 1
+        nxt = end
+        while nxt < n and not out[nxt]:
+            nxt += 1
+        if nxt < n and nxt - end <= gap:
+            out[end:nxt] = True
+            y = end
+        else:
+            y = nxt
+    return out
+
+
 def find_panels(img):
     """[(top, bottom, locked)] of the description panels wholly inside the
     list view, top to bottom."""
     if img is None or img.ndim != 3:
         return []
-    unlocked = _colour_rows(img, 178, 192, PANEL_BG) & _colour_rows(img, 626, 636, PANEL_BG)
-    locked = _colour_rows(img, 200, 212, LOCKED_BG) & _colour_rows(img, 688, 700, LOCKED_BG)
+    unlocked = _close(_colour_rows(img, 178, 192, PANEL_BG)
+                      & _colour_rows(img, 626, 636, PANEL_BG), PANEL_GAP)
+    locked = _close(_colour_rows(img, 200, 212, LOCKED_BG)
+                    & _colour_rows(img, 688, 700, LOCKED_BG), PANEL_GAP)
     out = [(a, b, False) for a, b in _runs(unlocked, *PANEL_H)]
     out += [(a, b, True) for a, b in _runs(locked, *LOCKED_H)]
     # the level box sits 9 px above an unlocked panel; it must be on screen too
@@ -389,7 +445,19 @@ def read_rows(img):
     text, effect, level, max, row, tentative; locked rows as {"top",
     "locked_stage"}."""
     out = []
-    for top, bottom, locked in find_panels(img):
+    panels = find_panels(img)
+    # A panel the strips lose is otherwise silent, and `engine_upgrades` then
+    # assumes the missing row is maxed. Rows sit PANEL_DY apart, so a larger
+    # step between two found panels means rows in between were missed: report
+    # each as an unidentified row, which is exactly what it is, so that
+    # nothing is inferred from absence while one is outstanding.
+    for (top, _b, _l), (nxt, _b2, _l2) in zip(panels, panels[1:]):
+        for n in range(1, round((nxt - top) / PANEL_DY)):
+            out.append({"top": top + n * PANEL_DY, "row": None, "level": None, "max": None,
+                        "text": "", "missed": True,
+                        "failed": f"upgrade panel at {top + n * PANEL_DY} not read "
+                                  "(a gap in the list, not an empty slot)"})
+    for top, bottom, locked in panels:
         if locked:
             text, _ = mono_text.read_line(img, (205, top + 4, 695, bottom - 4), "large")
             m = re.fullmatch(r"HighestStage(\d+)ToUnlock", text.replace(" ", ""))
@@ -989,7 +1057,9 @@ def finish(data):
     data["highest_stage"] = int(stage) if stage is not None else None
     unidentified = [r for r in data.get("rows", []) if r.get("row") is None]
     for r in unidentified:
-        data["failed"].append(f"unidentified row {r['kind']} {r['text']!r} {r['box']!r}")
+        # a missed panel carries its own message and has no kind or box
+        data["failed"].append(r.get("failed")
+                              or f"unidentified row {r['kind']} {r['text']!r} {r['box']!r}")
     if data.get("rows"):
         engine, assumed, failed = engine_upgrades(data["rows"], data["highest_stage"])
         data["engine_upgrades"] = {str(k): v for k, v in sorted(engine.items())}

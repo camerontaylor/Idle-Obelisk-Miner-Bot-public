@@ -159,6 +159,71 @@ Local, unversioned changes (`config/user_workflows.json`,
   `look options` was found in the bot logs still on disk. Not run live; needs a
   bot restart.
 
+### The Archaeology read is complete again: the "U" glyph and row 20
+
+- Every read since 2026-12-26 12:20 ended `complete: false` on three failures.
+  All three are fixed, each revert-checked.
+- **The two Ultra Crit lines** read as `'Dltra Crit Chance'` and
+  `'Hltra Crit Damage'`: the small font had no template for a capital U
+  (`images/workflows/archaeology/glyphs/small/0055_*`), so the nearest
+  neighbours won. Cut from the 20:29:33 popup frame, now
+  `tests/data/archaeology/popup_s49.png` with a label in
+  `tools/cut_arch_glyphs.py` so the check keeps covering it (8 templates added
+  in all; `--check` reads every label back exactly).
+- The glyph alone was not enough: `POPUP_KEYS` had no entry for either line, so
+  the text came out right and the line still failed as an unknown label. Both
+  keys added, plus `POPUP_OPTIONAL` so a popup that predates the upgrade (the
+  stage-15 fixture) is not reported as missing them. That popup still reads 25
+  values with no failures; the stage-49 one now reads 27.
+- **`upgrade row 20 not read`**: row 20 (Flat Damage +2 / Super Crit Chance
+  +0.35%) hides when maxed like rows 21-23, but had no `hidden_max`, so its
+  absence was a failure rather than an inference. Marked `hidden_max` at stage
+  9 (the wiki's Ascension 0 table, already recorded in ARCHAEOLOGY.md). Its
+  level is confirmed independently: the popup's super crit chance 12.60% is
+  0.35% x (25 + 11) with row 37 read as 11/20.
+- [ARCHAEOLOGY.md](ARCHAEOLOGY.md): the polychrome bonus is -35%/+35% as a
+  *base*; row 41 was bought on 2026-12-26 and lifts it to -50%/+50%, which the
+  owner's tooltip confirms. A profile leaving row 41 at 0 undervalues all
+  seven rainbow cards.
+- **Row 36 is no longer tentative on every read.** It matched only by `keys`
+  (`damage`, `armorpen`), so `tentative_rows` held it on every read since it
+  appeared. Its in-game wording was read on 2026-12-26 ("Damage +2%, Armor
+  Penetration +3", 18/20) and is now an exact text; `keys` stays as the
+  fallback, so a frame with a misread glyph still matches loosely and
+  tentatively. Two stale comments fixed in the same place: the stage 22-26
+  rows are not all "never seen in game" (row 36 has been read; 33 and 35 have
+  not), and the account's highest stage is 49, not 47.
+- **Two rows were missing from every read in silence, and one was then
+  assumed maxed.** `find_panels` needs two narrow strips to be pure panel
+  colour on every line of a panel; rows 38 and 39 have the longest
+  descriptions in the list and the text reaches into them, breaking the run of
+  lines so the panel measured short and was dropped. Row 39 was then "not
+  seen" and `engine_upgrades` assumed it maxed at 20/20, while the game shows
+  **3/20** - which is what made the stats popup contradict the read
+  (instacharge 3.90% is 3 levels, not 20). Found by the agent-jobs session in
+  the saved frames of the 20:29:33 read.
+- The fix closes a break of up to `PANEL_GAP` (24) lines in the strip mask
+  before measuring the panel; the longest measured intrusion is 18 lines and a
+  true gap between panels is 55-70, so two panels cannot merge, and `PANEL_H`
+  still bounds the run. Row 38 was also missing from `ROWS` entirely, and row
+  39's leading "A" had no matching large-font template; both added, with
+  `tests/data/archaeology/upgrades_s49.png` as a labelled fixture. The frame
+  now reads rows 37, 38, 39, 42, 43 at 11, 3, 3, 0, 0, all definite.
+- **The guard, which matters more than the fix:** a lost panel used to be
+  silent. `read_rows` now reports the gap between the panels either side of a
+  missing one as an unidentified row, so `engine_upgrades` infers nothing from
+  absence while one is outstanding - the same rule that already covers a row
+  whose text does not match. With the old behaviour reproduced, `assumed_max`
+  is empty instead of wrongly holding row 39.
+- Consequence for the stat work: with row 39 at 3 rather than 20, the fragment
+  rates are about 10% higher, the mean stage about 2.7 lower, and no split
+  passes stage 49. `arch_apply` was checked and never consumed `assumed_max`:
+  it buys only rows it sees with a level, so the bug blocked buying rows 38
+  and 39 rather than mis-buying anything.
+- Verified: 179 tests in `tests.test_archaeology`, `tests.test_arch_plan` and
+  `tests.test_arch_optimizer` pass. Each of the three fixes was reverted in
+  turn and the matching test went red. Not yet run against a live read.
+
 ### `assumed_max` recorded as an inference, with the row that contradicts it
 
 - Docs only. The 20:08 Archaeology read was the first with PR #190's row names
