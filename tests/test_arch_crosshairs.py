@@ -56,8 +56,9 @@ class CrosshairTests(unittest.TestCase):
     def test_crosshairs_without_the_digsite_marker_give_no_target(self):
         """The same coordinates are the stat and cost buttons on Upgrades."""
         img = frame(DATA / "digsite_4red.png")
-        x1, y1, x2, y2 = ch.DIGSITE_ROI
-        img[y1:y2, x1:x2] = 0
+        for x1, y1, x2, y2 in ch.MARKER_ROIS:
+            img[y1:y2, x1:x2] = 0
+        self.assertFalse(ch.on_digsite(img))
         self.assertEqual(ch.find(img), [])
 
     def test_crosshairs_pasted_on_the_upgrades_tab_give_no_target(self):
@@ -149,8 +150,8 @@ class SessionTests(unittest.TestCase):
         -/+ and the fragment and gem cost buttons of the Upgrades tab, so a
         guard that carried on would spend the owner's fragments."""
         blind = self.digsite()
-        x1, y1, x2, y2 = ch.DIGSITE_ROI
-        blind[y1:y2, x1:x2] = 0
+        for x1, y1, x2, y2 in ch.MARKER_ROIS:
+            blind[y1:y2, x1:x2] = 0
         game = FakeGame([blind, self.digsite()])
         out = game.run(minutes=5)
         self.assertEqual(game.taps, [])

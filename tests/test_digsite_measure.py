@@ -38,14 +38,25 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(out["last"]["wall"], 1001.0)
         self.assertEqual(out["elapsed_s"], 1.0)
 
-    def test_a_dig_restart_is_not_counted_as_stamina_gained(self):
-        """digsite_3red reads 265/930 and digsite_4red 435/730: the rise is a
-        restart, not a refund, and must not offset what was spent."""
+    def test_a_rise_is_never_counted_as_stamina_gained(self):
+        """digsite_3red reads 265/930 and digsite_4red 435/730: whatever the
+        rise is, it must not offset what was spent. 435 is well under 90% of
+        730 and the stage did not go backwards, so it is booked as a mid-dig
+        gain rather than a dig restarting - the distinction measured on
+        2026-12-26, where 31 of 37 rises were gains of +6 or +7."""
         with tempfile.TemporaryDirectory() as tmp:
             folder = recording(Path(tmp) / "r", [("digsite_3red", 0.0), ("digsite_4red", 1.0)])
             out = dm.summarise(dm.rows(folder))
-        self.assertEqual(out["restarts"], 1)
         self.assertEqual(out["spent"], 0)
+        self.assertEqual(out["gains"], 1)
+        self.assertEqual(out["restarts"], 0)
+        self.assertEqual(out["gained"], 170)
+
+    def test_a_refill_to_full_is_a_restart_not_a_gain(self):
+        spec = [(0.0, 100, set()), (1.0, 98, set()), (2.0, 900, set()), (3.0, 898, set())]
+        out = dm.summarise(rows_from(spec))          # stamina_max is 900 here
+        self.assertEqual(out["restarts"], 1)
+        self.assertEqual(out["gains"], 0)
 
     def test_frames_off_the_digsite_are_not_read(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -182,15 +193,48 @@ class StretchTests(unittest.TestCase):
         self.assertEqual(first["stamina_start"] - first["stamina_end"],
                          first["stamina_spent"])
 
-    def test_three_paired_differences_rather_than_one_pooled_one(self):
+    def test_every_adjacent_pair_is_compared_not_one_per_block(self):
+        """Six alternating stretches give five adjacent pairs. Pairing by
+        index gave three and, on an irregular recording, compared stretches a
+        minute apart (owner recording, 2026-12-26)."""
         out = dm.summarise(rows_from(protocol(tap_rate=3, idle_rate=1)))
-        self.assertEqual(out["paired"]["count"], 3)
+        self.assertEqual(out["paired"]["count"], 5)
+        for pair in out["paired"]["pairs"]:
+            self.assertLess(pair["apart_s"], 60)
         self.assertTrue(out["paired"]["all_agree_on_sign"])
         self.assertGreater(out["paired"]["median_extra_per_second"], 0)
 
+    def test_an_excluded_stretch_is_a_barrier_and_not_a_gap_to_close_over(self):
+        """[tap, idle, gain, tap, idle] must give TWO pairs, not three.
+
+        Filtering the gain out and then pairing neighbours in what is left
+        manufactures an idle/tap comparison spanning the very interval that
+        was excluded - the non-neighbour pairing bug in a new disguise
+        (CodeRabbit, PR #213). The index-based pairing this replaced never
+        invented a new pair, so closing over the gap would be a regression.
+        """
+        spec, stamina, t = [], 500, 0
+        for block, rate in ((0, 3), (1, 1), (2, 3), (3, 1)):
+            if block == 2:                       # a Flurry gain between them
+                spec.append((float(t), stamina + 6, {0}))
+                stamina += 6
+                t += 1
+            for _ in range(12):
+                # A crosshair goes every other second while tapping, never
+                # while idle, which is what marks the stretches.
+                spec.append((float(t), stamina, {0} if (rate == 3 and t % 2) else set() if rate == 3 else {0}))
+                stamina -= rate
+                t += 1
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["gains"], 1)
+        self.assertIn("gain", [r["kind"] for r in out["stretches"]])
+        self.assertEqual(out["paired"]["count"], 2, out["paired"]["pairs"])
+        for pair in out["paired"]["pairs"]:
+            self.assertEqual(pair["extra_per_second"], 2.0)
+
     def test_free_taps_leave_every_pair_at_zero(self):
         out = dm.summarise(rows_from(protocol(tap_rate=1, idle_rate=1)))
-        self.assertEqual(out["paired"]["count"], 3)
+        self.assertEqual(out["paired"]["count"], 5)
         for pair in out["paired"]["pairs"]:
             self.assertEqual(pair["extra_per_second"], 0.0)
         self.assertTrue(out["taps_look_free"])

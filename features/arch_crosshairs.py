@@ -41,11 +41,11 @@ import numpy as np
 
 import config.app_state as state
 from core import stuck_guard
-from features import floors
 
-DIGSITE_TPL = "workflows/archaeology/banked_seconds_tpl.png"   # the "Banked Seconds:" label
-DIGSITE_ROI = (430, 540, 805, 610)
-DIGSITE_THRESHOLD = 0.9        # 1.0 on Digsite frames, <= 0.454 on 29 frames of the other tabs
+# The Digsite's own panels, which are also what proves the tab (see _numbers).
+STAGE_ROI = (120, 335, 300, 365)
+STAMINA_ROI = (130, 398, 300, 426)
+MARKER_ROIS = (STAGE_ROI, STAMINA_ROI)
 
 COLUMNS = (183, 290, 397, 503, 610, 717)
 ROWS = (710, 817, 924, 1031)
@@ -65,12 +65,49 @@ class Crosshair(NamedTuple):
     px: int
 
 
-def on_digsite(img) -> bool:
-    """Does this frame show Archaeology's Digsite tab (not just the page)?"""
+def _numbers(img):
+    """(stage, stamina, stamina_max) from the Digsite's own panels, or Nones.
+
+    The Digsite proves itself by its numbers: "Stage: N" in the left panel and
+    the stamina bar's "N/M" below it. Both are always drawn on the tab and on
+    no other, so this is the tab check as well as the reading.
+
+    It replaced a template of the "Banked Seconds:" label (2026-12-26). That
+    label is real furniture, but the owner states it "shows there when there
+    are more than 0 seconds" - so it is present in every frame anyone happens
+    to capture for a fixture and absent exactly when the bank runs dry, which
+    nothing predicts. It scored 0.135 on the live Digsite during the owner's
+    own recording, and an actuator gated on it would have refused every tap
+    and ended every session on "the Digsite tab is not showing" - failing
+    safe, but failing silently and blaming the wrong thing. Do not re-adopt
+    it as the obvious anchor: a marker must be unconditional, not merely
+    usually there.
+    """
+    from core import mono_text
     if img is None:
-        return False
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
-    return bool(floors._found(gray, DIGSITE_TPL, DIGSITE_ROI, DIGSITE_THRESHOLD)["found"])
+        return (None, None, None)
+
+    def line(roi):
+        try:
+            return mono_text.read_line(img, roi, "large")[0] or ""
+        except Exception:
+            return ""
+    stage = re.search(r"Stage:\s*(\d+)", line(STAGE_ROI))
+    bar = re.search(r"(\d+)\s*/\s*(\d+)", line(STAMINA_ROI))
+    return (int(stage.group(1)) if stage else None,
+            int(bar.group(1)) if bar else None,
+            int(bar.group(2)) if bar else None)
+
+
+def on_digsite(img) -> bool:
+    """Does this frame show Archaeology's Digsite tab (not just the page)?
+
+    True only when both of the tab's own numbers read. Checked against every
+    saved Archaeology frame: the three Digsite frames and tonight's live ones
+    pass; the Upgrades, Cards, stats, popup and main-menu frames all fail, and
+    none of them produces a "Stage: N" with an "N/M" beneath it.
+    """
+    return all(v is not None for v in _numbers(img))
 
 
 def _red(img):
@@ -105,8 +142,6 @@ def find(img) -> list:
 # The Digsite draws these itself, so the stats popup is not needed. Read with
 # core.mono_text's "large" font; the stamina bar's end caps read as "?", so the
 # numbers are pulled out of the line rather than parsed whole.
-STAGE_ROI = (120, 335, 300, 365)
-STAMINA_ROI = (130, 398, 300, 426)
 BANKED_ROI = (690, 560, 800, 590)
 SPEED_ROI = (284, 560, 390, 590)
 
@@ -118,20 +153,16 @@ def read_state(img) -> dict:
     from core import mono_text
     out = {"stage": None, "stamina": None, "stamina_max": None,
            "banked": None, "speed": None}
-    if img is None or not on_digsite(img):
+    stage, stamina, stamina_max = _numbers(img)
+    if stage is None or stamina is None:
         return out
+    out["stage"], out["stamina"], out["stamina_max"] = stage, stamina, stamina_max
 
     def line(roi):
         try:
             return mono_text.read_line(img, roi, "large")[0] or ""
         except Exception:
             return ""
-    m = re.search(r"(\d+)\s*/\s*(\d+)", line(STAMINA_ROI))
-    if m:
-        out["stamina"], out["stamina_max"] = int(m.group(1)), int(m.group(2))
-    m = re.search(r"(\d+)", line(STAGE_ROI))
-    if m:
-        out["stage"] = int(m.group(1))
     for key, roi in (("banked", BANKED_ROI), ("speed", SPEED_ROI)):
         text = line(roi).strip()
         if re.fullmatch(r"[\d.]+(e\d+)?", text):
