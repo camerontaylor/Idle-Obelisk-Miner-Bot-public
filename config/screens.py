@@ -34,9 +34,12 @@ capture) is how a page graduates from unconfirmed to tappable.
 
 # The main menu's tile grid (docs/AUTOPLAY.md): four columns, rows 250 px apart.
 MENU_COLUMNS = (167, 333, 500, 667)
-MENU_ROWS = (250, 400, 550, 700, 932, 1160)
+MENU_ROWS = (250, 400, 550, 700, 932)
+# The "Miscellaneous" row below them has its own spacing: Stats 167, Cloud 283,
+# Options 400, Logs 517 (measured on ten recorded menus, 2026-12-26).
+MENU_MISC_Y = 1200
 MENU_BUTTON = (450, 1508)        # opens the main menu from the mine
-MENU_TILE_ROI = (10, 100, 890, 770)
+MENU_TILE_ROI = (10, 100, 890, 1300)     # all six rows: a tile outside it can never match its template
 
 # Shared close controls (features/ui_nav.py).
 CLOSE_ROI = (405, 1471, 658, 1546)
@@ -79,6 +82,10 @@ def _menu(column, row, template=None):
     return ("menu", MENU_COLUMNS[column], MENU_ROWS[row], template)
 
 
+def _menu_misc(x, template):
+    return ("menu", x, MENU_MISC_Y, template)
+
+
 PAGES = {
     # --- pages the bot already knows how to recognise -------------------------
     "archaeology": _page(
@@ -106,7 +113,7 @@ PAGES = {
         body="mapped",
         note="Card Odds in the header costs nothing, but is not tapped by jobs"),
     "stats": _page(
-        _menu(0, 5, "workflows/menu/misc/stats_tile_tpl.png"), _STATS,
+        _menu_misc(167, "workflows/menu/misc/stats_tile_tpl.png"), _STATS,
         scroll=LIST_STRIP, no_tap=_BOTTOM_BUTTONS + ((0, 1350, 900, 1380),),
         note="the in-game summary; `stats_export` already saves its JSON hourly"),
     "contracts": _page(_menu(3, 4, "workflows/menu/this_prestige/contracts_tpl.png"), _CONTRACTS,
@@ -150,7 +157,7 @@ PAGES = {
     "construct": _page(_menu(2, 2, "workflows/menu/permanent/construct_tpl.png"), None, scroll=LIST_STRIP),
     "stargazing": _page(_menu(3, 2, "workflows/menu/permanent/stargazing_tpl.png"), None, scroll=LIST_STRIP),
     "fishing": _page(_menu(1, 3), None, scroll=LIST_STRIP, note="no tile template yet: tapped by position"),
-    "options": _page(_menu(2, 5, "workflows/menu/misc/options_tpl.png"), None, scroll=LIST_STRIP,
+    "options": _page(_menu_misc(400, "workflows/menu/misc/options_tpl.png"), None, scroll=LIST_STRIP,
                      capture_only=True, note="settings of the game itself: capture only"),
 }
 
