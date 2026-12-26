@@ -103,8 +103,8 @@ def run():
     from web.app import command_queue
     from queue import Empty
 
-    def _dispatch(c: str):
-        bot_log(f"[CMD] {c}")
+    def _dispatch(c: str, source: str = "the bot itself"):
+        bot_log(f"[CMD] {c} ({source})")
         if c == "star_catcher_toggle":
             stars_feature.toggle()
         elif c == "smart_craft_toggle":
@@ -122,13 +122,17 @@ def run():
             # two browsers, a buffered resend after a reconnect) would undo itself.
             want = auto_resume.pause_command_wants_paused(c, state.automation_paused)
             if want == state.automation_paused:
-                bot_log("[PAUSE] already " + ("paused" if want else "running"))
+                bot_log("[PAUSE] already " + ("paused" if want else "running")
+                        + f" - {source} asked again, nothing changed")
                 return
             state.automation_paused = want
             auto_resume.note_pause(want)
             workflows_feature.note_pause_change()
+            # Owner 2026-12-26: say plainly who paused the bot. An unattributed
+            # pause cost four sessions an evening of guessing on 2026-12-26.
             bot_log("[PAUSE] " + ("automation paused after the current action"
-                                  if state.automation_paused else "automation resumed"))
+                                  if state.automation_paused else "automation resumed")
+                    + f" - requested by {source}")
             if not state.automation_paused:
                 from features import drone_suits
                 # Owner pause -> running: the protocol forgets the pair it wore and
@@ -154,17 +158,22 @@ def run():
             # Drain queued UI commands
             while True:
                 try:
-                    cmd_str = command_queue.get_nowait()
+                    queued = command_queue.get_nowait()
                 except Empty:
                     break
-                _dispatch(cmd_str)
+                # Both producers in web/app.py queue (command, source); a bare
+                # string can only be a stale item from an older process.
+                if isinstance(queued, tuple):
+                    _dispatch(*queued)
+                else:
+                    _dispatch(queued, "unknown (untagged command)")
 
             from features import auto_resume
             paused_min = auto_resume.due()
             if paused_min is not None:
                 bot_log(f"[PAUSE] paused for {paused_min:.0f} min (AUTO_RESUME_PAUSE_MIN) "
                         "-> resuming automatically")
-                _dispatch("automation_resume")
+                _dispatch("automation_resume", "auto-resume (AUTO_RESUME_PAUSE_MIN)")
 
             is_game_running()
             time.sleep(MAIN_LOOP_TICK)

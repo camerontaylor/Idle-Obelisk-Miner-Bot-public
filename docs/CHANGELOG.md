@@ -11,6 +11,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+### The log says who paused the bot
+
+- Owner 2026-12-26: "When the pause or resume button is pressed, the bot should
+  output clearly that the bot has been paused by the user clicking it. (I assume
+  a bot pausing via API can be distinguished from a click on the web UI.)" The
+  assumption holds, and for a stronger reason than headers: the dashboard's
+  buttons emit over Socket.IO (`web/app.py on_command`) and never POST, while a
+  script, tool or agent POSTs to `/api/command`. Two endpoints, not a guess.
+- Both producers now queue `(command, source)` and `bot_app._dispatch` names the
+  source in every `[CMD]` line and in the pause lines: `requested by dashboard
+  button at <addr>`, `API request from <addr>`, or `auto-resume
+  (AUTO_RESUME_PAUSE_MIN)`. `[PAUSE] already paused` says who asked again.
+- Why it was worth doing: a bare `[CMD] automation_pause` at 21:30:40 cost four
+  sessions an evening of clearing themselves one at a time before the owner
+  confirmed it was theirs.
+- [RELIABILITY.md](RELIABILITY.md) gains two findings from the same evening that
+  are not about this change and belong beside the pause documentation: a pause
+  does not stop queued work but accumulates it (a two-second resume/pause cycle
+  released an agent job that had waited 515 s and navigated the game off the
+  page a human was working on), and a guard that tests current state cannot
+  protect a window that needs the state to persist (`auto_resume` is the only
+  actor that changes pause state with no command behind it, so `deploy_phase.sh`
+  checking for a pause is blind to one that lapses mid-operation).
+- Verified: 40 tests in `tests.test_dashboard_security`, `tests.test_bot_app_startup`
+  and `tests.test_settings_patch_api`. The new test was mutation-checked - tagging
+  the POST path as a dashboard button turns it red. `tools/dashboard_preview.py`
+  updated for the tuple. Not yet seen on the live bot: needs the next restart.
+
 ### Exp Bomb starts in World 1 (arm C), and why the night's A/B/C is unresolved
 
 - Owner 2026-12-26 ~20:20, on the World 2-only rule for the Exp Bomb: "I

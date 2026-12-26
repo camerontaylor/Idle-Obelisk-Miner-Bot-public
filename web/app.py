@@ -163,7 +163,10 @@ def api_resources():
 def api_command():
     cmd = request.json.get("cmd", "")
     if cmd:
-        command_queue.put(cmd)
+        # The dashboard's buttons never reach here: they emit over Socket.IO
+        # (`on_command`). A POST is therefore a script, a tool or an agent, and
+        # the pause log says so, so an unexplained pause can be attributed.
+        command_queue.put((cmd, f"API request from {request.remote_addr}"))
         return jsonify({"ok": True, "cmd": cmd})
     return jsonify({"ok": False, "error": "no cmd"}), 400
 
@@ -267,7 +270,9 @@ def on_command(data):
         return
     cmd = data.get("cmd", "") if isinstance(data, dict) else str(data)
     if cmd:
-        command_queue.put(cmd)
+        # Every dashboard button comes through here (`dashboard-core.js` emits
+        # `command`), so this is a person clicking, not a script.
+        command_queue.put((cmd, f"dashboard button at {request.remote_addr}"))
 
 
 @socketio.on("log_filters_update")
