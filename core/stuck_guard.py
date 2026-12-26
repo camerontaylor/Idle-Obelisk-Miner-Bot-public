@@ -67,6 +67,8 @@ EXCLUDED_SCOPES = frozenset({
     "hold_and_wiggle",          # workflow step: deliberate repeated holds
     "step_repeat",              # taps 2..n of a workflow step's own count/clicks (e.g. tap_xy count=20)
     "buy_rows",                 # workflow step: buying a row up to max_taps_per_row (owner 2026-12-26)
+    "arch_split",               # features/arch_actions.apply_split: one tap per stat point,
+                                # so a 14-point move is 14 taps on one button by design
     "stuck_guard",              # our own recovery taps
 })
 MODES = ("off", "observe", "act")
