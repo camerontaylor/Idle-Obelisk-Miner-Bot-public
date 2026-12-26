@@ -112,7 +112,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   then tried on it): right card at least 0.777, wrong card at most 0.735, limit
   0.76, no wrong name. Nine live captures not used for cutting read exactly.
   `tests.test_archaeology`, `tests.test_arch_plan`, `tests.test_arch_optimizer`
-  OK. No live `arch_read` yet; needs a bot restart.
+  OK. Live since the 20:25 restart: the 20:29:33 `arch_read` named all 15 cards
+  with no card failures.
 * **Not covered.** No card has been seen at silver and at another level.
 
 ### Agent jobs: `probe --unknown` and `--cut` turn a look into templates
