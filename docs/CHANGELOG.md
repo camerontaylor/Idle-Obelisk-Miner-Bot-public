@@ -70,6 +70,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `77:pulse,60:long,1:pulse` | **`1:pulse`** (patched 15:3x, live) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
+### Exp start floor raised to 55: the gate-off cost 40% of the W2 upgrades per run
+
+- Switching the Exp Gain gate off (commit 91a937e6) handed the start decision
+  to `excess_from_floor` 38. Because Exp is permanently in excess (owner
+  2026-12-26, bombs are not scarce), that put the Exp Bomb on auto-fire far
+  earlier than the gate ever had: **floor 45 at 5 min, 64% of the checks**,
+  against floor 55 at 10 min and 27-36% on the runs before it.
+- Measured cost, run 15:32-15:45: **W2 upgrades 153**, against a baseline of
+  251, 256, 257, 258, 259, 262 over the preceding six clean runs - a 40% fall
+  with no overlap at all. Gold spent on Buy All fell the same way, 2.23e+14
+  over 4 buys against 7.1e+14 over 2. The run was otherwise normal (12.6 min,
+  level 200, deepest floor 55, 94% of its own hindsight optimum), so the
+  mechanism is the intended one: Plenty funds the bars the World 2 rows cost,
+  and Exp only produces levels.
+- Owner 2026-12-26 attached the condition "Just ensure adequate upgrades are
+  being purchased", so the start floor is raised rather than the gate put back:
+  `bombs.exp` for `prestige` (and `pets`, which extends it) is now
+  `after_exp_gain=0, from_floor=55, excess_from_floor=55`.
+- 55 is where the old gate actually opened on the healthy runs, so this keeps
+  the proven timing while still removing the fail-shut failure mode the gate
+  had (an unread level held Plenty for a whole run; see the entry below).
+- Verified: 215 tests (test_econ, test_policy_autofire, test_plenty_first,
+  test_strategy_replay) OK; workflow definitions load clean under
+  `-W error::RuntimeWarning`. The W2 recovery itself is not yet verified - it
+  needs the next clean run.
+- n=1 on the 153 reading. Acted on it anyway because the gap to the baseline
+  band is large, the mechanism is understood, and each further run at that
+  yield costs ~100 World 2 upgrades.
 
 ### Bombs are no longer a scarce resource: notes updated (docs only)
 
