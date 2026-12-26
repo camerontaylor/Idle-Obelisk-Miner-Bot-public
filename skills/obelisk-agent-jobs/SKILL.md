@@ -102,7 +102,7 @@ To find a picture in a list without knowing where it is, use `scroll_until`:
 
 Conditions are pictures only (`capture` and `rect`). It checks the starting
 frame, drags toward `bottom` or `top` (1 to 20 drags, default 12; the same
-650 px / 450 ms drag `scroll_capture` uses), and
+600 px / 450 ms drag `scroll_capture` uses), and
 stops on the first match; each condition rectangle must stay in the list area
 (x2 at most 888). `found: true` saves the matched frame under `name` and the
 job goes on. The saved name is not an anchor or a condition capture: a later

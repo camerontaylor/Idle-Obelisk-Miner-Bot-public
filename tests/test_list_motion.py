@@ -38,6 +38,17 @@ class ListMotion(unittest.TestCase):
         self.assertIsNone(list_motion(crop("cards_02.png"), crop("cards_03.png"),
                                       CARDS_AREA, "bottom"))
 
+    def test_the_list_drag_stays_in_what_can_be_measured(self):
+        # Job 1227-0452-ah2, a real pair 618 px apart: two bands of the old view
+        # are left, one too few, so a good scan read as incomplete.
+        five, six = crop("cards_scan_05.png"), crop("cards_scan_06.png")
+        self.assertIsNone(list_motion(five, six, CARDS_AREA, "bottom"))
+        too_far = 618
+        # Moves of that job varied by up to 8.5% around the rule's 570 px.
+        expected = 0.0039 * aj.LIST_DRAG_PX * aj.LIST_DRAG_MS / 2
+        self.assertLess(expected * 1.085, too_far - 40)
+        self.assertGreater(expected, 400)      # and it still gets through a list
+
     def test_repeated_rows_are_unknown_not_a_guess(self):
         # The "Unlock World 4" rows match at every multiple of 150 px. The real
         # drag between these two went farther than can be measured, so every
