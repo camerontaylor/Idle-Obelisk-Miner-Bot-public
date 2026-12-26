@@ -102,7 +102,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   on every frame, and **a frame that does not prove the Digsite ends the whole
   session** rather than skipping the one tap.
 * **Change.** `tools/digsite_record.py` records the screen read only
-  (`/api/screenshot`), for the measurements still outstanding.
+  (`/api/screenshot`), and `tools/digsite_measure.py` reads a recording back:
+  stamina, stage and crosshairs per frame, the stamina before the first tap
+  and after the last with timestamps, and stamina spent per second while
+  tapping against while idle. Stamina is 1 per hit, so that rate **is** the
+  hit rate, and the difference between the two halves is what a tap costs.
+  A dig that empties restarts at full stamina, so only falls are counted.
 * **Review (CodeRabbit on PR #193), all addressed.** The workflow is in
   `RESTORED_WORKFLOWS` (and the editor's mirror), or a saved
   `user_workflows.json` - which the live bot has - would never have seen it.

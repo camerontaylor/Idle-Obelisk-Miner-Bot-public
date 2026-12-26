@@ -32,6 +32,7 @@ Gold crosshairs are not detected yet. The only picture of one is an owner JPEG
 one, hue about 17-22) but not to set limits from. Its hue is also that of the
 gold "XP" and energy mod icons, so it needs a PNG frame first.
 """
+import re
 import time
 from typing import NamedTuple
 
@@ -97,6 +98,45 @@ def find(img) -> list:
             if px >= MIN_PX and min(_span(cell.any(axis=0)), _span(cell.any(axis=1))) >= MIN_SPAN:
                 found.append(Crosshair(x, y, col, row, px))
     return found
+
+
+# --- reading the Digsite's own numbers ---------------------------------
+
+# The Digsite draws these itself, so the stats popup is not needed. Read with
+# core.mono_text's "large" font; the stamina bar's end caps read as "?", so the
+# numbers are pulled out of the line rather than parsed whole.
+STAGE_ROI = (120, 335, 300, 365)
+STAMINA_ROI = (130, 398, 300, 426)
+BANKED_ROI = (690, 560, 800, 590)
+SPEED_ROI = (284, 560, 390, 590)
+
+
+def read_state(img) -> dict:
+    """{"stage", "stamina", "stamina_max", "banked", "speed"} from a Digsite
+    frame; a value that did not read cleanly is None. Off the Digsite every
+    value is None, so a caller cannot mistake another tab's numbers for these."""
+    from core import mono_text
+    out = {"stage": None, "stamina": None, "stamina_max": None,
+           "banked": None, "speed": None}
+    if img is None or not on_digsite(img):
+        return out
+
+    def line(roi):
+        try:
+            return mono_text.read_line(img, roi, "large")[0] or ""
+        except Exception:
+            return ""
+    m = re.search(r"(\d+)\s*/\s*(\d+)", line(STAMINA_ROI))
+    if m:
+        out["stamina"], out["stamina_max"] = int(m.group(1)), int(m.group(2))
+    m = re.search(r"(\d+)", line(STAGE_ROI))
+    if m:
+        out["stage"] = int(m.group(1))
+    for key, roi in (("banked", BANKED_ROI), ("speed", SPEED_ROI)):
+        text = line(roi).strip()
+        if re.fullmatch(r"[\d.]+(e\d+)?", text):
+            out[key] = text
+    return out
 
 
 # --- the session --------------------------------------------------------

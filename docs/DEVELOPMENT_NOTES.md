@@ -138,6 +138,17 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   Only the bot's own actions certainly stop.
 - `tools/digsite_record.py` saves every new `/api/screenshot` frame (one per
   0.43 s, also while the bot is paused) for up to 15 min. Read only.
+  `tools/digsite_measure.py <folder>` reads one back: per frame the stamina,
+  stage and crosshairs, and a summary with the first and last stamina reading
+  and their timestamps, the stamina spent per second while crosshairs were
+  being tapped against while they were not, and a restart count (an emptied
+  dig refills, so only falls count). Rehearsed end to end against the live
+  dashboard 2026-12-26 19:06: 25 frames, all correctly reported as not on the
+  Digsite because the bot was mining.
+- `features/arch_crosshairs.read_state(img)` reads the Digsite's own stage,
+  stamina, banked seconds and speed counter (`core/mono_text` "large"); the
+  stamina bar's end caps read as "?", so the numbers are pulled out of the
+  line. Every value is None off the Digsite.
 
 **The card levels `arch_read` saves are labelled wrongly since the row grew
 (open, found 2026-12-26).** `read_cards` names cards by position (`CARD_X`,
