@@ -11,6 +11,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Prestige target raised 185 -> 192 (pets), and the field that does not bind
+
+- Context: after the owner replaced the Void drone suit with Frogger at ~08:07,
+  contracts per run fell from a clean band of 802-909 (mean 847) to 615-735
+  (mean 677), i.e. below the 750 the pet quest needs, so every run banked zero
+  contract XP. Levels and prestige points were at their best of the night at the
+  same time, so the two goals had separated.
+- Settings only, no code change; applied live through `/api/strategy/field`, no
+  restart. Runs went from ~7.2 min ending near level 185-188 to 8.4-9.3 min
+  ending near 192-196.
+- **It did not fix contracts.** Over seven runs at the new length: 739, 662, 757,
+  640, 691, 713, 733 (mean 705), against 677 for the six short runs - a +23
+  difference against a 117-point within-group spread. Run length does not drive
+  contracts. The ~130 gap against matched-length pre-swap runs (839) is still
+  unexplained; mining speed, gold and `contracts_buy` were each checked and ruled
+  out (floor 40->50 takes 215-241 s in all 23 runs of the night, before and after).
+- It is kept anyway because it pays on the other axis: base PP/h averaged 2.3e8
+  after against ~1.5e8 before, matching the earlier fit of roughly +10e6 PP/h per
+  level reached.
+- Trap worth recording: under `floor_mode: pets` the prestige target is read from
+  `prestige.mode_level` (`features/floors.py:188-193`, `PETS_PRESTIGE_LEVEL`), not
+  from `prestige.at_level`. Setting `at_level` alone returns
+  `{"ok": true, "changed": true}` and changes nothing. The `source` field in the
+  `/api/strategy` response names which one binds. Both are set here.
+- Why a fixed target drifts: `pickaxe_level` rose 60 -> 68 over the night, so the
+  bot levels faster as it strengthens and a constant target yields ever-shorter
+  runs. 185 gave 8.5 min runs when it was chosen and 6.9 min by 08:37.
+
+| File | Key | Before | After |
+|---|---|---|---|
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 185 | **192** (09:0x, live, the binding field) |
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 185 | **192** (09:0x, live, does not bind in `pets`) |
+
 ### Agent jobs: `scroll_until` tells look-alikes apart by colour
 
 - Problem: conditions are matched in grey. On two saved Cards scans (106 cards) the
