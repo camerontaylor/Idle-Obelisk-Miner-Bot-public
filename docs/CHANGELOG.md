@@ -11,6 +11,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+
 ### Archaeology cards stay readable after they are gilded
 
 - Problem: Epic II was gilded on 2026-12-26 and `arch_read` reported "card 11: not
@@ -27,7 +28,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   saved live captures that show the whole section read without a failure. Needs a
   bot restart (templates are cached); not run live.
 
+### The row 39 `--from-game` workaround is retired
+
+- Docs only. `docs/ARCHAEOLOGY.md` told readers to pass `--set 39=3` alongside
+  `--from-game`, because `engine_upgrades` carried row 39 at its assumed cap of
+  20 while the popup disagreed with that - its max stamina of 463 matched level
+  3 exactly, though its instacharge of 3.90% implied 13, so the popup narrowed
+  the row without settling it. The reader could not see the row at all: the panel
+  colour strips lost it. Since that hotfix the reader reports **row 39 at 3/20
+  directly** - confirmed by the first clean read, 2026-12-27 00:51:38, 32 rows
+  with `tentative_rows` empty - so the workaround is redundant, and would pin a
+  stale level the day the row is bought. It is retired **only for reads taken
+  after that hotfix**: `profile_from_game` applies no freshness check, so an
+  older read file still carries row 39 at 20 and still needs the workaround.
+- The general caution is kept and sharpened: `engine_upgrades` still does not
+  distinguish a read level from one inferred by `assumed_max`, and that read
+  still assumes 21 rows.
+
 ## 2026-12-26
+
 ### The `[RUN]` line said "at prestige" for readings taken in an earlier run
 
 - **Problem.** `features/metrics.py` `summary()` returned the last value ever
