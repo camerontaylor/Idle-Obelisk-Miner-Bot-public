@@ -25,7 +25,8 @@ from datetime import datetime
 
 NEW_RUN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] \[RUN\] new run")
 MODE = re.compile(r"prestige_check: \w+ .*?\((\w+_PRESTIGE_LEVEL), floor mode (\w+)\)")
-KEYS = {"level", "floor", "bombs.exp", "autofire_bomb", "gold_spent_prestige_buy", "gold_spent_buy_all"}
+KEYS = {"level", "floor", "bombs.exp", "autofire_bomb", "gold_spent_prestige_buy",
+        "gold_spent_buy_all", "contracts_completed"}
 EVENTS = (
     ("buff_on", re.compile(r"\[BUFFZONE\] star buff started")),
     ("buff_off", re.compile(r"\[BUFFZONE\] star buff ended")),
@@ -37,6 +38,13 @@ EVENTS = (
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 EXP_CAP_SLACK = 5   # charges below the highest count seen that still count as "at the cap"
+# Owner 2026-12-26: "the contracts XP is (contract count - 750), so anything
+# beyond that can get a 'per minute' as a target". The first 750 completions
+# of a run buy the pet levels and yield no XP, so the surplus above 750 is the
+# run's actual contract yield and the per-minute surplus is the figure to
+# compare policies on. Subtracting a fixed 750 amplifies differences: a 10%
+# fall in the raw count is roughly a 35% fall in the surplus.
+CONTRACT_XP_FLOOR = 750
 
 
 def _ts(text):
@@ -182,6 +190,13 @@ def review(data, t0, t1, mode, cap, events=()):
         on = sum(1 for _, v in fire if v == "exp") / max(1, len(fire))
         out.append(f"  Exp Bomb first on auto-fire at {(first - t0) / 60:.0f} min (level {lv or '?'}, "
                    f"floor {fl or '?'}); on in {on:.0%} of the checks")
+    contracts = [_num(v) for _, v in within("contracts_completed")]
+    contracts = [c for c in contracts if c is not None]
+    if contracts:
+        done = max(contracts)
+        surplus = done - CONTRACT_XP_FLOOR
+        out.append(f"  contracts {done:.0f}; XP surplus over {CONTRACT_XP_FLOOR} "
+                   f"{surplus:+.0f} = {surplus / minutes:.2f}/min")
     buys = [_num(v) for _, v in within("gold_spent_prestige_buy")] + [_num(v) for _, v in within("gold_spent_buy_all")]
     buys = [b for b in buys if b]
     if buys:
