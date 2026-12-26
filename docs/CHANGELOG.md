@@ -11,6 +11,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: a near match is no proof that something is absent
+
+- Problem, in the live `scroll_until`: a heading that is in view can score under the
+  0.90 match limit, because lists are drawn at fractions of a pixel. Headings on two
+  saved Cards scans scored 0.859 and up; the search could pass one and answer
+  `found: false`. An old test picture shows the Archaeology label at 0.892, and tests
+  called it absent.
+- A `found` picture that scores 0.82 or more without matching now makes a miss
+  `inconclusive`, also at an `absent` landmark. `nearest`
+  gives the best such score and its place in every result, so the limit can be judged
+  from real use.
+  0.82 lies between the best wrong place for a heading (0.817) and the worst right one.
+- `moves` has one entry per drag: the px the list moved, 0 for no movement, null when it
+  could not be measured. The first pair of frames that may have skipped something is
+  saved as `<name>-gap-before` / `-gap-after`. In the first live search (job
+  1227-0511-3os) one such pair made a miss `inconclusive`, and nothing showed which.
+- Known, not fixed: a rectangle around a whole card can match a look-alike card (up to
+  0.95). The docs say to frame the sprite.
+- Live since the last entry: Cards scan 1227-0510-mj3 with the 575 px drag, 7 drags of
+  493 to 560 px and a last one of 317 px, `complete: true`, 17.6 s of lock.
+
 ### Agent jobs: a slightly shorter list drag, so a good scan can prove itself
 
 - First live Cards scan with the 650 px / 450 ms drag (job 1227-0452-ah2, 8 frames,

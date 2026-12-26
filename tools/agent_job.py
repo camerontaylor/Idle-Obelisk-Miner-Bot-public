@@ -724,6 +724,9 @@ def print_quiet(job):
                 line += " box=" + ",".join(str(v) for v in result["box"])
             if result.get("score") is not None:
                 line += f" score={result['score']}"
+            nearest = result.get("nearest")
+            if nearest:
+                line += f" nearest={nearest.get('condition')}:{nearest.get('score')}"
             print(line)
             continue
         text = str(result.get("text", "")).replace("\n", " | ")

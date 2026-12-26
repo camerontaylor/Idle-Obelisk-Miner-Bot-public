@@ -3328,7 +3328,7 @@ class ScrollUntil(JobTestCase):
     ARCH_TAB = [130, 1415, 320, 1475]
     ARCH_MARK2 = [240, 216, 340, 266]
     RESULTS_KEYS = {"type", "step", "name", "found", "matched", "box", "score",
-                    "stopped_by", "drags", "from_end", "covered"}
+                    "stopped_by", "drags", "from_end", "covered", "moves", "nearest"}
 
     def setUp(self):
         super().setUp()
@@ -3340,6 +3340,11 @@ class ScrollUntil(JobTestCase):
         self.stats = frame(STATS)
         self.contracts = frame(CONTRACTS)
         self.lib = "1226-0715-src"
+        # A target that is on no page. The Archaeology label is no such target:
+        # it is in view on the Cards frame, at a score of 0.892.
+        self.nowhere = self.section.copy()
+        self.nowhere[708:736, 50:218] = np.random.default_rng(9).integers(
+            0, 256, (28, 168, 3), dtype=np.uint8)
 
     def ref(self, name):
         return f"{self.lib}/{name}"
@@ -3425,7 +3430,7 @@ class ScrollUntil(JobTestCase):
             "type": "scroll_until", "step": 2, "name": "arch_section",
             "found": True, "matched": "found[0]", "box": self.LABEL,
             "score": result["score"], "stopped_by": None, "drags": 0,
-            "from_end": False, "covered": True})
+            "from_end": False, "covered": True, "moves": [], "nearest": None})
         self.assertGreater(result["score"], 0.99)
         self.assertEqual(game.scrolls, [])
         self.assertEqual([c["name"] for c in record["captures"]],
@@ -3558,13 +3563,114 @@ class ScrollUntil(JobTestCase):
                          (True, "found[0]", self.ARCH_MARK))
         self.assertEqual(result["drags"], 0)
 
+    def test_a_near_match_is_no_proof_that_the_target_is_absent(self):
+        # The Cards frame shows the Archaeology label, drawn a fraction of a
+        # pixel lower than in the picture of it: 0.892, under the limit of 0.9.
+        # This read as "not there" until 2026-12-27.
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        end = self.shifted(mid, "cards", "cards_end", 100)
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([top], state=CARDS, up_frames=[mid, end, end]),
+            self.until(name="scan"), after=[{"type": "capture", "name": "after"}], proven="top")
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["stopped_by"], result["from_end"],
+                          result["covered"]), (None, "end_of_list", True, True))
+        self.assertEqual((result["nearest"]["condition"], result["nearest"]["score"]),
+                         ("found[0]", 0.892))
+        self.assertIn(result["nearest"]["box"][:2], ([50, 1281], [50, 1181], [50, 1081]))
+        self.assertNotIn("after", [c["name"] for c in record["captures"]])
+        self.assertTrue(any("nearest found[0] 0.892" in line for line in self.logged))
+        # An `absent` landmark does not outweigh it.
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([self.cards], state=CARDS),
+            self.until(absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
+            captures={"label": self.section, "cards": self.cards})
+        self.assertEqual(record["status"], "inconclusive", record["error"])
+        result = record["results"][0]
+        self.assertEqual((result["found"], result["matched"], result["stopped_by"]),
+                         (None, "absent[0]", "absent"))
+        # Measured on two Cards scans: true headings from 0.859, wrong places to 0.817.
+        self.assertGreater(aj.SCROLL_UNTIL_NEAR, 0.817)
+        self.assertLess(aj.SCROLL_UNTIL_NEAR, 0.859)
+
+    def test_a_poor_score_or_a_near_absent_picture_leaves_the_miss_proven(self):
+        top = self.paste(self.cards, "cards_top")
+        end = self.shifted(top, "cards", "cards_end", 100)
+        blurred = cv2.GaussianBlur(self.section, (0, 0), 2.2)     # the label, but hardly
+        for label, captures, step in (
+                ("poor", {"label": blurred}, self.until()),
+                ("near absent", {"label": self.nowhere, "real": self.section},
+                 self.until(absent=[{"capture": self.ref("real"), "rect": self.LABEL}]))):
+            with self.subTest(case=label):
+                record, _job_id = self.run_until(
+                    "cards", ThumbGame([top], state=CARDS, up_frames=[end, end]), step,
+                    captures=captures, proven="top")
+                result = record["results"][0]
+                self.assertIs(result["found"], False)
+                # Reported all the same, so that the limit can be judged later.
+                self.assertEqual(result["nearest"]["condition"], "found[0]")
+                self.assertLess(result["nearest"]["score"], aj.SCROLL_UNTIL_NEAR)
+                self.assertFalse(any("nearest" in line for line in self.logged))
+
+    def test_the_near_limit_and_the_best_place_use_the_unrounded_score(self):
+        from core import vision
+        real = vision.find_template_detail
+        top = self.paste(self.cards, "cards_top")
+        end = self.shifted(top, "cards", "cards_end", 100)
+        for raw, found in ((0.8196, False), (0.8204, None)):      # both are reported as 0.82
+            def detail(*args, **kwargs):
+                answer = real(*args, **kwargs)
+                return answer if answer["found"] else {**answer, "score": raw}
+            with self.subTest(raw=raw), mock.patch("core.vision.find_template_detail", detail):
+                record, _job_id = self.run_until(
+                    "cards", ThumbGame([top], state=CARDS, up_frames=[end, end]), self.until(),
+                    captures={"label": self.nowhere}, proven="top")
+                result = record["results"][0]
+                self.assertIs(result["found"], found)
+                self.assertEqual(result["nearest"]["score"], 0.82)
+        # Two places that round to the same score: the better one is kept.
+        nearest = {}
+        cond = {"group": "found", "label": "found[0]", "gray": None}
+        for raw, y in ((0.8916, 300), (0.8924, 500), (0.8921, 700)):
+            answer = {"found": False, "score": raw, "best": {"x": 50, "y": y, "w": 100, "h": 30}}
+            with mock.patch("core.vision.find_template_detail", return_value=answer):
+                aj._Run._until_match(None, None, [cond], (0, 0, 900, 1600), {}, nearest)
+        self.assertEqual(nearest["box"], [50, 500, 150, 530])
+
+    def test_moves_are_recorded_and_the_first_gap_keeps_its_frames(self):
+        top = self.paste(self.cards, "cards_top")
+        mid = self.shifted(top, "cards", "cards_mid", 100)
+        gap = self.paste(self.section, "cards_mid", shift=40)     # nothing in common
+        end = self.shifted(gap, "cards", "cards_end", 60)
+        record, _job_id = self.run_until(
+            "cards", ThumbGame([top], state=CARDS, up_frames=[mid, mid, gap, end, end]),
+            self.until(name="scan"), captures={"label": self.nowhere}, proven="top")
+        result = record["results"][0]
+        # One entry per drag, so that a position in it is the drag's number.
+        self.assertEqual(result["moves"], [100, 0, None, 60, 0])
+        self.assertEqual((result["found"], result["covered"], result["drags"]), (None, False, 5))
+        self.assertEqual([c["name"] for c in record["captures"]],
+                         ["scan-gap-before", "scan-gap-after", "scan"])
+        for name, view in (("scan-gap-before", mid), ("scan-gap-after", gap)):
+            self.assertTrue(np.array_equal(self.saved(record, name), view), name)
+        # Second input class: two gaps on Archaeology, one pair of frames.
+        one, two = self.paste(self.arch, "upgrades_top"), self.paste(self.arch, "upgrades_mid")
+        with mock.patch("core.list_motion.list_motion", side_effect=[None, 300, None]):
+            record, _job_id = self.run_until(
+                "archaeology", ThumbGame([one], up_frames=[two, one, two]),
+                self.until(max_drags=3), captures={"label": self.nowhere})
+        self.assertEqual(record["results"][0]["moves"], [None, 300, None])
+        self.assertEqual(len(record["captures"]), 3)
+
     def test_absent_stops_the_job_before_any_drag_and_later_steps_do_not_run(self):
         game = ThumbGame([self.cards], state=CARDS)
         record, _job_id = self.run_until(
             "cards", game,
             self.until(name="scan", absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
             after=[{"type": "capture", "name": "after"}],
-            captures={"label": self.section, "cards": self.cards})
+            captures={"label": self.nowhere, "cards": self.cards})
         self.assertEqual(record["status"], "done", record["error"])
         self.assertEqual(record["steps_done"], 2)
         self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
@@ -3573,7 +3679,8 @@ class ScrollUntil(JobTestCase):
             "type": "scroll_until", "step": 2, "name": "scan",
             "found": False, "matched": "absent[0]", "box": self.CARDS_MARK,
             "score": result["score"], "stopped_by": "absent", "drags": 0,
-            "from_end": False, "covered": True})
+            "from_end": False, "covered": True, "moves": [], "nearest": result["nearest"]})
+        self.assertLess(result["nearest"]["score"], 0.5)
         self.assertGreater(result["score"], 0.99)
         self.assertEqual(game.scrolls, [])
         self.assertEqual(self.saved(record, "scan").shape[:2], (1600, 900))
@@ -3588,7 +3695,7 @@ class ScrollUntil(JobTestCase):
         record, _job_id = self.run_until(
             "archaeology", game,
             self.until(absent=[{"capture": self.ref("bottom"), "rect": self.ARCH_ABSENT}]),
-            captures={"label": self.section, "bottom": self.arch_bottom})
+            captures={"label": self.nowhere, "bottom": self.arch_bottom})
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
@@ -3605,7 +3712,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CARDS, up_frames=[mid, end, end])
         record, _job_id = self.run_until(
             "cards", game, self.until(name="scan"),
-            after=[{"type": "capture", "name": "after"}], proven="top")
+            after=[{"type": "capture", "name": "after"}], captures={"label": self.nowhere}, proven="top")
         self.assertEqual(record["status"], "done", record["error"])
         self.assertEqual(record["steps_done"], 2)
         self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
@@ -3631,7 +3738,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CONTRACTS, up_frames=[mid, end, end])
         game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (667, 932)): CONTRACTS}
         record, _job_id = self.run_until(
-            "contracts", game, self.until(name="scan"), proven="top")
+            "contracts", game, self.until(name="scan"), captures={"label": self.nowhere}, proven="top")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3650,7 +3757,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([top], state=CARDS,
                          up_frames=[top, mid, mid, end, end])
         record, _job_id = self.run_until(
-            "cards", game, self.until(max_drags=5), proven="top")
+            "cards", game, self.until(max_drags=5), captures={"label": self.nowhere}, proven="top")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3664,7 +3771,7 @@ class ScrollUntil(JobTestCase):
         top = self.shifted(mid, "cards", "cards_top", 100, toward="top")
         game = ThumbGame([end, mid, top, top], state=CARDS, drop={1})
         record, _job_id = self.run_until(
-            "cards", game, self.until(toward="top"), proven="end")
+            "cards", game, self.until(toward="top"), captures={"label": self.nowhere}, proven="end")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3716,7 +3823,8 @@ class ScrollUntil(JobTestCase):
             "cards", game, self.until(max_drags=3),
             after=[{"type": "capture", "name": "after"}])
         self.assertEqual(record["status"], "inconclusive", record["error"])
-        self.assertEqual([c["name"] for c in record["captures"]], ["scan"])
+        self.assertEqual([c["name"] for c in record["captures"]],
+                         ["scan-gap-before", "scan-gap-after", "scan"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
                           result["drags"]), (None, None, "max_drags", 3))
@@ -3758,7 +3866,7 @@ class ScrollUntil(JobTestCase):
         mid = self.shifted(end, "cards", "cards_mid", 100, toward="top")
         top = self.shifted(mid, "cards", "cards_top", 100, toward="top")
         game = ThumbGame([end, mid, top, top], state=CARDS)
-        record, _job_id = self.run_until("cards", game, self.until(toward="top"), proven="end")
+        record, _job_id = self.run_until("cards", game, self.until(toward="top"), captures={"label": self.nowhere}, proven="end")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
@@ -3776,7 +3884,7 @@ class ScrollUntil(JobTestCase):
         top = self.shifted(bottom, "archaeology", "upgrades_top", 200, toward="top")
         game = ThumbGame([bottom, top, top])
         record, _job_id = self.run_until("archaeology", game,
-                                         self.until(toward="top"), proven="end")
+                                         self.until(toward="top"), captures={"label": self.nowhere}, proven="end")
         self.assertEqual(record["status"], "done", record["error"])
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -3841,7 +3949,7 @@ class ScrollUntil(JobTestCase):
             self.assertEqual(record["status"], "done", record["error"])
             record, _job_id = self.run_until(
                 "archaeology", ThumbGame([bottom, bottom_next, bottom_next]),
-                self.until(toward="top"), proven="end")
+                self.until(toward="top"), captures={"label": self.nowhere}, proven="end")
             self.assertEqual(record["status"], "done", record["error"])
         self.assertEqual(len(made), 2)
 
@@ -3990,7 +4098,7 @@ class ScrollUntil(JobTestCase):
         game = ThumbGame([self.cards], state=CARDS)
         job_id = self.start("cards", self.until(
             absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
-            captures={"label": self.section, "cards": self.cards})
+            captures={"label": self.nowhere, "cards": self.cards})
         record = self.run_job(
             game, cancelled=lambda: bool(aj._jobs[job_id]["results"]))
         self.assertEqual(record["status"], "cancelled", record["error"])
@@ -4084,7 +4192,7 @@ class ScrollUntil(JobTestCase):
         for label, steps, at, found in cases:
             with self.subTest(case=label):
                 self.queue([{"type": "goto", "page": "cards"}, *steps])
-                self.add_captures({"label": self.section})
+                self.add_captures({"label": self.nowhere})
                 record = self.run_job(self.list_game(views, at))
                 result = record["results"][-1]
                 self.assertEqual(result["type"], "scroll_until", record["error"])
@@ -4120,7 +4228,7 @@ class ScrollUntil(JobTestCase):
                 game = ThumbGame([top], state=CARDS, up_frames=[mid, end, end])
                 with mock.patch("core.list_motion.list_motion", return_value=distance):
                     record, _job_id = self.run_until(
-                        "cards", game, self.until(name="scan"), proven="top")
+                        "cards", game, self.until(name="scan"), captures={"label": self.nowhere}, proven="top")
                 self.assertEqual(record["status"], status, record["error"])
                 result = record["results"][0]
                 self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
@@ -4137,17 +4245,17 @@ class ScrollUntil(JobTestCase):
              {"label": self.section}, True, "found[0]", self.LABEL, None),
             ("absent", ThumbGame([self.cards], state=CARDS),
              self.until(absent=[{"capture": self.ref("cards"), "rect": self.CARDS_MARK}]),
-             {"label": self.section, "cards": self.cards},
+             {"label": self.nowhere, "cards": self.cards},
              False, "absent[0]", self.CARDS_MARK, "absent"),
             ("end_of_list", ThumbGame([top], state=CARDS,
                                       up_frames=[mid, end, end]),
-             self.until(), None, False, None, None, "end_of_list"),
+             self.until(), {"label": self.nowhere}, False, None, None, "end_of_list"),
             ("no_movement", ThumbGame([top], state=CARDS,
                                       up_frames=[top, top]),
-             self.until(), None, None, None, None, "no_movement"),
+             self.until(), {"label": self.nowhere}, None, None, None, "no_movement"),
             ("max_drags", ThumbGame([top], state=CARDS,
                                     up_frames=[mid, top]),
-             self.until(max_drags=2), None, None, None, None, "max_drags"),
+             self.until(max_drags=2), {"label": self.nowhere}, None, None, None, "max_drags"),
         ]
         for label, game, step, captures, found, matched, box, stopped in cases:
             with self.subTest(outcome=label):
@@ -4182,7 +4290,7 @@ class ScrollUntil(JobTestCase):
             after = aj.result(job_id)
         self.assertEqual(after["status"], "inconclusive")
         self.assertEqual(after["results"][0]["stopped_by"], "max_drags")
-        self.assertEqual(after["captures"][0]["name"], "scan")
+        self.assertEqual(after["captures"][-1]["name"], "scan")
 
 
 class ScrollUntilValidation(unittest.TestCase):
@@ -4338,6 +4446,46 @@ class ScrollUntilValidation(unittest.TestCase):
             job = self.job(first)
             job["steps"].append(later)
             aj.validate(job)
+
+    def test_the_names_of_the_gap_frames_are_taken_too(self):
+        for taken in ("scan-gap-before", "scan-gap-after"):
+            for name, ok in ((taken, False), (taken + "s", True)):
+                job = self.job(self.good(name="scan"))
+                job["steps"].append(self.good(name=name))
+                with self.subTest(name=name):
+                    if ok:
+                        aj.validate(job)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "already a capture name"):
+                            aj.validate(job)
+
+    def test_a_gap_frame_cannot_shadow_an_earlier_capture(self):
+        rect = [50, 708, 218, 736]
+        for first in ({"type": "capture", "name": "scan-gap-before"},
+                      {"type": "read_text", "name": "scan-gap-after", "rect": rect},
+                      self.good(name="scan-gap-after")):
+            for name, ok in (("scan", False), ("scan2", True)):
+                job = self.job(self.good(name=name))
+                job["steps"].insert(-1, first)
+                with self.subTest(first=first["name"], kind=first["type"], name=name):
+                    if ok:
+                        aj.validate(job)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "already a capture name"):
+                            aj.validate(job)
+
+    def test_every_saved_name_can_be_used_as_a_reference(self):
+        longest = "a" * 24
+        aj._text(longest, "name")
+        for name in (*aj._until_saves(longest), f"{longest}-16"):
+            for ref in (name, f"{self.JOB}/{name}", f"{self.JOB}/05_{name}.png"):
+                with self.subTest(ref=ref):
+                    self.assertEqual(aj._capture_ref(ref, "capture"), ref)
+        with self.assertRaises(ValueError):          # a step's own name stays short
+            aj._text(longest + "a", "name")
+        for bad in ("a" * 36, f"{self.JOB}/05_{'a' * 36}.png"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                aj._capture_ref(bad, "capture")
 
     def test_a_scroll_until_name_cannot_shadow_an_earlier_capture(self):
         base = self.good()
@@ -5114,6 +5262,21 @@ class Cli(unittest.TestCase):
         ])
         self.assertIn("was inconclusive", err)
         self.assertIn("not 'not there'", err)
+
+    def test_quiet_names_a_near_match(self):
+        for nearest, text in (({"condition": "found[0]", "score": 0.89, "box": [1, 2, 3, 4]},
+                               "nearest=found[0]:0.89"), (None, None)):
+            job = {"id": "1225-0951-nea", "status": "inconclusive", "captures": [],
+                   "results": [{"type": "scroll_until", "name": "scan", "found": None,
+                                "matched": None, "box": None, "score": None, "drags": 2,
+                                "stopped_by": "end_of_list", "from_end": True, "covered": True,
+                                "moves": [500], "nearest": nearest}]}
+            type(self).answers = {"/api/agent_jobs/1225-0951-nea": (200, {"ok": True, "job": job})}
+            _code, out, _err = self.run_cli("wait", "1225-0951-nea", "--quiet")
+            if text:
+                self.assertIn(text, out)
+            else:
+                self.assertNotIn("nearest", out)
 
     def test_quiet_prints_scroll_until_results_and_found_false_exits_zero(self):
         done = {

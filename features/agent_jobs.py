@@ -54,7 +54,9 @@ BYTES_KEPT = 500 * 1024 * 1024
 ID_RE = re.compile(r"^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{3}$")
 ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
-FILE_RE = re.compile(r"^\d{2,3}_[a-z0-9][a-z0-9_-]{0,31}\.png$")   # as _save_png names them
+# A saved capture may add to its step's name ("-12", "-gap-before"), so a reference is longer.
+REF_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,34}$")
+FILE_RE = re.compile(r"^\d{2,3}_[a-z0-9][a-z0-9_-]{0,34}\.png$")   # as _save_png names them
 RUNNING_STATES = ("queued", "running")
 
 # Readers a job may call. Each is an existing workflow that reads and saves.
@@ -126,6 +128,12 @@ SCROLL_UNTIL_DRAGS = 12                # default max_drags
 SCROLL_UNTIL_MAX_DRAGS = 20
 SCROLL_UNTIL_MAX_CONDITIONS = 4
 SCROLL_UNTIL_STILL_VIEWS = 2           # still views in a row stop as no_movement
+# A target that is there can score under SEEN_THRESHOLD: lists are drawn at
+# fractions of a pixel, so thin text differs from frame to frame. On two Cards
+# scans (2026-12-27) headings that were in view scored 0.859 and up, the best
+# wrong place for a heading 0.817. So a search that saw a `found` picture score
+# this much has not proven that it is absent.
+SCROLL_UNTIL_NEAR = 0.82
 LIST_STAYS = ("capture", "read_text", "wait", "wait_stable", "scroll_until")   # no move before it looks
 SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
 # The one drag, shared by `scroll_until` (both directions) and `scroll_capture`.
@@ -136,8 +144,9 @@ SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
 # job 1227-0452-ah2), 700/700 -> about 955 px and 500/1500 -> about 1450 px on
 # Cards (estimates). `list_motion` needs three bands of the old view still in
 # sight, so on Cards (866 px) it can measure a move of at most 600 px, and one
-# 650/450 drag of that job went farther. 575/450 should move about 505 px, 550 if
-# it varies as much; not measured yet.
+# 650/450 drag of that job went farther. 575/450 moved 493-560 px (job
+# 1227-0510-mj3). The limit for a list area of height H comes from the spacing of the
+# bands: ((H - 120) // 60 - 2) * 60, so Contracts 660, Archaeology and Challenges 900.
 LIST_DRAG_PX = 575
 LIST_DRAG_MS = 450
 # `scroll_capture` says whether a row can be missing (docs/AGENT_JOBS.md). Two
@@ -229,7 +238,7 @@ def _capture_ref(value, field):
     if job_id and not ID_RE.match(job_id):
         _fail(f"{field}: expected \"<name>\" or \"<job id>/<name>\"")
     if not (job_id and FILE_RE.match(name)):
-        _text(name, field)
+        _text(name, field, REF_NAME_RE)
     return text
 
 
@@ -485,19 +494,25 @@ def _check_until_reference(ref, field, state):
               "capture; use the capture of the condition")
 
 
+def _until_saves(name):
+    """Every capture name a scroll_until called `name` may save."""
+    return (name, f"{name}-gap-before", f"{name}-gap-after")
+
+
 def _check_until_name(name, field, state):
     """A scroll_until may not reuse an earlier capture name in the same job."""
-    if isinstance(state, dict) and name in state.get("capture_names", ()):
-        _fail(f"{field}: '{name}' is already a capture name in this job; the "
-              "scroll_until would save another capture under it and shadow it; "
-              "choose another name")
+    for saved in _until_saves(name):
+        if isinstance(state, dict) and saved in state.get("capture_names", ()):
+            _fail(f"{field}: '{saved}' is already a capture name in this job; the "
+                  "scroll_until would save another capture under it and shadow it; "
+                  "choose another name")
 
 
 def _register_names(kind, clean, state):
     if kind in ("capture", "read_text"):
         state["capture_names"].add(clean["name"])
     elif kind == "scroll_until":
-        state["capture_names"].add(clean["name"])
+        state["capture_names"].update(_until_saves(clean["name"]))
         state["until_names"].add(clean["name"])
     elif kind == "scroll_capture":
         for frame_no in range(1, clean["max_frames"] + 1):
@@ -1579,18 +1594,25 @@ class _Run:
                                    "rect": cond["rect"], "gray": gray})
         return conditions
 
-    def _until_match(self, frame, conditions, roi, step):
+    def _until_match(self, frame, conditions, roi, step, nearest):
         """The first scroll_until condition matching in the list area, found
-        before absent. Not unique refuses, as an anchor does."""
+        before absent. Not unique refuses, as an anchor does. `nearest` (a
+        dict) keeps the best score a `found` picture reached without matching, not
+        rounded: it is compared with the limit."""
         from core.vision import find_template_detail
         x1, y1, x2, y2 = roi
         for cond in conditions:
             detail = find_template_detail(frame, cond["gray"], roi=roi,
                                           threshold=SEEN_THRESHOLD)
-            if not detail["found"]:
-                continue
             best = detail["best"]
+            if best is None:
+                continue
             box = [best["x"], best["y"], best["x"] + best["w"], best["y"] + best["h"]]
+            if not detail["found"]:
+                score = float(detail["score"])
+                if cond["group"] == "found" and score > nearest.get("score", 0):
+                    nearest.update(condition=cond["label"], score=score, box=box)
+                continue
             if not (box[0] >= x1 and box[1] >= y1 and box[2] <= x2 and box[3] <= y2):
                 continue         # partly outside the list area does not count
             problem = _until_problem(detail, cond["label"], step["why"])
@@ -1632,13 +1654,19 @@ class _Run:
         if seeker is not None:
             seeker.see(first_thumb)
         previous, drags, still = img, 0, 0
+        moves, nearest = [], {}      # px per drag (0: none, None: unknown); the best score without a match
+
+        def near():
+            return nearest.get("score", 0) >= SCROLL_UNTIL_NEAR
 
         def record_answer(found, matched, box, score, stopped_by, frame):
             path = self.keep(step["name"], frame)
+            best = dict(nearest, score=round(nearest["score"], 3)) if nearest else None
             result = {"type": "scroll_until", "step": self.step_number,
                       "name": step["name"], "found": found, "matched": matched,
                       "box": box, "score": score, "stopped_by": stopped_by,
-                      "drags": drags, "from_end": from_end, "covered": covered}
+                      "drags": drags, "from_end": from_end, "covered": covered,
+                      "moves": moves, "nearest": best}
             self.record["results"].append(result)
             line = f"[JOB] scroll_until {step['name']}: found {_json_word(found)}"
             if matched:
@@ -1646,6 +1674,8 @@ class _Run:
             line += (f", stopped_by {_json_word(stopped_by)}, {drags} drag(s)"
                      f", from_end {_json_word(from_end)}, covered {_json_word(covered)}"
                      f" -> {path}: {step['why']}")
+            if near():
+                line += f", nearest {best['condition']} {best['score']} at {best['box']}"
             self.log(line)
             return result
 
@@ -1654,11 +1684,13 @@ class _Run:
                 record_answer(True, match["label"], match["box"], match["score"],
                               None, frame)
                 return
-            record_answer(False, match["label"], match["box"], match["score"],
-                          "absent", frame)
-            raise _Stopped("done")    # absent: the list does not hold it
+            # absent: the caller says the list does not hold it past here. A near
+            # match on the way contradicts that.
+            record_answer(None if near() else False, match["label"], match["box"],
+                          match["score"], "absent", frame)
+            raise _Stopped("inconclusive" if near() else "done")
 
-        match = self._until_match(img, conditions, roi, step)    # before any drag
+        match = self._until_match(img, conditions, roi, step, nearest)    # before any drag
         if match is not None:
             answer_match(match, img)
             return
@@ -1674,12 +1706,18 @@ class _Run:
             self.io["sleep"](SCROLL_TOP_SETTLE_S)
             img = self._list_frame()
             state = _list_state(previous, img, track)
-            if state == "moved" and covered:
+            if state == "moved":
                 distance = list_motion(previous, img, roi, toward)
+                moves.append(distance)
                 if (distance is None or distance <= 0
                         or distance + tallest > area_height):
+                    if covered:      # keep the first such pair: it shows why
+                        self.keep(f"{step['name']}-gap-before", previous)
+                        self.keep(f"{step['name']}-gap-after", img)
                     covered = False
-            match = self._until_match(img, conditions, roi, step)
+            else:
+                moves.append(0)
+            match = self._until_match(img, conditions, roi, step, nearest)
             if match is not None:
                 answer_match(match, img)
                 return
@@ -1700,7 +1738,7 @@ class _Run:
                 else:
                     still = 0
             if stopped_by == "end_of_list":
-                found = False if (from_end and covered) else None
+                found = False if (from_end and covered and not near()) else None
                 record_answer(found, None, None, None, "end_of_list", img)
                 raise _Stopped("done" if found is False else "inconclusive")
             if stopped_by == "no_movement":
