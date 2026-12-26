@@ -11,6 +11,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-26
+
+### The last two read failures: a header balance read in any frame now counts
+
+- After the 22:01 deploy the Archaeology read came back with **32 rows
+  including rows 38 and 39 at their real levels (3 and 3), `tentative_rows`
+  empty for the first time and 15 cards named by art** - but `complete` was
+  still false on two failures: `fragment common '?'` and `fragment slot5 '?'`.
+- Cause: the header ticks while the list is scrolled, so a frame caught
+  mid-redraw reads one box as "?". `_read_upgrades` kept only the **last**
+  frame's header, so a transient in the final frame failed the whole read. In
+  the 22:02:28 read those two balances failed in `list_03` and `list_07` and
+  read 215 and 29.50 in the other nine frames.
+- `_merge_header` now keeps every balance that reads in any frame of the walk,
+  and reports one as failed only when no frame could read it. Replaying the
+  eleven saved frames of that read gives all eight balances and no failures.
+- Verified: 160 tests in `tests.test_archaeology` and `tests.test_arch_plan`;
+  both halves of the merge reverted in turn (dropping the "never read" branch,
+  then dropping the `failed.pop`) and the matching tests went red. Not yet run
+  against a live read.
+
 ### The log says who paused the bot
 
 - Owner 2026-12-26: "When the pause or resume button is pressed, the bot should
