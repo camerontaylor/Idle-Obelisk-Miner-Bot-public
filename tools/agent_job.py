@@ -6,9 +6,13 @@ lock as everything else, and this command waits for it and prints where the
 captures are. Standard library only, so plain `python3` works everywhere.
 
     python3 tools/agent_job.py pages [PAGE]
-    python3 tools/agent_job.py look PAGE [--tap NAME ...] [--seen RECT ...] [--scroll] [--why TEXT]
+    python3 tools/agent_job.py look PAGE [--tap NAME ...] [--seen RECT ...] [--scroll]
+                       [--print] [--quiet] [--why TEXT]
+    python3 tools/agent_job.py probe CAPTURE (--read|--find) X1,Y1,X2,Y2 [--font auto|large|small]
+                       [--out FILE] [--glyphs]
     python3 tools/agent_job.py read READER            arch_read | currency_panel | stats_export
     python3 tools/agent_job.py run FILE | -           a job as JSON
+    python3 tools/agent_job.py run --step JSON [--step JSON ...]   one job from steps
     python3 tools/agent_job.py wait ID | list | cancel ID
 
 Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
@@ -16,13 +20,16 @@ Exit codes: 0 done, 1 the job ran and failed, 2 refused before queueing,
 submit it again), 4 the bot could not be reached or answered with an error.
 """
 import argparse
+import base64
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 DEFAULT_URL = os.environ.get("OBELISK_URL", "http://localhost:6001")
 DEFAULT_TIMEOUT_S = 100.0          # under the usual 120 s shell limit
@@ -30,6 +37,7 @@ WAIT_CHUNK_S = 20.0
 DONE = ("done", "failed", "cancelled", "expired", "lost")
 
 OK, FAILED, REFUSED, WAITING, UNREACHABLE = 0, 1, 2, 3, 4
+GLYPH_DOUBT = 0.10
 
 
 def note(message):
@@ -147,6 +155,9 @@ def cmd_look(args):
         steps.append({"type": "capture"})
     if args.scroll:
         steps.append({"type": "scroll_capture", "max_frames": args.max_frames})
+    if args.print_job:
+        print(json.dumps(_job_payload(args, {"steps": steps}), indent=1))
+        return OK
     return submit_and_wait(args, {"steps": steps})
 
 
@@ -154,16 +165,119 @@ def cmd_read(args):
     return submit_and_wait(args, {"steps": [{"type": "call_workflow", "target": args.reader}]})
 
 
-def cmd_run(args):
-    text = sys.stdin.read() if args.file == "-" else open(args.file, encoding="utf-8").read()
+def parse_probe_rect(value):
     try:
-        job = json.loads(text)
+        rect = [int(n) for n in value.split(",")]
+    except (AttributeError, ValueError):
+        raise ValueError(f"expected X1,Y1,X2,Y2 with whole numbers, got {value!r}")
+    if len(rect) != 4:
+        raise ValueError(f"expected X1,Y1,X2,Y2 with whole numbers, got {value!r}")
+    return rect
+
+
+def _filter_glyphs(result):
+    """Keep every glyph with --glyphs, else only the doubtful ones."""
+    read = result.get("read")
+    if not isinstance(read, dict):
+        return
+    for line in read.get("lines", []):
+        glyphs = []
+        for glyph in line.get("glyphs", []):
+            margin = glyph.get("margin")
+            if (glyph.get("char") != "?" and isinstance(margin, (int, float))
+                    and margin >= GLYPH_DOUBT):
+                continue
+            glyphs.append(glyph)
+        line["glyphs"] = glyphs
+
+
+def cmd_probe(args):
+    op, value, flag = (("read", args.read, "--read") if args.read is not None
+                       else ("find", args.find, "--find"))
+    try:
+        rect = parse_probe_rect(value)
     except ValueError as exc:
-        note(f"not JSON: {exc}")
+        note(f"{flag}: {exc}")
         return REFUSED
-    if not isinstance(job, dict) or "steps" not in job:
-        note("expected an object with a \"steps\" list")
+    payload = {"op": op, "capture": args.capture, "rect": rect}
+    if op == "read":
+        payload["font"] = args.font
+    status, body = call(args.url, "/api/agent_jobs/probe", body=payload)
+    if status in (404, 405) and not (isinstance(body, dict) and "ok" in body):
+        note("the running bot does not have `probe` yet; restart it to load the route")
+        return UNREACHABLE
+    if status in (400, 404):
+        note((body.get("error") if isinstance(body, dict) else None) or f"refused ({status})")
         return REFUSED
+    if status >= 400:
+        error = body.get("error") if isinstance(body, dict) else None
+        note(f"the bot answered with an error: {status} {error or ''}".strip())
+        return UNREACHABLE
+    if not isinstance(body, dict) or not body.get("ok"):
+        note("the bot answered with something unexpected")
+        return UNREACHABLE
+    result = {k: v for k, v in body.items() if k not in ("ok", "crop_png")}
+    crop = Path(args.out).expanduser() if args.out else None
+    if crop is None:
+        job_id = args.capture.strip().partition("/")[0] or "capture"
+        stem = Path(str(result.get("file") or "capture")).stem
+        x1, y1, x2, y2 = rect
+        crop_name = f"{job_id}_{stem}_{x1}-{y1}-{x2}-{y2}.png"
+    try:
+        raw = base64.b64decode(str(body.get("crop_png") or ""), validate=True)
+    except (TypeError, ValueError):
+        raw = b""
+    if not raw:
+        note("the bot did not send a crop")
+        return UNREACHABLE
+    try:
+        if crop is None:
+            # A new private folder each time: at a predictable path in a shared
+            # temp folder another user could plant a link (CodeRabbit).
+            crop = Path(tempfile.mkdtemp(prefix="obelisk-probe-")) / crop_name
+        crop.parent.mkdir(parents=True, exist_ok=True)
+        crop.write_bytes(raw)
+    except OSError as exc:
+        note(f"could not write the crop: {exc}")
+        return UNREACHABLE
+    result["crop"] = str(crop)
+    if op == "read" and not args.glyphs:
+        _filter_glyphs(result)
+    print(json.dumps(result, indent=1))
+    return OK
+
+
+def cmd_run(args):
+    if args.file is not None and args.step:
+        note("run: give either a FILE or --step, not both")
+        return REFUSED
+    if args.file is None and not args.step:
+        note("run: give a FILE or at least one --step")
+        return REFUSED
+    if args.step:
+        steps = []
+        for index, raw in enumerate(args.step, 1):
+            try:
+                steps.append(json.loads(raw))
+            except ValueError as exc:
+                note(f"--step {index}: not JSON: {exc}")
+                return REFUSED
+        job = {"steps": steps}
+    else:
+        try:
+            text = (sys.stdin.read() if args.file == "-"
+                    else Path(args.file).read_text(encoding="utf-8"))
+        except OSError as exc:
+            note(f"could not read {args.file}: {exc}")
+            return REFUSED
+        try:
+            job = json.loads(text)
+        except ValueError as exc:
+            note(f"not JSON: {exc}")
+            return REFUSED
+        if not isinstance(job, dict) or "steps" not in job:
+            note("expected an object with a \"steps\" list")
+            return REFUSED
     return submit_and_wait(args, job)
 
 
@@ -189,12 +303,18 @@ def cmd_cancel(args):
 
 # --------------------------------------------------------------------- flow
 
-def submit_and_wait(args, job):
+def _job_payload(args, job):
+    """The submitted job without its id: defaults filled, JSON fields kept."""
     job = dict(job)
     job.setdefault("by", args.by)
     job.setdefault("why", args.why or "")
     if args.max_s:
         job["max_s"] = args.max_s
+    return job
+
+
+def submit_and_wait(args, job):
+    job = _job_payload(args, job)
     job.setdefault("id", new_id())
     status, body = call(args.url, "/api/agent_jobs", body=job)
     if status >= 400:
@@ -203,8 +323,9 @@ def submit_and_wait(args, job):
     # The bot's own id wins: a job file may carry one, and then the generated
     # id would be waited on for ever (CodeRabbit).
     job_id = body.get("job", {}).get("id") or job["id"]
-    note(f"queued {job_id}; waiting up to {args.timeout:.0f}s "
-         f"(the bot keeps playing until the job's turn)")
+    if not getattr(args, "quiet", False):
+        note(f"queued {job_id}; waiting up to {args.timeout:.0f}s "
+             f"(the bot keeps playing until the job's turn)")
     return wait_for(args, job_id)
 
 
@@ -221,7 +342,10 @@ def wait_for(args, job_id):
         job = body.get("job", {})
         if job.get("status") in DONE or left <= 0:
             break
-    print(json.dumps(job, indent=1))
+    if getattr(args, "quiet", False):
+        print_quiet(job)
+    else:
+        print(json.dumps(job, indent=1))
     state = job.get("status")
     if state == "done":
         return OK
@@ -232,7 +356,23 @@ def wait_for(args, job_id):
     return WAITING
 
 
-def _shared(parser, defaults):
+def print_quiet(job):
+    print(job.get("status", ""))
+    for result in job.get("results") or []:
+        text = str(result.get("text", "")).replace("\n", " | ")
+        print(f"{result.get('name', '')}\t{text}")
+    for capture in job.get("captures") or []:
+        print(f"{capture.get('name', '')}\t{capture.get('path', '')}")
+    if job.get("error"):
+        print(f"error\t{job['error']}")
+    # The two things a reader must not miss, even in the short form.
+    if job.get("ended_on") not in (None, "mine"):
+        print(f"ended_on\t{job['ended_on']}")
+    if (job.get("gems_delta") or 0) < 0:
+        print(f"gems_delta\t{job['gems_delta']}")
+
+
+def _shared(parser, defaults, why_help=None):
     """The options that make sense on every command. They are added twice, to
     the main parser and to each command, so `look PAGE --why ...` works as
     well as `--why ... look PAGE`: an agent should not have to know which.
@@ -246,7 +386,8 @@ def _shared(parser, defaults):
     parser.add_argument("--by", default=f"agent:{os.environ.get('USER', 'cli')}" if defaults else hidden,
                         help="who is asking; it goes in the log" if defaults else hidden)
     parser.add_argument("--why", default="" if defaults else hidden,
-                        help="what the job is for; it goes in the log" if defaults else hidden)
+                        help=((why_help or "what the job is for; it goes in the log")
+                              if defaults else (why_help or hidden)))
     parser.add_argument("--max-s", dest="max_s", type=float, default=None if defaults else hidden,
                         help="longest the job may hold the action lock" if defaults else hidden)
     return parser
@@ -265,23 +406,50 @@ def build_parser():
     p = sub.add_parser("look", help="go to a page and capture it", parents=[common])
     p.add_argument("page")
     p.add_argument("--tap", action="append", help="a named tap; repeatable, in order")
-    p.add_argument("--seen", action="append", metavar="CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY",
+    p.add_argument("--seen", action="append", metavar='"CAPTURE:X1,Y1,X2,Y2[@X,Y] WHY"',
                    help="tap a rectangle an earlier capture shows, if it is still there; "
                         "repeatable, in order. Frame enough to tell it from its neighbours")
     p.add_argument("--scroll", action="store_true", help="capture the whole list")
     p.add_argument("--max-frames", dest="max_frames", type=int, default=6)
+    p.add_argument("--print", dest="print_job", action="store_true",
+                   help="print the job JSON without contacting the bot")
+    p.add_argument("--quiet", action="store_true",
+                   help="print the status and one line per result or capture")
     p.set_defaults(run=cmd_look)
 
     p = sub.add_parser("read", help="run a reader the bot already has", parents=[common])
     p.add_argument("reader")
+    p.add_argument("--quiet", action="store_true",
+                   help="print the status and one line per result or capture")
     p.set_defaults(run=cmd_read)
 
-    p = sub.add_parser("run", help="submit a job written as JSON", parents=[common])
-    p.add_argument("file")
+    p = sub.add_parser("probe", help="read or check a capture already on disk", parents=[common])
+    p.add_argument("capture", help="<job id>/<capture name or file name>")
+    kind = p.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--read", metavar="X1,Y1,X2,Y2", help="read the text in this rectangle")
+    kind.add_argument("--find", metavar="X1,Y1,X2,Y2",
+                      help="where this rectangle matches best, and its second place")
+    p.add_argument("--font", default="auto", metavar="auto|large|small",
+                   help="the monospaced font (reads only; default auto)")
+    p.add_argument("--out", help="write the crop PNG here (default: a temp folder)")
+    p.add_argument("--glyphs", action="store_true",
+                   help="include every glyph of a read, not only the doubtful ones")
+    p.set_defaults(run=cmd_probe)
+
+    run_common = _shared(argparse.ArgumentParser(add_help=False), defaults=False,
+                         why_help="what the job is for; a \"why\" inside the JSON wins over --why")
+    p = sub.add_parser("run", help="submit a job written as JSON", parents=[run_common])
+    p.add_argument("file", nargs="?", help="a job JSON file, or - for stdin")
+    p.add_argument("--step", action="append", metavar="JSON",
+                   help="a step as a JSON object; repeatable, in order (instead of a file)")
+    p.add_argument("--quiet", action="store_true",
+                   help="print the status and one line per result or capture")
     p.set_defaults(run=cmd_run)
 
     p = sub.add_parser("wait", help="wait for a job", parents=[common])
     p.add_argument("id")
+    p.add_argument("--quiet", action="store_true",
+                   help="print the status and one line per result or capture")
     p.set_defaults(run=cmd_wait)
 
     p = sub.add_parser("list", help="recent jobs", parents=[common])

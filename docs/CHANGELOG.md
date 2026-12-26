@@ -45,6 +45,163 @@ Local, unversioned changes (`config/user_workflows.json`,
   seen live.
 
 
+### Agent jobs: a job can read text, and `run` takes its steps directly
+
+* **Change.** New job step `read_text`: the text in a rectangle of a fresh
+  frame, its doubtful letters and the saved picture go into a new `results`
+  list, always present and kept when a later step fails. `agent_job.py run`
+  takes repeated `--step JSON` instead of a file, `look --print` shows the job
+  it would send, and `--quiet` prints one line per answer. The docs and the
+  skill now lead with `run`. Existing result fields are unchanged.
+* **Fixed in passing.** A job that gave way to urgent work and ran again kept
+  the `seen_taps` of the first attempt; captures, results and taps are now
+  cleared together. `AGENT_JOBS.md` listed a `crop` option for `capture` that
+  was never built.
+* **Verified.** `tests.test_agent_jobs` and `tests.test_agent_probe` OK on
+  recorded frames; leaving out the clearing, or reusing an older frame, each
+  turns a test red. No live job yet. Needs a bot restart.
+
+### Agent jobs: `probe` answers from a capture without the lock
+
+* **Problem.** Reading a text or checking whether a rectangle is unique needed
+  another job, or an image script, even when the capture was already on disk.
+* **Change.** `agent_job.py probe CAPTURE --read RECT | --find RECT` and
+  `POST /api/agent_jobs/probe` (`features/agent_probe.py`). It takes no action
+  lock, queues nothing and writes nothing on the bot's side; the CLI saves the
+  crop. Only captures listed in a job's own result can be read, and a name used
+  twice in a job is refused instead of silently meaning the first one.
+  `AGENT_JOBS.md` also named a cancel route and a download feature that do not
+  exist; both are corrected.
+* **Verified.** `tests.test_agent_probe` (28 tests) and `tests.test_agent_jobs`
+  OK; a test makes the lock, the queue and adb raise, and both questions still
+  answer. Load, simulated and not live: `--read` without a pause raised a
+  100 ms frame loop's median work from 3.4 to 6.9 ms (10.2 ms at the size
+  limit, worst single frame 12.6 ms at host load 4, 95 ms at load 11); `--find` left it at
+  3.5-3.6 ms up to its own limit of 460x460. **Needs a bot restart**: until then the CLI says so and exits 4.
+
+### Text reader: `read_text` finds the label box and reports doubtful letters
+
+* **Problem.** `core/mono_text.py` measures ink against the median brightness
+  of the rectangle it is given. A rectangle that also covers the red panel
+  around a dark label loses thin strokes, so a card name read as
+  "Stan?ar? Tier 2 Mythic Arch ?ar?" and looked like missing glyphs. Labels
+  change width with their text, so no fixed rectangle works. A second failure
+  was silent: the large font had no "B", which read as "8" at 0.915, and "E"
+  read as "F"; both pass `MIN_SCORE`, so no "?" appeared.
+* **Change.** `read_text()` snaps to the dark label boxes inside the rectangle,
+  tries both fonts per line, and returns the best and second-best character
+  with their margin for every glyph. `label_boxes()` is the box finder. 21
+  glyph samples were cut from the Cards tooltips (`tools/cut_arch_glyphs.py`
+  labels). The existing readers keep their code path. Nothing in the bot calls
+  `read_text` yet; it is step 1 of [Agent Jobs v2](AGENT_JOBS_V2.md).
+* **Verified.** The three tooltip fixtures read back exactly, all five lines,
+  from three loose rectangles each. `tools/run_tests.sh` for
+  `tests.test_read_text`, `tests.test_archaeology` and `tests.test_arch_plan`:
+  138 tests OK. Because glyphs are shared, 1,993 readings of the recorded
+  Archaeology frames were compared before and after: 24 changed, none of them
+  a digit and none in an area the bot reads. Offline only. **The new glyphs
+  need a bot restart** (templates are cached per process).
+
+### Archaeology: an over-scrolled Upgrades list was an unrecoverable state the bot caused itself
+
+* **Problem.** Five `arch_apply` runs failed from 18:47 with "Archaeology
+  Upgrades list did not show", and an agent-job capture of the same screen
+  showed the page open and perfectly healthy - tab strip drawn, header
+  balances live, body empty. The list **keeps its scroll position between
+  visits**, and parked past its last row it shows no rows at all, so
+  `_upgrades_visible` was correctly false. `_scroll_to_top` existed and
+  would have fixed it in one call, but it ran **after** the visibility
+  check, so the one state the bot could not recover from was the one it had
+  caused itself: a `scroll_capture` agent job ends at the bottom of the
+  list. The same cause cost 40 minutes and four failed runs earlier the same
+  day, and the workaround then - running a job purely for its scroll side
+  effect - only worked by luck of where the scroll stopped.
+* **Change.** Both the actuator (`features/arch_actions.py`) and the reader
+  (`features/archaeology.py`) scroll to the top and look again before giving
+  up. The failure that remains says "even at the top", so a genuine problem
+  still reports as one and is no longer confused with a parked list.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan tests.test_archaeology`
+  -> 136 OK. Two new tests: an over-scrolled list is recovered and the run
+  succeeds, and a list still missing at the top fails with the new wording.
+  Revert-checked: restoring the old order turns the first one red.
+* **Note.** This is the defect the agent-jobs v2 spec named when it asked
+  for `scroll_top` as a first-class step. The step is still worth having;
+  this change means a plan run no longer depends on anyone remembering it.
+
+### Archaeology: tap the Digsite crosshairs (`arch_crosshairs`, on demand only)
+
+* **Problem.** Owner request 2026-12-26: during a deep Archaeology push, tap
+  the spinning crosshairs on the dig grid. They are free hits (**owner
+  observation, never measured**: DEVELOPMENT_NOTES "Digsite crosshairs"), so
+  they raise the stage a run reaches.
+* **Change.** `features/arch_crosshairs.py`: a detector for the red crosshairs,
+  and `session()`, a **bounded exclusive mode** - the bot parks on the Digsite
+  for 10 minutes (15 max) and taps crosshairs, and **does not mine for the
+  whole of it**. New workflow `arch_crosshairs` with no triggers, off by
+  default, so it only runs when somebody presses Run. It ends early on a pause,
+  a cancel or a due prestige, and its taps are `stuck_guard` scope
+  `arch_crosshairs` (a cell that keeps its crosshair three times is dropped, so
+  a press that changes nothing cannot repeat).
+* **All six grid columns are tapped (owner 2026-12-26), knowing that three of
+  them sit over the stat -/+ and the fragment and gem cost buttons of the
+  Upgrades tab.** A tab switch between the frame and the tap could therefore
+  spend fragments, and that cannot be undone. The owner accepted it. The guard
+  is the Digsite marker (`banked_seconds_tpl.png`, the "Banked Seconds:" label:
+  1.0 on Digsite frames, at most 0.454 on 29 frames of the other tabs), checked
+  on every frame, and **a frame that does not prove the Digsite ends the whole
+  session** rather than skipping the one tap.
+* **Change.** `tools/digsite_record.py` records the screen read only
+  (`/api/screenshot`), and `tools/digsite_measure.py` reads a recording back:
+  stamina, stage and crosshairs per frame, the stamina before the first tap
+  and after the last with timestamps, and stamina spent per second while
+  tapping against while idle. The primary number is
+  `extra_per_second_while_tapping`: stamina is 1 per hit, so the excess while
+  tapping is what one tap costs. The identity does not run backwards - if the
+  taps are free they are unobservable in stamina by construction, so
+  `tap_rate_from_stamina` is reported only when the difference is non-zero and
+  "taps are free" and "the dig runs at 1/s" cannot both be read off the one
+  figure (automator, 2026-12-26). A dig that empties restarts at full stamina,
+  so only falls are counted: a restart scored as a gain would offset real
+  spending and could report "free" from data that says the opposite.
+* **Review (CodeRabbit on PR #193), all addressed.** The workflow is in
+  `RESTORED_WORKFLOWS` (and the editor's mirror), or a saved
+  `user_workflows.json` would never have seen it. `agent_jobs` and
+  `star_levels` were missing from both lists as well; **that fix is PR #199,
+  not this one** - it was briefly carried here and handed back, because #199
+  exists for it and two branches editing one tuple is how a fix loses in a
+  merge. The live saturn bot has **no** `user_workflows.json`, so that gap is
+  latent rather than live (checked on the live checkout, after it was twice
+  asserted the other way). `tests/test_arch_crosshairs.py` compares the two
+  lists as sets, which catches a slug added to one only and **cannot catch a
+  slug missing from both** - `tests/test_dashboard_editors.cjs` already
+  asserted the same equality and passed throughout the defect. Both traps are
+  written up under DEVELOPMENT_NOTES "Adding a workflow".
+  A **queued** `auto_prestige` ends the session whatever its priority: a
+  Run-now click queues it at normal priority, so the urgent snapshot alone
+  would have let the mode delay a prestige. The stop conditions are checked
+  again after the frame wait and before every tap, the wait never runs past
+  the deadline, a frame authorises taps for at most `TAP_WINDOW_S` (0.25 s), a
+  tap that returns False ends the session, the step returns failure when it
+  does not end on the mine, the recorder uses a monotonic clock, and the
+  test module's entry point moved to the end of the file (it had been
+  skipping the session tests on direct execution). One finding was declined:
+  the marker is a **tab** check, not a page check - "Banked Seconds:" scores
+  1.0 on Digsite frames and at most 0.454 on 29 frames of the other tabs -
+  but the multi-tap window it pointed at was real and is what `TAP_WINDOW_S`
+  now bounds.
+* **Verified.** `tools/run_tests.sh tests.test_arch_crosshairs
+  tests.test_digsite_record tests.test_archaeology tests.test_arch_plan
+  tests.test_stuck_guard tests.test_workflow_engine tests.test_workflow_safety
+  tests.test_config_safety tests.test_workflow_auto_seed
+  tests.test_workflow_hit_accounting tests.test_prestige_safety` and
+  `node --test tests/test_dashboard_editors.cjs
+  tests/test_dashboard_workflow_conditions.cjs`. The recorder saved 17 frames
+  in 6 s against the live dashboard.
+* **Unverified: nothing here has run against the game.** The session has never
+  been run live, gold crosshairs are not detected (no PNG sample), the free-hit
+  premise is the owner's observation and not a measurement, and the detector is
+  calibrated on three recorded frames.
+
 ### CI runs on pushes to `main` only, and on PRs
 
 - Owner 2026-12-26: turn CI off for branches except `main`, keep it for PRs.
@@ -52,6 +209,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Limit: direct pushes to `runtime` get no CI. To test one:
   `gh workflow run tests.yml --ref runtime`.
 - No bot change, no restart needed.
+
+### Agent jobs: listing one no-tap box no longer opens the whole page
+
+* **Problem.** `_check_place` kept job taps in the header and tab strip only
+  when a page listed no no-tap boxes at all, so listing one box opened the
+  rest of the page. On Cards the only box was the header, which left the
+  "Gild" button (x 715-835, y 428-486, drawn once a card is selected; gilding
+  costs gems) within reach of `tap_seen`. Open in the same way: the Contracts
+  floor button and Auto Complete, the Sell row locks, "Export Stats", the
+  Archaeology Idols tab (its "Epic Idol" button spends fragments and lies
+  between boxes drawn for the Upgrades tab), and Craft, for which there is no
+  recorded frame. Found while reading the fixture
+  frames for Agent Jobs v2; no log shows a job pressing any of them.
+* **Change.** Every page in `config/screens.py` has an explicit `body`:
+  `locked` (the default: header and tab strip only, whatever boxes it lists)
+  or `mapped`. Only Cards is mapped. New boxes: the Gild
+  strip, three on Contracts, and the top of the Stats button row.
+  **Behaviour change:** `tap_seen` is refused in the body of Archaeology,
+  Contracts, Craft, Upgrades, Sell and Stats until someone maps them; captures, scrolls and
+  named taps are unchanged. `look --help` now shows `--seen` as the one quoted
+  argument it is.
+* **Verified.** `tools/run_tests.sh tests.test_agent_jobs
+  tests.test_archaeology` -> 118 tests OK. With the old condition put back,
+  the locked/mapped test and the Sell/Stats refusal test fail. Offline only:
+  no live job has run against it. Needs a bot restart.
 
 ### CI tests only Python 3.13 unless asked for more
 
@@ -62,6 +244,76 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Limit: Python 3.10 is still the documented minimum, but a change that breaks
   3.10 or 3.14 no longer fails a PR.
 - No bot change, no restart needed.
+
+### Archaeology plan: a part-bought ladder over-priced every level that was left
+
+* **Problem** (CRQ on PR #188, unverified when reported, confirmed here). A
+  plan's `cost.amount` is the total for the whole ladder it was written for.
+  `level_costs` split that total across `to_go` levels - but after a partial
+  buy `to_go` shrinks while `amount` does not, so **the same total was spread
+  over fewer levels** and every remaining level came out too expensive. Row
+  30's 1040 legendary over levels 16-20, with three bought, priced the fourth
+  at **473 against a true 241**: nearly double, and the row then waited for
+  fragments it did not need. The error was always in the safe direction -
+  over-stating delays a buy and never mis-buys - which is exactly why it sat
+  there unnoticed.
+* **Change.** `cost` takes an optional `from_level`, the level the amount was
+  costed from. `level_costs` rebuilds the full original ladder and drops the
+  bought levels off the front, which is the ladder the game is actually
+  charging. A `from_level` that cannot be true - at or above the target, or
+  implying fewer levels than are really left - is ignored rather than
+  trusted. `tools/arch_plan.py` accepts `row:level:currency:amount:from_level`
+  and prints it; the plan's `costs` tuple grew a third, optional field so
+  every existing caller keeps working.
+* **Verified.** `tools/run_tests.sh tests.test_arch_plan` -> 99 OK, four new
+  tests: the stale ladder's 473/567 against the fixed 241/290 (and that the
+  fixed ladder is the original's tail to the last decimal), a whole ladder
+  unchanged, impossible `from_level` values ignored, and the allocator
+  affording level 19 on a 250 pocket with `from_level` where it waits
+  without. Revert-checked: dropping the rebuild turns two red.
+
+
+### Archaeology: the last nine upgrade rows have names, and five of them were blocking every read
+
+* **Problem.** The 18:01 `arch_read` of 2026-12-26 came back `complete: false`
+  with **five unidentified rows** and about twenty more reported as "not seen;
+  not assumed maxed while 5 row(s) on screen are unidentified". The reader's
+  `ROWS` table stopped at row 36, so everything past it read as text and
+  matched nothing. The second-order effect is the expensive one:
+  `engine_upgrades` deliberately refuses to assume *any* hidden row is maxed
+  while an unidentified row is on screen, because the unseen row could be that
+  one (PR #123). **Five unnamed rows therefore cost about twenty named ones**,
+  and no read had been complete since the account passed stage 36.
+* **Change.** `features/archaeology.py` `ROWS` gains rows **37, 39, 42, 43, 44
+  and 45** with their exact in-game wording. The engine numbering is confirmed
+  one-to-one against the optimizer's `UPGRADE_DEF` (37 "Super Crit/Ultra Crit
+  Chance", 39 "Ability Insta Chance/Max Sta", 42 "Frag Gain Mult", 43 "Sta Mod
+  Gain", 44 "All Mod Chances", 45 "Exp Gain/All Stat Cap Inc."), and their
+  `stage` values are the optimizer's existing unverified guesses, pinned to
+  that table by a test.
+* **What rows 42-45 are.** The owner spotted the pattern: **one cap-1 "mega"
+  upgrade per fragment tier**. 42 Fragment Gain 1.25x costs 9,000 **rare**;
+  43 Stamina Mod Gain +2 costs 8,000 **epic**; 44 All Mod Chances +1.50%
+  costs 7,000 **legendary**; 45 Exp Gain 2.00x / All Stat Point Caps +5 costs
+  5,000 **mythic**. Row 41, the common one (10,000), is already bought.
+  **Row 44 is the first cap-1 legendary purchase.** Legendary's other sink,
+  row 30, is maxed at 20/20, which is why 1,739 had piled up - not, as an
+  earlier draft of this entry said, because legendary had never had a sink.
+* **Row 45 invalidates stat splits, and the optimizer now knows it.** The
+  row raises *every* stat point cap by 5, so Luck's cap goes 25 -> 30 and
+  every split computed today is stale the moment it is bought. "Re-run the
+  optimizer" was not by itself enough advice: `CAP` was a fixed dict, so a
+  rerun would have kept the old bounds and never sampled Luck 26-30, quietly
+  returning the old answer (CodeRabbit). `profile_from_game` now rebuilds
+  `CAP` from row 45's level and says so in its notes.
+* **Verified.** `arch.identify()` returns the right row, non-tentative, for
+  all six texts, against the wording in the 18:01 frames. Two new tests, one
+  of them a regression test naming the exact five rows that failed that read.
+  `tools/run_tests.sh tests.test_archaeology` -> 35 OK. Revert-checked:
+  corrupting row 42's text turns two tests red.
+* **Not verified.** The unlock stages of 37-45 are still guesses; the only
+  datum is that all four cap-1 rows were already on screen at stage 44.
+
 
 ### Archaeology: setting the stat split read as a stuck click
 
@@ -88,6 +340,39 @@ Local, unversioned changes (`config/user_workflows.json`,
   - removing the `with` block, or removing the scope from the exclusion set,
   each turns the first one red. `tests.test_stuck_guard` pins the exclusion
   set and also proves 40 taps in the new scope fire nothing.
+
+### Archaeology: the card list was two thirds of a card list (docs and tool)
+
+* **Problem.** `tools/arch_optimizer.py` carried 7 Archaeology cards. The game
+  shows **15**, and the engine treated the missing 8 as absent - including
+  both Mythic cards and a Legendary Tier 1 the owner has polychromed, which
+  are exactly the cards that cut deep-block HP. Every depth figure published
+  earlier on 2026-12-26 was computed on that profile.
+* **Change** (`cb11a965`, PR #185, `tools/` and `docs/` only, no bot change). The
+  profile carries the full card row read in game, row 41 at 1/1, rows 30/36/38
+  at their current levels, and the level-62 split. The card block now says why
+  a position cannot be trusted to give a name.
+* **Result.** The earlier conclusion that depth was damage-limited and a
+  respec would not break stage 44 **was wrong**: the best depth split passes
+  stage 44 in 27-29% of runs, about 40 minutes to the **first** record past
+  44 (not a per-hour yield: each record raises the bar, and the measured
+  stint went 44 -> 47 in ~50 minutes and then stopped), where the
+  7-card profile said 0.22%. Best farming split is 12/4/21/0/25 (mythic
+  9.49/h, legendary 44.1/h), best depth 16/21/0/0/25.
+* **Verified.** Read from an agent-job capture: frame colour for the level,
+  three `tap_seen` taps for the names (position 12 "Polychrome Tier 1
+  Legendary", 13 "Standard Tier 2 Legendary", 15 "Standard Tier 2 Mythic"),
+  and `archaeology.card_level` agreed with all three. The groups are uneven -
+  Dirt/Common/Rare have three tiers, Epic/Legendary/Mythic two. Row 41 is
+  confirmed twice over: the owner's tooltip read -50%/+50%, which is exactly
+  the engine's `0.35 + u('F41')`, and the row has since vanished from the
+  Upgrades list, which is how a maxed row behaves. Leaders re-confirmed at
+  20,000 runs each.
+* **Not verified.** The unlock stages of rows 40-45 are still a guess, and
+  Ability Instacharge reads 3.9% against 0.9% from the rows: attributed to a
+  skill-tree node, because max stamina (an exact match) rules out row 39
+  being the source.
+
 ### The transmute pulse is active on every floor; the `long` hold is removed
 
 - Owner 2026-12-26 reported "Transmute pulse seems not to be firing". It was
@@ -147,6 +432,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_BANDS` | `77:pulse,60:long,1:pulse` | **`1:pulse`** (patched 15:3x, live) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 190 | **200** (11:49:39) |
 | `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 74 | **200** (13:33:54) |
+
 ### Contracts pass 2 never ran: a maxed last row read as "below a locked row"
 
 - **Problem.** From 11:08 (b293b31f, `stop_below_locked`) every contracts pass
@@ -427,6 +713,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   reports "all labels read back exactly", and
   `tools/run_tests.sh tests.test_archaeology tests.test_arch_plan` passes
   126 tests.
+
 ### Prestige target raised to level 200, chosen from the per-run World 2 yield (local config)
 
 - Owner 2026-12-26: "Find a level that gives reliable W2 upgrade buys, time
@@ -1490,6 +1777,7 @@ Neither was the interval.
   two-press limit, a game that ignores the short press, and the frames being
   kept). **Not verified in game**: whether the longer press buys. That is
   what the next live run is for.
+
 ### Star signs: wait for the floor panel tab to finish drawing (branch `fix/sign-read-settle`)
 
 - Problem (seen live 2026-12-25 after Orion went in): the sign read reported
@@ -3473,6 +3761,7 @@ Neither was the interval.
 - Upgrades page targets: each page visit stores the level and the bar and gold costs (`_note_upgrade_needs`); between visits `_upgrades_data_check` takes the bar from the Currencies panel and the gold from the HUD and keeps the page closed while one is short (logged "(from the data; page closed)"). The page opens to buy, after a purchase (new level), after a prestige, and every 30 min.
 - Tests: `tests/test_game_data.py` (prestige cutoff for panel, HUD, needs and export; run tracker prestige time; HUD gold and gems; ensure_export; the export step's sharing; the Platinize 9 amounts; a tile tap that does not take; four failed opens stay armed, the fifth releases; Upgrades data check). `tests/test_upgrade_targets.py` step-order tests skip the trailing Platinize 9 step (moved last earlier today; they had not been run then). Also test_targets, test_workflow_safety, test_config_safety, test_zodiac, test_stats_export, test_econ, test_currency_panel, test_autoplay, test_policy_buy, test_workflow_engine, test_settings_patch_api, test_prestige_safety, test_policy_prestige, test_prestige_hold, test_report, test_screenshot_consumers, test_smart_craft, test_veinmorph; node test_dashboard_editors.cjs.
 - Not verified live yet: the Upgrades data path (no Upgrades target is active), the on-demand export (the hourly export is younger than an hour).
+
 ### Volcano veins farmed on floor 70 (owner, runtime)
 
 - Request: "Specify target floor for the collection of volcano veins to floor 70. That's the one that doesn't impact gem income (either directly on the first 2, or via game speed on the final 2)."
@@ -3606,6 +3895,7 @@ Neither was the interval.
 - Owner: "Why is bot on deepest floor?" After the 12:57 restart (PR #117 deploy) the miner climbed to floor 72 (STAR_CHASE_FROM_FLOOR; the climb state is not kept over a restart). The first star floor panel look at 12:58:16 (the first gRPC input after the start) did not open Floor Select; `refresh_sign_floors` returned None without a log line, and `_sign_looked` made the next look wait SIGN_RECHECK_S (600 s). A star buff ran 13:00-13:05 with "known star floors []" and the miner stayed on 72.
 - `refresh_sign_floors` logs "[FLOORS] star floor panel did not open: signs not read, retry in 60s"; `_star_signs_due` retries after `floors.SIGN_RETRY_S` (60 s) when the last look is newer than the last read. A good read keeps the 600 s re-read.
 - Verified: `tests.test_star_parity` (two new tests), `tests.test_sign_rotation`, `tests.test_buff_no_park_log`, `tests.test_policy_activities`. Unverified: why that one panel open failed (a lost first gRPC tap or a game screen not ready).
+
 ### Currencies panel: the logged scan duration (fix)
 
 - Live 2026-12-18 16:05: `[CURRENCY] read ores_w2 in 1791963560.7s`. `_publish`
@@ -4234,6 +4524,7 @@ Unverified: the cause itself; read the line at the next buff.
   exactly (24/24 lines, 227/227 glyphs, lowest score 0.893), recorded in the
   tool's docstring. Full Python suite and CI on the PR head. Not verified in
   the live game (read-only change; the fixtures are the only cost frames).
+
 ### Exp Bomb: gated on Exp Gain by its own level, Buy All left ungated
 
 - Owner 2026-12-15 ~04:25: "Switch the exp bomb use back to being limited to when the exp buff had
@@ -4257,6 +4548,7 @@ Unverified: the cause itself; read the line at the next buff.
   `test_autoplay` (pets gate names 24), `test_upgrade_rows` (the scan feeds the level); the
   gate and feed tests fail without the change.
 - Unverified live: the first run with the bomb waiting while Buy All runs.
+
 ### gRPC: fork() no longer breaks adb calls or hangs gRPC calls; input follows capture to adb; hang diagnostics
 
 - Incident (automator, 2026-12-15): from 01:18 adb calls failed with gRPC's own fatal log in their
@@ -5944,6 +6236,7 @@ path is untouched.
   old `floors.STAR_MAX_FLOOR` overwrites a saved `account.veins_unlocked_to`),
   `test_settings_migration` (17 tests including the pinned lists); targeted
   suite OK; CI is the authority.
+
 ### Phase timing: fixed latency and period, anchor fitted over recent frames, landing log
 
 - Problem: the inverted hold's phase timing (`TRANSMUTE_HOLD_HAND_TIMING`
@@ -6324,6 +6617,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   and 4d suites on the merged tree. Unverified live: nothing on this branch
   has run in game, and the protocol is still shadow (`SUIT_PROTOCOL_ACTUATE`
   off) with the live interim as the only actuator.
+
 ### Phase 4d: the live settled grid read, and the live merge into 4c
 
 - Merge (`68bb3c8`, `1a76361`): `fork/saturn-autoplay` at `1364c36`
@@ -6360,6 +6654,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap. Unverified live: the settled
   read has not run a real swap on this branch; the interim on live is the
   one that has.
+
 ### Phase 4c: merged the live base `eea501c` (bomb cutover, activities shadow, suit fixes)
 
 - Merge of `fork/saturn-autoplay` at `eea501c` (PR #3, #4, #7 the bomb
@@ -6399,6 +6694,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   `test_strategy_store`, `test_strategy_adapter` 329 tests OK; full suite and
   node results are in the PR body. Unverified live: nothing on this branch
   has run in game.
+
 ### PR #7 review: the two sweep groups explained, the body's live/rollback section completed
 
 Review of PR #7 head `75f1d7c` (Sonnet PASS) asked for two sweep groups to be
@@ -7078,6 +7374,7 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   branch's `tuning.SUIT_ACTUATE` drop (rerere resolved the same conflict the
   same way). Verified after the merge: full Python suite 1615 tests OK (1
   skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap; no game action.
+
 ### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
 
 - Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR
@@ -7243,6 +7540,7 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   automator tests; full-suite result in the PR.
 - Still unverified: live behavior; the inverted-hold exception remains design
   only.
+
 ### Phase 4a: rebased on the live cutover base
 
 Branch `arch/p4a-activities-shadow`, PR #5. Merged `fork/saturn-autoplay` at
@@ -7524,6 +7822,7 @@ actuation is the table's. Deleting it is an open item of the plan.
   journals and reports the reverse-shadow count.
 - Not deployed: the coordinator watches one deep-run hour and one star park
   (the plan's deploy note).
+
 ### Phase 3c review follow-up 2 (CodeRabbit): trace, force switch, counts
 
 - F1 (floors/arbiter): `last_trace["autofire"]` carried `decision.bomb`, the
@@ -7572,6 +7871,7 @@ actuation is the table's. Deleting it is an open item of the plan.
   suite 1535 OK, `node --test tests/*.cjs` 74 pass. Not verified in the real
   game: that the arbiter now journals a failed switch is only shown with fake
   frames.
+
 ### Phase 3c review follow-up 1 (Muse): the hold worker and three table guards
 
 - B1 (transmute_hold): the worker fell back to `HAND_HOLD` in two places
@@ -11868,6 +12168,7 @@ rule itself in `100e1ca`.
   All mode icon match (1.0; slow 0.28, rapid 0.33).
 - Verified: tests/test_bomb_chain.py, full Python and node suites. Expected
   ~1.6 s per bomb; live timing below once measured.
+
 ### Star stream: rolling star/rainbow tracker (experiment, shadow first)
 
 - Owner 2026-12-05: replace the Stars worker's bursts (three frames every 2 s)
@@ -12490,6 +12791,7 @@ rule itself in `100e1ca`.
   compared too; a difference is logged when it changes (the journal counts
   repeats); the dashboard read changes no memory.
 - Unverified: never run live; the disagreement rate on saturn is unknown.
+
 ### Dev ergonomics: settings registry and recognition inspector (experiment branch, not deployed)
 - Branch `exp/dev-ergonomics` on the fork; not merged into `saturn-autoplay`,
   not deployed, bot not restarted, no adb used.

@@ -498,6 +498,7 @@ STEPS = {
     "stats_export": {"optional": boolean, "max_age_s": optional(number(0, 604800))},
     "arch_read": {"optional": boolean, "cards": optional(boolean)},
     "arch_apply": {"optional": boolean, "accrual": optional(boolean)},
+    "arch_crosshairs": {"minutes": optional(number(0.5, 15))},
     "star_levels": {"min_read_s": optional(number(60, 86400)), "max_read_s": optional(number(60, 86400))},
     "read_currency_panel": {"tabs": text, "optional": boolean, "max_age_s": optional(number(0, 86400))},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),

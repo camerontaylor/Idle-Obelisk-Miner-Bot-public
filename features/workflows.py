@@ -1435,6 +1435,43 @@ def _step_arch_apply(step: dict, wf: dict) -> bool:
     return False
 
 
+def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
+    """Park on the Archaeology Digsite and tap the crosshairs for `minutes`
+    (default 10, at most 15), then back to the mine (features/arch_crosshairs.py).
+
+    **The bot does not mine for the whole of it**: this is a bounded exclusive
+    mode, not a background watcher. It ends early on a pause, a cancel or a due
+    prestige, and it ends the session rather than skipping a tap whenever a
+    frame does not prove the Digsite tab."""
+    global _last_click_template_missed
+    from features import arch_crosshairs
+    screen, _tap, sleep = _game_io()
+
+    def tap_(x, y, name=None):
+        return tap(int(x), int(y), jitter=3, name=name)
+
+    def prestige_due():
+        """Any queued prestige ends the session, not only an urgent one: a
+        Run-now click queues `auto_prestige` at normal priority, so it is in
+        workflows_waiting and not in the urgent snapshot (CodeRabbit, PR
+        #193). A prestige is never delayed by this mode."""
+        waiting = (getattr(state, "workflows_waiting", None) or ())
+        urgent = (getattr(state, "workflows_waiting_urgent", None) or ())
+        return "auto_prestige" in waiting or "auto_prestige" in urgent
+
+    out = arch_crosshairs.session(
+        screen, tap_, sleep, lambda m: _log_step(m, wf),
+        minutes=(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES),
+        cancelled=_cancelled, prestige_due=prestige_due)
+    if out["taps"]:
+        _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
+    if out.get("ended_on") not in (None, "mine"):
+        # Left in a menu: the run failed, whatever the session managed to tap.
+        _log_step(f"[XHAIR] ended on {out['ended_on']}, not the mine", wf)
+        return False
+    return True
+
+
 def _step_star_levels(step: dict, wf: dict) -> bool:
     """Buy the next level of every star that has collected enough of its stars
     (features/star_levels.py). Calculates from the Currencies panel's balances
@@ -3201,6 +3238,7 @@ _STEP_EXECUTORS = {
     "stats_export": _step_stats_export,
     "arch_read": _step_arch_read,
     "arch_apply": _step_arch_apply,
+    "arch_crosshairs": _step_arch_crosshairs,
     "star_levels": _step_star_levels,
     "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,

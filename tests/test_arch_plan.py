@@ -379,6 +379,48 @@ class SplitTests(_Fake):
             self.apply(game, {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
 
 
+class StaleLadderTests(unittest.TestCase):
+    """A plan's `amount` covers the whole ladder it was written for. After a
+    partial buy `to_go` shrinks but `amount` does not, so without
+    `from_level` the same total is spread over fewer levels and every
+    remaining level is priced too high (CRQ on PR #188). The error is in the
+    safe direction - it delays a buy, never mis-buys - which is why it sat
+    unnoticed."""
+
+    def test_the_stale_ladder_nearly_doubles_the_next_level(self):
+        # row 30: 1040 legendary for levels 16-20, three already bought
+        full = act.level_costs(1040, 5, 1.2)
+        self.assertEqual([round(x) for x in full], [140, 168, 201, 241, 290])
+        stale = act.level_costs(1040, 2, 1.2)
+        self.assertEqual([round(x) for x in stale], [473, 567])
+        fixed = act.level_costs(1040, 2, 1.2, 15, 20)
+        self.assertEqual([round(x) for x in fixed], [241, 290])
+        # the fixed ladder is the tail of the original, to the last decimal
+        self.assertEqual(fixed, full[3:])
+
+    def test_a_whole_ladder_is_unchanged(self):
+        self.assertEqual(act.level_costs(1040, 5, 1.2, 15, 20),
+                         act.level_costs(1040, 5, 1.2))
+
+    def test_a_from_level_that_cannot_be_true_is_ignored(self):
+        # from_level at or above the target, or a plan claiming fewer levels
+        # than are actually left: fall back rather than return a short ladder
+        for frm, to in ((20, 20), (21, 20), (19, 20)):
+            got = act.level_costs(1040, 5, 1.2, frm, to)
+            self.assertEqual(len(got), 5, (frm, to))
+            self.assertEqual(got, act.level_costs(1040, 5, 1.2), (frm, to))
+
+    def test_the_allocator_takes_the_third_cost_field_and_lives_without_it(self):
+        # 241 is the real price of level 19; the stale estimate says 473
+        pocket = {"legendary": 250.0}
+        with_from = act.allocate({30: 20}, [30], {30: (18, 20, True)}, 25,
+                                          {30: ("legendary", 1040.0, 15)}, pocket)[0]
+        without = act.allocate({30: 20}, [30], {30: (18, 20, True)}, 25,
+                                        {30: ("legendary", 1040.0)}, pocket)[0]
+        self.assertEqual(with_from.get(30), 1)      # affords the next level
+        self.assertNotEqual(without.get(30), 1)     # over-priced, so it waits
+
+
 class BuyTests(_Fake):
     def apply(self, game, wanted, **kw):
         return self.run_with(game, lambda log: act.apply_buys(
@@ -849,6 +891,77 @@ class PlanRunTests(unittest.TestCase):
                              "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
                        now=0, out_dir=self.out)
         self.assertEqual(seen, ["baseline"])
+
+    def test_an_over_scrolled_list_is_scrolled_to_the_top_instead_of_failing(self):
+        """The list keeps its scroll position between visits. Parked past its
+        last row it shows no rows at all, `_upgrades_visible` is correctly
+        false, and before this fix the run died with "Upgrades list did not
+        show" - a healthy page reported as a broken one. The bot caused the
+        state itself: a `scroll_capture` agent job ends at the bottom. Five
+        arch_apply runs failed this way on 2026-12-26 from 18:47, and four
+        more earlier the same day cost 40 minutes."""
+        from features import ui_nav
+        game = FakeList(rows={}, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 24},
+                        unspent=1)
+        game.list_visible = False           # parked past the last row
+        game.tap = lambda *a, **k: None     # the tab tap is not what is under test
+        scrolled = []
+
+        def scroll_to_top(*_a, **_k):
+            scrolled.append(True)
+            game.list_visible = True        # the rows come back
+            return "frame"
+
+        def poll(_screen, _sleep, test, _timeout, cancelled=None):
+            return "frame", bool(test("frame"))
+
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", poll),
+            mock.patch.object(arch, "_find", lambda *a, **k: {"found": True, "cx": 1, "cy": 2}),
+            mock.patch.object(arch, "_scroll_to_top", scroll_to_top),
+            mock.patch.object(arch, "read_header", lambda _i: ({}, [])),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        out = act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                             plan={"enabled": True, "buys": [],
+                                   "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
+                             now=0, out_dir=self.out)
+        self.assertIsNone(out.get("error"))
+        self.assertTrue(scrolled, "it gave up without ever scrolling to the top")
+
+    def test_a_list_still_missing_at_the_top_fails_and_says_so(self):
+        """Scrolling is a recovery, not a way to paper over a real problem:
+        if the rows are still not there at the top, that is a genuine
+        failure and the message says the top was tried."""
+        from features import ui_nav
+        game = FakeList(rows={}, split={"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 24},
+                        unspent=1)
+        game.list_visible = False
+        game.tap = lambda *a, **k: None
+
+        def poll(_screen, _sleep, test, _timeout, cancelled=None):
+            return "frame", bool(test("frame"))
+
+        patches = game.patches() + [
+            mock.patch.object(ui_nav, "where", lambda _i: "mine"),
+            mock.patch.object(arch, "_open_from_menu", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "_poll", poll),
+            mock.patch.object(arch, "_find", lambda *a, **k: {"found": True, "cx": 1, "cy": 2}),
+            mock.patch.object(arch, "_scroll_to_top", lambda *a, **k: "frame"),
+            mock.patch.object(arch, "read_header", lambda _i: ({}, [])),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        out = act.apply_plan(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                             plan={"enabled": True, "buys": [],
+                                   "split": {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 25}},
+                             now=0, out_dir=self.out)
+        self.assertIn("even at the top", str(out.get("error")))
 
     def test_a_plan_with_a_split_and_no_buys_still_sets_the_split(self):
         # The "inert" shorthand is only true when the plan has neither buys

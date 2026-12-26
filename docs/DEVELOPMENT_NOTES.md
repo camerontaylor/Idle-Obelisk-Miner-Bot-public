@@ -102,6 +102,64 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   known; read as gilded by the frame); f031 showed "Gilded Tier 1 Epic Arch
   Card" (the fourth card) and f032 "Polychrome Tier 1 Dirt Arch Card" (the first).
 
+### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
+
+- **Crosshair taps are free: they cost no stamina. OWNER OBSERVATION
+  (2026-12-26), from playing; never measured in game.** It is the premise the
+  whole crosshair mode rests on, and it is not a verified fact: the wiki says a
+  tap deals the miner's normal hit (with a crit roll; gold x3 base) and,
+  separately, "1 stamina per hit, 1 hit per second", without connecting the
+  two, and IoM-Arch-Optimizer spends no stamina on crosshair damage only as its
+  model of the Ascension 1 auto-tap (its 3.5 s spawn interval is called a rough
+  estimate there). If the mode ever underperforms, test this premise first.
+- Still worth measuring, and only a recording can give it: the crosshair spawn
+  rate and the real hit rate (1/s or 2/s, see the speed-mod counter below).
+- The Digsite tab shows live stamina (`435/730`), the stage, the speed-mod
+  counter and the banked seconds. `core.mono_text.read_line(img, roi, "large")`
+  reads all four on the three frames: ROIs (120,335,300,365), (130,398,300,426),
+  (284,560,390,590), (690,560,800,590); the bar ends read as "?" around stamina.
+- The Archaeology page opens on the tab that was used last, not always on
+  Upgrades (job 1225-2232-bba opened on Digsite). The tab strip marker
+  (`digsite_tab_tpl.png`) proves the page, not the tab. The "Banked Seconds:"
+  label proves the Digsite: 1.0 there, at most 0.454 on 29 other-tab frames.
+- **On Upgrades the grid's coordinates are the stat -/+ and the cost buttons**
+  (`config/screens.py` `_ARCH_NO_TAP` covers grid columns x 183, 290 and 717).
+- Grid: 6 x 4 cells, pitch 107 px, first centre (183,710). A red crosshair is
+  one flat colour, HSV (178,205,226), about 70 px across, 1029-1157 px at any
+  spin angle; the worst cell without one has 245 px (HP bar). A loose red test
+  matches about 8,000 px of a bare dirt cell.
+- Gold, from one owner JPEG only: a ring of 69 x 60 px on the cell centre, hue
+  about 17-22 (the red ones measure about 70 x 70 px in the owner's other JPEG).
+  Very likely the gold crosshair; not confirmed by the owner, no PNG frame yet.
+- The speed-mod counter read 381e3 at 17:23 and 382e3 at 17:38 and 17:40.
+  **Inference:** banked speed-mod attacks, so digs run at 2 hits/s; to be
+  checked by counting stamina per second.
+- Not checked: whether the mine itself keeps going while a menu page is open.
+  Only the bot's own actions certainly stop.
+- `tools/digsite_record.py` saves every new `/api/screenshot` frame (one per
+  0.43 s, also while the bot is paused) for up to 15 min. Read only.
+  `tools/digsite_measure.py <folder>` reads one back: per frame the stamina,
+  stage and crosshairs, and a summary with the first and last stamina reading
+  and their timestamps, the stamina spent per second while crosshairs were
+  being tapped against while they were not, and a restart count (an emptied
+  dig refills, so only falls count). Rehearsed end to end against the live
+  dashboard 2026-12-26 19:06: 25 frames, all correctly reported as not on the
+  Digsite because the bot was mining.
+- `features/arch_crosshairs.read_state(img)` reads the Digsite's own stage,
+  stamina, banked seconds and speed counter (`core/mono_text` "large"); the
+  stamina bar's end caps read as "?", so the numbers are pulled out of the
+  line. Every value is None off the Digsite.
+
+**The card levels `arch_read` saves are labelled wrongly since the row grew
+(open, found 2026-12-26).** `read_cards` names cards by position (`CARD_X`,
+`CARD_NAMES` in `features/archaeology.py`), but the row now holds 15 cards:
+the slots it calls com1, rare1 and epic1 show Dirt II, Dirt III and Common I.
+It reports no failure. On the 2026-12-26 frame the levels still came out right
+(all rainbow) by coincidence. `tools/arch_optimizer.py` ignores these values
+unless `--game-cards` is passed; do not pass it, and check a level against a
+capture before using it. The fix, naming cards by their art, is planned in
+Agent Jobs v2.
+
 ### Currencies panel and Stat Pages panel (2026-12-18, live frames in `tests/data/currency_panel/`)
 
 - The cart button at about (837,48) on the mine opens the "Currencies" panel
@@ -154,7 +212,11 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - Archaeology upgrade buy buttons (in game 2026-12-25, first `arch_apply` run): a press at the centre of a lit buy button bought **nothing**. The row's cost box behaves like a button (dark when the cost is not met, bright when it is: mean red 141-160 lit, 76-93 dark, same calibration as the game's other Buy buttons), the tap went 3 px from its centre (730,490 against a box of x 658-801, y 445-541), the list had been still ~1.5 s, epic was 222 against a cost of 18.66, and an agent-job capture afterwards showed row 22 unchanged at 5/10 with its neighbours untouched - so the press landed and was ignored rather than mis-aimed. The press was the adb minimum of 100 ms (`TAP_HOLD_MS` 30 is raised to it). Navigation taps in the same run worked. An Archaeology run was in progress (Stage 21, 495e3 banked seconds, the three abilities on Auto), but the owner confirms a dig is **always** in progress and nothing stops it, so that is not a candidate: the owner buys these rows by hand during a dig. Unverified inference: the button may want a longer press. `features/arch_actions.py` now tries a second press of 320 ms and saves the frames of both attempts to `temp/archaeology/apply_frames/` either way.
 - Archaeology fragment income, measured (2026-12-26, from the balances in three clean `temp/archaeology/apply_*.json` records at 23:08, 00:18 and 02:35): **legendary ~19.6/h** (55.2 -> 77.9 -> 123.0) and **mythic ~5.5/h** (2.7 -> 8.9 -> 21.6), each consistent to within 2% across both gaps. At level 52-57, stage 32-39 and the 18/13/1/0/25 split, so they are a before-figure if the split changes. On these rates row 30's next level (~140 legendary) is about an hour away and row 36's (~47 mythic) about four and a half hours; the full ladders are 47 h and 137 h. Earlier reads from the same files are not usable: the 21:16-21:34 ones predate the `KeyError: 'row'` fix and are not monotonic, and the 00:49 record has no balances at all because the run failed before the header could be read.
 - Archaeology at level 60 / highest stage 44 (`arch_read` job 2026-12-26 09:53, max stamina 626, damage 364, armor pen 92, split 18/16/1/0/25 with 0 unspent): **the game hides a maxed upgrade row**, so "every unlocked row the list does not show is at its cap" is the right starting assumption for a profile, and at level 60 it reproduced 21 of 22 comparable stats-popup values exactly. The reader cannot name the rows past 36 yet; their engine numbers from the level-60 screen are **37** Super Crit Chance +0.35% / Ultra Crit Chance +1% (9/20), **41** Polychrome Archaeology Card Bonus +15%, **42** Fragment Gain 1.25x, **43** Stamina Mod Gain +2, **44** All Mod Chances +1.50%, **45** Exp Gain 2.00x / All Stat Point Caps +5 - the last five all cap 1 and all at 0, and row 45 raises **every stat cap by 5**. Unverified: their unlock stages (the every-second-stage pattern would put them at 36, 38, 40, 42, 44). Single popup values pin the rest: Super Crit Chance is 0.35% per level of rows 20 and 37 together (11.90% = 25 + 9), Ability Instacharge 0.3% per level of row 39 (0.90% = 3), Exp Mod Gain 0.1 per level of row 38 (3.20x = 2). The popup's "Atk Speed 2/sec" never matches the engine's hard-coded `atk_spd = 1.0`; that is a display convention, not a model error - the engine's predicted legendary income for the same profile (19.6/h) matches the rate measured from the bot's own balance history (19.6/h), which halving the hit rate could not.
-- Archaeology fragment income does **not** come from depth (simulated 2026-12-26, 20,000 runs per split at level 60): the best depth split 13/22/0/0/25 earns 17.4 legendary/h against 32.2 for 4/7/24/0/25, which never passes stage 33. Fragments per minute is blocks broken x fragment gain, and depth rewards neither - Perception multiplies fragment gain, Luck drives the loot mods, and deeper blocks break more slowly. Legendary blocks appear from stage 12. Depth is also no longer respec-limited at this level: the best depth split passes stage 44 in 2 runs of 20,000, the same as the current split, so the record now needs damage (row 36, which costs mythic) rather than a different split. docs/ARCHAEOLOGY.md, "Level 60, Stage 44".
+- Archaeology fragment income does **not** come from depth (simulated 2026-12-26, 20,000 runs per split at level 60): the best depth split 13/22/0/0/25 earns 17.4 legendary/h against 32.2 for 4/7/24/0/25, which never passes stage 33. Fragments per minute is blocks broken x fragment gain, and depth rewards neither - Perception multiplies fragment gain, Luck drives the loot mods, and deeper blocks break more slowly. Legendary blocks appear from stage 12. **The depth half of this note is SUPERSEDED** - it was computed on a 7-card profile when the game has 15, and the 8 missing cards included both Mythic ones and a polychromed Legendary Tier 1, exactly the cards that cut deep-block HP. It said depth was no longer respec-limited (the best depth split passing stage 44 in 2 runs of 20,000, the same as the current split, so the record needing damage from row 36 rather than a split). The corrected 15-card model puts that at 27.3% of runs, about 130x higher, and the respec then took the record from 44 to 47 in roughly 50 minutes. The fragment-income half above stands: it was confirmed against measured balances. See docs/ARCHAEOLOGY.md, "Level 60, Stage 44: Farming and Depth Are Different Questions".
+- Archaeology upgrade rows 37-45, read in game 2026-12-26 at highest stage 47 and now in `features/archaeology.py` `ROWS` with exact wording: **37** "Super Crit Chance +0.35%, Ultra Crit Chance +1%" (9/20), **39** "Ability Instacharge Ch. +0.30%, Maximum Stamina +4" (3/20, which settles the earlier doubt - row 39 is 3, and its +12 max stamina matches the game), **42** "Fragment Gain 1.25x", **43** "Stamina Mod Gain +2", **44** "All Mod Chances +1.50%", **45** "Exp Gain 2.00x, All Stat Point Caps +5". Rows 42-45 are **one cap-1 "mega" upgrade per fragment tier** (owner's observation, confirmed from the cost icons): 42 costs 9,000 rare, 43 8,000 epic, 44 7,000 legendary, 45 5,000 mythic, and row 41 is the common one at 10,000, already bought. **Row 44 is the first cap-1 legendary purchase**, and legendary's only other sink, row 30 (Crit Damage / Super Crit Damage, ~140 per level near the top), is maxed at 20/20 - which is why 1,739 had accumulated. **Row 45 raises every stat point cap by 5**, so buying it makes every calculated split stale (Luck 25 -> 30). The engine numbering is confirmed one-to-one against the optimizer's `UPGRADE_DEF`; the unlock stages are still the unverified every-second-stage guess, and the one datum is that all four cap-1 rows were on screen at stage 44.
+- **Five unnamed rows cost about twenty named ones.** Until the entry above, every `arch_read` past stage 36 returned `complete: false`, and most of the damage was indirect: `engine_upgrades` (`features/archaeology.py:450`) will not assume *any* hidden row is maxed while an unidentified row is on screen, because the unseen row could be that one (PR #123 review). The rule is right - the cost of being wrong is a profile with invented levels - but it means **the marginal cost of one unreadable row is the whole inference**, not one row. Name new rows promptly.
+- Archaeology cards (read in game 2026-12-26, agent job `look cards --scroll` plus three `tap_seen` taps): the section holds **15 cards in uneven groups** - Dirt, Common and Rare have tiers I-III, Epic, Legendary and Mythic only I-II - so a card's POSITION still does not give its name (it did not on 2026-12-24 either, when there were 7). Levels that day: dirt 3/3/3, common 3/2/2, rare 3/1/1, epic 3/1, legendary 3/1, mythic 2/1. Tooltips confirming the mapping: position 12 "Polychrome Tier 1 Legendary Arch Card", 13 "Standard Tier 2 Legendary", 15 "Standard Tier 2 Mythic"; `archaeology.card_level` (frame colour) agreed with all three. A card's **badge is its tier, its frame colour is its level**: standard -10%/+10%, gilded -20%/+20%, polychrome `0.35 + row 41` which is -50%/+50% once row 41 is bought (engine `core/player.py:270`, matching the game tooltip exactly).
+- Agent jobs, first heavy use (2026-12-26, reading the card list): `tap_seen` does what it promises - frame a rectangle in a capture you already hold, including **one from an earlier job** (`<job id>/<name>`), and the bot re-finds it in a fresh frame and taps it; three taps matched at 0.999-1.00 and cost 10-11 s of action lock each, with the bot mining throughout. Two traps: `--seen` prints as two arguments in `--help` but takes **one** string with the reason inside it, and `--why` must come **before** the subcommand or the job records "not said". The real limit is that **a rectangle must be unique on screen**: tapping every cell of a uniform grid is refused ("the rectangle matches in two places (1.00 and 0.98)"), which is correct but means an N-cell sweep needs an anchor-plus-offset step that does not exist yet. `agent_job.py run FILE` takes an arbitrary step list and the engine already supports `wait` and `wait_stable`, neither of which the `look` CLI exposes.
 - The floor panel's tab content animates in (2026-12-25, from crops the bot saved): the world tab button turns green before its list is drawn, and a frame caught in between shows a sign box overlapped by another element (the glyph still matches its own sign best, 0.61-0.76, against >= 0.97 settled), clipped to a 9-15 px sliver, or missing, so the floor is left out of the star floor list. The Currencies panel does the same (`currency_panel.settled_frame`). Any reader of either panel must wait for two frames that draw the same thing; `floors.settled_sign_frame` does it for the sign columns.
 - Buying star levels (in game 2026-12-25): the Stars tab row of a star below its cap has its balance and a red button with the cost of the next level, in stars of that sign only; one tap buys one level, the surplus stays, the level text changes at once and the row flashes for under a second. At the cap the row disappears and the rows below move up (rows are 407 px apart, the list drifts after a swipe and scrolls past its end). The header above the list is fixed and its "Discover New Star" button (3,500 gems that day) is in the same column as the Buy buttons. Costs grow by a fixed factor per level (Aries 1.25, Scorpio 1.15, Aquarius 1.4, Pisces 1.69, Ophiuchus 1.8, Leo 3) and match the wiki's Stars table (read 2026-12-25; `game/star_costs.py`). Above base cap + 2 the wiki's costs jump by orders of magnitude for most signs.
 - A star's level and the bought level caps are **permanent**: a prestige does not reset them, so an export taken before the last prestige still answers for them (`game_data.export_permanent`), while `export()` withholds it by design (owner 2026-12-19). Reading them the run-scoped way is what made star chasing park on maxed stars on 2026-12-26: between a prestige and the next hourly export - most of a 15-30 minute pets run - `maxed_signs()` was empty and `pick_sign()` had nothing to skip. The game-side cross-check is the one above: the Stars tab lists only the stars below their cap, so if the tab shows one star and the bot is parked on another, the bot's level data is missing rather than wrong.
@@ -1786,6 +1848,37 @@ manager, lootbug, founders, screenshot viewer and the rest in
 `config/validation.py`). Rules the registry cannot express (cross-field checks,
 lists, nested dicts, free-form strings) stay hand-written next to the registry
 rules; a `kind` can be added to `registry.KINDS` and `validation.rule_for`.
+
+## Adding a workflow (two traps, both found on PR #193, 2026-12-26)
+
+Facts about this repo, not about that PR. Both cost nothing to avoid and are
+invisible in testing, because a fresh checkout has no saved collection.
+
+- **A new shipped workflow must be added to `RESTORED_WORKFLOWS` in
+  `config/config_workflows.py` AND to `WFE_RESTORED_WORKFLOWS` in
+  `web/static/js/dashboard-workflow-editor-core.js`.** Without the first, an
+  install whose `config/user_workflows.json` predates the workflow never sees
+  it: `load_workflow_definitions` returns the saved collection, and a slug
+  that is not in it simply does not exist. New code with tests passing and no
+  error anywhere, and on an install that has saved one, missing. (The live
+  saturn bot has **no** `user_workflows.json`, checked 2026-12-26, so the trap
+  is latent there and every workflow comes from the shipped defaults - until
+  the first dashboard save. It was asserted twice that evening that the bot
+  did have one; it does not.)
+  `tests/test_dashboard_editors.cjs` and `tests/test_arch_crosshairs.py`
+  compare the two lists as sets, which catches a slug added to one list only.
+  **No test catches a slug missing from both** - that is how `agent_jobs` and
+  `star_levels` went unnoticed while the equality assertion passed - and none
+  is available: 35 workflows ship, 5 are restored and the other 30
+  deliberately are not, so "assert every workflow is restored" is wrong and a
+  list of 30 exceptions would be a ledger rather than a fix. **The criterion
+  in the comment on the tuple is the guard. Read it when you add a
+  workflow.**
+- **A prestige queued by Run now sits in `workflows_waiting`, not
+  `workflows_waiting_urgent`.** Any long-running step that yields to a pending
+  prestige must check both queues; an urgent-only check silently lets a
+  Run-now prestige wait for the step to finish. The guarantee you think you
+  are making is only made for the automatic path.
 
 ## Inspector
 

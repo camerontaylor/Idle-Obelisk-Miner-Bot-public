@@ -342,7 +342,7 @@ def growth(row, specs=None):
     return GEM_COST_GROWTH if spec.get("kind") == "gem" else COST_GROWTH
 
 
-def level_costs(amount, to_go, factor):
+def level_costs(amount, to_go, factor, from_level=None, to_level=None):
     """Split a plan's single `amount` into what each of the `to_go` levels
     actually costs, cheapest first.
 
@@ -353,14 +353,32 @@ def level_costs(amount, to_go, factor):
     level 16 really costs about 140 and level 20 about 290. The row was
     refused at 123 legendary on 2026-12-26 02:35 though its button was
     nearly within reach. Overstating the next level only ever delays a buy,
-    so this never mis-bought - it just waited longer than it had to."""
+    so this never mis-bought - it just waited longer than it had to.
+
+    `from_level` is the level `amount` was costed from, and without it a
+    partial buy quietly makes the estimate worse rather than better (CRQ on
+    PR #188). `amount` covers the whole ladder the plan was written for; once
+    some of it is bought, `to_go` shrinks but `amount` does not, so the SAME
+    total is spread over FEWER levels and every remaining level is priced too
+    high. Row 30's 1040 over five levels, after three are bought, prices the
+    fourth at about 473 instead of 240 - nearly double, and the row then
+    waits for fragments it does not need. With `from_level` the full original
+    ladder is rebuilt and the bought levels are dropped off the front, which
+    is the ladder the game is actually charging.
+
+    The error was always in the safe direction - over-stating delays a buy
+    and never mis-buys - which is exactly why it could sit there unnoticed."""
     if to_go <= 0:
         return []
     amount = float(amount)
+    planned = to_go
+    if from_level is not None and to_level is not None and to_level > from_level:
+        planned = max(to_go, to_level - from_level)
     if factor <= 1.0:              # no growth: the even split is correct
-        return [amount / to_go] * to_go
-    first = amount * (factor - 1.0) / (factor ** to_go - 1.0)
-    return [first * factor ** i for i in range(to_go)]
+        return [amount / planned] * to_go
+    first = amount * (factor - 1.0) / (factor ** planned - 1.0)
+    ladder = [first * factor ** i for i in range(planned)]
+    return ladder[planned - to_go:]
 
 
 def affordable_levels(ladder, pocket):
@@ -386,7 +404,7 @@ def affordable_levels(ladder, pocket):
 def allocate(wanted, order, found, max_buys, costs=None, balances=None):
     """How many levels of each row this run may buy, handing out both budgets
     in plan order: the run budget (review of PR #157) and the fragments
-    themselves. `costs` is {row: (currency, amount)} from the plan, `amount`
+    themselves. `costs` is {row: (currency, amount[, from_level])} from the plan, `amount`
     being what the row's remaining levels are expected to take altogether.
 
     The fragment budget is what makes the plan's order bind. Without it the
@@ -419,12 +437,16 @@ def allocate(wanted, order, found, max_buys, costs=None, balances=None):
         room, ladder, currency = to_go, None, None
         cost = (costs or {}).get(row)
         if cost:
-            currency, amount = cost
+            # (currency, amount) or (currency, amount, from_level): the third
+            # field is optional so a caller that never part-bought a ladder -
+            # and every test written before 2026-12-26 - keeps working.
+            currency, amount = cost[0], cost[1]
+            from_level = cost[2] if len(cost) > 2 else None
             if currency not in purse:
                 purse[currency] = have(balances, currency)
             pocket = purse[currency]
             if pocket is not None and amount and amount > 0:
-                ladder = level_costs(amount, to_go, growth(row))
+                ladder = level_costs(amount, to_go, growth(row), from_level, wanted[row])
                 room, _spent = affordable_levels(ladder, pocket)
                 if room <= 0:
                     why[row] = "the fragments are spoken for by a row higher up the plan"
@@ -599,8 +621,26 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
             tap(m["cx"], m["cy"])
             img, ok = arch._poll(screen, sleep, lambda i: arch._on_arch(i) and arch._upgrades_visible(i),
                                  2.0, cancelled=cancelled)
+        if not ok:
+            # The list keeps its scroll position between visits, and an
+            # over-scrolled list shows no rows at all - the tab is drawn, the
+            # body is empty, and `_upgrades_visible` is correctly false. The
+            # page is then perfectly healthy and the only thing wrong is
+            # where it is parked, so scroll to the top and look again before
+            # giving up. Until this, `_scroll_to_top` ran only AFTER the
+            # check, so the one state the bot could not recover from was the
+            # one it had caused itself: a `scroll_capture` agent job ends at
+            # the bottom of the list, and five consecutive arch_apply runs failed
+            # on 2026-12-26 from 18:47 with "Upgrades list did not show"
+            # while a capture of the same screen showed the page open and
+            # fine. Scrolling is cheap and idempotent; the failure it
+            # replaces cost 40 minutes earlier the same day.
+            arch._scroll_to_top(screen, swipe, sleep, cancelled)
+            img, ok = arch._poll(screen, sleep,
+                                 lambda i: arch._on_arch(i) and arch._upgrades_visible(i),
+                                 2.0, cancelled=cancelled)
             if not ok:
-                raise ApplyError("Archaeology Upgrades list did not show")
+                raise ApplyError("Archaeology Upgrades list did not show, even at the top")
         img = arch._scroll_to_top(screen, swipe, sleep, cancelled)
         balances, bal_failed = arch.read_header(img)
         result["balances"], result["failed"] = balances, list(bal_failed)
@@ -610,7 +650,8 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
                         dry_run=plan["dry_run"], record=split_record)
         if plan["buys"]:
             wanted = {b["row"]: b["level"] for b in plan["buys"]}
-            costs = {b["row"]: (b["cost"]["currency"], b["cost"]["amount"])
+            costs = {b["row"]: (b["cost"]["currency"], b["cost"]["amount"],
+                                b["cost"].get("from_level"))
                      for b in plan["buys"] if b.get("cost")}
             apply_buys(screen, tap, swipe, sleep, wanted, log, cancelled=cancelled,
                        dry_run=plan["dry_run"], max_buys=plan["max_buys_per_run"],

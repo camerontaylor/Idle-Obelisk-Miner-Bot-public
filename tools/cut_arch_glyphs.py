@@ -106,6 +106,25 @@ LABELS = {
     # Level box "19/25" (live frames 2026-12-21 20:33): its "9" read as "0" on the second frame.
     "upgrades_box19_a": _panel(827, ["Flat Damage +2,", "Super Crit Chance +0.35%", "+38/+6.65% > +40/+7%"], "19/25"),
     "upgrades_box19_b": _panel(253, ["Flat Damage +2,", "Super Crit Chance +0.35%", "+38/+6.65% > +40/+7%"], "19/25"),
+    # The three Cards tooltips (tests/data/agent_jobs/): the name line and
+    # both bonus boxes, read inside their dark label boxes. On leg2 and myth2
+    # the Gilded lines are dimmed; the missing templates (B, E, H, m, d) made
+    # "Card Bonus:" read "Card 8onus:" and the Gilded lines lose glyphs.
+    "tests/data/agent_jobs/cards_tooltip_leg2_standard.png": [
+        ((61, 210, 600, 233), "large", ["Standard Tier 2 Legendary Arch Card"]),
+        ((171, 249, 569, 311), "large", ["Card Bonus:", "-10% Health, +10% Exp/Loot"]),
+        ((171, 319, 569, 381), "large", ["Gilded Bonus:", "-20% Health, +20% Exp/Loot"]),
+    ],
+    "tests/data/agent_jobs/cards_tooltip_myth2_standard.png": [
+        ((61, 210, 554, 233), "large", ["Standard Tier 2 Mythic Arch Card"]),
+        ((171, 249, 569, 311), "large", ["Card Bonus:", "-10% Health, +10% Exp/Loot"]),
+        ((171, 319, 569, 381), "large", ["Gilded Bonus:", "-20% Health, +20% Exp/Loot"]),
+    ],
+    "tests/data/agent_jobs/cards_tooltip_leg1_polychrome.png": [
+        ((61, 210, 630, 233), "large", ["Polychrome Tier 1 Legendary Arch Card"]),
+        ((171, 249, 569, 311), "large", ["Gilded Bonus:", "-20% Health, +20% Exp/Loot"]),
+        ((171, 319, 569, 381), "large", ["Polychrome Bonus:", "-50% Health, +50% Exp/Loot"]),
+    ],
 }
 
 
@@ -126,7 +145,12 @@ def _save(font, ch, glyph, dy):
 
 
 def _load(frame):
-    path = Path(frame) if str(frame).endswith(".png") else DATA / f"{frame}.png"
+    if str(frame).endswith(".png"):
+        path = Path(frame)
+        if not path.is_absolute() and not path.is_file():
+            path = ROOT / path
+    else:
+        path = DATA / f"{frame}.png"
     img = cv2.imread(str(path))
     if img is None:
         raise SystemExit(f"cannot read {path}")

@@ -1,0 +1,117 @@
+"""tools/digsite_measure.py on a recording built from the saved Digsite frames."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("OBELISK_NO_DEVICE", "1")
+
+import cv2  # noqa: E402
+
+from tools import digsite_measure as dm  # noqa: E402
+
+DATA = Path(__file__).resolve().parent / "data" / "archaeology"
+
+
+def recording(folder, frames):
+    """frames: (source png, t, stamina override or None)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "frames.jsonl", "w") as index:
+        for i, (src, t) in enumerate(frames):
+            name = f"{i:04d}.png"
+            shutil.copy(DATA / f"{src}.png", folder / name)
+            index.write(json.dumps({"file": name, "t": t, "wall": 1000.0 + t}) + "\n")
+    return folder
+
+
+class MeasureTests(unittest.TestCase):
+    def test_it_reads_every_frame_and_reports_first_and_last(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = recording(Path(tmp) / "r", [("digsite_4red", 0.0), ("digsite_4red", 1.0)])
+            out = dm.summarise(dm.rows(folder))
+        self.assertEqual(out["frames_on_digsite"], 2)
+        self.assertEqual(out["first"]["stamina"], 435)
+        self.assertEqual(out["first"]["stamina_max"], 730)
+        self.assertEqual(out["first"]["wall"], 1000.0)
+        self.assertEqual(out["last"]["wall"], 1001.0)
+        self.assertEqual(out["elapsed_s"], 1.0)
+
+    def test_a_dig_restart_is_not_counted_as_stamina_gained(self):
+        """digsite_3red reads 265/930 and digsite_4red 435/730: the rise is a
+        restart, not a refund, and must not offset what was spent."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = recording(Path(tmp) / "r", [("digsite_3red", 0.0), ("digsite_4red", 1.0)])
+            out = dm.summarise(dm.rows(folder))
+        self.assertEqual(out["restarts"], 1)
+        self.assertEqual(out["spent"], 0)
+
+    def test_frames_off_the_digsite_are_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = recording(Path(tmp) / "r", [("upgrades_top", 0.0), ("digsite_4red", 1.0)])
+            rows = dm.rows(folder)
+        self.assertFalse(rows[0]["digsite"])
+        self.assertIsNone(rows[0]["stamina"])
+        self.assertTrue(rows[1]["digsite"])
+
+    def test_a_vanished_crosshair_marks_the_tapping_stretch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = recording(Path(tmp) / "r",
+                               [("digsite_4red", 0.0), ("digsite_1red_tooltip", 1.0)])
+            out = dm.summarise(dm.rows(folder))
+        self.assertEqual(out["gone"], 1)          # 4 crosshairs down to 1
+
+    def test_too_few_readable_frames_says_so_instead_of_guessing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = recording(Path(tmp) / "r", [("upgrades_top", 0.0)])
+            out = dm.summarise(dm.rows(folder))
+        self.assertIn("note", out)
+        self.assertIsNone(out["taps_look_free"])
+
+
+def rows_from(spec):
+    """Hand-built rows (t, stamina, cells) in the shape dm.rows returns, so the
+    arithmetic can be pinned without a frame that happens to read that way."""
+    return [{"file": f"{i:04d}.png", "t": t, "wall": 1000.0 + t, "digsite": True,
+             "cells": set(cells), "stage": 1, "stamina": stamina, "stamina_max": 900}
+            for i, (t, stamina, cells) in enumerate(spec)]
+
+
+class RateTests(unittest.TestCase):
+    """The free-hit premise is what is under test, so it must not also be an
+    assumption of the reading (automator, 2026-12-26)."""
+
+    def test_an_equal_rate_reports_free_taps_and_no_tap_rate(self):
+        # 1 stamina/s throughout; crosshairs vanish early, so t 0-10 counts as
+        # tapping and t 20-30 as idle.
+        spec = [(float(t), 100 - t, {0} if t % 2 else set()) for t in range(0, 11)]
+        spec += [(float(t), 100 - t, {0}) for t in range(20, 31)]
+        out = dm.summarise(rows_from(spec))
+        self.assertEqual(out["while_tapping"]["per_second"],
+                         out["while_idle"]["per_second"])
+        self.assertTrue(out["taps_look_free"])
+        self.assertEqual(out["extra_per_second_while_tapping"], 0.0)
+        # The taps cost nothing, so stamina cannot show how fast they were.
+        self.assertIsNone(out["tap_rate_from_stamina"])
+
+    def test_a_faster_rate_while_tapping_is_the_cost_of_the_taps(self):
+        """3 stamina/s while crosshairs vanish against 1/s afterwards.
+
+        The excess is asserted as a direction and an identity, not as exactly
+        2.0: TAP_GAP_S keeps counting a few seconds as "tapping" after the last
+        crosshair goes, which dilutes the measured excess. That smearing is the
+        windowing's business (tested separately) and pinning a number here
+        would pin the window's width into an unrelated test."""
+        spec = [(float(t), 100 - 3 * t, {0} if t % 2 else set()) for t in range(0, 11)]
+        spec += [(float(t), 70 - (t - 10), {0}) for t in range(11, 31)]
+        out = dm.summarise(rows_from(spec))
+        self.assertFalse(out["taps_look_free"])
+        self.assertGreater(out["extra_per_second_while_tapping"], 0.5)
+        # Non-zero, so the taps are paid for and their rate is the excess.
+        self.assertEqual(out["tap_rate_from_stamina"],
+                         out["extra_per_second_while_tapping"])
+
+
+if __name__ == "__main__":
+    unittest.main()
