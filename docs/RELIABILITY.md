@@ -115,6 +115,19 @@ An unattributed `[CMD] automation_pause` at 21:30:40 on 2026-12-26 cost four
 sessions an evening of clearing themselves one at a time. Tests:
 `test_dashboard_security.py`.
 
+**A restart pauses the bot itself, so a deploy always leaves a pause in the
+log.** `obelisk-bot restart` runs `pause_bot` before stopping the process, so
+the current game action finishes instead of being killed mid-menu, and that
+sends one `automation_pause_toggle` from `127.0.0.1` about three seconds after
+the command. The pause is re-applied afterwards only if the bot was *already*
+paused when the script looked (`WAS_PAUSED`), so a deploy that found the bot
+running leaves a pause with no matching resume in the log. It is normal. On
+2026-12-26 one of these was investigated for an evening as an unexplained pause
+and the owner was asked twice whether it was theirs. Anything reading the log
+for a pause that a restart cleared must exclude this one by its attribution tag
+-- a real click reads `dashboard button at <ip>` -- because a check keyed on
+`automation_pause` alone fires on every single deploy.
+
 **A pause does not stop queued work; it accumulates it.** Queued workflow runs
 and agent jobs stay queued until resume and then fire at once, so the longer a
 pause lasts the larger the burst behind it. On 2026-12-26 a two-second

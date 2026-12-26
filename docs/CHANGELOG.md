@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-26
 
+### A restart pauses the bot itself: the deploy's own pause in the log (docs)
+
+- **Problem.** `obelisk-bot restart` calls `pause_bot` before stopping the
+  process, which posts one `automation_pause_toggle` from `127.0.0.1` so the
+  current game action can finish instead of being killed mid-menu. Because
+  `repause_bot` re-applies the pause only when the bot was already paused
+  (`WAS_PAUSED`), a deploy that found the bot running leaves a pause with no
+  matching resume in `bot.log`.
+- **Why it mattered.** On 2026-12-26 the toggle at 22:00:32 -- three seconds
+  after a deploy's pause re-check -- was investigated as an unexplained pause
+  by four sessions, and the owner was asked twice whether it was theirs. The
+  search for its origin covered the deploy script but not the script the deploy
+  script calls.
+- **Change.** `RELIABILITY.md` records the behaviour and the discriminator: a
+  real click reads `dashboard button at <ip>`, so a check keyed on
+  `automation_pause` alone fires on every deploy.
+- **Verified.** `pause_bot`/`repause_bot` read in `~/.local/infra/bin/obelisk-bot`;
+  the 22:00:29 re-check, the 22:00:32 toggle and the 22:01:05 `[STARTUP]` line
+  in `bot.log` match the sequence exactly. Docs only.
+
 ### Pressing Pause twice does not extend a pause (docs)
 
 - **Problem.** `docs/RELIABILITY.md` told operators that an operation needing a
