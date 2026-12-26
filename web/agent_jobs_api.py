@@ -1,7 +1,7 @@
 """/api/agent_jobs: an agent's short, read-only visits to a game page.
 
   GET   /api/agent_jobs/pages           pages, their named taps and the readers
-  POST  /api/agent_jobs/probe           read, find, match a grid or crop a capture
+  POST  /api/agent_jobs/probe           read, find, match a grid, crop or dry-run a job
   POST  /api/agent_jobs                 submit {"id"?, "by", "why", "steps": [...]}
   GET   /api/agent_jobs                 the recent jobs
   GET   /api/agent_jobs/<id>?wait=25    one job; answers early when it ends
@@ -32,6 +32,7 @@ PROBE_FIELDS = {
     "find": {"op", "capture", "rect"},
     "unknown": {"op", "capture", "grid", "templates"},
     "crop": {"op", "capture", "rect"},
+    "dry_run": {"op", "job"},
 }
 
 
@@ -75,11 +76,13 @@ def probe():
     op = body.get("op")
     if not isinstance(op, str) or op not in PROBE_FIELDS:
         return jsonify({"ok": False,
-                        "error": "op: expected 'read', 'find', 'unknown' or 'crop'"}), 400
+                        "error": "op: expected 'read', 'find', 'unknown', 'crop' or 'dry_run'"}), 400
     extra = sorted(set(body) - PROBE_FIELDS[op])
     if extra:
         return jsonify({"ok": False,
                         "error": f"field(s) not allowed for op '{op}': {', '.join(extra)}"}), 400
+    if op == "dry_run" and not isinstance(body.get("job"), dict):
+        return jsonify({"ok": False, "error": "job: expected a JSON object"}), 400
     try:
         if op == "read":
             result = agent_probe.read(body.get("capture"), body.get("rect"),
@@ -89,6 +92,8 @@ def probe():
         elif op == "unknown":
             result = agent_probe.unknown(body.get("capture"), body.get("grid"),
                                          body.get("templates"))
+        elif op == "dry_run":
+            result = agent_probe.dry_run(body.get("job"))
         else:
             result = agent_probe.crop(body.get("capture"), body.get("rect"))
     except agent_probe.NotFound as exc:

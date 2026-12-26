@@ -137,6 +137,46 @@ class CountingGame(FakeGame):
         return super().screen()
 
 
+class SwitchGame(FakeGame):
+    """A page that switches its frame on a mapped tap, after N polls.
+
+    `before_frames` are returned while on `state`, repeating the last. A tap
+    near a point in `changes` replaces the sequence with that entry's `frames`
+    after `after_polls` more old frames; an entry of None is a dropped tap.
+    `state_screens` counts frames taken on the page."""
+
+    def __init__(self, before_frames, changes=None, state=CARDS, **kwargs):
+        super().__init__(**kwargs)
+        self.state = state
+        self.sequence = list(before_frames) if isinstance(before_frames, list) else [before_frames]
+        self.at = 0
+        self.changes = changes or {}
+        self.state_screens = 0
+
+    def screen(self):
+        if self.name == self.state:
+            self.captures += 1
+            self.state_screens += 1
+            img = self.sequence[min(self.at, len(self.sequence) - 1)]
+            self.at += 1
+            return img
+        return super().screen()
+
+    def tap(self, x, y):
+        acted = super().tap(x, y)
+        if self.name == self.state:
+            for (px, py), change in self.changes.items():
+                if abs(px - int(x)) <= 20 and abs(py - int(y)) <= 20:
+                    if change is not None:
+                        old = self.sequence[min(self.at, len(self.sequence) - 1)]
+                        frames = list(change.get("frames", []))
+                        delay = int(change.get("after_polls", 0))
+                        self.sequence = [old] * delay + frames
+                        self.at = 0
+                    break
+        return acted
+
+
 class JobTestCase(unittest.TestCase):
     """A clean job store in a temporary folder for every test."""
 
@@ -553,7 +593,7 @@ class TapSeen(JobTestCase):
                      "why": "open the Idols tab"}])
         record = self.run_job(FakeGame())
         self.assertEqual(record["status"], "failed")
-        self.assertIn("only the part a read_text step saved", record["error"])
+        self.assertIn("only the part a read_text or capture step saved", record["error"])
 
     def test_a_rectangle_that_is_gone_stops_the_job(self):
         self.open_body()
@@ -1247,7 +1287,7 @@ class TapTarget(JobTestCase):
              "0.01 to 0.5"),
             ("unknown key in tap",
              [{"type": "goto", "page": "cards"},
-              self.tap(at=[450, 800], expect=[1])], "expect"),
+              self.tap(at=[450, 800], junk=1)], "junk"),
             ("unknown key in anchor",
              [{"type": "goto", "page": "cards"},
               self.tap(anchor={"capture": "c", "rect": anchor, "junk": 1})], "junk"),
@@ -1348,6 +1388,531 @@ class TapTarget(JobTestCase):
         aj.validate({"by": "a", "why": "b", "steps": [{"type": "capture"}] * 60})
         with self.assertRaisesRegex(ValueError, "at most 60"):
             aj.validate({"by": "a", "why": "b", "steps": [{"type": "capture"}] * 61})
+
+
+class TapExpect(JobTestCase):
+    """`expect` on tap and tap_seen (docs/AGENT_JOBS_V2.md 4.6)."""
+
+    SECTION = "cards_arch_section.png"
+    LOW = "cards_arch_section_low.png"
+    LEG2 = "cards_tooltip_leg2_standard.png"
+    MYTH2 = "cards_tooltip_myth2_standard.png"
+    LEG1 = "cards_tooltip_leg1_polychrome.png"
+    TOOLTIP_RECT = [40, 170, 870, 410]
+    TOOLTIP_READ = [30, 170, 880, 410]
+    ANCHOR = [50, 708, 218, 736]
+    ANCHOR_CENTER = [134, 722]
+    CELL_A = [116, 851]
+    CELL_B = [250, 851]
+    POPUP_RECT = [80, 212, 330, 262]
+
+    def setUp(self):
+        super().setUp()
+        self.section = frame(f"agent_jobs/{self.SECTION}")
+        self.low = frame(f"agent_jobs/{self.LOW}")
+        self.leg2 = frame(f"agent_jobs/{self.LEG2}")
+        self.myth2 = frame(f"agent_jobs/{self.MYTH2}")
+        self.leg1 = frame(f"agent_jobs/{self.LEG1}")
+        self.arch = frame(ARCH)
+
+    @staticmethod
+    def tap(**fields):
+        step = {"type": "tap", "why": "a test tap"}
+        step.update(fields)
+        return step
+
+    @staticmethod
+    def expect(**fields):
+        out = {"changed": TapExpect.TOOLTIP_RECT}
+        out.update(fields)
+        return out
+
+    def run_with(self, steps, game):
+        self.queue(steps)
+        return self.run_job(game)
+
+    def captured(self, image, name="ref"):
+        job_id = self.queue([{"type": "goto", "page": "cards"},
+                             {"type": "capture", "name": name}])
+        record = self.run_job(SwitchGame([image], state=CARDS))
+        self.assertEqual(record["status"], "done", record["error"])
+        return f"{job_id}/{name}"
+
+    def refused(self, record):
+        return [c for c in record["captures"] if c["name"] == "refused"]
+
+    def tap_count(self, game, point):
+        return game.taps.count(tuple(point))
+
+    # -- changed / none ----------------------------------------------------
+    def test_a_tooltip_appearing_is_changed(self):
+        game = SwitchGame([self.section],
+                          {(450, 800): {"frames": [self.leg2]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(), why="open the tooltip")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["effect"], "changed")
+        self.assertEqual(self.tap_count(game, (450, 800)), 1)
+        self.assertEqual(self.refused(record), [])
+
+    def test_a_tooltip_replaced_by_another_is_changed(self):
+        game = SwitchGame([self.leg2],
+                          {(450, 800): {"frames": [self.myth2]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(),
+                      why="the next card's tooltip")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+        self.assertEqual(self.tap_count(game, (450, 800)), 1)
+
+    def test_a_dropped_tap_fails_with_effect_none_and_is_sent_once(self):
+        game = SwitchGame([self.section], {(450, 800): None})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(), why="a dropped tap")],
+            game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("the tap had no visible effect in [40, 170, 870, 410] "
+                      "within 1.5 s", record["error"])
+        self.assertIn("dropped it", record["error"])
+        self.assertIn("change shows somewhere else", record["error"])
+        self.assertEqual(self.tap_count(game, (450, 800)), 1)
+        self.assertEqual(len(record["results"]), 1)
+        self.assertEqual(record["results"][0]["effect"], "none")
+        refused = self.refused(record)
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(Path(refused[0]["path"]).is_file())
+
+    def test_a_change_outside_the_region_only_is_none(self):
+        after = self.section.copy()
+        after[1000:1060, 100:160] = (0, 0, 255)
+        game = SwitchGame([self.section],
+                          {(450, 800): {"frames": [after]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(),
+                      why="something changed elsewhere")],
+            game)
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["results"][0]["effect"], "none")
+        self.assertIn("no visible effect in [40, 170, 870, 410]", record["error"])
+
+    def test_an_animated_region_is_refused_before_the_tap(self):
+        game = SwitchGame([self.section, self.section, self.leg2])
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(),
+                      why="a region already moving")],
+            game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("animated", record["error"])
+        self.assertIn("framed tighter", record["error"])
+        self.assertEqual(self.tap_count(game, (450, 800)), 0)
+        self.assertEqual(record["results"], [])
+        self.assertEqual(len(self.refused(record)), 1)
+
+    def test_the_tap_checks_use_the_later_frame(self):
+        """The earlier frame is the scrolled list; the later frame has the
+        anchor back at its captured place, and is the one the tap checks."""
+        ref = self.captured(self.section)
+        game = SwitchGame([self.section, self.low, self.section],
+                          {(134, 722): {"frames": [self.leg2]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      expect=self.expect(), why="later frame anchor")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["at"], [134, 722])
+        self.assertEqual(result["moved"], [0, 0])
+        self.assertEqual(result["effect"], "changed")
+        self.assertEqual(self.tap_count(game, (134, 722)), 1)
+        self.assertEqual(self.tap_count(game, (134, 962)), 0)
+
+    # -- relative ----------------------------------------------------------
+    def test_relative_region_follows_the_anchor_and_clamps(self):
+        ref = self.captured(self.section)
+        after = self.low.copy()
+        after[1140:1290, 40:800] = (0, 0, 255)
+        game = SwitchGame([self.low],
+                          {(134, 962): {"frames": [after]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      expect={"changed": [40, 900, 800, 1050], "relative": True},
+                      why="the answer moved with the anchor")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["moved"], [0, 240])
+        self.assertEqual(result["at"], [134, 962])
+        self.assertEqual(result["effect"], "changed")
+        # The same region with 52 % of its shifted area still on screen: the
+        # shifted rect is clamped to y 1340-1600 and accepted.
+        clamped = self.low.copy()
+        clamped[1340:1600, 200:700] = (0, 0, 255)
+        game = SwitchGame([self.low],
+                          {(134, 962): {"frames": [clamped]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      expect={"changed": [200, 1100, 700, 1600], "relative": True},
+                      why="clamped near the bottom")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+
+    def test_relative_region_with_less_than_half_on_screen_is_refused(self):
+        ref = self.captured(self.section)
+        game = SwitchGame([self.low])
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                      expect={"changed": [40, 1400, 800, 1560], "relative": True},
+                      why="the answer would leave the screen")],
+            game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("less than half", record["error"])
+        self.assertIn("on screen", record["error"])
+        self.assertEqual(self.tap_count(game, (134, 962)), 0)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    # -- pacing, settle, no expect ----------------------------------------
+    def test_a_tap_without_expect_is_not_checked(self):
+        game = SwitchGame([self.section], {(450, 800): None})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], why="no expectation")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "not checked")
+
+    def test_a_slow_change_inside_the_timeout_is_changed(self):
+        game = SwitchGame(
+            [self.section],
+            {(450, 800): {"frames": [self.leg2], "after_polls": 5}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(),
+                      why="the tooltip is slow to draw")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+
+    def test_settle_waits_for_two_consecutive_equal_frames(self):
+        game = SwitchGame(
+            [self.section],
+            {(450, 800): {"frames": [self.leg2, self.myth2, self.myth2]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(),
+                      why="the tooltip is still changing")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+        # 3 pre-tap frames on Cards (goto confirm, earlier, later), 3 poll
+        # frames (leg2 changes it, myth2 differs from leg2, second myth2
+        # settles), and 2 frames when the run closes back to the mine.
+        self.assertEqual(game.state_screens, 8)
+
+    def test_a_fade_below_the_count_at_every_step_is_changed(self):
+        """20 more pixels per frame: never 30 between two frames, 200 in all."""
+        fade = []
+        for rows in range(1, 11):
+            img = self.section.copy()
+            img[300:300 + rows, 500:520] = 255 - img[300:300 + rows, 500:520]
+            fade.append(img)
+        self.assertFalse(any(aj._expect_differs(a, b) for a, b in zip(fade, fade[1:])))
+        self.assertTrue(aj._expect_differs(self.section, fade[-1]))
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(), why="a slow fade")],
+            SwitchGame([self.section], {(450, 800): {"frames": fade}}))
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+
+    def test_a_region_still_moving_at_the_timeout_says_so(self):
+        """The tap worked, so the job goes on, but the result carries a warning."""
+        ref = self.captured(self.section)
+        moving = [self.leg2, self.myth2] * 40
+        for step, where in (
+                (self.tap(at=[450, 800], expect=self.expect(), why="a tap"), "results"),
+                ({"type": "tap_seen", "capture": ref, "rect": self.ANCHOR, "why": "a seen tap",
+                  "expect": self.expect()}, "seen_taps")):
+            for frames, settled in ((moving, False), ([self.leg2], None)):
+                with self.subTest(kind=step["type"], settled=settled):
+                    point = (450, 800) if where == "results" else tuple(self.ANCHOR_CENTER)
+                    record = self.run_with([{"type": "goto", "page": "cards"}, step],
+                                           SwitchGame([self.section], {point: {"frames": frames}}))
+                    self.assertEqual(record["status"], "done", record["error"])
+                    self.assertEqual(record[where][0]["effect"], "changed")
+                    self.assertEqual(record[where][0].get("settled"), settled)
+
+    def test_archaeology_popup_opening_is_the_second_input_class(self):
+        game = CountingGame(ARCH, [self.arch, self.arch, self.arch])
+        record = self.run_with(
+            [{"type": "goto", "page": "archaeology"},
+             self.tap(at=[147, 155],
+                      expect={"changed": self.POPUP_RECT},
+                      why="open the stats popup")],
+            game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+        self.assertEqual(self.tap_count(game, (147, 155)), 1)
+
+    def test_acceptance_a_dropped_second_card_stops_before_reading_the_first_again(self):
+        game = SwitchGame([self.section], {
+            tuple(self.CELL_A): {"frames": [self.leg2]},
+            tuple(self.CELL_B): None,
+        })
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=self.CELL_A, expect=self.expect(), why="open card A"),
+             {"type": "read_text", "rect": self.TOOLTIP_READ, "name": "card_a"},
+             self.tap(at=self.CELL_B, expect=self.expect(), why="open card B"),
+             {"type": "read_text", "rect": self.TOOLTIP_READ, "name": "card_b"}],
+            game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("no visible effect", record["error"])
+        self.assertEqual([r["type"] for r in record["results"]],
+                         ["tap", "read_text", "tap"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+        self.assertEqual(record["results"][1]["text"], TOOLTIP_TEXT)
+        self.assertEqual(record["results"][2]["effect"], "none")
+        self.assertEqual(self.tap_count(game, tuple(self.CELL_A)), 1)
+        self.assertEqual(self.tap_count(game, tuple(self.CELL_B)), 1)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    # -- tap_seen ----------------------------------------------------------
+    def test_tap_seen_records_effect_and_keeps_its_keys(self):
+        ref = self.captured(self.section)
+        changed = SwitchGame([self.section],
+                             {(134, 722): {"frames": [self.leg2]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             {"type": "tap_seen", "capture": ref, "rect": self.ANCHOR,
+              "at": self.ANCHOR_CENTER, "why": "the section label",
+              "expect": self.expect()}],
+            changed)
+        self.assertEqual(record["status"], "done", record["error"])
+        entry = record["seen_taps"][0]
+        self.assertEqual(set(entry), {"why", "at", "moved", "score", "effect"})
+        self.assertEqual(entry["effect"], "changed")
+        self.assertEqual(entry["at"], self.ANCHOR_CENTER)
+        unchecked = SwitchGame([self.section])
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             {"type": "tap_seen", "capture": ref, "rect": self.ANCHOR,
+              "at": self.ANCHOR_CENTER, "why": "no expectation"}],
+            unchecked)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["seen_taps"][0]["effect"], "not checked")
+
+    def test_tap_seen_records_none_and_stops_without_retrying(self):
+        ref = self.captured(self.section)
+        game = SwitchGame([self.section], {(134, 722): None})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             {"type": "tap_seen", "capture": ref, "rect": self.ANCHOR,
+              "at": self.ANCHOR_CENTER, "why": "a dropped tap_seen",
+              "expect": self.expect(timeout_s=0.4)}],
+            game)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("within 0.4 s", record["error"])
+        entry = record["seen_taps"][0]
+        self.assertEqual(entry["effect"], "none")
+        self.assertEqual(set(entry), {"why", "at", "moved", "score", "effect"})
+        self.assertEqual(self.tap_count(game, self.ANCHOR_CENTER), 1)
+        self.assertEqual(len(self.refused(record)), 1)
+
+    # -- the colour rule and quiet output ----------------------------------
+    def next_tier(self):
+        """leg2's tooltip with the "1" of leg1's name: neighbours such as rare2
+        and rare3 differ in this one digit (103 px, 0.05 % of the tooltip)."""
+        img = self.leg2.copy()
+        img[208:236, 274:289] = self.leg1[208:236, 304:319]
+        return img
+
+    def test_a_tooltip_that_differs_in_one_digit_is_changed(self):
+        game = SwitchGame([self.leg2], {(450, 800): {"frames": [self.next_tier()]}})
+        record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(at=[450, 800], expect=self.expect(), why="the next tier")], game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["results"][0]["effect"], "changed")
+
+    def test_a_few_stray_pixels_are_not_a_change(self):
+        shown = self.leg2.copy()
+        shown[300:304, 500:505] = 255                      # 20 px
+        self.assertFalse(aj._expect_differs(self.leg2, shown))
+        shown[300:308, 500:505] = 255                      # 40 px
+        self.assertTrue(aj._expect_differs(self.leg2, shown))
+
+    def test_a_tap_is_recorded_when_the_time_runs_out_while_waiting(self):
+        """The tap was sent, so the result must say so."""
+        ref = self.captured(self.section)
+        for step, where in (
+                (self.tap(at=[450, 800], expect=self.expect(), why="a tap"), "results"),
+                ({"type": "tap_seen", "capture": ref, "rect": self.ANCHOR, "why": "a seen tap",
+                  "expect": self.expect()}, "seen_taps")):
+            with self.subTest(kind=step["type"]):
+                with mock.patch.object(aj._Run, "_expect_after", side_effect=aj.JobStop("out of time")):
+                    record = self.run_with([{"type": "goto", "page": "cards"}, step], SwitchGame([self.section]))
+                self.assertEqual(record["status"], "failed")
+                self.assertEqual([r["effect"] for r in record[where]], ["unknown"])
+
+    def test_the_colour_rule_on_the_recorded_frames(self):
+        x1, y1, x2, y2 = self.TOOLTIP_RECT
+
+        def crop(img):
+            return img[y1:y2, x1:x2]
+
+        self.assertTrue(aj._expect_differs(crop(self.leg2), crop(self.myth2)))
+        self.assertTrue(aj._expect_differs(crop(self.leg2), crop(self.leg1)))
+        self.assertTrue(aj._expect_differs(crop(self.leg2), crop(self.section)))
+        self.assertFalse(aj._expect_differs(crop(self.section), crop(self.low)))
+        self.assertFalse(aj._expect_differs(crop(self.leg2), crop(self.leg2)))
+        self.assertEqual(aj.EXPECT_CHANNEL_DIFF, 25)
+        # Red and green with the same grey value: grey comparison sees nothing.
+        import numpy as np
+        before = np.zeros((20, 20, 3), dtype=np.uint8)
+        before[:, :10] = (0, 0, 255)
+        before[:, 10:] = (0, 130, 0)
+        after = before.copy()
+        after[:, :10] = (0, 130, 0)
+        after[:, 10:] = (0, 0, 255)
+        self.assertTrue(np.array_equal(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY),
+                                       cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)))
+        self.assertTrue(aj._expect_differs(before, after))
+
+    def test_quiet_prints_effect_when_checked(self):
+        import contextlib
+        import importlib.util
+        import io
+        spec = importlib.util.spec_from_file_location(
+            "agent_job_cli_expect", Path(__file__).resolve().parent.parent / "tools" / "agent_job.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.print_quiet({"status": "done", "results": [
+                {"type": "tap", "at": [116, 1091], "verified": "patch",
+                 "identity": "position", "effect": "changed"},
+                {"type": "tap", "at": [450, 800], "verified": "page",
+                 "effect": "not checked"},
+                {"type": "tap", "at": [450, 800], "verified": "page",
+                 "effect": "none"},
+                {"type": "tap", "at": [450, 800], "verified": "page",
+                 "effect": "changed", "settled": False},
+            ]})
+        self.assertEqual(out.getvalue().splitlines(),
+                         ["done",
+                          "tap\t116,1091 patch position effect=changed",
+                          "tap\t450,800 page",
+                          "tap\t450,800 page effect=none",
+                          "tap\t450,800 page effect=changed (still changing)"])
+
+    # -- validation --------------------------------------------------------
+    def test_validation_errors_are_named(self):
+        base = [{"type": "goto", "page": "cards"}]
+        cases = [
+            ("expect not an object",
+             base + [self.tap(at=[450, 800], expect=[1])],
+             "expect: expected an object"),
+            ("expect missing changed",
+             base + [self.tap(at=[450, 800], expect={"timeout_s": 1})],
+             r"expect\.changed: required"),
+            ("changed too small",
+             base + [self.tap(at=[450, 800], expect={"changed": [1, 1, 5, 5]})],
+             "at least 8x8"),
+            ("changed too large",
+             base + [self.tap(at=[450, 800], expect={"changed": [0, 0, 900, 1000]})],
+             "at most 300000"),
+            ("changed outside the screen",
+             base + [self.tap(at=[450, 800], expect={"changed": [895, 0, 920, 100]})],
+             "outside the 900x1600 screen"),
+            ("timeout too low",
+             base + [self.tap(at=[450, 800],
+                              expect={"changed": self.TOOLTIP_RECT, "timeout_s": 0.19})],
+             "0.2 to 5.0"),
+            ("timeout too high",
+             base + [self.tap(at=[450, 800],
+                              expect={"changed": self.TOOLTIP_RECT, "timeout_s": 5.1})],
+             "0.2 to 5.0"),
+            ("timeout not a number",
+             base + [self.tap(at=[450, 800],
+                              expect={"changed": self.TOOLTIP_RECT, "timeout_s": "1"})],
+             "expected a number"),
+            ("relative not a boolean",
+             base + [self.tap(at=[450, 800],
+                              expect={"changed": self.TOOLTIP_RECT, "relative": "yes"})],
+             "expected true or false"),
+            ("relative without an anchor",
+             base + [self.tap(capture="c", at=[450, 800],
+                              expect={"changed": self.TOOLTIP_RECT, "relative": True})],
+             "only for a `tap` with an `anchor`"),
+            ("relative on tap_seen",
+             base + [{"type": "tap_seen", "capture": "c", "rect": self.ANCHOR,
+                      "at": self.ANCHOR_CENTER, "why": "x",
+                      "expect": {"changed": self.TOOLTIP_RECT, "relative": True}}],
+             "only for a `tap` with an `anchor`"),
+            ("unknown key in expect",
+             base + [self.tap(at=[450, 800],
+                              expect={"changed": self.TOOLTIP_RECT, "junk": 1})],
+             r"unknown key\(s\): junk"),
+        ]
+        for label, steps, pattern in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    aj.validate({"by": "a", "why": "b", "steps": steps})
+
+    def test_expect_defaults_and_regions_only_look(self):
+        job = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "cards"},
+            self.tap(at=[450, 800], expect={"changed": self.TOOLTIP_RECT})]})
+        self.assertEqual(job["steps"][1]["expect"],
+                         {"changed": self.TOOLTIP_RECT, "timeout_s": 1.5, "relative": False})
+        job = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "cards"},
+            self.tap(anchor={"capture": "c", "rect": self.ANCHOR},
+                     expect={"changed": self.TOOLTIP_RECT, "relative": True})]})
+        self.assertTrue(job["steps"][1]["expect"]["relative"])
+        job = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "cards"},
+            {"type": "tap_seen", "capture": "c", "rect": self.ANCHOR,
+             "at": self.ANCHOR_CENTER, "why": "x",
+             "expect": {"changed": self.TOOLTIP_RECT}}]})
+        self.assertEqual(job["steps"][1]["expect"]["timeout_s"], 1.5)
+        # The watched region may overlap a no-tap box or a locked body: it only looks.
+        aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "cards"},
+            self.tap(at=[450, 800], expect={"changed": [0, 100, 900, 180]})]})
+        aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "archaeology"},
+            self.tap(at=[450, 150], expect={"changed": [660, 700, 780, 760]})]})
+
+    def test_expect_timeouts_count_towards_max_s(self):
+        with self.assertRaisesRegex(ValueError, "add up to 2.5s, more than max_s 2s"):
+            aj.validate({"by": "a", "why": "b", "max_s": 2, "steps": [
+                {"type": "goto", "page": "cards"},
+                self.tap(at=[450, 800], expect=self.expect()),
+                {"type": "wait", "seconds": 1.0}]})
+        aj.validate({"by": "a", "why": "b", "max_s": 2.5, "steps": [
+            {"type": "goto", "page": "cards"},
+            self.tap(at=[450, 800], expect=self.expect()),
+            {"type": "wait", "seconds": 1.0}]})
+        with self.assertRaisesRegex(ValueError, "add up to 1.5s, more than max_s 1s"):
+            aj.validate({"by": "a", "why": "b", "max_s": 1, "steps": [
+                {"type": "goto", "page": "cards"},
+                {"type": "tap_seen", "capture": "c", "rect": self.ANCHOR,
+                 "at": self.ANCHOR_CENTER, "why": "x",
+                 "expect": {"changed": self.TOOLTIP_RECT}}]})
 
 
 class ReadText(JobTestCase):
@@ -1548,6 +2113,90 @@ class ReadTextValidation(unittest.TestCase):
                            "font": "medium"}])
 
 
+class CaptureRect(JobTestCase):
+    """`capture` with a rect keeps only that part of a fresh frame (4.4)."""
+
+    RECT = [700, 300, 800, 350]          # inside the Archaeology no-tap column
+
+    def run_capture(self, steps, frames=None, state=ARCH):
+        self.queue(steps)
+        game = CountingGame(state, frames or [frame(ARCH)])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            record = self.run_job(game)
+        return record, game
+
+    def test_a_rect_saves_only_that_part_and_records_it(self):
+        record, game = self.run_capture([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "price", "rect": self.RECT}])
+        self.assertEqual(record["status"], "done", record["error"])
+        kept = record["captures"][0]
+        self.assertEqual(kept["name"], "price")
+        self.assertEqual(kept["rect"], self.RECT)
+        self.assertEqual(cv2.imread(kept["path"]).shape[:2], (50, 100))
+        self.assertEqual(game.taps[0], (450, 1508))
+        self.assertTrue(any(abs(x - 167) <= 45 and abs(y - 700) <= 45
+                            for x, y in game.taps))
+
+    def test_without_a_rect_nothing_changes(self):
+        record, _game = self.run_capture([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "full"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        kept = record["captures"][0]
+        self.assertNotIn("rect", kept)
+        self.assertEqual(cv2.imread(kept["path"]).shape[:2], (1600, 900))
+
+    def test_a_capture_may_be_named_by_file_only_with_its_job(self):
+        self.assertEqual(aj._capture_ref("1226-1539-fac/05_cards.png", "capture"),
+                         "1226-1539-fac/05_cards.png")
+        for bad in ("05_cards.png", "1226-1539-fac/cards.png", "1226-1539-fac/05_cards.jpg",
+                    "1226-1539-fac/../05_cards.png", "1226-1539-fac/05_...png",
+                    "1226-1539-fac/05_a.b.png", "../05_cards.png"):
+            with self.subTest(ref=bad), self.assertRaises(ValueError):
+                aj._capture_ref(bad, "capture")
+
+    def test_capture_rect_uses_read_rect_limits_and_ignores_no_tap_boxes(self):
+        checked = aj.validate({"by": "a", "why": "b", "steps": [
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "price", "rect": self.RECT},
+            {"type": "capture", "junk": "ignored"}]})
+        self.assertEqual(checked["steps"][1]["rect"], self.RECT)
+        self.assertEqual(checked["steps"][2]["name"], "archaeology")
+        for rect in ([10, 10, 17, 20], [0, 0, 900, 400], [0, 0, 901, 100],
+                     [850, 1500, 910, 1550], [10.5, 10, 50, 50],
+                     [10, 10, 50], [10, 10, 50, 50.0]):
+            with self.assertRaises(ValueError, msg=rect) as ctx:
+                aj.validate({"by": "a", "why": "b", "steps": [
+                    {"type": "capture", "rect": rect}]})
+            self.assertIn("steps[0].rect", str(ctx.exception))
+
+    def test_a_cropped_capture_is_no_source_frame_and_a_later_full_one_is(self):
+        record, game = self.run_capture([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "part", "rect": self.RECT},
+            {"type": "tap_seen", "capture": "part", "rect": [130, 1415, 320, 1475],
+             "why": "the tab strip"}])
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("only the part a read_text or capture step saved", record["error"])
+        # The full capture with the same name wins over the earlier crop: the
+        # `full_frame` lookup skips crops, as it does for read_text.
+        self.queue([
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "same", "rect": self.RECT},
+            {"type": "capture", "name": "same"},
+            {"type": "tap_seen", "capture": "same", "rect": [130, 1415, 320, 1475],
+             "why": "the tab strip"}])
+        game = CountingGame(ARCH, [frame(ARCH)])
+        with mock.patch("core.digit_reader.read_int", return_value=None):
+            record = self.run_job(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(len(record["seen_taps"]), 1)
+        self.assertEqual(len(record["captures"]), 2)
+        self.assertIn("rect", record["captures"][0])
+        self.assertNotIn("rect", record["captures"][1])
+
+
 class Gems(JobTestCase):
     def test_the_gem_count_is_recorded_around_the_job(self):
         self.queue([{"type": "capture", "name": "mine"}])
@@ -1635,6 +2284,30 @@ class Store(JobTestCase):
         self.assertEqual(first["id"], again["id"])
         self.assertEqual(queue_run.call_count, 1)
 
+    def test_an_id_of_a_different_job_is_refused(self):
+        """Two random ids can match; the second agent must not get the first
+        one's result. Before and after a restart."""
+        first = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        other = {"by": "a", "why": "b", "steps": [{"type": "capture", "name": "mine"}]}
+        with mock.patch.object(aj, "_queue_run") as queue_run:
+            aj.submit(first, "1225-0951-k3f")
+            with self.assertRaisesRegex(ValueError, "belongs to a different job"):
+                aj.submit(other, "1225-0951-k3f")
+            aj._jobs.clear()                                # as after a restart
+            with self.assertRaisesRegex(ValueError, "belongs to a different job"):
+                aj.submit(other, "1225-0951-k3f")
+            self.assertEqual(aj.submit(first, "1225-0951-k3f")["id"], "1225-0951-k3f")
+        self.assertEqual(queue_run.call_count, 1)
+
+    def test_an_id_the_bot_makes_is_never_one_in_use(self):
+        job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
+        made = ["1225-0951-aaa", "1225-0951-aaa", "1225-0951-bbb", "1225-0951-bbb", "1225-0951-ccc"]
+        with mock.patch.object(aj, "_queue_run"), mock.patch.object(aj, "new_id", side_effect=made):
+            self.assertEqual(aj.submit(job)["id"], "1225-0951-aaa")
+            self.assertEqual(aj.submit(job)["id"], "1225-0951-bbb")
+            aj._jobs.clear()                                # only the folder is left
+            self.assertEqual(aj.submit(job)["id"], "1225-0951-ccc")
+
     def test_too_many_waiting_jobs_are_refused(self):
         job = {"by": "a", "why": "b", "steps": [{"type": "capture"}]}
         with mock.patch.object(aj, "_queue_run"):
@@ -1680,7 +2353,7 @@ class Store(JobTestCase):
     def test_the_same_id_after_a_restart_answers_and_does_not_run_again(self):
         job_id = self.queue([{"type": "capture", "name": "mine"}])
         self.run_job(FakeGame())
-        job = {"by": "test", "why": "a test", "steps": [{"type": "capture"}]}
+        job = {"by": "test", "why": "a test", "steps": [{"type": "capture", "name": "mine"}]}
         with mock.patch.object(aj, "_jobs", {}), mock.patch.object(aj, "_queue_run") as queue_run:
             again = aj.submit(job, job_id)
         self.assertEqual(again["status"], "done")
@@ -1877,6 +2550,112 @@ class Cli(unittest.TestCase):
         code, _out, _err = self.run_cli("run", handle.name)
         self.assertEqual(code, 0)
         self.assertIn(("GET", "/api/agent_jobs/1225-0951-own?wait=0"), type(self).seen)
+
+    def test_run_dry_run_prints_the_answer_and_never_submits(self):
+        answer = {"ok": True, "op": "dry_run", "valid": True, "problems": [],
+                  "warnings": [{"step": None, "text": "the job's own waits add up to 0.0s"}],
+                  "unchecked": [{"step": 3, "text": "made by this job at step 2"}]}
+        type(self).answers = {"/api/agent_jobs/probe": (200, answer)}
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--dry-run", "--why", "check it",
+            "--step", '{"type": "goto", "page": "archaeology"}')
+        self.assertEqual(code, 0, err)
+        got = json.loads(out)
+        self.assertNotIn("ok", got)
+        self.assertEqual(got["valid"], True)
+        self.assertEqual(got["unchecked"], answer["unchecked"])
+        sent = json.loads(type(self).bodies[-1][2])
+        self.assertEqual(sent["op"], "dry_run")
+        self.assertEqual(sent["job"]["steps"], [{"type": "goto", "page": "archaeology"}])
+        self.assertEqual(sent["job"]["why"], "check it")
+        self.assertNotIn("id", sent["job"])
+        self.assertEqual([path for _method, path in type(self).seen],
+                         ["/api/agent_jobs/probe"])
+
+    def test_run_dry_run_problems_exit_two_with_the_json(self):
+        answer = {"ok": True, "op": "dry_run", "valid": False,
+                  "problems": [{"step": 2, "text": "anchor is covered or not unique: "
+                                                   "matches 1.00 and 0.98 (margin 0.05)"}],
+                  "warnings": [], "unchecked": []}
+        type(self).answers = {"/api/agent_jobs/probe": (200, answer)}
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--dry-run", "--step", '{"type": "goto", "page": "cards"}')
+        self.assertEqual(code, 2)
+        self.assertEqual(err, "")
+        got = json.loads(out)
+        self.assertEqual(got["problems"], answer["problems"])
+        self.assertNotIn("ok", got)
+        self.assertEqual([path for _method, path in type(self).seen],
+                         ["/api/agent_jobs/probe"])
+
+    def test_run_dry_run_accepts_a_file_and_drops_its_id(self):
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+        answer = {"ok": True, "op": "dry_run", "valid": True, "problems": [],
+                  "warnings": [], "unchecked": []}
+        type(self).answers = {"/api/agent_jobs/probe": (200, answer)}
+        type(self).seen, type(self).bodies = [], []
+        with _tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"id": "1225-0951-own", "steps": [
+                {"type": "goto", "page": "archaeology"}]}, handle)
+        self.addCleanup(_Path(handle.name).unlink)
+        code, out, err = self.run_cli("run", handle.name, "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(json.loads(out)["valid"])
+        sent = json.loads(type(self).bodies[-1][2])
+        self.assertNotIn("id", sent["job"])
+        self.assertEqual(sent["job"]["by"], "agent:" + os.environ.get("USER", "cli"))
+        self.assertTrue(sent["job"]["why"])
+
+    def test_run_dry_run_and_print_together_is_an_error(self):
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--dry-run", "--print", "--step",
+            '{"type": "goto", "page": "archaeology"}')
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("--dry-run and --print", err)
+        self.assertEqual(type(self).seen, [])
+        self.assertEqual(type(self).bodies, [])
+
+    def test_run_print_shows_the_job_without_contacting_the_bot(self):
+        type(self).seen, type(self).bodies = [], []
+        code, out, err = self.run_cli(
+            "run", "--print", "--step", '{"type": "goto", "page": "archaeology"}')
+        self.assertEqual(code, 0, err)
+        got = json.loads(out)
+        self.assertEqual(got["steps"], [{"type": "goto", "page": "archaeology"}])
+        self.assertEqual(type(self).seen, [])
+
+    def test_an_old_bot_without_the_dry_run_op_exits_four_and_says_restart(self):
+        for status, body in (
+                (404, {"error": "not found"}),
+                (405, {"error": "method not allowed"}),
+                (400, {"ok": False,
+                       "error": "op: expected 'read', 'find', 'unknown' or 'crop'"})):
+            type(self).answers = {"/api/agent_jobs/probe": (status, body)}
+            type(self).seen, type(self).bodies = [], []
+            code, out, err = self.run_cli(
+                "run", "--dry-run", "--step", '{"type": "goto", "page": "archaeology"}')
+            self.assertEqual(code, 4, (status, body))
+            self.assertEqual(out, "")
+            self.assertIn("dry_run", err)
+            self.assertIn("restart", err)
+            self.assertEqual([path for _method, path in type(self).seen],
+                             ["/api/agent_jobs/probe"])
+
+    def test_run_dry_run_server_error_exits_four(self):
+        for status in (500, 503):
+            type(self).answers = {"/api/agent_jobs/probe": (
+                status, {"ok": False, "error": "boom or busy"})}
+            code, out, err = self.run_cli(
+                "run", "--dry-run", "--step", '{"type": "goto", "page": "archaeology"}')
+            self.assertEqual(code, 4, status)
+            self.assertEqual(out, "")
+            self.assertIn("answered with an error", err)
+            self.assertIn("boom or busy", err)
 
     def test_a_bot_that_does_not_answer_exits_four(self):
         import io as _io
