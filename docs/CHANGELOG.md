@@ -63,7 +63,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   and the live bot/dashboard; no live controls were touched. Draft edits are
   kept on a clean refresh and discarded on a stale 409; closing an open row
   discards its unsaved draft. No local `config/user_*.json` changes.
-||||||| merged common ancestors
 ### Grainbow hunting and the farm pulse are gone from the policy (PR 1, policy side)
 
 - Problem: `docs/COMBO_ROWS_PLAN.md` (owner 2026-12-27) replaces the suit
