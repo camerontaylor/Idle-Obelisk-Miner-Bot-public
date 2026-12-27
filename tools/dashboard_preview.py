@@ -151,6 +151,254 @@ def _seed_resources(state, now):
         metrics.record(key, value, ts=now - 95, log=False)
 
 
+# ============ BOMBS & DRONES (preview fake API) ============
+
+PREVIEW_COMBO_BOMBS = [
+    {"id": "plenty", "label": "Bomb of Plenty", "icon": "bomb_plenty"},
+    {"id": "exp", "label": "Exp Bomb", "icon": "bomb_exp"},
+    {"id": "mega", "label": "Megabomb", "icon": "bomb_mega"},
+    {"id": "infinity", "label": "Infinity Bomb", "icon": "bomb_infinity"},
+    {"id": "transmuter", "label": "Transmuter Bomb", "icon": "bomb_transmuter"},
+    {"id": "veinmorph", "label": "Veinmorpher Bomb", "icon": "bomb_veinmorph"},
+]
+PREVIEW_COMBO_SUITS = [
+    {"id": "bombbear", "label": "Bomb Bear"},
+    {"id": "chain", "label": "Chain Bomber"},
+    {"id": "midas", "label": "Midas"},
+    {"id": "frogger", "label": "Frogger"},
+    {"id": "veinseeker", "label": "Veinseeker"},
+    {"id": "starburst", "label": "Starburst"},
+    {"id": "elixir", "label": "Elixir"},
+    {"id": "void", "label": "Void"},
+    {"id": "angler", "label": "Angler"},
+    {"id": "prism", "label": "Prism"},
+    {"id": "minotaur", "label": "Minotaur"},
+]
+PREVIEW_COMBO_ROWS = [("star", "Star floor"), ("target_ore", "Target ore"),
+                      ("target_veins", "Target veins"), ("other", "Everything else")]
+PREVIEW_COMBO_ROW_IDS = tuple(row_id for row_id, _label in PREVIEW_COMBO_ROWS)
+PREVIEW_COMBO_BOMB_IDS = {b["id"] for b in PREVIEW_COMBO_BOMBS}
+PREVIEW_COMBO_SUIT_IDS = {s["id"] for s in PREVIEW_COMBO_SUITS}
+PREVIEW_COMBO_CLICKS_MAX = 12
+PREVIEW_COMBO_MAX_SUITS = 3
+PREVIEW_COMBO_MAX_STEPS = 8
+
+
+def _preview_combo_row(auto="plenty", pulse="transmuter", clicks=0,
+                       drones=("elixir", "bombbear", "void"), steps=None):
+    return {"auto": auto, "pulse": pulse, "extra": {"clicks": clicks},
+            "drones": copy.deepcopy(drones if isinstance(drones, str) else list(drones)),
+            "steps": copy.deepcopy(list(steps or []))}
+
+
+def _preview_combo_error(value):
+    """The same shape the real API checks (11.3): strict, plain text."""
+    if not isinstance(value, dict):
+        return "value: expected an object"
+    allowed = {"auto", "pulse", "extra", "drones", "steps"}
+    unknown = sorted(set(value) - allowed)
+    if unknown:
+        return f"unknown key '{unknown[0]}'"
+    for part in ("auto", "pulse", "extra", "drones"):
+        if part not in value:
+            return f"{part}: missing"
+    if value["auto"] not in PREVIEW_COMBO_BOMB_IDS:
+        return "auto: unknown bomb"
+    if value["pulse"] not in ("transmuter", "off"):
+        return "pulse: expected 'transmuter' or 'off'"
+    extra = value["extra"]
+    if not isinstance(extra, dict) or set(extra) != {"clicks"}:
+        return "extra: expected {\"clicks\": n}"
+    clicks = extra["clicks"]
+    if isinstance(clicks, bool) or not isinstance(clicks, int) or not 0 <= clicks <= PREVIEW_COMBO_CLICKS_MAX:
+        return f"extra: clicks must be a whole number from 0 to {PREVIEW_COMBO_CLICKS_MAX}"
+    error = _preview_combo_drones(value["drones"], "drones")
+    if error:
+        return error
+    steps = value.get("steps", [])
+    if not isinstance(steps, list) or len(steps) > PREVIEW_COMBO_MAX_STEPS:
+        return f"steps: at most {PREVIEW_COMBO_MAX_STEPS}"
+    seen = set()
+    step_allowed = {"from", "auto", "pulse", "extra", "drones"}
+    for step in steps:
+        if not isinstance(step, dict):
+            return "steps: expected objects"
+        extra_keys = sorted(set(step) - step_allowed)
+        if extra_keys:
+            return f"step: unknown key '{extra_keys[0]}'"
+        floor = step.get("from")
+        if isinstance(floor, bool) or not isinstance(floor, int) or not 1 <= floor <= 999:
+            return "step: from must be a whole floor from 1 to 999"
+        if floor in seen:
+            return f"step: floor {floor} is used twice"
+        seen.add(floor)
+        parts = set(step) - {"from"}
+        if not parts:
+            return f"step {floor}: changes nothing"
+        if "auto" in step and step["auto"] not in PREVIEW_COMBO_BOMB_IDS:
+            return f"step {floor}: unknown bomb"
+        if "pulse" in step and step["pulse"] not in ("transmuter", "off"):
+            return f"step {floor}: pulse must be transmuter or off"
+        if "extra" in step:
+            extra = step["extra"]
+            if not isinstance(extra, dict) or set(extra) != {"clicks"}:
+                return f"step {floor}: extra expects clicks"
+            clicks = extra["clicks"]
+            if isinstance(clicks, bool) or not isinstance(clicks, int) or not 0 <= clicks <= PREVIEW_COMBO_CLICKS_MAX:
+                return f"step {floor}: clicks must be a whole number from 0 to {PREVIEW_COMBO_CLICKS_MAX}"
+        if "drones" in step:
+            error = _preview_combo_drones(step["drones"], f"step {floor} drones")
+            if error:
+                return error
+    return None
+
+
+def _preview_combo_drones(value, where):
+    if value == "leave":
+        return None
+    if not isinstance(value, list) or not 1 <= len(value) <= PREVIEW_COMBO_MAX_SUITS:
+        return f"{where}: choose 1 to {PREVIEW_COMBO_MAX_SUITS} drones or 'leave'"
+    if len(set(value)) != len(value):
+        return f"{where}: each drone can be chosen once"
+    if any(not isinstance(name, str) or name not in PREVIEW_COMBO_SUIT_IDS for name in value):
+        return f"{where}: unknown suit"
+    return None
+
+
+def install_preview_combos(webapp, strategy_store):
+    """A stateful fake /api/combos so the Home card can be used in the preview."""
+    from flask import jsonify, request
+    star = _preview_combo_row(drones=("elixir", "bombbear", "starburst"))
+    target_ore = _preview_combo_row(drones=("elixir", "bombbear", "void"))
+    target_veins = _preview_combo_row(auto="veinmorph", drones=("veinseeker", "void", "elixir"))
+    other_default = _preview_combo_row()
+    other_value = _preview_combo_row(steps=[{"from": 43, "extra": {"clicks": 4}}])
+    preset_values = {"star": star, "target_ore": target_ore,
+                     "target_veins": target_veins, "other": other_default}
+    rows = {"star": copy.deepcopy(star), "target_ore": copy.deepcopy(target_ore),
+            "target_veins": copy.deepcopy(target_veins), "other": copy.deepcopy(other_value)}
+    previous = {"other": copy.deepcopy(other_default)}
+    saved = [{"name": "Star hold", "value": copy.deepcopy(star)},
+             {"name": "Vein farm", "value": copy.deepcopy(target_veins)}]
+
+    def active_preset():
+        try:
+            return strategy_store.payload().get("active", "deep")
+        except Exception:
+            return "deep"
+
+    def drones_record():
+        try:
+            return strategy_store.current().drones
+        except Exception:
+            return None
+
+    def payload():
+        record = drones_record()
+        switching = bool(record.switching) if record else True
+        pause = max(0, int(record.pause_below_floor)) if record else 55
+        rows_out = []
+        for row_id, label in PREVIEW_COMBO_ROWS:
+            value = copy.deepcopy(rows[row_id])
+            preset_value = copy.deepcopy(preset_values[row_id])
+            rows_out.append({
+                "id": row_id, "label": label, "value": value, "preset_value": preset_value,
+                "changed": value != preset_value,
+                "previous": copy.deepcopy(previous[row_id]) if previous.get(row_id) is not None else None,
+            })
+        status = ("Elixir + Bomb Bear + Void (drone swapping on)" if switching
+                  else "suits left as they are (drone swapping off)")
+        return {
+            "ok": True, "actuate": True, "preset": active_preset(),
+            "bombs": copy.deepcopy(PREVIEW_COMBO_BOMBS), "suits": copy.deepcopy(PREVIEW_COMBO_SUITS),
+            "pulses": ["transmuter", "off"], "clicks_max": PREVIEW_COMBO_CLICKS_MAX,
+            "max_suits": PREVIEW_COMBO_MAX_SUITS, "max_steps": PREVIEW_COMBO_MAX_STEPS,
+            "rows": rows_out, "saved": copy.deepcopy(saved),
+            "now": {"row": "other", "floor": 71, "exact": True, "auto": "plenty",
+                    "pulse": True, "clicks": 4, "backup": False,
+                    "drones": ["elixir", "bombbear", "void"], "suit_status": status,
+                    "why": "other row at floor 71: Plenty, Transmuter pulse, 4 clicks"},
+            "vein_last_floor": 78, "drone_pause_below": pause, "switching": switching,
+        }
+
+    def body_or_error():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return None, (jsonify({"ok": False, "error": "expected a JSON object"}), 400)
+        return body, None
+
+    def stale_error(body, active):
+        if body.get("preset") == active:
+            return None
+        return (jsonify({"ok": False, "stale": True,
+                         "error": f"the active preset is '{active}', not "
+                                  f"'{body.get('preset')}'; reload the card"}), 409)
+
+    @webapp.app.route("/api/combos", methods=["GET", "DELETE"])
+    def preview_combos():
+        if request.method == "GET":
+            return jsonify(payload())
+        body, error = body_or_error()
+        if error:
+            return error
+        active = active_preset()
+        stale = stale_error(body, active)
+        if stale:
+            return stale
+        for row_id in PREVIEW_COMBO_ROW_IDS:
+            previous[row_id] = copy.deepcopy(rows[row_id])
+            rows[row_id] = copy.deepcopy(preset_values[row_id])
+        return jsonify(payload())
+
+    @webapp.app.route("/api/combos/<row_id>", methods=["PUT", "DELETE"])
+    def preview_combos_row(row_id):
+        if row_id not in PREVIEW_COMBO_ROW_IDS:
+            return jsonify({"ok": False, "error": f"unknown row '{row_id}'"}), 404
+        body, error = body_or_error()
+        if error:
+            return error
+        active = active_preset()
+        stale = stale_error(body, active)
+        if stale:
+            return stale
+        if request.method == "PUT":
+            value = body.get("value")
+            invalid = _preview_combo_error(value)
+            if invalid:
+                return jsonify({"ok": False, "error": invalid}), 400
+            previous[row_id] = copy.deepcopy(rows[row_id])
+            rows[row_id] = copy.deepcopy(value)
+        else:
+            previous[row_id] = copy.deepcopy(rows[row_id])
+            rows[row_id] = copy.deepcopy(preset_values[row_id])
+        return jsonify(payload())
+
+    @webapp.app.route("/api/combos/saved/<path:name>", methods=["PUT", "DELETE"])
+    def preview_combos_saved(name):
+        existing = next((index for index, item in enumerate(saved) if item["name"] == name), None)
+        if request.method == "PUT":
+            body, error = body_or_error()
+            if error:
+                return error
+            if not 1 <= len(name) <= 40:
+                return jsonify({"ok": False, "error": "a combo name needs 1 to 40 characters"}), 400
+            value = body.get("value")
+            invalid = _preview_combo_error(value)
+            if invalid:
+                return jsonify({"ok": False, "error": invalid}), 400
+            if existing is None:
+                if len(saved) >= 20:
+                    return jsonify({"ok": False, "error": "at most 20 saved combos"}), 400
+                saved.append({"name": name, "value": copy.deepcopy(value)})
+            else:
+                saved[existing] = {"name": name, "value": copy.deepcopy(value)}
+            return jsonify(payload())
+        if existing is None:
+            return jsonify({"ok": False, "error": f"no saved combo '{name}'"}), 404
+        saved.pop(existing)
+        return jsonify(payload())
+
+
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
@@ -228,6 +476,7 @@ def main():
         if source.exists():
             shutil.copy(source, target)
     _seed_resources(state, time.time())
+    install_preview_combos(webapp, strategy_store)
 
     webapp.build_state_dict = lambda: json.loads(json.dumps(state))
     webapp.app.config["TEMPLATES_AUTO_RELOAD"] = True

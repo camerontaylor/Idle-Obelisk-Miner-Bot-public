@@ -72,6 +72,19 @@
     </div>
   </div>
 
+  <!-- BOMBS & DRONES: one combo per situation (dashboard-combos.js) -->
+  <div class="card" id="card-combos">
+    <div class="card-hdr" onclick="toggleCard('combos')">
+      <div class="card-title">Bombs &amp; drones <span class="why-sub">bombs and drones per situation</span></div>
+      <span class="card-toggle" id="tog-combos">&#x2212;</span>
+    </div>
+    <div class="card-body" id="body-combos">
+      <div id="combo-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div id="combo-rows"></div>
+      <div id="combo-saved"></div>
+    </div>
+  </div>
+
   <!-- RUN SETTINGS: targets, modes and priorities, applied live (dashboard-run.js) -->
   <div class="card" id="card-run">
     <div class="card-hdr" onclick="toggleCard('run')">
@@ -399,6 +412,7 @@
 <script src="/static/js/dashboard-settings.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-run.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-strategy.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-combos.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-targets.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
