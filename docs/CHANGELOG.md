@@ -31,7 +31,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_policy_chain_drones`; real mouse and key events on
   `tools/dashboard_preview.py` at 390 px (save, undo, reset all and undo), and
   layout at 320, 390, 844x390 and 1280 px.
-- Not verified: a real phone, and the live bot (not deployed with this entry).
+- Deployed to `runtime` 2026-12-28 01:55 (`16034d3a`); rows and saved combos
+  identical before and after.
+- After the crq and CodeRabbit review: Undo goes back to the server's
+  `previous` value (two quick saves), stops when a row was saved elsewhere
+  meanwhile and runs once on a double tap; with all 8 floors in use a setting
+  can still change at one of them.
+- Not verified: a real phone.
 
 ### Every combo row's default clicks
 

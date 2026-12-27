@@ -32,7 +32,7 @@ let cboSavedError = '';
 let cboLoadError = '';
 let cboPresetNotice = '', cboDropping = false;
 let cboSaving = 0, cboSwitchBusy = false, cboPointerDown = false;
-let cboIdSeq = 0;
+let cboIdSeq = 0, cboUndoBusy = false;
 let cboLast = Promise.resolve();    /* changes are sent one after the other */
 
 /* ---------- small helpers ---------- */
@@ -286,6 +286,15 @@ function comboNewStepFloor(steps, nowFloor){
   for (let floor = 1; floor <= 999; floor++) if (!used.has(floor)) return floor;
   return 1;
 }
+/* The floor a new change of `part` starts at, or null when none is left: with
+   every step in use, a floor another part already changes at still counts. */
+function comboAddFloor(draft, part, nowFloor, maxSteps){
+  const merged = comboMergeSteps(draft.steps);
+  if (merged.length < maxSteps) return comboNewStepFloor(draft.steps.filter(step => comboHas(step, part)), nowFloor);
+  const free = merged.filter(step => step.from !== null && !comboHas(step, part)).map(step => step.from);
+  if (!free.length) return null;
+  return free.includes(nowFloor) ? nowFloor : free[0];
+}
 /* One tap on a drone: take it off, or put it on while there is a free slot.
    None picked is the API's "leave": the suits stay as they are. */
 function comboToggleDrone(drones, suitId, maxSuits){
@@ -434,7 +443,7 @@ function cboPartControl(part, rowId, stepKey, value, readonly){
 function cboPartHtml(rowId, draft, part, readonly){
   const label = COMBO_PART_LABELS[part], line = part === 'pulse' || part === 'extra';
   const steps = draft.steps.filter(step => comboHas(step, part));
-  const full = comboMergeSteps(draft.steps).length >= cboMaxSteps();
+  const full = comboAddFloor(draft, part, null, cboMaxSteps()) === null;
   const floors = steps.map(step => {
     const key = String(step._id);
     return `<div class="cbo-floor-change${line ? ' cbo-line' : ''}">
@@ -459,13 +468,14 @@ function cboWarningsHtml(rowId, draft){
     .map(text => `<p class="cbo-warn">${esc(text)}</p>`).join('');
 }
 /* The Undo of a saved change, while the rows still are what it left behind. */
-function cboUndoFor(at){
-  if (!cboUndo || cboUndo.at !== at || !comboData || comboData.preset !== cboUndo.preset) return null;
-  const valid = cboUndo.items.length && cboUndo.items.every(item => {
+function cboUndoValid(undo){
+  return !!comboData && comboData.preset === undo.preset && undo.items.every(item => {
     const row = cboRow(item.id);
     return row && comboSame(comboComparable(row.value), comboComparable(item.after));
   });
-  return valid ? cboUndo : null;
+}
+function cboUndoFor(at){
+  return cboUndo && cboUndo.at === at && cboUndo.items.length && cboUndoValid(cboUndo) ? cboUndo : null;
 }
 function cboUndoHtml(at){
   const undo = comboData.actuate ? cboUndoFor(at) : null;
@@ -740,15 +750,23 @@ function cboRefreshActions(id){
   if (actions && actions.cboHtml !== html){ actions.innerHTML = html; actions.cboHtml = html; }
   if (warnings) warnings.innerHTML = cboWarningsHtml(id, cboDrafts[id]);
 }
-/* Remember what a change replaced. */
-function cboKeepUndo(at, text, preset, before){
-  const items = before.map(item => ({id: item.id, before: item.value, after: comboClone((cboRow(item.id) || {}).value || null)}))
-    .filter(item => item.after && !comboSame(comboComparable(item.before), comboComparable(item.after)));
+/* Remember what an answered change replaced. `shown` are the rows of the card
+   just before the answer; the value to go back to is the server's own
+   `previous`, which is right also after two quick saves or an edit elsewhere. */
+function cboKeepUndo(at, text, preset, shown){
+  const items = [];
+  for (const old of shown){
+    const row = cboRow(old.id);
+    if (!row || (at !== 'all' && at !== old.id)) continue;
+    if (comboSame(comboComparable(old.value), comboComparable(row.value))) continue;
+    items.push({id: old.id, before: comboClone(row.previous || old.value), after: comboClone(row.value)});
+  }
   cboUndo = items.length ? {at, text, preset, items} : null;
 }
 function cboUndoRun(){
   const undo = cboUndo && cboUndoFor(cboUndo.at);
-  if (!undo || !comboData.actuate) return Promise.resolve(false);
+  if (!undo || cboUndoBusy || !comboData.actuate) return Promise.resolve(false);
+  cboUndoBusy = true;
   const next = () => {
     const item = undo.items[0];
     if (!item){
@@ -769,6 +787,11 @@ function cboUndoRun(){
         }
         undo.items.shift();
         cboSetData(data);
+        if (!cboUndoValid(undo)){          /* saved elsewhere meanwhile: that edit wins */
+          cboRedraw();
+          showToast('Undo stopped: a row was changed elsewhere.', true);
+          return false;
+        }
         return next();
       });
   };
@@ -776,7 +799,7 @@ function cboUndoRun(){
     cboRedraw();
     showToast(`Not undone: ${error && error.message || error}`, true);
     return false;
-  });
+  }).finally(() => { cboUndoBusy = false; });
 }
 function cboSaveRow(rowId){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
@@ -791,7 +814,6 @@ function cboSaveRow(rowId){
     return Promise.resolve(false);
   }
   delete cboErrors[rowId];
-  const before = [{id: rowId, value: comboClone(row.value)}];
   return cboRequest('PUT', '/api/combos/' + encodeURIComponent(rowId), {preset: sentPreset, value: built.value})
     .then(reply => {
       if (cboStale(reply)){
@@ -804,6 +826,7 @@ function cboSaveRow(rowId){
         cboRedraw();
         return false;
       }
+      const shown = comboData.rows;
       const presetChanged = !!(comboData && data && comboData.preset != null &&
         data.preset != null && comboData.preset !== data.preset);
       const current = cboDrafts[rowId];
@@ -820,7 +843,7 @@ function cboSaveRow(rowId){
         delete cboErrors[rowId];
         cboSetData(data);
       }
-      cboKeepUndo(rowId, 'Saved.', data.preset, presetChanged ? [] : before);
+      cboKeepUndo(rowId, 'Saved.', data.preset, presetChanged ? [] : shown);
       cboRedraw();
       showToast(`${row.label}: saved`);
       return true;
@@ -836,7 +859,6 @@ function cboDeleteRow(rowId){
   if (!row) return Promise.resolve(false);
   const before = cboDrafts[rowId];
   const beforeComparable = before ? comboComparable(before) : null;
-  const beforeRow = [{id: rowId, value: comboClone(row.value)}];
   return cboRequest('DELETE', '/api/combos/' + encodeURIComponent(rowId), {preset: comboData.preset})
     .then(reply => {
       if (cboStale(reply)){
@@ -849,6 +871,7 @@ function cboDeleteRow(rowId){
         cboRedraw();
         return false;
       }
+      const shown = comboData.rows;
       const presetChanged = !!(comboData && data && comboData.preset != null &&
         data.preset != null && comboData.preset !== data.preset);
       const current = cboDrafts[rowId];
@@ -866,7 +889,7 @@ function cboDeleteRow(rowId){
         delete cboErrors[rowId];
         cboSetData(data, [rowId]);
       }
-      cboKeepUndo(rowId, 'Reset to the preset.', data.preset, presetChanged ? [] : beforeRow);
+      cboKeepUndo(rowId, 'Reset to the preset.', data.preset, presetChanged ? [] : shown);
       cboRedraw();
       showToast(`${row.label}: back to the preset`);
       return true;
@@ -879,7 +902,6 @@ function cboDeleteRow(rowId){
 function cboDeleteAll(){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
   if (!confirm(`Reset all four rows to preset ${comboData.preset}? Your bombs, drones, clicks and floor changes are replaced.`)) return Promise.resolve(false);
-  const beforeRows = comboData.rows.map(row => ({id: row.id, value: comboClone(row.value)}));
   const beforeDrafts = {};
   for (const id of Object.keys(cboDrafts)){
     beforeDrafts[id] = comboComparable(cboDrafts[id]);
@@ -895,6 +917,7 @@ function cboDeleteAll(){
         showToast(`Not reset: ${(data && data.error) || 'not saved'}`, true);
         return false;
       }
+      const shown = comboData.rows;
       const presetChanged = !!(comboData && data && comboData.preset != null &&
         data.preset != null && comboData.preset !== data.preset);
       const edited = {};
@@ -911,7 +934,7 @@ function cboDeleteAll(){
         cboDrafts[id] = edited[id];
         cboDraftPresets[id] = oldPreset;
       }
-      cboKeepUndo('all', 'All four rows were reset.', data.preset, presetChanged ? [] : beforeRows);
+      cboKeepUndo('all', 'All four rows were reset.', data.preset, presetChanged ? [] : shown);
       cboRedraw();
       showToast('All rows reset to the preset');
       return true;
@@ -1137,8 +1160,9 @@ function cboClick(event){
   }
   if (act === 'add-step' && draft){
     const part = button.dataset.part;
-    if (!COMBO_PART_LIST.includes(part) || comboMergeSteps(draft.steps).length >= cboMaxSteps()) return;
-    const from = comboNewStepFloor(draft.steps.filter(step => comboHas(step, part)), comboData.now && comboData.now.floor);
+    if (!COMBO_PART_LIST.includes(part)) return;
+    const from = comboAddFloor(draft, part, comboData.now && comboData.now.floor, cboMaxSteps());
+    if (from === null) return;
     const step = {from, [part]: comboResolve(draft, from)[part], _id: ++cboIdSeq};
     draft.steps.push(step);
     cboClearError(rowId);

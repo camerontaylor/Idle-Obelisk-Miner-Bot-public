@@ -769,6 +769,56 @@ test('a saved combo name is trimmed, capped at 40 and URL-encoded with a slash',
   }
 });
 
+test('Undo after two quick saves goes back to the first one, not past it', async () => {
+  const h = pendingHarness();
+  const answer = (auto, previous) => {
+    const data = payload();
+    data.rows[3].value.auto = auto;
+    data.rows[3].previous = {...clone(payload().rows[3].value), auto: previous};
+    return {status: 200, data};
+  };
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  const first = vm.runInContext("cboSaveRow('other')", h.ctx);
+  vm.runInContext("cboDrafts.other.auto='mega';", h.ctx);
+  const second = vm.runInContext("cboSaveRow('other')", h.ctx);
+  await flush();
+  h.resolve(answer('exp', 'plenty'), 0);
+  await first;
+  await flush();
+  h.resolve(answer('mega', 'exp'), 1);
+  await second;
+  assert.equal(vm.runInContext('cboUndo.items[0].before.auto', h.ctx), 'exp');
+});
+
+test('Undo of several rows stops at a row saved elsewhere, and a double tap runs it once', async () => {
+  const before = payload();
+  before.rows[0].value.auto = 'mega';
+  const reset = payload({rows: before.rows.map(item => ({...item, value: clone(item.preset_value), changed: false,
+    previous: clone(item.value)}))});
+  const elsewhere = clone(reset);
+  elsewhere.rows[0].value = clone(before.rows[0].value);
+  elsewhere.rows[3].value.auto = 'infinity';
+  const h = actionHarness([{status: 200, data: reset}, {status: 200, data: elsewhere}]);
+  vm.runInContext(`cboSetData(${JSON.stringify(before)});`, h.ctx);
+  await vm.runInContext('cboDeleteAll()', h.ctx);
+  const runs = await Promise.all([vm.runInContext('cboUndoRun()', h.ctx), vm.runInContext('cboUndoRun()', h.ctx)]);
+  assert.deepEqual(runs, [false, false]);
+  assert.deepEqual(h.sent.map(item => `${item.method} ${item.url}`), ['DELETE /api/combos', 'PUT /api/combos/star']);
+  assert.match(h.toasts.at(-1)[0], /Undo stopped: a row was changed elsewhere/);
+  assert.equal(vm.runInContext("cboRow('other').value.auto", h.ctx), 'infinity');
+  assert.equal(vm.runInContext('cboUndoBusy', h.ctx), false);
+});
+
+test('at the floor limit a setting can still change at a floor already in use', () => {
+  const ctx = context();
+  ctx.draft = {steps: Array.from({length: 8}, (_, i) => ({from: (i + 1) * 10, auto: 'exp', _id: i}))};
+  assert.equal(value(ctx, "comboAddFloor(draft, 'drones', 30, 8)"), 30);
+  assert.equal(value(ctx, "comboAddFloor(draft, 'drones', 71, 8)"), 10);
+  assert.equal(value(ctx, "comboAddFloor(draft, 'auto', 71, 8)"), null);
+  ctx.draft.steps.pop();
+  assert.equal(value(ctx, "comboAddFloor(draft, 'auto', 71, 8)"), 71);
+});
+
 test('leaving a number field does not redraw, so a tap on Save right after typing lands', () => {
   const h = actionHarness([]);
   vm.runInContext('cboRender = () => { throw new Error("redrawn"); };', h.ctx);
@@ -818,6 +868,7 @@ test('closing a row keeps an unsaved edit and drops a clean draft', () => {
 test('Undo puts a saved row back, and is gone once the row was changed elsewhere', async () => {
   const before = payload(), after = payload();
   after.rows[3].value.auto = 'exp';
+  after.rows[3].previous = clone(before.rows[3].value);     // as the server answers
   const h = actionHarness([{status: 200, data: after}, {status: 200, data: before}]);
   vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
   await vm.runInContext("cboSaveRow('other')", h.ctx);
@@ -840,7 +891,8 @@ test('Undo puts a saved row back, and is gone once the row was changed elsewhere
 test('Undo after Reset all restores every changed row and keeps what is left after a failure', async () => {
   const before = payload();
   before.rows[0].value.auto = 'mega';
-  const reset = payload({rows: before.rows.map(item => ({...item, value: clone(item.preset_value), changed: false}))});
+  const reset = payload({rows: before.rows.map(item => ({...item, value: clone(item.preset_value), changed: false,
+    previous: clone(item.value)}))});
   const half = clone(reset);
   half.rows[0].value = clone(before.rows[0].value);
   const h = actionHarness([{status: 200, data: reset}, {status: 200, data: half},
