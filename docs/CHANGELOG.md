@@ -45,26 +45,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   Turns Ores Gold, Hamburger Bonus and Plenty Bomb Multi.
 - Still unverified: a buy above the old caps.
 
-## 2026-12-27
-### Targets: the Workshop is scrolled to its row, and Run now ends a back-off
-
-- Problem (owner: "Target is not enabling, even when I click it a bunch of
-  times"): the Workshop page keeps its scroll. Agent job 1227-1731-2za left it
-  about 7000 px down in the blank tail, and `features/targets.py` never
-  scrolled that page, so from 17:36 all three World 3 rows read as "row not
-  found" and each target backed off for 30 minutes. Run now and the target's
-  switch did not end a back-off, so every click logged "waiting (next look in
-  1600 s)" and did nothing.
-- Change: `_workshop_view` drags to the top of the list (scrollbar thumb), then
-  down its rows, and reads the row only once the list stands still. "Row not
-  found" now needs a search from the top; an unknown position is "scan
-  incomplete" (stays armed, again in a minute). A manual `target_upgrade` run
-  ends every back-off, and switching a target on ends its own
-  (`targets.forget_waits`).
-- Verified: tests on the saved live frames (`workshop_scrolled_blank.png` is
-  the 17:37 miss).
-- Not covered: the Construct and Stargazing pages still assume their row is in
-  view (Monuments scrolls already).
 ### Targets: Turns Ores Gold
 
 - Request (owner): a target for this new Workshop row too.
@@ -137,26 +117,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   refusal), and the `obelisk-agent-jobs` skill (the animated frame as a second
   reason to frame inside the card, and that a `tap` now checks its anchor's
   colours).
-
-### Targets: the Workshop is scrolled to its row, and Run now ends a back-off
-
-- Problem (owner: "Target is not enabling, even when I click it a bunch of
-  times"): the Workshop page keeps its scroll. Agent job 1227-1731-2za left it
-  about 7000 px down in the blank tail, and `features/targets.py` never
-  scrolled that page, so from 17:36 all three World 3 rows read as "row not
-  found" and each target backed off for 30 minutes. Run now and the target's
-  switch did not end a back-off, so every click logged "waiting (next look in
-  1600 s)" and did nothing.
-- Change: `_workshop_view` drags to the top of the list (scrollbar thumb), then
-  down its rows, and reads the row only once the list stands still. "Row not
-  found" now needs a search from the top; an unknown position is "scan
-  incomplete" (stays armed, again in a minute). A manual `target_upgrade` run
-  ends every back-off, and switching a target on ends its own
-  (`targets.forget_waits`).
-- Verified: tests on the saved live frames (`workshop_scrolled_blank.png` is
-  the 17:37 miss).
-- Not covered: the Construct and Stargazing pages still assume their row is in
-  view (Monuments scrolls already).
 
 ### A crosshair continuation no longer opens a new window after a pause
 
