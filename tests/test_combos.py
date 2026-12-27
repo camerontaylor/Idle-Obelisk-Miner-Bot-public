@@ -401,7 +401,8 @@ class FixedRuleTest(unittest.TestCase):
         self.assertIn("the Bomb of Plenty has none either", answer.why)
 
     def test_the_fullest_backup_keeps_the_applied_candidate_with_charges(self):
-        # nearly equal stocks do not flip: Exp is applied and still has charges
+        # a backup from the fullest group stays until empty, not when another
+        # group member merely has a few more charges
         f = make_facts(counts_map=counts(plenty=0, exp=500, veinmorph=510,
                                          transmuter=300), applied="exp")
         answer = self.decide(f)
@@ -415,6 +416,56 @@ class FixedRuleTest(unittest.TestCase):
         f = make_facts(counts_map=counts(plenty=0, exp=500, veinmorph=510,
                                          transmuter=300, mega=900), applied="mega")
         self.assertEqual(self.decide(f).auto, "veinmorph")
+
+    def test_the_backup_stays_while_the_applied_one_drains(self):
+        # two nearly equal stocks; the applied one goes down one charge at a
+        # time: exactly one change of bomb, when it is empty.
+        rows = rows_for(other=row(auto="plenty"))
+        seen = []
+        for exp in range(60, -1, -1):
+            f = make_facts(counts_map=counts(plenty=0, exp=exp, veinmorph=0,
+                                             transmuter=59),
+                           applied="exp")
+            seen.append(self.decide(f, rows=rows).auto)
+        self.assertEqual(set(seen[:-1]), {"exp"})
+        self.assertEqual(seen[-1], "transmuter")
+        changes = sum(1 for left, right in zip(seen, seen[1:]) if left != right)
+        self.assertEqual(changes, 1)
+
+    def test_a_bomb_ranked_before_the_group_replaces_the_backup(self):
+        rows = rows_for(other=row(auto="exp"))
+        f = make_facts(counts_map=counts(exp=0, plenty=0, veinmorph=0,
+                                         transmuter=500), applied="transmuter")
+        self.assertEqual(self.decide(f, rows=rows).auto, "transmuter")
+        f = make_facts(counts_map=counts(exp=0, plenty=60, veinmorph=0,
+                                         transmuter=500), applied="transmuter")
+        answer = self.decide(f, rows=rows)
+        self.assertEqual(answer.auto, "plenty")
+        self.assertTrue(answer.backup)
+
+    def test_rule_1_never_keeps_an_empty_bomb_while_another_has_charges(self):
+        # owner's example: row Exp, Exp 0, Plenty 30, applied exp
+        f = make_facts(counts_map=counts(exp=0, plenty=30, veinmorph=0,
+                                         transmuter=0), applied="exp")
+        answer = self.decide(f, rows=rows_for(other=row(auto="exp")))
+        self.assertEqual(answer.auto, "plenty")
+        self.assertIn("Bomb of Plenty", answer.why)
+        # owner's example: row Plenty, Plenty 30, the others 0, applied exp
+        f = make_facts(counts_map=counts(exp=0, plenty=30, veinmorph=0,
+                                         transmuter=0), applied="exp")
+        answer = self.decide(f, rows=rows_for(other=row(auto="plenty")))
+        self.assertEqual(answer.auto, "plenty")
+        # nothing usable: the most charges fires, however few
+        f = make_facts(counts_map=counts(exp=0, plenty=30, veinmorph=10,
+                                         transmuter=20), applied="exp")
+        answer = self.decide(f, rows=rows_for(other=row(auto="exp")))
+        self.assertEqual(answer.auto, "plenty")
+        # all empty keeps what is applied, not the row's empty bomb
+        f = make_facts(counts_map=counts(exp=0, plenty=0, veinmorph=0,
+                                         transmuter=0), applied="plenty")
+        answer = self.decide(f, rows=rows_for(other=row(auto="exp")))
+        self.assertIsNone(answer.auto)
+        self.assertIn("keeping what is applied", answer.why)
 
     def test_the_fullest_backup_never_returns_veinmorpher_below_the_last_vein_floor(self):
         f = make_facts(floor=79, exact=True,
@@ -431,6 +482,23 @@ class FixedRuleTest(unittest.TestCase):
                                          transmuter=200), applied="exp")
         answer = self.decide(f, rows=rows_for(other=row(auto="veinmorph")))
         self.assertEqual(answer.auto, "exp")
+
+    def test_veinmorpher_is_never_a_backup_below_the_last_vein_floor_for_any_bomb(self):
+        for want in ("plenty", "exp", "transmuter"):
+            for floor, expected in ((79, None), (78, "veinmorph")):
+                counts_map = counts(plenty=0, exp=0, transmuter=0, veinmorph=500)
+                counts_map[want] = 0
+                f = make_facts(floor=floor, exact=True,
+                               counts_map=counts_map, applied=want)
+                answer = self.decide(f, rows=rows_for(
+                    other=row(auto=want)))
+                if expected is None:
+                    self.assertNotEqual(answer.auto, "veinmorph", (want, floor))
+                    self.assertIsNone(answer.auto, (want, floor))
+                    self.assertNotIn("below the last vein floor", answer.why,
+                                     (want, floor))
+                else:
+                    self.assertEqual(answer.auto, expected, (want, floor))
 
     def test_veinmorpher_below_the_last_vein_floor_backs_up_to_plenty(self):
         f = make_facts(floor=79, exact=True,
@@ -546,10 +614,13 @@ class FixedRuleTest(unittest.TestCase):
             self.assertEqual(combos.pick_named("mega", applied,
                                                {"mega": None, "infinity": None}, 50),
                              expected, applied)
-        for applied in ("plenty", "exp", None, "transmuter"):
+        for applied in ("plenty", "exp", "transmuter"):
             self.assertEqual(combos.pick_named("infinity", applied,
                                                {"mega": None, "infinity": None}, 50),
-                             "infinity", applied)
+                             applied, applied)
+        self.assertEqual(combos.pick_named("infinity", None,
+                                           {"mega": None, "infinity": None}, 50),
+                         "infinity")
         # named unknown keeps the applied trio bomb even when the other is known
         self.assertEqual(combos.pick_named("mega", "infinity",
                                            {"mega": None, "infinity": 900}, 50),
@@ -564,10 +635,10 @@ class FixedRuleTest(unittest.TestCase):
         self.assertEqual(combos.pick_named("mega", "founders",
                                            {"mega": 150, "infinity": None}, 50),
                          "mega")
-        # a known low named bomb with an unknown other gives the other
+        # a known low named bomb with an unknown other keeps what is applied
         self.assertEqual(combos.pick_named("mega", "mega",
                                            {"mega": 49, "infinity": None}, 50),
-                         "infinity")
+                         "mega")
         self.assertEqual(combos.pick_named("mega", "infinity",
                                            {"mega": 149, "infinity": None}, 50),
                          "infinity")
@@ -575,6 +646,23 @@ class FixedRuleTest(unittest.TestCase):
         self.assertEqual(combos.pick_named("mega", "founders",
                                            {"mega": 149, "infinity": None}, 50),
                          "founders")
+        # with nothing applied the named bomb fires
+        self.assertEqual(combos.pick_named("infinity", None,
+                                           {"mega": None, "infinity": 0}, 50),
+                         "infinity")
+        self.assertEqual(combos.pick_named("mega", None,
+                                           {"mega": 0, "infinity": None}, 50),
+                         "mega")
+
+    def test_rule_2_unknown_other_keeps_any_applied_bomb(self):
+        # owner's example: row infinity, its count 0, Mega unknown, Exp applied
+        rows = rows_for(other=row(auto="infinity"))
+        f = make_facts(counts_map=counts(infinity=0, mega=None, exp=500,
+                                         plenty=500, transmuter=500),
+                       applied="exp")
+        answer = self.decide(f, rows=rows)
+        self.assertEqual(answer.auto, "exp")
+        self.assertFalse(answer.backup)
 
     def test_rule_2_never_backs_up_to_plenty(self):
         rows = rows_for(other=row(auto="mega"))
