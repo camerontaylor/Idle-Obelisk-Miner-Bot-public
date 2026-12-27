@@ -33,8 +33,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   bot seemed to ignore the setting.
 - Change: an edited row, its section title and the Settings tab are marked
   "not saved"; the save bar turns yellow with "Save N changes" and Discard; the
-  browser asks before leaving the page. The marks come from the same comparison
-  Save posts. Settings still save only on Save (text fields and restart-only
+  browser asks before leaving the page. Discard is off while a save is in
+  flight, because that request still writes the value. The marks come from the
+  same comparison Save posts. Settings still save only on Save (text fields and restart-only
   keys share the page). On Home, the strategy tag "changed" now reads
   "not preset" and its bar "differ from the preset (saved)": it never meant
   unsaved.
