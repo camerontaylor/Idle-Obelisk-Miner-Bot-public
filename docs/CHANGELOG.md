@@ -11,6 +11,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Grainbow hunting and the farm pulse are gone from the policy (PR 1, policy side)
+
+- Problem: `docs/COMBO_ROWS_PLAN.md` (owner 2026-12-27) replaces the suit
+  protocols and the bomb rules with one editable row per situation, and its
+  PR 1 deletes what no row will ever ask for first: Grainbow hunting, the
+  farm pulse, the `farm` preset and the golden-clear suit path.
+- Change (commit `f29a4ef`, branch `feat/combo-1-remove`): the policy half.
+  The `rainbow` activity claim and its `ACTIVITY_ORDER` entry; the hunting
+  rows in `autofire.py`, `chain.py`, `drones.py`, `guards.py` and
+  `mine_holds.py`; the golden-clear suit row with `drones.chain_clear`; the
+  `hunting` and `golden_clear` facts; `grainbow_release_until`,
+  `rainbow_lasting_s` and the Grainbow cfg keys in `features/beliefs.py`;
+  the `grainbow_fire` policy switch (five are left). The drone pause mode
+  stays as the game's own button, kept off everywhere; a guessed floor still
+  leaves it alone. A stored `farm` preset loads as `deep` and never
+  prestiges.
+- Trap kept: `bp.hunting` returns False, never None, while its last reader
+  (`features/floors.grainbow_hunting`) is still there, so a guessed floor
+  blocks nothing and the transmute pulse keeps running.
+- Not in this commit: the runtime half (floors' `grainbow_mark`, the
+  `grainbow_fire` workflow and its steps, the star stream's rainbow hold,
+  `drone_pause`'s extra modes, the report section, the dashboard entries).
+  `facts.live()`, `legacy_autofire.Obs`, `bp.hunt_bomb` and `bp.hunting`
+  carry `# TODO 1b` stubs for the call sites that still read them.
+- Verified: 478 tests OK in the policy group (`test_policy_activities`,
+  `_facts`, `_chain_drones`, `_autofire`, `test_arbiter`,
+  `test_arbiter_cutover`, `test_strategy_store`, `_adapter`, `_api`,
+  `_replay`, `test_policy_journal`, `test_suits_pulse`, `test_replay`, the
+  hold tests); an old journal record with a `rainbow` claim still replays.
+- Not verified: the live hour the plan asks for, which needs the runtime
+  half.
+
 ### The Archaeology Upgrades list is left at the top after a read
 
 - Problem (owner 2026-12-27): "please add a scroll to top at the end of the
