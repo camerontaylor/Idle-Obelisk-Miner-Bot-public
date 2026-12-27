@@ -11,6 +11,51 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 2 follow-up: rules-versus-rows replay and predicate scoping
+
+- Problem: the combo replay trusted the recorded decision, observed slot and
+  suit table, so decisions made by an older live build and slots that had not
+  changed yet looked like combo differences. The expected predicates could
+  also clear every differing field, hiding an unrelated bomb or pulse, and a
+  journaled row was labelled `record` rather than `recorded`.
+- Change (commit `6dad1904`, branch `feat/combo-2-shadow`):
+  - `tools/strategy_replay.py`: `replay_combo_one` now recomputes the old rules
+    with `autofire.judge`/`autofire.hand` and the old suit table on the
+    decision bomb (switching on), instead of using the recorded decision or
+    observed slot. A recorded decision that differs from today's rules is
+    counted apart as `older_build` (grouped by bomb and hand change); when
+    rules and rows agree but the observed slot differs it is counted as
+    `slot_not_yet` in one line. Details are labelled `rules`/`rows` with
+    `rules_why`; rows journaled in the record have source `recorded` and
+    carry forward as before.
+  - `features/policy/combo_diffs.py`: each predicate covers only the fields it
+    explains. `naming` covers auto; the drone predicates cover drones;
+    `prestige_star_19_21` and `target_star` cover auto and drones;
+    `vein_spend_claim` requires old activity `vein_spend`, claim `climb` and
+    old auto `veinmorph`, and covers auto and drones. Nothing is cleared
+    wholesale.
+  - `tests/test_combo_shadow.py`: tests for older-build grouping, slot lag,
+    fresh journaled rows on the CLI, and predicates leaving unrelated bomb or
+    pulse differences unexplained.
+- Verified: `tests.test_combo_shadow` (29, 2.103 s), `tests.test_combos` (53,
+  0.015 s), `tests.test_combos_grid` (6, 12.053 s), `tests.test_strategy_replay`
+  (21, 0.251 s), `tests.test_arbiter` (22, 2.970 s),
+  `tests.test_arbiter_cutover` (33, 6.601 s), `tests.test_policy_journal` (7,
+  2.011 s), `tests.test_policy_activities` (62, 0.303 s),
+  `tests.test_floor_actuator` (40, 0.382 s), `tests.test_prestige_safety`
+  (35, 1.327 s); 308 tests, all OK. Same replay command on the three 16:22
+  journal copies: 622 records (compared 396; equal 374; differences 16;
+  older build 226; slot lag 6; errors 0), 16 expected differences in 4 groups
+  (7 mega -> plenty, 4 infinity -> plenty, 3 off -> plenty + pulse, 2 pulse
+  only, all `guessed`), no unexpected. Older-build groups: 153 veinmorph ->
+  plenty, 40 mega -> plenty, 17 infinity -> plenty, 16 off -> plenty + hand.
+  Fresh Saturn copy (17:24): 717 records, 16 expected `guessed` differences,
+  226 older build, 7 slot lag, 0 errors. A fresh copied journal given
+  top-level `combo_rows` on each row change (4 writes) replays with
+  `carried=713, recorded=4` and the same 16 expected differences.
+- Not verified: the live journal still has no `combo_rows` or `combo` keys
+  (live bot not restarted on this branch); a real tomorrow journal with rows
+  journaled, and no live game run. Nothing was pushed.
 ### PR 2 follow-up: replay derives rows from each record and the pulse waits for stock
 
 - Problem: after merging PR 1, the owner's live replay still showed stale
