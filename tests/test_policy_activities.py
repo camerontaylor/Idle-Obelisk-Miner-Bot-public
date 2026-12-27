@@ -519,6 +519,7 @@ class OrderAndPurityTest(unittest.TestCase):
                          strategy=deep({"star_park", "star_follow"}, floor_mode="progression", prestige="never"))
                 b["star_buff"] = belief(buff)
                 self.assertEqual((claim(b).activity, claim(b).floor), want)
+                self.assertEqual(claim(b).needs_buff, on and buff)
 
     def test_a_park_whose_sign_left_is_released_when_only_maxed_signs_remain(self):
         from features import floors

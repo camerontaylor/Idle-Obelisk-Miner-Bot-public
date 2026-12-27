@@ -329,6 +329,14 @@ class ReconcileTest(unittest.TestCase):
         auto.assert_not_called()                 # the failed-move path: Auto is left alone
         self.assertIsNone(state.target_floor)
 
+    def test_a_follow_move_made_for_the_buff_is_abandoned_too(self):
+        # A maxed star star_follow takes only for the buff (PR #244).
+        for needs, moves in ((True, 0), (False, 1)):
+            with self.subTest(needs), \
+                    mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
+                self._reconcile(Claim("star_follow", 59, needs_buff=needs), _beliefs(72), buff=False)
+                self.assertEqual(move.call_count, moves)
+
     def test_a_star_park_move_still_happens_while_the_buff_runs(self):
         with mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
             result, _ = self._reconcile(Claim("star_park", 59), _beliefs(72), buff=True)

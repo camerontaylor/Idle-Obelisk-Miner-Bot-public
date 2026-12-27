@@ -99,11 +99,16 @@ class Claim:
     # holds for exactly the time the claim's expiry promised (audit B8). None on
     # old journal records and hand-written claims: the actuator's default.
     hold_s: object = None
+    # The move is only worth making while the star buff runs (a maxed star that
+    # `star_follow` takes for the buff); the actuator checks it before the tap,
+    # as it does for every `star_park` (owner 2026-12-27, option 1).
+    needs_buff: bool = False
 
     def to_json(self):
         return {"activity": self.activity, "floor": self.floor,
                 "expires": self.expires, "why": self.why,
-                "buff_park": self.buff_park, "hold_s": self.hold_s}
+                "buff_park": self.buff_park, "hold_s": self.hold_s,
+                "needs_buff": self.needs_buff}
 
 
 @dataclass(frozen=True)
@@ -249,13 +254,9 @@ MAXED_FOLLOW_FLOOR = 75   # Orion's deepest floor (zodiac.SIGHTING_FLOORS), with
 
 
 def _maxed_follow(beliefs, p):
-    """STAR_CHASE_MAXED while following: at any depth with a star buff (after
-    the climb `star_park` leaves a progression run's buff to star_follow).
-    Without one only once the run has reached the last star floor, or a park on
-    a shallow maxed star would end the climb before a star with levels left can
-    show (owner 2026-12-27: non maxed first)."""
-    if p.star_chase_maxed and _v(beliefs, "star_buff", False):
-        return True
+    """STAR_CHASE_MAXED without a buff: only once the run has reached the last
+    star floor, or a park on a shallow maxed star would end the climb before a
+    star with levels left can show (owner 2026-12-27: non maxed first)."""
     last = _int(p.star_max_floor, 0) or MAXED_FOLLOW_FLOOR
     return p.star_chase_maxed and _int(_v(beliefs, "max_floor"), 0) >= last
 
@@ -471,6 +472,12 @@ def star_follow(beliefs, p):
         if not _climb_done(beliefs, p):
             return None
     target = _pick_star(p, 1, maxed_ok=_maxed_follow(beliefs, p))
+    needs_buff = False
+    if target is None and p.star_chase_maxed and _v(beliefs, "star_buff", False):
+        # After the climb `star_park` leaves a progression run's buff to this
+        # activity: a maxed star at any depth, as long as the buff runs.
+        target = _pick_star(p, 1, maxed_ok=True)
+        needs_buff = target is not None
     if target is None:
         # Not on a floor the last read shows without a sign (2026-12-27: the
         # one star with levels left rotated away, only maxed signs remain).
@@ -482,7 +489,7 @@ def star_follow(beliefs, p):
     if _star_active(beliefs) and _parked_floor(beliefs) == target and _on_park(beliefs):
         return Claim("star_follow", HOLD, None, f"following stars: on star floor {target}")
     return Claim("star_follow", target, None,
-                 f"following the deepest star floor {target}")
+                 f"following the deepest star floor {target}", needs_buff=needs_buff)
 
 
 def _active_contract_hold(beliefs, p):

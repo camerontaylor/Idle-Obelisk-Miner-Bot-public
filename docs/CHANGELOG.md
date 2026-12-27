@@ -134,7 +134,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   floor now follows a maxed star (`star_park` hands over to `star_follow`,
   which refused it above `veins_unlocked_to`), and the signs are read again
   even while no star with levels left can show yet. Both are what the setting
-  already promised; neither changes the live "stars" mode at depth.
+  already promised; such a move is dropped when the buff ends before the tap,
+  like a `star_park` move. Neither changes the live "stars" mode at depth.
 - The Bomb-Rotation description no longer names Infinity and Mega.
 - Verified: new tests in `tests/test_policy_activities.py` and
   `tests/test_star_parity.py`; not seen in game.
