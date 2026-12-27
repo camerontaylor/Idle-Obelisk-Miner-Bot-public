@@ -205,6 +205,74 @@ class ArbiterComboTest(unittest.TestCase):
         for line in lines[:2]:
             self.assertNotIn("row_value", line["decision"]["combo"])
 
+    def test_rotation_rewrites_the_carried_rows_and_claim_memory(self):
+        rows = rows_deep()
+        snap = make(rows)
+        decision = arbiter.decide(snap, NOW)
+        arbiter._last_claim_memory = None
+        arbiter._last_combo_rows = None
+        arbiter._journal_written = None
+        with tempfile.TemporaryDirectory(prefix="combo-rotate-") as tmp, \
+                mock.patch.object(s, "TEMP_DIR", tmp):
+            path = os.path.join(tmp, arbiter.JOURNAL)
+            first = arbiter._finish("exp_autofire", NOW, "ok", {}, decision, [],
+                                    [], snap, ["autofire"], None)
+            second = arbiter._finish("exp_autofire", NOW, "ok", {}, decision, [],
+                                     [], snap, ["autofire"], None)
+            self.assertIn("combo_rows", first)
+            self.assertIn("claim_memory", first)
+            self.assertNotIn("combo_rows", second)
+            self.assertNotIn("claim_memory", second)
+            os.replace(path, path + ".1")       # a rotation leaves a new file
+            third = arbiter._finish("exp_autofire", NOW, "ok", {}, decision, [],
+                                    [], snap, ["autofire"], None)
+            self.assertIn("combo_rows", third)
+            self.assertIn("claim_memory", third)
+
+    def test_a_failed_write_leaves_the_checkpoints_alone(self):
+        rows = rows_deep()
+        snap = make(rows)
+        decision = arbiter.decide(snap, NOW)
+        arbiter._last_claim_memory = None
+        arbiter._last_combo_rows = None
+        arbiter._journal_written = None
+        with tempfile.TemporaryDirectory(prefix="combo-failed-") as tmp, \
+                mock.patch.object(s, "TEMP_DIR", tmp):
+            with mock.patch.object(arbiter, "write_journal", return_value=False):
+                failed = arbiter._finish("exp_autofire", NOW, "ok", {}, decision,
+                                         [], [], snap, ["autofire"], None)
+            self.assertIn("combo_rows", failed)
+            self.assertIsNone(arbiter._last_combo_rows)
+            self.assertIsNone(arbiter._last_claim_memory)
+            second = arbiter._finish("exp_autofire", NOW, "ok", {}, decision, [],
+                                     [], snap, ["autofire"], None)
+            self.assertIn("combo_rows", second)
+            self.assertIn("claim_memory", second)
+            third = arbiter._finish("exp_autofire", NOW, "ok", {}, decision, [],
+                                    [], snap, ["autofire"], None)
+            self.assertNotIn("combo_rows", third)
+
+    def test_write_journal_reports_failure_and_success(self):
+        with tempfile.TemporaryDirectory(prefix="combo-write-") as tmp:
+            path = os.path.join(tmp, "sub", "decisions.jsonl")
+            with mock.patch.object(arbiter.os, "makedirs",
+                                   side_effect=OSError("denied")):
+                self.assertFalse(arbiter.write_journal({"a": 1}, path))
+            self.assertTrue(arbiter.write_journal({"a": 1}, path))
+            self.assertTrue(os.path.exists(path))
+
+    def test_journal_state_carries_the_click_settings(self):
+        current = types.SimpleNamespace(
+            buy=types.SimpleNamespace(before_prestige=False),
+            floor_mode="contracts")
+        with mock.patch.object(s, "TRANSMUTE_HOLD_CLICKS", 4), \
+                mock.patch.object(s, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", 75), \
+                mock.patch("features.policy.strategy.current",
+                           return_value=current):
+            state = arbiter._journal_state("exp_autofire", {}, make())
+        self.assertEqual(state["settings"]["TRANSMUTE_HOLD_CLICKS"], 4)
+        self.assertEqual(state["settings"]["TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"], 75)
+
 
 class FloorsClaimMemoryTest(unittest.TestCase):
     def test_decide_bomb_passes_the_claim_memory(self):
@@ -226,19 +294,48 @@ class FloorsClaimMemoryTest(unittest.TestCase):
 
 
 class ClassifierTest(unittest.TestCase):
+    def row(self, auto="plenty", drones=("elixir", "bombbear", "frogger")):
+        if not isinstance(drones, str):
+            drones = list(drones)
+        return {"auto": auto, "pulse": "transmuter",
+                "extra": {"clicks": 0}, "drones": drones, "steps": []}
+
+    def ctx(self, row_obj=None, **kw):
+        out = {"claim_activity": "climb", "row": "other", "floor": 30,
+               "exact": True, "applied": "plenty", "applied_exact": True,
+               "row_obj": row_obj if row_obj is not None else self.row()}
+        out.update(kw)
+        return out
+
     def test_mega_and_infinity_by_name(self):
-        left, hits, _covered = combo_diffs.classify(
-            {"claim_activity": "climb", "row": "other"}, {"auto": "mega"},
-            {"auto": "infinity"}, {"auto"})
+        ctx = self.ctx(self.row(auto="infinity"),
+                       counts={"mega": 900, "infinity": 100})
+        old = {"auto": "mega"}
+        new = {"auto": "infinity", "raw_auto": "infinity", "backup": False}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
         self.assertFalse(left)
         self.assertIn("naming", hits)
+        # the other bomb must have had more charges
+        ctx["counts"] = {"mega": 100, "infinity": 900}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("naming", hits)
+        # the new bomb must be the row's bomb and in stock
+        ctx["counts"] = {"mega": 900, "infinity": 100}
+        ctx["row_obj"] = self.row(auto="mega")
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
+        ctx["row_obj"] = self.row(auto="infinity")
+        ctx["counts"] = {"mega": 900, "infinity": 0}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
 
     def test_a_star_move_keeps_the_old_starburst_suits(self):
         old = {"claim_activity": "star_follow", "row": "other",
                "drones": ("elixir", "bombbear", "starburst")}
         new = {"claim_activity": "star_follow", "row": "other",
                "drones": ("elixir", "bombbear", "frogger")}
-        ctx = {"claim_activity": "star_follow", "row": "other", "exact": True}
+        ctx = self.ctx(claim_activity="star_follow", row="other")
         left, hits, _covered = combo_diffs.classify(ctx, old, new, {"drones"})
         self.assertFalse(left)
         self.assertIn("star_while_moving", hits)
@@ -267,13 +364,25 @@ class ClassifierTest(unittest.TestCase):
         self.assertIn("guessed", hits)
         self.assertIn("auto", covered)
 
+    def test_a_guessed_floor_keeps_suits_even_when_every_step_agrees(self):
+        row_obj = self.row()
+        row_obj["steps"] = [{"from": 30, "drones": list(row_obj["drones"])}]
+        old = {"auto": "plenty", "pulse": True, "clicks": 0,
+               "drones": ("elixir", "bombbear", "frogger"), "activity": "climb"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": None}
+        ctx = self.ctx(row_obj=row_obj, exact=False)
+        left, hits, covered = combo_diffs.classify(ctx, old, new, {"drones"})
+        self.assertFalse(left)
+        self.assertIn("guessed", hits)
+        self.assertIn("drones", covered)
+
     def test_an_inexact_slot_explains_the_old_empty_suits(self):
         old = {"auto": "plenty", "pulse": True, "clicks": 0, "drones": None,
                "activity": "climb"}
         new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
                "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
-        ctx = {"claim_activity": "climb", "row": "other", "exact": True,
-               "applied": "plenty", "applied_exact": False}
+        ctx = self.ctx(applied_exact=False)
         left, hits, _covered = combo_diffs.classify(ctx, old, new, {"drones"})
         self.assertFalse(left)
         self.assertIn("unknown_slot", hits)
@@ -286,25 +395,24 @@ class ClassifierTest(unittest.TestCase):
                "activity": "climb"}
         new = {"auto": "transmuter", "raw_auto": "transmuter", "pulse": True,
                "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
-        ctx = {"claim_activity": "climb", "row": "other", "exact": True,
-               "applied": "plenty", "applied_exact": False}
+        ctx = self.ctx(applied_exact=False)
         left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto", "drones"})
         self.assertEqual(left, {"auto"})
         self.assertIn("unknown_slot", hits)
 
     def test_vein_spend_claim_only_explains_the_old_veinmorph_pick(self):
-        ctx = {"claim_activity": "climb", "row": "other", "exact": True}
+        ctx = self.ctx()
         old = {"auto": "mega", "pulse": True, "clicks": 0, "drones": None,
                "activity": "vein_spend"}
         new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
-               "clicks": 0, "drones": None}
+               "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
         left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
         self.assertEqual(left, {"auto"})
         self.assertNotIn("vein_spend_claim", hits)
         old = {"auto": "off", "pulse": False, "clicks": 0, "drones": None,
                "activity": "vein_spend"}
         new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
-               "clicks": 0, "drones": None}
+               "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
         left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto", "pulse"})
         self.assertEqual(left, {"auto", "pulse"})
         self.assertNotIn("vein_spend_claim", hits)
@@ -312,13 +420,29 @@ class ClassifierTest(unittest.TestCase):
                "activity": "vein_spend"}
         new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
                "clicks": 0, "drones": ("chain", "midas", "elixir")}
+        ctx["row_obj"] = self.row(drones=("chain", "midas", "elixir"))
         left, hits, _covered = combo_diffs.classify(
             ctx, old, new, {"auto", "pulse", "drones"})
         self.assertEqual(left, {"pulse"})
         self.assertIn("vein_spend_claim", hits)
+        # a wrong new bomb or wrong/missing suits is not excused
+        wrong_auto = dict(new, auto="mega", raw_auto="mega")
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, wrong_auto, {"auto", "pulse", "drones"})
+        self.assertEqual(left, {"auto", "pulse", "drones"})
+        no_suits = dict(new, drones=None)
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, no_suits, {"auto", "pulse", "drones"})
+        self.assertEqual(left, {"auto", "pulse", "drones"})
+        # suits None is allowed when the row says leave
+        ctx["row_obj"] = self.row(drones="leave")
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, no_suits, {"auto", "drones"})
+        self.assertFalse(left)
+        self.assertIn("vein_spend_claim", hits)
 
     def test_target_star_does_not_clear_a_pulse_difference(self):
-        ctx = {"claim_activity": "star_park", "row": "star", "exact": True}
+        ctx = self.ctx(claim_activity="star_park", row="star")
         old = {"auto": "plenty", "pulse": False, "clicks": 0, "drones": None,
                "activity": "target_farm"}
         new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
@@ -327,11 +451,36 @@ class ClassifierTest(unittest.TestCase):
             ctx, old, new, {"auto", "pulse", "drones"})
         self.assertEqual(left, {"pulse"})
         self.assertIn("target_star", hits)
+        # wrong row suits or wrong new bomb leave them unexplained
+        wrong_suits = dict(new, drones=("elixir", "bombbear", "void"))
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, wrong_suits, {"auto", "pulse", "drones"})
+        self.assertEqual(left, {"auto", "pulse", "drones"})
+        wrong_auto = dict(new, auto="exp", raw_auto="exp")
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, wrong_auto, {"auto", "pulse", "drones"})
+        self.assertEqual(left, {"auto", "pulse", "drones"})
+
+    def test_prestige_star_requires_the_row_bomb_and_suits(self):
+        ctx = self.ctx(claim_activity="star_park", row="star", preset="prestige",
+                       floor=20)
+        old = {"auto": "veinmorph", "pulse": True, "clicks": 0, "drones": None,
+               "activity": "star_park"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, new, {"auto", "drones"})
+        self.assertFalse(left)
+        self.assertIn("prestige_star_19_21", hits)
+        bad = dict(new, drones=("chain", "midas", "elixir"))
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, bad, {"auto", "drones"})
+        self.assertEqual(left, {"auto", "drones"})
 
 
-def replay_record(rows=None, **kw):
+def replay_record(rows=None, floor=30, **kw):
     from tests.test_strategy_replay import record
-    rec = record(floor=30, applied="plenty", plenty=300, transmuter=400,
+    rec = record(floor=floor, applied="plenty", plenty=300, transmuter=400,
                  actuated="plenty", **kw)
     rec["beliefs"]["cfg"]["value"].update(cl.legacy_cfg(LIVE_SETTINGS))
     rec["decision"] = {"bomb": "plenty",
@@ -464,7 +613,9 @@ class ComboReplayTest(unittest.TestCase):
         self.assertEqual(out["compared"], 0)
         self.assertEqual(out["differences"], 0)
         self.assertEqual(out["unexpected"], [])
-        groups = list(out["older_build"].values())
+        self.assertEqual(len(out["older_build"]), 1)
+        json.dumps(out)  # older_build is a JSON-safe list, not tuple-keyed
+        groups = out["older_build"]
         self.assertEqual(groups[0]["old_bomb"], "veinmorph")
         self.assertEqual(groups[0]["new_bomb"], "plenty")
         self.assertEqual(groups[0]["count"], 1)
@@ -526,6 +677,65 @@ class ComboReplayTest(unittest.TestCase):
             with mock.patch("sys.stderr"):
                 self.assertEqual(strategy_replay.main(
                     [good, "--combos", "--settings", os.path.join(tmp, "missing")]), 2)
+
+    def test_clicks_compare_from_record_settings_without_a_settings_file(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows, floor=80)
+        rec["combo_rows"] = rows
+        rec["settings"] = {"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_CLICKS": 4}
+        out = strategy_replay.replay_combos([rec])
+        self.assertEqual(out["clicks_compared"], 1)
+        self.assertEqual(out["clicks_skipped"], 0)
+        self.assertIn("clicks: 4 -> 0", out["groups"])
+        self.assertEqual(out["groups"]["clicks: 4 -> 0"]["example"]["diffs"]["clicks"],
+                         {"rules": 4, "rows": 0})
+
+    def test_old_records_without_click_settings_are_not_reported_equal_silently(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows, floor=80)
+        rec["combo_rows"] = rows
+        rec["settings"] = {"TRANSMUTE_HOLD": "pulse"}
+        out = strategy_replay.replay_combos([rec])
+        self.assertEqual(out["clicks_compared"], 0)
+        self.assertEqual(out["clicks_skipped"], 1)
+        self.assertEqual(out["unexpected"], [])
+        with tempfile.TemporaryDirectory(prefix="combo-clicks-") as tmp:
+            path = os.path.join(tmp, "decisions.jsonl")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            with mock.patch("sys.stdout", new=io.StringIO()) as shown:
+                code = strategy_replay.main([path, "--combos"])
+        self.assertEqual(code, 0)
+        self.assertIn("clicks: not compared for 1 records", shown.getvalue())
+        self.assertIn("--settings", shown.getvalue())
+
+    def test_invalid_journaled_clicks_are_an_error_not_a_crash(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows, floor=80)
+        rec["combo_rows"] = rows
+        rec["settings"] = {"TRANSMUTE_HOLD": "pulse",
+                           "TRANSMUTE_HOLD_CLICKS": 99}
+        out = strategy_replay.replay_combos([rec])
+        self.assertEqual(out["errors"], 1)
+        self.assertEqual(out["compared"], 0)
+        self.assertIn("TRANSMUTE_HOLD_CLICKS", out["unexpected"][0]["error"])
+
+    def test_cli_combos_json_with_an_older_build_record(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows)
+        rec["combo_rows"] = rows
+        rec["decision"]["bomb"] = "veinmorph"
+        rec["decision"]["hand"] = None
+        with tempfile.TemporaryDirectory(prefix="combo-json-") as tmp:
+            path = os.path.join(tmp, "decisions.jsonl")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            with mock.patch("sys.stdout", new=io.StringIO()) as shown:
+                code = strategy_replay.main([path, "--combos", "--json"])
+        self.assertEqual(code, 0)
+        parsed = json.loads(shown.getvalue())
+        self.assertEqual(parsed["older_build_count"], 1)
+        self.assertEqual(parsed["older_build"][0]["old_bomb"], "veinmorph")
 
     def test_cli_prints_one_group_and_lists_records_only_verbose(self):
         rows = rows_deep(LIVE_SETTINGS)

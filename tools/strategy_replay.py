@@ -407,6 +407,16 @@ def _rows_settings_from_record(record, settings):
     return merged
 
 
+def _click_settings_for_record(record, settings):
+    """Click settings from the record when journaled, else from --settings."""
+    top = record.get("settings")
+    if isinstance(top, dict) and (
+            "TRANSMUTE_HOLD_CLICKS" in top
+            or "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR" in top):
+        return _rows_settings_from_record(record, settings)
+    return settings
+
+
 def _rows_cfg_from_record(record, settings):
     """The legacy cfg for one record: its own cfg belief, defaults for the
     keys the old belief did not carry, --settings only when it has no cfg."""
@@ -485,6 +495,22 @@ def _hand_pulse(hand):
     return False
 
 
+def _old_clicks(settings, floor, pulse):
+    """The old table's click count from --settings and the record's floor."""
+    if not pulse or settings is None or not isinstance(floor, int):
+        return 0
+    from features.policy import combos_legacy
+    clicks = combos_legacy._int(
+        combos_legacy._setting(settings, "TRANSMUTE_HOLD_CLICKS"), 0)
+    start = combos_legacy._int(
+        combos_legacy._setting(settings, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"), 73)
+    if clicks < 0 or clicks > 12:
+        raise ValueError("TRANSMUTE_HOLD_CLICKS: expected 0 to 12")
+    if clicks == 0 or floor < max(1, start):
+        return 0
+    return clicks
+
+
 def _old_suits(beliefs, strategy, now, forced, applied):
     """(tuple or None, reason) for the old suit table on the decision bomb.
 
@@ -547,8 +573,20 @@ def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
     new_auto = answer.auto if answer.auto is not None else table_facts.applied
     new_pulse = bool(answer.pulse)
     new_drones = tuple(answer.drones) if answer.drones is not None else None
+    new_clicks = int((answer.extra or {}).get("clicks") or 0)
     pairs = {"auto": (old_auto, new_auto), "pulse": (old_pulse, new_pulse),
              "drones": (old_drones, new_drones)}
+    click_settings = _click_settings_for_record(record, settings)
+    compare_clicks = click_settings is not None
+    if compare_clicks:
+        try:
+            old_clicks = _old_clicks(click_settings, table_facts.floor, old_pulse)
+        except Exception as exc:
+            return {"error": f"{type(exc).__name__}: {exc}",
+                    "rows_source": rows_source}
+        pairs["clicks"] = (old_clicks, new_clicks)
+    else:
+        old_clicks = 0
     diffs = {key for key, (left, right) in pairs.items() if left != right}
     claim_activity = (claim or {}).get("activity") if isinstance(claim, dict) else None
     if not diffs:
@@ -556,22 +594,25 @@ def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
         if observed is not None and observed != old_auto:
             return {"slot_not_yet": True, "observed": observed,
                     "decision": old_auto, "row": answer.row, "claim": claim,
-                    "rows_source": rows_source}
-        return {"equal": True, "row": answer.row, "claim": claim, "rows_source": rows_source}
+                    "rows_source": rows_source,
+                    "clicks_compared": compare_clicks}
+        return {"equal": True, "row": answer.row, "claim": claim,
+                "rows_source": rows_source, "clicks_compared": compare_clicks}
     row_obj = rows.get(answer.row) if isinstance(rows, dict) and answer.row is not None else None
     old_activity = table_facts.activity
-    old = {"auto": old_auto, "pulse": old_pulse, "clicks": 0,
+    old = {"auto": old_auto, "pulse": old_pulse, "clicks": old_clicks,
            "drones": old_drones, "activity": old_activity,
            "applied": table_facts.applied}
     new = {"auto": new_auto, "raw_auto": answer.auto, "pulse": new_pulse,
-           "clicks": int((answer.extra or {}).get("clicks") or 0),
-           "drones": new_drones}
+           "clicks": new_clicks, "drones": new_drones,
+           "backup": bool(answer.backup)}
     ctx = {"preset": preset_from_strategy(strategy),
            "situation": claim_activity,
            "floor": table_facts.floor, "exact": table_facts.floor_exact,
            "claim_activity": claim_activity, "row": answer.row, "row_obj": row_obj,
            "applied": table_facts.applied,
-           "applied_exact": table_facts.applied_exact}
+           "applied_exact": table_facts.applied_exact,
+           "counts": table_facts.counts, "backup": bool(answer.backup)}
     left, hits, covered = combo_diffs.classify(ctx, old, new, diffs)
     result = {
         "equal": False,
@@ -580,6 +621,7 @@ def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
         "floor": table_facts.floor,
         "exact": table_facts.floor_exact,
         "rows_source": rows_source,
+        "clicks_compared": compare_clicks,
         "diffs": {key: {"rules": pairs[key][0], "rows": pairs[key][1]}
                   for key in sorted(diffs)},
         "left": sorted(left),
@@ -616,10 +658,11 @@ def replay_combos(records, settings=None, examples=5):
     agrees with the rows while the observed slot lags is counted separately.
     """
     from features.policy import combos_legacy
-    settings = settings if isinstance(settings, dict) else {}
+    settings = settings if isinstance(settings, dict) else None
     out = {"records": 0, "compared": 0, "equal": 0, "differences": 0,
-           "older_build_count": 0, "older_build": {},
+           "older_build_count": 0, "older_build": [],
            "slot_count": 0, "slot_not_yet": [],
+           "clicks_compared": 0, "clicks_skipped": 0,
            "skipped_no_strategy": 0, "errors": 0,
            "expected": {}, "unexpected": [], "unexpected_count": 0,
            "rows_sources": {}, "examples": [], "groups": {}}
@@ -684,9 +727,11 @@ def replay_combos(records, settings=None, examples=5):
             out["older_build_count"] += 1
             key = (info.get("old_bomb"), info.get("new_bomb"),
                    info.get("old_hand") != info.get("new_hand"))
-            group = out["older_build"].get(key)
+            group = next((item for item in out["older_build"]
+                          if item.get("_key") == key), None)
             if group is None:
                 group = {
+                    "_key": key,
                     "old_bomb": info.get("old_bomb"),
                     "new_bomb": info.get("new_bomb"),
                     "hand_changed": info.get("old_hand") != info.get("new_hand"),
@@ -694,11 +739,15 @@ def replay_combos(records, settings=None, examples=5):
                     "first": record.get("time"),
                     "last": record.get("time"),
                 }
-                out["older_build"][key] = group
+                out["older_build"].append(group)
             group["count"] += 1
             group["last"] = record.get("time")
             continue
         out["compared"] += 1
+        if result.get("clicks_compared"):
+            out["clicks_compared"] += 1
+        else:
+            out["clicks_skipped"] += 1
         if result.get("slot_not_yet"):
             out["slot_count"] += 1
             out["slot_not_yet"].append({
@@ -730,6 +779,8 @@ def replay_combos(records, settings=None, examples=5):
         if len(out["examples"]) < examples:
             out["examples"].append({"time": record.get("time"), **result})
     out["unexpected_count"] = len(out["unexpected"])
+    for group in out["older_build"]:
+        group.pop("_key", None)
     return out
 
 
@@ -868,7 +919,7 @@ def replay(records, examples=5):
 def _print_combo_groups(out, verbose=False):
     groups = sorted(out.get("groups", {}).items(),
                     key=lambda kv: (-kv[1]["count"], kv[0]))
-    older = sorted(out.get("older_build", {}).values(),
+    older = sorted(out.get("older_build", []),
                    key=lambda g: (-g["count"], g.get("old_bomb") or "",
                                   g.get("new_bomb") or ""))
     if older:
@@ -933,7 +984,7 @@ def main(argv=None):
         print(f"no journal could be opened: {', '.join(paths)}", file=sys.stderr)
         return 2
     if args.combos:
-        settings = {}
+        settings = None
         if args.settings:
             try:
                 settings = load_settings_file(args.settings)
@@ -952,6 +1003,11 @@ def main(argv=None):
                   f"no strategy: {out['skipped_no_strategy']}; errors: {out['errors']})")
             print("  rows sources: " + ", ".join(
                 f"{key}={value}" for key, value in sorted(out["rows_sources"].items())))
+            if out.get("clicks_skipped"):
+                print(f"  clicks: not compared for {out['clicks_skipped']} "
+                      "records (no --settings or record click settings)")
+            if out.get("clicks_compared"):
+                print(f"  clicks compared: {out.get('clicks_compared', 0)}")
             _print_combo_groups(out, verbose=args.verbose)
         return 1 if out["unexpected"] else 0
     out = replay(records, examples=args.examples)

@@ -227,6 +227,7 @@ JOURNAL_KEEP = 2
 _latest = None
 _last_claim_memory = None   # the memory last written in the journal (m2 review follow-up 1)
 _last_combo_rows = None     # the rows last written in the journal
+_journal_written = None     # (path, st_dev, st_ino) of the last successful write
 _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
@@ -295,8 +296,27 @@ def write_journal(record, path=None):
         _rotate(path)
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, default=str, separators=(",", ":")) + "\n")
+        st = os.stat(path)
+        global _journal_written
+        _journal_written = (path, st.st_dev, st.st_ino)
+        return True
     except OSError:
-        pass
+        return False
+
+
+def _journal_is_new(path=None):
+    """True when the next write goes to a fresh file (missing, rotated or full)."""
+    path = path or _journal_path()
+    try:
+        st = os.stat(path)
+    except OSError:
+        return True
+    if _journal_written != (path, st.st_dev, st.st_ino):
+        return True
+    try:
+        return os.path.getsize(path) >= JOURNAL_MAX_BYTES
+    except OSError:
+        return False
 
 
 def _kind(diff):
@@ -313,7 +333,9 @@ def _journal_state(stage, legacy, snap):
            "parked_floor": None, "parked_is_climb_floor": None,
            "settings": {"PRESTIGE_TRANSMUTER": None, "FLOOR_PRIORITY": None,
                         "STAR_CHASE_FROM_FLOOR": None, "TRANSMUTE_HOLD": None,
-                        "TRANSMUTE_HOLD_FORCE": None, "TRANSMUTE_HOLD_BANDS": None}}
+                        "TRANSMUTE_HOLD_FORCE": None, "TRANSMUTE_HOLD_BANDS": None,
+                        "TRANSMUTE_HOLD_CLICKS": None,
+                        "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": None}}
     try:
         from features import floors
         out["actuated"] = getattr(floors, "_applied", None)
@@ -344,7 +366,10 @@ def _journal_state(stage, legacy, snap):
                            "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None),
                            "TRANSMUTE_HOLD": getattr(s, "TRANSMUTE_HOLD", None),
                            "TRANSMUTE_HOLD_FORCE": getattr(s, "TRANSMUTE_HOLD_FORCE", None),
-                           "TRANSMUTE_HOLD_BANDS": getattr(s, "TRANSMUTE_HOLD_BANDS", None)}
+                           "TRANSMUTE_HOLD_BANDS": getattr(s, "TRANSMUTE_HOLD_BANDS", None),
+                           "TRANSMUTE_HOLD_CLICKS": getattr(s, "TRANSMUTE_HOLD_CLICKS", None),
+                           "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": getattr(
+                               s, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", None)}
     except Exception:
         pass
     return out
@@ -409,18 +434,20 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
     # Review follow-up 1 (m2): write it only when it changes; the replay
     # carries the last one forward.
     memory = dict(getattr(decision, "claim_memory", claims_policy.memory()) or {})
-    if _last_claim_memory is None or memory != _last_claim_memory:
+    journal_new = _journal_is_new()
+    if journal_new or _last_claim_memory is None or memory != _last_claim_memory:
         record["claim_memory"] = memory
-    _last_claim_memory = memory
     # PR 2 of docs/COMBO_ROWS_PLAN.md: the rows behind `decision.combo`, only
     # when they change.
     rows_belief = snap.get("combo_rows")
     combo_rows = rows_belief.value if rows_belief is not None else None
-    if combo_rows is not None and combo_rows != _last_combo_rows:
+    if combo_rows is not None and (journal_new or combo_rows != _last_combo_rows):
         record["combo_rows"] = combo_rows
-        _last_combo_rows = combo_rows
     record["target_prestige_hold"] = bool(_v(snap, "target_armed"))
-    write_journal(record)
+    written = write_journal(record)
+    if written:
+        _last_claim_memory = memory
+        _last_combo_rows = combo_rows
     # `state.mine_holds_allowed` is published by the floor check only: a shadow
     # or pre-step decision must never grant permission from stale beliefs
     # (review follow-up 1, F4/F5).
