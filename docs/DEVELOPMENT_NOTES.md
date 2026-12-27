@@ -260,9 +260,45 @@ them. What was learned about the tiles:
   one flat colour, HSV (178,205,226), about 70 px across, 1029-1157 px at any
   spin angle; the worst cell without one has 245 px (HP bar). A loose red test
   matches about 8,000 px of a bare dirt cell.
-- Gold, from one owner JPEG only: a ring of 69 x 60 px on the cell centre, hue
-  about 17-22 (the red ones measure about 70 x 70 px in the owner's other JPEG).
-  Very likely the gold crosshair; not confirmed by the owner, no PNG frame yet.
+- **Gold crosshairs MEASURED and detected 2026-12-27** (`find_gold`,
+  `GOLD_*` in `features/arch_crosshairs.py`). A 15 min read-only recording of
+  the live Digsite while the owner played and called out sightings:
+  `tools/digsite_record.py --seconds 900`, 2,094 frames, 0 errors, 1,383 of
+  them on the tab. **18 gold crosshairs.** Their pixels are hue **14-22**,
+  saturation 154-195, value 182-230 - a gold sunburst about 80 px across, not
+  a ring. The shipped window (hue 10-30, sat >= 150, val >= 175, >= 800 px) is
+  wider than that on every axis and scores at most **203 px** on 32,788
+  labelled cell-samples without one, against **2,560+** with: a 6.3x gap with
+  nothing inside it. Over the whole recording: 283 true positives, **0 false
+  positives, 0 false negatives**, all 18 events found.
+- **The earlier JPEG estimate was wrong in a way that mattered.** It gave
+  "hue about 17-22"; the real population starts at **14**. JPEG chroma
+  subsampling averages colour over 2x2 blocks, so limits read off that file
+  would have clipped a quarter of the hue range. Measure colour from PNG
+  frames through the bot's own pipeline, never from a photo or a JPEG.
+- **Gold crosshairs last far longer than red ones:** time on screen 0.8 s to
+  23.7 s, **median 5.4 s**, against red's 0.9 s median. Each figure is a
+  LOWER bound on the true lifetime, because the owner was tapping them as they
+  appeared. So gold is the easier target for an actuator, not the harder one.
+- **The lightning mod badge is part of the crosshair, not furniture.** One
+  gold crosshair carried a bolt overlapping its upper left ("slightly goes
+  under"). It cost nothing - that cell scored the highest of all 18 (2,837 px)
+  - and when the crosshair went, the cell dropped to exactly 0 gold px in the
+  same frame, which is what says the badge belongs to it.
+- **The gold "XP" pickup does sit inside a grid cell** (cell (3,2) in the
+  recording), so the old worry that it could not be told apart was not
+  misplaced about geometry. It is wrong about colour: the pickup is a dull
+  ochre and scores **under 40 px** against a crosshair's 2,700.
+- **The tab check earned its keep, on a real frame.** Mid-recording the owner
+  opened the stats screen: its brown-gold panels and "+" buttons cover all 24
+  grid cells, and on the Upgrades tab those coordinates are the stat -/+ and
+  the fragment and gem cost buttons. `on_digsite` refused all 8 such frames,
+  so no tap would have been sent. The final GOLD_* window happens to refuse
+  them on colour too (82 px worst cell), but a wider window well inside what
+  anyone might pick (hue 8-38, sat >= 100, val >= 140) reports 24 crosshairs
+  on that frame - so the colour test's safety there is a property of where the
+  limits landed, and the tab check is what does not depend on that luck.
+  `tests/test_arch_crosshairs.py` pins both facts.
 - The speed-mod counter read 381e3 at 17:23 and 382e3 at 17:38 and 17:40.
   **Inference:** banked speed-mod attacks, so digs run at 2 hits/s; to be
   checked by counting stamina per second.

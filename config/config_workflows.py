@@ -872,13 +872,14 @@ WORKFLOWS = {
     # 3 s). Off by default: run it from the dashboard, or switch it on for a
     # periodic copy of the balances (set `tabs` to read only some of them).
     # Owner 2026-12-26: tap the spinning crosshairs on the Archaeology
-    # Digsite during a deep push. They are free hits (owner observation, never
-    # measured: docs/DEVELOPMENT_NOTES.md "Digsite crosshairs"), so they raise
-    # the stage a run reaches. **It is a bounded exclusive mode: the bot does
+    # Digsite during a deep push. They are free hits (-0.076 stamina each,
+    # measured 2026-12-26: docs/DEVELOPMENT_NOTES.md "Digsite crosshairs"), so
+    # they raise the stage a run reaches. Gold crosshairs detected 2026-12-27
+    # (`find_gold`). **It is a bounded exclusive mode: the bot does
     # not mine while it runs.** No triggers and off by default, so it only
     # happens when somebody presses Run.
     'arch_crosshairs': {
-        'description': 'Main menu -> Archaeology -> Digsite: tap the red crosshairs on the dig grid for a few minutes, then back to the mine. THE BOT DOES NOT MINE while it runs. Every tap needs a frame that proves the Digsite tab; a frame that does not ends the session. Ends early on a pause, a cancel or a due prestige. Gold crosshairs are not detected yet',
+        'description': 'Main menu -> Archaeology -> Digsite: tap the red and gold crosshairs on the dig grid for a few minutes, then back to the mine. THE BOT DOES NOT MINE while it runs. Every tap needs a frame that proves the Digsite tab; a frame that does not ends the session. Ends early on a pause, a cancel or a due prestige. Taps gold crosshairs as well as red ones',
         'enabled_default': False,
         'triggers': [],
         'log_level': 'TXT',

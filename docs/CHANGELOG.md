@@ -11,6 +11,49 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Gold crosshairs on the Archaeology Digsite are detected (`find_gold`)
+
+- Problem: `features/arch_crosshairs.py` found only red crosshairs. Gold ones
+  were left alone because the only picture of one was an owner JPEG, which is
+  not something to set colour limits from, and because the gold "XP" and
+  energy mod icons were thought to share their hue.
+- Data: `tools/digsite_record.py --seconds 900 --name gold_xhair`, read only,
+  while the owner played the Digsite and called out each gold sighting live
+  (so the frames are labelled data, not just a colour histogram). 2,094
+  frames, 0 errors, 1,383 on the tab, **18 gold crosshairs**. Recording kept
+  as the owner's own under `temp/`, not committed; four frames of it are now
+  fixtures in `tests/data/archaeology/`.
+- Change: `_gold`, `find_gold` and `find_all` added; `find` keeps its exact
+  behaviour and signature, and both colours now go through one `_scan` that
+  cannot be reached without the Digsite tab check. `Crosshair` gained a
+  defaulted `kind` field ("red"/"gold"). The session taps both and counts
+  gold separately in its record and its `[XHAIR]` log line.
+- Limits, measured not guessed: gold pixels are hue 14-22, sat 154-195, val
+  182-230; the shipped window (hue 10-30, sat >= 150, val >= 175, >= 800 px)
+  is wider on every axis and still leaves a **6.3x gap** - at most 203 px on
+  32,788 labelled cell-samples without a crosshair, 2,560+ with one. The
+  JPEG's "hue about 17-22" was wrong at the low end: the real population
+  starts at 14.
+- Verified: over the whole recording, 283 true positives, **0 false
+  positives, 0 false negatives**, all 18 events found, and 0 detections on
+  the 711 off-tab frames. `tools/run_tests.sh tests.test_arch_crosshairs`
+  36 tests OK (was 27); with the `on_digsite` call removed from `_scan`,
+  9 of them fail, so the guard is actually under test. Also green:
+  `tests.test_stuck_guard`, `tests.test_archaeology`,
+  `tests.test_workflow_engine`, `tests.test_workflow_safety`,
+  `tests.test_workflow_auto_seed`, `tests.test_workflow_hit_accounting`
+  (222 tests together).
+- Safety, found by accident and now pinned: mid-recording the owner opened
+  the stats screen, whose brown-gold panels and "+" buttons cover all 24 grid
+  cells - and on the Upgrades tab those coordinates are the stat -/+ and the
+  **fragment and gem cost buttons**. `on_digsite` refused all 8 such frames.
+  The final window also refuses them on colour (82 px), but a wider one well
+  inside what anyone might pick reports 24 crosshairs there, so the tab check
+  is the layer that does not depend on luck. Both facts are tests.
+- Still unverified: the actuator has **never tapped the game**. The workflow
+  stays off by default with no triggers. What a crosshair hit is worth (its
+  damage, and so the stage gain per session) is still unmeasured - the
+  optimizer does not model crosshairs at all.
 
 ### Megabomb by depth: floor 60 -> 90, with a toggle beside it
 

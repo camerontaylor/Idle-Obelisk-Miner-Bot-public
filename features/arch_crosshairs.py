@@ -27,10 +27,12 @@ cell without one 245 (the red HP bar), bare dirt 0. Do not loosen the hue or
 saturation limits: hue <= 15 or >= 165 with saturation >= 80 matches about
 8,000 px of a BARE DIRT cell, more than it does on many crosshairs.
 
-Gold crosshairs are not detected yet. The only picture of one is an owner JPEG
-(2026-12-26), good enough to say what it looks like (a ring as big as the red
-one, hue about 17-22) but not to set limits from. Its hue is also that of the
-gold "XP" and energy mod icons, so it needs a PNG frame first.
+Gold crosshairs ARE detected (2026-12-27, `find_gold`), from a 15 minute
+read-only recording of the live Digsite rather than the earlier owner JPEG:
+see the GOLD_* constants for the measurement. The worry that they could not be
+told from the gold "XP" and energy mod icons did not survive contact with the
+frames - the XP pickup does sit inside a grid cell, but it is a dull ochre and
+scores under 40 px against a crosshair's 2,700.
 """
 import re
 import time
@@ -56,6 +58,21 @@ SAT_MIN, VAL_MIN = 170, 150
 MIN_PX = 600
 MIN_SPAN = 50                  # px wide and high; a crosshair is ~70, the HP bar 13 high
 
+# Gold, measured 2026-12-27 on a 15 min read-only recording of the live
+# Digsite (2,094 frames, 1,383 of them on the tab; the owner called out
+# sightings so the events could be labelled by hand). 18 gold crosshairs.
+# Their pixels: hue 14-22, saturation 154-195, value 182-230. The window below
+# is wider than that on every axis, and against 32,788 labelled cell-samples
+# WITHOUT a gold crosshair (a 1.5 s guard band either side of each event, so a
+# fade-in cannot land in either class) it scores at most 203 where a crosshair
+# scores 2,560 and up: a 6.3x gap with nothing inside it.
+# Do not set these from a JPEG. The only earlier picture was one, and its
+# chroma subsampling put the hue at "about 17-22"; the true population starts
+# at 14, so limits read off that file would have clipped a quarter of it.
+GOLD_HUE_LOW, GOLD_HUE_HIGH = 10, 30
+GOLD_SAT_MIN, GOLD_VAL_MIN = 150, 175
+GOLD_MIN_PX = 800              # 4x the worst cell without one, 1.6x below the faintest with
+
 
 class Crosshair(NamedTuple):
     x: int                     # the cell's centre: a crosshair sits within 2 px of it
@@ -63,6 +80,7 @@ class Crosshair(NamedTuple):
     col: int
     row: int
     px: int
+    kind: str = "red"          # "red" or "gold"; defaulted so old positional calls still work
 
 
 def _numbers(img):
@@ -115,26 +133,79 @@ def _red(img):
     return ((h <= HUE_LOW) | (h >= HUE_HIGH)) & (s >= SAT_MIN) & (v >= VAL_MIN)
 
 
+def _gold(img):
+    h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
+    return ((h >= GOLD_HUE_LOW) & (h <= GOLD_HUE_HIGH)
+            & (s >= GOLD_SAT_MIN) & (v >= GOLD_VAL_MIN))
+
+
 def _span(hits) -> int:
     at = np.flatnonzero(hits)
     return int(at[-1] - at[0] + 1) if at.size else 0
 
 
-def find(img) -> list:
-    """The red crosshairs of a BGR frame, row by row; [] off the Digsite tab."""
+def _scan(img, colour, min_px, kind) -> list:
+    """Cells of a Digsite frame whose `colour` mask fills one, row by row.
+
+    `on_digsite` is the only thing standing between a tab switch and a tap on
+    the Upgrades tab's fragment and gem cost buttons, so every entry point
+    goes through it - never add one that does not. It earned that on
+    2026-12-27, when the owner opened the stats screen mid-recording: its
+    brown-gold panels and "+" buttons cover all 24 grid cells. The GOLD_*
+    window as finally chosen happens to refuse that frame on colour as well
+    (82 px in the worst cell), but a wider one well inside what anybody might
+    have picked - hue 8-38, sat >= 100, val >= 140 - reports 24 crosshairs on
+    it. So the colour test's safety there is a property of where these limits
+    landed, not of the method, and it is the tab check, asking a different
+    question entirely (does "Stage: N" read, with an "N/M" beneath it), that
+    refuses the frame whatever the limits are. All 8 such frames were refused.
+    """
     if img is None or img.ndim != 3 or not on_digsite(img):
         return []
     x0, y0 = COLUMNS[0] - CELL_HALF, ROWS[0] - CELL_HALF
-    mask = _red(img[y0:ROWS[-1] + CELL_HALF, x0:COLUMNS[-1] + CELL_HALF])
+    mask = colour(img[y0:ROWS[-1] + CELL_HALF, x0:COLUMNS[-1] + CELL_HALF])
     found = []
     for row, y in enumerate(ROWS):
         for col, x in enumerate(COLUMNS):
             top, left = y - CELL_HALF - y0, x - CELL_HALF - x0
             cell = mask[top:top + 2 * CELL_HALF, left:left + 2 * CELL_HALF]
             px = int(cell.sum())
-            if px >= MIN_PX and min(_span(cell.any(axis=0)), _span(cell.any(axis=1))) >= MIN_SPAN:
-                found.append(Crosshair(x, y, col, row, px))
+            if px >= min_px and min(_span(cell.any(axis=0)), _span(cell.any(axis=1))) >= MIN_SPAN:
+                found.append(Crosshair(x, y, col, row, px, kind))
     return found
+
+
+def find(img) -> list:
+    """The red crosshairs of a BGR frame, row by row; [] off the Digsite tab."""
+    return _scan(img, _red, MIN_PX, "red")
+
+
+def find_gold(img) -> list:
+    """The gold crosshairs of a BGR frame, row by row; [] off the Digsite tab.
+
+    Gold crosshairs stay on screen far longer than red ones: over the 18
+    recorded on 2026-12-27 the time on screen ran 0.8 s to 23.7 s, median
+    5.4 s, against red's 0.9 s median. Each of those is a LOWER bound on the
+    real lifetime, because the owner was tapping them as they appeared.
+    """
+    return _scan(img, _gold, GOLD_MIN_PX, "gold")
+
+
+def find_all(img) -> list:
+    """Every crosshair, red and gold, at most one per cell.
+
+    A cell cannot hold both, and in the recording the two masks never came
+    close to firing together - a gold crosshair scored at most 226 red px
+    (against MIN_PX 600) and a red one at most 196 gold px (against
+    GOLD_MIN_PX 800). The tie-break is here anyway so that a frame nobody has
+    seen yet cannot produce two taps on one cell.
+    """
+    best = {}
+    for hit in find(img) + find_gold(img):
+        at = (hit.col, hit.row)
+        if at not in best or hit.px > best[at].px:
+            best[at] = hit
+    return [best[k] for k in sorted(best, key=lambda c: (c[1], c[0]))]
 
 
 # --- reading the Digsite's own numbers ---------------------------------
@@ -230,7 +301,7 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
     cancelled = cancelled or (lambda: False)
     prestige_due = prestige_due or (lambda: False)
     next_frame = next_frame or _default_next_frame
-    out = {"minutes": minutes, "taps": 0, "seen": 0, "missed": 0, "frames": 0,
+    out = {"minutes": minutes, "taps": 0, "gold": 0, "seen": 0, "missed": 0, "frames": 0,
            "ended": None, "ended_on": None, "seconds": 0.0, "blacklisted": []}
     start = now()
     deadline = start + minutes * 60.0
@@ -276,7 +347,7 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                 if not on_digsite(img):
                     stop("the Digsite tab is not showing")
                     break
-                hits = find(img)
+                hits = find_all(img)
                 # A cell that is clear again after its cooldown had its
                 # crosshair taken: forget the tap, so a crosshair that spawns
                 # there later is a new one and not a "miss" of the old tap.
@@ -313,7 +384,9 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     out["seen"] += 1
                     tapped_at[cell] = now()
                     out["taps"] += 1
-                    log(f"[XHAIR] tap tapped at ({hit.x}, {hit.y}) cell {cell} {hit.px} px: "
+                    if hit.kind == "gold":
+                        out["gold"] += 1
+                    log(f"[XHAIR] tap {hit.kind} at ({hit.x}, {hit.y}) cell {cell} {hit.px} px: "
                         f"frame captured {ts:.3f}, tap sent +{now() - ts:.3f}s")
                 if out["ended"]:
                     break
@@ -326,7 +399,7 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
             out["ended_on"] = ui_nav.back_to_mine(screen, tap, sleep, log)
         except Exception as exc:                        # never leave the bot in a menu silently
             out["ended_on"] = f"error: {type(exc).__name__}: {exc}"
-        log(f"[XHAIR] done: {out['taps']} tap(s) on {out['seen']} crosshair(s) in "
+        log(f"[XHAIR] done: {out['taps']} tap(s) ({out['gold']} gold) on {out['seen']} crosshair(s) in "
             f"{out['seconds']:.0f}s, {out['frames']} frame(s), {out['missed']} missed "
             f"-> {out['ended']} (on {out['ended_on']})")
     return out
