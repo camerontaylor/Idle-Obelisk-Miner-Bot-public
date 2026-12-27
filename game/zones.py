@@ -42,16 +42,17 @@ VEIN_ZONES = {
     "virtual": (19, 24), "space": (25, 30), "cloud": (31, 36), "atomic": (37, 42),
     "deepsea": (43, 48), "beach": (49, 54), "valley": (55, 60),
     "jungle": (61, 66), "volcano": (67, 72),
+    "jurassic": (73, 78),
 }
 ZONE_ORDER = ("stone", "magma", "virtual", "space", "cloud", "atomic",
-              "deepsea", "beach", "valley", "jungle", "volcano")
+              "deepsea", "beach", "valley", "jungle", "volcano", "jurassic")
 
 
 # The zone vein researches are bought in floor order, so their count (the stats
 # export's vein_researched_array: 7 = Deepsea, 10 = Jungle, 12 = Jurassic) gives
-# the deepest floor with veins. World 3's zones are not in VEIN_ZONES; their
-# last floors come from the ore chains (features/ore_map.PAIRS).
-RESEARCHED_LAST_FLOORS = tuple(VEIN_ZONES[z][1] for z in ZONE_ORDER) + (78, 84, 90, 96, 102)
+# the deepest floor with veins. World 3's zones after Jurassic are not in
+# VEIN_ZONES; their last floors come from the ore chains (features/ore_map.PAIRS).
+RESEARCHED_LAST_FLOORS = tuple(VEIN_ZONES[z][1] for z in ZONE_ORDER) + (84, 90, 96, 102)
 
 
 def veins_last_floor(researched):

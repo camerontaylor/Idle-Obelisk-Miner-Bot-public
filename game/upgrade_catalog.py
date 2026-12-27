@@ -87,6 +87,11 @@ ALL = (
                export=("vein_2x_spawn_array", 11), export_max_age_s=3600),
     _permanent("unlock_jurassic_veins", "Unlock Jurassic Zone Veins", "construct_research", "research_jurassic_veins",
                ("Volcano veins", "Omeletite", "Resinite"), export=("vein_researched_array", 12)),
+    _permanent("jurassic_vein_spawn_rate", "Jurassic Vein Spawn Rate 2x", "construct_research",
+               "research_jurassic_spawn_rate", (GEMS, "Impactium", "Tricerastone"),
+               export=("vein_2x_spawn_array", 12), export_max_age_s=3600),
+    _permanent("unlock_roman_veins", "Unlock Roman Zone Veins", "construct_research", "research_roman_veins",
+               ("Jurassic veins", "Duelysium", "Arcusite"), export=("vein_researched_array", 13)),
 
     # --- Construct -> Statues. The tab shows only the next statue, so the level
     # is the number of statues done (wiki "Gilded Statue Costs" and platinized order).
@@ -127,6 +132,10 @@ ALL = (
                ("Resinite", "Impactium", "Tricerastone"), cap=33),
     _permanent("workshop_w3_pickaxe_damage", "Workshop W3 Pickaxe Damage", "workshop", "workshop_w3_pickaxe_damage",
                ("Arcusite", "Phalanxite", "Guardium"), cap=33),
+    _permanent("workshop_w3_hamburger_bonus", "Workshop W3 Hamburger Bonus", "workshop",
+               "workshop_w3_hamburger_bonus", ("Dynamite", "Manhattite", "Vaporium"), cap=35),
+    _permanent("workshop_w3_plenty_bomb_multi", "Workshop W3 Plenty Bomb Multi", "workshop",
+               "workshop_w3_plenty_bomb_multi", ("Genevium", "Palmite", "MVPD-1988"), cap=35),
 
     # --- Upgrades page: lost on every prestige; each level also costs gold ---
     # The pickaxe's bar changes with the level: it is read off the row's icon and
