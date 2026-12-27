@@ -396,11 +396,14 @@ class ReconcileTest(unittest.TestCase):
 
     def test_the_replay_map_covers_every_activity(self):
         # A new activity must be given its pre-4b owner name, or an old
-        # journal with that claim in it reads as floor_auto.
+        # journal with that claim in it reads as floor_auto. The map keeps
+        # `rainbow` (the Grainbow claim; PR 1 of docs/COMBO_ROWS_PLAN.md
+        # removed the activity) so an old journal still reads its owner.
         from features.policy import activities
         from tools import strategy_replay
         self.assertEqual(set(activities.ACTIVITY_ORDER),
-                         set(strategy_replay.CLAIM_LEGACY_OWNER))
+                         set(strategy_replay.CLAIM_LEGACY_OWNER) - {"rainbow"})
+        self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["rainbow"], "grainbow")
 
     def test_trip_and_pause_outrank_the_claim_hold(self):
         # Review follow-up 1 (Muse M4).

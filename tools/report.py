@@ -1,7 +1,7 @@
 """Morning report: what the bot did in the last N hours (read-only).
 
 Reads bot.log (+ rotations) and temp/ (metrics, run tracker, targets, arbiter
-journal, incidents, Grainbow captures); see features/report.py.
+journal, incidents); see features/report.py.
 
 Usage:
     python tools/report.py [--hours 12] [--json] [--base-dir PATH]

@@ -23,14 +23,9 @@ class WatchLoopTest(unittest.TestCase):
         self.on_frame = patch.object(watch_loop.watch_list, "run")
         self.on_frame_mock = self.on_frame.start()
         self.addCleanup(self.on_frame.stop)
-        self.expire = patch.object(watch_loop.action_hold, "expire")
-        self.expire_mock = self.expire.start()
-        self.addCleanup(self.expire.stop)
         self.on_mine = patch.object(watch_loop.floors, "on_mine", return_value=True)
         self.on_mine_mock = self.on_mine.start()
         self.addCleanup(self.on_mine.stop)
-        watch_loop._hurry_evt.clear()
-        self.addCleanup(watch_loop._hurry_evt.clear)
 
     def test_tick_captures_publishes_and_runs_the_consumer(self):
         with patch.object(watch_loop.time, "time", side_effect=[100.0, 100.1, 100.2]):
@@ -47,7 +42,6 @@ class WatchLoopTest(unittest.TestCase):
         self.assertTrue(np.array_equal(frame.gray, gray))
         self.assertFalse(frame.img.flags.writeable, "consumers share a read-only image")
         self.on_frame_mock.assert_called_once_with(frame)
-        self.expire_mock.assert_called_once_with()
 
     def test_emulator_restart_stops_the_capture(self):
         with patch.object(state, "emulator_restarting", True):
@@ -56,7 +50,6 @@ class WatchLoopTest(unittest.TestCase):
         self.get_screen_mock.assert_not_called()
         self.on_frame_mock.assert_called_once_with(None)
         self.assertIsNone(frames.latest())
-        self.expire_mock.assert_called_once_with()
 
     def test_failed_capture_publishes_nothing_and_retries_in_two_seconds(self):
         self.get_screen_mock.return_value = (None, 0, 0)
@@ -64,7 +57,6 @@ class WatchLoopTest(unittest.TestCase):
         self.assertEqual(wait, 2.0)
         self.on_frame_mock.assert_called_once_with(None)
         self.assertIsNone(frames.latest())
-        self.expire_mock.assert_called_once_with()
 
     def test_frames_are_published_while_paused_or_with_stars_off(self):
         with patch.object(state, "automation_paused", True), \
@@ -86,15 +78,6 @@ class WatchLoopTest(unittest.TestCase):
         self.assertIsNotNone(frames.latest())
         self.on_frame_mock.assert_called_once_with(frames.latest())
 
-    def test_hurry_asks_for_the_next_frame_at_once(self):
-        def consumer(_frame):
-            watch_loop.hurry()
-
-        self.on_frame_mock.side_effect = consumer
-        wait = watch_loop.tick()
-        self.assertEqual(wait, 0.0)
-        self.assertFalse(watch_loop._hurry_evt.is_set())
-
     def test_an_error_in_the_consumer_is_logged_and_retried(self):
         self.on_frame_mock.side_effect = RuntimeError("boom")
         with patch.object(watch_loop, "bot_log") as log:
@@ -105,9 +88,11 @@ class WatchLoopTest(unittest.TestCase):
         self.assertIn("boom", log.call_args.args[0])
 
 
-class WatchLoopNoFrameHoldTest(unittest.TestCase):
-    """A pass without a frame still reaches the consumer, so a live rainbow
-    hold releases the action lock at once (review PR #136)."""
+class WatchLoopNoFrameTest(unittest.TestCase):
+    """A pass without a frame still reaches the consumer, so the star state is
+    reset at once (review PR #136: the frame loop has to tell the list about a
+    missing frame; the rainbow hold that used to release its action lock here
+    went with Grainbow, PR 1 of docs/COMBO_ROWS_PLAN.md)."""
 
     def setUp(self):
         for name, value in (("_latest", None), ("_off_mine_ts", 0.0)):
@@ -132,66 +117,50 @@ class WatchLoopNoFrameHoldTest(unittest.TestCase):
         self.host = patch.object(stars, "_host", stars._Host())
         self.host.start()
         self.addCleanup(self.host.stop)
-        from features import action_hold
-        self.action_hold = action_hold
-        self.lock = state.ingame_action_lock
-        self.addCleanup(self._free)
 
-    def _free(self):
-        if self.action_hold.holder():
-            self.action_hold._clear()
-        if self.lock.locked():
-            self.lock.release()
-
-    def _live_hold(self):
+    def _live_state(self):
         host = stars._host
-        self.assertTrue(self.action_hold.try_hold(stars.HOLD_OWNER, 5.0))
-        host.hold = {"since": 100.0, "phase": "confirming", "locked": True, "mode": "rainbow"}
         host.frame_ts = 99.0
         host.stream.frames.append(object())
         host.stream.tracks.append(
             stars.Track(1, 0.0, {"px": 100, "py": 200, "vx": 0, "vy": 0}))
-        self.assertTrue(self.lock.locked())
 
-    def _assert_released(self, status):
-        self.assertFalse(self.lock.locked())
-        self.assertIsNone(self.action_hold.holder())
+    def _assert_reset(self, status):
         host = stars._host
-        self.assertIsNone(host.hold)
         self.assertEqual(list(host.stream.frames), [])
         self.assertEqual(host.stream.tracks, [])
         self.assertIsNone(host.frame_ts)
         self.assertEqual(state.star_catcher_status, status)
 
-    def test_failed_capture_ends_a_live_hold(self):
+    def test_failed_capture_resets_the_star_state(self):
         self.get_screen_mock.return_value = (None, 0, 0)
-        self._live_hold()
+        self._live_state()
         self.assertEqual(watch_loop.tick(), 2.0)
-        self._assert_released("no screenshot")
+        self._assert_reset("no screenshot")
 
-    def test_get_screen_exception_ends_a_live_hold(self):
+    def test_get_screen_exception_resets_the_star_state(self):
         self.get_screen_mock.side_effect = RuntimeError("capture failed")
-        self._live_hold()
+        self._live_state()
         with patch.object(watch_loop, "bot_log") as log:
             self.assertEqual(watch_loop.tick(), 2.0)
         self.assertIn("capture failed", log.call_args.args[0])
-        self._assert_released("no screenshot")
+        self._assert_reset("no screenshot")
 
-    def test_error_while_preparing_the_frame_ends_a_live_hold(self):
+    def test_error_while_preparing_the_frame_resets_the_star_state(self):
         self.get_screen_mock.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
-        self._live_hold()
+        self._live_state()
         with patch.object(watch_loop.floors, "on_mine", side_effect=RuntimeError("bad frame")), \
                 patch.object(watch_loop, "bot_log"):
             self.assertEqual(watch_loop.tick(), 2.0)
         self.assertIsNone(frames.latest())
-        self._assert_released("no screenshot")
+        self._assert_reset("no screenshot")
 
-    def test_emulator_restart_ends_a_live_hold(self):
-        self._live_hold()
+    def test_emulator_restart_resets_the_star_state(self):
+        self._live_state()
         with patch.object(state, "emulator_restarting", True):
             self.assertEqual(watch_loop.tick(), 2.0)
         self.get_screen_mock.assert_not_called()
-        self._assert_released("emulator restarting")
+        self._assert_reset("emulator restarting")
 
 
 if __name__ == "__main__":

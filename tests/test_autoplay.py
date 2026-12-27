@@ -929,7 +929,7 @@ class EventCorruptedStageTest(unittest.TestCase):
 
         def tap(x, y, **k):
             holds.append((x, y))
-            state.workflows_waiting_urgent = frozenset({"grainbow_fire"})   # queued during the first hold
+            state.workflows_waiting_urgent = frozenset({"lootbug"})   # queued during the first hold
             return True
 
         lines = []
@@ -943,7 +943,7 @@ class EventCorruptedStageTest(unittest.TestCase):
             event_collect.collect(mode="hold", hold_ms=1, max_hold_ms=1, max_holds=6, max_passes=8,
                                   log=lines.append)
         self.assertEqual(len(holds), 1)
-        self.assertTrue(any("urgent workflow(s) waiting ['grainbow_fire']" in line for line in lines))
+        self.assertTrue(any("urgent workflow(s) waiting ['lootbug']" in line for line in lines))
 
     def test_time_budget_ends_the_visit(self):
         full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
@@ -2084,7 +2084,6 @@ class AutofireAndXpTest(unittest.TestCase):
                 with mock.patch.object(floors.s, "CRAFT_BUY_UPGRADES", buy, create=True), \
                         mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
-                        mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
@@ -2111,7 +2110,6 @@ class AutofireAndXpTest(unittest.TestCase):
             for actuate in (False, True):
                 with mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=20), \
-                        mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles"), \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch.object(floors, "pick_destruct", return_value="founders"), \
@@ -2151,7 +2149,6 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "current_floor", return_value=20), \
                     mock.patch("features.detect_floor.known_floor", return_value=20), \
-                    mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
@@ -2210,7 +2207,6 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "current_floor", return_value=20), \
                     mock.patch("features.detect_floor.known_floor", return_value=20), \
-                    mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                     mock.patch.object(floors, "prestige_runs", return_value=False), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \

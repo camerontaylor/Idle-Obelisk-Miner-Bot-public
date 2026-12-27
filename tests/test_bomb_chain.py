@@ -90,14 +90,14 @@ class BombChainTests(unittest.TestCase):
     def test_yields_between_bombs(self):
         def fire(name, x, y, count, interval, jitter, hold_ms):
             self.events.append(("fire",))
-            self.w.state.workflows_waiting_urgent = frozenset({"grainbow_fire"})
+            self.w.state.workflows_waiting_urgent = frozenset({"lootbug"})
             return True
         self.w._tap_sequence.side_effect = fire
         self.w._run_yield[0] = None
         try:
             self.assertTrue(self.run_chain(wf={"yield_urgent": True}))
             self.assertEqual([e[0] for e in self.events].count("fire"), 1)
-            self.assertEqual(self.w._run_yield[0], ("grainbow_fire",))
+            self.assertEqual(self.w._run_yield[0], ("lootbug",))
         finally:
             self.w._run_yield[0] = None
 

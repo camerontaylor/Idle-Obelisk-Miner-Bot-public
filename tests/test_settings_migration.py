@@ -123,6 +123,11 @@ EXPECTED_RETIRED = {
     ('detect_level', 'DETECT_LEVEL_ACCEPT_SLOTS'),
     ('detect_floor', 'DETECT_FLOOR_CACHE_MAX_AGE_S'),
     ('detect_floor', 'DETECT_FLOOR_ACCEPT_SLOTS'),
+    # PR 1 of docs/COMBO_ROWS_PLAN.md: Grainbow hunting and the farm pulse
+    ('bombs', 'BOMB_FARM_PULSE'),
+    ('bombs', 'BOMB_GRAINBOW_MAX_FLOOR'),
+    ('bombs', 'BOMB_GRAINBOW_PAUSE_MODE'),
+    ('bombs', 'BOMB_GRAINBOW_FROZEN_PX'),
 }
 
 
@@ -163,7 +168,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 62)
+        self.assertEqual(len(EXPECTED_RETIRED), 66)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 

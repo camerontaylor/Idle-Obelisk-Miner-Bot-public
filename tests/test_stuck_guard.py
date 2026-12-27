@@ -72,7 +72,7 @@ class ExclusionTests(unittest.TestCase):
     """Legitimate repeated taps: recorded, never counted."""
 
     def test_every_excluded_scope_is_ignored(self):
-        expected = {"star-catcher-worker", "grainbow", "event_collect", "farm_pulse",
+        expected = {"star-catcher-worker", "event_collect",
                     "hold_and_wiggle", "step_repeat", "buy_rows", "stuck_guard",
                     "arch_split", "arch_crosshairs"}
         self.assertEqual(set(sg.EXCLUDED_SCOPES), expected)
@@ -86,14 +86,6 @@ class ExclusionTests(unittest.TestCase):
             self.assertEqual(fired, [], scope)
             self.assertEqual(len(g.taps), 40)
             self.assertFalse(any(t.counted for t in g.taps))
-
-    def test_farm_pulse_taps_carry_their_scope(self):
-        from features import floors
-        seen = []
-        floors_tap = lambda x, y: seen.append(sg.current_scope())
-        with mock.patch.object(floors, "_farm_pulse", side_effect=lambda *a: floors_tap(1, 2) or "ok"):
-            floors.farm_pulse(None, floors_tap, None, None, 5)
-        self.assertEqual(seen, ["farm_pulse"])
 
     def test_a_steps_declared_repeats_count_once(self):
         # craft_and_buy's tap_xy (752,400) count=20 (live log 2026-12-04).

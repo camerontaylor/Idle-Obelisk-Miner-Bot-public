@@ -737,17 +737,6 @@ class FloorConfirmStepTests(Base):
         self.assertEqual(self.taps, [floors.PANEL_CLOSE])
         self.assertEqual(state.detect_floor_checks.get("approx-wrong"), 1)
 
-    def test_possibly_paused_rainbow_floor_is_left_alone(self):
-        from features import catcher, drone_pause
-        state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 120
-        with patch.object(drone_pause, "_last_mode", "grainbow"), patch.object(catcher, "rainbow_lasting", return_value=12.0):
-            workflows._step_floor_confirm({"min_stale_s": 60}, {})
-        self.assertEqual(self.taps, [])
-        self.assertTrue(state.current_floor_stale)
-        with patch.object(drone_pause, "_last_mode", "off"), patch.object(catcher, "rainbow_lasting", return_value=12.0):
-            workflows._step_floor_confirm({"min_stale_s": 60}, {})
-        self.assertEqual(state.current_floor, 9)     # pause off: the read goes ahead
-
     def test_resume_after_a_pause_reads_the_panel_at_once(self):
         """Live 2026-12-13 06:05: moved 60 -> 2 by hand while paused; on resume
         the bot still believed 60 (source move) and floor_confirm said known."""
@@ -766,13 +755,11 @@ class FloorConfirmStepTests(Base):
         self.assertEqual(self.taps, [])                     # once only
 
     def test_a_stuck_resume_read_warns_once_and_clears_on_success(self):
-        from features import catcher, drone_pause, floors
+        from features import floors
         df.note(60, "move")
         df.recheck_after_pause()
         with patch.object(workflows, "bot_log") as logged, \
-                patch.object(floors, "_open_panel", return_value=None), \
-                patch.object(drone_pause, "_last_mode", None), \
-                patch.object(catcher, "rainbow_lasting", return_value=0.0):
+                patch.object(floors, "_open_panel", return_value=None):
             for _ in range(workflows.FLOOR_RECHECK_WARN_AFTER - 1):
                 workflows._step_floor_confirm({"min_stale_s": 60}, {})
             self.assertEqual(state.floor_recheck_failures, 4)

@@ -20,11 +20,9 @@ PROBES = [0, 1, 2, 50, 1050, 100000, 100001, 1000000, 1000001, -1, 1.5, 0.5, Tru
           "x", "", "grainbow", "rainbow", "golden", "Grainbow", None, [], [1], {},
           float("inf"), float("nan")]
 OVERRIDES = {"bombs": {
-    "BOMB_EXCESS_CLEAR": True,
-    "BOMB_FARM_PULSE": True, "BOMB_DESTRUCT_ON": False,
+    "BOMB_EXCESS_CLEAR": True, "BOMB_DESTRUCT_ON": False,
     "BOMB_DESTRUCT_FLOOR": 9, "BOMB_DESTRUCT_MIN": 4,
-    "BOMB_GRAINBOW_MAX_FLOOR": 11, "BOMB_GRAINBOW_PAUSE_MODE": "golden",
-    "BOMB_GRAINBOW_FROZEN_PX": 5, "DEEP_RESOURCE_BOMBS": "plenty",
+    "DEEP_RESOURCE_BOMBS": "plenty", "PLENTY_FIRST": "on",
     "EXP_MIN_FLOOR": 61}}
 
 
@@ -91,9 +89,12 @@ class RegistryShape(unittest.TestCase):
             self.assertTrue(field["hint"], field["key"])
             self.assertIn("default", field)
             self.assertFalse(field["restart_required"])    # live since 2026-12-10 (registry.LIVE_KEYS)
-        mode = next(f for f in schema["fields"] if f["key"] == "BOMB_GRAINBOW_PAUSE_MODE")
+        mode = next(f for f in schema["fields"] if f["key"] == "DEEP_RESOURCE_BOMBS")
         self.assertEqual(mode["kind"], "choice")
-        self.assertEqual(mode["choices"], ["grainbow", "rainbow", "golden"])
+        self.assertEqual(mode["choices"], ["transmuter+plenty", "plenty+transmuter", "plenty"])
+        # PR 1 of docs/COMBO_ROWS_PLAN.md removed the Grainbow settings.
+        self.assertNotIn("BOMB_FARM_PULSE", [f["key"] for f in schema["fields"]])
+        self.assertFalse([f["key"] for f in schema["fields"] if f["key"].startswith("BOMB_GRAINBOW")])
 
     def test_schema_defaults_equal_settings_module(self):
         from config import registry, settings as s

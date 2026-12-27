@@ -1,4 +1,4 @@
-# features/drone_pause.py - the game's "Drones Paused on ..." button (Grainbow)
+# features/drone_pause.py - the game's "Drones Paused on ..." button
 """The bomb panel's top bar has a flat button at about (493,1073) that cycles
 through four drone-pause modes, one per tap (cycled 2026-12-04, tooltips need
 the game's text setting, owner):
@@ -9,11 +9,12 @@ the game's text setting, owner):
     grainbow  green "II" + gold-rainbow  "Drones Paused on G.Rainbow Floors"
 
 Owner: the pause stops the drones from firing (bombs with damage); a floor
-clear or a manual tap ends it. That is the first half of the Grainbow
-strategy (wiki Guides/Grainbow_Strategy): on a Golden Rainbow floor
-(Golden x5 times Rainbow x50 ore) the rocks wait while Transmuter and Plenty
-mark them. What the button looks like during an active pause is not known
-yet: watch() logs and saves any look that matches none of the four modes.
+clear or a manual tap ends it. The bot keeps it off (owner 2026-12-04: never
+leave a pause mode on unless the bot handles it): the hunting workflow that
+set a mode went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md), so
+`floors._manage_drone_mode` only ever switches a mode off. What the button
+looks like during an active pause is not known yet: watch() logs and saves
+any look that matches none of the four modes.
 
 The icon is drawn pixel-exact: the same mode differs by 0.0 mean colour
 between frames, modes differ by 3.0 or more (golden vs rainbow), so a mode
@@ -118,11 +119,11 @@ def fix_toggle(name, screen, tap, sleep, img, log=bot_log, want=None):
         return False
     tap(*cfg["button"])
     if not cfg.get("verify", True):
-        log(f"[GRAINBOW] {cfg['what']} -> {want}: tapped")
+        log(f"[DRONE] {cfg['what']} -> {want}: tapped")
         return True
     sleep(0.8)
     ok = toggle_state(name, screen()) == want
-    log(f"[GRAINBOW] {cfg['what']} -> {want}: {'switched' if ok else 'switch NOT confirmed'}")
+    log(f"[DRONE] {cfg['what']} -> {want}: {'switched' if ok else 'switch NOT confirmed'}")
     return ok
 
 
@@ -170,7 +171,7 @@ def watch(img, panel_open, on_active=None):
     mode, dist = classify(img)
     if mode is not None:
         if mode != _last_mode:
-            bot_log(f"[GRAINBOW] drone pause mode: {mode}" + (f" (was {_last_mode})" if _last_mode else ""), "TXT")
+            bot_log(f"[DRONE] drone pause mode: {mode}" + (f" (was {_last_mode})" if _last_mode else ""), "TXT")
             _last_mode = mode
         return mode
     if not panel_open():
@@ -190,7 +191,7 @@ def watch(img, panel_open, on_active=None):
             old.unlink()
     except OSError:
         name = ""
-    bot_log(f"[GRAINBOW] drone pause button looks different (distance {dist:.1f} from the nearest "
+    bot_log(f"[DRONE] drone pause button looks different (distance {dist:.1f} from the nearest "
             f"mode, last mode {_last_mode}): an active pause?"
             + (f" -> saved temp/catch_debug/{name}.png" if name else ""), "TXT")
     return None
@@ -218,7 +219,7 @@ def set_mode(screen, tap, sleep, want, log=bot_log):
         if mode == want:
             return True
         if mode is None:
-            log(f"[GRAINBOW] drone pause button not recognised; not tapping")
+            log("[DRONE] drone pause button not recognised; not tapping")
             return False
         tap(*BUTTON)
         sleep(0.8)

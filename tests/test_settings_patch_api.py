@@ -177,17 +177,17 @@ class SettingsPatchApiTest(unittest.TestCase):
 
     def test_a_full_settings_save_keeps_the_strategy_store(self):
         self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},
-                                         "strategy": {"active": "farm", "overrides": {}}}),
+                                         "strategy": {"active": "leveling", "overrides": {}}}),
                              encoding="utf-8")
         r = self.client.post("/api/config/settings", json={"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
+        self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
         # A posted strategy section is ignored, not written (follow-up 3, CR F5).
         posted = self.client.post("/api/config/settings", json={
             "account": {"veins_unlocked_to": 50},
             "strategy": {"active": "leveling", "overrides": {}}})
         self.assertEqual(posted.status_code, 200)
-        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
+        self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
 
     def test_a_full_settings_save_with_an_unreadable_store_writes_nothing(self):
         from features.policy import strategy
@@ -356,25 +356,25 @@ class SettingsStrategyIsolationTest(unittest.TestCase):
                         self.logs)
 
     def test_a_patch_cannot_switch_or_disarm_the_stored_preset_either(self):
-        self.path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {
-            "farm": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
+        self.path.write_text(json.dumps({"strategy": {"active": "leveling", "overrides": {
+            "leveling": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
         self.strategy._invalidate_store()
         r = self.client.post("/api/config/settings/patch", json={
             "strategy": {"active": "deep", "overrides": {}}})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {
-            "farm": {"prestige.armed_by_owner": True}}})
+        self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {
+            "leveling": {"prestige.armed_by_owner": True}}})
 
     def test_an_armed_store_does_not_break_settings_reads_or_patches(self):
-        self.path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {
-            "farm": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
+        self.path.write_text(json.dumps({"strategy": {"active": "leveling", "overrides": {
+            "leveling": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
         self.strategy._invalidate_store()
         self.assertEqual(self.client.get("/api/config/settings").status_code, 200)
         r = self.client.post("/api/config/settings/patch", json={"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.get_json()["apply"], "live")
         self.assertEqual(self.saved()["account"], {"veins_unlocked_to": 50})
-        self.assertEqual(self.saved()["strategy"]["overrides"]["farm"],
+        self.assertEqual(self.saved()["strategy"]["overrides"]["leveling"],
                          {"prestige.armed_by_owner": True})
 
     def test_the_arming_marker_must_be_a_boolean(self):

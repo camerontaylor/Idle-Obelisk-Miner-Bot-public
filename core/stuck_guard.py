@@ -33,7 +33,7 @@ Detectors (reason prefix):
   STUCK_GUARD_NO_PROGRESS_MIN minutes.
 
 Taps in EXCLUDED_SCOPES are recorded but never counted: their repeats are
-the design (star catcher, Grainbow holds, event collection, farm pulses...).
+the design (star catcher, event collection, ...).
 
 Response, once per reason per REASON_GAP_S: a "[STUCK]" log line and a
 flight recorder incident bundle. STUCK_GUARD_MODE "act" additionally asks the
@@ -61,9 +61,7 @@ SIG_W, SIG_H = 18, 32           # frame signature (cells of 50x50 px at 900x1600
 # type as scope; worker threads without a scope use their thread name.
 EXCLUDED_SCOPES = frozenset({
     "star-catcher-worker",      # passive star taps
-    "grainbow",                 # workflow step: Golden Rainbow holds and auto-fire toggles
     "event_collect",            # workflow step: holds and path gestures on event slots
-    "farm_pulse",               # floors.farm_pulse (also inside exp_autofire / target_upgrade)
     "hold_and_wiggle",          # workflow step: deliberate repeated holds
     "step_repeat",              # taps 2..n of a workflow step's own count/clicks (e.g. tap_xy count=20)
     "buy_rows",                 # workflow step: buying a row up to max_taps_per_row (owner 2026-12-26)
