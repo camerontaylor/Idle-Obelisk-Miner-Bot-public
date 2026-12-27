@@ -1,5 +1,5 @@
 # features/policy/activities.py - who owns the miner (design section 6)
-"""The nine activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
+"""The eight activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
 Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
 it to `features/actuators/floor.py`, and `arbiter.decide` journals it.
@@ -10,14 +10,13 @@ strategy chooses which activities exist and their parameters, not their rank:
     1 prestige      the prestige sequence runs              hold
     2 star_park     a star buff shows                       deepest star floor
     3 target_farm   a target is armed and its floor is known the farm floor
-    4 rainbow       drones paused on a rainbow floor        hold, deadline
-    5 vein_spend    the Veinmorpher is in excess and this floor has no veins
+    4 vein_spend    the Veinmorpher is in excess and this floor has no veins
                                                             a floor with veins
-    6 star_follow   a star floor exists, no buff needed     deepest star floor
-    7 delve         resource bombs in excess, Veinmorpher not
+    5 star_follow   a star floor exists, no buff needed     deepest star floor
+    6 delve         resource bombs in excess, Veinmorpher not
                                                             the contract floor
-    8 hold          the climb / deep hold floor             that floor
-    9 climb         always                                  free
+    7 hold          the climb / deep hold floor             that floor
+    8 climb         always                                  free
 
 Owner decisions encoded here:
 
@@ -74,7 +73,6 @@ from features.policy import facts
 
 HOLD = "hold"          # Claim.floor: stay where the miner is
 FREE = "free"          # Claim.floor: floor Auto descends
-GRAINBOW_HOLD_S = 120.0   # same as features/arbiter.GRAINBOW_HOLD_S
 DEFAULT_DELVE_HOLD_S = 45.0   # the Deep Delve hold (claims_delve hold_floor_s) before phase 4b
 # The claim memory's key in config.app_state. Since phase 4b it is live state:
 # the floor actuator writes a claim it applied, and `claims` reads it through
@@ -302,21 +300,6 @@ def prestige(beliefs, p):
     if not p.prestige_running:
         return None
     return Claim("prestige", HOLD, None, "the prestige workflow runs")
-
-
-def rainbow(beliefs, p):
-    """A drone-paused rainbow floor holds the miner for the Grainbow run."""
-    if "rainbow" not in p.activities:
-        return None
-    mode = _v(beliefs, "drone_mode")
-    lasting = float(_v(beliefs, "rainbow_lasting_s", 0.0) or 0.0)
-    if mode in (None, "off") or lasting <= 0:
-        return None
-    expires = p.now - lasting + GRAINBOW_HOLD_S
-    floor = _exact_floor(beliefs) or _parked_floor(beliefs)
-    return Claim("rainbow", HOLD, expires,
-                 f"drones paused ({mode}) on a rainbow floor for {lasting:.0f}s"
-                 + (f" (floor {floor})" if floor else ""))
 
 
 def star_park(beliefs, p):
@@ -577,8 +560,9 @@ def climb(beliefs, p):
 
 
 # The proposal's order (section 6) with the owner's 2026-12-12 star-buff
-# change: target_farm stays above rainbow; star_park moved above target_farm.
-ACTIVITIES = (prestige, star_park, target_farm, rainbow, vein_spend,
+# change: star_park moved above target_farm. The rainbow activity (Grainbow
+# hunting) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
+ACTIVITIES = (prestige, star_park, target_farm, vein_spend,
               star_follow, delve, hold, climb)
 ACTIVITY_ORDER = tuple(activity.__name__ for activity in ACTIVITIES)
 

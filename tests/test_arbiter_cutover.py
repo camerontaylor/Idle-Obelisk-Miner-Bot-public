@@ -130,11 +130,11 @@ class _Check:
 
 class CutoverTest(_Check, unittest.TestCase):
 
-    def test_the_suit_facts_carry_the_farm_pulse(self):
-        """Audit B5 (plan 11.2): the actuated suit facts must define Plenty in
-        use as the slot read plus the farm pulse, the same rule the shadow's
-        fact builder uses. The floor check passed the slot only, so the suit
-        rows never saw a pulse."""
+    def test_the_suit_facts_carry_the_slot_read(self):
+        """Audit B5 (plan 11.2): the actuated suit facts and the shadow's
+        fact builder share one definition of Plenty in use. Since PR 1 of
+        docs/COMBO_ROWS_PLAN.md that is the slot read alone (the farm pulse
+        is gone), so a Plenty slot shows in the suit facts."""
         from features.policy import facts as policy_facts
         seen = []
         real = policy_facts.live
@@ -143,11 +143,10 @@ class CutoverTest(_Check, unittest.TestCase):
             found = real(**kw)
             seen.append(found)
             return found
-        with mock.patch.object(floors.s, "BOMB_FARM_PULSE", True, create=True), \
+        with mock.patch.object(floors.s, "BOMB_FARM_PULSE", False, create=True), \
                 mock.patch.object(state, "target_veins", "", create=True), \
-                mock.patch.object(floors, "farm_pulse", return_value="pulse"), \
                 mock.patch("features.policy.facts.live", side_effect=record):
-            self.check(frame("autofire_on_plenty"), exact=40, applied="pulse",
+            self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                        counts={"exp": 1200, "plenty": 600, "transmuter": 200},
                        last_early={"plenty": 600, "transmuter": 200},
                        target_floor=40)
@@ -255,27 +254,9 @@ class CutoverTest(_Check, unittest.TestCase):
                                 want = "running" if (always or (exact and floor >= run_at)) else (
                                     "paused" if exact else None)
                                 self.assertEqual(floors.last_trace.get("chain"), want, where)
-                                # Grainbow hunting is off here, so the pause mode is
+                                # Grainbow hunting is gone, so the pause mode is
                                 # "off" whatever the floor read says (base row).
                                 self.assertEqual(floors.last_trace.get("drone_table"), "off", where)
-                    # Grainbow hunting on: True on a cheap read floor, None on a guess.
-                    for always, floor, exact, want in ((False, 20, True, ("running", "grainbow")),
-                                                       (False, 40, False, (None, None)),
-                                                       (True, 40, False, ("running", None))):
-                        where = f"rainbow always={always} floor={floor} exact={exact}"
-                        if always:
-                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
-                                "deep": {"activities.rainbow": True, "chain.always_running": True}}})
-                        else:
-                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
-                                "deep": {"activities.rainbow": True}}})
-                        self.check(frame("autofire_on_plenty"), exact=floor if exact else None,
-                                   guess=None if exact else floor, applied="plenty",
-                                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                                   last_early={"plenty": 600, "transmuter": 200},
-                                   wf={"grainbow_fire": True})
-                        self.assertEqual((floors.last_trace.get("chain"),
-                                          floors.last_trace.get("drone_table")), want, where)
 
     def test_the_setting_is_gone(self):
         from config import registry, validation

@@ -90,10 +90,6 @@ class StarsBarsTest(unittest.TestCase):
         self.assertIsNone(suit(applied="plenty", strategy={"drones": {"protocol": "stars_bars",
                                                                       "switching": False}}))
 
-    def test_a_golden_clear_wears_the_plenty_pair(self):
-        want, urgent, _why = drones.suit(live(applied="exp", golden_clear=True, strategy=BARS))
-        self.assertEqual((want, urgent), (("chain", "void", "elixir"), True))
-
 
 class ElBearPlusTest(unittest.TestCase):
     """Owner 2026-12-23: Elixir + Bomb Bear always; Starburst on a star,
@@ -120,8 +116,11 @@ class ElBearPlusTest(unittest.TestCase):
             self.assertEqual(drones.suit(self.facts(applied=bomb))[0], self.ELSE, bomb)
 
     def test_golden_clear_wears_no_plenty_pair(self):
-        want, urgent, _why = drones.suit(self.facts(applied="exp", golden_clear=True))
+        # The golden-clear suit row went with `drones.chain_clear` (PR 1 of
+        # docs/COMBO_ROWS_PLAN.md): nothing is urgent and no row reads a clear.
+        want, urgent, why = drones.suit(self.facts(applied="exp"))
         self.assertEqual((want, urgent), (self.ELSE, False))
+        self.assertNotIn("golden", why)
 
     def test_guards_still_apply(self):
         self.assertIsNone(drones.suit(self.facts(applied="exp", paused=True))[0])

@@ -13,25 +13,22 @@ The three questions design 7.1 separates:
 
    1 prestige in progress - the prestige workflow's forced bomb (an input)
    2 target farming        - the Veinmorpher on veins, else the farm bomb
-   3 Grainbow hunting      - the Veinmorpher, Exp in excess on a star floor,
-                             the Transmuter in excess, else the fallback
-                             without destructive bombs
-   4 3x Experience buff    - Exp, with owner decision g's exceptions
-   5 contract floor        - the most valuable resource bomb in excess, else
+   3 3x Experience buff    - Exp, with owner decision g's exceptions
+   4 contract floor        - the most valuable resource bomb in excess, else
                              the available one (an applied destructive bomb
                              keeps the floor)
-   5b Plenty until Exp Gain - owner 2026-12-15: a prestige run's World 2
+   4b Plenty until Exp Gain - owner 2026-12-15: a prestige run's World 2
                              floor while the strategy's Exp Gain gate is
                              closed fires Plenty (`_exp_gain_plenty_row`)
-   6 the Veinmorpher       - its own answer first: in excess on any floor,
+   5 the Veinmorpher       - its own answer first: in excess on any floor,
                              below excess inside the star tracking preference,
                              up to veins_unlocked_to and from VEINMORPH_MIN_FLOOR
                              (owner 2026-12-06, live f302dcb STAR_PREFER_ZONE);
                              the contract row above it keeps the floor, and a
                              prestige run whose Exp can fire keeps Exp
-   7 star floor            - the strategy's `park` order; an entry that does
+   6 star floor            - the strategy's `park` order; an entry that does
                              not apply continues with the value rows
-   8+ value rows           - the strategy's `order`, first worth-firing entry
+   7+ value rows           - the strategy's `order`, first worth-firing entry
    last fallback           - owner 2026-12-15: never off while a bomb can
                              fire; the Veinmorpher, a resource bomb, Exp,
                              a destructive bomb with charges (`fallback_pick`);
@@ -255,26 +252,6 @@ def _farm_row(f):
                   f"(Plenty {f.count('plenty')}, Transmuter {f.count('transmuter')})")
 
 
-def _hunt_row(f):
-    if _vein_eligible(f, None):
-        return "veinmorph", (f"Grainbow hunting: Veinmorpher worth firing "
-                             f"({f.count('veinmorph')} charges)")
-    if f.parked and bp.star_exp(True, f.floor if f.floor_exact else None, f.count("exp"), f.applied,
-                                f.star_exp_min_floor, f.stocks.excess, f.stocks.band):
-        return "exp", (f"Grainbow hunting on a star floor {f.floor}: Exp in excess "
-                       f"({f.count('exp')} charges, from floor {f.star_exp_min_floor})")
-    early = {name: f.count(name) for name in EARLY}
-    pick = bp.hunt_bomb(early, f.applied, f.stocks.excess, f.stocks.band)
-    if pick == OFF:
-        # Owner 2026-12-15: never off while a bomb can fire. The Grainbow run
-        # forces the slot off itself before its own bombs (grainbow_fire);
-        # destructive bombs stay out of the hunt.
-        alt = fallback_pick(f, exclude=("destruct",))
-        if alt:
-            return alt, f"Grainbow hunting: no Transmuter in excess, fallback {alt} has charges"
-    return pick, f"Grainbow hunting: {pick} (the Transmuter in excess, else the fallback)"
-
-
 def _excess_resource_pick(f):
     """The most valuable resource bomb in excess, from the strategy's own
     order (owner 2026-12-12, 3b group C1: on a contract floor switch the slot
@@ -325,8 +302,8 @@ def _plenty_first(f):
     """Owner 2026-12-13 (PLENTY_FIRST, deep runs): the Bomb of Plenty can
     fire and the value order ranks it, so the Veinmorpher's own rows give way
     to the value order (review P2, PR #33: a preset whose order has no Plenty
-    entry keeps them, or neither bomb would fire). Target farming and
-    Grainbow hunting keep their own picks."""
+    entry keeps them, or neither bomb would fire). Target farming keeps its own
+    pick."""
     return (bool(f.cfg.get("plenty_first")) and not f.prestige and facts.plenty_ranked(f.order)
             and "plenty" in (_entry_pick(f, ("plenty", facts.EXCESS)),
                              _entry_pick(f, ("plenty", facts.AVAILABLE))))   # excess fires on any floor
@@ -574,12 +551,11 @@ HOLD_SLOTS = ("plenty", "veinmorph", "exp", "mega", "infinity", "founders")
 
 def _hold_applies(f, mode=None, slot=None):
     """The hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD): the
-    floor's band names a mode, the miner is not hunting, and on a guessed
-    floor the slot already fires that mode's slot bomb (Plenty for long, the
-    Transmuter for inverted). long / pulse / alternate also need Plenty and
-    the Transmuter stocked; inverted checks its own pair (`_inverted_hand`).
-    The pick conditions are the caller's; the force switch only widens them
-    (`_forced_hold`).
+    floor's band names a mode, and on a guessed floor the slot already fires
+    that mode's slot bomb (Plenty for long, the Transmuter for inverted).
+    long / pulse / alternate also need Plenty and the Transmuter stocked;
+    inverted checks its own pair (`_inverted_hand`). The pick conditions are
+    the caller's; the force switch only widens them (`_forced_hold`).
 
     Owner 2026-12-12 (live da87107): the worker holds the Transmuter only
     from TRANSMUTE_HOLD_MIN_FLOOR (60), so the swap belongs to those floors
@@ -588,8 +564,6 @@ def _hold_applies(f, mode=None, slot=None):
     (owner 2026-12-26: pulse on every floor, the `long` mode retired)."""
     mode = hold_mode(f) if mode is None else mode
     if mode not in hold_bands.MODES:
-        return False
-    if f.hunting is not False:
         return False
     slot = hold_bands.SLOT_BOMB[mode] if slot is None else slot
     if mode != "inverted":
@@ -667,9 +641,9 @@ def _transmute_hold(f, pick, reason):
 def _pick_before_hold(f):
     """The rows' pick before the hold rows, with guard 7's substitute already
     applied, or None where the hold does not reshape the pick (prestige's
-    forced bomb, Grainbow hunting). Pure; `hand` re-asks it so the hand follows
-    the pick that the hold reshaped."""
-    if f.activity == "prestige" or (f.activity == "rainbow" and f.hunting is True):
+    forced bomb). Pure; `hand` re-asks it so the hand follows the pick that
+    the hold reshaped."""
+    if f.activity == "prestige":
         return None
     if f.activity == "target_farm":
         pick = _farm_row(f)[0]
@@ -720,7 +694,7 @@ def _buff_row(f, pick, reason):
     bomb, why = bp.exp_buff_fire(pick if pick is not None else OFF, active=True,
                                  exp_count=f.count("exp"), applied=f.applied,
                                  ex=f.stocks.excess, ex_range=f.stocks.band,
-                                 farming=(f.activity == "target_farm"), hunting=f.hunting,
+                                 farming=(f.activity == "target_farm"),
                                  floor=f.floor if f.floor_exact else None,
                                  destruct_floor=f.destruct_floor, prestige=f.prestige,
                                  min_floor=int(f.exp.get("min_floor") or 0))
@@ -789,8 +763,6 @@ def judge(beliefs, strategy=None, now=None, forced=None):
         # policy picks a resource bomb; the 3b journal fired Plenty on a farm
         # target while the Transmuter was held).
         bomb, reason = _transmute_hold(f, bomb, reason)
-    elif activity == "rainbow" and f.hunting is True:
-        bomb, reason = _hunt_row(f)
     else:
         real, f = f, abundant(f)
         bomb, reason = _lower_rows(f)
@@ -810,9 +782,9 @@ def judge(beliefs, strategy=None, now=None, forced=None):
 # wasted): the order's excess entries and the overflow exceptions (past the
 # destruct floor, below VEINMORPH_MIN_FLOOR) still need the real excess. The
 # activity claims (floor moves, `vein_spend`) were built from the real
-# stocks and are unchanged; target farming, Grainbow hunting (owner: leave
-# as is) and the 3x Experience buff keep their own stock rules, which pick
-# between bombs rather than save charges; so does the transmute hold's start.
+# stocks and are unchanged; target farming and the 3x Experience buff keep
+# their own stock rules, which pick between bombs rather than save charges;
+# so does the transmute hold's start.
 ABUNDANT = facts.Stocks(start=1, excess=1, band=0)
 
 

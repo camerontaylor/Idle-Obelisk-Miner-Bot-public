@@ -14,7 +14,7 @@ from features.policy import strategy as ps
 NOW = 1000.0
 CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
        "star_max_floor": 48, "star_prefer": None, "resource_bombs": True, "resource_min": None,
-       "grainbow_max_floor": 30, "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
+       "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
        "transmute_hold": "off", "transmute_hold_force": "off", "transmute_hold_min_floor": 0,
        "exp_buff_autofire": True,
        "deepest_floor": 40, "star_exp_min_floor": 25, "veinmorph_min_floor": 0, "tiers": None,
@@ -63,7 +63,7 @@ def make(floor=30, exact=True, applied="plenty", cfg=None, **kw):
         "star_floor_active": belief(False), "parked_floor": belief(None),
         "target_floor": belief(None), "target_veins": belief(""), "target_ore": belief(False),
         "saving": belief(""), "delve_live": belief(False),
-        "grainbow_release_until": belief(0.0), "floor_hold_until": belief(0.0),
+        "floor_hold_until": belief(0.0),
         "exp_buff": belief(False), "world1_done": belief(True),
         "cfg": belief({**CFG, **(cfg or {})}),
     }
@@ -152,24 +152,6 @@ class RowTest(unittest.TestCase):
         b["target_veins"] = belief("Virtual")
         b["applied"] = belief("veinmorph")
         self.assertEqual(run(b)[0], "veinmorph")        # unknown count: keep what fires
-
-    def test_row_3_hunting_fires_the_veinmorpher_first(self):
-        b = make(floor=20, transmuter=1200, veinmorph=1200)
-        self.assertEqual(run(b, rainbow())[0], "veinmorph")
-
-    def test_row_3_hunting_exp_in_excess_on_a_star_floor(self):
-        b = make(floor=26, exp=1200)
-        b["star_floor_active"] = belief(True)
-        b["parked_floor"] = belief(26)
-        self.assertEqual(run(b, rainbow())[0], "exp")
-
-    def test_row_3_hunting_otherwise_transmuter_in_excess_or_off(self):
-        b = make(floor=20, transmuter=1200)
-        self.assertEqual(run(b, rainbow())[0], "transmuter")
-        b = make(floor=20, transmuter=300)
-        self.assertEqual(run(b, rainbow())[0], "transmuter")     # owner 2026-12-15: the fallback
-        b = make(floor=20)
-        self.assertEqual(run(b, rainbow())[0], "off")            # nothing has charges
 
     def test_a_yielded_but_armed_target_no_longer_banks_its_charges(self):
         # saturn-autoplay 878cf90: a target that yields its floor during the
@@ -369,11 +351,6 @@ class RowTest(unittest.TestCase):
         self.assertEqual(run(make(floor=30, applied=None))[0], "off")
 
 
-def rainbow():
-    return ps.Strategy(activities=frozenset({"rainbow"}),
-                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, exp=EXP_DEEP))
-
-
 class ExpFloorTest(unittest.TestCase):
     """Guard 7 (owner 2026-12-12, live `68ce27a`): "For now, disable exp bomb
     use below floor 60." No Exp Bomb below EXP_MIN_FLOOR, whatever row picks
@@ -563,11 +540,15 @@ class TransmuteHoldTest(unittest.TestCase):
                  cfg={"transmute_hold": "pulse"})
         self.assertEqual(run(b)[0], "plenty")
 
-    def test_no_hold_while_hunting(self):
+    def test_no_grainbow_exception_blocks_the_hold(self):
+        """The Grainbow hunting row went (PR 1 of docs/COMBO_ROWS_PLAN.md):
+        the hold applies on a cheap floor as anywhere else, with the
+        Transmuter hand beside Plenty in the slot."""
         b = make(floor=20, plenty=300, transmuter=400, cfg={"transmute_hold": "pulse"})
-        bomb, why = run(b, rainbow())
-        self.assertEqual(bomb, "plenty")                     # the hunt's fallback keeps the applied bomb, not held
-        self.assertNotIn("transmute hold", why)
+        bomb, why = run(b)
+        self.assertEqual(bomb, "plenty")
+        self.assertIn("transmute hold", why)
+        self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
 
     def test_the_hold_applies_to_a_target_farm(self):
         # The live chain holds the Transmuter on a farm target too (3b journal,
@@ -590,9 +571,9 @@ class TransmuteHoldTest(unittest.TestCase):
         empty = make(floor=30, plenty=0, transmuter=400,
                      cfg={"transmute_hold": "pulse"})             # no Plenty charges
         self.assertEqual(hand(empty), ("transmuter", None))
-        hunting = make(floor=20, plenty=300, transmuter=400,
-                       cfg={"transmute_hold": "pulse"})
-        self.assertEqual(hand(hunting, rainbow()), ("plenty", None))
+        guessed = make(floor=30, exact=False, applied="transmuter", plenty=300, transmuter=400,
+                       cfg={"transmute_hold": "pulse"})   # guessed floor: only on the slot bomb
+        self.assertEqual(hand(guessed), ("transmuter", None))
 
     def test_the_swap_only_where_the_hold_worker_holds(self):
         """Owner 2026-12-12 (live saturn da87107): the worker holds the
@@ -723,10 +704,12 @@ class BuffTest(unittest.TestCase):
         b["target_floor"] = belief(18)
         self.assertEqual(run(b)[0], "plenty")
 
-    def test_the_buff_keeps_grainbow_hunting(self):
-        b = make(floor=20, exp=500, transmuter=1200)
+    def test_the_buff_row_no_longer_keeps_a_grainbow_choice(self):
+        """The Grainbow hunting exception went (PR 1 of docs/COMBO_ROWS_PLAN.md):
+        the buff puts Exp on auto-fire on a cheap floor like any other."""
+        b = make(floor=30, exp=500, transmuter=1200)
         b["exp_buff"] = belief(True)
-        self.assertEqual(run(b, rainbow())[0], "transmuter")
+        self.assertEqual(run(b)[0], "exp")
 
     def test_the_buff_does_not_override_a_destructive_floor_outside_prestige(self):
         b = make(floor=64, exp=500, mega=100)

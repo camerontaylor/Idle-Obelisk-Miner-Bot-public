@@ -15,14 +15,13 @@ from features.beliefs import Belief
 
 NOW = 1_000_000.0
 CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 1050, "excess_range": 100,
-       "destruct_floor": 60, "destruct_min": 50, "grainbow_max_floor": 30, "grainbow_pause_mode": "grainbow",
-       "farm_pulse": False}
+       "destruct_floor": 60, "destruct_min": 50}
 
 
 def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, transmuter=None, mega=None,
          infinity=None, star=False, parked=None, target_floor=None, target_hold="", hold_until=0.0,
-         drone_mode=None, rainbow=0.0, wf=None, cfg=None, saving="", world1_done=False, delve_live=False,
-         release_until=0.0, trip=False, paused=False, stale_counts=False, slot=None, memory=None):
+         drone_mode=None, wf=None, cfg=None, saving="", world1_done=False, delve_live=False,
+         trip=False, paused=False, stale_counts=False, slot=None, memory=None):
     """Beliefs as features.beliefs.snapshot() returns them."""
     wf = dict(wf or {})
     b = {
@@ -35,8 +34,7 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
         "star_floor_active": Belief(star, "state", NOW), "parked_floor": Belief(parked, "move", NOW),
         "target_floor": Belief(target_floor, "state", NOW), "target_hold": Belief(target_hold, "state", NOW),
         "floor_hold_until": Belief(hold_until, "state", hold_until or None),
-        "grainbow_release_until": Belief(release_until, "state", None),
-        "drone_mode": Belief(drone_mode, "drone_pause", NOW), "rainbow_lasting_s": Belief(rainbow, "catcher", NOW),
+        "drone_mode": Belief(drone_mode, "drone_pause", NOW),
         "saving": Belief(saving, "targets", NOW), "world1_done": Belief(world1_done, "floors", NOW),
         "delve_live": Belief(delve_live, "floors", NOW), "smart_craft_trip": Belief(trip, "state", NOW),
         "automation_paused": Belief(paused, "state", NOW),
@@ -55,8 +53,6 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
     acts = {"vein_spend"}   # on in every floor mode but leveling (FLOOR_MODE_ACTIVITIES)
     if wf.get("contracts_delve", False):
         acts.add("delve")
-    if wf.get("grainbow_fire"):
-        acts.add("rainbow")
     if wf.get("target_upgrade"):
         acts.add("target_farm")
     rule = "level" if wf.get("auto_prestige", True) else "never"
@@ -110,11 +106,11 @@ class BombDecisionTest(unittest.TestCase):
                                                                                    "mega", "founders"),
                                                      (None, 0, 150, 400, 1100)):
             d = run(make(floor=None, exact=False, guess=guess, applied=applied, exp=exp, plenty=1100,
-                         mega=500, infinity=500, wf={"grainbow_fire": True}))
+                         mega=500, infinity=500))
             same = "early" if applied in arbiter.EARLY else applied
             self.assertIn(d.bomb, (applied, same, "off", None), (guess, applied, exp, d.because))
             self.assertIsNone(d.chain)
-            self.assertIsNone(d.drone_mode)
+            self.assertEqual(d.drone_mode, "off")   # the pause mode is off everywhere but paused
 
 
 class JournalFindingsTest(unittest.TestCase):
@@ -132,25 +128,23 @@ class JournalFindingsTest(unittest.TestCase):
         self.assertEqual(d.bomb, "infinity")
 
     def test_drone_switch_settles_before_it_counts(self):
-        d = run(make(floor=20, wf={"grainbow_fire": True}))
-        self.assertEqual(d.drone_mode, "grainbow")
-        trace = {"drone": "grainbow", "drone_set_ts": NOW - 1}
+        d = run(make(floor=20))
+        self.assertEqual(d.drone_mode, "off")
+        trace = {"drone": "off", "drone_set_ts": NOW - 1}
         self.assertEqual(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0], [])
         trace["drone_set_ts"] = NOW - 10
         self.assertEqual(len(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0]), 1)
         del trace["drone_set_ts"]
         self.assertEqual(len(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0]), 1)
 
-    def test_the_paused_rainbow_hold_expires_after_its_120_s(self):
-        """Owner rule 2026-12-05 (restored in the 2026-12-13 review): a paused
-        rainbow floor keeps the pause mode on for 120 s after the rainbow
-        started, the old "grainbow" intent's deadline; past it the drone
-        table's answer stands."""
-        d = run(make(floor=20, drone_mode="grainbow", rainbow=5.0))
-        self.assertIsNone(d.drone_mode)                       # unchanged: kept
-        self.assertIn("rainbow floor is being handled", d.drone_because)
-        d = run(make(floor=20, drone_mode="grainbow", rainbow=arbiter.GRAINBOW_HOLD_S + 60))
-        self.assertEqual(d.drone_mode, "off")                 # the table's answer
+    def test_a_paused_rainbow_floor_no_longer_holds_the_pause_mode(self):
+        """The rainbow hold went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md):
+        the drone table's answer (off, also on a guessed floor) stands, even
+        with a pause mode already set and a rainbow running."""
+        d = run(make(floor=20, drone_mode="grainbow"))
+        self.assertEqual(d.drone_mode, "off")
+        d = run(make(floor=20, exact=False, guess=20, drone_mode="grainbow"))
+        self.assertEqual(d.drone_mode, "off")
 
     def test_journal_summary_tool(self):
         from tools import arbiter_journal as aj
@@ -216,6 +210,37 @@ class LegacyAgreementTest(unittest.TestCase):
             arbiter._last_diffs.clear()
 
 
+class GrainbowGoneTest(unittest.TestCase):
+    """PR 1 of docs/COMBO_ROWS_PLAN.md: Grainbow and the farm pulse are gone.
+    The plan's trap: the pulse runs only while `hunting` is False, so the fact
+    must read False, never None, until its last reader is gone; a deep
+    decision on an exact floor still carries the Transmuter hand."""
+
+    def test_the_hunting_fact_reads_false_never_none(self):
+        from features import bomb_policy as bp
+        for floor in (1, 20, 30, 90, None):
+            for enabled in (True, False):
+                for released in (True, False):
+                    self.assertIs(bp.hunting(enabled, released, floor, 30), False,
+                                  (enabled, released, floor))
+
+    def test_a_deep_decision_still_carries_the_transmuter_hand(self):
+        b = make(floor=30, plenty=300, transmuter=400, wf={"auto_prestige": False},
+                 cfg={"transmute_hold": "pulse"})
+        d = run(b)
+        self.assertEqual(d.bomb, "plenty")
+        self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
+
+    def test_a_stored_rainbow_activity_claims_nothing(self):
+        b = make(floor=20, wf={"auto_prestige": False})
+        record = dict(b["strategy"].value)
+        record["activities"] = sorted(set(record.get("activities") or ()) | {"rainbow"})
+        b["strategy"] = Belief(record, "test", None)
+        d = run(b)
+        self.assertNotEqual(d.activity, "rainbow")
+        self.assertEqual(d.drone_mode, "off")
+
+
 class ShadowTest(unittest.TestCase):
     def tearDown(self):
         arbiter._latest = None
@@ -227,6 +252,11 @@ class ShadowTest(unittest.TestCase):
         self.assertEqual(diffs, [])
         diffs, _ = arbiter.compare(d, {"autofire": "mega"}, "exp")
         self.assertEqual(len(diffs), 1)   # the auto-fire slot only: no floor guard since 4b
+        exact = run(make(floor=64, exact=True, applied="exp", exp=500))
+        diffs, _ = arbiter.compare(exact, {"drone": "off"}, "exp", observed_drone="grainbow")
+        self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
+        # A guessed floor decides too (pause mode off everywhere but paused),
+        # so a mode the game still shows is a difference there as well.
         diffs, _ = arbiter.compare(d, {"drone": "off"}, "exp", observed_drone="grainbow")
         self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
         d = run(make(floor=30, exp=100, applied="plenty"))     # "early" = the applied resource bomb

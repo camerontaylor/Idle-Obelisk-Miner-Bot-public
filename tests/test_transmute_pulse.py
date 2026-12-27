@@ -124,7 +124,7 @@ class LegacyTwinTest(unittest.TestCase):
 
     def pick(self, want, trans, other, running, hand_bomb="auto"):
         return bp.transmute_hold_pick(
-            want, {"plenty": other, "transmuter": trans}, on=True, hunting=False, exact=True,
+            want, {"plenty": other, "transmuter": trans}, on=True, exact=True,
             applied="transmuter", mode="inverted", vein=other, hand_bomb=hand_bomb,
             start=300, running=running)
 
