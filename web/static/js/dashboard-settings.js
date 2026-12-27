@@ -440,7 +440,7 @@ function settingsApplied(patch){
 /* Show what is edited but not saved (owner 2026-12-27: an edited row looked applied):
    the row, its section title, the Settings tab and the save bar with the count.
    Uses settingsChanges(), so the marks are exactly what Save would post. */
-let unsavedCount=0;
+let unsavedCount=0, savesPending=0;
 function markUnsaved(){
   if(typeof document==='undefined'||!document.querySelectorAll)return;
   const changes=settingsChanges();
@@ -455,7 +455,7 @@ function markUnsaved(){
   if(document.body&&document.body.classList)document.body.classList.toggle('settings-unsaved',count>0);
   const save=document.getElementById('cfg-save'), discard=document.getElementById('cfg-discard');
   if(save)save.textContent=count?`Save ${count} change${count===1?'':'s'}`:'Save settings';
-  if(discard)discard.hidden=!count;
+  if(discard){discard.hidden=!count;discard.disabled=savesPending>0;}
   if(count)setSaveStatus('Not saved yet: the bot still uses the old value'+(count===1?'':'s'));
   else if(unsavedCount)setSaveStatus('');
   unsavedCount=count;
@@ -463,6 +463,8 @@ function markUnsaved(){
 
 /* Put every edited field back to the value the form was loaded with. */
 function discardSettings(){
+  /* A save in flight still writes what Discard would seem to undo. */
+  if(savesPending)return;
   const original={};
   for(const[s,vals]of Object.entries(settingsChanges())){
     original[s]={};
@@ -480,6 +482,9 @@ function saveSettings(){
   const changes=settingsChanges();
   const count=Object.values(changes).reduce((n,vals)=>n+Object.keys(vals).length,0);
   if(!count){showToast('No changes to save');return;}
+  savesPending++;
+  markUnsaved();
+  const done=()=>{savesPending--;markUnsaved();};
   fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes)}).then(r=>r.json()).then(r=>{
     if(!r.ok){showToast('Save failed: '+(r.error||''),true);return;}
     settingsApplied(changes);
@@ -491,7 +496,7 @@ function saveSettings(){
     setSaveStatus(count+' change'+(count===1?'':'s')+' saved');
     loadPendingRestart();
     if(live.length&&typeof loadRunSettings==='function')loadRunSettings();
-  }).catch(e=>showToast('Save error: '+e,true));
+  }).catch(e=>showToast('Save error: '+e,true)).then(done);
 }
 
 /* Saved settings the running bot has not picked up (they need a restart). */

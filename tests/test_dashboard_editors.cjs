@@ -794,8 +794,13 @@ test('edited settings are marked as not saved until they are saved or discarded'
   edit(star,'check');
   vm.runInContext('saveSettings()',context);
   assert.ok(body.classList.set.has('settings-unsaved'));   // still unsaved until the server answers
+  assert.equal(els['cfg-discard'].disabled,true);
+  vm.runInContext('discardSettings()',context);             // too late to take the value back
+  assert.equal(star.value,'check');
+  assert.ok(body.classList.set.has('settings-unsaved'));
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(!star.row.classList.set.has('unsaved'));
   assert.equal(els['cfg-save'].textContent,'Save settings');
   assert.equal(els['cfg-save-status'].textContent,'1 change saved');
+  assert.equal(els['cfg-discard'].disabled,false);
 });
