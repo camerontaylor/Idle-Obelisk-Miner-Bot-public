@@ -273,6 +273,20 @@ def star_buff_start_detect(frame):
         else:
             _log("star buff ended (it was already running when tracking started)")
         if not gap:
+            # The buff has genuinely ended: this edge needed FALL_MISSES
+            # frames without the icon spanning FALL_MIN_S, not one missed
+            # look. `state.star_buff_seen_ts` keeps a BUFF_SEEN_S (10 s)
+            # grace for exactly that missed look, so without clearing it here
+            # `floors.star_buff_active()` stays true for another 10 s after
+            # the end -- and everything that asks "is a star buff running"
+            # (the park claim, the prestige hold, the floor waiter, the move
+            # re-check) answers yes while it is not. `release_buff_park`
+            # already clears it for the same reason, but only when the bot was
+            # parked; the unparked path (2026-12-27 15:17:15, the buff ended
+            # after 9 s and star_park still moved to floor 59 "was None") had
+            # no one to clear it. A gap fall is deliberately excluded: there
+            # the icon's absence is unobserved menu time, not an ended buff.
+            state.star_buff_seen_ts = 0.0
             try:
                 from features import metrics
                 metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)

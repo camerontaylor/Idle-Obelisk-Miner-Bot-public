@@ -623,6 +623,94 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
         self.assertTrue(state.floor_claim_hold)
 
 
+class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
+    """Live 2026-12-27 15:57:23-15:58:47: a claim for another floor, and the
+    tracked floor went stale before the move. The step reads the panel and
+    moves in the same pass instead of holding until the floor is known."""
+
+    test_a_resume_waits_for_the_read_then_returns_to_the_star_floor = None
+
+    def _beliefs(self, floor, exact):
+        return make(floor=floor, exact=exact, max_floor=60, target_floor=60,
+                    target_hold="upgrade_pickaxe",
+                    strategy=deep({"target_farm"}, prestige="never"))
+
+    def _pass(self, panel_floor, paused_rainbow=False):
+        """One star step with the real floor_confirm; the panel shows `panel_floor`."""
+        def read_panel(_img):
+            if panel_floor is not None:
+                detect_floor.note(panel_floor, "panel")
+            return panel_floor
+
+        def snapshot():
+            known = detect_floor.known_floor()
+            return self._beliefs(known or state.current_floor, exact=known is not None)
+
+        logs, taps = [], []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None)), \
+                mock.patch("features.beliefs.snapshot", side_effect=snapshot), \
+                mock.patch.object(arbiter, "decide", side_effect=self._decide) as decide, \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(workflows, "_star_signs_due", return_value=False), \
+                mock.patch.object(workflows, "_log_step",
+                                  side_effect=lambda msg, *a: logs.append(msg)), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
+                mock.patch.object(detect_floor, "note_panel", side_effect=read_panel), \
+                mock.patch.object(drone_pause, "_last_mode", "grainbow" if paused_rainbow else None), \
+                mock.patch.object(catcher, "rainbow_lasting",
+                                  return_value=12.0 if paused_rainbow else 0.0), \
+                mock.patch("features.metrics.record"), \
+                mock.patch("features.actuators.floor._auto"), \
+                mock.patch.object(targets, "move_to", return_value="moved to floor 60") as move:
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        return logs, opened, move, decide
+
+    def _stale(self, seconds=19.0):
+        state.current_floor = 42
+        state.current_floor_stale = True
+        state.current_floor_stale_since = time.time() - seconds
+
+    def test_a_freshly_stale_floor_is_read_and_the_move_made_in_one_pass(self):
+        self._stale()                                  # well below floor_confirm's 60 s
+        logs, opened, move, decide = self._pass(42)
+        opened.assert_called_once()
+        move.assert_called_once()
+        self.assertEqual(move.call_args[0][3], 60)
+        self.assertEqual(decide.call_count, 2)         # decided again on the read floor
+        self.assertFalse(any("guessed floor" in line for line in logs), logs)
+
+    def test_an_unreadable_panel_still_never_moves_on_a_guess(self):
+        self._stale()
+        logs, opened, move, _decide = self._pass(None)
+        opened.assert_called_once()
+        move.assert_not_called()
+        self.assertTrue(any("guessed floor" in line for line in logs), logs)
+
+    def test_a_paused_rainbow_floor_is_not_tapped(self):
+        self._stale()
+        _logs, opened, move, _decide = self._pass(42, paused_rainbow=True)
+        opened.assert_not_called()
+        move.assert_not_called()
+
+    def test_a_known_floor_needs_no_extra_read(self):
+        state.current_floor = 42
+        _logs, opened, move, decide = self._pass(42)
+        opened.assert_not_called()
+        move.assert_called_once()
+        self.assertEqual(decide.call_count, 1)
+
+    def test_a_pause_or_a_craft_trip_opens_nothing(self):
+        for name, value in (("automation_paused", True), ("smart_craft_trip", "crafting")):
+            with self.subTest(name), mock.patch.object(state, name, value, create=True):
+                self._stale()
+                _logs, opened, move, _decide = self._pass(42)
+                opened.assert_not_called()
+                move.assert_not_called()
+
+
 class _ColdStartBase:
     """A fresh process has no sign list and decides `climb`."""
 

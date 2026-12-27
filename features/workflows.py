@@ -1993,20 +1993,25 @@ def _floor_recheck_succeeded():
     state.floor_recheck_warning = ""
 
 
-def _step_floor_confirm(step: dict, wf: dict) -> bool:
+def _step_floor_confirm(step: dict, wf: dict, at_once: bool = False) -> bool:
     """Floor Select read when the tracked floor (features/detect_floor.py)
     has been unknown or stale for `min_stale_s` (default 60): opens the
     panel, reads the green button (note_panel, also an audit check) and
     closes it. Only on the mine and never on a possibly drone-paused
     rainbow floor; nothing to do while the floor is known.
     For floors whose picture cannot confirm them (a paused rainbow floor
-    after a restart, 2026-12-04 21:36). Never fails."""
+    after a restart, 2026-12-04 21:36). `at_once` skips the wait: the floor
+    actuator has a move to make and only the exact floor is missing
+    (`_floor_for_move`). Never fails."""
     from features import detect_floor, floors
     wait = float(step.get("min_stale_s") or 60.0)
     stale = detect_floor.stale_for()
     forced = bool(getattr(state, "floor_recheck_now", False))   # resumed after a pause
-    if stale < wait and not forced:
-        _log_step(f"[WF] floor_confirm: floor known ({getattr(state, 'current_floor', None)})", wf)
+    if stale < wait and not forced and not (at_once and stale > 0):
+        current = getattr(state, "current_floor", None)
+        _log_step(f"[WF] floor_confirm: floor known ({current})" if stale <= 0 else
+                  f"[WF] floor_confirm: floor {current} unconfirmed for {stale:.0f}s "
+                  f"(panel read from {wait:.0f}s)", wf)
         return True
     try:
         from features import catcher, drone_pause
@@ -2230,6 +2235,30 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
         pass
 
 
+def _floor_for_move(claim, pre, screen, tap_, wf) -> bool:
+    """Read the floor panel now when `claim` wants a move and only the exact
+    current floor is missing. True when the floor is known afterwards.
+
+    Live 2026-12-27 15:57: the target claimed floor 85, the picture of floor 73
+    stopped matching 3 s later, and the actuator held ("guessed floor") for two
+    ticks until a look happened to match again: 84 s. `floor_confirm` could not
+    help sooner: it waits for 60 s of staleness and runs after the actuator, so
+    even its read only served the next tick. The rule that a guess never moves
+    the miner stays; this gets the read the rule asks for. A resume after a
+    pause keeps its own path (`floor_recheck_now`)."""
+    from features.actuators import floor as floor_actuator
+    if floor_actuator.plan(claim).kind != floor_actuator.MOVE \
+            or floor_actuator._exact_floor(pre) is not None \
+            or getattr(state, "automation_paused", False) \
+            or getattr(state, "smart_craft_trip", None) \
+            or getattr(state, "floor_recheck_now", False) \
+            or not (callable(screen) and callable(tap_)):
+        return False
+    from features import detect_floor
+    _step_floor_confirm({}, wf, at_once=True)
+    return detect_floor.known_floor() is not None
+
+
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """Phase 4b: apply the activity claim through the floor actuator.
 
@@ -2278,6 +2307,11 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
                 decision = arbiter.decide(pre, now,
                                           claim_memory=activities.memory())
                 _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
+        if _floor_for_move(decision.claim, pre, screen, tap_, wf):
+            # The claim may have been chosen from the guess: decide again.
+            pre = beliefs.snapshot()
+            now = time.time()
+            decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         claim = decision.claim
         _log_buff_no_park(claim, pre, floors, decision, now, wf)
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,

@@ -351,7 +351,9 @@ conditions read these values.
   from their banners. A tap on the contract floor button (`click_template`
   with `contract_floor_btn`) reads the button's floor number and notes it.
   Workflow step `floor_confirm` (`min_stale_s`) opens Floor Select only
-  when the floor has been unknown or stale that long; a resume forces one
+  when the floor has been unknown or stale that long; the `star_floor` step
+  runs the same read at once when its claim wants a move and only the exact
+  floor is missing, then decides again and moves (2026-12-27). A resume forces one
   read at once, and five consecutive failed post-resume reads log one
   `[FLOOR] WARNING` and set `state.floor_recheck_warning` for the floor
   tile's tooltip (cleared by a successful read; an unreadable panel counts
