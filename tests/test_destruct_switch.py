@@ -125,8 +125,12 @@ class TheDeepFloorConsumers(unittest.TestCase):
 
 class TheFactsAndTheBeliefs(unittest.TestCase):
     def test_a_cfg_written_before_the_switch_keeps_its_old_meaning(self):
-        f = hold_facts(95)
+        # 60, not 90: a fixture where the two numbers agree cannot tell the
+        # fallback from a hard-coded default, which is how the first version of
+        # this test let a mutant through.
+        f = hold_facts(95, destruct_floor=60)
         del f.cfg["deep_floor"]
+        self.assertEqual(f.deep_floor, 60)
         self.assertEqual(f.deep_floor, f.destruct_floor)
 
     def test_the_beliefs_carry_both_numbers(self):
