@@ -23,29 +23,58 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`features/actuators/floor.py`, `targets.move_to`), and a sign read or a
   slow panel open fits inside that gap.
 - Change (owner 2026-12-27, chose option 1 of two: "only move to a star while
-  the star buff is still running"): the floor actuator re-checks
-  `floors.star_buff_active(now)` immediately before a `star_park` move and
-  abandons it if the buff is gone, returning "star buff ended before the move
-  to floor N". That is the existing failed-move path, so Auto is left alone,
-  nothing is marked farmed and the next tick re-decides without the buff.
-  The check is a timestamp comparison (`state.star_buff_seen_ts` against
-  `BUFF_SEEN_S`), so it costs no capture.
+  the star buff is still running"), in two parts, because the first alone
+  would not have stopped the incident above:
+  1. The floor actuator re-checks `floors.star_buff_active(now)` immediately
+     before a `star_park` move and abandons it if the buff is gone, returning
+     "star buff ended before the move to floor N". That is the existing
+     failed-move path, so Auto is left alone, nothing is marked farmed and the
+     next tick re-decides without the buff. The check is a timestamp
+     comparison, so it costs no capture.
+  2. `buff_zone.star_buff_start_detect` now clears `state.star_buff_seen_ts`
+     on an ordinary (non-gap) falling edge. Without this, part 1 is a no-op
+     for the 15:17:15 case: the fall edge logged the end but left the last
+     sighting in place, and `star_buff_active` keeps a `BUFF_SEEN_S` (10 s)
+     grace for a missed look, so it still answered "running" one second after
+     the end -- the same test the claim had already passed.
+     `floors.release_buff_park` has always cleared the sighting for exactly
+     this reason (its comment describes the same 10 s problem), but only when
+     the bot was parked; the unparked path, which is what 15:17:15 was
+     ("was None"), had nobody to clear it. A gap fall is deliberately left
+     alone: there the icon's absence is unobserved menu time, not an observed
+     end, and the bot may return to the mine with the buff still running.
+- Credit: the stale-floor session read part 1 against the log and pointed out
+  that it could not have stopped the incident it cited, before the claim
+  reached the owner.
+- Other readers of the sighting checked before changing its meaning:
+  `features/prestige_hold.py:148`, `features/floors.py:334,398`,
+  `features/workflows.py:2122,2148,2221`, `features/beliefs.py:223`. All of
+  them ask "is a star buff running now", and all of them want "no" once it has
+  genuinely ended; the grace is only there to survive a missed frame, and an
+  ordinary fall edge already needs four frames without either icon over 1.5 s.
 - Not changed: `star_follow` (following a star floor without a buff is its
   own activity and was not in scope), and no "the zodiac box must have been
   seen" condition was added -- the owner was never asked about that one.
-- Verified: `tests/test_floor_actuator.py` 40 tests OK, with three new tests
-  (buff gone -> no move, buff running -> move, another activity -> move
-  regardless). Mutation-checked: removing the guard fails exactly the first
-  of them, and the restore is byte-identical. `test_star_parity`,
-  `test_buff_no_park_log`, `test_policy_activities`, `test_policy_autofire`,
-  `test_policy_facts`, `test_legacy_autofire`, `test_arbiter_cutover`,
-  `test_policy_chain_drones` all OK.
+- Verified: `tests/test_floor_actuator.py` 40 OK, with three new tests for
+  part 1 (buff gone -> no move, buff running -> move, another activity ->
+  move regardless). `tests/test_buff_zone.py` 65 OK, with two new tests for
+  part 2 (an ordinary fall clears a sighting from 1 s ago and
+  `star_buff_active` is false at once; a gap fall keeps it). Both parts
+  mutation-checked: removing each fails exactly its own test and nothing
+  else, and both restores are byte-identical. `test_prestige_hold`,
+  `test_veinmorph`, `test_star_parity`, `test_buff_no_park_log`,
+  `test_policy_facts`, `test_autoplay` all OK.
 - Note for test authors: the actuator test helper now takes `buff=True/False`
   and leaves `state.star_buff_seen_ts` alone by default. A live buff makes
   `floors.floor_waiter()` report a waiting park, which `_cond_delve_active`
   branches on, so a blanket default broke an unrelated delve test.
-- Unverified: not yet seen in the live game -- the next star buff that ends
-  mid-move should log the new message instead of a move.
+- Unverified: not yet seen in the live game. The next star buff that ends
+  while a park move is in flight should log "star buff ended before the move
+  to floor N" instead of moving. Also unverified: whether clearing the
+  sighting on the fall edge makes anything else react sooner than wanted --
+  the prestige hold and the floor waiter now see the buff end up to 10 s
+  earlier than before, which is the intent, but only live running will show
+  whether any of them depended on the grace.
 
 ### Bombs: Mega and Infinity leave the bomb rotation
 
