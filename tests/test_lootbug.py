@@ -99,6 +99,27 @@ class LootbugActionTests(unittest.TestCase):
             self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(self.feature.tap.call_count, 1)
 
+    def test_missed_tap_re_taps_the_lootbug_while_no_dialog_ever_opens(self):
+        """A tap that misses its target (a floor change under it, the critter
+        having moved) never opens a dialog on its own: retry by re-tapping the
+        Lootbug itself, not by polling an empty Buy box until exhaustion."""
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 3
+        self.feature.find_template.return_value = self.miss
+        self.feature._find_any_template.return_value = dict(self.hit)
+        self.assertEqual(self.feature.buy(), "exhausted")
+        self.assertEqual(self.feature.tap.call_count, 4)
+        self.assertEqual(self.feature.tap.call_args_list[-1].args, (400, 500))
+
+    def test_banked_counter_still_visible_is_never_mistaken_for_a_re_tap(self):
+        """A bank match must not be treated as a re-tappable Lootbug: the
+        banked-lootbugs counter is a different control than the critter."""
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 1
+        self.feature.find_template.return_value = self.miss
+        self.feature._find_any_template.return_value = {
+            "found": True, "score": .99, "cx": 50, "cy": 60, "bank": True, "template": "bank"}
+        self.assertEqual(self.feature._buy_when_visible(0.8), "exhausted")
+        self.feature.tap.assert_not_called()
+
     def test_failed_tap_and_still_visible_retry_until_bounded_exhaustion(self):
         self.feature.find_template.side_effect = [
             dict(self.hit), dict(self.hit), dict(self.hit), dict(self.hit)]

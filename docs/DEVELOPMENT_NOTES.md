@@ -1011,9 +1011,10 @@ analysis by the phase-calibration agent, not an owner observation.
   (409,617) and bought, so that tap's dialog had opened after the 60 s
   suppression. The two "exhausted" lines at 14:14:40 and 15:05:17 are the
   banked-lootbugs path (`loot_all` then a Buy search) and count as `banked`.
-  Not fixed: a Lootbug tap at a floor change still costs 5 Buy attempts and
-  an incident. Open: re-tap the Lootbug when a fresh frame still shows it and
-  no Buy dialog, instead of only retrying the Buy search.
+  Fixed 2026-12-28 after the pattern recurred (watcher escalation, two
+  exhausted bursts in the 08:00 hour that day, frames confirmed no popup ever
+  opened): `_buy_when_visible` now re-detects the Lootbug on a Buy-box miss
+  and re-taps it if still visible, instead of only retrying the Buy search.
 - Open: more than 9 rewards at once (a large bank) may scroll; only the 9
   visible rows are read. A box that is already right leaves no log line, so the
   log cannot tell "already set" from "not offered".

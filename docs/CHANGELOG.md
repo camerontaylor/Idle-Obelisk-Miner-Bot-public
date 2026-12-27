@@ -11,6 +11,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Lootbug: re-tap the critter when the Buy dialog never opened
+
+- Problem (watcher escalation, 06:00/08:00 on 2026-12-28, two exhausted bursts
+  in the 08:00 hour, one in 07:00, one on 2026-12-27): a Lootbug tap that
+  misses its target (a floor change under it, the critter moving away) opens
+  no Buy dialog, but `_buy_when_visible` only polled the (never-opened) Buy
+  box for all `LOOTBUG_BUY_MAX_ATTEMPTS` attempts before giving up, logging a
+  misleading "buy box obscured/not found" and raising a workflow incident each
+  time. Incident frames for the 07:58:58 burst showed the plain mine screen,
+  no popup at all, confirming the dialog never opened. This was a known, open
+  item in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) ("Open: re-tap the
+  Lootbug when a fresh frame still shows it and no Buy dialog", 2026-12-27),
+  not addressed by PR #242 (which only changed reward-row reading).
+- Fix: when a Buy-box check in the retry loop misses, re-detect the Lootbug
+  critter itself (`_find_any_template` on `LOOTBUG_DETECT_ROI`, excluding a
+  banked-lootbugs counter match and a menu being open); if it is still on
+  screen, re-tap it instead of burning the attempt on an empty dialog.
+- Verified: `tests/test_lootbug.py` (44 existing + 2 new:
+  `test_missed_tap_re_taps_the_lootbug_while_no_dialog_ever_opens`,
+  `test_banked_counter_still_visible_is_never_mistaken_for_a_re_tap`), all 46
+  pass.
+- Not verified: the real game (next missed tap in the field).
+
 ### Bombs & drones card redesigned for quick edits on a phone
 
 - Problems, measured in the preview at 390 px: the first tap on Save after
