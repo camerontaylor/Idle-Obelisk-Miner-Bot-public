@@ -161,6 +161,15 @@ SUIT_PROTOCOLS = {
                  ("vein_farm", ("elixir", "bombbear", "veinseeker")),
                  ("always", ("elixir", "bombbear", "frogger"))),
     },
+    # Owner 2026-12-27 (Pinnacle ore card challenge: many ores at once): as
+    # el_bear_plus, with Void instead of Frogger outside stars and vein farms.
+    "el_bear_void": {
+        "label": "Star parked: Elixir + Bomb Bear + Starburst; vein farm: Elixir + Bomb Bear + Veinseeker; "
+                 "otherwise: Elixir + Bomb Bear + Void",
+        "rows": (("star_parked", ("elixir", "bombbear", "starburst")),
+                 ("vein_farm", ("elixir", "bombbear", "veinseeker")),
+                 ("always", ("elixir", "bombbear", "void"))),
+    },
     "off": {"label": "No suit changes", "rows": ()},
 }
 SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
@@ -324,6 +333,7 @@ FIELDS = (
           "Elixir + Void + Veinseeker (not while the slot is unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
           "Veinmorpher rows of every protocol. el_bear_plus - Elixir + Bomb Bear always, plus Starburst "
           "star parked, Veinseeker on a vein farm, else Frogger; the bomb in use does not matter. "
+          "el_bear_void - the same with Void instead of Frogger. "
           "off: no suit changes. Replaces the 4c "
           "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),

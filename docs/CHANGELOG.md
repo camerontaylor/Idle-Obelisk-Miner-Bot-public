@@ -11,6 +11,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### New suit protocol `el_bear_void`: Void instead of Frogger
+
+- Owner: the Pinnacle ore card challenge benefits from many ores at once, so
+  the Void drone and Plenty are wanted, with Starburst still going on at star
+  floors. No existing protocol did that: `el_bear_plus` never wears Void, and
+  `stars_gold` / `stars_bars` never wear Starburst while Plenty fires (their
+  Plenty row comes before the star row).
+- Change: `el_bear_void` in `config/strategies.py` `SUIT_PROTOCOLS`: Elixir +
+  Bomb Bear + Starburst star parked, + Veinseeker on a vein farm, + Void
+  otherwise. No bomb rule changes: `deep` already picks Plenty everywhere
+  except on vein targets.
+- Interim: per-situation bomb and drone rows are planned to replace the named
+  protocols.
+- Verified: `tests.test_suits_pulse`, `tests.test_policy_chain_drones`,
+  `tests.test_strategy_store`, `tests.test_drone_suits`. Not verified in game
+  at the time of the commit.
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `strategy.overrides.deep.drones.protocol` | `el_bear_plus` | `el_bear_void` |
+| `config/user_settings.json` | `strategy.overrides.deep.drones.switching` | false | true |
+
 ### The crosshair mode's deadline is the only bound, and a pause ends it
 
 - Problem (CodeRabbit on PR #240, two Major and one Minor, all reproduced in

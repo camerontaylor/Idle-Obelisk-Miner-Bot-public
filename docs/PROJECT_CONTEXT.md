@@ -1441,7 +1441,8 @@ into pure tables. Their answers actuate today; the old code path stays in
   (an unknown slot) leaves the suits as they are. The protocol is the strategy row `drones.protocol`
   (`stars_gold` default; `el_bear_plus`, owner 2026-12-23: Elixir + Bomb Bear
   plus Starburst star parked, Veinseeker on a vein farm, else Frogger, no
-  Plenty row; `off` = no rows at all). Guards: the owner's pause,
+  Plenty row; `el_bear_void`, owner 2026-12-27: the same with Void instead of
+  Frogger; `off` = no rows at all). Guards: the owner's pause,
   a guessed floor and the rainbow activity between clears answer "leave".
   The failure retry (120 s after a failed visit, doubling to 30 min)
   belongs to `features/drone_suits.settle`, not the table; there is no hold

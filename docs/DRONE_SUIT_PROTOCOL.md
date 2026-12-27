@@ -1,5 +1,9 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-27 (owner):** new protocol `el_bear_void`: `el_bear_plus`
+> with Void instead of Frogger in the `always` row, for the Pinnacle ore card
+> challenge.
+
 > **Update 2026-12-23 (owner):** new protocol `el_bear_plus`: `star_parked` ->
 > Elixir + Bomb Bear + Starburst, `vein_farm` -> Elixir + Bomb Bear +
 > Veinseeker, `always` -> Elixir + Bomb Bear + Frogger. No Plenty row: the bomb
