@@ -11,6 +11,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: re-check an uncertain reading by moving the list, not by waiting
+Repeating a job that opens a page and drags it the same way reproduces the
+same pixels, so a second run is not a second opinion. Measured on the two live
+colour-check jobs (1227-1019-1n5, 1227-1023-a6p) against the saved scan
+1227-0510-mj3: 81 of 85 card sightings were byte-identical to a capture five
+hours older, and only one of the five live captures differed at all. The one
+capture that differed is the one whose job stepped differently, so a re-check
+must differ in **how it arrives**, not only in where it ends: a different
+number of drags, a different start, or approaching from the other direction.
+Guidance added to `skills/obelisk-agent-jobs/SKILL.md`; no code change.
+
+Calibration note for `SCROLL_UNTIL_COLOUR` (45), re-measured on the verified
+106-card grid using only pairs that could have disagreed: true places reach
+25.0 (n=51), wrong places start at 67.0 (n=34), so the limit still sits in an
+empty gap — but on far fewer independent samples than the original 289/280,
+most of which were pixel-identical copies. Two intermediate measurements that
+appeared to show the bands overlapping were artefacts of automatically
+detected card rectangles landing on card chrome, which is identical on every
+card; calibrate only on the verified grid.
+
+The live path is not exposed to that artefact the way the offline analysis
+was. Checked by running the engine's own `_until_places` / `_until_problem` on
+a chrome-cut template: it finds 26 places, 12 of them fitting on colour, and
+refuses with "not unique: matches 1.00 and 1.00". The uniqueness rule, not the
+colour rule, is what defends that case — but only when two or more of those
+places also fit on colour. The other chrome rectangle tried, a card's coloured
+header, gave 4 places and none fitting, so it was neither a hit nor a refusal:
+it simply found nothing. So a sloppily cut template fails **loudly** when its
+rivals wear the right colours and **quietly** when they do not, and the quiet
+shape is the one that reads as a missing card. Which of the two you get
+depends on the palette of the list, not on how badly the template was cut, so
+a clean record of refusals is no evidence that framing has been good. Offline analysis should call those helpers
+rather than re-implement matching, or it stays weaker than the shipped path.
+
 ### Agent jobs: `scroll_until` tells look-alikes apart by colour
 
 - Problem: conditions are matched in grey. On two saved Cards scans (106 cards) the
@@ -19,8 +53,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   stop at the green bar and say it had found the silver one. The advice in the entry
   below, to frame the sprite, came from 16 cards and was wrong.
 - A place now counts only when its colours fit too (`core/colour.py`): the largest
-  difference of any 8x8 px patch, at most 45. Right places measured at most 29.6 (289
-  sightings), wrong matches at least 60.3 (280).
+  difference of any 8x8 px patch, at most 45. Right places measured at most 29.6
+  (289 sightings), wrong matches at least 60.3 (280). **Corrected 2026-12-27:**
+  most of those sightings were pixel-identical copies of each other, so they
+  could not have disagreed. Counting only independent ones, on the verified
+  106-card grid: right places at most 25.0 (51 sightings), wrong matches at
+  least 67.0 (34). The limit still sits in an empty gap; the original evidence
+  figures were about six times too generous.
 - The right shape in other colours makes a miss `inconclusive`, because a card can change
   its look. `colour_diff` is in every result and in `nearest`.
 - With that check the grey limit of `scroll_until` could go from 0.90 to 0.85. Headings in
