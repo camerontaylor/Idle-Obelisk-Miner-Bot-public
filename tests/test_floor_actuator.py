@@ -43,6 +43,7 @@ class ReconcileTest(unittest.TestCase):
                         "floor_hold_until", "target_floor", "target_hold",
                         "automation_paused", "smart_craft_trip", "star_floor_active",
                         "floor_recheck_now",
+                        "star_buff_seen_ts",
                         "delve_claim_token",
                         "delve_claim_run", "delve_claim_landed")}
         state.floor_claim = None
@@ -55,6 +56,7 @@ class ReconcileTest(unittest.TestCase):
         state.smart_craft_trip = None
         state.star_floor_active = False
         state.floor_recheck_now = False
+        state.star_buff_seen_ts = 0.0
         state.delve_claim_token = None
         state.delve_claim_run = None
         state.delve_claim_landed = 0.0
@@ -66,7 +68,14 @@ class ReconcileTest(unittest.TestCase):
             setattr(state, name, value)
         floors._buff_parked, floors._parked_final, floors._parked_floor = self._floors
 
-    def _reconcile(self, claim, beliefs=None, now=1000.0):
+    def _reconcile(self, claim, beliefs=None, now=1000.0, buff=None):
+        # A `star_park` move only lands while the star buff is still running
+        # (owner 2026-12-27), so a test that expects one passes `buff=True`.
+        # The default leaves the timestamp alone: a live buff makes
+        # `floors.floor_waiter()` report a waiting park, which other
+        # conditions (delve) branch on.
+        if buff is not None:
+            state.star_buff_seen_ts = float(now) if buff else 0.0
         with mock.patch.object(actuator, "_auto", return_value="auto") as auto:
             result = actuator.reconcile(claim, beliefs or _beliefs(), lambda: object(),
                                         lambda *a, **k: None, lambda s: None,
@@ -144,6 +153,13 @@ class ReconcileTest(unittest.TestCase):
         self.assertFalse(auto.call_args[0][0])                    # _auto(on=False)
         self.assertTrue(state.floor_claim_hold)
 
+    def test_the_target_status_says_farming_only_on_the_farm_floor(self):
+        # Live 2026-12-27 15:58:03: "farming floor 85" with the miner on 73.
+        for current, want in ((73, "waiting to move to floor 85 (miner on 73)"),
+                              (85, "farming floor 85"), (None, "farming floor 85")):
+            with self.subTest(current), mock.patch.object(state, "current_floor", current):
+                self.assertEqual(targets._farm_status(85), want)
+
     def test_a_resume_with_an_unread_floor_takes_no_floor_action(self):
         # Live 2026-12-13 06:05: a hand move while paused. The resume marks the
         # floor stale; until floor_confirm reads the panel, neither the old
@@ -186,7 +202,7 @@ class ReconcileTest(unittest.TestCase):
         self.assertGreaterEqual(farmed.call_count, 2)
         # a move to another floor forgets the confirmation
         with mock.patch.object(targets, "move_to", return_value="moved to floor 54") as move:
-            self._reconcile(Claim("star_park", 54), _beliefs(73), now=1400.0)
+            self._reconcile(Claim("star_park", 54), _beliefs(73), now=1400.0, buff=True)
         with mock.patch.object(targets, "move_to", return_value="on floor 73") as move:
             self._reconcile(claim, _beliefs(73), now=1401.0)
         move.assert_called_once()
@@ -299,6 +315,40 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(result, "auto")
         self.assertFalse(auto.call_args[0][0])
         self.assertTrue(state.floor_claim_hold)
+
+    def test_a_star_park_move_is_abandoned_when_the_buff_ended_first(self):
+        # Live 2026-12-27 15:17: the buff ended after 9 s ("star buff ended
+        # after 9s; zodiac box never seen"), and star_park still moved the
+        # miner from the run floor back to floor 59 for a maxed star. The
+        # claim checks the buff, but the move lands a sign read later, so the
+        # actuator checks it again right before the tap (owner: option 1).
+        with mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
+            result, auto = self._reconcile(Claim("star_park", 59), _beliefs(72), buff=False)
+        move.assert_not_called()
+        self.assertEqual(result, "star buff ended before the move to floor 59")
+        auto.assert_not_called()                 # the failed-move path: Auto is left alone
+        self.assertIsNone(state.target_floor)
+
+    def test_a_follow_move_made_for_the_buff_is_abandoned_too(self):
+        # A maxed star star_follow takes only for the buff (PR #244).
+        for needs, moves in ((True, 0), (False, 1)):
+            with self.subTest(needs), \
+                    mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
+                self._reconcile(Claim("star_follow", 59, needs_buff=needs), _beliefs(72), buff=False)
+                self.assertEqual(move.call_count, moves)
+
+    def test_a_star_park_move_still_happens_while_the_buff_runs(self):
+        with mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
+            result, _ = self._reconcile(Claim("star_park", 59), _beliefs(72), buff=True)
+        self.assertEqual(move.call_args[0][3], 59)
+        self.assertEqual(result, "moved to floor 59")
+
+    def test_another_activitys_move_ignores_the_star_buff(self):
+        # Only star_park is gated: a target farm move must not depend on a buff.
+        with mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
+            result, _ = self._reconcile(Claim("target_farm", 59), _beliefs(72), buff=False)
+        self.assertEqual(move.call_args[0][3], 59)
+        self.assertEqual(result, "moved to floor 59")
 
     def test_a_refused_delve_queue_leaves_auto_alone(self):
         # Review follow-up 2 (M5): do not turn Auto off for a jump that never

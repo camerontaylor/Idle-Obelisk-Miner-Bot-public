@@ -420,6 +420,13 @@ SETTINGS = (
             choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
                      "sagittarius", "capricorn", "aquarius", "pisces", "ophiuchus",
                      "orion")),
+    # Owner 2026-12-27: super stars also come from maxed stars, so hunt on.
+    Setting("STAR_CHASE_MAXED", "stars", False, "bool",
+            hint='on: when every known star floor is at its level cap, star chasing still goes to the best of '
+                 'them (for super stars) by the sign and zone rules above; a star with levels left always comes '
+                 'first. With a star buff at any depth, without one only once the run has reached '
+                 'veins_unlocked_to, so the climb can still find a star with levels left. off: maxed stars '
+                 'are never chased'),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "mine_holds", "off", "choice",
@@ -659,7 +666,7 @@ LIVE_KEYS = frozenset({
     "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
     "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "PLENTY_FIRST", "SUIT_SWITCH",
-    "STAR_PREFER_ZONE", "STAR_SIGN", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
@@ -679,6 +686,7 @@ LIVE_KEYS = frozenset({
 QUICK = (
     ("STAR_PREFER_ZONE", "Star zone"),
     ("STAR_SIGN", "Star sign"),          # owner 2026-12-13: which zodiac star is chased
+    ("STAR_CHASE_MAXED", "Chase maxed stars"),   # owner 2026-12-27: for super stars
     ("EXP_GAIN_TARGET", "Exp Gain target"),
     ("veins_unlocked_to", "Veins unlocked to"),
     ("stocks.excess", "Bomb excess count"),

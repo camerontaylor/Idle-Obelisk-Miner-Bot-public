@@ -351,7 +351,9 @@ conditions read these values.
   from their banners. A tap on the contract floor button (`click_template`
   with `contract_floor_btn`) reads the button's floor number and notes it.
   Workflow step `floor_confirm` (`min_stale_s`) opens Floor Select only
-  when the floor has been unknown or stale that long; a resume forces one
+  when the floor has been unknown or stale that long; the `star_floor` step
+  runs the same read at once when its claim wants a move and only the exact
+  floor is missing, then decides again and moves (2026-12-27). A resume forces one
   read at once, and five consecutive failed post-resume reads log one
   `[FLOOR] WARNING` and set `state.floor_recheck_warning` for the floor
   tile's tooltip (cleared by a successful read; an unreadable panel counts
@@ -1441,7 +1443,8 @@ into pure tables. Their answers actuate today; the old code path stays in
   (an unknown slot) leaves the suits as they are. The protocol is the strategy row `drones.protocol`
   (`stars_gold` default; `el_bear_plus`, owner 2026-12-23: Elixir + Bomb Bear
   plus Starburst star parked, Veinseeker on a vein farm, else Frogger, no
-  Plenty row; `off` = no rows at all). Guards: the owner's pause,
+  Plenty row; `el_bear_void`, owner 2026-12-27: the same with Void instead of
+  Frogger; `off` = no rows at all). Guards: the owner's pause,
   a guessed floor and the rainbow activity between clears answer "leave".
   The failure retry (120 s after a failed visit, doubling to 30 min)
   belongs to `features/drone_suits.settle`, not the table; there is no hold
@@ -1524,7 +1527,10 @@ journal as the legacy reverse-shadow value.
   refreshes that list through `floors.refresh_sign_floors()`: while a
   `star_park`/`star_follow` claim is active, or the floor is free (`climb`,
   or no claim) and no list has been read yet, and `_sign_floors_ts` is older
-  than `SIGN_RECHECK_S` (600 s), the
+  than `SIGN_RECHECK_S` (600 s; `SIGN_RETRY_S`, 60 s, after an incomplete read:
+  a discovered star below its cap whose `zodiac.SIGHTING_FLOORS` are all
+  reached was not on the panel even after `SIGN_REREADS` more passes, and no
+  other known star floor is worth going to), the
   `star_floor` step makes one verified `_open_panel` visit, closes the panel,
   takes a fresh beliefs snapshot and decides again. A failed frame leaves the
   remembered list alone. Before any tap, the refresh repeats the live star

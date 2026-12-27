@@ -448,10 +448,11 @@ def _exact_claim_floor(beliefs):
 def plenty_fires_here(level, floor, cfg, count=None, saving=""):
     """Plenty at this stock level can fire on `floor` (exact or None), as the
     table's `autofire._resource_eligible` decides (review P3 and CodeRabbit,
-    PR #36): never with resource bombs off or a "target ..." saving; in
-    excess on any floor; merely available below the destruct floor, or past
-    it with mine holds on and at least MINE_HOLDS_BOMB_MIN charges."""
-    if cfg.get("resource_bombs", True) is False or str(saving or "").startswith("target "):
+    PR #36): never with resource bombs off; in excess on any floor; merely
+    available below the destruct floor, or past it with mine holds on and at
+    least MINE_HOLDS_BOMB_MIN charges. An armed target no longer banks the
+    charges (owner 2026-12-27, `bp.target_banks_charges`)."""
+    if cfg.get("resource_bombs", True) is False or bp.target_banks_charges(str(saving or "")):
         return False
     if level == EXCESS:
         return True

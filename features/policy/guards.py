@@ -175,8 +175,9 @@ def _exp_floor_pick(f):
 def _fallback_ok(f):
     """live `floors.exp_floor_early_ok(None, ...)` (`0d58b78` and `dbcab11`):
     may the Exp floor block fall back to a resource bomb? Only where the
-    resource rule itself would fire one - not while a target saves, not below
-    the charge threshold (`resource_min`). Parking is no reason to stop: live
+    resource rule itself would fire one - not below the charge threshold
+    (`resource_min`; an armed target no longer holds charges back, owner
+    2026-12-27). Parking is no reason to stop: live
     passes `parked=None`, because on a star floor the deep pick fires resource
     bombs."""
     if not f.resource_bombs:

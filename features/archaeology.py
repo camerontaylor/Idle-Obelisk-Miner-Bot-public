@@ -950,6 +950,33 @@ def _read_list(screen, swipe, sleep, data, log, cancelled):
     data["failed"] += [bfailed[name] for row in HEADER_NAMES for name in row if name in bfailed]
     data["rows"] = [{k: v for k, v in r.items() if k != "top"} for r in rows.values()]
     log(f"[ARCH] upgrade list: {len(rows)} row(s) read in {scrolls} scroll(s), locked stages {data['locked_stages']}")
+    _rewind_list(screen, swipe, sleep, data, log, cancelled)
+
+
+def _rewind_list(screen, swipe, sleep, data, log, cancelled):
+    """Leave the Upgrades list at the top (owner 2026-12-27: "it always ends
+    up too low").
+
+    The row scan stops where the list stops moving, which is the bottom, and
+    **the list keeps its scroll position between visits**. So whoever opens
+    the tab next finds it parked there: `arch_apply` looking for a row to
+    buy, an agent job, or the owner. `_open_upgrades` already has to cope
+    with the worst version of this - an over-scrolled list shows no rows at
+    all, the tab drawn and empty - by scrolling to the top and looking again.
+    Rewinding here prevents that one visit earlier, at the cost of the swipes
+    this read was going to spend anyway on its own next run.
+
+    Never fatal. The read is complete by the time this runs, so a rewind that
+    does not get there is recorded in `failed` and not raised: parking the
+    list badly must not throw away a good read of every row.
+    """
+    if cancelled and cancelled():
+        return                          # torn down anyway; do not swipe on the way out
+    try:
+        _scroll_to_top(screen, swipe, sleep, cancelled)
+    except ReadError as exc:
+        data["failed"].append(f"upgrade list not left at the top: {exc}")
+        log(f"[ARCH] upgrade list: could not rewind to the top ({exc})")
 
 
 def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):

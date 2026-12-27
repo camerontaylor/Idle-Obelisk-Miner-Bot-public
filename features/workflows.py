@@ -1993,20 +1993,25 @@ def _floor_recheck_succeeded():
     state.floor_recheck_warning = ""
 
 
-def _step_floor_confirm(step: dict, wf: dict) -> bool:
+def _step_floor_confirm(step: dict, wf: dict, at_once: bool = False) -> bool:
     """Floor Select read when the tracked floor (features/detect_floor.py)
     has been unknown or stale for `min_stale_s` (default 60): opens the
     panel, reads the green button (note_panel, also an audit check) and
     closes it. Only on the mine and never on a possibly drone-paused
     rainbow floor; nothing to do while the floor is known.
     For floors whose picture cannot confirm them (a paused rainbow floor
-    after a restart, 2026-12-04 21:36). Never fails."""
+    after a restart, 2026-12-04 21:36). `at_once` skips the wait: the floor
+    actuator has a move to make and only the exact floor is missing
+    (`_floor_for_move`). Never fails."""
     from features import detect_floor, floors
     wait = float(step.get("min_stale_s") or 60.0)
     stale = detect_floor.stale_for()
     forced = bool(getattr(state, "floor_recheck_now", False))   # resumed after a pause
-    if stale < wait and not forced:
-        _log_step(f"[WF] floor_confirm: floor known ({getattr(state, 'current_floor', None)})", wf)
+    if stale < wait and not forced and not (at_once and stale > 0):
+        current = getattr(state, "current_floor", None)
+        _log_step(f"[WF] floor_confirm: floor known ({current})" if stale <= 0 else
+                  f"[WF] floor_confirm: floor {current} unconfirmed for {stale:.0f}s "
+                  f"(panel read from {wait:.0f}s)", wf)
         return True
     try:
         from features import catcher, drone_pause
@@ -2122,8 +2127,9 @@ def _star_following_now(floors) -> bool:
 
 def _star_signs_due(decision, now) -> bool:
     """A star claim is active, or the floor is free (climb / no claim) and the
-    remembered list is empty, and the list is old enough to re-read (the live
-    `SIGN_RECHECK_S`, 600 s).
+    remembered list has no star floor worth going to (empty, or since
+    2026-12-27 only maxed signs), and the list is old enough to re-read (the
+    live `SIGN_RECHECK_S`, 600 s).
     `_sign_floors_ts` is 0 before the first successful panel look, so the
     first need reads once; a read that found no star floor is trusted for the
     same interval instead of opening the panel every step."""
@@ -2150,7 +2156,10 @@ def _star_signs_due(decision, now) -> bool:
         # signs, exactly like the old step's first pass on a restart.
         if not free_claim:
             return False
-    if not star_claim and getattr(floors, "_sign_floors", ()):
+    if not star_claim and getattr(floors, "_sign_floors", ()) \
+            and (floors.star_target() is not None or not floors.star_sign_possible()):
+        # Owner 2026-12-27: a list of maxed signs only, read early in the run,
+        # is no reason to stop looking: it hid Orion (floors 65-75) for good.
         return False
     if not star_claim and not _star_following_now(floors):
         # Live only enters the star path in a mode that follows stars now.
@@ -2167,6 +2176,12 @@ def _star_signs_due(decision, now) -> bool:
         return True
     if star_claim and age >= SIGN_ROTATION_MIN_S and _sign_rotation_on_park(floors):
         return True        # the parked floor's sign moved: read the panel now
+    if star_claim and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+            and hasattr(floors, "signs_outgrown") and floors.signs_outgrown():
+        return True        # about to chase a maxed star from an old, shallower list
+    if age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+            and hasattr(floors, "signs_incomplete") and floors.signs_incomplete():
+        return True        # the last read lacked a star that must be there (2026-12-27)
     if looked > read:
         # The last look failed (the panel did not open): retry soon, not
         # after the full re-read interval (2026-12-18).
@@ -2220,6 +2235,30 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
         pass
 
 
+def _floor_for_move(claim, pre, screen, tap_, wf) -> bool:
+    """Read the floor panel now when `claim` wants a move and only the exact
+    current floor is missing. True when the floor is known afterwards.
+
+    Live 2026-12-27 15:57: the target claimed floor 85, the picture of floor 73
+    stopped matching 3 s later, and the actuator held ("guessed floor") for two
+    ticks until a look happened to match again: 84 s. `floor_confirm` could not
+    help sooner: it waits for 60 s of staleness and runs after the actuator, so
+    even its read only served the next tick. The rule that a guess never moves
+    the miner stays; this gets the read the rule asks for. A resume after a
+    pause keeps its own path (`floor_recheck_now`)."""
+    from features.actuators import floor as floor_actuator
+    if floor_actuator.plan(claim).kind != floor_actuator.MOVE \
+            or floor_actuator._exact_floor(pre) is not None \
+            or getattr(state, "automation_paused", False) \
+            or getattr(state, "smart_craft_trip", None) \
+            or getattr(state, "floor_recheck_now", False) \
+            or not (callable(screen) and callable(tap_)):
+        return False
+    from features import detect_floor
+    _step_floor_confirm({}, wf, at_once=True)
+    return detect_floor.known_floor() is not None
+
+
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """Phase 4b: apply the activity claim through the floor actuator.
 
@@ -2268,6 +2307,11 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
                 decision = arbiter.decide(pre, now,
                                           claim_memory=activities.memory())
                 _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
+        if _floor_for_move(decision.claim, pre, screen, tap_, wf):
+            # The claim may have been chosen from the guess: decide again.
+            pre = beliefs.snapshot()
+            now = time.time()
+            decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         claim = decision.claim
         _log_buff_no_park(claim, pre, floors, decision, now, wf)
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,

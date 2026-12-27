@@ -306,6 +306,23 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
     # button itself. A failed move is retried on the next tick: the target's
     # `_farm_floor` mark and the legacy views are updated only after a
     # successful result, so a failed move cannot look like success.
+    if _read(claim, "activity") == "star_park" or _read(claim, "needs_buff", False):
+        from features import floors as _floors   # deferred: features.floors imports this module
+        star_gone = not _floors.star_buff_active(now)
+    else:
+        star_gone = False
+    if star_gone:
+        # Owner 2026-12-27, option 1: "only move to a star while the star buff
+        # is still running". `star_park` checks the buff when it claims, but
+        # the move lands later: a sign read or a slow panel open can take long
+        # enough that the buff ends in between, and the bot then parked on a
+        # shallow star floor with no buff left (2026-12-27 15:17:15: the buff
+        # ended after 9 s, then star_park moved to floor 59 while the run was
+        # on 72). The check is a timestamp comparison, so it costs no capture.
+        # Returning here without `_auto`/`_sync_legacy` is the existing failed
+        # move path: nothing is marked, and the next tick re-decides without
+        # the buff, so another activity takes the floor.
+        return f"star buff ended before the move to floor {action.floor}"
     from features import targets
     result = targets.move_to(screen, tap, sleep, action.floor)
     if result.startswith("on floor"):

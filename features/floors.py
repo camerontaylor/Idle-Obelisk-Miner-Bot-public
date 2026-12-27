@@ -37,6 +37,7 @@ World 1 cleared
     tab every 3 min, which the owner saw as a blank page during the climb.)
 """
 import os
+import shutil
 import time
 
 import cv2
@@ -326,10 +327,66 @@ def target_yield():
     """Why a targeted upgrade gives up its farm floor now, or "": the star
     buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
     before target farming while the buff is on, every floor mode). Owner
-    2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield)."""
-    if star_buff_active():
+    2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield).
+    Owner 2026-12-27 ("It blocks targets"): only while a star floor can take
+    the miner. With every known sign at its cap nothing parks, so yielding
+    left the miner to the climb for the whole buff."""
+    if star_buff_active() and star_floor_ready():
         return "the star buff is on"
     return ""
+
+
+def chase_maxed():
+    """settings.STAR_CHASE_MAXED (live; owner 2026-12-27, for super stars)."""
+    return bool(getattr(s, "STAR_CHASE_MAXED", False))
+
+
+def star_target(maxed_ok=False):
+    """The star floor of the last panel read worth going to now, or None: none
+    known, all above STAR_MAX_FLOOR, or every one at its level cap (unless
+    `maxed_ok`)."""
+    cap = star_max_floor()
+    usable = [f for f in _sign_floors if cap is None or f <= cap]
+    if active_priority() not in ("stars", "platinize"):
+        usable = [f for f in usable if f >= 19]     # a buff park's floor minimum (activities.star_park)
+    return pick_sign(usable, star_prefer(STAR_PREFER_DEFAULT)[0], maxed_ok) if usable else None
+
+
+def signs_outgrown():
+    """Only maxed stars are known and the run is deeper than when they were
+    read: a better star floor may show by now (the panel lists reached floors)."""
+    return bool(_sign_floors) and (_max_floor or 0) > _sign_read_max and star_target() is None
+
+
+def signs_incomplete():
+    """The last read lacks a star that must be on a reached floor
+    (`_missing_signs`), and nothing else on it is worth going to."""
+    return _sign_missing and star_target() is None
+
+
+def star_floor_ready():
+    """During a star buff a star floor can take the miner: one to go to (a
+    maxed one with STAR_CHASE_MAXED), or the current park (kept with an empty
+    list, activities.star_park)."""
+    if star_target(chase_maxed()) is not None:
+        return True
+    return bool(getattr(state, "star_floor_active", False)) and _parked_floor is not None \
+        and not _sign_floors
+
+
+def star_sign_possible():
+    """A sign below its cap may show on a floor reached this run. False saves
+    the panel visits that could only find maxed stars: Orion, the last sign
+    with levels left, shows on floors 65-75 only (zodiac.SIGHTING_FLOORS).
+    With STAR_CHASE_MAXED a maxed star is worth finding during a star buff."""
+    if chase_maxed() and star_buff_active():
+        return True
+    from features import zodiac
+    cap = star_max_floor()
+    top = min((v for v in (_max_floor, cap) if v is not None), default=None)
+    maxed = zodiac.maxed_signs()
+    return any(top is None or min(zodiac.SIGHTING_FLOORS.get(name, (1,))) <= top
+               for name in zodiac.SIGNS if name not in maxed)
 
 
 def floor_waiter():
@@ -417,6 +474,8 @@ _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
+_sign_read_max = 0     # the deepest floor reached when the signs were read
+_sign_missing = False  # that read lacked a star that must be there (_missing_signs)
 _sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
 SIGN_RECHECK_S = 600.0
 # A look whose panel did not open is retried after this, not SIGN_RECHECK_S:
@@ -429,7 +488,7 @@ def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses
     global _parked_floor, _sign_looked, _climb_logged, _buff_parked
-    global _sign_floors, _sign_floors_ts, _sign_names
+    global _sign_floors, _sign_floors_ts, _sign_names, _sign_missing
     global last_decision, last_decision_ts, _last_decide_line, _hold_seen
     _applied = None
     _hold_seen = (None, 0.0)
@@ -449,6 +508,7 @@ def reset_after_prestige():
     _sign_floors = ()
     _sign_floors_ts = 0.0
     _sign_names = {}
+    _sign_missing = False
     # The phase 4a claim memory belongs to the run: a contract hold from the
     # old run must not claim a floor in the new one.
     state.policy_claims = {}
@@ -2822,7 +2882,7 @@ def _rank_by_level(usable, mode):
     return best[1] if best else None
 
 
-def pick_sign(usable, prefer=None):
+def pick_sign(usable, prefer=None, maxed_ok=False):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
     deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
@@ -2836,7 +2896,9 @@ def pick_sign(usable, prefer=None):
 
     Owner 2026-12-18: a star at its level cap (zodiac.maxed_signs, from the
     stats export) is not a star floor here, unless it is the STAR_SIGN
-    choice. None when only maxed star floors are left.
+    choice. None when only maxed star floors are left, unless `maxed_ok`
+    (STAR_CHASE_MAXED, owner 2026-12-27, for super stars): then the rules here
+    pick among the maxed ones.
 
     Owner 2026-12-25: STAR_PREFER_ZONE "most_left" / "least_level" rank the
     usable floors by the star's own level (star_rank_mode), after STAR_SIGN
@@ -2847,9 +2909,10 @@ def pick_sign(usable, prefer=None):
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
-        usable = [f for f in usable if not _floor_maxed(int(f), maxed)]
-        if not usable:
+        left = [f for f in usable if not _floor_maxed(int(f), maxed)]
+        if not left and not maxed_ok:
             return None
+        usable = left or usable
     sign = zodiac.wanted()
     if sign:
         mine = sign_floors_of(sign, usable)
@@ -2975,10 +3038,67 @@ def _world_signs(screen, tap, sleep, world, names=None):
 
 def _world3_signs_wanted():
     """World 3 is reached this run and star chasing may go there. Unlike World
-    2 it is not tried while the deepest floor is unknown (after a restart): a
-    tab that does not open would throw the other worlds' read away."""
+    2 it is not tried while the deepest floor is unknown: a tab that does not
+    open would throw the other worlds' read away. After a restart
+    `_read_sign_panel` restores that floor first."""
     first, cap = world_offset(3) + 1, star_max_floor()
     return _max_floor is not None and _max_floor >= first and (cap is None or cap >= first)
+
+
+SIGN_REREADS = 2           # more passes over the open panel when a star is missing
+SIGN_REREAD_WAIT_S = 1.0   # ... each after this wait (a popup over the panel goes away)
+
+
+def _missing_signs(names):
+    """The stars that must be on the panel but are not in `names` ({floor:
+    sign or None}): discovered, below the cap, and every floor they rotate
+    through (zodiac.SIGHTING_FLOORS) is reached and read. A sign box covered
+    by a popup leaves no trace, not even an unread glyph (live 2026-12-27
+    15:17: Orion on 67 was lost and the bot parked on a maxed star). An unread
+    glyph on one of the star's floors counts as the star."""
+    if not _world3_signs_wanted():
+        return []
+    from features import zodiac
+    levels, maxed = zodiac.levels(), zodiac.maxed_signs()
+    return [sign for sign, at in zodiac.SIGHTING_FLOORS.items()
+            if levels.get(sign, 0) > 0 and sign not in maxed and max(at) <= _max_floor
+            and sign not in names.values()
+            and not any(f in names and names[f] is None for f in at)]
+
+
+def _keep_missing_panels():
+    """Keep the World 2 and 3 tabs of a read that lacked a star, to see what
+    covered it (the *_last.png files are overwritten by the next pass)."""
+    if os.environ.get("OBELISK_NO_DEVICE"):
+        return
+    for world in (2, 3):
+        try:
+            shutil.copyfile(str(s.TEMP_DIR / f"floor_panel_world{world}_last.png"),
+                            str(s.TEMP_DIR / f"floor_panel_world{world}_missing.png"))
+        except Exception:
+            pass
+
+
+def _read_sign_tabs(screen, tap, sleep):
+    """One pass over the world tabs of the open floor panel: `(floors, names,
+    tab)`, or None when a tab did not show."""
+    img = _show_tab(screen, tap, sleep, 1)
+    if img is None:
+        return None
+    img = settled_sign_frame(screen, sleep, img)
+    floors = sign_floors(img)
+    names = sign_map(img)
+    # World 2 too, unless it is known not to be reached (a locked tab reads as
+    # no floors; _max_floor is unknown in a run without any floor read).
+    tab = 1
+    if _max_floor is None or _max_floor > WORLD1_LAST:
+        for world in (2, 3) if _world3_signs_wanted() else (2,):
+            more = _world_signs(screen, tap, sleep, world, names)
+            tab = world
+            if more is None:
+                return None
+            floors = floors + more
+    return floors, names, tab
 
 
 def _read_sign_panel(screen, tap, sleep):
@@ -2989,39 +3109,45 @@ def _read_sign_panel(screen, tap, sleep):
     panel title and `sign_floors`/`_world_signs` validate their frames, so a
     failed capture never clears or replaces the remembered list.
     """
-    global _sign_floors, _sign_floors_ts, _sign_names
+    global _sign_floors, _sign_floors_ts, _sign_names, _sign_read_max, _sign_missing
+    # A restart forgets the deepest floor, and without it World 3 is skipped
+    # (Orion on 73 was lost twice on 2026-12-27); the run state has it.
+    sync_max_floor(lambda m: bot_log(m, "TXT"))
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
         return None, 1
     _note_panel(opened)
-    img = _show_tab(screen, tap, sleep, 1)
-    if img is None:
-        # A failed capture, or the World 1 tab never showed: the remembered
-        # star floors stay.
+    read = _read_sign_tabs(screen, tap, sleep)
+    if read is None:
+        # A failed capture, or a tab never showed: the remembered star floors
+        # stay.
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return None, 1
-    img = settled_sign_frame(screen, sleep, img)
-    floors = sign_floors(img)
-    names = sign_map(img)
-    # World 2 too, unless it is known not to be reached (a locked tab reads as
-    # no floors; _max_floor is unknown after a restart).
-    tab = 1
-    if _max_floor is None or _max_floor > WORLD1_LAST:
-        for world in (2, 3) if _world3_signs_wanted() else (2,):
-            more = _world_signs(screen, tap, sleep, world, names)
-            tab = world
-            if more is None:
-                tap(*PANEL_CLOSE)
-                sleep(0.5)
-                return None, 1
-            floors = floors + more
+    missing = _missing_signs(read[1])
+    if missing:
+        _keep_missing_panels()
+        for _ in range(SIGN_REREADS):
+            sleep(SIGN_REREAD_WAIT_S)
+            again = _read_sign_tabs(screen, tap, sleep)
+            if again is not None:
+                read = again
+                if not _missing_signs(read[1]):
+                    break
+        still = _missing_signs(read[1])
+        bot_log(f"[FLOORS] sign read without {', '.join(missing)} (all its floors are reached): "
+                + (f"still missing after {SIGN_REREADS} more passes, next look in {SIGN_RETRY_S:.0f}s"
+                   if still else "found on another pass"), "TXT")
+        missing = still
+    floors, names, tab = read
     # The activities read the star floors from the beliefs; this is a record
     # of the panel look. A verified read replaces the remembered list, even
     # when it found no star floor.
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
     _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
+    _sign_read_max = _max_floor or 0
+    _sign_missing = bool(missing)
     _hud_sign.update(floor=None, ref=None, cand=None, misses=0, rotated=False)   # a fresh read: start over
     return floors, tab
 

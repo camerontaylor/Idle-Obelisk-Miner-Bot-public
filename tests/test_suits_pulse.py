@@ -128,6 +128,13 @@ class ElBearPlusTest(unittest.TestCase):
         self.assertIsNone(drones.suit(self.facts(applied="exp", exact=False))[0])
 
 
+class ElBearVoidTest(ElBearPlusTest):
+    """Owner 2026-12-27: el_bear_plus with Void in Frogger's place."""
+
+    ROWS = strategy(drones={"protocol": "el_bear_void"})
+    ELSE = ("elixir", "bombbear", "void")
+
+
 class FloorsPulseTest(unittest.TestCase):
     """floors.hold_pulse(): the press hand of the last published decision."""
 

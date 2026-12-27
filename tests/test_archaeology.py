@@ -684,12 +684,55 @@ class FlowTests(unittest.TestCase):
         self.assertTrue(Path(result["path"]).is_file())
         # the stats popup was opened and closed on its button, nothing else tapped on the page
         arch_taps = [(p, x, y) for p, x, y in game.taps if p.startswith(("upgrades", "popup"))]
-        self.assertEqual([p for p, _x, _y in arch_taps], ["upgrades_open", "popup", "upgrades_s3"])
+        # ...and the page is LEFT AT THE TOP, so the menu tap happens there and not
+        # wherever the row scan stopped (owner 2026-12-27).
+        self.assertEqual([p for p, _x, _y in arch_taps], ["upgrades_open", "popup", "upgrades_top"])
         self.assertEqual(game.page, "mine")
-        # it stopped at the first locked row instead of scrolling to the end; the Cards list
-        # took one drag to the section and two that moved nothing (the row below stays out of view)
+        # it stopped at the first locked row instead of scrolling to the end, then rewound the
+        # three drags it had taken; the Cards list took one drag to the section and two that
+        # moved nothing (the row below stays out of view)
         self.assertEqual([p if p.startswith("cards") else d for p, d in game.swipes],
-                         ["down", "up", "up", "up", "cards_mid", "cards_bottom", "cards_bottom"])
+                         ["down", "up", "up", "up", "down", "down", "down",
+                          "cards_mid", "cards_bottom", "cards_bottom"])
+
+    def test_the_upgrades_list_is_left_at_the_top(self):
+        """Owner 2026-12-27: "it always ends up too low". The list keeps its
+        scroll position between visits, so where the row scan stops is where
+        the next visitor finds it - `arch_apply` looking for a row to buy, or
+        the owner. Reading to the bottom and leaving it there is what
+        `_open_upgrades` then has to recover from."""
+        game = FakeGame()
+        result, _logs = self.run_game(game)
+        self.assertTrue(result["ok"], result)
+        drags = [d for p, d in game.swipes if not p.startswith("cards")]
+        # as many drags back up as the scan took down, and the last one is "down"
+        self.assertEqual(drags.count("up"), drags.count("down") - 1)   # -1: the opening rewind
+        self.assertEqual(drags[-1], "down")
+        self.assertEqual(json.loads((self.out / "latest.json").read_text())["failed"], [])
+
+    def test_a_rewind_that_cannot_reach_the_top_does_not_lose_the_read(self):
+        """The rows are already read by the time it runs. Parking the list
+        badly is worth a `failed` note, never a thrown-away read."""
+        game = FakeGame()
+        real_swipe = game.swipe
+        seen = {"rows": False}
+
+        def swipe(direction, area, distance, ms):
+            # let the read scroll down and up to the top once, then wedge it
+            if direction == "down" and seen["rows"]:
+                game.swipes.append((game.page, direction))
+                return                      # drags stop moving the list
+            if direction == "up":
+                seen["rows"] = True
+            return real_swipe(direction, area, distance, ms)
+
+        game.swipe = swipe
+        result, logs = self.run_game(game)
+        self.assertTrue(result["ok"], result)        # the read still succeeded
+        data = json.loads((self.out / "latest.json").read_text())
+        self.assertTrue(data["rows"], "the rows were read")
+        self.assertTrue(any("not left at the top" in f for f in data["failed"]), data["failed"])
+        self.assertTrue(any("could not rewind" in m for m in logs), logs)
 
     def read_cards_flow(self, pages):
         """_read_cards on a list whose n-th drag shows pages[n] (the last one stays)."""

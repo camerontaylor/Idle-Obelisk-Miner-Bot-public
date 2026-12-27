@@ -11,6 +11,210 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Stars: a star park no longer moves after the buff ended
+
+- Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst
+  came on at 15:17:12 and the buff ended at 15:17:15 ("star buff ended after
+  9s; zodiac box never seen"). In the same second `star_park -> moved to
+  floor 59 (was None)` took the miner off the run floor (72) for a maxed
+  Scorpio, with no buff left to use there; `target_farm` pulled it back to 72
+  at 15:18:47. The activity checks `star_buff` when it claims
+  (`features/policy/activities.py:334`), but the move happens later
+  (`features/actuators/floor.py`, `targets.move_to`), and a sign read or a
+  slow panel open fits inside that gap.
+- Change (owner 2026-12-27, chose option 1 of two: "only move to a star while
+  the star buff is still running"), in two parts, because the first alone
+  would not have stopped the incident above:
+  1. The floor actuator re-checks `floors.star_buff_active(now)` immediately
+     before a `star_park` move and abandons it if the buff is gone, returning
+     "star buff ended before the move to floor N". That is the existing
+     failed-move path, so Auto is left alone, nothing is marked farmed and the
+     next tick re-decides without the buff. The check is a timestamp
+     comparison, so it costs no capture.
+  2. `buff_zone.star_buff_start_detect` now clears `state.star_buff_seen_ts`
+     on an ordinary (non-gap) falling edge. Without this, part 1 is a no-op
+     for the 15:17:15 case: the fall edge logged the end but left the last
+     sighting in place, and `star_buff_active` keeps a `BUFF_SEEN_S` (10 s)
+     grace for a missed look, so it still answered "running" one second after
+     the end -- the same test the claim had already passed.
+     `floors.release_buff_park` has always cleared the sighting for exactly
+     this reason (its comment describes the same 10 s problem), but only when
+     the bot was parked; the unparked path, which is what 15:17:15 was
+     ("was None"), had nobody to clear it. A gap fall is deliberately left
+     alone: there the icon's absence is unobserved menu time, not an observed
+     end, and the bot may return to the mine with the buff still running.
+- Credit: the stale-floor session read part 1 against the log and pointed out
+  that it could not have stopped the incident it cited, before the claim
+  reached the owner.
+- Other readers of the sighting checked before changing its meaning:
+  `features/prestige_hold.py:148`, `features/floors.py:334,398`,
+  `features/workflows.py:2122,2148,2221`, `features/beliefs.py:223`. All of
+  them ask "is a star buff running now", and all of them want "no" once it has
+  genuinely ended; the grace is only there to survive a missed frame, and an
+  ordinary fall edge already needs four frames without either icon over 1.5 s.
+- Not changed: `star_follow` (following a star floor without a buff is its
+  own activity and was not in scope), and no "the zodiac box must have been
+  seen" condition was added -- the owner was never asked about that one.
+- Verified: `tests/test_floor_actuator.py` 40 OK, with three new tests for
+  part 1 (buff gone -> no move, buff running -> move, another activity ->
+  move regardless). `tests/test_buff_zone.py` 65 OK, with two new tests for
+  part 2 (an ordinary fall clears a sighting from 1 s ago and
+  `star_buff_active` is false at once; a gap fall keeps it). Both parts
+  mutation-checked: removing each fails exactly its own test and nothing
+  else, and both restores are byte-identical. `test_prestige_hold`,
+  `test_veinmorph`, `test_star_parity`, `test_buff_no_park_log`,
+  `test_policy_facts`, `test_autoplay` all OK.
+- Note for test authors: the actuator test helper now takes `buff=True/False`
+  and leaves `state.star_buff_seen_ts` alone by default. A live buff makes
+  `floors.floor_waiter()` report a waiting park, which `_cond_delve_active`
+  branches on, so a blanket default broke an unrelated delve test.
+- Unverified: not yet seen in the live game. The next star buff that ends
+  while a park move is in flight should log "star buff ended before the move
+  to floor N" instead of moving. Also unverified: whether clearing the
+  sighting on the fall edge makes anything else react sooner than wanted --
+  the prestige hold and the floor waiter now see the buff end up to 10 s
+  earlier than before, which is the intent, but only live running will show
+  whether any of them depended on the grace.
+
+### Bombs: Mega and Infinity leave the bomb rotation
+
+- Problem (owner 2026-12-27): "Please disable mega and infinity on the bomb
+  rotation." The rotation's panel pass emptied Mega and Infinity on every run
+  whenever they were above `BOMB_EXCESS`, which spends them away from the
+  depths where the floor rules want them.
+- Change (commit pending): the two `bomb_count_gt` branches are removed from
+  `bomb_rotation_fire` in `config/config_workflows.py`. The pass is now
+  Battery, Gem, Cherry, Battery, D20, then Chain and Basic above the excess
+  count. The workflow description records why, so the next reader does not
+  put them back.
+- Not changed: the floor manager still puts Mega/Infinity on auto-fire from
+  `BOMB_DESTRUCT_FLOOR` (90) upward, which is where the owner wants them used.
+  Removing them here only stops the panel pass from emptying them; depth
+  clearing is unaffected. `BOMB_EXCESS` and `BOMB_EXCESS_CLEAR` are untouched.
+- Verified: `load_workflow_definitions()` parses and the gated bombs are now
+  `['chain', 'basic']`. `tests/test_workflow*.py` 89 OK,
+  `tests/test_config_workflows.py` + `test_bomb*.py` 7 OK. The old test
+  `test_basic_and_mega_fire_above_excess_without_the_clear_switch` specified
+  the removed behaviour and was split: one test keeps Chain and Basic pinned
+  at `excess`, a new `test_mega_and_infinity_are_not_in_the_rotation` asserts
+  both are gone and that no step selects their tiles. Mutation-checked: adding
+  a `mega` branch back makes the new test fail, and the file was restored to
+  the committed state afterwards (empty `git diff`).
+- Unverified: not yet seen in the live log; the rotation runs often (183 times
+  today), so the next runs should show no Mega/Infinity selection.
+### A blocked floor move reads the panel instead of waiting for the picture
+
+- Problem (owner 2026-12-27): "There was a delay between when the bot thought
+  it was farming floor 85 for cognite and when it actually moved there."
+  15:57:23 the target claimed floor 85; 15:57:26 the picture of floor 73
+  stopped matching, so the tracked floor became a guess; the actuator held at
+  15:57:45 and 15:58:16 ("guessed floor: holding instead of moving to 85") and
+  moved at 15:58:47, only because a look had matched again at 15:58:36. 84 s.
+  Meanwhile the target reported "farming floor 85". `floor_confirm`, which
+  would have read the panel, waits for 60 s of staleness and runs after the
+  actuator, so even its read only served the next tick (31 s later). The same
+  hold is in `bot.log` 15 times between 13:30 and 15:58.
+- Change: when the claim wants a move and only the exact floor is missing, the
+  `star_floor` step reads the floor panel at once, decides again on the read
+  floor and moves in the same pass (`workflows._floor_for_move`). A guess still
+  never moves the miner; a failed read holds as before. Not on a drone-paused
+  rainbow floor, while paused, on a Smart Craft trip or in a resume re-read.
+- The target status says "waiting to move to floor 85 (miner on 73)" until the
+  miner is there, and `floor_confirm` no longer logs "floor known" for a stale
+  floor.
+- Not changed: from 15:50:57 to 15:57:14 the star buff kept the miner on floor
+  73. That is the owner rule (targets yield to a usable star floor).
+- Verified: `tests.test_star_parity`, `tests.test_detect_floor`,
+  `tests.test_floor_actuator`, `tests.test_targets`,
+  `tests.test_upgrade_targets`, `tests.test_challenges`.
+
+### Review fixes for the runtime merge (PR #244)
+
+- With `STAR_CHASE_MAXED` and a star buff, a progression run past its climb
+  floor now follows a maxed star (`star_park` hands over to `star_follow`,
+  which refused it above `veins_unlocked_to`), and the signs are read again
+  even while no star with levels left can show yet. Both are what the setting
+  already promised; such a move is dropped when the buff ends before the tap,
+  like a `star_park` move. Neither changes the live "stars" mode at depth.
+- The Bomb-Rotation description no longer names Infinity and Mega.
+- Verified: new tests in `tests/test_policy_activities.py` and
+  `tests/test_star_parity.py`; not seen in game.
+
+### Star floors: an incomplete sign read no longer hides Orion
+
+- Problem (owner 2026-12-27): "star park was recently on the wrong level."
+  Orion is the only star below its cap. Three sign reads that day listed 13
+  signs instead of 14, each without Orion, and `STAR_CHASE_MAXED` then parked
+  on the deepest maxed star.
+  - 13:01:34 and 15:42:21, right after a restart: `_max_floor` was unknown, so
+    the World 3 tab was skipped (Orion on 73). `sync_max_floor` ran only after
+    the read. About 1 min each on floor 60.
+  - 15:17:15: Orion on 67 was not seen. Most likely a popup covered its box:
+    the saved crop of floor 23, one row above on the screen, is cut off by a
+    dark element. No full frame was kept and the popup is not identified. The
+    list was used until 15:27:28.
+- Change: `_read_sign_panel` restores the deepest floor from the run state
+  first. When a discovered star below its cap is missing although all its
+  floors (`zodiac.SIGHTING_FLOORS`) are reached, the tabs are read up to
+  `SIGN_REREADS` (2) more times, 1 s apart; if it is still missing the next
+  look is due after `SIGN_RETRY_S` (60 s) instead of 600 s. The World 2 and 3
+  tabs of such a read are kept as `temp/floor_panel_world{2,3}_missing.png`.
+- Verified: new tests in `tests/test_star_parity.py` (`IncompleteSignReadTest`).
+- Not verified in game: the extra passes on a covered panel.
+
+### The Archaeology Upgrades list is left at the top after a read
+
+- Problem (owner 2026-12-27): "please add a scroll to top at the end of the
+  arch upgrades page read (it always ends up too low)". The row scan stops
+  where the list stops moving - the bottom, or the first locked row - and
+  **the list keeps its scroll position between visits**. So whoever opens the
+  tab next finds it parked there: `arch_apply` looking for a row to buy, an
+  agent job, or the owner. `_open_upgrades` already has to recover from the
+  worst version of this (an over-scrolled list shows no rows at all, the tab
+  drawn and empty) by scrolling to the top and looking again.
+- Change: `_rewind_list` at the end of `_read_list`, reusing the existing
+  `_scroll_to_top`. **Never fatal** - the rows are read by the time it runs,
+  so a rewind that cannot reach the top is recorded in `failed` and logged,
+  not raised. Skipped entirely when cancelled, so a torn-down read does not
+  swipe on the way out.
+- The owner's alternative (stop when blank space appears where the next box
+  should be) was not built: the scan already stops when the frame signature
+  stops changing, which is the same stopping point, and it is where the list
+  is *left* rather than where the scan *stops* that was the complaint. Noted
+  rather than silently dropped.
+- Verified: `discover -p "test_archaeology.py"` 65 OK (2 new), `test_arch*`
+  237 OK. Removing the call fails 3 tests. The full-read flow test now pins
+  that the menu tap happens on `upgrades_top` and that the rewind takes as
+  many drags back up as the scan took down.
+- Not verified in game: the swipe count on a live list longer than the
+  fixture's five pages, and whether `MAX_TOP_SCROLLS` (6) is enough to rewind
+  a list that scrolled the full `MAX_LIST_SCROLLS` (10) down. The rewind
+  distance (`TOP_DISTANCE`) is larger than the scan's, so it should be, but
+  the first live read will say - a `not left at the top` line in `failed` is
+  the signal.
+
+### New suit protocol `el_bear_void`: Void instead of Frogger
+
+- Owner: the Pinnacle ore card challenge benefits from many ores at once, so
+  the Void drone and Plenty are wanted, with Starburst still going on at star
+  floors. No existing protocol did that: `el_bear_plus` never wears Void, and
+  `stars_gold` / `stars_bars` never wear Starburst while Plenty fires (their
+  Plenty row comes before the star row).
+- Change: `el_bear_void` in `config/strategies.py` `SUIT_PROTOCOLS`: Elixir +
+  Bomb Bear + Starburst star parked, + Veinseeker on a vein farm, + Void
+  otherwise. No bomb rule changes: `deep` already picks Plenty everywhere
+  except on vein targets.
+- Interim: per-situation bomb and drone rows are planned to replace the named
+  protocols.
+- Verified: `tests.test_suits_pulse`, `tests.test_policy_chain_drones`,
+  `tests.test_strategy_store`, `tests.test_drone_suits`. Not verified in game
+  at the time of the commit.
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `strategy.overrides.deep.drones.protocol` | `el_bear_plus` | `el_bear_void` |
+| `config/user_settings.json` | `strategy.overrides.deep.drones.switching` | false | true |
+
 ### The crosshair mode's deadline is the only bound, and a pause ends it
 
 - Problem (CodeRabbit on PR #240, two Major and one Minor, all reproduced in
@@ -136,6 +340,108 @@ Local, unversioned changes (`config/user_workflows.json`,
   stays off by default with no triggers. What a crosshair hit is worth (its
   damage, and so the stage gain per session) is still unmeasured - the
   optimizer does not model crosshairs at all.
+### An armed build target no longer banks the Plenty / Transmuter charges
+
+**Problem.** After `BOMB_DESTRUCT_FLOOR` went 60 -> 90 earlier the same day,
+the live bot switched auto-fire *off* on floors 87-89:
+`[DECIDE] deep | vein spend floor 87 | off (nothing applies and no bomb can
+fire here: off)` at 12:02:19, 12:05:24, 12:07:56 and 12:10:29, with the
+shadow disagreeing in the same breath --
+`[ARBITER] decision differs (exp_autofire): autofire table=off legacy=plenty`.
+Three rules met in the gap the raise opened: the destruct row was now out of
+reach below floor 90, an armed build target reserved the resource bombs on
+every floor (`autofire._resource_eligible`, "an armed target owns the
+charges"), and the Exp Gain gate was closed. Nothing was left to fire.
+Denominator first: 0 of 206 decisions in the three hours before the raise,
+4 of the first 8 after it.
+
+**Change.** The reservation is gone. It was a charge-preserving rule, the
+class the owner retired on 2026-12-26 ("Income now exceeds possible
+expenditure (at auto rates). For all bombs."), and whose stock half already
+went on 2026-12-16 ("remove the charge saving"). Owner 2026-12-27, on this
+exact gap: "Regarding the changing of the megabomb. Replace those positions
+with plenty."
+
+The same `saving.startswith("target ")` test was copied into five places --
+the table (`autofire._resource_eligible`, `facts.plenty_fires_here`,
+`guards._fallback_ok` through `bomb_policy.resource_rest`) and the legacy
+shadow (`legacy_autofire._plenty_first_ok`, `resource_rest` again). That
+duplication is how the table and its shadow came to disagree in the log, so
+all five now ask one named predicate, `bomb_policy.target_banks_charges()`,
+which answers False. `targets.saving()` still returns "target <name> armed":
+the string is a *reason* the dashboard and the journal show beside the slot,
+not a rule. Floors 60-89 therefore fire Plenty / the Transmuter whether or not
+a target is armed, and floors 90+ still go to Mega / Infinity.
+
+**Second-order effect, on floor moves.** The reservation made Plenty
+ineligible while a target was armed, and `activities._plenty_first` reads that
+same eligibility, so an armed target used to re-enable the Veinmorpher's
+detour: `vein_spend` claimed the miner and moved it to a vein floor. Now the
+armed case steps aside exactly as the unarmed one does, so while a target is
+armed and Plenty can fire the miner stays put instead. That is the documented
+PLENTY_FIRST step-aside (owner 2026-12-13, "the excess Veinmorpher has no
+reason to move the miner") finally reaching the armed case too, but it is a
+movement change as well as a bomb change and was not part of the original ask.
+Caught by `tests/test_plenty_first.py`, not by the modules picked by hand.
+
+Not changed: resource bombs switched off is still a refusal, the charge
+threshold (`resource_min`) still gates the Exp-floor fallback, and with no
+threshold configured at all any saving reason still switches off (not the live
+shape -- `config/config_workflows.py` sets `resource_min: "excess"`).
+
+**Verified.** Reproduced offline before the change and re-run after it: at
+destruct 90, floor 77 and 87 answered `exp`/`off` with a target armed and
+`transmuter` without one; afterwards the armed and unarmed answers are
+identical on floors 30, 59, 60, 77, 87, 89, 90, 95 and 120, and 90+ still
+picks a destruct bomb. New `tests/test_target_charge_saving.py` (11 tests)
+covers the predicate, the band, both sides of the destruct floor, the
+surviving refusals and all five mirror sites. Four older tests asserted the
+removed rule and were updated with the owner's reasoning in place
+(`test_policy_autofire.py` x3, `test_veinmorph.py` x1). Named modules re-run:
+policy 304 OK, targets 102, autoplay 200, arbiter 20, stars 145, floors 51,
+veinmorph 67, destruct switch 15, bombs 7, suits 20, mine holds 12.
+Not verified in game at the time of writing: whether the floors the raise
+emptied now visibly fire Plenty on the live bot.
+
+### Chase maxed stars when nothing else is left (`STAR_CHASE_MAXED`)
+
+- Owner: "If everything is maxed allow it to ignore the maxed out state and take
+  the highest priority location ... it will prioritise non maxed stars over maxed
+  stars, but still hunt a candidate anyway. (Motive is super stars.)"
+- Change: new live setting `stars.STAR_CHASE_MAXED` (off by default, Home card
+  "Chase maxed stars"). On: when every usable star floor is maxed, the normal
+  sign and zone rules pick among them. A star with levels left always wins.
+- With a star buff this holds at any depth, and an armed target yields to it.
+  Without a buff a maxed star is followed only once the run has reached
+  `STAR_MAX_FLOOR` (75 when that is 0): parking on floor 17 early would end the
+  climb before Orion's floors (65-75) can show.
+- A list of maxed signs read at a shallower depth is read again (at most once
+  every 60 s) before one of them is chased.
+- Local settings: to be enabled live through `/api/config/settings/patch` once
+  the code is deployed. Verified by unit tests only, not in game.
+
+### Star tracking with every known sign maxed: targets keep their floor, Orion is found
+
+- Problem (owner: "It blocks targets but if on star floor it immediately
+  switches off"): only Orion (floors 65, 67, 69, 73 and 75) still has levels to
+  gain. The signs were read at 10:57 (floors 2, 9, 12 and 17, all maxed) and,
+  because that list was not empty, never again: 12:30 still used it at floor 93.
+  During each star buff the target yielded its farm floor, no star floor could
+  be picked, and `climb` switched floor Auto on, also with the miner on floor 75
+  (12:29:13, zodiac box seen). World 3 sign reading itself existed; nothing
+  triggered it.
+- Change: a list with no star floor worth going to is re-read every
+  `SIGN_RECHECK_S` (600 s), once a sign below its cap can show on a reached
+  floor (`floors.star_sign_possible`). A target yields to the star buff only
+  while a star floor can take the miner (`floors.star_floor_ready`; same rule in
+  `activities.target_farm`). A park whose sign rotated away is released when
+  only maxed signs remain, instead of being held.
+- Behaviour change to the 2026-12-12 rule: the star buff still goes before
+  targets, but no longer when there is no star floor to use.
+- Verified: new and existing unit tests; the live 12:30 state replayed against
+  the live stats export. Not verified in game: an Orion read and park.
+- Remaining: a star that rotates in just after a read is seen up to 10 min late.
+
 
 ### Megabomb by depth: floor 60 -> 90, with a toggle beside it
 

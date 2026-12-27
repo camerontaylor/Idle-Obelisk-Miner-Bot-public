@@ -99,11 +99,16 @@ class Claim:
     # holds for exactly the time the claim's expiry promised (audit B8). None on
     # old journal records and hand-written claims: the actuator's default.
     hold_s: object = None
+    # The move is only worth making while the star buff runs (a maxed star that
+    # `star_follow` takes for the buff); the actuator checks it before the tap,
+    # as it does for every `star_park` (owner 2026-12-27, option 1).
+    needs_buff: bool = False
 
     def to_json(self):
         return {"activity": self.activity, "floor": self.floor,
                 "expires": self.expires, "why": self.why,
-                "buff_park": self.buff_park, "hold_s": self.hold_s}
+                "buff_park": self.buff_park, "hold_s": self.hold_s,
+                "needs_buff": self.needs_buff}
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,7 @@ class Params:
     vein_yield: bool = False
     delve_live: bool = False
     delve_hold_s: float = DEFAULT_DELVE_HOLD_S
+    star_chase_maxed: bool = False     # settings STAR_CHASE_MAXED
     memory: dict = field(default_factory=dict)
     plenty_ranked: bool = False        # the strategy's bomb order has a Plenty entry (PLENTY_FIRST)
 
@@ -229,6 +235,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         deep_hold_floor=_int(cfg.get("deep_hold_floor"), 0),
         star_max_floor=cfg.get("star_max_floor"),
         star_zone=cfg.get("star_zone"),
+        star_chase_maxed=bool(cfg.get("star_chase_maxed", False)),
         vein_prefer=cfg.get("star_prefer"),
         star_floors=star_floors,
         veinmorph_min_floor=_int(cfg.get("veinmorph_min_floor"), 0),
@@ -243,7 +250,18 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
     )
 
 
-def _pick_star(p, min_floor, prefer=None):
+MAXED_FOLLOW_FLOOR = 75   # Orion's deepest floor (zodiac.SIGHTING_FLOORS), without a star_max_floor
+
+
+def _maxed_follow(beliefs, p):
+    """STAR_CHASE_MAXED without a buff: only once the run has reached the last
+    star floor, or a park on a shallow maxed star would end the climb before a
+    star with levels left can show (owner 2026-12-27: non maxed first)."""
+    last = _int(p.star_max_floor, 0) or MAXED_FOLLOW_FLOOR
+    return p.star_chase_maxed and _int(_v(beliefs, "max_floor"), 0) >= last
+
+
+def _pick_star(p, min_floor, prefer=None, maxed_ok=False):
     """The floor the live code would pick: `floors.pick_sign` over the star
     floors recorded from the last panel look, bounded by veins_unlocked_to.
     `prefer` defaults to floors.star_prefer(...)[0] (the star zone); the
@@ -255,7 +273,7 @@ def _pick_star(p, min_floor, prefer=None):
     if not usable:
         return None
     from features.floors import pick_sign   # the live chooser, pure
-    return pick_sign(usable, p.star_zone if prefer is None else prefer)
+    return pick_sign(usable, p.star_zone if prefer is None else prefer, maxed_ok)
 
 
 def _buff_only(p):
@@ -340,10 +358,10 @@ def star_park(beliefs, p):
     min_floor = 19 if buff_park else 1
     if min_floor == 19 and _int(_v(beliefs, "max_floor"), 0) < min_floor:
         return None
-    target = _pick_star(p, min_floor)
+    target = _pick_star(p, min_floor, maxed_ok=p.star_chase_maxed)
     label = "keeping the park" if buff_park else "following"
     if target is None:
-        if _park_maxed(beliefs):
+        if _park_maxed(beliefs) or not sign_kept:
             return None
         if _star_active(beliefs) and parked:
             if _on_park(beliefs):
@@ -369,7 +387,8 @@ def star_park(beliefs, p):
 def target_farm(beliefs, p):
     """An armed target farms its floor; a star buff makes it yield first
     (features/floors.target_yield). Owner 2026-12-16: an excess Veinmorpher
-    no longer does (`vein_yield` is always False now)."""
+    no longer does (`vein_yield` is always False now). Owner 2026-12-27: the
+    buff counts only while a star activity can use it."""
     if "target_farm" not in p.activities:
         return None
     if not _v(beliefs, "target_hold", ""):
@@ -377,7 +396,9 @@ def target_farm(beliefs, p):
     floor = _int(_v(beliefs, "target_floor"), 0)
     if floor <= 0:
         return None
-    if p.vein_yield or _v(beliefs, "star_buff", False):
+    if p.vein_yield:
+        return None
+    if _v(beliefs, "star_buff", False) and (star_park(beliefs, p) or star_follow(beliefs, p)):
         return None
     return Claim("target_farm", floor, None,
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
@@ -450,17 +471,25 @@ def star_follow(beliefs, p):
             return None        # a prestiging run holds its climb floor
         if not _climb_done(beliefs, p):
             return None
-    target = _pick_star(p, 1)
+    target = _pick_star(p, 1, maxed_ok=_maxed_follow(beliefs, p))
+    needs_buff = False
+    if target is None and p.star_chase_maxed and _v(beliefs, "star_buff", False):
+        # After the climb `star_park` leaves a progression run's buff to this
+        # activity: a maxed star at any depth, as long as the buff runs.
+        target = _pick_star(p, 1, maxed_ok=True)
+        needs_buff = target is not None
     if target is None:
+        # Not on a floor the last read shows without a sign (2026-12-27: the
+        # one star with levels left rotated away, only maxed signs remain).
         if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs) \
-                and not _park_maxed(beliefs):
+                and not _park_maxed(beliefs) and not p.star_floors:
             return Claim("star_follow", HOLD, None,
                          f"following stars: parked on floor {_parked_floor(beliefs)}")
         return None
     if _star_active(beliefs) and _parked_floor(beliefs) == target and _on_park(beliefs):
         return Claim("star_follow", HOLD, None, f"following stars: on star floor {target}")
     return Claim("star_follow", target, None,
-                 f"following the deepest star floor {target}")
+                 f"following the deepest star floor {target}", needs_buff=needs_buff)
 
 
 def _active_contract_hold(beliefs, p):
