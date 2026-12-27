@@ -38,10 +38,31 @@ Local, unversioned changes (`config/user_workflows.json`,
   the full Home and expanded card, listbox fully in viewport, keyboard
   ArrowDown/Escape focus return/Enter save confirmed in the preview. Python
   `py_compile` on `tools/dashboard_preview.py`.
-- Not verified: the real server `/api/combos` endpoint (another agent's work)
-  and live bot/dashboard; no live controls were touched. Draft edits are kept
-  on a clean refresh and discarded on a stale 409; closing an open row discards
-  its unsaved draft. No local `config/user_*.json` changes.
+- Follow-up (commit `b3d8fab`): removed the per-row drone-pause warnings and
+  put one note under the Drone swapping switch ("All drones are paused below
+  floor 55."); reordered an open row to Copy from, Bomb, Transmuter pulse,
+  Clicks, Drones, Floor changes, Save/Cancel/Reset, then Save as a combo set
+  apart; put pulse and clicks on one label-left/control-right line; compacted
+  floor steps to one line per part ("Bomb - same: Plenty") with the control
+  below only when ticked; made a new step start at the current floor if free,
+  else above the highest step; kept the saved-combo name trimmed, capped at 40
+  characters and URL-encoded including a slash; and made Save/Cancel sticky
+  above the Pause bar only when that band covers no control in the row (a
+  geometry guard rechecked on render, typing, scroll and resize; at 390 px it
+  mostly leaves the bar in place).
+- Verified after `b3d8fab`: `env -u PYTHON node --test --test-concurrency=3
+  tests/test_dashboard_combos.cjs` 20 pass; `PYTHON=/home/ctaylor/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python
+  node --test --test-concurrency=3 tests/*.cjs` 159 pass; preview UI smoke
+  showed the new step at floor 71 and a `Smoke / combo` save and delete through
+  the encoded slash route; screenshots `collapsed.png`, `row-open-step.png`,
+  `row-unsaved.png`, `row-unsaved-bottom.png` and `desktop.png` in
+  `/home/ctaylor/.jcode/scratch/shots/` (not committed) with `scrollWidth` 390 on
+  phone and 1280 desktop; Python `py_compile` on `tools/dashboard_preview.py`.
+- Not verified: the real server `/api/combos` endpoint (another agent's work),
+  a real touch scroll on a phone (the sticky guard was checked in Chrome CDP),
+  and the live bot/dashboard; no live controls were touched. Draft edits are
+  kept on a clean refresh and discarded on a stale 409; closing an open row
+  discards its unsaved draft. No local `config/user_*.json` changes.
 
 ### The Archaeology Upgrades list is left at the top after a read
 
