@@ -168,9 +168,8 @@ def install_preview_combos(webapp, strategy_store):
             status = "Elixir + Bomb Bear + Void (drone swapping on)"
         else:
             status = "drone swapping off: suits left as they are"
-        return {"row": "other", "floor": 71, "exact": True, "floor_exact": True,
-                "auto": "plenty", "pulse": True, "clicks": 4,
-                "extra": {"clicks": 4}, "backup": False,
+        return {"row": "other", "floor": 71, "exact": True,
+                "auto": "plenty", "pulse": True, "clicks": 4, "backup": False,
                 "drones": ["elixir", "bombbear", "void"],
                 "suit_status": status,
                 "why": "Everything else: Bomb of Plenty"}
