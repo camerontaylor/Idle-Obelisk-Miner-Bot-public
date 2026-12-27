@@ -25,6 +25,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import signal
 import statistics
 import sys
@@ -113,6 +114,14 @@ def parser():
 
 # ------------------------------------------------------------------ HTTP (patched in tests)
 
+class HttpError(RuntimeError):
+    """An HTTP failure with its status code (a missing endpoint is a 404)."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
 def http_json(base_url, path, payload=None, timeout=10.0, method=None):
     """GET or POST JSON; raises RuntimeError on an HTTP error."""
     import urllib.error
@@ -132,7 +141,7 @@ def http_json(base_url, path, payload=None, timeout=10.0, method=None):
             body = resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")
-        raise RuntimeError(f"{req.method} {url}: HTTP {exc.code} {detail}") from None
+        raise HttpError(f"{req.method} {url}: HTTP {exc.code} {detail}", exc.code) from None
     return json.loads(body)
 
 
@@ -156,12 +165,26 @@ def check_arm_keys(settings, keys=ARM_KEYS):
 
 
 def fetch_combos(base_url):
-    """GET /api/combos, or None when the bot has no such endpoint."""
+    """GET /api/combos, or None only when the bot has no such endpoint (HTTP 404).
+
+    Any other failure stops the trial before anything is changed: a 500, a
+    timeout or a malformed answer must not quietly fall back to the old
+    settings path and run arms against the wrong thing."""
     try:
         payload = http_json(base_url, "/api/combos")
-    except Exception:
-        return None
-    return payload if isinstance(payload, dict) else None
+    except Exception as exc:
+        status = getattr(exc, "status", None)
+        missing = (status == 404) if status is not None else bool(re.search(r"\bHTTP 404\b", str(exc)))
+        if missing:
+            return None
+        raise RuntimeError(f"GET /api/combos failed: {exc}") from None
+    if not isinstance(payload, dict):
+        raise RuntimeError("GET /api/combos returned a malformed answer: expected a JSON object")
+    if payload.get("ok") is False:
+        raise RuntimeError(f"GET /api/combos failed: {payload.get('error') or 'the bot refused'}")
+    if not isinstance(payload.get("actuate"), bool):
+        raise RuntimeError("GET /api/combos returned a malformed answer: no actuate flag")
+    return payload
 
 
 def combo_row_target(payload):
