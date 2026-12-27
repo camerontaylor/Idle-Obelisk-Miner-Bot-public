@@ -11,6 +11,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### A crosshair continuation no longer opens a new window after a pause
+
+- Problem (review finding, traced by the automator; owner: "Fix crosshair"):
+  a pause that arrived while the next crosshair slice was off the queue but
+  still waiting for the action lock did not end the mode. After the unpause
+  (by hand or `AUTO_RESUME_PAUSE_MIN`) that slice started a fresh window of up
+  to 10 minutes, so the bot left the mine unasked.
+- Cause: `state.arch_crosshairs_resuming` was used up when the step started,
+  but the engine takes the lock at the step's first tap and then runs the step
+  again from the top. By then the slice looked like a new Run. The same
+  happened without a pause when the deadline passed during that wait.
+- Change: the flag is gone. A continuation is known by its own trigger entry
+  (`_crosshair_continuation`), which stays through reruns and "busy"/"paused"
+  retries; without a live deadline it ends the mode. A pause also drops a
+  continuation that is taken off the queue but behind another run. A Run click
+  still starts a new window, also one that was already off the queue when the
+  pause came.
+- Verified: new tests in `tests/test_arch_crosshairs.py` (`ModeDeadlineTests`),
+  one of them through the real queue runner; they fail with a consumed marker.
+  Not verified in game.
+
 ### PR 1 review fixes: a collection naming the removed workflow loads, copy and docs tell the truth
 
 - Problem (independent check of PR #245): a saved workflow with a

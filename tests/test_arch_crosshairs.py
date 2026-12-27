@@ -520,11 +520,21 @@ class ModeDeadlineTests(unittest.TestCase):
         from features import workflows
         self.wfm = workflows
         self.queued = []
+        self.sources = []
         self.logs = []
         workflows.state.arch_crosshairs_until_ts = None
-        workflows.state.arch_crosshairs_resuming = False
         self.addCleanup(setattr, workflows.state, "arch_crosshairs_until_ts", None)
-        self.addCleanup(setattr, workflows.state, "arch_crosshairs_resuming", False)
+        workflows._triggers.pop("arch_crosshairs", None)
+        self.addCleanup(lambda: workflows._triggers.pop("arch_crosshairs", None))
+
+    def entry(self, state="running", manual=False):
+        """The trigger entry a slice left for its continuation (or a click)."""
+        w = self.wfm
+        source = w.MANUAL_SOURCE if manual else w.XHAIR_RESUME_SOURCE
+        with w._manual_lock:
+            e = w._triggers["arch_crosshairs"] = w._new_trigger(source, "normal", None, time.time(), manual=manual)
+            e["state"] = state
+        return e
 
     def step(self, out, paused=False, **kw):
         """Run `_step_arch_crosshairs` with a canned session result."""
@@ -533,7 +543,7 @@ class ModeDeadlineTests(unittest.TestCase):
              mock.patch.object(w, "_log_step", lambda m, wf: self.logs.append(m)), \
              mock.patch.object(w, "_note_hit", lambda m: None), \
              mock.patch.object(w, "queue_run",
-                               lambda slug, **k: self.queued.append(slug)), \
+                               lambda slug, **k: (self.queued.append(slug), self.sources.append(k["source"]))), \
              mock.patch.object(w.state, "automation_paused", paused, create=True), \
              mock.patch.object(ch, "session", lambda *a, **k: out):
             return w._step_arch_crosshairs(dict(kw), {"slug": "arch_crosshairs"})
@@ -551,13 +561,13 @@ class ModeDeadlineTests(unittest.TestCase):
         left = self.wfm.state.arch_crosshairs_until_ts - time.time()
         self.assertTrue(590 < left <= 600, left)
         self.assertEqual(self.queued, ["arch_crosshairs"])
-        self.assertTrue(self.wfm.state.arch_crosshairs_resuming)
+        self.assertEqual(self.sources, [self.wfm.XHAIR_RESUME_SOURCE])
 
     def test_a_late_continuation_ends_the_mode_instead_of_reopening_it(self):
         """The defect: a continuation whose deadline passed while it waited
         for the lock used to mint a fresh ten minute window."""
         self.wfm.state.arch_crosshairs_until_ts = time.time() - 1.0
-        self.wfm.state.arch_crosshairs_resuming = True
+        self.entry()
         self.assertTrue(self.step(self.out(), minutes=10))
         self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
         self.assertEqual(self.queued, [])
@@ -565,7 +575,7 @@ class ModeDeadlineTests(unittest.TestCase):
 
     def test_a_continuation_with_no_deadline_at_all_ends_the_mode(self):
         """What a pause leaves behind if its queue entry was already running."""
-        self.wfm.state.arch_crosshairs_resuming = True
+        self.entry()
         self.assertTrue(self.step(self.out(), minutes=10))
         self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
         self.assertEqual(self.queued, [])
@@ -576,14 +586,14 @@ class ModeDeadlineTests(unittest.TestCase):
         # IDLE_BACKOFF_S (5 s) is longer than what is left, so the backoff
         # sleeps out the rest of the window: nothing to continue into.
         self.wfm.state.arch_crosshairs_until_ts = time.time() + 1.2
-        self.wfm.state.arch_crosshairs_resuming = True
+        self.entry()
         self.assertTrue(self.step(self.out(taps=0), minutes=10))
         self.assertEqual(self.queued, [])
         self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
 
     def test_a_paused_bot_does_not_start_or_continue_the_mode(self):
         self.wfm.state.arch_crosshairs_until_ts = time.time() + 300.0
-        self.wfm.state.arch_crosshairs_resuming = True
+        self.entry()
         self.assertTrue(self.step(self.out(), paused=True, minutes=10))
         self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
         self.assertEqual(self.queued, [])
@@ -593,18 +603,112 @@ class ModeDeadlineTests(unittest.TestCase):
         survive the pause and run a surprise session after the unpause."""
         w = self.wfm
         w.state.arch_crosshairs_until_ts = time.time() + 300.0
-        w.state.arch_crosshairs_resuming = True
-        with w._manual_lock:
-            w._triggers["arch_crosshairs"] = w._new_trigger(
-                "the crosshair mode resuming", "normal", None, time.time())
-        self.addCleanup(lambda: w._triggers.pop("arch_crosshairs", None))
+        self.entry(state="queued")
         with mock.patch.object(w.state, "automation_paused", True, create=True), \
              mock.patch.object(w, "_log", lambda m: self.logs.append(m)), \
              mock.patch.object(w, "_sync_waiting", lambda: None):
             w.note_pause_change()
         self.assertNotIn("arch_crosshairs", w._triggers)
         self.assertIsNone(w.state.arch_crosshairs_until_ts)
-        self.assertFalse(w.state.arch_crosshairs_resuming)
+
+    def pause(self, on=True):
+        w = self.wfm
+        w.state.automation_paused = on
+        with mock.patch.object(w, "_log", lambda m: self.logs.append(m)), \
+             mock.patch.object(w, "_sync_waiting", lambda: None):
+            w.note_pause_change()
+
+    def run_queue(self, run):
+        """The real queue runner around `run(slug, wf, **kw)`."""
+        w = self.wfm
+        with mock.patch.object(w, "_run_workflow", run), \
+             mock.patch.object(w, "_log", lambda *a: self.logs.append(a[0])), \
+             mock.patch.object(w, "_record_hits", lambda *a, **k: None), \
+             mock.patch.object(w, "_save_hits", lambda *a: None):
+            w._run_queue()
+
+    def test_a_pause_while_a_continuation_waits_for_the_lock_ends_the_mode(self):
+        """The 2026-12-27 defect, through the real queue: the continuation is
+        off the queue and waits for the action lock when the owner pauses.
+        After the unpause it opened a fresh ten minute window."""
+        w = self.wfm
+        self.addCleanup(setattr, w.state, "automation_paused", w.state.automation_paused)
+        for outcome in ("rerun", "paused", "busy"):
+            with self.subTest(outcome):
+                self.queued.clear()
+                w.state.automation_paused = False
+                w.state.arch_crosshairs_until_ts = time.time() + 300.0
+                self.entry(state="queued")
+                sessions = []
+
+                def slice_(slug, _wf, **_kw):
+                    out = self.out()
+                    with mock.patch.object(ch, "session", lambda *a, **k: sessions.append(1) or out):
+                        return self.wfm._step_arch_crosshairs({"minutes": 10}, {"slug": slug}) and "ok"
+
+                def waits(slug, wf, **kw):
+                    # The first pass reaches the first tap, where the engine
+                    # waits for the lock; the pause arrives there.
+                    with self.assertRaises(InterruptedError), \
+                            mock.patch.object(ch, "session", side_effect=InterruptedError):
+                        self.wfm._step_arch_crosshairs({"minutes": 10}, {"slug": slug})
+                    self.pause()
+                    if outcome != "rerun":
+                        return outcome               # queued again by _trigger_result
+                    self.pause(False)
+                    return slice_(slug, wf, **kw)    # got the lock after the unpause
+
+                with mock.patch.object(w, "_game_io", lambda: (None, None, None)):
+                    self.run_queue(waits)
+                    self.pause(False)
+                    if "arch_crosshairs" in w._triggers:
+                        w._triggers["arch_crosshairs"]["retry_at"] = 0.0
+                        self.run_queue(slice_)
+                self.assertEqual(sessions, [])
+                self.assertIsNone(w.state.arch_crosshairs_until_ts)
+                self.assertNotIn("arch_crosshairs", w._triggers)
+
+    def test_a_rerun_after_the_lock_wait_is_still_a_continuation(self):
+        """No pause needed: the step starts, waits for the lock at its first
+        tap past the deadline, and runs again from the top."""
+        self.wfm.state.arch_crosshairs_until_ts = time.time() + 300.0
+        self.entry()
+
+        class LockWait(Exception):
+            pass
+
+        with self.assertRaises(LockWait), \
+                mock.patch.object(self.wfm, "_game_io", lambda: (None, None, None)), \
+                mock.patch.object(ch, "session", side_effect=LockWait):
+            self.wfm._step_arch_crosshairs({"minutes": 10}, {})
+        self.wfm.state.arch_crosshairs_until_ts = time.time() - 1.0
+        self.assertTrue(self.step(self.out(), minutes=10))
+        self.assertEqual(self.queued, [])
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+
+    def test_a_pause_drops_a_reserved_continuation_behind_another_run(self):
+        w = self.wfm
+        self.addCleanup(setattr, w.state, "automation_paused", w.state.automation_paused)
+        for manual in (False, True):      # a reserved Run click is not a continuation
+            with self.subTest(manual=manual):
+                self.entry(state="running", manual=manual)
+                with mock.patch.object(w, "_queue_executing", ["lootbug"]):
+                    self.pause()
+                self.assertEqual("arch_crosshairs" in w._triggers, manual)
+
+    def test_a_pause_keeps_the_entry_of_the_run_in_progress(self):
+        w = self.wfm
+        self.addCleanup(setattr, w.state, "automation_paused", w.state.automation_paused)
+        self.entry(state="running")
+        with mock.patch.object(w, "_queue_executing", ["arch_crosshairs"]):
+            self.pause()
+        self.assertIn("arch_crosshairs", w._triggers)
+
+    def test_a_run_click_after_a_pause_opens_a_new_window(self):
+        self.entry(manual=True)
+        self.assertTrue(self.step(self.out(), minutes=10))
+        self.assertGreater(self.wfm.state.arch_crosshairs_until_ts, time.time() + 590)
+        self.assertEqual(self.queued, ["arch_crosshairs"])
 
     def test_unpausing_leaves_the_mode_alone(self):
         """note_pause_change also fires on resume; it must not touch state
