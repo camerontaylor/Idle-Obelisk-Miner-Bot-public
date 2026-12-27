@@ -94,6 +94,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   false sentence in spec section 9 and the undocumented `unconfirmed`
   outcome. `check()`'s timeout message names the budget that ran out
   (`RESTORE_TOP_S 30`), not the job's `max_s` (automator nit).
+- Fourth review pass (automator, 2026-12-27): the `"not needed"` return sits
+  in FRONT of the `finally` that records what is still owed, so a rerun that
+  put the list back through its own `scroll_top` step kept the pages the first
+  attempt had left behind and warned "NOT put back (not needed)" about a list
+  that was at its top. `record["unrestored"]` is cleared on that return too. A
+  false warning is the failure this change exists to prevent, pointing the
+  other way.
 - Verified: `tests/test_agent_jobs.py` `ListRestore` (seventeen tests: the list
   back at the top, no drag when nothing scrolled, no drag when the job ends on
   the mine, no drag when an unmarked page goes dark (Workshop, the incident

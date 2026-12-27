@@ -2131,6 +2131,14 @@ class _Run:
         if not pending:
             # True by construction now: "not needed" means no page this job
             # dragged is still owed a restore (CodeRabbit, PR #252).
+            #
+            # Cleared here as well as in the `finally` below, which this return
+            # is in front of: a rerun that put the list back itself (its own
+            # `scroll_top` confirmed the top) would otherwise keep the pages
+            # the FIRST attempt left behind, and `_finish` would warn "NOT put
+            # back (not needed)" about a list that is at its top (review of
+            # PR #252, r4).
+            self.record["unrestored"] = []
             return "not needed"
         # The last page dragged is the one the job is most likely still on; any
         # other stays pending and is reported by `_warn_unrestored`.

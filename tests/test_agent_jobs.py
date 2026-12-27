@@ -5433,6 +5433,37 @@ class RestoreAcrossRerun(ScrollUntilFixtures):
         self.assertEqual(done["dragged"], [])                  # nothing owed any more
         self.assertEqual(done["unrestored"], [])
 
+    def test_a_rerun_that_puts_the_list_back_itself_does_not_warn(self):
+        """Review of PR #252 (r4). The rerun's own `scroll_top` confirms the
+        top, so the teardown has nothing to do and returns "not needed" -- in
+        front of the `finally` that records what is still owed. `unrestored`
+        kept the page the FIRST attempt left behind and `_finish` warned "NOT
+        put back (not needed)" about a list that was at its top. A false
+        warning is the failure this change exists to prevent, pointing the
+        other way."""
+        self.start("cards", self.until(name="scan"),
+                   after=[{"type": "scroll_top"}, {"type": "capture", "name": "after"}])
+        calls = {"n": 0}
+
+        def urgent():
+            calls["n"] += 1
+            return calls["n"] == 3        # after scroll_until, before scroll_top
+
+        first = self.run_job(ThumbGame([self.bare], up_frames=[self.section], state=CARDS),
+                             urgent=urgent)
+        self.assertEqual(first["status"], "queued")
+        self.assertEqual(first["unrestored"], ["cards"])
+
+        warned = []
+        game = ThumbGame([self.paste(self.section, "cards_top")], state=CARDS)
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            done = self.run_job(game)
+        self.assertEqual(done["status"], "done", done["error"])
+        self.assertEqual(done["restored"], "not needed")   # the step already did it
+        self.assertEqual(done["dragged"], [])
+        self.assertEqual(done["unrestored"], [])           # not attempt 1's leftovers
+        self.assertFalse([m for m in warned if "NOT put back" in m], warned)
+
 
 class ScrollUntilValidation(unittest.TestCase):
     """`scroll_until` step validation (docs/AGENT_JOBS_V2.md 4.5)."""
