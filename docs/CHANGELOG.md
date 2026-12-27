@@ -11,6 +11,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The pulse worker and the click trial read the combo row (combo rows task 3w)
+
+- Problem: the pulse worker (`features/transmute_hold.py`) still read
+  `TRANSMUTE_HOLD`, `TRANSMUTE_HOLD_BANDS`, `TRANSMUTE_HOLD_CLICKS` and
+  `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, and `tools/click_trial.py` patched those
+  old click settings, while plan section 11.4 requires the worker to take pulse
+  and clicks from the fresh decision's actuated row and resolve floor steps on
+  its own floor (R6/R7).
+- Change (commits `dd91a5d3`, `67ce05bd`, `70056d3c`, branch
+  `feat/combo-3-card`): the worker reads one validated row per step from
+  `Decision.combo` when `actuated` is true (`combos.validate_row`, then
+  `combos.resolve(row, floor, True)` for pulse and `extra.clicks`), falls back
+  to the old settings only when there is no actuated row, and treats a
+  malformed row as nothing goes out (one log line per message). A row with
+  pulse off on the floor or a slot showing the Transmuter stops the press; a
+  row with pulse off makes clicks zero; timing settings and the gRPC gate stay
+  settings. `tools/click_trial.py` checks `GET /api/combos`; when `actuate` is
+  true it saves and restores the row value beside the timing settings, PUTs the
+  row with the arm's clicks at every base and step `extra`, and only requires
+  the timing keys; with `actuate` false it still patches the old settings. It
+  also fixes restore-failure reporting after a read error and exposes an
+  explicit HTTP method for PUT. New `tests/test_combo_worker.py` covers no-row
+  fallback, actuated false, fresh versus old decisions, malformed rows, floor
+  steps switching pulse and clicks, unknown floors, old settings ignored while
+  a row is active, slot rule 5, and the click trial row and old-settings paths
+  including restore on error and interruption.
+- Verified: `tests.test_combo_worker tests.test_click_trial` 35 pass;
+  `tests.test_transmute_hold` 178 pass; `tests.test_transmute_pulse
+  tests.test_inverted_hold tests.test_pulse_clicks` 105 pass;
+  `tests.test_hold_stock_start tests.test_hold_phase` 47 pass.
+- Not verified / open: no live bot, device or tap was used, and simulated
+  tests do not confirm the real game. `Decision.combo`'s producer, the arbiter
+  and `features/floors.py` are other tasks, so the floors hold readers
+  (`transmute_hold_on`, `transmute_hold_mode`, `transmute_hold_here`,
+  `hold_fact`, and the inverse-hold condition in the re-pause hook) still read
+  the old settings and must be cut over to the row (pulse or off per resolved
+  floor, no inverted/long/alternate modes). No local `config/user_*.json`
+  changes.
 ### The combo row store and the real `/api/combos` endpoint (combo rows task 3b)
 
 - Problem: the Home "Bombs & drones" card (task 3c) was built against a fake
