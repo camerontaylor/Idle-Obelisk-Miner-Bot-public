@@ -33,13 +33,17 @@ The fixed rules are the ones in section 3:
 4. On a guessed floor a part that is the same in every step is used; a part
    that depends on the floor keeps what is applied (auto) or is off (pulse and
    extra). Suits always change only on an exact floor.
-5. `pulse` is off while the auto-fire slot shows the Transmuter.
+5. `pulse` is off while the auto-fire slot shows the Transmuter, and while
+   the Transmuter's own count is unknown, below `stocks.start` without a
+   running hold, or zero: `hold_bands.stocked` (the old rule; unread counts
+   as none and no pulse starts).
 6. `extra` needs the pulse: clicks are 0 whenever the pulse is off.
 """
 from dataclasses import dataclass
 
 from config import strategies
 from features import bomb_policy as bp
+from features.policy import hold_bands
 from game.bombs import BOMB_NAMES
 
 ROWS = ("star", "target_ore", "target_veins", "other")
@@ -290,20 +294,6 @@ def pick_named(want, applied, counts, minimum):
     return "founders"
 
 
-def names_destruct(rows):
-    """Whether any row, base or step, names mega or infinity."""
-    values = rows.values() if isinstance(rows, dict) else (rows or ())
-    for row in values:
-        if not isinstance(row, dict):
-            continue
-        if row.get("auto") in DESTRUCT:
-            return True
-        for step in row.get("steps") or ():
-            if isinstance(step, dict) and step.get("auto") in DESTRUCT:
-                return True
-    return False
-
-
 def _usable(bomb, count, applied):
     """Not empty: 0 charges is empty when firing; otherwise BACKUP_RESUME."""
     if count is None:
@@ -408,7 +398,10 @@ def decide(facts, claim, rows, forced=None, paused=False):
     else:
         final_auto = want_auto
     slot = final_auto if final_auto is not None else applied
-    pulse = parts["pulse"] == "transmuter" and slot != "transmuter"
+    transmuter = facts.count("transmuter")
+    start = facts.stocks.start if facts.stocks is not None else 0
+    pulse = (parts["pulse"] == "transmuter" and slot != "transmuter"
+             and hold_bands.stocked(transmuter, start, facts.hold_running))
     extra = ({"clicks": parts["extra"]["clicks"]} if pulse
              else {"clicks": 0})
     if note:
