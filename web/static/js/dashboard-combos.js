@@ -18,10 +18,12 @@ const COMBO_PART_LABELS = {auto: 'Bomb', pulse: 'Transmuter pulse', extra: 'Clic
 let comboData = null;
 const cboOpen = new Set();          /* rows whose details are shown */
 const cboDrafts = {};               /* row id -> draft value (steps carry an internal _id) */
+const cboDraftPresets = {};         /* row id -> the preset the draft was made on */
 const cboErrors = {};               /* row id -> error text shown beside the row */
 const cboSavedNames = {};           /* row id -> typed saved-combo name */
 let cboSavedError = '';
 let cboLoadError = '';
+let cboPresetNotice = '';
 let cboSaving = 0, cboSwitchBusy = false, cboPointerDown = false;
 let cboListbox = null, cboIdSeq = 0;
 let cboLast = Promise.resolve();    /* changes are sent one after the other */
@@ -132,17 +134,18 @@ function comboResolve(row, floor){
   }
   return out;
 }
-/* Parts a step inherits from the base and the steps before it (by _id or index). */
-function comboInherited(row, stepIdOrIndex){
+/* Parts a step inherits from the base and the steps before it. The step is
+   named by {id: step._id}; a bare number used to mean a sorted index, which
+   collided with numeric step ids. */
+function comboInherited(row, ref){
+  const id = ref && typeof ref === 'object'
+    ? (comboHas(ref, 'id') ? ref.id : (comboHas(ref, '_id') ? ref._id : null)) : null;
+  if (id === null || id === undefined) throw new Error('comboInherited: pass {id}');
   const steps = comboStepsSorted(row);
-  let target = null;
-  if (typeof stepIdOrIndex === 'number') target = steps[stepIdOrIndex] || null;
-  else if (stepIdOrIndex && typeof stepIdOrIndex === 'object') target = stepIdOrIndex;
-  else target = steps.find(step => String(step._id) === String(stepIdOrIndex)) || null;
   const out = comboPartValues(row);
   for (const step of steps){
     if (!step) continue;
-    if (step === target || (target && target._id != null && String(step._id) === String(target._id))) break;
+    if (step._id != null && String(step._id) === String(id)) break;
     for (const part of COMBO_PART_LIST){
       if (comboHas(step, part)) out[part] = comboClone(step[part]);
     }
@@ -380,8 +383,14 @@ function cboRow(id){
 function comboDraft(id){
   const row = cboRow(id);
   if (!row) return null;
-  if (!cboDrafts[id]) cboDrafts[id] = comboDraftFrom(row.value);
+  if (!cboDrafts[id]){
+    cboDrafts[id] = comboDraftFrom(row.value);
+    cboDraftPresets[id] = comboData ? comboData.preset : null;
+  }
   return cboDrafts[id];
+}
+function cboDraftPresetFor(id){
+  return cboDraftPresets[id] || (comboData ? comboData.preset : null);
 }
 function cboFindStep(draft, stepKey){
   if (!draft || !Array.isArray(draft.steps)) return null;
@@ -461,7 +470,7 @@ function cboDronesControl(rowId, stepKey, drones, readonly, focusKey){
 }
 function cboStepHtml(row, draft, step, readonly){
   const rowId = row.id, stepKey = String(step._id);
-  const inherited = comboInherited(draft, step._id);
+  const inherited = comboInherited(draft, {id: step._id});
   const floor = Number.isInteger(step.from) ? step.from : '';
   const dis = readonly ? ' disabled' : '';
   const parts = COMBO_PART_LIST.map(part => {
@@ -577,7 +586,8 @@ function cboRowHtml(row){
 function cboTopHtml(){
   const data = comboData, readonly = !data.actuate;
   const changed = Array.isArray(data.rows) ? data.rows.filter(row => row.changed).length : 0;
-  return (readonly ? '<div class="cbo-old" role="status">Old rules in use. The rows below are read-only until the new bomb and drone rules are switched on.</div>' : '')
+  return (cboPresetNotice ? `<div class="cbo-preset-notice" role="status">${esc(cboPresetNotice)}</div>` : '')
+    + (readonly ? '<div class="cbo-old" role="status">Old rules in use. The rows below are read-only until the new bomb and drone rules are switched on.</div>' : '')
     + `<div class="cbo-switch-row">
       <div class="cbo-switch-text"><b>Drone swapping</b><span>${data.switching
         ? 'On: the suits are swapped to match the row in use.' : 'Off: the suits are left as they are.'}</span></div>
@@ -679,6 +689,20 @@ function cboRedraw(focusKey){ cboRender(focusKey); }
 
 /* ---------- data updates and refresh ---------- */
 function cboSetData(data, clear){
+  const oldPreset = comboData && comboData.preset;
+  const newPreset = data && data.preset;
+  const presetChanged = !!oldPreset && !!newPreset && oldPreset !== newPreset;
+  if (presetChanged){
+    cboCloseListbox(false);
+    for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
+    for (const id of Object.keys(cboDraftPresets)) delete cboDraftPresets[id];
+    for (const id of Object.keys(cboErrors)) delete cboErrors[id];
+    for (const id of Object.keys(cboSavedNames)) delete cboSavedNames[id];
+    cboSavedError = '';
+    cboPresetNotice = `The strategy preset changed to ${newPreset}; unsaved edits were dropped.`;
+    comboData = data;
+    return;
+  }
   const wasDirty = {};
   if (comboData){
     for (const id of Object.keys(cboDrafts)) if (comboDirty(id)) wasDirty[id] = true;
@@ -688,12 +712,20 @@ function cboSetData(data, clear){
     const clearIt = clear === 'all' || (Array.isArray(clear) && clear.includes(id));
     if (clearIt || !wasDirty[id]){
       const row = cboRow(id);
-      if (row && !clearIt) cboDrafts[id] = comboDraftFrom(row.value);
-      else delete cboDrafts[id];
+      if (row && !clearIt){
+        cboDrafts[id] = comboDraftFrom(row.value);
+        cboDraftPresets[id] = newPreset;
+      } else {
+        delete cboDrafts[id];
+        delete cboDraftPresets[id];
+      }
+    } else if (!cboDraftPresets[id]){
+      cboDraftPresets[id] = newPreset;
     }
   }
   if (clear === 'all'){
     for (const id of Object.keys(cboErrors)) delete cboErrors[id];
+    cboSavedError = '';
   } else if (Array.isArray(clear)){
     for (const id of clear) delete cboErrors[id];
   }
@@ -742,10 +774,12 @@ function loadCombos(){
 function cboReloadFresh(){
   cboCloseListbox(false);
   for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
+  for (const id of Object.keys(cboDraftPresets)) delete cboDraftPresets[id];
   for (const id of Object.keys(cboErrors)) delete cboErrors[id];
   for (const id of Object.keys(cboSavedNames)) delete cboSavedNames[id];
   cboSavedError = '';
   cboLoadError = '';
+  cboPresetNotice = '';
   return fetch('/api/combos', {cache: 'no-store'})
     .then(reply => Promise.resolve(reply.json()).catch(() => null)
       .then(data => ({data})))
@@ -815,6 +849,7 @@ function cboSaveRow(rowId){
   const row = cboRow(rowId);
   if (!row) return Promise.resolve(false);
   const draft = cboDrafts[rowId] || comboDraftFrom(row.value);
+  const sentPreset = cboDraftPresetFor(rowId);
   const built = comboBuildPayload(draft, comboLimits());
   if (!built.ok){
     cboErrors[rowId] = built.error;
@@ -822,7 +857,7 @@ function cboSaveRow(rowId){
     return Promise.resolve(false);
   }
   delete cboErrors[rowId];
-  return cboRequest('PUT', '/api/combos/' + encodeURIComponent(rowId), {preset: comboData.preset, value: built.value})
+  return cboRequest('PUT', '/api/combos/' + encodeURIComponent(rowId), {preset: sentPreset, value: built.value})
     .then(reply => {
       if (cboStale(reply)){
         showToast('The strategy changed on the server; reloaded.', true);
@@ -834,9 +869,22 @@ function cboSaveRow(rowId){
         cboRedraw();
         return false;
       }
-      delete cboDrafts[rowId];
-      delete cboErrors[rowId];
-      cboSetData(data);
+      const presetChanged = !!(comboData && data && comboData.preset != null &&
+        data.preset != null && comboData.preset !== data.preset);
+      const current = cboDrafts[rowId];
+      const kept = !!current && !comboSame(comboComparable(current), comboComparable(built.value));
+      if (presetChanged){
+        cboSetData(data);
+      } else if (kept){
+        cboSetData(data);
+        cboDrafts[rowId] = current;
+        cboDraftPresets[rowId] = sentPreset;
+      } else {
+        delete cboDrafts[rowId];
+        delete cboDraftPresets[rowId];
+        delete cboErrors[rowId];
+        cboSetData(data);
+      }
       cboRedraw();
       showToast(`${row.label}: saved`);
       return true;
@@ -850,6 +898,8 @@ function cboDeleteRow(rowId){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
   const row = cboRow(rowId);
   if (!row) return Promise.resolve(false);
+  const before = cboDrafts[rowId];
+  const beforeComparable = before ? comboComparable(before) : null;
   return cboRequest('DELETE', '/api/combos/' + encodeURIComponent(rowId), {preset: comboData.preset})
     .then(reply => {
       if (cboStale(reply)){
@@ -862,9 +912,23 @@ function cboDeleteRow(rowId){
         cboRedraw();
         return false;
       }
-      delete cboDrafts[rowId];
-      delete cboErrors[rowId];
-      cboSetData(data, [rowId]);
+      const presetChanged = !!(comboData && data && comboData.preset != null &&
+        data.preset != null && comboData.preset !== data.preset);
+      const current = cboDrafts[rowId];
+      const edited = !!current && (beforeComparable === null ||
+        !comboSame(comboComparable(current), beforeComparable));
+      if (presetChanged){
+        cboSetData(data, [rowId]);
+      } else if (edited){
+        cboSetData(data);
+        cboDrafts[rowId] = current;
+        cboDraftPresets[rowId] = comboData.preset;
+      } else {
+        delete cboDrafts[rowId];
+        delete cboDraftPresets[rowId];
+        delete cboErrors[rowId];
+        cboSetData(data, [rowId]);
+      }
       cboRedraw();
       showToast(`${row.label}: back to the preset`);
       return true;
@@ -877,6 +941,10 @@ function cboDeleteRow(rowId){
 function cboDeleteAll(){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
   if (!confirm('Reset all four rows to the preset\'s values?')) return Promise.resolve(false);
+  const beforeDrafts = {};
+  for (const id of Object.keys(cboDrafts)){
+    beforeDrafts[id] = comboComparable(cboDrafts[id]);
+  }
   return cboRequest('DELETE', '/api/combos', {preset: comboData.preset})
     .then(reply => {
       if (cboStale(reply)){
@@ -888,7 +956,22 @@ function cboDeleteAll(){
         showToast(`Not reset: ${(data && data.error) || 'not saved'}`, true);
         return false;
       }
+      const presetChanged = !!(comboData && data && comboData.preset != null &&
+        data.preset != null && comboData.preset !== data.preset);
+      const edited = {};
+      for (const id of Object.keys(cboDrafts)){
+        const current = cboDrafts[id];
+        if (presetChanged) continue;
+        if (!comboHas(beforeDrafts, id) || !comboSame(comboComparable(current), beforeDrafts[id])){
+          edited[id] = current;
+        }
+      }
+      const oldPreset = comboData.preset;
       cboSetData(data, 'all');
+      for (const id of Object.keys(edited)){
+        cboDrafts[id] = edited[id];
+        cboDraftPresets[id] = oldPreset;
+      }
       cboRedraw();
       showToast('All rows reset to the preset');
       return true;
@@ -949,12 +1032,25 @@ function cboSaveCombo(rowId){
         cboRedraw();
         return false;
       }
-      delete cboSavedNames[rowId];
-      cboSetData(data);
+      const presetChanged = !!(comboData && data && comboData.preset != null &&
+        data.preset != null && comboData.preset !== data.preset);
+      const freshBefore = cboFieldByAttr({act: 'combo-name', row: rowId});
+      const typedNow = freshBefore && typeof freshBefore.value === 'string'
+        ? freshBefore.value : (cboSavedNames[rowId] || '');
+      const newerName = typedNow !== typed;
+      if (presetChanged){
+        cboSetData(data);
+      } else {
+        if (newerName) cboSavedNames[rowId] = typedNow;
+        else delete cboSavedNames[rowId];
+        cboSetData(data);
+        cboSavedError = '';
+      }
       cboRedraw();
-      cboSavedError = '';
-      const freshInput = cboFieldByAttr({act: 'combo-name', row: rowId});
-      if (freshInput) freshInput.value = '';
+      if (!presetChanged && !newerName){
+        const freshInput = cboFieldByAttr({act: 'combo-name', row: rowId});
+        if (freshInput) freshInput.value = '';
+      }
       showToast(`Saved combo: ${name}`);
       return true;
     })
@@ -1122,9 +1218,13 @@ function cboOpenListbox(button){
 function cboCloseListbox(refocus){
   if (!cboListbox) return;
   const {button, menu} = cboListbox;
-  document.removeEventListener('pointerdown', cboOutsideTap, true);
-  window.removeEventListener('resize', cboCloseOnViewport, true);
-  window.removeEventListener('scroll', cboCloseOnViewport, true);
+  if (typeof document !== 'undefined' && document.removeEventListener){
+    document.removeEventListener('pointerdown', cboOutsideTap, true);
+  }
+  if (typeof window !== 'undefined' && window.removeEventListener){
+    window.removeEventListener('resize', cboCloseOnViewport, true);
+    window.removeEventListener('scroll', cboCloseOnViewport, true);
+  }
   if (menu && menu.parentNode) menu.parentNode.removeChild(menu);
   if (button && button.setAttribute) button.setAttribute('aria-expanded', 'false');
   cboListbox = null;
@@ -1193,6 +1293,7 @@ function cboClick(event){
     if (cboOpen.has(rowId)){
       cboOpen.delete(rowId);
       delete cboDrafts[rowId];
+      delete cboDraftPresets[rowId];
       delete cboErrors[rowId];
       delete cboSavedNames[rowId];
     } else {
@@ -1232,7 +1333,7 @@ function cboClick(event){
     } else {
       step = cboFindStep(draft, stepKey);
       if (!step || !comboHas(step, 'extra')) return;
-      const inherited = comboInherited(draft, step._id);
+      const inherited = comboInherited(draft, {id: step._id});
       const pulse = comboHas(step, 'pulse') ? step.pulse : inherited.pulse;
       if (pulse !== 'transmuter') return;
       extra = step.extra;
@@ -1280,6 +1381,7 @@ function cboClick(event){
     const row = cboRow(rowId);
     if (row){
       cboDrafts[rowId] = comboDraftFrom(row.value);
+      cboDraftPresets[rowId] = comboData.preset;
       cboClearError(rowId);
       cboRedraw('head-' + rowId);
     }
@@ -1318,6 +1420,7 @@ function cboChange(event){
       const fresh = comboDraftFrom(source.value);
       for (const prop of Object.keys(draft)) delete draft[prop];
       Object.assign(draft, fresh);
+      cboDraftPresets[rowId] = comboData.preset;
       cboClearError(rowId);
     }
     cboRedraw('copy-' + rowId);
@@ -1327,7 +1430,7 @@ function cboChange(event){
     const step = cboFindStep(draft, field.dataset.step);
     if (!step) return;
     const part = field.dataset.part, on = !!field.checked;
-    const inherited = comboInherited(draft, step._id);
+    const inherited = comboInherited(draft, {id: step._id});
     if (on){
       if (part === 'extra') step.extra = {clicks: inherited.extra.clicks};
       else if (part === 'drones') step.drones = Array.isArray(inherited.drones) ? inherited.drones.slice() : inherited.drones;

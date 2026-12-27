@@ -179,7 +179,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 /* ============ BOMBS & DRONES (Home): one combo per situation ============ */
 #card-combos{min-width:0}
 #card-combos [disabled]{opacity:.5;cursor:not-allowed}
-.cbo-old{margin:0 0 8px;padding:7px 10px;border-left:3px solid var(--yellow);background:rgba(245,158,11,.08);border-radius:4px;font-size:.78rem;line-height:1.4;color:var(--text-hi)}
+.cbo-old,.cbo-preset-notice{margin:0 0 8px;padding:7px 10px;border-left:3px solid var(--yellow);background:rgba(245,158,11,.08);border-radius:4px;font-size:.78rem;line-height:1.4;color:var(--text-hi)}
 .cbo-switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0 10px;border-bottom:1px solid var(--border)}
 .cbo-switch-text{min-width:0}
 .cbo-switch-text b{display:block;font-size:.92rem;color:var(--text-hi)}

@@ -90,19 +90,24 @@ test('the collapsed summary is plain English, with the bomb icon name and the dr
 
 test('a floor step resolves against the base and earlier steps', () => {
   const ctx = context();
-  ctx.row = row({steps: [{from: 43, extra: {clicks: 4}}, {from: 60, auto: 'veinmorph', pulse: 'off'}]});
+  ctx.row = row({steps: [{from: 43, extra: {clicks: 4}, _id: 1}, {from: 60, auto: 'veinmorph', pulse: 'off', _id: 2}]});
   assert.equal(value(ctx, 'comboResolve(row, 42).extra.clicks'), 0);
   assert.equal(value(ctx, 'comboResolve(row, 43).extra.clicks'), 4);
   assert.equal(value(ctx, 'comboResolve(row, 60).auto'), 'veinmorph');
   assert.equal(value(ctx, 'comboResolve(row, 60).pulse'), 'off');
   assert.equal(value(ctx, 'comboResolve(row, 60).extra.clicks'), 4);
-  const inherited = JSON.parse(value(ctx, 'JSON.stringify(comboInherited(row, 1))'));
+  const inherited = JSON.parse(value(ctx, 'JSON.stringify(comboInherited(row, {id: 2}))'));
   assert.deepEqual(inherited, {
     auto: 'plenty', pulse: 'transmuter', extra: {clicks: 4}, drones: ['elixir', 'bombbear', 'void'],
   });
-  const first = JSON.parse(value(ctx, 'JSON.stringify(comboInherited(row, 0))'));
+  const first = JSON.parse(value(ctx, 'JSON.stringify(comboInherited(row, {id: 1}))'));
   assert.equal(first.auto, 'plenty');
   assert.equal(first.extra.clicks, 0);
+  // Numeric ids that equal sorted indexes must not be mistaken for an index.
+  ctx.row = row({steps: [{from: 43, auto: 'exp', _id: 1}, {from: 60, auto: 'mega', _id: 0}]});
+  assert.equal(value(ctx, "comboInherited(row, {id: 1}).auto"), 'plenty');
+  assert.equal(value(ctx, "comboInherited(row, {id: 0}).auto"), 'exp');
+  assert.throws(() => value(ctx, 'comboInherited(row, 1)'), /pass \{id\}/);
 });
 
 test('the draft builds a strict payload in floor order and reports bad steps in plain words', () => {
@@ -329,6 +334,183 @@ test('a stale 409 says the strategy changed, reloads and keeps no drafts', async
   assert.equal(vm.runInContext('comboData.preset', h.ctx), 'farm');
   assert.equal(vm.runInContext("comboDirty('other')", h.ctx), false);
   assert.equal(vm.runInContext("Object.keys(cboErrors).length", h.ctx), 0);
+  assert.match(h.els['combo-top'].innerHTML,
+    /The strategy preset changed to farm; unsaved edits were dropped\./);
+});
+
+test('a preset change drops drafts, errors, typed names, closes the list and says so', async () => {
+  const fresh = payload({preset: 'leveling'});
+  const cases = [
+    ['save row', h => vm.runInContext("cboSaveRow('other')", h.ctx)],
+    ['reset row', h => vm.runInContext("cboDeleteRow('other')", h.ctx)],
+    ['reset all', h => vm.runInContext('cboDeleteAll()', h.ctx)],
+    ['delete saved', h => vm.runInContext("cboDeleteSaved('Saved one')", h.ctx)],
+    ['save combo', h => vm.runInContext("cboSaveCombo('other')", h.ctx)],
+    ['refresh', h => vm.runInContext('cboReloadFresh()', h.ctx)],
+  ];
+  for (const [label, run] of cases) {
+    const h = actionHarness([{status: 200, data: fresh}]);
+    vm.runInContext(`cboDrafts.other.auto='exp';
+      cboErrors.target_ore='old error';
+      cboSavedNames.other='Typed name';
+      cboListbox={button:{setAttribute(){}}, menu:{parentNode:{removeChild(){}}}};`, h.ctx);
+    await run(h);
+    assert.equal(vm.runInContext('comboData.preset', h.ctx), 'leveling', label);
+    assert.equal(vm.runInContext("Object.keys(cboDrafts).filter(id => comboDirty(id)).length", h.ctx), 0, label);
+    assert.equal(vm.runInContext('Object.keys(cboErrors).length', h.ctx), 0, label);
+    assert.equal(vm.runInContext('Object.keys(cboSavedNames).length', h.ctx), 0, label);
+    assert.equal(vm.runInContext('cboListbox', h.ctx), null, label);
+    assert.match(h.els['combo-top'].innerHTML,
+      /The strategy preset changed to leveling; unsaved edits were dropped\./, label);
+  }
+});
+
+test('the same preset keeps drafts, errors and typed names and shows no notice', () => {
+  const h = actionHarness([]);
+  vm.runInContext(`cboDrafts.other.auto='exp';
+    cboErrors.other='bad step';
+    cboSavedNames.other='Typed name';`, h.ctx);
+  const next = payload();
+  next.now = {...next.now, floor: 90};
+  vm.runInContext(`cboSetData(${JSON.stringify(next)});`, h.ctx);
+  assert.equal(vm.runInContext("cboDrafts.other.auto", h.ctx), 'exp');
+  assert.equal(vm.runInContext("cboErrors.other", h.ctx), 'bad step');
+  assert.equal(vm.runInContext("cboSavedNames.other", h.ctx), 'Typed name');
+  assert.doesNotMatch(h.els['combo-top'].innerHTML, /strategy preset changed/);
+});
+
+test('Save sends the preset the draft was made on, not a newer shown preset', async () => {
+  const h = actionHarness([{status: 200, data: payload()}]);
+  vm.runInContext(`cboDrafts.other.auto='exp';
+    cboDraftPresets.other='oldpreset';
+    comboData.preset='leveling';`, h.ctx);
+  await vm.runInContext("cboSaveRow('other')", h.ctx);
+  assert.equal(h.sent[0].body.preset, 'oldpreset');
+});
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function pendingHarness() {
+  const els = {'combo-top': {innerHTML: ''}, 'combo-rows': {innerHTML: ''}, 'combo-saved': {innerHTML: ''}};
+  const sent = [], toasts = [], pending = [];
+  const ctx = {
+    esc, console, setTimeout, clearTimeout,
+    showToast: (message, isError) => toasts.push([message, !!isError]),
+    confirm: () => true,
+    document: {activeElement: null, getElementById: id => els[id] ?? null, querySelectorAll: () => []},
+    fetch: (url, config = {}) => {
+      sent.push({url, method: config.method || 'GET', body: config.body ? JSON.parse(config.body) : null});
+      return new Promise(resolve => pending.push(resolve));
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+  ctx.els = els;
+  vm.runInContext(`comboData=${JSON.stringify(payload())};
+    cboOpen.add('other');
+    cboDrafts['other']=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);`, ctx);
+  return {
+    ctx, els, sent, toasts, pending,
+    resolve(reply, at = 0) {
+      const done = pending[at];
+      assert.ok(done, `no pending fetch at ${at}`);
+      done({status: reply.status, json: () => Promise.resolve(reply.data)});
+    },
+  };
+}
+
+test('a slow save keeps a newer edit and leaves it editable on success and failure', async () => {
+  const h = pendingHarness();
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  const saving = vm.runInContext("cboSaveRow('other')", h.ctx);
+  await flush();
+  assert.equal(h.sent.length, 1);
+  assert.equal(vm.runInContext('cboSaving', h.ctx), 1);
+  vm.runInContext("cboDrafts.other.auto='infinity'; cboRender();", h.ctx);
+  assert.match(h.els['combo-rows'].innerHTML, /data-act="save"/);
+  const data = payload();
+  data.rows[3].value.auto = 'exp';
+  data.rows[3].changed = true;
+  h.resolve({status: 200, data});
+  assert.equal(await saving, true);
+  assert.equal(vm.runInContext("cboDrafts.other.auto", h.ctx), 'infinity');
+  assert.equal(vm.runInContext("comboDirty('other')", h.ctx), true);
+  assert.equal(vm.runInContext('cboSaving', h.ctx), 0);
+  assert.match(h.els['combo-rows'].innerHTML, /data-act="save"/);
+
+  const failed = pendingHarness();
+  vm.runInContext("cboDrafts.other.auto='exp';", failed.ctx);
+  const retry = vm.runInContext("cboSaveRow('other')", failed.ctx);
+  await flush();
+  vm.runInContext("cboDrafts.other.auto='infinity';", failed.ctx);
+  failed.resolve({status: 400, data: {ok: false, error: 'Not saved'}});
+  assert.equal(await retry, false);
+  assert.equal(vm.runInContext("cboDrafts.other.auto", failed.ctx), 'infinity');
+  assert.equal(vm.runInContext("comboDirty('other')", failed.ctx), true);
+  assert.match(failed.els['combo-rows'].innerHTML, /Not saved/);
+  assert.doesNotMatch(failed.els['combo-rows'].innerHTML, /data-act="save"[^>]*disabled/);
+});
+
+test('a slow row reset keeps an edit made while it was in flight, and clears without one', async () => {
+  const h = pendingHarness();
+  vm.runInContext("cboDrafts.other.auto='infinity';", h.ctx);
+  const resetting = vm.runInContext("cboDeleteRow('other')", h.ctx);
+  await flush();
+  assert.equal(h.sent[0].method, 'DELETE');
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  h.resolve({status: 200, data: payload()});
+  assert.equal(await resetting, true);
+  assert.equal(vm.runInContext("cboDrafts.other.auto", h.ctx), 'exp');
+  assert.equal(vm.runInContext("comboDirty('other')", h.ctx), true);
+
+  const clean = actionHarness([{status: 200, data: payload()}]);
+  vm.runInContext("cboDrafts.other.auto='exp';", clean.ctx);
+  assert.equal(await vm.runInContext("cboDeleteRow('other')", clean.ctx), true);
+  assert.equal(vm.runInContext("comboDirty('other')", clean.ctx), false);
+});
+
+test('a slow Reset all keeps a newer edit made while it was in flight', async () => {
+  const h = pendingHarness();
+  vm.runInContext("cboDrafts.other.auto='infinity';", h.ctx);
+  const resetting = vm.runInContext('cboDeleteAll()', h.ctx);
+  await flush();
+  assert.equal(h.sent[0].method, 'DELETE');
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  h.resolve({status: 200, data: payload()});
+  assert.equal(await resetting, true);
+  assert.equal(vm.runInContext("cboDrafts.other.auto", h.ctx), 'exp');
+  assert.equal(vm.runInContext("comboDirty('other')", h.ctx), true);
+});
+
+test('a slow saved-combo save keeps a newer typed name on success and failure', async () => {
+  const h = pendingHarness();
+  const input = {dataset: {act: 'combo-name', row: 'other'}, value: 'First'};
+  h.ctx.document.querySelectorAll = sel => sel === '#card-combos [data-act]' ? [input] : [];
+  const saving = vm.runInContext("cboSaveCombo('other')", h.ctx);
+  await flush();
+  assert.equal(h.sent[0].method, 'PUT');
+  assert.equal(h.sent[0].url, '/api/combos/saved/First');
+  input.value = 'Second';
+  vm.runInContext("cboInput({target:{closest:()=>({dataset:{act:'combo-name',row:'other'}, value:'Second'})}});", h.ctx);
+  const data = payload();
+  data.saved.push({name: 'First', value: row()});
+  h.resolve({status: 200, data});
+  assert.equal(await saving, true);
+  assert.equal(vm.runInContext("cboSavedNames.other", h.ctx), 'Second');
+  assert.match(h.els['combo-rows'].innerHTML, /value="Second"[^>]*data-act="combo-name" data-row="other"/);
+
+  const failed = pendingHarness();
+  const field = {dataset: {act: 'combo-name', row: 'other'}, value: 'First'};
+  failed.ctx.document.querySelectorAll = sel => sel === '#card-combos [data-act]' ? [field] : [];
+  const retry = vm.runInContext("cboSaveCombo('other')", failed.ctx);
+  await flush();
+  field.value = 'Second';
+  vm.runInContext("cboInput({target:{closest:()=>({dataset:{act:'combo-name',row:'other'}, value:'Second'})}});", failed.ctx);
+  failed.resolve({status: 400, data: {ok: false, error: 'That name is taken.'}});
+  assert.equal(await retry, false);
+  assert.equal(vm.runInContext("cboSavedNames.other", failed.ctx), 'Second');
+  assert.match(failed.els['combo-rows'].innerHTML, /value="Second"[^>]*data-act="combo-name" data-row="other"/);
+  assert.match(failed.els['combo-rows'].innerHTML, /That name is taken\./);
 });
 
 test('a local invalid draft is not sent; Cancel brings the saved values back', async () => {
