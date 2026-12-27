@@ -352,26 +352,16 @@ def _detect(img):
     return m, buy
 
 
-def _grainbow_floor() -> bool:
-    """A drone pause mode is set and the Stars frames show a rainbow floor."""
-    try:
-        from features import catcher, drone_pause
-        return drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
-    except Exception:
-        return False
-
-
 def check(frame):
     """Watcher check: Lootbug, open Buy dialog or banked counter on the Frame.
 
-    No hit on a rainbow floor while a drone pause mode is set. Does not take
-    the action lock and does not log on misses. An open Buy dialog is hidden
-    for 60 s after a run ended exhausted; a visible Lootbug still hits during
-    that time, a banked counter only when the dialog is not matched
-    (_detect looks for the dialog first)."""
+    The rule that skipped a rainbow floor while a drone pause mode was set
+    went with Grainbow hunting (PR 1 of docs/COMBO_ROWS_PLAN.md); the pause
+    mode is kept off now. Does not take the action lock and does not log on
+    misses. An open Buy dialog is hidden for 60 s after a run ended exhausted;
+    a visible Lootbug still hits during that time, a banked counter only when
+    the dialog is not matched (_detect looks for the dialog first)."""
     if frame is None or frame.img is None or frame.gray is None:
-        return None
-    if _grainbow_floor():
         return None
     m, buy = _detect(frame.gray)
     if m["found"]:
@@ -389,13 +379,9 @@ def buy(cancelled=lambda: False, log=None) -> str:
     """One bounded Lootbug action on fresh frames.
 
     Returns: "bought" | "banked" | "no_lootbug" | "no_screenshot" |
-    "tap_failed" | "rainbow_paused" | "cancelled" | "exhausted"."""
+    "tap_failed" | "cancelled" | "exhausted"."""
     if cancelled():
         return "cancelled"
-    if _grainbow_floor():
-        _log("[LOOTBUG] rainbow floor with a drone pause mode set -> no tap",
-             "LOOTBUG_LOG_LEVEL_BUSY", log)
-        return "rainbow_paused"
     img = _fresh_own_screen()
     if img is None:
         _log("[LOOTBUG] no screenshot -> skipping cycle", log=log)

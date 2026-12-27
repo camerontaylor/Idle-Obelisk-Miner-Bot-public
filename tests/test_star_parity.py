@@ -84,20 +84,25 @@ class RefreshSignFloorsTest(unittest.TestCase):
         self.assertEqual(floors._sign_floors, (46,))
         self.assertEqual(floors._sign_floors_ts, 123.0)
 
-    def test_a_possible_drone_pause_skips_before_screen_or_tap(self):
+    def test_a_drone_pause_mode_no_longer_skips_the_read(self):
+        """The paused-rainbow skip that used to precede the screen went with
+        Grainbow hunting (PR 1 of docs/COMBO_ROWS_PLAN.md): a mode left on is
+        switched off by `floors._manage_drone_mode`, and the panel is read."""
         taps = []
-        screen = mock.Mock(return_value=_mine_frame())
-        with mock.patch.object(floors, "_open_panel") as opened, \
+        with mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
+                mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", "grainbow"), \
-                mock.patch.object(catcher, "rainbow_lasting", return_value=5.0):
-            out = floors.refresh_sign_floors(screen, lambda *xy: taps.append(xy),
+                mock.patch.object(catcher, "rainbow_lasting", return_value=5.0), \
+                mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
+                mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
+                mock.patch.object(floors, "_world_signs", return_value=[]):
+            out = floors.refresh_sign_floors(_mine_frame, lambda *xy: taps.append(xy),
                                              lambda _seconds: None)
-        self.assertIsNone(out)
-        self.assertEqual(taps, [])
-        screen.assert_not_called()
-        opened.assert_not_called()
-        self.assertEqual(floors._sign_floors, (46,))
+        self.assertEqual(out, (3, 9))
+        self.assertEqual(floors._sign_floors, (3, 9))
+        self.assertEqual(taps[-1], floors.PANEL_CLOSE)
+        opened.assert_called_once()
 
 
 class StarSignsDueGateTest(unittest.TestCase):
@@ -635,7 +640,7 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
                     target_hold="upgrade_pickaxe",
                     strategy=deep({"target_farm"}, prestige="never"))
 
-    def _pass(self, panel_floor, paused_rainbow=False):
+    def _pass(self, panel_floor):
         """One star step with the real floor_confirm; the panel shows `panel_floor`."""
         def read_panel(_img):
             if panel_floor is not None:
@@ -659,9 +664,6 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(detect_floor, "note_panel", side_effect=read_panel), \
-                mock.patch.object(drone_pause, "_last_mode", "grainbow" if paused_rainbow else None), \
-                mock.patch.object(catcher, "rainbow_lasting",
-                                  return_value=12.0 if paused_rainbow else 0.0), \
                 mock.patch("features.metrics.record"), \
                 mock.patch("features.actuators.floor._auto"), \
                 mock.patch.object(targets, "move_to", return_value="moved to floor 60") as move:
@@ -688,12 +690,6 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
         opened.assert_called_once()
         move.assert_not_called()
         self.assertTrue(any("guessed floor" in line for line in logs), logs)
-
-    def test_a_paused_rainbow_floor_is_not_tapped(self):
-        self._stale()
-        _logs, opened, move, _decide = self._pass(42, paused_rainbow=True)
-        opened.assert_not_called()
-        move.assert_not_called()
 
     def test_a_known_floor_needs_no_extra_read(self):
         state.current_floor = 42

@@ -9,6 +9,13 @@
 > `autofire._pulsed_on_auto`, and the worker queues the floor check on its
 > "Transmuter empty" stop. The rest of this document uses the old name.
 
+> **Grainbow hunting and the farm pulse were REMOVED on 2026-12-27** (PR 1 of
+> `docs/COMBO_ROWS_PLAN.md`): the `rainbow` activity and `grainbow_fire`,
+> `BOMB_GRAINBOW_*` and `BOMB_FARM_PULSE` are gone, the drone pause mode is
+> only ever kept off, and the hold has no hunting exception. **Every mention
+> of Grainbow hunting, the Grainbow range or a hunting exception below is
+> historical**: do not read it as current behaviour.
+
 > **The `long` hold was REMOVED on 2026-12-26** (owner: "Remove long as a
 > mechanism, for simplicity. Just pulse now. Set active everywhere."). Live
 > bands are `1:pulse`, so every floor pulses. `long` is gone from

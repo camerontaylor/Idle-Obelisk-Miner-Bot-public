@@ -17,8 +17,8 @@ still shows an ore is held again at once, each hold longer (RISKY_SLOTS
 keep `hold_ms`), up to `max_hold_ms` and `max_holds` holds per visit: the corrupted stage reset the
 click damage, so ores need many more hits. Passes repeat on fresh
 screenshots until the field is empty or `max_passes` or `max_seconds` is
-reached; a queued urgent trigger (`state.workflows_waiting_urgent`, e.g.
-grainbow_fire) ends the visit at the next action boundary.
+reached; a queued urgent trigger (`state.workflows_waiting_urgent`) ends the
+visit at the next action boundary.
 
 Every hold needs a frame that shows the Fight page (2026-12-04 09:43: the
 page closed mid-pass and blind holds landed on the mine HUD): the Fight tab
@@ -916,8 +916,8 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
 
     def out_of_time():
         # Dashboard "Pause after current" also ends the visit between actions,
-        # and so does a queued urgent trigger (e.g. grainbow_fire): a 60 s
-        # visit must not hold up a time-critical workflow.
+        # and so does a queued urgent trigger: a 60 s visit must not hold up a
+        # time-critical workflow.
         urgent = getattr(state, "workflows_waiting_urgent", None)
         if urgent and not urgent_seen:
             urgent_seen.append(sorted(urgent))

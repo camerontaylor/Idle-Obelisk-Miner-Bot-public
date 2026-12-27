@@ -1,11 +1,11 @@
-# features/stars.py - rolling star / rainbow tracker on the watch loop's frames
+# features/stars.py - rolling star tracker on the watch loop's frames
 """
 The Stars feature (owner 2026-12-05, live since the frame loop): one frame
 about every 0.43 s (features/watch_loop.py publishes it in core/frames.py)
 and the last three are compared. The star detector is catcher.star_targets
 (STAR plus STAR_CORE). The frame period keeps the spacing the detector was tuned on
-(tests/data/stars: frames 0.41-0.48 s apart). Each frame's colour mask and
-rainbow test run once, when the frame arrives. Only the blobs are rebuilt for
+(tests/data/stars: frames 0.41-0.48 s apart). Each frame's colour mask runs
+once, when the frame arrives. Only the blobs are rebuilt for
 each set of three, because static_drop removes the pixels shared by those
 three frames.
 
@@ -35,20 +35,14 @@ from core.file_logger import bot_log
 from core.tapper import passive_tap
 from features import catcher
 
-FRAME_GAP_S = 1.0      # a frame this much later resets the buffer and ends a hold
+FRAME_GAP_S = 1.0      # a frame this much later resets the buffer and the tracks
 TRACK_MATCH_PX = 90.0  # a detection within this of a track's predicted position continues it
 TRACK_GAP_S = 1.5      # a track not seen this long has ended (caught, or left the field)
 RETAP_S = 0.9          # a tapped star still seen this long after the tap is tapped again
 MAX_TAPS = 3           # taps per track
-STAR_GAP_S = 0.35      # a frame closer than this to the last star frame (fast rainbow frames) skips the star buffer
-# Rainbow hold (owner 2026-12-05, features/action_hold.py): the first rainbow frame
-# with the green drone pause visible takes the action lock; frames then follow back
-# to back; three rainbow frames in a row queue Grainbow and hand it the lock, the
-# first frame without rainbow gives the lock back.
-HOLD_OWNER = "star_stream"
-HOLD_CONFIRM_MAX_S = 1.5   # not confirmed by then: release
-HOLD_RESERVE_S = 3.0       # confirmed: Grainbow must start within this, else release
-PAUSE_MODES = ("golden", "rainbow", "grainbow")
+STAR_GAP_S = 0.35      # a frame closer than this to the last star frame skips the star buffer
+# The rainbow hold that took the action lock and queued the Grainbow run on
+# the third rainbow frame went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md).
 
 # Star taps (owner 2026-12-15): skipped only when another input went out
 # this long before the triggering frame's capture or later. gRPC touch to
@@ -70,10 +64,6 @@ AUDIT_MIN_CORE = 1000
 AUDIT_MAX_PENDING = 6
 AUDIT_KEEP_FILES = 2000      # newest tap_* files kept (owner 2026-12-15); two per audited tap
 
-GRAINBOW_EVERY_S = 5.0    # a rainbow floor can respawn rainbow sets (22:00 floor 27): about one run apart
-_grainbow_ts = 0.0
-
-
 def _log(msg: str, level: str = "TXT"):
     bot_log(msg, level)
 
@@ -92,21 +82,6 @@ def _blocked() -> str:
 
 def _status(text):
     state.star_catcher_status = text
-
-
-def _grainbow(reason, force=False):
-    """Queue the Grainbow workflow (one Transmuter + one Plenty) at most
-    every GRAINBOW_EVERY_S (`force`: the rainbow hold, once per confirmed
-    rainbow, skips that limit); the workflow waits for the action lock.
-    Returns True when the run is queued (or already pending)."""
-    global _grainbow_ts
-    if not force and time.time() - _grainbow_ts < GRAINBOW_EVERY_S:
-        return False
-    _grainbow_ts = time.time()
-    from features import workflows
-    queued = workflows.queue_run("grainbow_fire", priority="urgent", expires_s=60, source=f"stars watcher: {reason}")
-    _log(f"[GRAINBOW] {reason} -> fire Transmuter + Plenty ({'queued' if queued else 'not queued'})")
-    return bool(queued)
 
 
 class Track:
@@ -162,18 +137,12 @@ class Stream:
         self.frames = collections.deque(maxlen=3)
         self.tracks = []
         self.next_id = 1
-        self.rainbow_on = False
-        self.rainbow_run = 0                               # consecutive rainbow frames
-        self.rainbow_imgs = collections.deque(maxlen=3)    # the last of them
 
     def reset(self):
         """Forget the frames (screen left the mine, paused, capture failed);
         returns the tracks that ended."""
         self.frames.clear()
         ended, self.tracks = self.tracks, []
-        self.rainbow_on = False
-        self.rainbow_run = 0
-        self.rainbow_imgs.clear()
         return ended
 
     def images(self):
@@ -182,43 +151,19 @@ class Stream:
     def times(self):
         return [f.ts for f in self.frames]
 
-    def push(self, frame, now=None, lead=None, rainbow=True, stars=True):
-        """Add one published frame. `rainbow` False skips the rainbow test (no
-        drone pause mode set: Grainbow has nothing to do). `stars` False skips
-        the star buffer, targets and tracks (the Starburst buff catches stars
-        itself; the frame still gives gray, on_mine and the rainbow test).
-        Returns a dict:
-        on_mine, full (a new three-frame star set was checked), targets
-        (detail dicts), taps [(track, target, "first" | "retap")], ended
-        (tracks), rainbow_frame (this frame is rainbow), rainbow_run
-        (consecutive rainbow frames, any spacing), all_rainbow (rainbow_run
-        >= 3), motion (px between the last rainbow frames, only when
-        all_rainbow), rainbow ("start" | "end" | None: a change of
-        all_rainbow). A frame closer than STAR_GAP_S to the last star frame
-        (fast frames during a rainbow hold) is used for the rainbow only."""
+    def push(self, frame, now=None, lead=None, stars=True):
+        """Add one published frame. `stars` False skips the star buffer,
+        targets and tracks (the Starburst buff catches stars itself; the frame
+        still gives on_mine). Returns a dict: on_mine, full (a new three-frame
+        star set was checked), targets (detail dicts), taps [(track, target,
+        "first" | "retap")], ended (tracks). A frame closer than STAR_GAP_S to
+        the last star frame skips the star buffer."""
         img, before, ts = frame.img, frame.before, frame.ts
         now = time.time() if now is None else now
-        out = {"on_mine": bool(frame.on_mine), "full": False, "targets": [], "taps": [], "ended": [],
-               "rainbow_frame": False, "rainbow_run": 0, "all_rainbow": False, "motion": None, "rainbow": None}
+        out = {"on_mine": bool(frame.on_mine), "full": False, "targets": [], "taps": [], "ended": []}
         if not out["on_mine"]:
-            was_rainbow = self.rainbow_on
             out["ended"] = self.reset()
-            out["rainbow"] = "end" if was_rainbow else None
             return out
-        out["rainbow_frame"] = bool(rainbow and catcher.rainbow_burst(img)[0])
-        if out["rainbow_frame"]:
-            self.rainbow_run += 1
-            self.rainbow_imgs.append(img)
-        else:
-            self.rainbow_run = 0
-            self.rainbow_imgs.clear()
-        out["rainbow_run"] = self.rainbow_run
-        out["all_rainbow"] = self.rainbow_run >= 3
-        if out["all_rainbow"]:
-            out["motion"] = catcher.field_motion(list(self.rainbow_imgs))
-        if out["all_rainbow"] != self.rainbow_on:
-            self.rainbow_on = out["all_rainbow"]
-            out["rainbow"] = "start" if self.rainbow_on else "end"
         if not stars:
             self.frames.clear()
             out["ended"], self.tracks = self.tracks, []
@@ -382,67 +327,6 @@ def _audit_check(host, img, ts):
     host.audits = keep
 
 
-def _hold_event(host, kind, **info):
-    """Log a hold step."""
-    h = host.hold or {}
-    after = round(time.time() - h.get("since", time.time()), 3)
-    text = ", ".join(f"{k} {v}" for k, v in info.items())
-    bot_log(f"[STREAM] rainbow hold {kind.split('_', 1)[1]} after {after:.2f}s"
-            + (f" ({text})" if text else ""), "TXT")
-
-
-def _hold_end(host, why):
-    """Give the lock back (if this hold took it) and forget the hold."""
-    from features import action_hold
-    if host.hold is None:
-        return
-    if host.hold["phase"] == "confirming":
-        _hold_event(host, "hold_release", why=why)
-    if host.hold.get("locked"):
-        action_hold.release(HOLD_OWNER, why)
-    host.hold = None
-
-
-def _hold_step(host, r, img):
-    """The rainbow hold after a pushed frame. Returns True when the next
-    frame should follow at once (a hold is waiting for confirmation)."""
-    from features import action_hold, drone_pause
-    now = time.time()
-    action_hold.expire()                       # never stale, whatever happens here
-    h = host.hold
-    if h is not None and h["phase"] == "reserved":
-        if action_hold.holder() == HOLD_OWNER:
-            return False                       # Grainbow has not started yet
-        host.hold = None                       # taken over, or expired
-        h = None
-    if h is None:
-        if not (r["rainbow_frame"] and r["rainbow_run"] == 1):
-            return False                       # only a rainbow's first frame starts a hold
-        mode, _dist = drone_pause.classify(img)
-        if mode not in PAUSE_MODES:
-            return False                       # the green pause must be visible on this frame
-        locked = bool(action_hold.try_hold(HOLD_OWNER, HOLD_CONFIRM_MAX_S + 0.5))
-        host.hold = h = {"since": now, "phase": "confirming", "locked": locked, "mode": mode}
-        _hold_event(host, "hold_start", mode=mode, lock="taken" if locked else "busy")
-        return True
-    if not r["rainbow_frame"]:
-        _hold_end(host, "ruled out: a frame without rainbow" if r["on_mine"] else "ruled out: left the mine")
-        return False
-    if r["rainbow"] == "start":                # the third rainbow frame in a row
-        queued = _grainbow(f"rainbow floor (stream: {r['rainbow_run']} frames in "
-                           f"{now - h['since']:.2f}s, motion {r['motion']} px), pause mode {h['mode']}", force=True)
-        _hold_event(host, "hold_confirm", grainbow="queued" if queued else "not queued")
-        if queued and h["locked"] and action_hold.reserve(HOLD_OWNER, "grainbow_fire", HOLD_RESERVE_S):
-            h["phase"] = "reserved"
-            return False
-        _hold_end(host, "Grainbow not queued")
-        return False
-    if now - h["since"] > HOLD_CONFIRM_MAX_S:
-        _hold_end(host, f"not confirmed in {HOLD_CONFIRM_MAX_S:.1f}s")
-        return False
-    return True
-
-
 def _tap(targets, since, settle):
     """Passive taps on targets aimed from frames taken since `since`;
     returns (tapped, skipped) and keeps the dashboard counters."""
@@ -470,7 +354,6 @@ class _Host:
 
     def __init__(self):
         self.stream = Stream()
-        self.hold = None        # {"since", "phase": "confirming" | "reserved", "locked", "mode"}
         self.audits = []        # taps awaiting the next frame (see _audit_tap)
         self.frame_ts = None    # capture time of the previous frame
 
@@ -479,15 +362,7 @@ _host = _Host()
 
 
 def _reset(host, why):
-    """End a hold and forget the star buffer and tracks (long gap, error)."""
-    try:
-        _hold_end(host, why)
-    except Exception:
-        try:
-            from features import action_hold
-            action_hold.release(HOLD_OWNER, why)
-        except Exception:
-            pass
+    """Forget the star buffer and tracks (long gap, error)."""
     try:
         _end_tracks(host.stream.reset(), natural=False)
     except Exception as exc:
@@ -497,7 +372,7 @@ def _reset(host, why):
 
 
 def _on_frame(host, frame):
-    from features import buff_zone, drone_pause
+    from features import buff_zone
     reason = _blocked()
     if reason:
         _reset(host, reason)
@@ -505,12 +380,11 @@ def _on_frame(host, frame):
         return
     prev = host.frame_ts
     if prev is not None and frame.ts - prev > FRAME_GAP_S:
-        _hold_end(host, f"no frame for {frame.ts - prev:.1f}s")
         _end_tracks(host.stream.reset(), natural=False)
     host.frame_ts = frame.ts
     img, ts, before = frame.img, frame.ts, frame.before
     skip_stars = buff_zone.skip_stars()
-    r = host.stream.push(frame, rainbow=drone_pause._last_mode in PAUSE_MODES, stars=not skip_stars)
+    r = host.stream.push(frame, stars=not skip_stars)
     on_mine = r.get("on_mine", True)
     if on_mine:
         # Star code runs on mine frames only; off the mine a pending tap
@@ -520,10 +394,6 @@ def _on_frame(host, frame):
         except Exception as exc:
             bot_log(f"[CATCH] tap check error: {type(exc).__name__}: {exc}", "FULL")
     _end_tracks(r["ended"], natural=r.get("on_mine", True))   # off the mine: a reset (cut)
-    fast = _hold_step(host, r, img)
-    if fast:
-        from features import watch_loop
-        watch_loop.hurry()
     if r["full"]:
         catcher._remember(host.stream.images(), host.stream.times())
     else:
@@ -554,16 +424,15 @@ def _on_frame(host, frame):
         _audit_tap(host, track, target, kind, img, ts, t_call, time.time(), result)
         if ok:
             host.stream.tapped(track, time.time())
-    _status("rainbow hold" if host.hold else
-            "Starburst buff: stars skipped" if skip_stars else
+    _status("Starburst buff: stars skipped" if skip_stars else
             "caught" if any(t.last_tap_ts >= ts for t, _x, _k in r["taps"]) else
             ("watching" if r["full"] else "filling"))
 
 
 def check(frame):
     """Watcher check: process one Frame from features/watch_loop.py. An
-    error logs, ends any hold and resets the buffer and tracks, so no stale
-    lock stays, then re-raises so the watch list counts the error."""
+    error logs and resets the buffer and tracks, so no stale tracks stay,
+    then re-raises so the watch list counts the error."""
     host = _host
     try:
         _on_frame(host, frame)
@@ -574,7 +443,7 @@ def check(frame):
 
 
 def on_gap():
-    """No frame / game not running: reset at once and release a rainbow hold."""
+    """No frame / game not running: reset at once."""
     host = _host
     try:
         reason = _blocked() or "no screenshot"

@@ -154,8 +154,9 @@ class StrategyApiTest(unittest.TestCase):
         self.assertEqual(payload["prestige"]["rule"], "never")
         fields = {f["key"]: f["value"] for f in payload["fields"]}
         # The conservative record: no activities, contracts off, upgrade buying on.
-        self.assertFalse(fields["activities.delve"] or fields["activities.rainbow"]
+        self.assertFalse(fields["activities.delve"]
                          or fields["activities.target_farm"])
+        self.assertNotIn("activities.rainbow", fields)
         self.assertEqual(fields["buy.contracts_on"], False)
         self.assertTrue(fields["buy.upgrades"])
 

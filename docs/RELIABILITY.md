@@ -310,10 +310,8 @@ each step failure and each completed run.
 | `no_progress` | 5 min | automation active (game running, not paused, not emulator-restarting) and the monitor (every 15 s, `frames.latest(max_age=CHECK_S * 2)`, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. Auto off does not suppress recovery in `act` mode when no workflow runs. |
 
 Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
-the star catcher's passive taps, Grainbow holds and auto-fire
-toggles (`grainbow`), event collection holds and paths (`event_collect`),
-`floors.farm_pulse` (also inside `exp_autofire`/`target_upgrade`),
-`hold_and_wiggle`, taps 2..n of a step's own `count`/`clicks`
+the star catcher's passive taps, event collection holds and paths
+(`event_collect`), `hold_and_wiggle`, taps 2..n of a step's own `count`/`clicks`
 (`step_repeat`, e.g. craft_and_buy's `tap_xy` count=20) and the guard's own
 recovery taps.
 

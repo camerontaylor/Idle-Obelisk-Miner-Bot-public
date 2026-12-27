@@ -58,7 +58,6 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.tap = Mock(return_value=True)
         self.feature.bot_log = Mock()
         self.feature._menu_open = Mock(return_value=False)
-        self.feature._grainbow_floor = Mock(return_value=False)
         self.feature._find_any_template = Mock(return_value={"found": False, "score": .1})
         self.feature._sleep_interruptible = Mock(return_value=True)
         self.hit = {"found": True, "score": .99, "cx": 400, "cy": 500}
@@ -244,12 +243,6 @@ class LootbugActionTests(unittest.TestCase):
         self.assertEqual(self.feature.buy(), "bought")
         self.assertEqual(self.feature.tap.call_count, 2)
 
-    def test_rainbow_floor_blocks_the_tap(self):
-        self.feature._grainbow_floor.return_value = True
-        self.assertEqual(self.feature.buy(), "rainbow_paused")
-        self.feature.tap.assert_not_called()
-        self.feature.get_screen.assert_not_called()
-
     def test_watcher_check_reports_lootbug_buy_and_bank_without_clicking(self):
         frame = types.SimpleNamespace(img=object(), gray=object())
         self.feature._find_any_template.return_value = dict(self.hit)
@@ -262,8 +255,6 @@ class LootbugActionTests(unittest.TestCase):
         self.feature.find_template.side_effect = [self.miss, dict(self.hit)]
         self.assertIn("banked lootbugs", self.feature.check(frame))
         self.feature.tap.assert_not_called()
-        self.feature._grainbow_floor.return_value = True
-        self.assertIsNone(self.feature.check(frame))
 
     def test_exhausted_buy_dialog_is_hidden_from_watcher_for_60s_only(self):
         clock = [1000.0]
@@ -306,28 +297,26 @@ class LootbugWatcherFrameTests(unittest.TestCase):
         base = cv2.imread(str(ROOT / "tests/data/freebies/mine_gauge_empty.png"))
         self.assertIsNotNone(base)
         plain = make_frame(base, gray=cv2.cvtColor(base, cv2.COLOR_BGR2GRAY))
-        with patch.object(lootbug, "_grainbow_floor", return_value=False):
-            self.assertIsNone(lootbug.check(plain))
-            for label, template, x, y in (
-                ("lootbug", "images/Lootbug/lootbug_tpl_1.png", 400, 750),
-                ("Buy dialog", "images/Lootbug/lootbug_buy_bonus.png", 330, 390),
-                ("banked lootbugs", "images/Lootbug/lootbug_bank_all.png", 50, 600),
-            ):
-                with self.subTest(target=label):
-                    image = base.copy()
-                    tpl = cv2.imread(str(ROOT / template))
-                    image[y:y + tpl.shape[0], x:x + tpl.shape[1]] = tpl
-                    frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
-                    hit = lootbug.check(frame)
-                    self.assertIsNotNone(hit)
-                    self.assertIn(label, hit)
+        self.assertIsNone(lootbug.check(plain))
+        for label, template, x, y in (
+            ("lootbug", "images/Lootbug/lootbug_tpl_1.png", 400, 750),
+            ("Buy dialog", "images/Lootbug/lootbug_buy_bonus.png", 330, 390),
+            ("banked lootbugs", "images/Lootbug/lootbug_bank_all.png", 50, 600),
+        ):
+            with self.subTest(target=label):
+                image = base.copy()
+                tpl = cv2.imread(str(ROOT / template))
+                image[y:y + tpl.shape[0], x:x + tpl.shape[1]] = tpl
+                frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+                hit = lootbug.check(frame)
+                self.assertIsNotNone(hit)
+                self.assertIn(label, hit)
 
     def test_watcher_errors_are_not_swallowed(self):
         from features import lootbug
         image = cv2.imread(str(ROOT / "tests/data/freebies/mine_gauge_empty.png"))
         frame = make_frame(image, gray=cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
-        with patch.object(lootbug, "_grainbow_floor", return_value=False), \
-             patch.object(lootbug, "_detect", side_effect=RuntimeError("matcher failed")):
+        with patch.object(lootbug, "_detect", side_effect=RuntimeError("matcher failed")):
             with self.assertRaisesRegex(RuntimeError, "matcher failed"):
                 lootbug.check(frame)
 
@@ -369,7 +358,7 @@ class LootbugStepEngineTests(unittest.TestCase):
         return result, incident, hit, buy
 
     def test_normal_outcomes_finish_without_error_or_incident(self):
-        for outcome in ("no_lootbug", "rainbow_paused", "cancelled"):
+        for outcome in ("no_lootbug", "cancelled"):
             with self.subTest(outcome=outcome):
                 result, incident, hit, buy = self._run_buy_lootbug(outcome)
                 self.assertEqual(result, "ok")

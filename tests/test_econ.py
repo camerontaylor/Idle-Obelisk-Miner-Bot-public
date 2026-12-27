@@ -207,7 +207,7 @@ class EconStateTest(unittest.TestCase):
         # the gate at 24.
         for name in ("prestige", "pets", "happybot"):
             self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 0, name)
-        for name in ("deep", "farm", "platinize", "leveling"):
+        for name in ("deep", "platinize", "leveling"):
             self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 24, name)
         with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True), \
                 mock.patch("features.policy.strategy.current", return_value=record(24)) as current:

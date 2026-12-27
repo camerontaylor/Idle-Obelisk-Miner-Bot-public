@@ -1,8 +1,8 @@
 # features/bomb_policy.py - the auto-fire policy as pure functions
 """One home for the auto-fire rules, shared by the table
 (features/policy/autofire.py) and the floors.py wrappers it still calls
-(farm_bomb, hunt_bomb, pick_destruct, delve_on, grainbow_hunting,
-exp_min_floor take their inputs from this module's memory).
+(farm_bomb, pick_destruct, delve_on, exp_min_floor take their inputs from
+this module's memory).
 
 `wanted()` and the helpers only it uses (`deep_early`, `early_or_exp`,
 `contract_hold`, `deep_pick`, `deep_category`, `transmute_hold_pick`,
@@ -349,15 +349,15 @@ def farm_bomb(early, applied, ex, ex_range, ore=False):
     return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
 
 
-def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False, mode="pulse",
+def transmute_hold_pick(want, early, *, on, exact, applied, force=False, mode="pulse",
                         vein=None, hand_bomb="plenty", start=0, running=False):
     """Owner 2026-12-11: with the transmute hold on (TRANSMUTE_HOLD,
     features/transmute_hold.py), wherever the policy picks a resource bomb
     ("early", Plenty or the Transmuter) and neither stock is empty, Bomb of
     Plenty goes on auto-fire and the hold fires the Transmuter in slow mode.
-    Not while Grainbow hunts (its own Transmuter rule), and on a guessed floor
-    only where the mode's slot bomb is already applied (the owner's
-    guessed-floor rule).
+    On a guessed floor only where the mode's slot bomb is already applied (the
+    owner's guessed-floor rule). The Grainbow hunting exception is gone
+    (PR 1 of docs/COMBO_ROWS_PLAN.md).
     `mode` is the floor's band mode (features/policy/hold_bands.py, via
     floors.transmute_hold_mode): long / pulse / alternate as above; inverted
     (docs/INVERTED_HOLD.md, off by default) puts the Transmuter on auto-fire
@@ -377,7 +377,7 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     from features.policy import hold_bands
     slot = hold_bands.SLOT_BOMB.get(mode)
     forced = bool(force) and want not in (None, "pulse")
-    if not on or slot is None or hunting:
+    if not on or slot is None:
         return want, ""
     plenty, trans = early.get("plenty"), early.get("transmuter")
     if not exact and applied != slot:
@@ -436,20 +436,11 @@ def exp_floor_block(want, floor, min_floor, *, vein, early_ok, unknown_blocks=Fa
 def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):
     """Owner 2026-12-06: while star hunting (parked on a star floor) from
     `min_floor` (STAR_EXP_MIN_FLOOR, 0 = never), Exp charges in excess
-    (`ex`, down to `ex` - `ex_range` once firing) go on auto-fire, also while
-    Grainbow hunting (instead of the Transmuter: the Grainbow run stops
-    auto-fire before its own bombs). Needs an exact floor and a known count."""
+    (`ex`, down to `ex` - `ex_range` once firing) go on auto-fire. Needs an
+    exact floor and a known count."""
     if not parked or not min_floor or floor is None or exp_count is None:
         return False
     return floor >= min_floor and exp_count >= (ex - ex_range if applied == "exp" else ex)
-
-
-def hunt_bomb(early, applied, ex, ex_range):
-    """While Grainbow hunting: the Transmuter while in excess, else off."""
-    count = early.get("transmuter")
-    if count is None:
-        return "transmuter" if applied == "transmuter" else "off"
-    return "transmuter" if count >= (ex - ex_range if applied == "transmuter" else ex) else "off"
 
 
 def pick_destruct(applied, destruct, mn):
@@ -511,16 +502,6 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range, min_floor=0):
     return in_prefer(prefer, floor) and buffered(count, on, ex_range)
 
 
-def hunting(enabled, released, exact_floor, max_floor):
-    """Grainbow hunting: False when off or just released, None when the
-    floor is only a guess, else whether the floor is cheap enough."""
-    if not enabled or released:
-        return False
-    if exact_floor is None:
-        return None
-    return exact_floor <= max_floor
-
-
 def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_range):
     """Owner 2026-12-10: "Suspend switching to veinmorpher after exp threshold
     reached unless exp bomb is depleted" (Veinmorpher income outruns its use).
@@ -538,7 +519,7 @@ def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_
     return want, True
 
 
-def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hunting, floor, destruct_floor,
+def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, floor, destruct_floor,
                   prestige, min_floor=0):
     """Owner 2026-12-11: while the Elixir "3x Experience" buff is on (`active`),
     the Exp Bomb goes on auto-fire whenever it has charges (buffered: from
@@ -546,7 +527,6 @@ def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hu
     tiers, the deep-run value order, the Veinmorpher rules, the Exp Gain hold,
     the star-park bomb, the contract hold), except:
     - a target farming its floor (`farming`) keeps its bomb;
-    - Grainbow hunting (`hunting` True, or None = unknown) keeps its choice;
     - on a floor at or past `destruct_floor` (or an unknown floor) outside
       prestige runs, the destructive / deep-run choice stays unless Exp is in
       excess (`ex`, down to `ex` - `ex_range` once firing). Deep runs rank Exp
@@ -560,7 +540,7 @@ def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hu
     - a preset floor minimum (`min_floor`, platinize 60) blocks the buff
       below it and on an unknown floor.
     Returns (bomb, reason); reason "" = `want` unchanged."""
-    if not active or farming or hunting is not False or exp_count is None:
+    if not active or farming or exp_count is None:
         return want, ""
     if min_floor and (floor is None or int(floor) < int(min_floor)):
         # A preset floor minimum (platinize) applies to the buff row too; an

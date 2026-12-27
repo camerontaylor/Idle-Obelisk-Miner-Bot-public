@@ -92,7 +92,6 @@ class _Check:
                                 ("star_floor_active", star), ("target_floor", target_floor),
                                 ("target_hold", ""),
                                 ("floor_hold_until", time.time() + 120 if held else 0.0),
-                                ("grainbow_release_until", 0.0),
                                 ("smart_craft_trip", False), ("automation_paused", False),
                                 ("workflows", {k: {"enabled": v} for k, v in (wf or {}).items()})):
                 p(mock.patch.object(state, name, value, create=True))
@@ -130,11 +129,11 @@ class _Check:
 
 class CutoverTest(_Check, unittest.TestCase):
 
-    def test_the_suit_facts_carry_the_farm_pulse(self):
-        """Audit B5 (plan 11.2): the actuated suit facts must define Plenty in
-        use as the slot read plus the farm pulse, the same rule the shadow's
-        fact builder uses. The floor check passed the slot only, so the suit
-        rows never saw a pulse."""
+    def test_the_suit_facts_carry_the_slot_read(self):
+        """Audit B5 (plan 11.2): the actuated suit facts and the shadow's
+        fact builder share one definition of Plenty in use. Since PR 1 of
+        docs/COMBO_ROWS_PLAN.md that is the slot read alone (the farm pulse
+        is gone), so a Plenty slot shows in the suit facts."""
         from features.policy import facts as policy_facts
         seen = []
         real = policy_facts.live
@@ -143,11 +142,10 @@ class CutoverTest(_Check, unittest.TestCase):
             found = real(**kw)
             seen.append(found)
             return found
-        with mock.patch.object(floors.s, "BOMB_FARM_PULSE", True, create=True), \
+        with mock.patch.object(floors.s, "BOMB_FARM_PULSE", False, create=True), \
                 mock.patch.object(state, "target_veins", "", create=True), \
-                mock.patch.object(floors, "farm_pulse", return_value="pulse"), \
                 mock.patch("features.policy.facts.live", side_effect=record):
-            self.check(frame("autofire_on_plenty"), exact=40, applied="pulse",
+            self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                        counts={"exp": 1200, "plenty": 600, "transmuter": 200},
                        last_early={"plenty": 600, "transmuter": 200},
                        target_floor=40)
@@ -255,27 +253,9 @@ class CutoverTest(_Check, unittest.TestCase):
                                 want = "running" if (always or (exact and floor >= run_at)) else (
                                     "paused" if exact else None)
                                 self.assertEqual(floors.last_trace.get("chain"), want, where)
-                                # Grainbow hunting is off here, so the pause mode is
+                                # Grainbow hunting is gone, so the pause mode is
                                 # "off" whatever the floor read says (base row).
                                 self.assertEqual(floors.last_trace.get("drone_table"), "off", where)
-                    # Grainbow hunting on: True on a cheap read floor, None on a guess.
-                    for always, floor, exact, want in ((False, 20, True, ("running", "grainbow")),
-                                                       (False, 40, False, (None, None)),
-                                                       (True, 40, False, ("running", None))):
-                        where = f"rainbow always={always} floor={floor} exact={exact}"
-                        if always:
-                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
-                                "deep": {"activities.rainbow": True, "chain.always_running": True}}})
-                        else:
-                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
-                                "deep": {"activities.rainbow": True}}})
-                        self.check(frame("autofire_on_plenty"), exact=floor if exact else None,
-                                   guess=None if exact else floor, applied="plenty",
-                                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                                   last_early={"plenty": 600, "transmuter": 200},
-                                   wf={"grainbow_fire": True})
-                        self.assertEqual((floors.last_trace.get("chain"),
-                                          floors.last_trace.get("drone_table")), want, where)
 
     def test_the_setting_is_gone(self):
         from config import registry, validation
@@ -373,10 +353,11 @@ class CutoverTest(_Check, unittest.TestCase):
         """Review follow-up 1 (m6): the off log read `last_decision`, which the
         check clears at its start; the table's reason lives in `last_trace`."""
         floors.last_trace.update(decision_because="nothing applies: off")
-        self.assertEqual(floors.off_reason(40, False, False, True, ""), "nothing applies: off")
+        self.assertEqual(floors.off_reason(40, False, True, ""), "nothing applies: off")
         floors.last_trace.clear()
         floors.last_decision = (mock.Mock(bomb_because="stale"), {})
-        self.assertEqual(floors.off_reason(40, True, None, True, ""), "parked on floor 40")
+        self.assertEqual(floors.off_reason(40, True, True, ""), "parked on floor 40")
+        self.assertEqual(floors.off_reason(40, False, True, "saving"), "saving")
 
     def test_the_legacy_chain_is_a_reverse_shadow(self):
         """It decides next to the table and is journaled; nothing actuates it
@@ -413,6 +394,36 @@ class CutoverTest(_Check, unittest.TestCase):
         # F1); the arbiter reports it.
         self.assertEqual(floors.last_trace.get("autofire"), "plenty")
         self.assertIn("autofire actuated=plenty decision=transmuter", rec["differs"])
+
+
+class GrainbowGoneCutoverTest(_Check, unittest.TestCase):
+    """PR 1 of docs/COMBO_ROWS_PLAN.md: the farm pulse (which returned before
+    the bomb table) and Grainbow hunting are gone, so every check that reads
+    the bomb panel now publishes the table's decision."""
+
+    def test_a_target_floor_check_publishes_a_decision(self):
+        _taps, result, logs, _rec = self.check(
+            frame("autofire_on_plenty"), exact=44, applied="plenty", target_floor=44,
+            counts={"exp": 600, "plenty": 900, "transmuter": 600},
+            last_early={"plenty": 900, "transmuter": 600})
+        self.assertIsNotNone(floors.last_decision, result)
+        self.assertNotEqual(floors.last_trace.get("autofire"), "pulse")
+        self.assertIn(floors.last_decision[0].bomb, ("plenty", "transmuter", "exp", "off", "early"))
+        self.assertFalse(any("farm pulse" in line for line in logs), logs)
+
+    def test_a_deep_check_carries_the_transmuter_hand(self):
+        """The plan's trap: the pulse ran only while `hunting` is False, and
+        the fact had to read False, never None. The hunting fact is gone; the
+        hand the hold worker follows still comes from this check."""
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "transmute+pulse", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", "1:pulse", create=True):
+            _taps, _result, _logs, _rec = self.check(
+                frame("autofire_on_plenty"), exact=40, applied="plenty",
+                counts={"exp": 600, "plenty": 900, "transmuter": 600},
+                last_early={"plenty": 900, "transmuter": 600})
+        decision = floors.last_decision[0]
+        self.assertEqual(decision.bomb, "plenty")
+        self.assertEqual(decision.hand, {"bomb": "transmuter", "style": "hold"})
 
 
 class DeepResourceBombsCutoverTest(_Check, unittest.TestCase):
@@ -524,8 +535,10 @@ class ReadyTest(unittest.TestCase):
         out = aj.readiness(recs, (), min_checks=5, max_unexplained=0.5)
         items = {label: ok for ok, label, _ in out["items"]}
         self.assertEqual(items, {"checks": True, "reverse shadow": True, "prestige": False,
-                                 "contract jump": True, "Grainbow": True, "target farming": False,
+                                 "contract jump": True, "target farming": False,
                                  "unexplained auto-fire differences": True})
+        self.assertNotIn("Grainbow", aj.EVENTS)      # PR 1 of docs/COMBO_ROWS_PLAN.md
+        self.assertEqual(aj.journal_events(recs)["contract jump"], 1)   # rec 2's old intent still reads
         self.assertFalse(out["ready"])
         self.assertEqual(len(out["unexplained"]), 1)
         self.assertEqual(sum(out["explained"].values()), 1)
@@ -581,9 +594,11 @@ class ReadyTest(unittest.TestCase):
         recs[2] = newrec(2, ["rainbow"])
         recs[3] = newrec(3, ["target_farm"], target_floor=29)
         self.assertEqual(aj._owners(recs[1]), {"delve"})
+        self.assertEqual(aj._owners(recs[2]), {"rainbow"})     # an old record still reads
         self.assertEqual(aj._owners({"claims": [{"activity": "hold"}]}), {"hold"})   # a dict entry still reads
         seen = aj.journal_events(recs)
-        self.assertEqual((seen["contract jump"], seen["Grainbow"], seen["target farming"]), (1, 1, 1))
+        self.assertEqual((seen["contract jump"], seen["target farming"]), (1, 1))
+        self.assertNotIn("Grainbow", seen)
 
     def test_slot_first_legacy_no_longer_excuses_slot_and_guess_classes(self):
         """After fix/legacy-guess-slot legacy reads the slot first: a slot vs

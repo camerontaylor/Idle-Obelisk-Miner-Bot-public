@@ -154,16 +154,6 @@ AF_SLOT_ROI = (60, 970, 160, 1050)
 AF_SLOT_THR = 0.7   # the slot's spark animates: the Exp slot scored 0.799 (2026-12-04), others <= 0.52
 
 _applied = None        # bomb this bot put on auto-fire (None = unknown)
-# Farming a targeted upgrade (owner 2026-12-03 23:10: only one Plenty / Exp /
-# Transmuter applies per rock set, more are wasted). The game's auto-fire
-# fires about 1.3 charges/s (measured 23:07 on floor 44, Transmuter 599 ->
-# 514 in 60 s) while a floor-44 rock set lasts minutes, so it emptied the
-# Transmuter bank in ~10 min. Instead, auto-fire stays off and each check
-# switches it on for FARM_PULSE_ON_S per bomb: one charge each (0.3 s and
-# 1.5 s both fired exactly one, 2026-12-03).
-FARM_PULSE_ON_S = 0.6
-FARM_PULSE_EVERY_S = 50.0
-_last_pulse = 0.0
 _max_floor = None      # deepest floor reached in this run (floor panel)
 _floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
@@ -428,7 +418,7 @@ _delve_live = False        # Deep Delve past its resource threshold (hysteresis)
 last_trace = {}
 _panel_read_ts = 0.0       # when the bomb counts were last read (record only, for beliefs)
 # Phase 3c: the Decision whose bomb manage_autofire actuated in its last check
-# (None: the check did not decide, e.g. the farm pulse or a table error).
+# (None: the check made no decision, e.g. a table error).
 # arbiter.shadow_check journals it with the trace of that check.
 _decision_check = 0            # manage_autofire calls so far
 _decision_published = -1       # the check whose decision `last_decision` holds
@@ -1027,31 +1017,8 @@ def delve_on():
     return _delve_live
 
 
-GRAINBOW_WORKFLOW = "grainbow_fire"
-GRAINBOW_HOLDS = ((430, 810),)   # as mine_holds.HOLDS (owner 2026-12-11: one hold clears the field)
-GRAINBOW_HOLD_MS = 600
-GRAINBOW_RELEASE_S = 180.0  # pause mode left off this long after a forced release
-
-
-def grainbow_hunting(floor=None):
-    """Owner 2026-12-04: Grainbow hunting on cheap floors. True while the
-    Grainbow workflow is on and the miner is on a floor up to
-    BOMB_GRAINBOW_MAX_FLOOR (auto-fire off there: it cannot be stopped fast
-    enough when a Golden Rainbow floor appears); False when the workflow is
-    off, after a forced release, or on a deeper floor; None when the floor is
-    only a guess (stale estimate, deepest-floor fallback): owner, "only fall
-    back to safer actions", so callers then change nothing. Only a fresh
-    floor (detect_floor.known_floor) or an explicit `floor` decides. The
-    reaction to a paused rainbow floor does not use this gate."""
-    enabled = "rainbow" in policy.current().activities
-    released = time.time() < getattr(state, "grainbow_release_until", 0.0)
-    if enabled and not released and floor is None:
-        from features import detect_floor
-        floor = detect_floor.known_floor()
-    return bp.hunting(enabled, released, floor, int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)))
-
-
-GRAINBOW_MAX_S = 60.0       # destruction loop limit, then the pause mode goes off
+# The Golden Rainbow hunting workflow is gone (docs/COMBO_ROWS_PLAN.md PR 1):
+# the pause mode is kept off and such a floor is cleared like any other.
 AF_BUTTON = (120, 1073)     # auto-fire Auto / Stop (same spot)
 
 # Names for the stuck guard (core/stuck_guard.py): these helpers tap fixed
@@ -1060,264 +1027,6 @@ stuck_guard.register_points({PANEL_BUTTON: "floors:panel_button", PANEL_CLOSE: "
                              WORLD1_TAB: "floors:world1_tab", WORLD2_TAB: "floors:world2_tab",
                              AF_BUTTON: "floors:autofire_button",
                              **{xy: f"floors:select_{name}" for name, xy in AF_BOMBS.items()}})
-
-
-def _rainbow_gone(screen):
-    """True when two frames in a row show no rainbow (floor cleared)."""
-    from features import catcher
-    for _ in range(2):
-        img = screen()
-        if img is None or catcher.rainbow_burst(img)[0]:
-            return False
-    return True
-
-
-GRAINBOW_SHOTS_KEEP = 300   # files in temp/grainbow (5 per instance)
-
-
-def _grainbow_shot(stamp, stage, img):
-    """Save one stage of a Grainbow instance (owner 2026-12-04: the Transmuter
-    markers on the rocks, and the collected-resources panel top right after
-    the clear, show whether the marks applied). Never raises."""
-    if img is None:
-        return
-    try:
-        out = s.TEMP_DIR / "grainbow"
-        out.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(out / f"{stamp}_{stage}.png"), img)
-        for old in sorted(out.glob("2*.png"))[:-GRAINBOW_SHOTS_KEEP]:
-            old.unlink()
-    except Exception:
-        pass
-
-
-RAINBOW_SAMPLES_KEEP = 600  # files per label in temp/rainbow_samples/<label>
-SAMPLE_MODES = ("grainbow", "golden")   # pause modes in which only golden floors freeze
-
-
-def _rainbow_label(img):
-    """Owner 2026-12-06: tagged Golden Rainbow samples at no cost. In the
-    G.Rainbow (or Golden) pause mode only a golden floor waits for the bombs;
-    a plain rainbow floor is cleared by the drones within about a second.
-    The run's first frame comes after the stream's three rainbow frames, so
-    a rainbow still on it means the floor is paused: "golden"; gone means
-    "cleared" (not paused). Field motion cannot tell: Deepsea floors (43-48)
-    have rising bubbles, about 6k changed px over 0.3 s on a frozen field
-    (2026-12-06: 24 runs mislabelled by a motion probe)."""
-    from features import catcher
-    if img is None:
-        return None
-    return "golden" if catcher.rainbow_burst(img)[0] else "cleared"
-
-
-def _keep_sample(stamp, label):
-    """Copy this instance's shots to temp/rainbow_samples/<label>/ (not
-    rotated with temp/grainbow). Never raises."""
-    try:
-        import shutil
-        src = s.TEMP_DIR / "grainbow"
-        out = s.TEMP_DIR / "rainbow_samples" / label
-        out.mkdir(parents=True, exist_ok=True)
-        for f in sorted(src.glob(f"{stamp}_*.png")):
-            shutil.copy2(f, out / f.name)
-        for old in sorted(out.glob("2*.png"))[:-RAINBOW_SAMPLES_KEEP]:
-            old.unlink()
-    except Exception:
-        pass
-
-
-def grainbow_mark(screen, tap, sleep, log, hold=None):
-    """A drone-paused (Golden) Rainbow floor, owner protocol 2026-12-04:
-    Transmuter on auto-fire 0.6 s (Plenty selected meanwhile; the slot only
-    follows the selection while auto-fire is off), then Plenty 0.6 s
-    (Infinity selected meanwhile), auto-fire off. If the rainbow is still
-    there: Infinity on auto-fire plus alternating centre holds until it is
-    gone (Infinity and clicks are not scarce: no wait-and-see), then
-    auto-fire off. After GRAINBOW_MAX_S the pause mode goes off for
-    GRAINBOW_RELEASE_S. `hold(x, y, ms)` sends a hold. Every instance is
-    logged and recorded as metric grainbow "floor|outcome|seconds|holds".
-    Returns a short result.
-
-    Owner 2026-12-05: no rainbow re-check (it cost three frames, ~1 s, and
-    the response is cheap); the caller saw the rainbow. The run only checks,
-    on the frame it reads the bomb panel from, that the green drone pause is
-    on (a pause mode is set): without it Grainbow has no business here."""
-    global _applied, _last_vein
-    from features import drone_pause, metrics
-    started = time.time()
-    floor = current_floor()
-    was = _applied               # the auto-fire bomb before the run (Veinmorpher hysteresis)
-    stamp = time.strftime("%Y%m%d_%H%M%S")
-    img = screen()
-    _grainbow_shot(stamp, "1_detect", img)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
-    if gray is None:
-        return "no screenshot"
-    if _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)["found"]:
-        m = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
-        tap(m["cx"], m["cy"])
-        sleep(0.8)
-        img = screen()
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
-    if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
-        return "bomb panel not visible"
-    mode, _dist = drone_pause.classify(img)
-    if mode in (None, "off"):
-        return f"drone pause not on ({mode or 'button not read'})"
-    sample = _rainbow_label(img) if mode in SAMPLE_MODES else None
-    before = {n: _bomb_count(img, n) for n in EARLY_BOMBS}
-    n = vein_count(img, gray)
-    if n is not None:
-        _last_vein = n
-    firing = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
-    # Owner 2026-12-05: while hunting, the Transmuter in excess stays on auto-fire
-    # between runs (its damage is off), so its markers are already on the rocks.
-    transmuter_on = firing and slot_bomb(gray) == "transmuter"
-    if firing:
-        tap(*AF_BUTTON)              # off first: the slot follows the selection only while off
-        sleep(0.3)
-    if not transmuter_on:
-        tap(*AF_BOMBS["transmuter"])
-        tap(*AF_BUTTON)              # Transmuter fires on the off -> on edge
-        tap(*AF_BOMBS["plenty"])     # selected during the 0.6 s
-        sleep(FARM_PULSE_ON_S)
-        tap(*AF_BUTTON)              # Transmuter off
-        _grainbow_shot(stamp, "2_transmuter_off", screen())   # its markers on the rocks
-    else:
-        tap(*AF_BOMBS["plenty"])
-        sleep(0.2)
-    suit = ""
-    if sample == "golden":
-        from features import catcher, drone_suits, ui_nav
-        from features.policy import drones as drone_policy, facts as policy_facts
-        # Phase 4d golden clear: the Plenty pair, worn before the clear fires.
-        # Urgent: the clear follows within a second, so no hold applies.
-        gf = policy_facts.live(floor=floor, exact=True, applied=_applied, hunting=True,
-                               golden_clear=True, plenty_firing=True, strategy=policy.current(),
-                               paused=bool(getattr(state, "automation_paused", False)),
-                               cfg={"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE",
-                                                                      "grainbow")),
-                                    "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
-        suit_want, suit_urgent, suit_why = drone_policy.suit(gf)
-        last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
-                          suit_actuate=drone_suits.protocol_actuate_enabled())
-        if suit_want and drone_suits.protocol_actuate_enabled():
-            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=suit_urgent,
-                                     blocked=("prestige" if prestige_runs() else ""))
-            last_trace["suit_status"] = rec["status"]
-            if "not back on the mine" in str(rec.get("why") or ""):
-                # The failed visit left the Drones menu open: every read and tap
-                # below would land on a menu (CodeRabbit F4 on PR #13).
-                log(f"[GRAINBOW] floor {floor}: suit swap left the Drones menu open, run stopped")
-                return "suit swap left the mine"
-            ok = rec["status"] == "switched"
-            back_img = screen()      # read anyway (back on the mine?); also shows if the pause held
-            _grainbow_shot(stamp, "2b_suit_on", back_img)
-            held = back_img is not None and catcher.rainbow_burst(back_img)[0]
-            suit = (f", {'+'.join(suit_want)} suit " + ("on for the clear" if ok else "NOT equipped")
-                    + (" (rainbow still there)" if held else " (rainbow gone after the menu: pause ended?)"))
-            if ui_nav.where(back_img) != "mine":
-                log(f"[GRAINBOW] floor {floor}: suit swap did not return to the mine, run stopped")
-                return "suit swap left the mine"
-            tap(*AF_BOMBS["plenty"])  # still selected; the bomb panel stays open across menus
-            sleep(0.2)
-        elif suit_want:
-            # SUIT_PROTOCOL_ACTUATE off: the answer is journaled, the menu stays closed (the
-            # interim pair switcher never wears the golden-clear pair: it has no urgent row).
-            suit = f", {'+'.join(suit_want)} suit shadowed (SUIT_PROTOCOL_ACTUATE off)"
-    tap(*AF_BUTTON)                  # Plenty fires
-    tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
-    sleep(FARM_PULSE_ON_S)
-    tap(*AF_BUTTON)                  # off
-    _grainbow_shot(stamp, "3_plenty_off", screen())
-    _applied = "off"
-    holds, infinity, outcome = 0, False, ""
-    while True:
-        if _rainbow_gone(screen):
-            outcome = "cleared by Infinity + holds" if infinity else "cleared by Plenty"
-            break
-        if time.time() - started > GRAINBOW_MAX_S:
-            outcome = "timeout"
-            break
-        if not infinity:
-            tap(*AF_BUTTON)          # Infinity on auto-fire (selected above)
-            infinity = True
-            log("[GRAINBOW] rainbow still there after Plenty -> Infinity on + centre holds")
-        x, y = GRAINBOW_HOLDS[holds % len(GRAINBOW_HOLDS)]
-        (hold or (lambda hx, hy, ms: tap(hx, hy)))(x, y, GRAINBOW_HOLD_MS)
-        holds += 1
-    if infinity:
-        img = screen()
-        if img is not None and _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
-            tap(*AF_BUTTON)          # Infinity off again
-    for name, n in before.items():   # hunt_bomb() decides on these counts
-        if n is not None:
-            _last_early[name] = n
-    back = ""
-    vein_back = False
-    if outcome != "timeout" and not getattr(state, "target_floor", None):
-        # Owner 2026-12-07 ("the intended function"): the Veinmorpher goes
-        # ahead of the hunting bombs, so it goes back on auto-fire after the
-        # run while it qualifies; otherwise 240 runs in 100 min (star floors
-        # inside the hunting range) left it firing a fraction of the time and
-        # the excess (star tracking in the veinmorph priority) never drained.
-        try:
-            from features import detect_floor
-            exact = detect_floor.known_floor()
-        except Exception:
-            exact = None
-        vein_back = bool(veinmorph_wanted(exact, applied=was or "off"))
-    if vein_back:
-        tap(*AF_BOMBS["veinmorph"])
-        tap(*AF_BUTTON)
-        _applied = "veinmorph"
-        back = f", Veinmorpher back on auto-fire ({_last_vein} charges)"
-    elif outcome != "timeout" and grainbow_hunting() and star_exp():
-        # Owner 2026-12-06: Exp in excess on a star floor goes back on auto-fire.
-        tap(*AF_BOMBS["exp"])
-        tap(*AF_BUTTON)
-        _applied = "exp"
-        back = ", Exp Bomb back on auto-fire (star floor, excess)"
-    elif outcome != "timeout" and grainbow_hunting() and hunt_bomb() == "transmuter":
-        # Owner 2026-12-05: hunting keeps the Transmuter in excess on auto-fire; put it
-        # back now instead of at the floor manager's next run.
-        tap(*AF_BOMBS["transmuter"])
-        tap(*AF_BUTTON)
-        _applied = "transmuter"
-        back = ", Transmuter back on auto-fire (excess)"
-    if outcome == "timeout":
-        state.grainbow_release_until = time.time() + GRAINBOW_RELEASE_S
-        ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
-        outcome = f"timeout, pause mode off for {GRAINBOW_RELEASE_S:.0f}s ({'done' if ok else 'NOT confirmed'})"
-    secs = time.time() - started
-    # The collected-resources panel (top right: ores, bars, veins, stars) is
-    # replaced within a second on cheap floors (floor Auto races on): shoot
-    # at once and 0.7 s later (2026-12-04 21:29: +1.5 s showed floor 49).
-    img = screen()
-    _grainbow_shot(stamp, "4_after", img)
-    sleep(0.7)
-    _grainbow_shot(stamp, "5_after", screen())
-    after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
-    # 4d has no put-back row: the Plenty pair stays worn (Plenty is the clear
-    # bomb), and the floor check's settle puts the next bomb's pair on once
-    # the interval allows. The stale `_applied` is already "off" here.
-    log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
-        f"charges before {before} after {after}, pause mode {mode}"
-        + (", Transmuter was already on auto-fire" if transmuter_on else "") + back + suit)
-    metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
-    if sample:
-        _keep_sample(stamp, sample)
-        metrics.record("rainbow_sample", f"{floor}|{sample}", log=False)
-        log(f"[GRAINBOW] sample: {sample} ({'rainbow still on the first frame: paused' if sample == 'golden' else 'rainbow gone: not paused'}, "
-            f"pause mode {mode}) -> temp/rainbow_samples/{sample}/{stamp}_*.png")
-    return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"
-
-
-def hunt_bomb():
-    """Auto-fire while Grainbow hunting: the Transmuter from BOMB_EXCESS
-    charges down to BOMB_EXCESS - BOMB_EXCESS_RANGE (owner 2026-12-04), else
-    off."""
-    return bp.hunt_bomb(_last_early, _applied, *excess())
 
 
 def exp_floor_min():
@@ -1339,9 +1048,9 @@ def exp_floor_blocked(floor):
 
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
-    STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
-    while Grainbow hunting. `floor` must be exact (default: the fresh
-    detect_floor reading); `exp_count` defaults to the last read."""
+    STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire.
+    `floor` must be exact (default: the fresh detect_floor reading);
+    `exp_count` defaults to the last read."""
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
@@ -1368,31 +1077,24 @@ class _Unset:
 _UNSET = _Unset()
 
 
-def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=None):
-    """Pause mode BOMB_GRAINBOW_PAUSE_MODE while hunting, else off (owner
-    2026-12-04: never leave a pause mode on unless the bot handles it).
-    Phase 4c: `want` is the drone table's answer (features/policy/drones);
-    without one the legacy rule stands, recorded for the shadow."""
+def _manage_drone_mode(screen, tap, sleep, img, log, want=_UNSET, why=None):
+    """Keep the pause mode off (owner 2026-12-04: never leave a pause mode on
+    unless the bot handles it; the hunting workflow that did went with PR 1 of
+    docs/COMBO_ROWS_PLAN.md). Phase 4c: `want` is the drone table's answer
+    (features/policy/drones); without one the legacy rule stands, "off",
+    recorded for the shadow."""
     from features import drone_pause
-    legacy = _rainbow_pause_mode(hunting)
     if want is _UNSET:
-        want = legacy
+        want = "off"
     last_trace.update(drone=want, drone_because=why)
     if want is None:
         return   # the floor is a guess: leave the pause mode as it is
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
         return
-    if want == "off":
-        from features import catcher
-        if catcher.rainbow_burst(img)[0]:
-            last_trace["drone"] = None
-            log("[GRAINBOW] rainbow floor on screen -> pause mode left on for the Grainbow run")
-            return
     last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
-    log(f"[GRAINBOW] drone pause mode {mode} -> {want} "
-        f"({why or ('grainbow hunting' if hunting else 'not hunting')})"
+    log(f"[DRONE] drone pause mode {mode} -> {want} ({why or 'kept off'})"
         + ("" if ok else " NOT confirmed"))
 
 
@@ -1438,36 +1140,27 @@ def _chain_run_floor():
     return run_floor or deep_floor()
 
 
-def _table_fallback(floor, exact, hunting):
+def _table_fallback(floor, exact):
     """(Chain, pause mode) used only when a decision table raised.
 
     The pre-cutover answers the deleted reverse shadows fed the journal, kept
     so a malformed strategy or belief does not freeze the controls (owner
     review of the 2026-12-13 cleanup, P2): the Chain runs at or above its run
     floor (`_chain_run_floor`) and pauses below it, and the drone pause mode
-    is the rainbow mode while hunting, "off" otherwise and unchanged on a
-    guessed floor. `chain.always_running` wins first, exact or guessed floor,
-    as at base. The tables decide every normal check."""
+    is "off". `chain.always_running` wins first, exact or guessed floor, as at
+    base. The tables decide every normal check."""
     try:
         always = bool(policy.current().chain.always_running)
     except Exception:
         always = False
     if always:
-        return "running", _rainbow_pause_mode(hunting)
+        return "running", "off"
     try:
         deep = (floor >= _chain_run_floor() if floor is not None else None) if exact else None
     except Exception:
         deep = None
-    chain = "running" if deep or hunting else (
-        "paused" if hunting is False and deep is False else None)
-    return chain, _rainbow_pause_mode(hunting)
-
-
-def _rainbow_pause_mode(hunting):
-    """BOMB_GRAINBOW_PAUSE_MODE while hunting, "off" when not, None on a
-    guessed floor (leave the pause mode as it is)."""
-    return None if hunting is None else (
-        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
+    chain = "running" if deep else ("paused" if deep is False else None)
+    return chain, "off"
 
 
 _drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
@@ -1922,10 +1615,7 @@ def _table_cfg():
     """The settings the Chain, drone and mine-hold tables read (facts.live cfg)."""
     from features import beliefs
     return {"veins_last_floor": beliefs.veins_last_floor(star_max_floor()),
-            "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
-            "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
             "destruct_floor": destruct_floor(),
-            "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
             "mine_holds": mine_holds_on(), "mine_holds_min_floor":
                 int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
 
@@ -1943,7 +1633,7 @@ def hold_table_wants(floor, applied="transmuter", assume_ready=False):
     never makes it ready (review, PR #12)."""
     from features.policy import chain as chain_policy, drones as drone_policy, facts
     exact = floor is not None
-    f = facts.live(floor=floor, exact=exact, applied=applied, hunting=grainbow_hunting(floor) if exact else None,
+    f = facts.live(floor=floor, exact=exact, applied=applied,
                    strategy=policy.current(), cfg=_table_cfg(),
                    paused=bool(getattr(state, "automation_paused", False)),
                    target_floor=getattr(state, "target_floor", None), away=False,
@@ -2039,14 +1729,14 @@ def _switch_why(want, floor, counts):
     return f"charges {counts if counts is not None else {want: _last_early.get(want)}}"
 
 
-def off_reason(floor, parked, hunting, resource_bombs, saving):
+def off_reason(floor, parked, resource_bombs, saving):
     """Why auto-fire goes off, for the log: the decision's own reason first
     (the table's row), then the older wording. Reads `last_trace`, not
     `last_decision` (review follow-up 1, m6): during a check that holds the
     previous check's decision until this one replaces it (manage_autofire),
     so only the trace is this check's own."""
     return ((last_trace.get("decision_because") or "")
-            or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
+            or (f"parked on floor {floor}" if parked
                 else "resource bombs disabled" if not resource_bombs else saving))
 
 
@@ -2124,7 +1814,7 @@ _exp_held_logged = 0.0
 PLENTY_HELD_MIN = 300      # owner 2026-12-09: Plenty counts as "not empty" from 300 charges
 
 
-def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min,
                farming, vein_farm):
     """The observations the legacy chain's reverse shadow decides on (phase
     3c). Peek only: reads this module's memory, the strategy record and the
@@ -2147,7 +1837,7 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         parked=bool(getattr(state, "star_floor_active", False)), parked_floor=_parked_floor,
         parked_final=bool(_parked_final), world1_done=bool(_world1_done), world2=world2,
         farming=farming, vein_farm=vein_farm,
-        target_ore=bool(getattr(state, "target_ore", False)), hunting=hunting,
+        target_ore=bool(getattr(state, "target_ore", False)),
         saving=saving, held=held, delve=delve, ex=ex, ex_range=ex_range,
         stocks_start=int(getattr(s, "BOMB_EXCESS_START", ex_range) or 0),
         hold_running=hold_running(),
@@ -2169,7 +1859,7 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         # owner 2026-12-13: PLENTY_FIRST, read at call time, only where the order ranks Plenty
         plenty_first=(str(getattr(s, "PLENTY_FIRST", "off")).strip().lower() == "on"
                       and _ranks_plenty(record)),
-        farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
+        strategy=record)
 
 
 def _ranks_plenty(record):
@@ -2180,7 +1870,7 @@ def _ranks_plenty(record):
         return False
 
 
-def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min,
                 farming, vein_farm):
     """(bomb, reasons) of the legacy chain on this check's observations, and
     the same in `last_trace` as `legacy_bomb` / `legacy_because` (phase 3c:
@@ -2189,7 +1879,7 @@ def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource
     try:
         from features.policy import legacy_autofire
         obs = legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min,
-                         hunting, farming, vein_farm)
+                         farming, vein_farm)
         bomb, reasons = legacy_autofire.decide(obs)
         resolved = legacy_autofire.actuated(obs, bomb)
         if resolved != bomb:
@@ -2247,11 +1937,9 @@ def claim_auto_floor():
 
 def _settle_suits(screen, tap, sleep, log, p):
     """Phase 4d suits: the protocol row for the bomb in the slot once the
-    check is done (`_applied`; a check that made no decision, such as a farm
-    pulse, keeps the slot it read). The Grainbow run owns the suits while
-    hunting (its golden clear row acts there, urgent), and a paused bot
-    changes nothing. Returns "suit swap left the mine" when a failed visit
-    left the Drones menu open, else ""."""
+    check is done (`_applied`; a check that made no decision keeps the slot it
+    read), and a paused bot changes nothing. Returns "suit swap left the mine"
+    when a failed visit left the Drones menu open, else ""."""
     from features import drone_suits
     from features.policy import drones as drone_policy, facts
     applied = _applied if p["decided"] else p["applied"]
@@ -2260,7 +1948,7 @@ def _settle_suits(screen, tap, sleep, log, p):
     # floor actuator keeps (state.star_floor_active).
     decision = last_decision[0] if last_decision else None
     activity = str(getattr(decision, "activity", None) or "climb")
-    suit_facts = facts.live(floor=p["floor"], exact=p["exact"], applied=applied, hunting=p["hunting"],
+    suit_facts = facts.live(floor=p["floor"], exact=p["exact"], applied=applied,
                             activity=activity, parked=bool(getattr(state, "star_floor_active", False)),
                             strategy=policy.current(), cfg=p["cfg"],
                             paused=bool(getattr(state, "automation_paused", False)),
@@ -2277,13 +1965,13 @@ def _settle_suits(screen, tap, sleep, log, p):
                       suit_actuate=drone_suits.protocol_actuate_enabled(),
                       suit_switch=drone_suits.switch_enabled(),
                       suit_interim=drone_suits.interim_pair(applied))
-    if suit_want and p["hunting"] is not True and not getattr(state, "automation_paused", False):
+    if suit_want and not getattr(state, "automation_paused", False):
         # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
         # is off, when the interim is the one acting) and opens no menu then.
         # This is the ONE suit decision per auto-fire check (audit B2): the
         # call holds the floor and the hold fact, so guard 1 (a guessed
-        # floor keeps the suits) is honoured. `urgent` is the golden clear (no
-        # hold). `force` is the prestige's forced bomb: a forced step never
+        # floor keeps the suits) is honoured. `urgent` is a row that admits no
+        # hold. `force` is the prestige's forced bomb: a forced step never
         # opens the Drones menu, whatever the strategy's prestige rule says.
         rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
                                  blocked=("prestige" if p["force"] or prestige_runs() else ""))
@@ -2372,10 +2060,9 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     if panel:
         from features import drone_pause
         from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
-        hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
         table_cfg = _table_cfg()
         try:
-            table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
+            table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied,
                                      strategy=policy.current(), cfg=table_cfg,
                                      paused=bool(getattr(state, "automation_paused", False)),
                                      target_floor=getattr(state, "target_floor", None),
@@ -2396,10 +2083,9 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             # break the floor check: keep the pre-cutover answers rather than
             # freezing the controls (owner review of the 2026-12-13 cleanup,
             # P2). The Chain keeps the run-floor rule from the strategy and the
-            # pause mode is forced off (or to the rainbow mode while hunting);
-            # the right toggle is left as it is.
+            # pause mode is forced off; the right toggle is left as it is.
             reason = f"table error: {type(exc).__name__}: {exc}"
-            fallback_chain, fallback_drone = _table_fallback(floor, exact, hunting)
+            fallback_chain, fallback_drone = _table_fallback(floor, exact)
             chain_want, chain_why = fallback_chain, reason
             pause_want, pause_why = fallback_drone, reason
             right_want, right_why = None, reason
@@ -2407,7 +2093,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             state.mine_holds_allowed = None
             state.mine_holds_floor = None
             last_trace["table_error"] = reason
-        last_trace.update(chain=chain_want, hunting=hunting,
+        last_trace.update(chain=chain_want,
                           chain_table=chain_want, chain_because=chain_why,
                           drone_table=pause_want, drone_because=pause_why,
                           toggles=fixed, toggles_because=fixed_why,
@@ -2419,7 +2105,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         fresh = screen()
         _note_drones(fresh)
         _note_chain(fresh)
-        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log,
+        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, log,
                            want=pause_want, why=pause_why)
         if _chain_held and not _hand_pressing():
             # a Chain the inverted hold paused, not put back when it stopped
@@ -2446,13 +2132,13 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         # claimed Mega) or a restart (memory empty) must not drive the
         # hysteresis, nor be re-applied on a guessed floor (2026-12-05: Exp
         # re-applied over an observed Founders). None: slot icon unsure.
-        if seen is not None and seen != _applied and _applied != "pulse":
+        if seen is not None and seen != _applied:
             if _applied is not None:
                 log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
             _applied = seen
         # Phase 4d suits: settled by manage_autofire after the bomb decision
         # (owner 2026-12-18), from these inputs and the slot the check ends with.
-        _suit_pending = {"floor": floor, "exact": bool(exact), "hunting": hunting, "cfg": table_cfg,
+        _suit_pending = {"floor": floor, "exact": bool(exact), "cfg": table_cfg,
                          "hold_mode": hold_fact(exact, force), "force": force,
                          "applied": _applied, "decided": False}
     if exp_count is not None:
@@ -2475,23 +2161,13 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
     vein_farm = bool(farming and getattr(state, "target_veins", ""))
-    if farming and getattr(s, "BOMB_FARM_PULSE", False) and not vein_farm:
-        # Targeted upgrade (features/targets.py): one Transmuter (bars) and
-        # one Plenty (ores) per check instead of continuous auto-fire. This is
-        # an actuation pattern, not a bomb decision; the table's farm row says
-        # which bomb auto-fire would hold otherwise.
-        if _applied == "pulse":
-            _applied = None
-        last_trace["autofire"] = "pulse"
-        return farm_pulse(screen, tap, sleep, log, farming)
-    hunting = grainbow_hunting()
     if exp_count is not None:
         _last_exp_count = exp_count
     # Phase 3c: the legacy chain runs as the reverse shadow on this check's
     # own observations (journaled as `legacy_bomb`), then the arbiter's table
     # decides. No bomb decision (a table error or an unreadable state) leaves
     # the slot exactly as it is.
-    legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+    legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min,
                 farming, vein_farm)
     want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
     if _suit_pending is not None:
@@ -2527,7 +2203,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                 gone = img is not None and not _found(_gray(img), AF_STOP, AF_ROI, 0.85)["found"]
                 if img is None or not (off or gone):
                     return _settled("switch off not confirmed")
-                why = off_reason(floor, parked, hunting, resource_bombs, saving)
+                why = off_reason(floor, parked, resource_bombs, saving)
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
             return _settled("switched off" if stop["found"] else "already off")
@@ -2605,91 +2281,6 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                 if m["found"]:
                     tap(m["cx"], m["cy"])
                     _wait_template(screen, sleep, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.4)
-
-
-def farm_pulse(screen, tap, sleep, log, farming, force=False):
-    """While farming a target: keep the game's auto-fire off and, at most
-    every FARM_PULSE_EVERY_S, fire one Transmuter and one Plenty by switching
-    auto-fire on for FARM_PULSE_ON_S each (the slot follows the selected
-    bomb while auto-fire is off). `force` fires now (Grainbow: a paused
-    Golden Rainbow floor); `farming` is only used in the log. Returns a
-    short result. Its repeated auto-fire toggles are excluded from the
-    stuck guard's counts (scope "farm_pulse")."""
-    with stuck_guard.scope("farm_pulse"):
-        return _farm_pulse(screen, tap, sleep, log, farming, force)
-
-
-def _farm_pulse(screen, tap, sleep, log, farming, force):
-    global _applied, _last_pulse
-    img = screen()
-    if img is None:
-        return "no screenshot"
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    due = force or time.time() - _last_pulse >= FARM_PULSE_EVERY_S
-    stop = _found(gray, AF_STOP, AF_ROI, 0.85)
-    if not due and not stop["found"]:
-        return "farm pulse not due"
-    opened = False
-    closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
-    if closed["found"]:
-        tap(closed["cx"], closed["cy"])
-        img, _ = _wait_template(screen, sleep, EXP_BOMB, BOMB_ROI, 1.0)
-        opened = True
-    try:
-        img = img if opened else screen()
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
-        if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
-            return "bomb panel not visible"
-        if not _auto_fire_off(screen, tap, sleep):
-            return "auto-fire switch off not confirmed"
-        _applied = "pulse"
-        if not due:
-            return "auto-fire switched off (farm pulse mode)"
-        counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
-        fired = []
-        for name in ("transmuter", "plenty"):
-            if counts[name] == 0:
-                continue
-            tap(*AF_BOMBS[name])
-            img, _ = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.6)
-            auto = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_AUTO, AF_ROI, 0.85) if img is not None else None
-            if not auto or not auto["found"]:
-                continue
-            tap(auto["cx"], auto["cy"])
-            sleep(FARM_PULSE_ON_S)
-            if not _auto_fire_off(screen, tap, sleep):
-                log(f"[FLOORS] farm pulse: auto-fire did not switch off after {AF_NAMES[name]}")
-                return "auto-fire switch off not confirmed"
-            fired.append(name)
-        _last_pulse = time.time()
-        if fired:
-            log(f"[FLOORS] farm pulse: {' + '.join(AF_NAMES[n] for n in fired)} fired once "
-                f"(floor {farming}, charges before {counts})")
-        return f"farm pulse: {', '.join(fired) or 'no charges'}"
-    finally:
-        if opened:
-            img = screen()
-            if img is not None:
-                m = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
-                if m["found"]:
-                    tap(m["cx"], m["cy"])
-                    _wait_template(screen, sleep, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.4)
-
-
-def _auto_fire_off(screen, tap, sleep):
-    """Tap Stop while it shows (up to twice); True once auto-fire is off."""
-    for _ in range(3):
-        img = screen()
-        if img is None:
-            return False
-        stop = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)
-        if not stop["found"]:
-            return True
-        tap(stop["cx"], stop["cy"])
-        _img, off = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.7)
-        if off:
-            return True
-    return False
 
 
 def _floor_select_closed(frame):
@@ -3160,21 +2751,12 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     after the last look. Returns the floors read, or None when the panel did
     not open; the remembered list is left untouched on a failed read.
 
-    The old star step checked the mine HUD and skipped a possibly
-    drone-paused rainbow (Grainbow) floor before it opened the panel. Keep
-    both guards here because `_open_panel` taps PANEL_BUTTON before it can
-    validate the title: off the mine, or on a Grainbow floor, any tap could
-    open the wrong screen or end the pause before the Grainbow marks.
+    The mine HUD guard stays because `_open_panel` taps PANEL_BUTTON before
+    it can validate the title: off the mine any tap could open the wrong
+    screen. The paused-rainbow skip that used to precede it went with Grainbow
+    hunting (PR 1 of docs/COMBO_ROWS_PLAN.md): the pause mode is kept off.
     """
     global _sign_looked
-    try:
-        from features import catcher, drone_pause
-        if drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0:
-            if log:
-                log("[FLOORS] star floor panel skip (paused rainbow floor)")
-            return None
-    except Exception:
-        pass
     img = screen()
     if img is None:
         if log:

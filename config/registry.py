@@ -79,7 +79,7 @@ _STOCKS_NOTE = ('<b>Stock levels</b> (Tuning, design 4): the owner\'s "we have e
                 'count (e.g. <code>veinmorph=2500,plenty=1500</code>); empty uses the general count. '
                 'Saved changes apply at once.')
 
-_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation and the destructive / Grainbow / deep-run rules. '
+_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation and the destructive / deep-run rules. '
               'The "we have excess" count and its thresholds are under <b>Bomb stock levels</b>. '
               'Saved changes apply at once.')
 
@@ -225,15 +225,6 @@ LOOTBUG_REWARDS = (
 #   entirely. Both are on the Home card "Run settings" (QUICK), the toggle and the
 #   floor together; `features.floors.destruct_floor()` is the one place that resolves
 #   them, and returns DESTRUCT_OFF while the switch is off.
-# - BOMB_GRAINBOW_* (owner 2026-12-04), active while the "Grainbow" workflow is on: up
-#   to MAX_FLOOR auto-fire stays off (it cannot stop in time for a Golden Rainbow floor)
-#   and the drone pause mode is set to PAUSE_MODE; a frozen rainbow floor (at most
-#   FROZEN_PX changed px between frames) gets one Transmuter + one Plenty. Deeper, or
-#   with the workflow off: pause mode off.
-# - BOMB_FARM_PULSE (owner 2026-12-04: off): while a target farms, True = the farm pulse
-#   (auto-fire on 0.6 s per bomb, one charge each, every 50 s); False = the Transmuter
-#   (else Plenty) on plain auto-fire. A pulse belongs in a Grainbow workflow if anywhere,
-#   and should then use the single Fire button.
 # Order is the dashboard order and the API key order (same as the old hand-written dicts).
 SETTINGS = (
     # Account tier: the one progress fact the bot must be told.
@@ -263,9 +254,6 @@ SETTINGS = (
     _b("BOMB_EXCESS_CLEAR", False, "bool",
        'on: a bomb_count_gt condition with no value uses the excess count; off (default): it does not fire. '
        'The built-in bomb rotation passes value "excess" for Chain, Infinity, Basic and Mega and ignores this switch'),
-    _b("BOMB_FARM_PULSE", False, "bool",
-       'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s '
-       '(auto-fire on for 0.6 s each); off (default) = Transmuter (else Plenty) on plain auto-fire'),
     _b("BOMB_DESTRUCT_ON", True, "bool",
        'on (default): from BOMB_DESTRUCT_FLOOR Mega / Infinity replace the resource bombs on auto-fire; '
        'off: depth never switches away from the Exp Bomb or Plenty/Transmuter, however deep the run goes'),
@@ -278,17 +266,6 @@ SETTINGS = (
        'Mega/Infinity count as empty below this many charges; when both are, the Founders bomb goes on '
        'auto-fire (back to Mega/Infinity from 3x this)',
        min=0, max=100000),
-    _b("BOMB_GRAINBOW_MAX_FLOOR", 30, "int",
-       'Grainbow hunting (workflow "Grainbow" on): up to this floor auto-fire stays off and the drone '
-       'pause mode is on, so Golden Rainbow floors wait for one Transmuter + one Plenty',
-       min=1, max=100000),
-    _b("BOMB_GRAINBOW_PAUSE_MODE", "grainbow", "choice",
-       'drone pause mode while hunting: grainbow (Golden Rainbow floors), rainbow (every Rainbow floor) or golden',
-       choices=("grainbow", "rainbow", "golden")),
-    _b("BOMB_GRAINBOW_FROZEN_PX", 150, "int",
-       'a rainbow floor counts as paused when at most this many pixels change between frames '
-       '(paused: 0-150, drones running: 443+)',
-       min=0, max=1000000),
     # Owner 2026-12-11: a forgotten pause (61 min) cost a run; resume after this long.
     Setting("AUTO_RESUME_PAUSE_MIN", "operation", 15, "int",
             hint='"Pause after current" ends by itself after this many minutes (0: never)',
@@ -315,8 +292,8 @@ SETTINGS = (
     # Owner 2026-12-11: the Elixir drone's 3x Experience buff -> Exp Bomb on auto-fire.
     Setting("EXP_BUFF_AUTOFIRE", "prestige", True, "bool",
             hint='on (default): while the 3x Experience buff shows, the Exp Bomb goes on auto-fire whenever it '
-                 'has charges, over every other choice, except a target farming its floor, Grainbow hunting, '
-                 'and floors from BOMB_DESTRUCT_FLOOR outside prestige runs unless Exp is in excess'),
+                 'has charges, over every other choice, except a target farming its floor and floors from '
+                 'BOMB_DESTRUCT_FLOOR outside prestige runs unless Exp is in excess'),
     # Owner 2026-12-09: Exp Gain (World 2 row, x(1 + 0.15 L) on all XP) first; 24 is the owner value.
     Setting("EXP_GAIN_TARGET", "prestige", 0, "int",
             hint='0: off. Otherwise, from the first World 2 floor until the Experience Gain upgrade reaches '
@@ -355,12 +332,11 @@ SETTINGS = (
             hint='0: no minimum. Otherwise the Veinmorpher Bomb goes on auto-fire below this floor only '
                  'while in excess (stocks.excess); 31: Cloud, 37: Atomic. A target farming its veins is not limited',
             min=0, max=1000),
-    # Owner 2026-12-06: Exp charges in excess may fire while star hunting (Grainbow
-    # hunting or not) from this floor; raise it as deeper floors become the norm.
+    # Owner 2026-12-06: Exp charges in excess may fire while star hunting from
+    # this floor; raise it as deeper floors become the norm.
     Setting("STAR_EXP_MIN_FLOOR", "stars", 25, "int",
-            hint='parked on a star floor from this floor: the Exp Bomb goes on auto-fire while its stock is '
-                 'at the excess count (stocks.excess, down to stocks.excess - stocks.band), also while Grainbow hunting '
-                 '(instead of the Transmuter). 0 = never',
+            hint='not in use: the bomb choice does not read this value; on a star floor the Exp Bomb is '
+                 'chosen like any other bomb, from the park order and the excess count',
             min=0, max=1000),
     # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
     # LIVE: with SUIT_PROTOCOL_ACTUATE (Tuning) off this is the only suit
@@ -430,9 +406,8 @@ SETTINGS = (
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "mine_holds", "off", "choice",
-            hint='on: hold the mine field in the background on floors past the Grainbow range and from the '
-                 'destruct floor, whenever nothing else needs the game; a resource bomb replaces Mega / '
-                 'Infinity there while its stock lasts',
+            hint='on: hold the mine field in the background from the destruct floor, whenever nothing else '
+                 'needs the game; a resource bomb replaces Mega / Infinity there while its stock lasts',
             choices=("off", "on")),
     Setting("DEEP_HOLD_FLOOR", "mine_holds", 0, "int",
             hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
@@ -440,9 +415,8 @@ SETTINGS = (
                  'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
             min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "mine_holds", 0, "int",
-            hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
-                 'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
-                 'blocks while Grainbow hunts',
+            hint='0: mine holds from the destruct floor (BOMB_DESTRUCT_FLOOR). Otherwise from this floor on '
+                 '(55: the "Ultra crit+ only" floors)',
             min=0, max=1000),
     Setting("MINE_HOLDS_MS", "mine_holds", 500, "int",
             hint='length of one hold; another feature waits at most this long for the screen',
@@ -457,10 +431,10 @@ SETTINGS = (
     Setting("TRANSMUTE_HOLD", "transmute_hold", "off", "choice",
             hint='master switch (off: no hold anywhere). With TRANSMUTE_HOLD_BANDS set, any other value only '
                  'means "on" and the bands pick the mode per floor; with no bands this mode applies from '
-                 'TRANSMUTE_HOLD_MIN_FLOOR. Where the bomb policy picks either resource bomb (both stocked, '
-                 'not Grainbow hunting): long / pulse / alternate = Bomb of Plenty on auto-fire and the '
-                 'Transmuter fired in the panel\'s slow mode (long = hold Fire until anything else needs the '
-                 'screen; pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold '
+                 'TRANSMUTE_HOLD_MIN_FLOOR. Where the bomb policy picks either resource bomb (both stocked): '
+                 'pulse / alternate = Bomb of Plenty on auto-fire and the '
+                 'Transmuter fired in the panel\'s slow mode (pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; '
+                 'alternate = tap Fire, then hold '
                  'the mine field TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS); transmute+pulse '
                  '(was "inverted") = the Transmuter on auto-fire and TRANSMUTE_HOLD_HAND_BOMB pulsed in slow '
                  'mode every TRANSMUTE_HOLD_HAND_EVERY_MS (low floors; drones and Chain stay paused there); '
@@ -641,10 +615,10 @@ SETTINGS = (
     # section 1) keeps the live bot's interim pair switcher authoritative until
     # the coordinator has watched this one journal the same pairs.
     Setting("SUIT_PROTOCOL_ACTUATE", "tuning", False, "bool",
-            hint='off (default): the suit protocol decides and is journaled (suit_table / suit_urgent / '
-                 'suit_because / suit_status) but the Drones menu is never opened, golden clear '
-                 'included; on: the actuator wears the protocol pair (75 s hold, 120 s between '
-                 'attempts, 30 min back-off). Rollback: off'),
+           hint='off (default): the suit protocol decides and is journaled (suit_table / suit_urgent / '
+                'suit_because / suit_status) but the Drones menu is never opened; on: the actuator '
+                'wears the protocol pair (75 s hold, 120 s between attempts, 30 min back-off). '
+                'Rollback: off'),
 ) + tuple(
     Setting(key, "lootbug_rewards", "ignore", "choice", hint=name,
             choices=("ignore", "check", "uncheck"))
@@ -659,9 +633,8 @@ SETTINGS = (
 LIVE_KEYS = frozenset({
     "veins_unlocked_to",
     "stocks.excess", "stocks.start", "stocks.band", "stocks.excess_overrides",
-    "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
-    "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
-    "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX",
+    "BOMB_EXCESS_CLEAR",
+    "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN",
     "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
     "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR",

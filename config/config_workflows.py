@@ -24,11 +24,12 @@ WF dict shape:
                                  for tiny defensive WFs (e.g. close-popup-if-
                                  visible). Does NOT preempt another running WF.
         "yield_urgent":          end the run before its next step while an urgent
-                                 trigger (e.g. grainbow_fire) is queued (bool,
-                                 default False); only for workflows whose
-                                 remaining steps may be skipped or repeated
-                                 (owner 2026-12-05: the bomb rotation gives way
-                                 to Grainbow). A queued feature or manual run
+                                 trigger is queued (bool, default False); only
+                                 for workflows whose remaining steps may be
+                                 skipped or repeated (owner 2026-12-05: the
+                                 bomb rotation gave way to the Grainbow run,
+                                 removed in PR 1 of docs/COMBO_ROWS_PLAN.md).
+                                 A queued feature or manual run
                                  starts again from step 1 after the urgent one,
                                  at most twice; a timer or watcher run's next
                                  run does the rest. Do not set it on a workflow
@@ -1132,7 +1133,7 @@ WORKFLOWS = {
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
             dict(_AUTOFIRE_STEP),
             # 2026-12-04: a Floor Select read when the tracked floor has been unknown or stale for 60 s
-            # (features/detect_floor.py; skipped on a possibly drone-paused rainbow floor)
+            # (features/detect_floor.py)
             {'type': 'floor_confirm', 'min_stale_s': 60},
         ],
     },
@@ -1149,7 +1150,7 @@ WORKFLOWS = {
     },
     'bomb_basic_rotation_all': {
         'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
-        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
+        'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': True,
         'triggers': [{'every_s': 600}],
         'log_level': None,
@@ -1176,7 +1177,7 @@ WORKFLOWS = {
     },
     'bomb_rotation_fire': {
         'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain and Basic when above the excess count (settings BOMB_EXCESS; Chain owner 2026-12-06, after D20 since 2026-12-08; Basic owner 2026-12-15) (owner 2026-12-03: less lock time, the next run takes the rest). Mega and Infinity were in the rotation from 2026-12-11 / 2026-12-15 and left it on owner 2026-12-27; the floor manager still auto-fires them from BOMB_DESTRUCT_FLOOR upward',
-        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
+        'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': False,
         'triggers': [],
         'log_level': None,
@@ -1218,23 +1219,9 @@ WORKFLOWS = {
              'label': 'after_bombs'},
         ],
     },
-    'grainbow_fire': {
-        'description': 'Grainbow hunting on cheap floors (owner 2026-12-04; switch on to hunt): up to BOMB_GRAINBOW_MAX_FLOOR the floor manager keeps auto-fire off and the drone pause mode on (BOMB_GRAINBOW_PAUSE_MODE). The stars watcher queues this run when a rainbow floor stays frozen (drones paused): Transmuter 0.6 s, Plenty 0.6 s (auto-fire, never Fire All), then only while the rainbow stays: Infinity on auto-fire + alternating centre holds until it is gone; after 60 s the pause mode goes off for 3 min. Every instance is logged ([GRAINBOW], metric grainbow). Game option "Make Transmuter Bomb Do No Damage" should be on.',
-        'enabled_default': False,
-        'triggers': [{'every_s': 600}],
-        'log_level': 'TXT',
-        'log_level_busy': None,
-        'log_level_step': 'TXT',
-        'name': 'Grainbow: hunt on cheap floors',
-        'order': 14,
-        'steps': [
-            _close_menu('close a menu left open (it hides the bomb panel)'),
-            {'type': 'grainbow'},
-        ],
-    },
     'bomb_spend_cherry': {
         'description': 'Fire All Battery bombs to spend free Cherry charges (queued by the transmute hold when the panel counts turn green, owner 2026-12-19; by Founders until 2026-12-14); opens and closes the bomb panel only when it was closed',
-        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
+        'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': False,
         'triggers': [],
         'log_level': None,
@@ -1299,7 +1286,7 @@ WORKFLOWS = {
     },
     'bomb_gem_chain': {
         'description': 'Helper: Fire All on Battery, Gem, Cherry, Battery again and D20 in that order (owner 2026-12-04: the free bombs from the Cherry go to the Battery)',
-        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
+        'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': False,
         'triggers': [],
         'log_level': None,
@@ -2371,6 +2358,58 @@ def _retire_target_steps(data):
                           "listed in config/build_targets.json (docs/BUILD_TARGETS.md)", RuntimeWarning)
 
 
+RETIRED_STEPS = ("grainbow", "farm_pulse")
+# Workflows that went with Grainbow hunting: a `call_workflow` or
+# `trigger_workflow` step that names one is dropped too, or validation would
+# reject the whole collection ("unknown workflow") and load the defaults.
+# No other field names a workflow: a trigger holds a watcher name or `every_s`
+# (`check_watcher_names` checks watchers), a condition holds a leaf kind
+# (config/validation.CONDITION_LEAF_KINDS), `order` is a number, and a
+# `temp/workflow_auto.json` entry for a removed slug is inert (features/workflows
+# reads that map only by the slug of a workflow it has).
+RETIRED_WORKFLOWS = ("grainbow_fire",)
+_NAME_FIELD = {"call_workflow": "target", "trigger_workflow": "target"}
+
+
+def _drop_retired_steps(steps, types=RETIRED_STEPS, workflows=RETIRED_WORKFLOWS):
+    """(steps without the retired `types` or naming a retired `workflows` slug,
+    how many were dropped). Disabled steps are dropped too; an `if` step stays
+    and its branches, else_steps are searched too."""
+    out, dropped = [], 0
+    for step in steps if isinstance(steps, list) else []:
+        if isinstance(step, dict):
+            if step.get("type") in types:
+                dropped += 1
+                continue
+            field = _NAME_FIELD.get(step.get("type"))
+            if field and step.get(field) in workflows:
+                dropped += 1
+                continue
+            if step.get("type") == "if":
+                for holder, key in [(b, "steps") for b in step.get("branches") or [] if isinstance(b, dict)] \
+                        + [(step, "else_steps")]:
+                    if holder.get(key):
+                        holder[key], n = _drop_retired_steps(holder[key], types, workflows)
+                        dropped += n
+        out.append(step)
+    return out, dropped
+
+
+def _retire_grainbow_steps(data):
+    """The `grainbow` and `farm_pulse` steps, and steps that call the removed
+    `grainbow_fire` workflow, went with Grainbow hunting and the farm pulse
+    (docs/COMBO_ROWS_PLAN.md PR 1). A saved workflow that still has one loses
+    only that step; everything else stays as saved."""
+    for slug, workflow in data.items():
+        if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
+            continue
+        workflow["steps"], dropped = _drop_retired_steps(workflow["steps"])
+        if dropped:
+            warnings.warn(f"workflow {slug}: {dropped} grainbow/farm_pulse step(s) dropped; "
+                          "Grainbow hunting and the farm pulse were removed "
+                          "(docs/COMBO_ROWS_PLAN.md PR 1)", RuntimeWarning)
+
+
 def check_watcher_names(data):
     """The engine checks watcher trigger names against the watch list table."""
     from features import watch_list
@@ -2402,6 +2441,10 @@ def load_workflow_definitions():
                     restored.append(slug)
             _retire_target_steps(data)
             data.pop("catch_stars", None)   # removed 2026-12-23: features/stars.py does this
+            _retire_grainbow_steps(data)
+            if data.pop("grainbow_fire", None) is not None:
+                warnings.warn("workflow grainbow_fire: removed with Grainbow hunting "
+                              "(docs/COMBO_ROWS_PLAN.md PR 1)", RuntimeWarning)
             for slug, workflow in data.items():
                 if not isinstance(workflow, dict):
                     continue

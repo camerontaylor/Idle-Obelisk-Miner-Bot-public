@@ -11,6 +11,139 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 1 review fixes: a collection naming the removed workflow loads, copy and docs tell the truth
+
+- Problem (independent check of PR #245): a saved workflow with a
+  `call_workflow` or `trigger_workflow` step that names `grainbow_fire` failed
+  validation (`unknown workflow`), so the loader fell back to the built-in
+  defaults and the owner lost every edit in `user_workflows.json`. Hint and
+  label texts, and some docs, still described the removed hunt, the farm pulse
+  and the golden clear as current; `tools/arbiter_journal.py --ready` still
+  asked for a Grainbow event that can never come again.
+- Change (migration, commit `config/workflows`): `_drop_retired_steps` also
+  drops a `call_workflow` / `trigger_workflow` step whose target is in
+  `RETIRED_WORKFLOWS` (`grainbow_fire`), at any depth (through `if` branches
+  and `else_steps`) and when disabled; the rest of the collection loads, with
+  one warning per workflow. Ruled out, no code needed: triggers hold a watcher
+  name or `every_s`, conditions hold a leaf kind (`CONDITION_LEAF_KINDS`),
+  `order` is a number, and a `temp/workflow_auto.json` entry for a removed slug
+  is inert (`features/workflows.py` reads that map only by the slug of a
+  workflow it has).
+- Change (copy): `config/registry.py` hints for `EXP_BUFF_AUTOFIRE`,
+  `STAR_EXP_MIN_FLOOR` (now marked not in use: nothing reads it since the star
+  hunting rule went), `MINE_HOLDS`, `MINE_HOLDS_MIN_FLOOR`, `TRANSMUTE_HOLD`
+  (also dropped the retired `long` mode) and `_BOMB_NOTE`;
+  `config/strategies.py` `drones.switching` and the `el_bear_plus` note no
+  longer mention a golden clear.
+- Change (docs): `PROJECT_CONTEXT.md` presets list without `farm`, activity
+  order without `rainbow` (eight, not nine), the suit rows without the
+  golden-clear row, the drone guards (`switching` off, guessed floor, no rows)
+  and the `urgent` note; `INVERTED_HOLD.md` gets one banner at the top saying
+  the Grainbow mentions are historical; `DEVELOPMENT_NOTES.md` puts the four
+  remaining present-tense claims in the past tense and keeps the measured
+  facts.
+- Change (tool): `tools/arbiter_journal.py --ready` no longer lists a Grainbow
+  event (`EVENTS`, `LOG_EVENTS`, `journal_events`); an old record's `rainbow`
+  claim and old `[GRAINBOW]` log lines still read without error.
+- Change (comments only in `features/`): `arbiter.py` `suit_urgent`,
+  `drone_suits.py` module docstring and `settle` docstring;
+  `config/config_workflows.py` `floor_confirm` note. The `urgent` argument and
+  `suit_urgent` stay for the other branch.
+- Verified: `test_config_safety` (25 OK, including a new collection with
+  owner edits, a disabled call and calls inside `if` branches and `else_steps`),
+  `test_registry`, `test_workflow_safety` and `test_workflow_engine` with
+  `PYTHONPATH=tests`, `test_settings_migration`, `test_strategy_api`,
+  `test_strategy_store`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_policy_journal`, `test_star_parity`, `test_drone_pause` and
+  `test_veinmorph`, 384 tests in three parallel runs, all OK.
+- Not verified: the live bot's own `user_workflows.json` (not in git); no
+  restart or deploy from this branch.
+
+### Grainbow hunting, the farm pulse and the rainbow hold are gone from the runtime (PR 1, runtime side)
+
+- Problem: the other half of the PR 1 entry below. The policy side already
+  stopped deciding anything for Grainbow; the runtime still had the hunting
+  hooks, the `grainbow_fire` workflow and its two steps, the star stream's
+  rainbow hold, the drone pause modes, the report section and the dashboard
+  entries.
+- Change (`features/floors.py`): the Grainbow block (`GRAINBOW_WORKFLOW`...
+  `AF_BUTTON`, `_rainbow_gone`... `exp_floor_min()`, `_rainbow_pause_mode`,
+  `farm_pulse` and its constants), `_manage_drone_mode` is now always "off"
+  (no rainbow skip; it logs `[DRONE]`), `_table_fallback` and `_table_cfg`
+  lost the hunting keys, `off_reason` takes four arguments, `legacy_obs` and
+  `legacy_bomb` lost `hunting`/`farm_pulse`, `_settle_suits`,
+  `_manage_autofire` (including its `_applied != "pulse"` branch) and
+  `_suit_pending` no longer hunt, and `refresh_sign_floors` no longer skips
+  while a rainbow floor is up. `last_decision` is set on every table check.
+- Change (the hold and the hurry): `features/action_hold.py` is deleted (only
+  the star stream's rainbow hold used it), with its `expire()` calls in
+  `features/workflows.py` and `features/watch_loop.py`; the workflow lock is
+  taken in one line without the reserved branch; `watch_loop.hurry()` and
+  `_hurry_evt` are gone.
+- Change (the rest): `bomb_policy.hunt_bomb` and `hunting`;
+  `facts.live(..., hunting, golden_clear)`; `legacy_autofire.Obs.hunting` and
+  `.farm_pulse`; `lootbug._grainbow_floor` and the `rainbow_paused` outcome (and
+  its allowed return in `_step_buy_lootbug`); the paused-rainbow guard in
+  `_step_floor_confirm`; `catcher.field_motion` and `catcher.paused_rainbow`;
+  `drone_pause`'s `[GRAINBOW]` log prefix is now `[DRONE]` (the game's four mode
+  names stay); `stuck_guard.EXCLUDED_SCOPES` lost `grainbow` and `farm_pulse`;
+  the report section with `report.py`, `tools/report.py` and
+  `dashboard-report.js`; the `grainbow_fire` workflow with its `grainbow` and
+  `farm_pulse` steps in `config/config_workflows.py`, the step executors in
+  `features/workflows.py` and the editor's step options.
+- Migration: `config/config_workflows.py` drops a saved `grainbow_fire`
+  workflow and any `grainbow`/`farm_pulse` step (recursively inside `if`
+  branches and `else_steps`) with one `RuntimeWarning` each; the rest of the
+  saved file loads. The four `bombs` settings (`BOMB_GRAINBOW_*`) and
+  `floors.GRAINBOW_CHAIN_SUIT*` stay retired (`test_settings_migration`).
+- Verified: 1748 Python tests OK in three parallel groups (the policy group
+  plus `test_star_parity`, `test_drone_pause`, `test_stars`, `test_floor_actuator`,
+  `test_detect_floor`, `test_autoplay`, `test_targets`, `test_lootbug`,
+  `test_stuck_guard`, `test_mine_holds`, `test_workflow_engine`,
+  `test_workflow_safety`, `test_registry`, `test_settings_migration`,
+  `test_settings_patch_api`, `test_report`, `test_watch_list`, `test_ui_nav`,
+  `test_prestige_safety`, `test_config_safety` and the hold/policy files) and
+  139 JavaScript tests (`node --test tests/*.cjs`). New tests: a saved
+  `grainbow_fire` step and workflow are dropped and the rest loads
+  (`test_config_safety`), and a target and a deep check through
+  `floors.manage_autofire` publish a decision, with the Transmuter hand on
+  `deep` (`test_arbiter_cutover.GrainbowGoneCutoverTest`).
+- Not verified: the live hour the plan asks for; only the simulated tests
+  cover the removal.
+
+### Grainbow hunting and the farm pulse are gone from the policy (PR 1, policy side)
+
+- Problem: `docs/COMBO_ROWS_PLAN.md` (owner 2026-12-27) replaces the suit
+  protocols and the bomb rules with one editable row per situation, and its
+  PR 1 deletes what no row will ever ask for first: Grainbow hunting, the
+  farm pulse, the `farm` preset and the golden-clear suit path.
+- Change (commit `f29a4ef`, branch `feat/combo-1-remove`): the policy half.
+  The `rainbow` activity claim and its `ACTIVITY_ORDER` entry; the hunting
+  rows in `autofire.py`, `chain.py`, `drones.py`, `guards.py` and
+  `mine_holds.py`; the golden-clear suit row with `drones.chain_clear`; the
+  `hunting` and `golden_clear` facts; `grainbow_release_until`,
+  `rainbow_lasting_s` and the Grainbow cfg keys in `features/beliefs.py`;
+  the `grainbow_fire` policy switch (five are left). The drone pause mode
+  stays as the game's own button, kept off everywhere; a guessed floor still
+  leaves it alone. A stored `farm` preset loads as `deep` and never
+  prestiges.
+- Trap kept: `bp.hunting` returns False, never None, while its last reader
+  (`features/floors.grainbow_hunting`) is still there, so a guessed floor
+  blocks nothing and the transmute pulse keeps running.
+- Not in this commit: the runtime half (floors' `grainbow_mark`, the
+  `grainbow_fire` workflow and its steps, the star stream's rainbow hold,
+  `drone_pause`'s extra modes, the report section, the dashboard entries).
+  `facts.live()`, `legacy_autofire.Obs`, `bp.hunt_bomb` and `bp.hunting`
+  carried `# TODO 1b` stubs; the runtime half (entry above) deleted them and
+  their call sites.
+- Verified: 478 tests OK in the policy group (`test_policy_activities`,
+  `_facts`, `_chain_drones`, `_autofire`, `test_arbiter`,
+  `test_arbiter_cutover`, `test_strategy_store`, `_adapter`, `_api`,
+  `_replay`, `test_policy_journal`, `test_suits_pulse`, `test_replay`, the
+  hold tests); an old journal record with a `rainbow` claim still replays.
+- Not verified: the live hour the plan asks for, which needs the runtime
+  half.
+
 ### Stars: a star park no longer moves after the buff ended
 
 - Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst

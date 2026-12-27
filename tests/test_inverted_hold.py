@@ -234,15 +234,7 @@ class TableInvertedTest(unittest.TestCase):
                  cfg={**INV, "transmute_hold_hand_bomb": "auto"})
         self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
 
-    def test_hunting_guessed_floor_and_empty_stocks(self):
-        b = make(floor=20, plenty=300, transmuter=400, cfg=INV)
-        self.assertEqual(hand(b, rainbow())[1], None)                      # Grainbow hunting
-        for choice in ("plenty", "veinmorph", "auto"):                     # no inverted hand at all
-            b = make(floor=20, plenty=300, transmuter=400, veinmorph=900,
-                     cfg={**INV, "transmute_hold_hand_bomb": choice})
-            bomb, why = run(b, rainbow())
-            self.assertNotIn("transmute hold", why, choice)
-            self.assertIsNone(autofire.hand(facts.build(b, rainbow(), now=NOW), bomb), choice)
+    def test_guessed_floor_and_empty_stocks(self):
         # a guessed floor with two bands: the rule that picked keeps its bomb (guard 1)
         b = make(floor=30, exact=False, applied="plenty", plenty=300, transmuter=400, cfg=INV)
         self.assertEqual(hand(b), ("plenty", None))
@@ -271,11 +263,6 @@ class TableInvertedTest(unittest.TestCase):
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_BANDS").default, "")
 
 
-def rainbow():
-    from tests.test_policy_autofire import rainbow as r
-    return r()
-
-
 def prestige_record():
     from tests.test_policy_autofire import prestige
     return prestige()
@@ -286,7 +273,7 @@ class LegacyParityTest(unittest.TestCase):
     table's answer for the same band mode."""
 
     def pick(self, want, mode="inverted", hand_bomb="plenty", vein=500, **kw):
-        args = dict(on=True, hunting=False, exact=True, applied="plenty")
+        args = dict(on=True, exact=True, applied="plenty")
         args.update(kw)
         return bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, mode=mode, vein=vein,
                                       hand_bomb=hand_bomb, **args)
@@ -302,7 +289,6 @@ class LegacyParityTest(unittest.TestCase):
         self.assertEqual(self.pick("veinmorph", hand_bomb="veinmorph")[0], "transmuter")
         self.assertEqual(self.pick("veinmorph", hand_bomb="auto", vein=0), ("veinmorph", ""))
         self.assertEqual(self.pick("exp"), ("exp", ""))
-        self.assertEqual(self.pick("plenty", hunting=True), ("plenty", ""))
         self.assertEqual(self.pick("plenty", exact=False), ("plenty", ""))       # guessed: slot not Transmuter
         self.assertEqual(self.pick("early", exact=False, applied="transmuter")[0], "transmuter")
         # long keeps its answer
@@ -458,7 +444,6 @@ class TableAgreementTest(unittest.TestCase):
 
     def wants(self, floor, **env):
         with _FloorsEnv(**env) as floors, \
-                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                 mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
             return floors.hold_fact(floor), floors.hold_table_wants(floor)
 
@@ -489,7 +474,6 @@ class TableAgreementTest(unittest.TestCase):
         hold reads "inverted" and the Chain table pauses the Chain, except on
         a crit floor; without assume_ready a not-ready worker reads "off"."""
         with _FloorsEnv(pressing=False, bands="1:inverted") as floors, \
-                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                 mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
             self.assertEqual(floors.hold_fact(2), "off")
             self.assertEqual(floors.hold_fact(2, assume_ready=True), "inverted")

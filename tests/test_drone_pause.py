@@ -124,7 +124,9 @@ class BombSelectTest(unittest.TestCase):
             self.assertTrue(all(st.get("verify_selected") for st in selects), slug)
 
 
-class GrainbowWiringTest(unittest.TestCase):
+class WatchHookTest(unittest.TestCase):
+    """drone_pause.watch (the drone_pause watcher on the watch list)."""
+
     def setUp(self):
         dp._last_mode = None
         dp._saved = 0.0
@@ -146,47 +148,21 @@ class GrainbowWiringTest(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertIn("mode grainbow", calls[0])
 
-    def test_grainbow_workflow_and_step_validate(self):
-        from config import config_workflows, validation
-        from features import workflows
-        self.assertIn("grainbow", workflows._STEP_EXECUTORS)
-        wf = config_workflows.WORKFLOWS["grainbow_fire"]
-        self.assertEqual([st["type"] for st in wf["steps"]][-1], "grainbow")
-        self.assertFalse(wf["enabled_default"])
-        out = validation.validate_workflows({"grainbow_fire": wf})     # raises on a bad step
-        self.assertEqual(out["grainbow_fire"]["steps"][-1]["type"], "grainbow")
-
 
 DATA = Path(__file__).parent / "data" / "grainbow"
 
 
-class GrainbowHuntTest(unittest.TestCase):
-    def setUp(self):
-        # The golden-sample probe (owner 2026-12-06) has its own tests below;
-        # the protocol tests run as in the Rainbow pause mode (no probe).
-        patch = mock.patch("features.floors.SAMPLE_MODES", ())
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    """Owner 2026-12-04: Grainbow hunting on cheap floors."""
-
+class RainbowDetectorTest(unittest.TestCase):
     def frames(self, kind):
         import cv2
         return [cv2.imread(str(DATA / f"{kind}_{i}.png")) for i in range(3)]
-
-    def test_paused_rainbow_on_saved_frames(self):
-        from features import catcher
-        self.assertEqual(catcher.paused_rainbow(self.frames("paused")), (True, 0))      # 03:00 frozen pause
-        paused, motion = catcher.paused_rainbow(self.frames("running"))                 # drones running
-        self.assertFalse(paused)
-        self.assertGreater(motion, 150)
 
     def test_flower_floor_and_founders_crates_are_not_rainbow(self):
         """2026-12-05 05:05 and 08:44: a Founders crate on floor 40 (flower
         ores, robot heads) read as rainbow (7 buckets, entropy 1.8), so two
         Grainbow runs never saw it gone and timed out after 60 s."""
         import cv2
-        from features import catcher, floors
+        from features import catcher
         img = {n: cv2.imread(str(DATA / f"{n}.png"))
                for n in ("floor40_crate_0", "floor40_crate_1", "floor40_plain", "floor40_rainbow", "crates_dark_floor")}
         for name in ("floor40_crate_0", "floor40_crate_1", "floor40_plain", "crates_dark_floor"):
@@ -194,421 +170,39 @@ class GrainbowHuntTest(unittest.TestCase):
         self.assertTrue(catcher.rainbow_burst(img["floor40_rainbow"])[0])     # a real rainbow set on floor 40
         for kind in ("paused", "running", "snow"):
             self.assertTrue(all(catcher.rainbow_burst(f)[0] for f in self.frames(kind)), kind)
-        crate = img["floor40_crate_1"]
-        self.assertEqual(catcher.paused_rainbow([crate, crate, crate]), (False, None))   # no Grainbow run
-        self.assertTrue(floors._rainbow_gone(iter([crate, crate]).__next__))           # a run ends
 
-    def test_hunting_gate(self):
-        from features import floors
-        on = {"grainbow_fire": {"enabled": True}}
-        with mock.patch.object(floors.state, "workflows", on, create=True), \
-                mock.patch.object(floors.s, "BOMB_GRAINBOW_MAX_FLOOR", 30), \
-                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True):
-            self.assertTrue(floors.grainbow_hunting(30))
-            self.assertFalse(floors.grainbow_hunting(31))
-            with mock.patch.object(floors.state, "grainbow_release_until", floors.time.time() + 60, create=True):
-                self.assertFalse(floors.grainbow_hunting(5))                         # just released
-        with mock.patch.object(floors.state, "workflows", {}, create=True):
-            self.assertFalse(floors.grainbow_hunting(5))
 
-    def test_rainbow_gone_needs_two_clear_frames(self):
+class PauseModeTest(unittest.TestCase):
+    """floors._manage_drone_mode keeps the pause mode off now that the
+    hunting workflow is gone (docs/COMBO_ROWS_PLAN.md PR 1)."""
+
+    def frames(self, kind):
         import cv2
+        return [cv2.imread(str(DATA / f"{kind}_{i}.png")) for i in range(3)]
+
+    def test_a_guessed_floor_changes_no_mode(self):
+        """Owner: only fall back to safer actions - a guessed or unknown floor
+        changes nothing (the drone table answers None there)."""
         from features import floors
-        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))
-        rainbow = self.frames("paused")[0]
-        self.assertTrue(floors._rainbow_gone(iter([clear, clear]).__next__))
-        self.assertFalse(floors._rainbow_gone(iter([clear, rainbow]).__next__))
-        self.assertFalse(floors._rainbow_gone(iter([rainbow, clear]).__next__))
-
-    def test_protocol_plenty_then_infinity_until_gone(self):
-        """Owner 2026-12-04: Transmuter 0.6 s, Plenty 0.6 s, screen check; only if the rainbow
-        stays: Infinity on + alternating centre holds until it is gone, then Infinity off."""
-        from features import floors
-        paused = self.frames("paused")[0]          # bomb panel open, auto-fire off
-        for gone, want, n_holds in (([True], "cleared by Plenty", 0),
-                                    ([False, False, False, True], "cleared by Infinity + holds", 3)):
-            taps, holds, log = [], [], []
-            tmp = tempfile.mkdtemp()
-            with mock.patch.object(floors.s, "TEMP_DIR", Path(tmp)), \
-                    mock.patch.object(floors, "_rainbow_gone", side_effect=gone), \
-                    mock.patch.object(floors, "_bomb_count", return_value=900), \
-                    mock.patch.object(floors, "current_floor", return_value=12), \
-                    mock.patch("features.metrics.record") as rec:
-                out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
-                                           log.append, hold=lambda x, y, ms: holds.append((x, y)))
-            self.assertIn(want, out)
-            self.assertEqual(len(holds), n_holds)
-            if n_holds:
-                self.assertEqual(holds[:2], [floors.GRAINBOW_HOLDS[0]] * 2)        # one point (owner 12-11)
-            B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-            self.assertEqual(taps[:7], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
-            self.assertEqual(taps[7:], [AF] if n_holds else [])                  # Infinity on only if needed
-            self.assertTrue(rec.call_args[0][1].startswith(f"12|{want}|"))
-            stages = sorted(p.name.split("_", 2)[2] for p in (Path(tmp) / "grainbow").glob("*.png"))
-            self.assertEqual(stages, ["1_detect.png", "2_transmuter_off.png", "3_plenty_off.png",
-                                      "4_after.png", "5_after.png"])
-
-    def test_transmuter_in_excess_stays_on_around_a_run(self):
-        """Owner 2026-12-05: while hunting with the Transmuter in excess it is already on
-        auto-fire (no opening Transmuter shot), and the run puts it back on at the end."""
-        from features import floors
-        paused = self.frames("paused")[0]
-        real_found = floors._found
-
-        def found(gray, tpl, roi, thr):
-            if tpl == floors.AF_STOP:
-                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
-            return real_found(gray, tpl, roi, thr)
-        taps = []
-        floors.reset_after_prestige()
-        try:
-            with mock.patch.object(floors, "_grainbow_shot"), \
-                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                    mock.patch.object(floors, "_bomb_count", return_value=1100), \
-                    mock.patch.object(floors, "current_floor", return_value=12), \
-                    mock.patch.object(floors, "_found", side_effect=found), \
-                    mock.patch.object(floors, "slot_bomb", return_value="transmuter"), \
-                    mock.patch.object(floors, "grainbow_hunting", return_value=True), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS", 1050), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100), \
-                    mock.patch("features.metrics.record"):
-                out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
-                                           lambda m: None)
-            self.assertIn("cleared by Plenty", out)
-            B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-            # Transmuter off, Plenty on 0.6 s, off; then the Transmuter back on.
-            self.assertEqual(taps, [AF, B["plenty"], AF, B["infinity"], AF, B["transmuter"], AF])
-            self.assertEqual(floors._applied, "transmuter")
-        finally:
-            floors.reset_after_prestige()
-            floors._last_early.clear()
-
-    def test_exp_in_excess_on_a_star_floor_goes_back_on_after_a_run(self):
-        """Owner 2026-12-06: star hunting from STAR_EXP_MIN_FLOOR spends Exp in
-        excess; the run stops it like any bomb, then puts Exp (not the Transmuter) back."""
-        from features import floors
-        paused = self.frames("paused")[0]
-        real_found = floors._found
-
-        def found(gray, tpl, roi, thr):
-            if tpl == floors.AF_STOP:
-                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
-            return real_found(gray, tpl, roi, thr)
-        taps, logs = [], []
-        floors.reset_after_prestige()
-        kept = floors._last_exp_count
-        floors._last_exp_count = 1200
-        try:
-            with mock.patch.object(floors, "_grainbow_shot"), \
-                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                    mock.patch.object(floors, "_bomb_count", return_value=1100), \
-                    mock.patch.object(floors, "current_floor", return_value=27), \
-                    mock.patch("features.detect_floor.known_floor", return_value=27), \
-                    mock.patch.object(floors, "_found", side_effect=found), \
-                    mock.patch.object(floors, "slot_bomb", return_value="exp"), \
-                    mock.patch.object(floors, "grainbow_hunting", return_value=True), \
-                    mock.patch.object(floors.state, "star_floor_active", True, create=True), \
-                    mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 25, create=True), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS", 1050), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100), \
-                    mock.patch("features.metrics.record"):
-                out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
-                                           logs.append)
-            self.assertIn("cleared by Plenty", out)
-            self.assertTrue(any("Exp Bomb back on auto-fire" in m for m in logs), logs)
-            B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-            # Exp off, the Transmuter shot, Plenty, off; then Exp back on.
-            self.assertEqual(taps, [AF, B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF,
-                                    B["exp"], AF])
-            self.assertEqual(floors._applied, "exp")
-        finally:
-            floors._last_exp_count = kept
-            floors.reset_after_prestige()
-            floors._last_early.clear()
-
-    def test_veinmorpher_goes_back_on_after_a_run_while_it_qualifies(self):
-        """Owner 2026-12-07: the Veinmorpher goes ahead of the hunting bombs, so
-        a run puts it back (not the Transmuter); the hysteresis follows the bomb
-        that was on before the run (1000 charges: kept, as it was firing)."""
-        from features import floors
-        paused = self.frames("paused")[0]
-        real_found = floors._found
-
-        def found(gray, tpl, roi, thr):
-            if tpl == floors.AF_STOP:
-                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
-            return real_found(gray, tpl, roi, thr)
-        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        for was, want_back in (("veinmorph", "veinmorph"), ("transmuter", "transmuter")):
-            taps, logs = [], []
-            floors.reset_after_prestige()
-            floors._applied = was
-            try:
-                with mock.patch.object(floors, "_grainbow_shot"), \
-                        mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                        mock.patch.object(floors, "_bomb_count", return_value=1100), \
-                        mock.patch.object(floors, "vein_count", return_value=1000), \
-                        mock.patch.object(floors, "current_floor", return_value=27), \
-                        mock.patch("features.detect_floor.known_floor", return_value=27), \
-                        mock.patch.object(floors, "_found", side_effect=found), \
-                        mock.patch.object(floors, "slot_bomb", return_value=was), \
-                        mock.patch.object(floors, "grainbow_hunting", return_value=True), \
-                        mock.patch.object(floors.s, "STAR_MAX_FLOOR", 54, create=True), \
-                        mock.patch.object(floors.s, "STAR_PREFER_ZONE", "beach", create=True), \
-                        mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 0, create=True), \
-                        mock.patch.object(floors.s, "BOMB_EXCESS", 1050), \
-                        mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100), \
-                        mock.patch("features.metrics.record"):
-                    out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
-                                               logs.append)
-                self.assertIn("cleared by Plenty", out)
-                self.assertEqual(taps[-2:], [B[want_back], AF], was)
-                self.assertEqual(floors._applied, want_back)
-                if want_back == "veinmorph":
-                    self.assertTrue(any("Veinmorpher back on auto-fire (1000 charges)" in m for m in logs), logs)
-            finally:
-                floors._last_vein = None
-                floors.reset_after_prestige()
-                floors._last_early.clear()
-
-    def test_hunting_keeps_the_transmuter_on_while_in_excess(self):
-        from features import floors
-        floors.reset_after_prestige()
-        try:
-            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
-                floors._last_early["transmuter"] = 1000
-                self.assertEqual(floors.hunt_bomb(), "off")
-                floors._last_early["transmuter"] = 1060
-                self.assertEqual(floors.hunt_bomb(), "transmuter")
-                floors._applied = "transmuter"
-                floors._last_early["transmuter"] = 960
-                self.assertEqual(floors.hunt_bomb(), "transmuter")        # down to excess - range
-                floors._last_early["transmuter"] = 940
-                self.assertEqual(floors.hunt_bomb(), "off")
-        finally:
-            floors.reset_after_prestige()
-            floors._last_early.clear()
-
-    def test_protocol_timeout_releases_the_pause(self):
-        from features import floors
-        paused = self.frames("paused")[0]
-        with mock.patch.object(floors, "_grainbow_shot"), \
-                mock.patch.object(floors, "_rainbow_gone", return_value=False), \
-                mock.patch.object(floors, "_bomb_count", return_value=900), \
-                mock.patch.object(floors, "current_floor", return_value=12), \
-                mock.patch.object(floors, "GRAINBOW_MAX_S", -1), \
-                mock.patch("features.metrics.record"), \
-                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
-                mock.patch("features.drone_pause.set_mode", return_value=True) as set_mode:
-            out = floors.grainbow_mark(lambda: paused, lambda x, y: None, lambda s: None, lambda m: None)
-        self.assertIn("timeout", out)
-        set_mode.assert_called_once()
-
-    def test_drone_pause_off_does_nothing(self):
-        """Owner 2026-12-05: no rainbow re-check; the run only needs the green drone
-        pause on the frame it reads the bomb panel from."""
-        import cv2
-        from features import floors
-        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))   # pause mode off
-        taps = []
-        with mock.patch.object(floors, "_grainbow_shot"), mock.patch.object(floors, "current_floor", return_value=12):
-            out = floors.grainbow_mark(lambda: clear, lambda x, y: taps.append((x, y)), lambda s: None, lambda m: None)
-        self.assertEqual(out, "drone pause not on (off)")
-        self.assertEqual(taps, [])
-
-    def test_no_rainbow_recheck_one_frame_starts_the_run(self):
-        """The first frame (bomb panel + green pause) is the only read before the first tap."""
-        from features import floors
-        paused = self.frames("paused")[0]
-        reads, taps = [], []
-
-        def screen():
-            reads.append(len(taps))
-            return paused
-        with mock.patch.object(floors, "_grainbow_shot"), \
-                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                mock.patch.object(floors, "_bomb_count", return_value=900), \
-                mock.patch.object(floors, "current_floor", return_value=12), \
-                mock.patch("features.metrics.record"):
-            out = floors.grainbow_mark(screen, lambda x, y: taps.append((x, y)), lambda s: None, lambda m: None)
-        self.assertIn("marked", out)
-        self.assertEqual(reads[0], 0)
-        self.assertEqual(sum(1 for r in reads if r == 0), 1, "one read before the first tap")
-
-    def _probe_run(self, frames, mode="grainbow"):
-        from features import floors
-        tmp = tempfile.mkdtemp()
-        reads, taps, logs = [], [], []
-        seq = iter(frames)
-
-        def screen():
-            reads.append(len(taps))
-            return next(seq, frames[-1])
-        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
-                mock.patch.object(floors.s, "TEMP_DIR", Path(tmp)), \
-                mock.patch("features.drone_pause.classify", return_value=(mode, 0.0)), \
-                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                mock.patch.object(floors, "_bomb_count", return_value=900), \
-                mock.patch.object(floors, "current_floor", return_value=12), \
-                mock.patch("features.metrics.record") as rec:
-            floors.grainbow_mark(screen, lambda x, y: taps.append((x, y)), lambda s: None, logs.append)
-        samples = Path(tmp) / "rainbow_samples"
-        labels = {p.name: sorted(f.name.split("_", 2)[2] for f in p.glob("*.png")) for p in samples.glob("*")}
-        kinds = [c.args[1] for c in rec.call_args_list if c.args[0] == "rainbow_sample"]
-        return reads, labels, kinds, logs
-
-    def test_golden_sample_rainbow_still_on_the_first_frame(self):
-        """Owner 2026-12-06: in G.Rainbow mode a rainbow still on the run's first frame
-        (after the stream's three) is a paused, golden floor; no extra frame is read."""
-        paused = self.frames("paused")
-        reads, labels, kinds, logs = self._probe_run([paused[0]])
-        self.assertEqual(sum(1 for r in reads if r == 0), 1, "one read before the first tap")
-        self.assertEqual(list(labels), ["golden"])
-        self.assertIn("1_detect.png", labels["golden"])
-        self.assertIn("4_after.png", labels["golden"])
-        self.assertEqual(kinds, ["12|golden"])
-        self.assertTrue(any("sample: golden" in m for m in logs), logs)
-
-    def test_cleared_sample_rainbow_gone(self):
-        import cv2
-        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))
-        with mock.patch("features.floors._found", side_effect=self._panel_found(clear)):
-            _reads, labels, kinds, _logs = self._probe_run([clear])
-        self.assertEqual((list(labels), kinds), (["cleared"], ["12|cleared"]))
-
-    def _panel_found(self, _img):
-        from features import floors
-        real = floors._found
-
-        def found(gray, tpl, roi, thr):
-            if tpl == floors.EXP_BOMB:
-                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
-            return real(gray, tpl, roi, thr)
-        return found
-
-    def test_golden_floor_wears_the_plenty_pair(self):
-        """Phase 4d: on a golden floor the Plenty pair goes on before Plenty
-        fires (urgent: no hold) and the normal settle runs after the clear,
-        after the after-shots."""
-        from features import drone_suits, floors
-        paused = self.frames("paused")[0]
-        events, taps = [], []
-
-        def settle(*_a, **kw):
-            events.append(("urgent" if kw.get("urgent") else "after", len(taps)))
-            want = _a[4]
-            return {"status": "switched", "want": want, "hold_s": 0.0, "fails": 0, "why": ""}
-        shots = []
-        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
-                mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
-                mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                mock.patch.object(drone_suits, "settle", side_effect=settle), \
-                mock.patch("features.ui_nav.where", return_value="mine"), \
-                mock.patch.object(floors, "_grainbow_shot", side_effect=lambda st, stage, img: shots.append(
-                    (stage, len(events)))), \
-                mock.patch.object(floors, "_keep_sample"), \
-                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                mock.patch.object(floors, "_bomb_count", return_value=900), \
-                mock.patch.object(floors, "current_floor", return_value=12), \
-                mock.patch("features.metrics.record"):
-            floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
-                                 lambda m: None)
-        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        self.assertEqual([e[0] for e in events], ["urgent"],
-                         "one urgent settle before Plenty fires; no put-back row in 4d")
-        # Transmuter shot (3 taps + off) done, then the suit, then Plenty selected and fired
-        self.assertEqual(taps[:4], [B["transmuter"], AF, B["plenty"], AF])
-        self.assertEqual(events[0][1], 4)
-        self.assertEqual(taps[4:6], [B["plenty"], AF])
-        self.assertEqual(dict(shots)["5_after"], 1)
-
-    def test_golden_clear_suit_is_shadow_only_while_protocol_actuation_is_off(self):
-        """Phase 4d: SUIT_PROTOCOL_ACTUATE is off by default. The golden-clear
-        row still asks the table and journals the answer, but neither the pair
-        nor the post-clear settle opens the Drones menu."""
-        from features import drone_suits, floors
-        paused = self.frames("paused")[0]
-        taps, logs = [], []
-        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
-                mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", False, create=True), \
-                mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                mock.patch.object(drone_suits, "settle") as settle, \
-                mock.patch("features.ui_nav.where", return_value="mine"), \
-                mock.patch.object(floors, "_grainbow_shot"), \
-                mock.patch.object(floors, "_keep_sample"), \
-                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                mock.patch.object(floors, "_bomb_count", return_value=900), \
-                mock.patch.object(floors, "current_floor", return_value=12), \
-                mock.patch("features.metrics.record"):
-            floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
-                                 logs.append)
-        settle.assert_not_called()
-        trace = floors.last_trace
-        self.assertFalse(trace["suit_actuate"])
-        self.assertEqual(trace["suit_table"], ("chain", "midas", "elixir"), trace)
-        self.assertTrue(trace["suit_urgent"], trace)
-        self.assertTrue(any("shadowed (SUIT_PROTOCOL_ACTUATE off)" in m for m in logs), logs)
-        # The clear still runs Transmuter, then Plenty exactly as with a swap
-        # (no menu visit, so no re-tap of the still-selected Plenty).
-        self.assertEqual(taps[:4], [floors.AF_BOMBS["transmuter"], floors.AF_BUTTON,
-                                    floors.AF_BOMBS["plenty"], floors.AF_BUTTON])
-
-    def test_golden_clear_urgency_follows_the_chain_clear_row(self):
-        """CodeRabbit F7 on PR #13: the golden-clear swap passes the strategy's
-        own urgency (drones.chain_clear) instead of forcing it, so an owner who
-        turned the row off gets the normal hold."""
-        from features import drone_suits, floors
-        paused = self.frames("paused")[0]
-        for chain_clear, want_urgent in (("on", True), ("off", False)):
-            with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
-                    mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
-                    mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                    mock.patch("features.policy.drones.suit",
-                               return_value=(("chain", "midas"), want_urgent, "golden clear")), \
-                    mock.patch.object(drone_suits, "settle",
-                                      return_value={"status": "switched", "want": ("chain", "midas"),
-                                                    "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
-                    mock.patch("features.ui_nav.where", return_value="mine"), \
-                    mock.patch.object(floors, "_grainbow_shot"), \
-                    mock.patch.object(floors, "_keep_sample"), \
-                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
-                    mock.patch.object(floors, "_bomb_count", return_value=900), \
-                    mock.patch.object(floors, "current_floor", return_value=12), \
-                    mock.patch("features.metrics.record"):
-                floors.grainbow_mark(lambda: paused, lambda x, y: None, lambda s: None, lambda m: None)
-            self.assertEqual(settle.call_args.kwargs["urgent"], want_urgent, chain_clear)
-
-    def test_no_sample_in_rainbow_mode(self):
-        paused = self.frames("paused")
-        reads, labels, kinds, _logs = self._probe_run([paused[0]], mode="rainbow")
-        self.assertEqual((sum(1 for r in reads if r == 0), labels, kinds), (1, {}, []))
-
-    def test_guessed_floor_decides_nothing(self):
-        """Owner: only fall back to safer actions - a stale or fallback floor changes nothing."""
-        from features import floors
-        on = {"grainbow_fire": {"enabled": True}}
-        with mock.patch.object(floors.state, "workflows", on, create=True), \
-                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
-                mock.patch.object(floors.state, "current_floor", 30, create=True), \
-                mock.patch.object(floors.state, "current_floor_stale", True, create=True), \
-                mock.patch.object(floors.state, "floor_hold_until", floors.time.time() + 60, create=True):
-            self.assertIsNone(floors.grainbow_hunting())
         with mock.patch("features.drone_pause.set_mode") as set_mode, \
                 mock.patch("features.drone_pause.classify", return_value=("rainbow", 0.0)):
-            floors._manage_drone_mode(None, None, None, self.frames("running")[0], None, lambda m: None)
+            floors._manage_drone_mode(None, None, None, self.frames("running")[0],
+                                      lambda m: None, want=None, why="guard 1")
         set_mode.assert_not_called()
 
-    def test_pause_mode_stays_on_while_a_rainbow_shows(self):
+    def test_the_pause_mode_goes_off_with_a_rainbow_showing(self):
+        """The rainbow-skip (leave the mode on for the hunting run) went with
+        Grainbow: a mode found on is switched off even with a rainbow floor on
+        the screen."""
         from features import floors
         snow, logs = self.frames("snow")[0], []
         with mock.patch("features.drone_pause.classify", return_value=("rainbow", 0.0)), \
-                mock.patch("features.drone_pause.set_mode") as set_mode:
-            floors._manage_drone_mode(lambda: snow, None, None, snow, False, logs.append)
-        set_mode.assert_not_called()
-        self.assertIn("left on", logs[0])
-
-if __name__ == "__main__":
-    unittest.main()
+                mock.patch("features.drone_pause.set_mode", return_value=True) as set_mode:
+            floors._manage_drone_mode(lambda: snow, None, None, snow, logs.append,
+                                      want="off", why="guard 4")
+        set_mode.assert_called_once()
+        self.assertEqual(set_mode.call_args.args[3], "off")
+        self.assertIn("[DRONE] drone pause mode rainbow -> off", logs[0])
 
 
 class FixTogglesTest(unittest.TestCase):
