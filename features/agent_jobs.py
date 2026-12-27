@@ -1525,10 +1525,10 @@ class _Run:
         if diff is None:
             self._refused(frame, step)
             raise JobStop(
-                f"anchor: the shape matches at ({best['x']},{best['y']}) but the colours cannot be "
-                f"checked (colour_diff None, limit {TAP_COLOUR}): a patch too flat or too small for a "
-                f"colour verdict matches everywhere — frame something with detail, inside the card "
-                f"rather than the whole card — {step['why']}")
+                f"anchor: the shape matches at ({best['x']},{best['y']}) but its colours cannot be "
+                f"checked (no colour verdict, limit {TAP_COLOUR}): the rectangle is not in colour, is "
+                f"8 px or less on a side, or runs off the edge of the frame — no verdict is not a "
+                f"pass — {step['why']}")
         if diff > TAP_COLOUR:
             self._refused(frame, step)
             raise JobStop(

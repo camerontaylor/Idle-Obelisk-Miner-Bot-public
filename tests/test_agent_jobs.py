@@ -1222,8 +1222,14 @@ class TapTarget(JobTestCase):
     def test_an_anchor_within_the_animated_frame_s_drift_is_tapped(self):
         """The band between scroll_until's 45 and TAP_COLOUR's 70: a whole
         card's animated frame differs from itself by up to 54.7 between two
-        sightings. 55 must still be tapped; 45, the scroll_until limit, would
-        refuse 7 of 110 real anchors."""
+        sightings of the SAME card, measured 52.6 on one real pair whose sprite
+        and name regions were byte-identical. 55 must still be tapped; 45, the
+        scroll_until limit, would refuse 7 of 110 real anchors.
+
+        The 55 here is CONSTRUCTED, by casting the sprite's channels: no pair
+        in tests/data falls between 45 and 70 (gold/rainbow 201, silver/green
+        75, the same card across sections 2-9). It pins the band, it does not
+        evidence it — the measurement is in the TAP_COLOUR comment."""
         ref = self.captured(self.green_view())
         _job, game, record = self.run_with(
             [{"type": "goto", "page": "cards"},
@@ -1249,9 +1255,9 @@ class TapTarget(JobTestCase):
                           why="the section label")],
                 frames_list=[self.section])
         self.assertEqual(record["status"], "failed")
-        for needle in ("anchor: the shape matches", "colours cannot be checked",
-                       "colour_diff None", "70", "frame something with detail",
-                       "the section label"):
+        for needle in ("anchor: the shape matches", "its colours cannot be checked",
+                       "no colour verdict", "70", "runs off the edge of the frame",
+                       "no verdict is not a pass", "the section label"):
             self.assertIn(needle, record["error"])
         self.assertNotIn((134, 722), game.taps)
         self.assertEqual(len(self.refused(record)), 1)

@@ -184,7 +184,13 @@ taps and that file does not exist.)
   too: no verdict is not a pass. `tap_seen` needs no such rule: `SEEN_PAD`
   (40 px) requires the match within 40 px of where the rectangle was, against
   a card pitch of 125 px (rows) and 83 px (columns), and it separately requires
-  the near match to be the whole frame's best.
+  the near match to be the whole frame's best. The no-anchor `verify` path needs
+  none either, and that was measured rather than assumed: its ROI is the rect's
+  own position with `TAP_VERIFY_SLOP` (2 px) of slack, so a different card has
+  to land within 2 px of where the framed one was, which takes a scroll of an
+  exact multiple of the pitch. Over the same two scans the in-place verify
+  passed 27 times and was the same card 27 times, for both the whole-card and
+  the sprite rect.
 
 ### 4.2 Grids: target grammar, not a step type
 
