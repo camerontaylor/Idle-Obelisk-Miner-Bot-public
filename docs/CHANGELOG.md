@@ -11,6 +11,58 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+
+### Megabomb by depth: floor 60 -> 90, with a toggle beside it
+
+Owner 2026-12-27: "Raise the level at which megabomb is used in preference to
+plenty up to floor 90. Also make that accessible on the UI as both a toggle and
+a variable."
+
+- The knob is `BOMB_DESTRUCT_FLOOR` (`config/registry.py`), the floor from which
+  the floor manager puts Mega or Infinity on auto-fire instead of the Exp Bomb
+  or Plenty/Transmuter. Default **60 -> 90**.
+- New `BOMB_DESTRUCT_ON` (bool, default on, live): off means depth never
+  switches away from the resource bombs, however deep the run goes.
+- Both are now in `QUICK` as well, so they appear on the Home card "Run
+  settings" as a switch and a number field with -/+ steppers. No JS change was
+  needed: `web/static/js/dashboard-run.js` already renders `bool` as a switch
+  and `int` as a stepper, and `registry.check_unique()` enforces that a quick
+  key is also live, so neither control can lie about applying at once.
+- One subtlety the switch exposed: `BOMB_DESTRUCT_FLOOR` was being read for two
+  different meanings. `features.floors.destruct_floor()` is "where Mega replaces
+  Plenty" and now answers `floors.DESTRUCT_OFF` (1,000,000, above the setting's
+  own ceiling) while the switch is off, which makes all ten `floor >=
+  destruct_floor` comparisons False without a switch check at each site. The new
+  `features.floors.deep_floor()` is "where the deep part of a run begins", which
+  the switch does not move; mine holds (`features/policy/mine_holds.py`) and the
+  Chain's legacy "from the destruct floor" read that one, so turning the bomb
+  preference off does not also stop the holds. `features/policy/facts.py` gained
+  a matching `deep_floor` fact that falls back to `destruct_floor` for a cfg
+  written before today.
+- `features/beliefs.py` carries both numbers and reads them through the helpers,
+  so the journal cannot disagree with the decision.
+
+Verified: `tests/test_destruct_switch.py` (15 new tests: the default, both keys
+live and quick, the two floors in both switch states and the transition back,
+Mega at 90 and not 89, floor 64 now keeping the resource bomb, mine holds still
+starting on the deep floor with the switch off); full suite **3969 OK**. Three
+`tests/test_autoplay.py` tests and `tests/test_arbiter.test_shadow_logs_only_changes`
+asserted Mega on floor 64 against the *default* rather than the rule and now pin
+`BOMB_DESTRUCT_FLOOR` to 60 explicitly; `tests/golden/bombs_section.json` was
+regenerated (new key's validation rules, the key in the API defaults, 60 -> 90,
+and the override probe applying `false`).
+
+Live: `BOMB_DESTRUCT_FLOOR` 60 -> 90 by `POST /api/config/settings/patch` at
+12:00:59 (`apply: live`, no restart), confirmed in behaviour -- at 11:59 floor 86
+fired Infinity ("value order: destruct -> infinity"), at 12:01 floor 78 fired
+Plenty and the Veinmorpher. `MINE_HOLDS` is off live and `MINE_HOLDS_MIN_FLOOR`
+is an explicit 55, so the mine-hold coupling could not bite here either way. The
+toggle and the UI need a restart and are not live yet.
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `bombs.BOMB_DESTRUCT_FLOOR` | 60 | **90** (12:00:59, live) |
+
 ### Prestige target raised 185 -> 192 (pets), and the field that does not bind
 
 - Context: after the owner replaced the Void drone suit with Frogger at ~08:07,

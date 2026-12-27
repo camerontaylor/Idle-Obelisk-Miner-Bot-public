@@ -272,6 +272,7 @@ def veins_last_floor(setting):
 
 def config_belief(step=None):
     """Settings and the exp_autofire step parameters the policy reads."""
+    from features import floors
     step = dict(step or {})
     cfg = {
         "tiers": step.get("tiers"),
@@ -282,7 +283,13 @@ def config_belief(step=None):
         "stocks_start": int(getattr(s, "BOMB_EXCESS_START",
                                        getattr(s, "BOMB_EXCESS_RANGE", 100)) or 0),
         "stocks_overrides": str(getattr(s, "BOMB_EXCESS_OVERRIDES", "") or ""),
-        "destruct_floor": int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
+        # through floors.destruct_floor(), not the setting: BOMB_DESTRUCT_ON can
+        # turn the depth rule off, and the beliefs must carry the number the
+        # decision actually used. `deep_floor` is the floor itself, which the
+        # switch does not move, for the rules that mean "where deep begins"
+        # rather than "where Mega replaces Plenty" (owner 2026-12-27).
+        "destruct_floor": floors.destruct_floor(),
+        "deep_floor": floors.deep_floor(),
         "destruct_min": int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
         "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
         "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),

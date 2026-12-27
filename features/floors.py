@@ -1336,8 +1336,31 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=N
         + ("" if ok else " NOT confirmed"))
 
 
+# Returned by destruct_floor() while BOMB_DESTRUCT_ON is off: deeper than any
+# floor the game has, so every `floor >= destruct_floor` comparison is False and
+# the depth rule simply never fires. One sentinel instead of a switch check at
+# each of the ten sites that compare against it; the switch is resolved here, so
+# the journal and the beliefs see the same number the decision used.
+DESTRUCT_OFF = 1_000_000
+
+
 def destruct_floor():
-    return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
+    """The floor from which Mega / Infinity replace the resource bombs.
+    DESTRUCT_OFF while BOMB_DESTRUCT_ON is off (owner 2026-12-27: a toggle as
+    well as the floor), so depth never switches away from Plenty/Transmuter."""
+    if not bool(getattr(s, "BOMB_DESTRUCT_ON", True)):
+        return DESTRUCT_OFF
+    return deep_floor()
+
+
+def deep_floor():
+    """BOMB_DESTRUCT_FLOOR itself, whatever the switch says: the floor where
+    the deep part of a run begins. Mine holds and the Chain's legacy "from the
+    destruct floor" read this, not destruct_floor(), because switching the bomb
+    preference off does not move where the deep floors are (owner 2026-12-27:
+    the toggle was asked for to change which bomb depth prefers, nothing
+    else)."""
+    return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 90))
 
 
 def _chain_run_floor():
@@ -1352,7 +1375,7 @@ def _chain_run_floor():
         # A legacy adapter or a partially built record may not carry the row;
         # the old default is 0 (the destruct floor).
         run_floor = 0
-    return run_floor or destruct_floor()
+    return run_floor or deep_floor()
 
 
 def _table_fallback(floor, exact, hunting):

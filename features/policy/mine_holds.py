@@ -30,7 +30,10 @@ def allowed(f):
     floor = int(f.floor)
     lowest = facts._int(f.cfg.get("mine_holds_min_floor"), 0)
     if lowest <= 0:
-        lowest = f.destruct_floor
+        # `deep_floor`, not `destruct_floor`: BOMB_DESTRUCT_ON off means depth
+        # no longer switches the bomb, and it must not also stop the holds
+        # (owner 2026-12-27)
+        lowest = f.deep_floor
     if floor < lowest:
         return False
     grainbow_max = facts._int(f.cfg.get("grainbow_max_floor"), 30)
