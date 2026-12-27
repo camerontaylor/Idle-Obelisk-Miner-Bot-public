@@ -99,7 +99,6 @@ def _now_payload(record):
         clicks = combo.get("clicks")
     if isinstance(clicks, bool) or not isinstance(clicks, int):
         clicks = 0
-    extra = {"clicks": clicks}
     pulse = bool(combo.get("pulse"))
     backup = bool(combo.get("backup"))
     switching = bool(record.drones.switching)
@@ -112,11 +111,9 @@ def _now_payload(record):
         "row": combo.get("row"),
         "floor": floor,
         "exact": exact,
-        "floor_exact": exact,
         "auto": combo.get("auto"),
         "pulse": pulse,
         "clicks": clicks,
-        "extra": extra,
         "backup": backup,
         "drones": drones,
         "suit_status": suit_status,

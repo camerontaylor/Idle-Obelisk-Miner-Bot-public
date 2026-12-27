@@ -149,11 +149,13 @@ class CombosApiTestCase(unittest.TestCase):
                       "drones": ("elixir", "bombbear", "void"),
                       "backup": False, "why": "Everything else: Bomb of Plenty"}}}
         now = self.get()["now"]
+        self.assertEqual(set(now), {"row", "floor", "exact", "auto", "pulse", "clicks",
+                                    "backup", "drones", "suit_status", "why"})
         self.assertEqual(now["row"], "other")
-        self.assertEqual((now["floor"], now["exact"], now["floor_exact"]), (71, True, True))
+        self.assertEqual((now["floor"], now["exact"]), (71, True))
         self.assertEqual(now["auto"], "plenty")
         self.assertTrue(now["pulse"])
-        self.assertEqual((now["clicks"], now["extra"]), (4, {"clicks": 4}))
+        self.assertEqual(now["clicks"], 4)
         self.assertFalse(now["backup"])
         self.assertEqual(now["drones"], ["elixir", "bombbear", "void"])
         self.assertEqual(now["suit_status"],
@@ -167,7 +169,7 @@ class CombosApiTestCase(unittest.TestCase):
                                               "suit_status": "custom status",
                                               "why": "why"}}}
         now = self.get()["now"]
-        self.assertEqual((now["exact"], now["floor_exact"]), (False, False))
+        self.assertFalse(now["exact"])
         self.assertEqual(now["drones"], None)
         self.assertEqual(now["suit_status"], "custom status")
         self.assertTrue(now["backup"])
