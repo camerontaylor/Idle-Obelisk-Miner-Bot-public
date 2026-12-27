@@ -430,11 +430,14 @@ def decide(facts, claim, rows, forced=None, paused=False):
     elif want_auto in BACKUP_BOMBS:
         below_veins = name != "target_veins" and _below_last_vein(facts)
         count = facts.count(want_auto)
-        if count is None:
+        if want_auto == "veinmorph" and below_veins:
+            chosen, note = _backup_choice(want_auto, applied, facts, below_veins)
+            final_auto = chosen
+            backup = chosen is not None and chosen != want_auto
+        elif count is None:
             final_auto = None
             note = "stock unknown"
-        elif ((want_auto == "veinmorph" and below_veins)
-              or not _usable(want_auto, count, applied)):
+        elif not _usable(want_auto, count, applied):
             chosen, note = _backup_choice(want_auto, applied, facts, below_veins)
             final_auto = chosen
             backup = chosen is not None and chosen != want_auto

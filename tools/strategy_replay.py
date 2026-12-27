@@ -612,7 +612,8 @@ def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
            "claim_activity": claim_activity, "row": answer.row, "row_obj": row_obj,
            "applied": table_facts.applied,
            "applied_exact": table_facts.applied_exact,
-           "counts": table_facts.counts, "backup": bool(answer.backup)}
+           "counts": table_facts.counts, "cfg": table_facts.cfg,
+           "backup": bool(answer.backup)}
     left, hits, covered = combo_diffs.classify(ctx, old, new, diffs)
     result = {
         "equal": False,

@@ -182,6 +182,38 @@ class ArbiterComboTest(unittest.TestCase):
                      "chain", "drone_mode", "right_toggle", "toggles", "mine_holds"):
             self.assertEqual(getattr(without, name), getattr(with_hold, name), name)
 
+    def test_the_combo_receives_the_forced_bomb_and_the_pause(self):
+        rows = rows_deep()
+        forced = make(rows)
+        forced["forced"] = belief("transmuter")
+        with mock.patch.object(arbiter.combos, "decide",
+                               wraps=combos.decide) as called:
+            decision = arbiter.decide(forced, NOW)
+        self.assertEqual(called.call_args.args[3], "transmuter")
+        self.assertFalse(called.call_args.args[4])
+        combo = decision.combo
+        self.assertIsNone(combo["row"])
+        self.assertEqual(combo["auto"], "transmuter")
+        self.assertFalse(combo["pulse"])
+        self.assertEqual(combo["extra"], {"clicks": 0})
+        self.assertIsNone(combo["drones"])
+        self.assertIn("forced", combo["why"])
+
+        paused = make(rows)
+        paused["automation_paused"] = belief(True)
+        with mock.patch.object(arbiter.combos, "decide",
+                               wraps=combos.decide) as called:
+            decision = arbiter.decide(paused, NOW)
+        self.assertIsNone(called.call_args.args[3])
+        self.assertTrue(called.call_args.args[4])
+        combo = decision.combo
+        self.assertEqual(combo["row"], "other")
+        self.assertIsNone(combo["auto"])
+        self.assertFalse(combo["pulse"])
+        self.assertEqual(combo["extra"], {"clicks": 0})
+        self.assertIsNone(combo["drones"])
+        self.assertIn("Paused", combo["why"])
+
     def test_finish_journals_combo_and_the_rows_only_when_they_change(self):
         rows = rows_deep()
         snap = make(rows)
@@ -330,6 +362,77 @@ class ClassifierTest(unittest.TestCase):
         left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
         self.assertEqual(left, {"auto"})
 
+    def test_old_mega_and_infinity_hold_and_ties_are_accepted(self):
+        # the applied Mega below the other stock is kept by the old hold rule
+        ctx = self.ctx(self.row(auto="infinity"), applied="mega",
+                       counts={"mega": 80, "infinity": 900})
+        old = {"auto": "mega"}
+        new = {"auto": "infinity", "raw_auto": "infinity", "backup": False}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertFalse(left)
+        self.assertIn("naming", hits)
+        # equal counts: the old rule's order picks Mega
+        ctx = self.ctx(self.row(auto="infinity"), applied="plenty",
+                       counts={"mega": 100, "infinity": 100})
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertFalse(left)
+        self.assertIn("naming", hits)
+        ctx["row_obj"] = self.row(auto="mega")
+        old_inf = {"auto": "infinity"}
+        new_mega = {"auto": "mega", "raw_auto": "mega", "backup": False}
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old_inf, new_mega, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("naming", hits)
+
+    def test_mega_and_infinity_still_reject_other_old_bombs(self):
+        old = {"auto": "mega"}
+        new = {"auto": "infinity", "raw_auto": "infinity", "backup": False}
+        # the applied Mega is below the minimum: the old pick switches away
+        ctx = self.ctx(self.row(auto="infinity"), applied="mega",
+                       counts={"mega": 10, "infinity": 500})
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("naming", hits)
+        # another applied bomb and the old pick prefers the new bomb
+        ctx = self.ctx(self.row(auto="infinity"), applied="plenty",
+                       counts={"mega": 100, "infinity": 900})
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("naming", hits)
+
+    def test_unknown_stock_covers_only_when_the_row_bomb_is_unread(self):
+        row_obj = {"auto": "plenty", "pulse": "off", "extra": {"clicks": 0},
+                   "drones": "leave", "steps": []}
+        old = {"auto": "transmuter", "pulse": False, "clicks": 0,
+               "drones": None, "activity": "target_farm"}
+        new = {"auto": None, "raw_auto": None, "pulse": False,
+               "clicks": 0, "drones": None, "backup": False}
+        ctx = {"claim_activity": "target_farm", "row": "target_ore",
+               "floor": None, "exact": False, "applied": None,
+               "row_obj": row_obj, "backup": False,
+               "counts": {"plenty": None, "transmuter": None}}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertFalse(left)
+        self.assertIn("unknown_stock", hits)
+        # a known count is a near miss and stays unexplained
+        ctx["counts"] = {"plenty": 500, "transmuter": None}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("unknown_stock", hits)
+        # an answer that is not keep-what-is-applied is not rule 3
+        ctx["counts"] = {"plenty": None, "transmuter": None}
+        wrong = dict(new, auto="exp", raw_auto="exp")
+        left, hits, _covered = combo_diffs.classify(ctx, old, wrong, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("unknown_stock", hits)
+        # only the auto difference is covered; a wrong pulse is left alone
+        wrong_pulse = dict(new, pulse=True)
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, wrong_pulse, {"auto", "pulse"})
+        self.assertEqual(left, {"pulse"})
+        self.assertIn("unknown_stock", hits)
+
     def test_a_star_move_keeps_the_old_starburst_suits(self):
         old = {"claim_activity": "star_follow", "row": "other",
                "drones": ("elixir", "bombbear", "starburst")}
@@ -363,6 +466,23 @@ class ClassifierTest(unittest.TestCase):
         self.assertFalse(left)
         self.assertIn("guessed", hits)
         self.assertIn("auto", covered)
+
+    def test_a_guessed_static_row_does_not_cover_wrong_answers(self):
+        row_obj = {"auto": "plenty", "pulse": "off",
+                   "extra": {"clicks": 0}, "drones": "leave", "steps": []}
+        old = {"auto": "plenty", "pulse": False, "clicks": 0,
+               "drones": None, "applied": "plenty"}
+        new = {"auto": "founders", "raw_auto": "founders", "pulse": True,
+               "clicks": 0, "drones": None, "backup": False}
+        ctx = {"claim_activity": "climb", "row": "other", "floor": 43,
+               "exact": False, "row_obj": row_obj, "applied": "plenty",
+               "backup": False, "counts": {"plenty": 500, "mega": 500}}
+        left, hits, covered = combo_diffs.classify(
+            ctx, old, new, {"auto", "pulse"})
+        self.assertEqual(left, {"auto", "pulse"})
+        self.assertNotIn("guessed", hits)
+        self.assertNotIn("auto", covered)
+        self.assertNotIn("pulse", covered)
 
     def test_a_guessed_floor_keeps_suits_even_when_every_step_agrees(self):
         row_obj = self.row()
@@ -488,6 +608,36 @@ def replay_record(rows=None, floor=30, **kw):
                        "suit_because": "test"}
     if rows is not None:
         rec["suit_table"] = list(rows["other"]["drones"])
+    return rec
+
+
+def unknown_stock_record(rows, known=None, exact=False):
+    """The 17:30:33 shape: target farming with the stock panel unread, or a
+    near miss whose row bomb has a known count."""
+    def item(value, is_exact=True):
+        return {"value": value, "source": "test", "ts": NOW,
+                "exact": is_exact, "age_s": 0}
+
+    rec = replay_record(rows, floor=84)
+    rec["combo_rows"] = rows
+    rec["decision"] = {"bomb": "transmuter", "hand": None,
+                       "bomb_because": "test"}
+    rec["strategy"]["activities"] = ["delve", "target_farm", "vein_spend", "hold"]
+    rec["beliefs"]["floor"] = item(84, exact)
+    rec["beliefs"]["floor_guess"] = item(84 if exact else None, exact)
+    rec["beliefs"]["applied"] = item("plenty" if known else None, exact)
+    for name in ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph"):
+        value = known if name == "plenty" and known else None
+        rec["beliefs"][f"bombs.{name}"] = item(value, value is not None)
+    rec["beliefs"]["target_floor"] = item(84)
+    rec["beliefs"]["target_veins"] = item(None)
+    rec["beliefs"]["target_ore"] = item(False)
+    rec["claim"] = {"activity": "target_farm", "floor": 84, "why": "test"}
+    if known:
+        rec["beliefs"]["cfg"]["value"].update(
+            {"transmute_hold": "off", "transmute_hold_bands": "",
+             "transmute_hold_force": "off"})
+        rec["beliefs"]["bombs.transmuter"] = item(known)
     return rec
 
 
@@ -689,6 +839,25 @@ class ComboReplayTest(unittest.TestCase):
         self.assertIn("clicks: 4 -> 0", out["groups"])
         self.assertEqual(out["groups"]["clicks: 4 -> 0"]["example"]["diffs"]["clicks"],
                          {"rules": 4, "rows": 0})
+
+    def test_replay_unknown_stock_is_expected_and_a_known_count_is_not(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = unknown_stock_record(rows)
+        out = strategy_replay.replay_combos([rec], settings=LIVE_SETTINGS)
+        self.assertEqual(out["records"], 1)
+        self.assertEqual(out["compared"], 1)
+        self.assertEqual(out["differences"], 1)
+        self.assertEqual(out["expected"].get("unknown_stock", {}).get("count"), 1)
+        self.assertEqual(out["unexpected"], [])
+        known = unknown_stock_record(rows, known=500, exact=True)
+        out = strategy_replay.replay_combos([known], settings=LIVE_SETTINGS)
+        self.assertIsNone(out["expected"].get("unknown_stock"))
+        self.assertEqual(out["unexpected_count"], 1)
+        result = strategy_replay.replay_combo_one(
+            known, rows=rows, claim_memory={}, settings=LIVE_SETTINGS,
+            rows_source="recorded")
+        self.assertIn("auto", result["left"])
+        self.assertNotIn("unknown_stock", result["hits"])
 
     def test_old_records_without_click_settings_are_not_reported_equal_silently(self):
         rows = rows_deep(LIVE_SETTINGS)

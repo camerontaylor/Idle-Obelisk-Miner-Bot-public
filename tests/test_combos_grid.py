@@ -223,7 +223,41 @@ def _scenario_runs(record, cfg):
                 yield sit, floor
 
 
-def _run_grid(fixture):
+def _guessed_mutants(ctx, old, new, report):
+    """Mutate a guessed-floor answer and require the classifier to report it."""
+    if ctx.get("exact"):
+        return
+    resolved, _suits = combo_diffs._resolved(ctx)
+    forbidden = {new.get("raw_auto"), new.get("auto")}
+    if isinstance(resolved, str):
+        forbidden.add(resolved)
+    wrong = next(value for value in
+                 ("founders", "exp", "transmuter", "veinmorph",
+                  "plenty", "mega", "infinity")
+                 if value not in forbidden)
+    mutant = {**new, "auto": wrong, "raw_auto": wrong}
+    report["auto"] += 1
+    left, hits, covered = combo_diffs.classify(ctx, old, mutant, {"auto"})
+    if "auto" not in left:
+        report["failures"].append(
+            ("auto", ctx.get("label"), ctx.get("preset"), ctx.get("situation"),
+             ctx.get("floor"), wrong, left, hits, covered))
+    row_obj = ctx.get("row_obj")
+    if isinstance(row_obj, dict):
+        values = combo_diffs.part_values(row_obj, "pulse")
+        expected = (combo_diffs.same(values)
+                    and all(value == "transmuter" for value in values))
+        mutant = {**new, "pulse": not expected}
+        report["pulse"] += 1
+        left, hits, covered = combo_diffs.classify(ctx, old, mutant, {"pulse"})
+        if "pulse" not in left:
+            report["failures"].append(
+                ("pulse", ctx.get("label"), ctx.get("preset"),
+                 ctx.get("situation"), ctx.get("floor"), not expected,
+                 left, hits, covered))
+
+
+def _run_grid(fixture, mutants=None):
     label, settings, store = fixture[:3]
     counts = fixture[3] if len(fixture) > 3 else cl.probe_counts(settings)
     found = []
@@ -251,9 +285,11 @@ def _run_grid(fixture):
             "exact": exact, "claim_activity": _claim(claim_sit or sit, floor)["activity"],
             "row": ans.row,
             "row_obj": rows[ans.row],
-            "counts": counts, "applied": "plenty",
+            "counts": counts, "cfg": cfg, "applied": "plenty",
             "applied_exact": True, "backup": bool(ans.backup),
         }
+        if mutants is not None:
+            _guessed_mutants(ctx, old, new, mutants)
         if not diffs:
             return
         left, fired, covered = combo_diffs.classify(ctx, old, new, diffs)
@@ -375,6 +411,48 @@ class RowsFromLegacyTest(unittest.TestCase):
         self.assertEqual(steps[79]["auto"], "plenty")
         self.assertEqual(steps[90]["auto"], "mega")
 
+    def test_target_veins_probe_uses_the_band_without_changing_other_rows(self):
+        original = cl._bomb_row
+        for band in (100, 300, 500):
+            settings = {**ACCOUNT, "BOMB_EXCESS": 1050,
+                        "BOMB_EXCESS_RANGE": band}
+            cfg = cl.legacy_cfg(settings)
+            counts = cl._probe_counts_for_cfg(cfg)
+            seen = {}
+
+            def spy(record, cfg, use_counts, situation, _original=original):
+                seen[situation] = dict(use_counts)
+                return _original(record, cfg, use_counts, situation)
+
+            with mock.patch.object(cl, "_bomb_row", side_effect=spy):
+                rows = cl.rows_from_legacy(settings, STORE_LIVE, "deep")
+            self.assertGreaterEqual(cl._target_vein_counts(cfg, counts)["veinmorph"],
+                                    band)
+            for floor in (1, 50, 78, 102):
+                self.assertEqual(
+                    combos.resolve(rows["target_veins"], floor, True)["auto"],
+                    "veinmorph", (band, floor))
+            for situation in ("star", "target_ore", "other"):
+                self.assertEqual(seen[situation], counts, (band, situation))
+            self.assertEqual(
+                {key: value for key, value in seen["target_veins"].items()
+                 if key != "veinmorph"},
+                {key: value for key, value in counts.items()
+                 if key != "veinmorph"},
+                band)
+
+        # The resolved cfg and a per-bomb stocks override can differ from the
+        # settings file; the target row still gets its own band below excess.
+        settings = {**ACCOUNT, "BOMB_EXCESS": 1050, "BOMB_EXCESS_RANGE": 100,
+                    "BOMB_EXCESS_OVERRIDES": "veinmorph=1500"}
+        cfg = {**cl.legacy_cfg(settings), "excess_range": 500}
+        rows = cl.rows_from_cfg(cfg, STORE_LIVE, "deep", settings=settings)
+        self.assertEqual(rows["target_veins"]["auto"], "veinmorph")
+        target_counts = cl._target_vein_counts(
+            cfg, cl._probe_counts_for_cfg(cfg))
+        self.assertGreaterEqual(target_counts["veinmorph"], 500)
+        self.assertLess(target_counts["veinmorph"], 1500)
+
     def test_unknown_preset_is_refused(self):
         with self.assertRaises(ValueError):
             cl.rows_from_legacy({}, {}, "not-a-preset")
@@ -461,6 +539,16 @@ class GridTest(unittest.TestCase):
                            "Happy-Bot Exp on a guessed floor did not go")
         self.assertGreater(target_vein_star, 0,
                            "a vein target outranked by a star buff did not become star")
+
+    def test_every_guessed_floor_mutant_is_reported(self):
+        report = {"auto": 0, "pulse": 0, "failures": []}
+        for fixture in FIXTURES:
+            _run_grid(fixture, mutants=report)
+        self.assertGreater(report["auto"], 0)
+        self.assertGreater(report["pulse"], 0)
+        if report["failures"]:
+            sample = "\n".join(repr(item) for item in report["failures"][:20])
+            self.fail(f"{len(report['failures'])} guessed mutants were covered:\n{sample}")
 
 
 if __name__ == "__main__":

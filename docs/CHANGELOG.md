@@ -324,6 +324,37 @@ Local, unversioned changes (`config/user_workflows.json`,
   kept on a clean refresh and discarded on a stale 409; closing an open row
   discards its unsaved draft. No local `config/user_*.json` changes.
 
+### PR 2 review follow-up: combo ordering, guessed covers and replay unknown stock
+
+- Problem: the next PR 2 review found the Veinmorpher floor check behind an
+  unknown stock, guessed-floor covers too loose for wrong auto and pulse
+  answers, the arbiter's forced and paused arguments untested, the unknown
+  stock rule unexplained in replay, the `target_veins` probe below the old
+  table's band, and Mega/Infinity old hold and tie picks rejected.
+- Change (commit `0ef4fc45`, branch `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: the Veinmorpher below the last vein floor
+    backs up even when its count is unknown; no known backup keeps applied.
+  - `features/policy/combo_diffs.py`: guessed auto needs the resolved bomb or
+    the rules' backup, guessed pulse needs Transmuter in every step; new
+    `unknown_stock` covers only rule 3's keep-applied answer; naming calls
+    `bomb_policy.pick_destruct` for the old hold and tie order.
+  - `features/policy/combos_legacy.py`: the `target_veins` probe gets at
+    least the resolved cfg band, below the bomb's excess; other rows keep
+    their counts.
+  - Tests: `test_combos`, `test_combo_shadow`, `test_combos_grid` (grid
+    guessed-floor mutations for both fields), `test_arbiter`,
+    `test_arbiter_cutover`, `test_strategy_replay`; `docs/COMBO_ROWS_PLAN.md`
+    lists the unknown-stock expected difference.
+- Verified: 82 tests in `test_combos` and `test_arbiter`; 66 in
+  `test_combo_shadow` and `test_strategy_replay`; 43 in `test_combos_grid` and
+  `test_arbiter_cutover`, all OK. Temporary arbiter mutations (`forced=None`,
+  `paused=False`) failed the new test as expected and were restored. Replay
+  on the refreshed live journal with `--settings`: 572 records, 460 compared,
+  453 equal, 2 differences (both expected: `unknown_stock, guessed` and
+  `guessed`), 112 older build, 5 slot lag, 0 errors, clicks compared 460, no
+  unexpected difference.
+- Not verified: nothing was run on the device or in the game; no push.
+
 ### Pulse clicks go out when the floor is in doubt (combo rows)
 
 - Owner 2026-12-27: "Do send pulse clicks if in doubt. (These are not considered
@@ -529,6 +560,53 @@ Local, unversioned changes (`config/user_workflows.json`,
   (0 when unchanged).
 - Not verified: one live hour with the new journal fields; no PR was opened
   and nothing was pushed (per the task).
+
+### `tap`'s anchor must match in colour: a look-alike row can no longer stand in for the framed one
+
+- Problem: `tap`'s anchor path accepted a match whose grey shape fits but which
+  is another row of a scrolled list. Uniqueness guards two alike rows that are
+  both on the screen; when the framed row has scrolled out of view and one
+  look-alike is left, there is no second place, so the search looks more
+  confident, not less, and dx/dy come from the wrong row. Measured offline with
+  the engine's own helpers on two complete Cards scans (106 hand-verified
+  cards): 6 of 116 accepted card-cell anchors (73x106) were a genuinely
+  different card. All six sat in the same grid column (dx = 0, only dy wrong),
+  passed the place check and the contrast ratio (0.95-1.09: a look-alike row
+  has the same grey spread), and scored 0.904-0.942, inside the good matches'
+  own range 0.904-1.000, so no grey threshold separates them.
+- Change (`features/agent_jobs.py`, commit `fix(agent-jobs): check an anchor's
+  colours`): `TAP_COLOUR = 70` and `_Run._tap_colour`, called in `tap` after
+  `_tap_contrast`, refuse an anchor match whose `colour_diff` (core.colour, the
+  measure `scroll_until` already uses) is over 70 or is None: no verdict is not
+  a pass. On 244 accepted anchor matches the same row reached 54.7 and a
+  different row started at 100.3, an empty gap. It is not
+  `SCROLL_UNTIL_COLOUR` (45), which is calibrated for sprite-sized pictures: a
+  whole-card anchor includes the card's animated frame, which alone reaches
+  54.7, so 45 would refuse 7 of 110 legitimate anchors. The refusal names both
+  numbers, says the row it was framed on may have scrolled out of view and
+  says to frame the picture inside the card. The tap result now carries
+  `colour_diff` (rounded to 0.1, None when the anchor path did not run) and the
+  `[JOB] tap` log line prints it; the existing keys keep their order.
+  `tap_seen` is untouched: `SEEN_PAD` (40 px) already keeps the match within
+  40 px of the original rect against a card pitch of 125 px (rows) and 83 px
+  (columns), and it separately requires the near match to be the whole frame's
+  best.
+- Verified: `tests.test_agent_jobs` (318 tests OK), `tests.test_agent_probe`
+  (81 OK) and `tests.test_inspector` (19 OK). With the guard
+  reverted by hand (`git show HEAD:features/agent_jobs.py`),
+  `test_an_anchor_in_another_row_s_colours_is_refused` and
+  `test_an_anchor_without_a_colour_verdict_is_refused` fail (`'done' !=
+  'failed'`), `test_an_anchor_within_the_animated_frame_s_drift_is_tapped` fails
+  on the missing `colour_diff` result key, and so does
+  `test_bare_at_is_the_page_verified_form`; all pass again with the guard
+  restored.
+- Not verified: measured offline on saved frames only; not yet seen live in the
+  game, and no live run has hit the new refusal.
+- Docs: `docs/AGENT_JOBS_V2.md` 4.1 (why uniqueness is not enough for a
+  list), `docs/AGENT_JOBS.md` (the colour rule, the `anchor` table row and the
+  refusal), and the `obelisk-agent-jobs` skill (the animated frame as a second
+  reason to frame inside the card, and that a `tap` now checks its anchor's
+  colours).
 
 ### A crosshair continuation no longer opens a new window after a pause
 
