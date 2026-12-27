@@ -31,6 +31,7 @@ the record is a fresh decision ("mode": "shadow"). Neither
 path taps, and a changed set of differences is logged once as
 "[ARBITER] decision differs: ...".
 """
+import copy
 import json
 import os
 import threading
@@ -39,7 +40,7 @@ from dataclasses import asdict, dataclass, field
 
 from features import bomb_policy as bp
 from features.policy import activities as claims_policy
-from features.policy import autofire, chain, drones, facts, mine_holds
+from features.policy import autofire, chain, combos, drones, facts, mine_holds
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 
@@ -73,6 +74,7 @@ class Decision:
     claims: tuple = field(default_factory=tuple)   # every claiming activity, highest first
     claim_error: object = None
     claim_memory: dict = field(default_factory=dict)   # the memory the claim used
+    combo: object = None              # the combo answer (section 11.4), or {"error": ...}
 
     def to_json(self):
         return asdict(self)
@@ -132,6 +134,7 @@ def decide(beliefs, now, claim_memory=None):
     # Phase 4c tables: Chain, the pause mode, the suits, the fixed toggles
     # and the mine-hold field, on the same beliefs. A malformed strategy or
     # belief must degrade to "no table answer", never raise.
+    table_facts = None
     try:
         table_facts = facts.build(beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
         d.chain, d.chain_because = chain.decide(table_facts)
@@ -191,6 +194,28 @@ def decide(beliefs, now, claim_memory=None):
     except Exception as exc:
         d.claims, d.claim = (), None
         d.claim_error = f"{type(exc).__name__}: {exc}"
+    # PR 2 of docs/COMBO_ROWS_PLAN.md (section 11.4): the combo rows' answer
+    # beside the actuated one, after the claim is known. Journaled only: no
+    # actuated field is read from it yet. A missing belief leaves combo None;
+    # a failure is recorded without touching the other fields.
+    rows_belief = beliefs.get("combo_rows")
+    if rows_belief is not None:
+        try:
+            rows = rows_belief.value
+            if not isinstance(rows, dict):
+                raise ValueError("combo_rows belief is not an object")
+            if table_facts is None:
+                raise RuntimeError("table facts unavailable")
+            answer = combos.decide(
+                table_facts, d.claim, rows, _v(beliefs, "forced"),
+                bool(_v(beliefs, "automation_paused", False)))
+            combo = asdict(answer)
+            row = rows.get(answer.row) if answer.row is not None else None
+            combo["row_value"] = copy.deepcopy(row) if row is not None else None
+            combo["actuated"] = False
+            d.combo = combo
+        except Exception as exc:
+            d.combo = {"error": f"{type(exc).__name__}: {exc}"}
     return d
 
 
@@ -201,6 +226,7 @@ JOURNAL_MAX_BYTES = 5 * 1024 * 1024
 JOURNAL_KEEP = 2
 _latest = None
 _last_claim_memory = None   # the memory last written in the journal (m2 review follow-up 1)
+_last_combo_rows = None     # the rows last written in the journal
 _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
@@ -330,16 +356,20 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
     "cutover": the table's bomb decision was actuated and `legacy` is the
     observation trace of that check (phase 3c); "shadow" is the star stage
     (which also journals the phase 4a activity claim)."""
-    global _latest, _last_claim_memory
+    global _latest, _last_claim_memory, _last_combo_rows
     from features import beliefs as bl
     key = tuple(_kind(x) for x in diffs)
     prev, count = _last_diffs.get(stage, ((), 0))
     count = count + 1 if key == prev else 1
     _last_diffs[stage] = (key, count)
+    beliefs_json = bl.to_json(snap, now)
+    # The combo rows are the same every check until a setting, preset or row
+    # changes: write them on change only, like the claim memory below.
+    beliefs_json.pop("combo_rows", None)
     record = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
               "stage": stage, "mode": mode, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
               "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
-              "beliefs": bl.to_json(snap, now),
+              "beliefs": beliefs_json,
               "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
     if isinstance(legacy, dict) and "legacy_bomb" in legacy:
         # Phase 3c: the legacy chain's reverse-shadow answer beside the
@@ -377,6 +407,14 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
     if _last_claim_memory is None or memory != _last_claim_memory:
         record["claim_memory"] = memory
     _last_claim_memory = memory
+    # PR 2 of docs/COMBO_ROWS_PLAN.md: the combo answer beside the actuated
+    # one, and the rows it used (only when they change).
+    record["combo"] = getattr(decision, "combo", None)
+    rows_belief = snap.get("combo_rows")
+    combo_rows = rows_belief.value if rows_belief is not None else None
+    if combo_rows is not None and combo_rows != _last_combo_rows:
+        record["combo_rows"] = combo_rows
+        _last_combo_rows = combo_rows
     record["target_prestige_hold"] = bool(_v(snap, "target_armed"))
     write_journal(record)
     # `state.mine_holds_allowed` is published by the floor check only: a shadow
