@@ -124,8 +124,12 @@ Fixed rules, not configurable:
    Only with nothing applied does the named bomb fire.
 3. **Unknown stock, or paused:** keep what is applied.
 4. **Guessed floor:** a part that is the same in every step is used; a part
-   that depends on the floor keeps what is applied (`auto`) or is off (`pulse`
-   and `extra`). Suits change only on an exact floor, as today. Mega no longer
+   that depends on the floor keeps what is applied (`auto`) or is off
+   (`pulse`). `extra` that depends on the floor sends the most clicks any step
+   names (owner 2026-12-27: "Do send pulse clicks if in doubt. (These are not
+   considered harmful.)"); they still need the pulse, rule 6. The worker does
+   the same while it does not know its floor: a pulse that is the same in every
+   step runs, with those clicks. Until now it sent nothing then. Suits change only on an exact floor, as today. Mega no longer
    needs an exact floor of its own: a row that names it everywhere means it.
 5. `pulse` starts only when the Transmuter's count is known and at least
    `stocks.start`; once running it goes on down to 0 (`hold_bands.stocked`, as
@@ -515,8 +519,8 @@ preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
   unknown or too low. A forced bomb or a pause: no hand.
 - The worker reads the row from its fresh decision, never the setting: with
   `actuated` true it resolves `pulse` and `extra` with `combos.resolve` on its
-  own exact floor. No decision, an old one or an unknown floor: nothing goes
-  out. With `actuated` false the old settings decide, as today. So one tick
+  own exact floor, or as for a guessed floor while it does not know it
+  (section 3, rule 4). No decision or an old one: nothing goes out. With `actuated` false the old settings decide, as today. So one tick
   never mixes both, and switching over takes effect with the next decision.
 - `COMBO_ROWS_ACTUATE`: bool, Tuning, default False, in `LIVE_KEYS`.
 
