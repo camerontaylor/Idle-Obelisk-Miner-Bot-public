@@ -186,7 +186,8 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   +4 clicks / Elixir, Bomb Bear, Void"), a NOW badge on the row in use.
 - Expanded row: a control per part, "Change at a floor" to add a step, Reset.
 - Inline warnings, never refusals: Veinseeker or Veinmorpher below the last
-  vein floor; any drone below `drones.pause_below_floor`.
+  vein floor. The drone pause is one line for the whole card ("All drones are
+  paused below floor N"), not a warning per row: it would show nearly always.
 - "Copy from" (PR 4): another row, a saved combo, or what the row was before.
 - Follows the Targets view's rules: only the changed row is sent, and rows are
   not redrawn under a finger or an open field.
@@ -468,6 +469,7 @@ Disputed, and accepted by the reviewer:
 `PUT /api/combos/<row>` `{"preset", "value"}`; `DELETE /api/combos/<row>`
 `{"preset"}`; `DELETE /api/combos` `{"preset"}` resets all four;
 `PUT /api/combos/saved/<name>` `{"value"}`; `DELETE /api/combos/saved/<name>`.
+The name is a path segment that may contain "/" (`<path:name>`).
 Answers are the full GET payload. 400 for an invalid value, 404 for an unknown
 row or saved name, 409 `{"ok": false, "stale": true, "error"}` for a stale
 preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
