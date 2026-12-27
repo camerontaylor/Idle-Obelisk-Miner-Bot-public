@@ -11,6 +11,52 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The combo row store and the real `/api/combos` endpoint (combo rows task 3b)
+
+- Problem: the Home "Bombs & drones" card (task 3c) was built against a fake
+  API, and the strategy store had no place for the four combo rows, their
+  previous values or the saved combos (plan sections 11.2 and 11.3).
+- Change (commit `536b5bda`, branch `feat/combo-3-card`): `STORE_VERSION`
+  4 -> 5; `config/strategies.py` validates `rows`, `rows_previous` and
+  `saved_combos` strictly for writes and leniently on load (a bad row/preset/
+  part is dropped with a warning and a prestige override or its armed marker is
+  left untouched); `SUIT_LABELS` and `BOMB_ICONS` move to the server.
+  `features/policy/strategy.py` adds `effective_rows`, `payload_rows`,
+  `saved_combos`, `set_row`, `reset_row`, `reset_rows`, `save_combo` and
+  `delete_combo`, all through `_commit`; `_section` now carries the three new
+  keys through every ordinary save (preset switch, field save/reset, Strategy
+  `reset_all`, policy switches, the floor-mode activity upgrade and the v4
+  upgrade), and `rows_previous` records the value before an actual row change
+  only. `web/combos_api.py` adds GET, row PUT/DELETE, reset-all DELETE and
+  saved PUT/DELETE (`<path:name>`, names with `/` work), with the plan's 400,
+  404, stale 409 and read-only 409 answers; a successful row change queues
+  `floor_manager` (a queue failure is logged and does not fail the save).
+  `COMBO_ROWS_ACTUATE` is a live Tuning bool, default False, read at call time;
+  nothing else reads it yet, so the live bot is unchanged. The card drops its
+  JS bomb/suit fallback lists and uses the API labels/icons. The preview uses
+  the real blueprint on its scratch store, with `actuate` on and a sample
+  `now` (and sample rows/saved combos).
+- Verified: `tests.test_combos_store` and `tests.test_combos_api` 27 pass
+  (round trip, status codes, stale preset, the 20-combo limit, odd names,
+  atomic write failure, v4 upgrade, a broken row beside an armed prestige
+  rule, every store function carrying the new keys, `now`, queue failure);
+  `tests.test_combos tests.test_strategy_store tests.test_strategy_api
+  tests.test_strategy_adapter` 136 pass; `tests.test_prestige_safety` 34 pass
+  with only the known `test_13_switching_to_an_armed_preset_asks_first` error
+  (it still uses the retired `farm` preset); `tests.test_dashboard_combos.cjs`
+  21 pass. Existing baseline failures not caused by this change:
+  `tests.test_settings_patch_api` has 3 farm-related failures and
+  `tests.test_floor_priority_api` 1 (same retired `farm` fixture), and
+  `tests.test_arbiter_cutover` passes. Preview smoke: GET `/api/combos`
+  (`actuate: true`, sample now), a row PUT, a saved combo PUT/DELETE with an
+  encoded slash and a stale preset 409.
+- Not verified / open: the live bot, a real tap or a device; `COMBO_ROWS_ACTUATE`
+  is off and the arbiter does not consume rows yet (another task);
+  `Decision.combo` is still absent, so `now` is null live. A saved-combo name
+  of exactly `/` cannot be routed through the `<path:name>` segment (the store
+  accepts it; names like `a/b` work). The `now` object carries both the plan's
+  `clicks`/`exact` names and the task's `extra`/`floor_exact` names. No local
+  `config/user_*.json` changes; no config file was written by the preview.
 ### The Home "Bombs & drones" card (combo rows task 3c)
 
 - Problem: the combo rows contract (`docs/COMBO_ROWS_PLAN.md` 5 and 11.3)
