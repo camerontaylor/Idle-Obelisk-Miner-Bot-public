@@ -234,7 +234,10 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
     included;
   - guessed floors, among them Happy-Bot's Exp on a guessed floor, which goes;
   - prestige-family star parks on floors 19-21 fire Plenty, not the
-    Veinmorpher.
+    Veinmorpher;
+  - Mega and Infinity by name, and Veinseeker no longer replaced by Frogger;
+  - while the miner moves from one star floor to the next, the old star flag is
+    still set: the old suits keep Starburst, the rows use "everything else".
 
 **PR 3. Cut over, with the card.**
 - `arbiter.decide` takes bomb, hand, extra and suits from the combo decision,
