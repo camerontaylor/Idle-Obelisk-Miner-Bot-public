@@ -449,6 +449,10 @@ Disputed, and accepted by the reviewer:
   written. Resetting every row leaves `{}`. Only an absent key makes the old
   settings be carried over (section 4). Loading, saving and every rebuild of a
   section keep an empty `rows`.
+- The carry-over always writes every row of every preset at once, whether the
+  first check or a first edit from the card triggers it. It never runs without
+  a strategy store that was really read: no store yet, or an unreadable one,
+  means the old rules decide.
 - While the key is absent, `effective_rows` and the API show the rows carried
   over from the old settings, so the read-only card shows what the bot would do.
 - `rows_from_legacy(settings, store, preset) -> {row: value}` lives in
@@ -494,6 +498,8 @@ preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
   (base or step) and the chosen auto bomb is not the Transmuter, even if the
   pulse is off at the decision's floor. A decision is up to 30 s old, and the
   worker decides for the floor it stands on.
+  The Transmuter's stock counts here (section 3, rule 5): no hand while it is
+  unknown or too low. A forced bomb or a pause: no hand.
 - The worker reads the row from its fresh decision, never the setting: with
   `actuated` true it resolves `pulse` and `extra` with `combos.resolve` on its
   own exact floor. No decision, an old one or an unknown floor: nothing goes
