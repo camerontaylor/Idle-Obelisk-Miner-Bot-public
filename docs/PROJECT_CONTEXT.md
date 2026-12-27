@@ -884,9 +884,10 @@ rationale is not documented:
   running; only an emulator restart suppresses captures; it and a
   failed capture are retried every 2 s (`watch_loop.RETRY_S`). `stars.py` keeps the
   rolling three-frame star/rainbow tracker, taps steadily moving gold blobs
-  through `core.tapper.passive_tap` (never the action lock). The 23-row watch
+  through `core.tapper.passive_tap` (never the action lock). The 24-row watch
   list runs `game_running`, `stars`, `floor_banner`, `sign_rotation`,
-  `floor_look`, `level`, `prestige_level`, `star_buff_start`, `star_buff_end`,
+  `floor_look`, `level`, `prestige_level`, `star_buff_start`, `star_buff_over`
+  (the end, parked or not; queues `target_upgrade`), `star_buff_end`,
   `exp_buff`, `buff_bomb_recharge`, `starburst_buff`, `resource_panel`,
   `buff_zone_capture`, `drone_pause`, `super_star_log`, `rainbow`,
   `stats_panel_closed`, `challenge_ready`, `freebie_gauge`, `lootbug_visible`,

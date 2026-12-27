@@ -95,6 +95,31 @@ class StarBuffStartTests(unittest.TestCase):
         with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
             self.assertEqual(self.run_frames([self.off, self.on, self.on]), [None] * 3)
 
+    def over_after(self, imgs):
+        """star_buff_over hits, run after star_buff_start on every frame."""
+        hits = []
+        for k, img in enumerate(imgs):
+            f = make_frame(img, ts=1000.0 + k * 0.6)
+            buff_zone.star_buff_start_detect(f)
+            hits.append(buff_zone.star_buff_over_detect(f))
+        return [h for h in hits if h]
+
+    def test_the_end_hits_once_parked_or_not(self):
+        run = [self.off, self.on, self.on] + [self.off] * 6
+        for parked in (False, True):
+            with self.subTest(parked=parked), mock.patch.object(floors, "buff_parked", return_value=parked):
+                buff_zone.reset()
+                self.assertEqual(self.over_after(run), ["star buff ended"])
+
+    def test_the_end_does_not_hit_when_observing(self):
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True):
+            self.assertEqual(self.over_after([self.off, self.on, self.on] + [self.off] * 6), [])
+
+    def test_the_end_queues_the_target_pass(self):
+        trigger = next(t for t in cw.WORKFLOWS["target_upgrade"]["triggers"]
+                       if t.get("watcher") == "star_buff_over")
+        self.assertEqual(trigger["priority"], "urgent")
+
     def test_zodiac_mismatch_is_logged_not_acted_on(self):
         with mock.patch.object(floors, "on_star_floor", return_value=False):
             self.run_frames([self.off, self.on, self.on])

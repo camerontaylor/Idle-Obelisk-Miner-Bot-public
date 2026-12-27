@@ -210,6 +210,14 @@ def workflows_running_it():
                    for step in workflow.get("steps") or []) and not off(slug)]
 
 
+def request_pass(why):
+    """Queue a pass now instead of at the next minute (owner 2026-12-27). Safe
+    from any thread. origin "watcher": dropped when the workflow's Auto is off."""
+    from features import workflows
+    for slug in workflows_running_it():
+        workflows.queue_run(slug, priority="urgent", expires_s=60.0, source=why, origin="watcher")
+
+
 def idle():
     """A short summary when a pass would do nothing in game now, else "".
     Owner 2026-12-13: a pass takes the action lock, and one a minute for

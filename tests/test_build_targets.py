@@ -481,6 +481,38 @@ class QueueTest(_Files):
             self.assertTrue(workflows._step_build_targets({}, {}))
         self.assertIs(run.call_args.kwargs["cancelled"], workflows._cancelled)
 
+    def step_queues(self, before, after):
+        """The queue_run calls of a pass that changes the wanted floor."""
+        with mock.patch.object(state, "target_floor", before, create=True), \
+                mock.patch.object(target_queue, "run", side_effect=lambda *a, **k: setattr(state, "target_floor", after)), \
+                mock.patch.object(workflows, "_game_io", return_value=(1, 2, 3)), \
+                mock.patch.object(workflows, "queue_run") as queue:
+            workflows._step_build_targets({}, {})
+        return queue.call_args_list
+
+    def test_a_changed_floor_is_moved_to_at_once(self):
+        """Live 2026-12-27 17:19:38: "wants floor 91", and nothing moved until
+        the owner ran floor_manager by hand 13 s later."""
+        for before, after in ((None, 91), (85, 91), (91, None)):
+            with self.subTest(before=before, after=after):
+                call, = self.step_queues(before, after)
+                self.assertEqual(call.args, ("floor_manager",))
+                self.assertEqual(call.kwargs["priority"], "urgent")
+                self.assertEqual(call.kwargs["origin"], "watcher")     # respects the Auto switch
+
+    def test_an_unchanged_floor_queues_nothing(self):
+        self.assertEqual(self.step_queues(91, 91), [])
+        self.assertEqual(self.step_queues(None, None), [])
+
+    def test_a_requested_pass_respects_the_workflow_switch(self):
+        wfs = {"target_upgrade": {"steps": [{"type": "build_targets"}]}}
+        for enabled, slugs in ((True, ["target_upgrade"]), (False, [])):
+            with self.subTest(enabled=enabled), mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfs), \
+                    mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": enabled}}), \
+                    mock.patch.object(workflows, "queue_run") as queue:
+                target_queue.request_pass("a test")
+                self.assertEqual([c.args[0] for c in queue.call_args_list], slugs)
+
     def test_an_empty_list_is_idle(self):
         self.listed()
         self.assertEqual(target_queue.idle(), "no targets")
@@ -636,6 +668,9 @@ class ApiTest(_Files):
         from web.app import app
         self.client = app.test_client()
         self.listed({"upgrade": "omega_crit", "level": 5}, {"upgrade": "gild_statues", "level": 9})
+        patcher = mock.patch.object(target_queue, "request_pass")
+        self.request_pass = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def call(self, method, path, body=None):
         reply = getattr(self.client, method)(path, json=body)
@@ -659,6 +694,15 @@ class ApiTest(_Files):
         self.assertEqual(store.load(), [{"upgrade": "bar_output"},
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
+
+    def test_only_a_saved_change_asks_for_a_pass_now(self):
+        self.call("get", "/api/targets")
+        self.call("patch", "/api/targets/omega_crit", {"level": 0})
+        self.request_pass.assert_not_called()
+        self.call("patch", "/api/targets/omega_crit", {"level": 7})
+        self.request_pass.assert_called_once()
+        self.request_pass.side_effect = RuntimeError("engine not up")
+        self.assertEqual(self.call("patch", "/api/targets/omega_crit", {"level": 8})[0], 200)   # saved all the same
 
     def test_mark_as_done(self):
         self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"done": True})[0], 200)

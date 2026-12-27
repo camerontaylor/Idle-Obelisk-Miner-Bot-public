@@ -1436,6 +1436,22 @@ def _step_arch_apply(step: dict, wf: dict) -> bool:
     return False
 
 
+XHAIR_RESUME_SOURCE = "the crosshair mode resuming"    # the trigger source of a continuation
+
+
+def _crosshair_continuation() -> bool:
+    """The running queue entry continues the crosshair mode instead of
+    starting it. Read from the entry, not from a flag the step consumes: the
+    engine takes the action lock at the first tap, so a step that waited for
+    it (or came back "busy" or "paused") runs again from the top, and by then
+    a consumed flag made the continuation look like a new Run (2026-12-27).
+    A Run click on a waiting continuation makes the entry manual: a new Run."""
+    with _manual_lock:
+        entry = _triggers.get("arch_crosshairs")
+        return (entry is not None and entry["state"] == "running"
+                and entry["source"] == XHAIR_RESUME_SOURCE)
+
+
 def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     """Park on the Archaeology Digsite and tap the crosshairs for `minutes`
     (default 10, at most 15), then back to the mine (features/arch_crosshairs.py).
@@ -1477,16 +1493,16 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     # instead of starting a fresh window (CodeRabbit #240).
     minutes = float(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES)
     minutes = max(0.0, min(minutes, arch_crosshairs.MAX_MINUTES))
-    resuming = bool(getattr(state, "arch_crosshairs_resuming", False))
-    state.arch_crosshairs_resuming = False     # consumed: one flag, one slice
+    resuming = _crosshair_continuation()
     until = getattr(state, "arch_crosshairs_until_ts", None)
     now = time.time()
     if resuming and (not until or now >= until):
         # Late continuation: the deadline passed while it waited for the lock,
         # or a pause cleared it. Either way the mode is over.
         state.arch_crosshairs_until_ts = None
-        _log_step("[XHAIR] crosshair mode done: the time was up while the "
-                  "next slice waited for the lock", wf)
+        _log_step("[XHAIR] crosshair mode done: "
+                  + ("the time was up while the next slice waited for the lock" if until
+                     else "a pause ended it while the next slice waited"), wf)
         return True
     if state.automation_paused:
         # "Pause after current" ends the mode outright. A continuation must
@@ -1529,8 +1545,7 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     if out.get("resumable") and remaining > 1.0:
         _log_step(f"[XHAIR] slice ended ({out['ended']}); {remaining:.0f}s of the "
                   f"mode left, queueing the next slice", wf)
-        state.arch_crosshairs_resuming = True
-        queue_run("arch_crosshairs", source="the crosshair mode resuming")
+        queue_run("arch_crosshairs", source=XHAIR_RESUME_SOURCE)
     else:
         state.arch_crosshairs_until_ts = None
         if out.get("resumable"):
@@ -2041,10 +2056,21 @@ def _step_floor_confirm(step: dict, wf: dict, at_once: bool = False) -> bool:
 def _step_build_targets(step: dict, wf: dict) -> bool:
     """One pass over the build targets (features/target_queue.py): hold
     prestige, farm the costs of the first unfinished target on their best floor
-    and buy it. Never fails."""
-    from features import target_queue
+    and buy it. Never fails.
+
+    Owner 2026-12-27: a move the pass asks for is made now. The pass only
+    states the wanted floor; the floor actuator moves the miner, and its
+    workflow came by on a 30 s timer. A changed wish (another floor, or the
+    floor given up) queues that workflow right behind this run."""
+    from features import buff_zone, target_queue
     screen, tap_, sleep = _game_io()
+    before = getattr(state, "target_floor", None)
     target_queue.run(screen, tap_, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled, hit=_note_hit)
+    wanted = getattr(state, "target_floor", None)
+    if wanted != before:
+        # origin "watcher": dropped when the floor workflow's Auto is off.
+        queue_run(buff_zone.FLOOR_WORKFLOW, priority="urgent", expires_s=60.0, origin="watcher",
+                  source=f"build targets (floor {wanted or 'free'}, was {before or 'free'})")
     return True
 
 
@@ -4608,15 +4634,19 @@ def note_pause_change(now: float = None):
 
     A pause also ENDS the Archaeology crosshair mode. Clearing the deadline
     alone is not enough: the queued continuation would survive the pause and
-    run after the unpause, so drop that too (CodeRabbit #240). A slice that
-    is running stops by itself - `arch_crosshairs.why_stop` sees the pause."""
+    run after the unpause, so drop that too (CodeRabbit #240), also when it is
+    already taken off the queue but another run is still ahead of it. A slice
+    that is running stops by itself - `arch_crosshairs.why_stop` sees the
+    pause - and one that still waits for the action lock ends when it gets it:
+    a continuation without a deadline (`_crosshair_continuation`)."""
     _track_pause(time.time() if now is None else now)
     if state.automation_paused:
         state.arch_crosshairs_until_ts = None
-        state.arch_crosshairs_resuming = False
         with _manual_lock:
             entry = _triggers.get("arch_crosshairs")
-            dropped = bool(entry) and entry["state"] == "queued"
+            dropped = bool(entry) and (entry["state"] == "queued"
+                                       or (entry["source"] == XHAIR_RESUME_SOURCE
+                                           and _queue_executing[0] != "arch_crosshairs"))
             if dropped:
                 _triggers.pop("arch_crosshairs", None)
         if dropped:
