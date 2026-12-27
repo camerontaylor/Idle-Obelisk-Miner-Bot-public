@@ -93,13 +93,13 @@ def _drones(f):
 
 def pause_mode(f):
     """(mode, reason): the mode to show, or None (leave the button alone).
-    Off everywhere: Grainbow hunting, the one row that asked for another
-    mode, is gone (PR 1 of docs/COMBO_ROWS_PLAN.md). A guessed floor leaves
-    the mode as it is, as the hunting row did."""
+    Off everywhere except while paused (guard 6): Grainbow hunting, the one
+    row that asked for another mode, is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
+    With hunting switched off today's code answered off on a guessed or
+    unknown floor too (`bp.hunting` was False when not enabled), so only the
+    owner's pause leaves the button alone."""
     if f.paused:
         return None, "guard 6 (paused): pause mode left as is"
-    if not f.floor_exact or f.floor is None:
-        return None, "guessed floor: pause mode left as is"
     return "off", "otherwise: pause mode off"
 
 

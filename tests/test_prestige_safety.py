@@ -630,18 +630,20 @@ class StoreArmingSafetyTests(unittest.TestCase):
         self.path.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf-8")
 
     def test_13_switching_to_an_armed_preset_asks_first(self):
-        # The farm preset carries the owner's earlier arming as an override:
-        # its effective rule, not its base rule, is what the switch judges.
+        # The leveling preset carries the owner's earlier arming as an
+        # override: its effective rule, not its base rule, is what the switch
+        # judges. (The `farm` preset this test used went with Grainbow, PR 1
+        # of docs/COMBO_ROWS_PLAN.md; leveling has the same base rule, never.)
         from config.user_overrides import save_strategy_section
         save_strategy_section(self.root, {"active": "deep", "overrides": {
-            "farm": {strategies.ARMED_KEY: True}}})
-        result = strategy.set_active("farm")
+            "leveling": {strategies.ARMED_KEY: True}}})
+        result = strategy.set_active("leveling")
         self.assertTrue(result.get("needs_confirm"), result)
         self.assertEqual((result["rule"], result["at_level"]), ("xp", 0))
         self.assertEqual(strategy.payload()["active"], "deep")       # nothing changed
-        self.assertEqual(strategy.set_active("farm", confirm=True)["active"], "farm")
+        self.assertEqual(strategy.set_active("leveling", confirm=True)["active"], "leveling")
         self.assertEqual(strategy.current().prestige.rule, "xp")
-        # The committed switch mirrors all six policy switches (CR F6).
+        # The committed switch mirrors all five policy switches (CR F6).
         self.assertEqual(sorted(self.mirrors), sorted(strategy.POLICY_SWITCHES))
 
     def test_14_a_file_cannot_arm_prestige(self):

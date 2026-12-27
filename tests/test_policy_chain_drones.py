@@ -85,17 +85,20 @@ class ChainTableTest(unittest.TestCase):
 
 
 class DronePauseTest(unittest.TestCase):
-    def test_guard_6_and_guess_leave_the_mode(self):
+    def test_guard_6_leaves_the_mode(self):
         self.assertIsNone(drones.pause_mode(live(paused=True))[0])
-        self.assertIsNone(drones.pause_mode(live(exact=False))[0])
 
     def test_the_mode_is_off_everywhere_else(self):
         """Grainbow hunting, the one row that asked for another mode, is gone
-        (PR 1 of docs/COMBO_ROWS_PLAN.md): the button is only ever kept off."""
+        (PR 1 of docs/COMBO_ROWS_PLAN.md): the button is only ever kept off.
+        With hunting off today's code answered off on a guessed or unknown
+        floor too, so only the owner's pause leaves it alone."""
         mode, _why = drones.pause_mode(live(floor=20))
         self.assertEqual(mode, "off")
         for floor in (1, 20, 30, 55, 90):
             self.assertEqual(drones.pause_mode(live(floor=floor))[0], "off", floor)
+        self.assertEqual(drones.pause_mode(live(floor=20, exact=False))[0], "off")
+        self.assertEqual(drones.pause_mode(live(floor=None, exact=False))[0], "off")
 
     def test_guard_5_fixed_toggles(self):
         self.assertEqual(drones.fixed_toggles(live()),

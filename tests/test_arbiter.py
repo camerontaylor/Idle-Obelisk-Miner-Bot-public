@@ -110,7 +110,7 @@ class BombDecisionTest(unittest.TestCase):
             same = "early" if applied in arbiter.EARLY else applied
             self.assertIn(d.bomb, (applied, same, "off", None), (guess, applied, exp, d.because))
             self.assertIsNone(d.chain)
-            self.assertIsNone(d.drone_mode)
+            self.assertEqual(d.drone_mode, "off")   # the pause mode is off everywhere but paused
 
 
 class JournalFindingsTest(unittest.TestCase):
@@ -139,12 +139,12 @@ class JournalFindingsTest(unittest.TestCase):
 
     def test_a_paused_rainbow_floor_no_longer_holds_the_pause_mode(self):
         """The rainbow hold went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md):
-        the drone table's answer (off, or nothing on a guessed floor) stands,
-        even with a pause mode already set and a rainbow running."""
+        the drone table's answer (off, also on a guessed floor) stands, even
+        with a pause mode already set and a rainbow running."""
         d = run(make(floor=20, drone_mode="grainbow"))
         self.assertEqual(d.drone_mode, "off")
         d = run(make(floor=20, exact=False, guess=20, drone_mode="grainbow"))
-        self.assertIsNone(d.drone_mode)
+        self.assertEqual(d.drone_mode, "off")
 
     def test_journal_summary_tool(self):
         from tools import arbiter_journal as aj
@@ -255,9 +255,10 @@ class ShadowTest(unittest.TestCase):
         exact = run(make(floor=64, exact=True, applied="exp", exp=500))
         diffs, _ = arbiter.compare(exact, {"drone": "off"}, "exp", observed_drone="grainbow")
         self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
-        # A guessed floor leaves the pause mode alone: nothing to compare.
+        # A guessed floor decides too (pause mode off everywhere but paused),
+        # so a mode the game still shows is a difference there as well.
         diffs, _ = arbiter.compare(d, {"drone": "off"}, "exp", observed_drone="grainbow")
-        self.assertEqual(diffs, [])
+        self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
         d = run(make(floor=30, exp=100, applied="plenty"))     # "early" = the applied resource bomb
         self.assertEqual(arbiter.compare(d, {"autofire": "plenty"}, "plenty")[0], [])
         with tempfile.TemporaryDirectory() as tmp:
