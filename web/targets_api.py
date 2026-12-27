@@ -10,8 +10,8 @@
   PUT    /api/targets/<upgrade>/progress  {"level": n}: correct the level the bot counts;
                                           {"done": true}: it is bought, the target is finished
 
-Changes are saved at once and used by the next pass (within a minute). Every
-answer to a change is the new list; an error is {"ok": false, "error": ...}
+Changes are saved at once and queue a pass, so a move they ask for is made
+now. Every answer to a change is the new list; an error is {"ok": false, "error": ...}
 and changes nothing.
 """
 from functools import wraps
@@ -40,8 +40,18 @@ def _log(text):
     push_log(f"[TARGET] list: {text}")
 
 
+def _pass_now():
+    """The change is saved: a failure here only leaves it to the next timed pass."""
+    from features import target_queue
+    try:
+        target_queue.request_pass("a change to the target list")
+    except Exception as exc:
+        _log(f"no immediate pass ({type(exc).__name__}: {exc})")
+
+
 def _answer(change):
-    """Run a change; its text goes to the log, the new list to the client."""
+    """Run a change; its text goes to the log, the new list to the client, and
+    a pass is queued."""
     @wraps(change)
     def route(*args, **kwargs):
         body = request.get_json(silent=True)
@@ -49,6 +59,7 @@ def _answer(change):
             if not isinstance(body, dict) and request.method != "DELETE":
                 raise ValueError("expected a JSON object")
             _log(change(body, *args, **kwargs))
+            _pass_now()
             return jsonify(_payload())
         except KeyError as exc:
             return jsonify({"ok": False, "error": f"{exc.args[0]} is not in the list"}), 404
@@ -74,6 +85,12 @@ def target_update(body, upgrade):
     if not body:
         raise ValueError("expected at least one {field: value}")
     store.update(upgrade, body)
+    if body.get("enabled") is True:
+        # Switched on: look at the next pass, not after an old back-off.
+        from features import target_queue, targets
+        for target in store.load():
+            if target["upgrade"] == upgrade:
+                targets.forget_waits(target_queue.target_name(target))
     return f"{upgrade} " + ", ".join(f"{k}={v}" for k, v in body.items())
 
 

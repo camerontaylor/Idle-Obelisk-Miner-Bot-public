@@ -2,8 +2,9 @@
 
 The list of upgrades the bot collects for and buys, first = most important.
 Change it in the dashboard (**Targets**), in the file
-`config/build_targets.json`, or through `/api/targets`. A change is used
-within a minute; no restart or reload.
+`config/build_targets.json`, or through `/api/targets`. A change in the
+dashboard or through the API is acted on at once, one in the file within a
+minute; no restart or reload.
 
 ```json
 {
@@ -67,13 +68,29 @@ Only `upgrade` is required; leave out what should stay at its default.
 2. A target that only waits does not hold up the next ones. With only gems
    short, or with `collect_only` and everything collected, it lets go and only
    looks again every 5 minutes. Bars collected by then are still lost on a
-   prestige; veins and gems are kept.
+   prestige; veins and gems are kept. A manual run of `target_upgrade` ends
+   every wait; switching a target on ends its own.
 3. A later target never buys with what an earlier one still needs. An earlier
    `collect_only` target keeps its bars and veins that way, but not gems or
    gold.
 4. The target being farmed keeps its place until it is done, unless you put
    another one in front of it, switch it off or set it to `buy_only`.
 5. `platinize_statues` waits until all 9 `gild_statues` are done.
+
+Moves are made when they are needed, not on the next timer (owner 2026-12-27).
+A pass only states the floor it wants (`state.target_floor`); the floor
+actuator in `floor_manager` moves the miner, because a star buff or a Deep
+Delve can outrank the target. Three events queue the next step as an urgent run:
+
+| Event | Queues |
+| --- | --- |
+| A pass changes the wanted floor, or gives it up | `floor_manager` |
+| The list changes in the dashboard or through the API | `target_upgrade` |
+| The star buff ends (watcher `star_buff_over`), parked or not | `target_upgrade` |
+
+An urgent run still waits for the action in progress and for a pause, and does
+not start a workflow whose Auto switch is off. The timers (60 s and 30 s) stay
+as the fallback, for example after a move that failed.
 
 The whole thing is the workflow **Build Targets** (`target_upgrade`);
 its Auto switch, or `activities.target_farm` in the strategy, turns it off.

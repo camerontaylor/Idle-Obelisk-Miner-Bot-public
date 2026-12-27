@@ -122,6 +122,7 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `level` | 60 s, and 5 s in the prestige watcher | 5 | records |
 | `prestige_level` | 5 s | 5 | `auto_prestige` |
 | `star_buff_start`, `star_buff_end`, `exp_buff` | every frame | 0 | `floor_manager` |
+| `star_buff_over` (added 2026-12-27) | every frame | 0 | `target_upgrade` |
 | `buff_bomb_recharge` | every frame | 0 | `buff_totem` |
 | `starburst_buff`, `resource_panel` | every frame | 0 | records |
 | `buff_zone_capture` | 1 s | 1 | records |

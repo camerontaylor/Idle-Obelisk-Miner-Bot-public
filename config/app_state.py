@@ -144,11 +144,10 @@ workflows_reload_error = ""
 automation_paused = False
 automation_paused_since = 0.0     # unix ts the pause began (features/auto_resume)
 # The Archaeology crosshair MODE (features/arch_crosshairs), which runs in
-# slices: `until_ts` is the one deadline the whole mode shares, and
-# `resuming` marks the queued slice that continues it rather than starting
-# it. Only a new Run may set a deadline; a pause clears both. Runtime only.
+# slices: `until_ts` is the one deadline the whole mode shares. Only a new Run
+# may set it (a queued continuation is known by its trigger entry,
+# workflows._crosshair_continuation); a pause clears it. Runtime only.
 arch_crosshairs_until_ts = None
-arch_crosshairs_resuming = False
 # Phase 4a shadow: the activity claims' memory (a contract hold that outlives
 # its trigger). Read only by features/policy/activities.py; no live path uses
 # it, so the shadow cannot change a decision.

@@ -103,8 +103,12 @@ To find a picture in a list without knowing where it is, use `scroll_until`:
 Conditions are pictures only (`capture` and `rect`). Shape and colours must both
 fit, so bars that differ only in colour are told apart. For a card, frame the
 picture inside it, never the whole card: an upgrade changes the frame, and the search
-then says `found: false` for a card that is there. A `tap` does not check
-colours: give it an anchor with something unique in it. It checks the starting
+then says `found: false` for a card that is there. Independently, the frame is
+animated: a whole-card picture differs from itself between two sightings by up to
+54.7, which both weakens a tap's colour check and makes `scroll_until` quietly miss
+a card that is there (7 of 110 true matches exceed its limit of 45). A `tap` checks
+its anchor's colours too (limit 70, measured for whole cards), so give it an anchor
+with something unique in it. It checks the starting
 frame, drags toward `bottom` or `top` (1 to 20 drags, default 12; the same
 575 px / 450 ms drag `scroll_capture` uses), and
 stops on the first match; each condition rectangle must stay in the list area

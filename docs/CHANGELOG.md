@@ -37,6 +37,94 @@ Local, unversioned changes (`config/user_workflows.json`,
   17:31; named test files. Not verified: a purchase in game, and the Jurassic
   spawn export value 12 (inferred from Jungle 10 and Volcano 11).
 
+### `tap`'s anchor must match in colour: a look-alike row can no longer stand in for the framed one
+
+- Problem: `tap`'s anchor path accepted a match whose grey shape fits but which
+  is another row of a scrolled list. Uniqueness guards two alike rows that are
+  both on the screen; when the framed row has scrolled out of view and one
+  look-alike is left, there is no second place, so the search looks more
+  confident, not less, and dx/dy come from the wrong row. Measured offline with
+  the engine's own helpers on two complete Cards scans (106 hand-verified
+  cards): 6 of 116 accepted card-cell anchors (73x106) were a genuinely
+  different card. All six sat in the same grid column (dx = 0, only dy wrong),
+  passed the place check and the contrast ratio (0.95-1.09: a look-alike row
+  has the same grey spread), and scored 0.904-0.942, inside the good matches'
+  own range 0.904-1.000, so no grey threshold separates them.
+- Change (`features/agent_jobs.py`, commit `fix(agent-jobs): check an anchor's
+  colours`): `TAP_COLOUR = 70` and `_Run._tap_colour`, called in `tap` after
+  `_tap_contrast`, refuse an anchor match whose `colour_diff` (core.colour, the
+  measure `scroll_until` already uses) is over 70 or is None: no verdict is not
+  a pass. On 244 accepted anchor matches the same row reached 54.7 and a
+  different row started at 100.3, an empty gap. It is not
+  `SCROLL_UNTIL_COLOUR` (45), which is calibrated for sprite-sized pictures: a
+  whole-card anchor includes the card's animated frame, which alone reaches
+  54.7, so 45 would refuse 7 of 110 legitimate anchors. The refusal names both
+  numbers, says the row it was framed on may have scrolled out of view and
+  says to frame the picture inside the card. The tap result now carries
+  `colour_diff` (rounded to 0.1, None when the anchor path did not run) and the
+  `[JOB] tap` log line prints it; the existing keys keep their order.
+  `tap_seen` is untouched: `SEEN_PAD` (40 px) already keeps the match within
+  40 px of the original rect against a card pitch of 125 px (rows) and 83 px
+  (columns), and it separately requires the near match to be the whole frame's
+  best.
+- Verified: `tests.test_agent_jobs` (318 tests OK), `tests.test_agent_probe`
+  (81 OK) and `tests.test_inspector` (19 OK). With the guard
+  reverted by hand (`git show HEAD:features/agent_jobs.py`),
+  `test_an_anchor_in_another_row_s_colours_is_refused` and
+  `test_an_anchor_without_a_colour_verdict_is_refused` fail (`'done' !=
+  'failed'`), `test_an_anchor_within_the_animated_frame_s_drift_is_tapped` fails
+  on the missing `colour_diff` result key, and so does
+  `test_bare_at_is_the_page_verified_form`; all pass again with the guard
+  restored.
+- Not verified: measured offline on saved frames only; not yet seen live in the
+  game, and no live run has hit the new refusal.
+- Docs: `docs/AGENT_JOBS_V2.md` 4.1 (why uniqueness is not enough for a
+  list), `docs/AGENT_JOBS.md` (the colour rule, the `anchor` table row and the
+  refusal), and the `obelisk-agent-jobs` skill (the animated frame as a second
+  reason to frame inside the card, and that a `tap` now checks its anchor's
+  colours).
+
+### Targets: the Workshop is scrolled to its row, and Run now ends a back-off
+
+- Problem (owner: "Target is not enabling, even when I click it a bunch of
+  times"): the Workshop page keeps its scroll. Agent job 1227-1731-2za left it
+  about 7000 px down in the blank tail, and `features/targets.py` never
+  scrolled that page, so from 17:36 all three World 3 rows read as "row not
+  found" and each target backed off for 30 minutes. Run now and the target's
+  switch did not end a back-off, so every click logged "waiting (next look in
+  1600 s)" and did nothing.
+- Change: `_workshop_view` drags to the top of the list (scrollbar thumb), then
+  down its rows, and reads the row only once the list stands still. "Row not
+  found" now needs a search from the top; an unknown position is "scan
+  incomplete" (stays armed, again in a minute). A manual `target_upgrade` run
+  ends every back-off, and switching a target on ends its own
+  (`targets.forget_waits`).
+- Verified: tests on the saved live frames (`workshop_scrolled_blank.png` is
+  the 17:37 miss).
+- Not covered: the Construct and Stargazing pages still assume their row is in
+  view (Monuments scrolls already).
+
+### A crosshair continuation no longer opens a new window after a pause
+
+- Problem (review finding, traced by the automator; owner: "Fix crosshair"):
+  a pause that arrived while the next crosshair slice was off the queue but
+  still waiting for the action lock did not end the mode. After the unpause
+  (by hand or `AUTO_RESUME_PAUSE_MIN`) that slice started a fresh window of up
+  to 10 minutes, so the bot left the mine unasked.
+- Cause: `state.arch_crosshairs_resuming` was used up when the step started,
+  but the engine takes the lock at the step's first tap and then runs the step
+  again from the top. By then the slice looked like a new Run. The same
+  happened without a pause when the deadline passed during that wait.
+- Change: the flag is gone. A continuation is known by its own trigger entry
+  (`_crosshair_continuation`), which stays through reruns and "busy"/"paused"
+  retries; without a live deadline it ends the mode. A pause also drops a
+  continuation that is taken off the queue but behind another run. A Run click
+  still starts a new window, also one that was already off the queue when the
+  pause came.
+- Verified: new tests in `tests/test_arch_crosshairs.py` (`ModeDeadlineTests`),
+  one of them through the real queue runner; they fail with a consumed marker.
+  Not verified in game.
+
 ### PR 1 review fixes: a collection naming the removed workflow loads, copy and docs tell the truth
 
 - Problem (independent check of PR #245): a saved workflow with a
@@ -169,6 +257,30 @@ Local, unversioned changes (`config/user_workflows.json`,
   hold tests); an old journal record with a `rainbow` claim still replays.
 - Not verified: the live hour the plan asks for, which needs the runtime
   half.
+### Build targets: a needed floor move is made at once
+
+- Problem (owner): the targets queued their moves, "not as an intent, but as a
+  passive implementation choice". A pass only stated the wanted floor, and the
+  floor actuator came by on its own 30 s timer: at 17:19:38 `upgrade_pickaxe`
+  logged "wants floor 91" and the miner stayed on 95 until `floor_manager` was
+  run by hand at 17:19:51. Two more waits sat in front of that one: a change to
+  the list waited for the 60 s target timer, and so did a target taking its
+  floor back after a star buff (15:57:01 buff ended, 15:57:22 pass run by hand).
+- Change: each of these events queues the workflow that does the next step, as
+  an urgent run. A pass that changes `state.target_floor` (also to none) queues
+  `floor_manager`; a saved change through `/api/targets` queues
+  `target_upgrade`; the new watcher `star_buff_over` queues `target_upgrade`
+  when the star buff ends, parked or not (`star_buff_end` only watches a park).
+- Not changed: the floor actuator still makes every move and decides who gets
+  the floor, a guessed floor still never moves the miner, a pause and the
+  workflows' Auto switches are respected, and the timers stay as the fallback.
+  A failed move is still retried by the 30 s timer.
+- Side effect: when star buffs follow each other within seconds, the miner now
+  goes back to the farm floor in between.
+- Verified: named tests with mocked screens (`test_build_targets`,
+  `test_buff_zone`, `test_watch_list`, `test_targets`, `test_triggers`).
+  Not verified in the game yet; after the deploy, "wants floor N" and "floor
+  claim: target_farm -> moved to floor N" should be a second or two apart.
 
 ### Stars: a star park no longer moves after the buff ended
 
