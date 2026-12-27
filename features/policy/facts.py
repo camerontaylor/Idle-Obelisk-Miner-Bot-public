@@ -242,7 +242,19 @@ class Facts:
 
     @property
     def destruct_floor(self):
-        return _int(self.cfg.get("destruct_floor"), 60)
+        """The floor from which Mega / Infinity replace the resource bombs.
+        Already resolved against BOMB_DESTRUCT_ON by
+        `features.floors.destruct_floor()`, so with the switch off this is
+        floors.DESTRUCT_OFF and every comparison against it is False."""
+        return _int(self.cfg.get("destruct_floor"), 90)
+
+    @property
+    def deep_floor(self):
+        """Where the deep part of a run begins: BOMB_DESTRUCT_FLOOR itself,
+        which BOMB_DESTRUCT_ON does not move. Falls back to `destruct_floor`
+        so a cfg written before 2026-12-27 keeps its old meaning."""
+        value = self.cfg.get("deep_floor")
+        return self.destruct_floor if value is None else _int(value, 90)
 
     @property
     def resource_bombs(self):
@@ -445,7 +457,7 @@ def plenty_fires_here(level, floor, cfg, count=None, saving=""):
         return True
     if level != AVAILABLE or floor is None:
         return False
-    if int(floor) < _int(cfg.get("destruct_floor"), 60):
+    if int(floor) < _int(cfg.get("destruct_floor"), 90):
         return True
     return (bool(cfg.get("mine_holds", False)) and count is not None
             and count >= _int(cfg.get("mine_holds_bomb_min"), 300))

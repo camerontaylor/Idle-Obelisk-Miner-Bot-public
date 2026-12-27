@@ -38,6 +38,15 @@ EVENTS = (
     # run_tracker's continuously maintained best_level for the run that just
     # ENDED, stamped at the new run's start -- i.e. at the ending run's t1.
     ("run_best", re.compile(r"previous run: best level (\d+) after")),
+    # A bot restart inside the run window. The process stops playing entirely:
+    # bombs, buying and star taps all halt, while the game keeps auto-climbing,
+    # so depth looks normal and only the contract and gold figures collapse.
+    ("restart", re.compile(r"\[STARTUP\] Idle Obelisk Miner Bot started")),
+    # An automation pause stops the bot playing while the game keeps running,
+    # so a paused run is longer and deeper than it earned. Both the owner's
+    # dashboard button and the auto-resume log through these two lines.
+    ("pause", re.compile(r"\[PAUSE\] automation paused")),
+    ("unpause", re.compile(r"\[PAUSE\] automation resumed")),
 )
 LINE_TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ")
 # Lock time that is NOT the bot's own automatic play: an agent job, or any
@@ -119,6 +128,77 @@ def log_events(log_path, since, tail_bytes=20_000_000):
                         out.append((ts, kind, e.group(1) if e.groups() else None))
                     break
     return out
+
+
+def paused_for(events, t0, t1):
+    """["  PAUSED mid-run ..."] if automation was paused inside the window.
+
+    A pause stops the bot playing while the game keeps running, so the run is
+    longer and deeper than it earned and every per-minute figure is diluted by
+    dead time. Measured 2026-12-27: the 07:30 run lasted 22.4 min with about 15
+    min paused, and reported 4.74 level-ups/min and 7.10 contracts/min against
+    roughly 10 and 10.5 on the runs either side. Those numbers describe the
+    pause, not the settings.
+
+    This is the loudest of the three provenance lines. A foreign lock costs
+    seconds and a restart costs about 100 contracts; a pause costs however long
+    the owner was away, and the owner's default auto-resume is 15 minutes.
+
+    A pause open at t1 (the run ended while still paused) counts to t1, and one
+    open at t0 counts from t0: the run only owns the part of the pause that
+    overlaps it."""
+    # Sort by (ts, position), never by `kind`: the log has one-second
+    # resolution, and a resume immediately followed by a new pause in the same
+    # second is the dashboard's own signature (a human pressing both). A plain
+    # tuple sort breaks that tie alphabetically -- "pause" before "unpause" --
+    # which processes the new pause first, where the loop ignores it because a
+    # span is still open, and then closes that span on the resume. The second
+    # pause is dropped and the line under-reports (CodeRabbit on PR #237).
+    marks = sorted(((ts, i, kind) for i, (ts, kind, _) in enumerate(events)
+                    if kind in ("pause", "unpause")),
+                   key=lambda m: (m[0], m[1]))
+    spans, open_at = [], None
+    for ts, _i, kind in marks:
+        if kind == "pause" and open_at is None:
+            open_at = ts
+        elif kind == "unpause" and open_at is not None:
+            spans.append((open_at, ts))
+            open_at = None
+    if open_at is not None:
+        spans.append((open_at, t1))
+    # Clip to the run: a pause that started before t0 still cost this run the
+    # part after t0.
+    clipped = [(max(a, t0), min(b, t1)) for a, b in spans if b > t0 and a < t1]
+    total = sum(b - a for a, b in clipped)
+    if total <= 0:
+        return []
+    share = total / max(1e-9, t1 - t0)
+    return [f"  PAUSED mid-run: {total / 60:.1f} min ({len(clipped)} x) = {share:.0%} of the run"
+            f" -- NOT a clean sample; every per-minute figure below is diluted by dead time"]
+
+
+def restarted(events, t0, t1):
+    """["  RESTARTED mid-run ..."] if the bot was restarted inside the window.
+
+    Measured 2026-12-27 on the live bot: three runs containing a restart gave
+    852 contracts on average (792-891) against 954 for clean runs (908-1007),
+    so a restart costs roughly 100 contracts, about 11% of a run's output. That
+    is several times the cost of the agent-job locks foreign_lock already
+    reports, and until now it was not reported at all -- a run disturbed by a
+    restart AND a 17 s job named only the job, which is the disturbance that
+    mattered less.
+
+    It also removes the step where a reader decides by hand which runs were
+    clean. Assembling that list by hand is what produced a spurious contracts-
+    versus-length correlation of r = -0.690 on 2026-12-27, retracted the same
+    morning at r = +0.113 once every run was paired from its own [RUN] line.
+    Provenance belongs in the output, not in the reader's memory."""
+    hits = [ts for ts, kind, _ in events if kind == "restart" and t0 < ts <= t1]
+    if not hits:
+        return []
+    when = ", ".join(f"{(ts - t0) / 60:.1f} min in" for ts in hits)
+    return [f"  RESTARTED mid-run: {len(hits)} x ({when}) -- NOT a clean sample;"
+            f" expect ~100 fewer contracts per restart, depth unaffected"]
 
 
 def foreign_lock(events, t0, t1):
@@ -266,6 +346,8 @@ def review(data, t0, t1, mode, cap, events=()):
         out.append(f"  best sampled {rejected:.0f} EXCEEDS tracked {tracked:.0f} by"
                    f" {rejected - tracked:.0f} -- impossible, so one reader is wrong;"
                    f" figures below use the tracked peak")
+    out += paused_for(events, t0, t1)     # the loudest of the three: minutes, not seconds
+    out += restarted(events, t0, t1)      # louder than foreign_lock: ~100 contracts, not ~17 s
     out += foreign_lock(events, t0, t1)   # before the figures: provenance is read, not investigated
     if best and best > 100:
         out.append(f"  level-ups at 100+: {best - 100:.0f} = {(best - 100) / minutes:.2f}/min")
@@ -309,9 +391,26 @@ def review(data, t0, t1, mode, cap, events=()):
     if first:
         lv = next((v for ts, v in reversed(levels) if ts <= first), None)
         fl = next((v for ts, v in reversed(floors) if ts <= first), None)
-        on = sum(1 for _, v in fire if v == "exp") / max(1, len(fire))
+        # Count the percentage over READ checks, not over all of them. "unknown"
+        # is the reader's marker for having failed to identify the armed bomb,
+        # not an observation that the bomb was something other than Exp, so
+        # putting it in the denominator asserts a fact the data never carried.
+        # This is exclusion on provenance, not the exclusion-on-value the Exp
+        # comment above forbids: the sample is dropped because of how it was
+        # produced, whatever it says.
+        #
+        # It mattered at this sample size. On 2026-12-27 three consecutive runs
+        # read 75%, 67% and 75% against a prior ~86%, which looked like a
+        # regression at the 03:58 restart and was investigated as one; the
+        # 04:15 run was exp 6 / plenty 1 / unknown 1, so the headline moved 11
+        # points on one failed read out of eight. Print the unknowns and the
+        # denominator so a small n cannot masquerade as a trend again.
+        read = [v for _, v in fire if v != "unknown"]
+        unknown = len(fire) - len(read)
+        on = sum(1 for v in read if v == "exp") / max(1, len(read))
+        note = f" ({unknown} unread)" if unknown else ""
         out.append(f"  Exp Bomb first on auto-fire at {(first - t0) / 60:.0f} min (level {lv or '?'}, "
-                   f"floor {fl or '?'}); on in {on:.0%} of the checks")
+                   f"floor {fl or '?'}); on in {on:.0%} of {len(read)} read checks{note}")
     contracts = [_num(v) for _, v in within("contracts_completed")]
     contracts = [c for c in contracts if c is not None]
     if contracts:

@@ -1974,7 +1974,10 @@ class AutofireAndXpTest(unittest.TestCase):
         floors._last_vein = None
         logs = []
         try:
+            # floor 64 is past the destruct floor only while the setting is 60; the default
+            # became 90 on 2026-12-27 (owner) and this test is about the rule, not the default
             with mock.patch.object(floors, "current_floor", return_value=64), \
+                    mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60), \
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
@@ -2039,7 +2042,10 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             for exact, want_chain, want_right in ((None, None, None), (64, "running", "running")):
                 floors._applied = "exp"     # e.g. Exp firing before an unseen jump
+                # floor 64 is past the destruct floor only while the setting is 60; the default
+                # became 90 on 2026-12-27 (owner) and this test is about the rule, not the default
                 with mock.patch.object(floors, "current_floor", return_value=64), \
+                        mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
@@ -2265,7 +2271,10 @@ class AutofireAndXpTest(unittest.TestCase):
         floors._world1_done = True
         counts = {"mega": 1332, "infinity": 1435}
         try:
+            # floor 64 is past the destruct floor only while the setting is 60; the default
+            # became 90 on 2026-12-27 (owner) and this test is about the rule, not the default
             with mock.patch.object(floors, "current_floor", return_value=64), \
+                    mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60), \
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \

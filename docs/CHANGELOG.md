@@ -55,6 +55,119 @@ Local, unversioned changes (`config/user_workflows.json`,
   damage, and so the stage gain per session) is still unmeasured - the
   optimizer does not model crosshairs at all.
 
+### Megabomb by depth: floor 60 -> 90, with a toggle beside it
+
+Owner 2026-12-27: "Raise the level at which megabomb is used in preference to
+plenty up to floor 90. Also make that accessible on the UI as both a toggle and
+a variable."
+
+- The knob is `BOMB_DESTRUCT_FLOOR` (`config/registry.py`), the floor from which
+  the floor manager puts Mega or Infinity on auto-fire instead of the Exp Bomb
+  or Plenty/Transmuter. Default **60 -> 90**.
+- New `BOMB_DESTRUCT_ON` (bool, default on, live): off means depth never
+  switches away from the resource bombs, however deep the run goes.
+- Both are now in `QUICK` as well, so they appear on the Home card "Run
+  settings" as a switch and a number field with -/+ steppers. No JS change was
+  needed: `web/static/js/dashboard-run.js` already renders `bool` as a switch
+  and `int` as a stepper, and `registry.check_unique()` enforces that a quick
+  key is also live, so neither control can lie about applying at once.
+- One subtlety the switch exposed: `BOMB_DESTRUCT_FLOOR` was being read for two
+  different meanings. `features.floors.destruct_floor()` is "where Mega replaces
+  Plenty" and now answers `floors.DESTRUCT_OFF` (1,000,000, above the setting's
+  own ceiling) while the switch is off, which makes all ten `floor >=
+  destruct_floor` comparisons False without a switch check at each site. The new
+  `features.floors.deep_floor()` is "where the deep part of a run begins", which
+  the switch does not move; mine holds (`features/policy/mine_holds.py`) and the
+  Chain's legacy "from the destruct floor" read that one, so turning the bomb
+  preference off does not also stop the holds. `features/policy/facts.py` gained
+  a matching `deep_floor` fact that falls back to `destruct_floor` for a cfg
+  written before today.
+- `features/beliefs.py` carries both numbers and reads them through the helpers,
+  so the journal cannot disagree with the decision.
+
+Verified: `tests/test_destruct_switch.py` (15 new tests: the default, both keys
+live and quick, the two floors in both switch states and the transition back,
+Mega at 90 and not 89, floor 64 now keeping the resource bomb, mine holds still
+starting on the deep floor with the switch off); full suite **3969 OK**. Three
+`tests/test_autoplay.py` tests and `tests/test_arbiter.test_shadow_logs_only_changes`
+asserted Mega on floor 64 against the *default* rather than the rule and now pin
+`BOMB_DESTRUCT_FLOOR` to 60 explicitly; `tests/golden/bombs_section.json` was
+regenerated (new key's validation rules, the key in the API defaults, 60 -> 90,
+and the override probe applying `false`).
+
+Live: `BOMB_DESTRUCT_FLOOR` 60 -> 90 by `POST /api/config/settings/patch` at
+12:00:59 (`apply: live`, no restart), confirmed in behaviour -- at 11:59 floor 86
+fired Infinity ("value order: destruct -> infinity"), at 12:01 floor 78 fired
+Plenty and the Veinmorpher. `MINE_HOLDS` is off live and `MINE_HOLDS_MIN_FLOOR`
+is an explicit 55, so the mine-hold coupling could not bite here either way. The
+toggle and the UI need a restart and are not live yet.
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `bombs.BOMB_DESTRUCT_FLOOR` | 60 | **90** (12:00:59, live) |
+
+### Prestige target raised 185 -> 192 (pets), and the field that does not bind
+
+- Context: after the owner replaced the Void drone suit with Frogger at ~08:07,
+  contracts per run fell from a clean band of 802-909 (mean 847) to 615-735
+  (mean 677), i.e. below the 750 the pet quest needs, so every run banked zero
+  contract XP. Levels and prestige points were at their best of the night at the
+  same time, so the two goals had separated.
+- Settings only, no code change; applied live through `/api/strategy/field`, no
+  restart. Runs went from ~7.2 min ending near level 185-188 to 8.4-9.3 min
+  ending near 192-196.
+- **It did not fix contracts.** Over seven runs at the new length: 739, 662, 757,
+  640, 691, 713, 733 (mean 705), against 677 for the six short runs - a +23
+  difference against a 117-point within-group spread. Run length does not drive
+  contracts. The ~130 gap against matched-length pre-swap runs (839) is still
+  unexplained; mining speed, gold and `contracts_buy` were each checked and ruled
+  out (floor 40->50 takes 215-241 s in all 23 runs of the night, before and after).
+- It is kept anyway because it pays on the other axis: base PP/h averaged 2.3e8
+  after against ~1.5e8 before, matching the earlier fit of roughly +10e6 PP/h per
+  level reached.
+- Trap worth recording: under `floor_mode: pets` the prestige target is read from
+  `prestige.mode_level` (`features/floors.py:188-193`, `PETS_PRESTIGE_LEVEL`), not
+  from `prestige.at_level`. Setting `at_level` alone returns
+  `{"ok": true, "changed": true}` and changes nothing. The `source` field in the
+  `/api/strategy` response names which one binds. Both are set here.
+- Why a fixed target drifts: `pickaxe_level` rose 60 -> 68 over the night, so the
+  bot levels faster as it strengthens and a constant target yields ever-shorter
+  runs. 185 gave 8.5 min runs when it was chosen and 6.9 min by 08:37.
+
+| File | Key | Before | After |
+|---|---|---|---|
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.mode_level` | 185 | **192** (09:0x, live, the binding field) |
+| `config/user_settings.json` | `strategy.overrides.prestige.prestige.at_level` | 185 | **192** (09:0x, live, does not bind in `pets`) |
+
+### Agent jobs: a `scroll_until` answer now says what it beat, and how crowded the frame was
+- Problem: a successful search recorded nothing about what it refused, so a
+  colour claim could not be checked without going back to the frame (the
+  automator, reviewing job 1227-1019-1n5). Worse on the failure side: a
+  picture accidentally framed on card chrome matches at many places, none of
+  them fitting on colour, and the search then reports nothing found. That is
+  indistinguishable from the card genuinely being absent, and reads as a
+  missing card. Measured: chrome matched 26 places, a tightly framed sprite
+  4-8 (the Archaeology session).
+- Change: `features/agent_jobs.py`. The `scroll_until` result carries two more
+  keys. `places` is the most grey candidates any one `found` picture had in
+  the frame that answered; `rejected` is the best-scoring place in that frame
+  that was the right shape in the wrong colours (`{box, score, colour_diff}`),
+  or null. Both cover **every** `found` picture of the step: the decision
+  stops at the first picture that answers, so a hit finishes the survey
+  afterwards. Otherwise a step with a tight picture and a chrome one would
+  report the tight picture's 4 candidates and hide the chrome picture's 26,
+  which is the inference the field exists to prevent (review of this PR).
+  The log line names the rejected place, and a `not found` over
+  `UNTIL_CROWDED_PLACES` (12) candidates says the picture may be framed on
+  something every row shares. No behaviour change: nothing new is refused or
+  accepted, and no threshold moved.
+- Verified: `tools/run_tests.sh tests.test_agent_jobs tests.test_agent_probe
+  tests.test_inspector`, 415 tests, all passing. Five new tests (a miss
+  carrying the rejected place, a hit counting its candidates, a crowded miss
+  logging the framing smell, a `found` picture after the one that answered
+  still reaching both fields, and the survey not depending on the order of
+  the pictures) and ten mutations, all caught.
+
 ### Agent jobs: re-check an uncertain reading by moving the list, not by waiting
 Repeating a job that opens a page and drags it the same way reproduces the
 same pixels, so a second run is not a second opinion. Measured on the two live
@@ -166,6 +279,75 @@ and `tests.test_arbiter` 87 OK. One of the new tests caught a real leak in the
 first version of the fix, where the flag was never cleared and the next
 ordinary fall would have been mislabelled.
 
+### `run_review`: an automation pause inside a run is now reported
+
+A pause stops the bot playing while the game keeps running, so the run comes
+out longer and deeper than it earned and every per-minute figure is diluted by
+dead time. The 07:30 run lasted 22.4 min with about 15 min paused (the owner's
+dashboard button at 07:37:09, auto-resumed at 07:52:10 by
+`AUTO_RESUME_PAUSE_MIN`) and reported 4.74 level-ups/min and 7.10
+contracts/min, against roughly 10 and 10.5 on the runs either side. Those
+figures describe the pause, not the settings, and nothing in the output said
+so.
+
+It now prints, above the restart line:
+
+    PAUSED mid-run: 15.0 min (1 x) = 67% of the run -- NOT a clean sample;
+    every per-minute figure below is diluted by dead time
+
+Ordering is by cost: a foreign lock is seconds, a restart about 100 contracts,
+a pause however long the owner was away. A pause still open when the run ends
+counts to the run end, and one that began before the run counts only its
+overlap -- the earlier part belongs to the previous run.
+
+Verified: `tests.test_run_review` 35 OK (9 new, covering the share, a pause
+open at the end, one resumed after the run ended, one clipped at the start, one
+entirely before the run, two pauses summed, a stray resume with no pause,
+silence on an unpaused run, and the ordering above the restart line); run
+against the live log, where the 07:30 run is flagged at 15.0 min / 67% and the
+clean 07:02, 07:10 and 07:19 runs stay quiet.
+
+Mutation testing found two real weaknesses in these tests, both fixed. The
+duration assertions were unanchored, and `"2.0 min"` is a substring of
+`"12.0 min"` -- exactly what dropping the clip at the run start produces -- so
+that mutation survived a test written to catch it; they now assert
+`PAUSED mid-run: 2.0 min`. And no test exercised the clip at the run *end*,
+because the still-open-pause case already terminates its span there, so a
+separate case with a resume after `t1` was added. Five mutations are now
+caught: both clips, dropping an open pause, treating a stray resume as a pause
+from the run start, and reporting below the restart line.
+
+
+### `run_review`: a bot restart inside a run is now reported
+
+A restart stops the bot playing entirely -- bombs, buying and star taps all
+halt -- while the game keeps auto-climbing, so depth looks normal and only the
+contract and gold figures collapse. Measured over the night: three runs
+containing a restart gave 852 contracts on average (792-891) against 954 for
+clean runs (908-1007), so a restart costs roughly 100 contracts, about 11% of a
+run's output.
+
+`run_review` already reported agent-job and hand-run workflow locks, but said
+nothing about restarts. The 06:36 run was disturbed by a restart AND a 17.3 s
+Cards job and named only the job -- the disturbance that mattered several times
+less. It now prints, before the figures and above the lock line:
+
+    RESTARTED mid-run: 1 x (1.9 min in) -- NOT a clean sample; expect ~100
+    fewer contracts per restart, depth unaffected
+
+The second reason is that it removes a manual step. Deciding by hand which runs
+were clean is what produced a spurious contracts-versus-run-length correlation
+of r = -0.690 earlier the same morning, reported to the watcher and retracted
+hours later at r = +0.113 once every run was paired from its own `[RUN]` line.
+Provenance belongs in the output, not in the reader's memory.
+
+Verified: `tests.test_run_review` 26 OK (6 new, covering the offset, two
+restarts, a restart before/after the window, one stamped at the prestige second,
+silence on an undisturbed run, and ordering above the lock line); run against
+the live log, where the 06:36 run is flagged at 1.9 min and the undisturbed
+06:18 and 06:27 runs stay quiet; three mutations caught. No bot code changed,
+so no restart was needed to deploy it.
+
 ### Agent jobs: the scrollbar settles an ambiguous list move on Cards
 
 - Problem: a search from the top of Cards for something that is not there could end
@@ -248,6 +430,26 @@ ordinary fall would have been mislabelled.
 - Verified on recorded frames only: every rule was reverted once in the
   mutation harness and a test failed. 650 px / 450 ms has not been measured on
   Cards, and a scan has not run live.
+
+### `run_review`: the auto-fire percentage counts only the checks that were read
+
+- Problem: `autofire_bomb` samples that the reader could not identify are written
+  as `unknown`, and `run_review` counted them in the denominator of "on in X% of
+  the checks". That reports them as checks where auto-fire was NOT on the Exp
+  Bomb, which the data never said.
+- At the live sample size (4-8 checks per run) one failed read moves the headline
+  11-33 points. The 03:57 run read 67% and was investigated as a regression at the
+  03:58 restart; it was 100% of four read checks with two unread. The four runs
+  since the restart now read 86/100/86/86 against a pre-restart 86%, so there is
+  no dip to explain.
+- Change: the percentage is taken over checks whose value is not `unknown`, and
+  the line prints the denominator and the unread count, so a small n cannot look
+  like a trend. This is exclusion on provenance (how the sample was produced), not
+  the exclusion-on-value the Exp-rise detector deliberately avoids.
+- Commit: `d0662f3f` (tools/tests only, no bot change, no restart).
+- Verified: `tests.test_run_review` 20 OK with three new cases; mutation-checked
+  three ways (old denominator, note removed, count removed), all caught, the loop
+  ended on a passing unmutated run; live output over the last four runs inspected.
 
 ### Agent jobs: `scroll_until` drags a list until a picture matches or its end is proven
 

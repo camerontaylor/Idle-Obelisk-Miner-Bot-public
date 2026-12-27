@@ -243,6 +243,13 @@ class ShadowTest(unittest.TestCase):
 
     def test_shadow_logs_only_changes(self):
         from features import floors
+        # Mega on floor 64 is the right decision only while the destruct floor
+        # is 60; the default became 90 on 2026-12-27 (owner) and this test is
+        # about the shadow logging a difference, not about the default. The
+        # patch has to cover beliefs.snapshot() below as well as shadow_check.
+        patch = mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60)
+        patch.start()
+        self.addCleanup(patch.stop)
         floors.reset_after_prestige()
         logs = []
         saved = {k: getattr(state, k, None) for k in ("current_floor", "current_floor_stale", "current_floor_source",
