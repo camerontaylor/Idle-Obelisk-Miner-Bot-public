@@ -11,6 +11,56 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Combo rows actuate bombs, hold and suits (combo rows task 3a)
+
+- Problem: PR 3 of `docs/COMBO_ROWS_PLAN.md` requires `COMBO_ROWS_ACTUATE` on
+  to make the four combo rows (star, target ore, target veins, everything
+  else) decide the auto-fire bomb, hand, pulse hold and suits, with the old
+  settings carried over once and restored when the switch goes off. The
+  arbiter and hold readers still used the old rules; the row answer was
+  journaled only.
+- Change (commits `9c4767ac`, `0de683f3`, branch `feat/combo-3-card`):
+  `features/policy/strategy.py` adds `combo_rows_actuate()`,
+  `combo_rows_from_legacy()` and the legacy carry-over in `effective_rows()`
+  and `_combo_value()` (previous values record the legacy row too);
+  `features/beliefs.py` derives and stores every preset's rows once on the first
+  snapshot while the switch is on, keeps stored rows across off/on, logs
+  carry-over/store failures once and retries later, and `snapshot()` takes
+  one strategy read for strategy plus rows. `features/arbiter.py` applies the
+  combo answer to `bomb`, `bomb_because`, `hand` (a row using the pulse at any
+  floor holds the Transmuter), `suit` and `Decision.combo` when `actuated`,
+  leaves legacy fields untouched while off, honours forced/paused/guessed
+  floor/unknown stock/suit switching off, and restores the old fields on any
+  row or table error (one log per distinct error). `features/floors.py`
+  resolves hold readers and combo suits from the fresh decision row (one
+  `drone_suits.settle` actuator, `leave` changes nothing, interim pair
+  skipped); `features/transmute_hold.py` adds `row_mode_for`;
+  `features/drone_suits.py` treats the switch as protocol actuation;
+  `features/policy/facts.py`, `activities.py` and `autofire.py` retire the
+  old `vein_spend` miner and bomb claims while on; `config/registry.py` hides
+  `PLENTY_FIRST`, `BOMB_DESTRUCT_ON`, `BOMB_DESTRUCT_FLOOR` and
+  `TRANSMUTE_HOLD` on Run settings and `web/combos_api.py` reports unstored
+  legacy rows as `changed: false`. `strategy.payload()` hides
+  `drones.protocol` while on without refusing field saves. New
+  `tests/test_combo_cutover.py` covers migration once, stored rows winning,
+  on/off/on with edited old settings, each combo row, pulse-only steps,
+  paused/guessed/unknown/forced cases, error fallback and dedup, hold readers,
+  one suit actuator, vein_spend retirement and UI hiding; old-store combo
+  tests were updated to the legacy carry-over contract.
+- Verified: `tests.test_combo_shadow tests.test_combos_store
+  tests.test_combos_api tests.test_combo_cutover` 74 pass;
+  `tests.test_policy_facts tests.test_policy_autofire
+  tests.test_policy_activities tests.test_policy_chain_drones
+  tests.test_policy_journal` with cutover 284 pass; `tests.test_arbiter
+  tests.test_arbiter_cutover tests.test_drone_suits
+  tests.test_transmute_hold tests.test_inverted_hold tests.test_floor_auto
+  tests.test_floor_actuator` 370 pass; `tests.test_workflow_safety
+  tests.test_registry` 31 pass; `tests.test_autoplay
+  tests.test_settings_patch_api` 228 pass; `py_compile` on changed Python.
+- Not verified / open: no live bot, device, ADB or game tap was used, and
+  simulated tests do not confirm in-game behaviour; a live check of each row
+  on `deep` and a phone edit remain as the plan’s done condition. No local
+  `config/user_*.json` changes.
 ### The pulse worker and the click trial read the combo row (combo rows task 3w)
 
 - Problem: the pulse worker (`features/transmute_hold.py`) still read

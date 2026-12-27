@@ -1188,6 +1188,28 @@ decision cannot combine two presets.
   owner had selected and reject the edit if the active preset changed in the
   meantime: `strategy.StalePreset` answers 409 `stale: true` and the card
   reloads, so a stale click does not land on another preset.
+- **Combo rows (PR 3)**: the same section holds `rows`, `rows_previous` and
+  `saved_combos` beside `overrides`; `strategy.rows_stored()` treats a present
+  `rows` object (even `{}`) as set up and an absent key as never written. While
+  `COMBO_ROWS_ACTUATE` (live Tuning bool, default off) is on, the first
+  `beliefs.snapshot()` derives every preset's four rows from the old settings
+  through `features/policy/combos_legacy.rows_from_legacy` and stores them once
+  (`strategy.store_rows`, defaults omitted, no prestige fields touched). The
+  arbiter then takes the bomb, hand and suits from `features/policy/combos.py`
+  on `Decision.combo` (`actuated: true`); failures fall back to the old rules
+  for that check and log one line per distinct error. The hold worker and
+  `floors` readers (`transmute_hold_mode`, `transmute_hold_on`,
+  `transmute_hold_here`, `hold_fact`) read pulse from the fresh decision row,
+  resolving floor steps on their own floor; the one suit actuator is
+  `drone_suits.settle` and the interim `manage_pair` path is skipped. With the
+  switch off all of those return to the old settings at the next decision;
+  stored rows stay and win again when it is switched on, while old controls
+  edited meanwhile are not merged into stored rows. The Home Run settings
+  hide `PLENTY_FIRST`, `BOMB_DESTRUCT_ON`, `BOMB_DESTRUCT_FLOOR` and
+  `TRANSMUTE_HOLD`, and the Strategy card hides `drones.protocol`, while the
+  switch is on (the API still accepts them). When `rows` is absent,
+  `effective_rows()` and the read-only Bombs & drones card show the legacy
+  carry-over; `payload_rows()` reports `changed` only once rows are stored.
 - **Migration**: `web.app.run_server` calls `strategy.ensure_store()` before
   the bot thread. With no section it derives the nearest preset from the old
   settings and `temp/workflow_auto.json` (the phase 1 adapter), stores one
