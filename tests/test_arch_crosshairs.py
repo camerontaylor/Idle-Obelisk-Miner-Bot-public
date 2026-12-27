@@ -146,16 +146,22 @@ class SessionTests(unittest.TestCase):
         game.run(minutes=5)
         self.assertEqual({x for x, y, _ in game.taps if y == 1031}, {290, 397, 503, 717})
 
-    def test_a_frame_that_does_not_prove_the_digsite_ends_the_session(self):
-        """Not "skip this tap": the columns at x 183, 290 and 717 are the stat
-        -/+ and the fragment and gem cost buttons of the Upgrades tab, so a
-        guard that carried on would spend the owner's fragments."""
+    def test_an_unproven_frame_never_authorises_a_tap(self):
+        """The columns at x 183, 290 and 717 are the stat -/+ and the fragment
+        and gem cost buttons of the Upgrades tab, so a tap taken on a frame
+        that does not prove the tab would spend the owner's fragments.
+
+        Note what this does and does not say. No tap may be taken ON an
+        unproven frame - that is the safety property, and it is per tap.
+        Carrying on to look at the NEXT frame is not a weakening of it: that
+        frame proves itself or authorises nothing either. Conflating the two
+        is what killed nine of fifteen runs on 2026-12-27."""
         blind = self.digsite()
         for x1, y1, x2, y2 in ch.MARKER_ROIS:
             blind[y1:y2, x1:x2] = 0
-        game = FakeGame([blind, self.digsite()])
+        game = FakeGame([blind], endless=True, tick=0.005, gap=0.05)
         out = game.run(minutes=5)
-        self.assertEqual(game.taps, [])
+        self.assertEqual(game.taps, [])                  # not one, over 12 frames
         self.assertEqual(out["ended"], "the Digsite tab is not showing")
         self.assertEqual(out["ended_on"], "mine")
 
@@ -170,7 +176,9 @@ class SessionTests(unittest.TestCase):
                             f"x {x} is no longer over a cost or stat button")
         img = frame(DATA / "upgrades_top.png")
         img[630:1120, 90:810] = self.digsite()[630:1120, 90:810]
-        game = FakeGame([img, img])
+        # Endless: the grid is there to be tapped on every one of the frames
+        # it takes to reach MAX_UNPROVEN_FRAMES, and none of them may.
+        game = FakeGame([img], endless=True, tick=0.005, gap=0.05)
         out = game.run(minutes=5)
         self.assertEqual([t for t in game.taps if t[0] in costly], [])
         self.assertEqual(game.taps, [])
@@ -243,7 +251,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(ch.find(other), [])
         game = FakeGame([full, other, other, full, other, other, full])
         out = game.run(minutes=5)
-        self.assertEqual(out["missed"], 0)
+        self.assertEqual(out["retapped"], 0)
         self.assertEqual(out["blacklisted"], [])
         self.assertEqual(len([t for t in game.taps if t[:2] == (503, 1031)]), 3)
 
@@ -472,18 +480,60 @@ class SliceAndResumeTests(unittest.TestCase):
         self.assertEqual(out["ended"], "a prestige is due")
         self.assertFalse(out["resumable"])
 
-    def test_a_lost_tab_is_resumable_but_still_stops_this_slice(self):
-        """The 2026-12-27 debut: one unproven frame ended an approved ten
-        minute window after 18 seconds. It must still stop the slice - we
-        never tap on an unproven frame - but it no longer kills the mode."""
-        blind = self.digsite().copy()
+    def blind(self):
+        """A Digsite frame with the tab markers blacked out: it cannot prove
+        the tab, so no tap may be authorised by it."""
+        img = self.digsite().copy()
         for x1, y1, x2, y2 in ch.MARKER_ROIS:
-            blind[y1:y2, x1:x2] = 0
-        game = FakeGame([blind, self.digsite()])
+            img[y1:y2, x1:x2] = 0
+        return img
+
+    def test_one_unproven_frame_is_skipped_not_fatal(self):
+        """The conflation fixed on 2026-12-27: "this frame does not prove the
+        tab" authorises *not tapping on this frame*, nothing more. Nine of the
+        owner's fifteen runs died on their first frame because it ended the
+        slice instead."""
+        game = FakeGame([self.blind(), self.digsite()])
+        out = game.run(minutes=5)
+        self.assertEqual(out["unproven"], 1)
+        self.assertEqual(len(game.taps), 4)        # carried on and did the work
+        self.assertEqual(out["ended"], "no fresh frame")   # ran out of frames
+
+    def test_a_run_of_unproven_frames_hands_the_lock_back(self):
+        """The page really is gone (another workflow closed it). Stopping is
+        bounded by MAX_UNPROVEN_FRAMES, and it is still resumable."""
+        game = FakeGame([self.blind()], endless=True, tick=0.005, gap=0.1)
         out = game.run(minutes=5)
         self.assertEqual(out["ended"], "the Digsite tab is not showing")
+        self.assertEqual(out["unproven"], ch.MAX_UNPROVEN_FRAMES)
         self.assertEqual(game.taps, [])
         self.assertTrue(out["resumable"])
+        self.assertEqual(out["ended_on"], "mine")
+
+    def test_the_run_of_unproven_frames_has_to_be_consecutive(self):
+        """A proven frame resets it, so an intermittent page does not add up
+        to a stop over a long window."""
+        frames = []
+        for _ in range(4):
+            frames += [self.blind()] * (ch.MAX_UNPROVEN_FRAMES - 1) + [self.digsite()]
+        game = FakeGame(frames, tick=0.005, gap=0.05)
+        out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "no fresh frame")   # never hit the limit
+        self.assertEqual(out["unproven"], 4 * (ch.MAX_UNPROVEN_FRAMES - 1))
+
+    def test_the_first_frame_must_be_captured_after_the_tab_opened(self):
+        """`frames.wait_after` honours max_age (1.5 s), so asking from 0.0 can
+        hand back a frame captured before the navigation finished."""
+        asked = []
+
+        class Records(FakeGame):
+            def next_frame(self, after_ts, timeout=None):
+                asked.append(after_ts)
+                return super().next_frame(after_ts, timeout)
+
+        game = Records([self.digsite()])
+        game.run(minutes=5)
+        self.assertTrue(asked and asked[0] > 0.0, asked)
 
     def test_the_time_being_up_is_not_resumable(self):
         game = FakeGame([self.digsite()], endless=True, tick=1.0, gap=0.0)
@@ -550,7 +600,7 @@ class ModeDeadlineTests(unittest.TestCase):
 
     @staticmethod
     def out(**kw):
-        base = {"taps": 1, "seconds": 3.0, "frames": 5, "missed": 0,
+        base = {"taps": 1, "seconds": 3.0, "frames": 5, "retapped": 0,
                 "ended": "a workflow is waiting", "ended_on": "mine",
                 "resumable": True}
         base.update(kw)

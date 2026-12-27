@@ -1399,6 +1399,46 @@ Follow-up to PR #252 (merged `390475d9`). Three fixes, one commit each, all in
 | `config/user_settings.json` | `strategy.overrides.deep.drones.protocol` | `el_bear_plus` | `el_bear_void` |
 | `config/user_settings.json` | `strategy.overrides.deep.drones.switching` | false | true |
 
+### Crosshairs: an unproven frame skips the frame, and the first one was stale
+
+- Problem: **nine of the owner's fifteen crosshair runs on 2026-12-27 died on
+  their first frame** - opened the Digsite, took one look, disbelieved it and
+  went home (0 taps, 1 frame, 0-2 s). A ~60% instant-death rate that the
+  18-second debut hid. Two separate causes, and the second was the real one.
+  1. *The conflation.* "This frame does not prove the Digsite tab" was wired
+     to end the slice. It never supported more than **do not tap on this
+     frame**: the proving frame is a per-tap property, and every tap after a
+     gap still proves its own frame. Ending the session was a non sequitur.
+  2. *The stale first frame.* `_open_digsite` returns a frame that proves the
+     tab - but the session then asked `next_frame(last_ts=0.0, ...)`, and
+     `frames.wait_after` honours `max_age` (`FRAME_MAX_AGE_S`, 1.5 s). So the
+     first frame handed back could be one captured up to 1.5 s **before** the
+     navigation finished: the mine, or the page sliding in. It cannot prove
+     the tab, so the session died at once, every time the loop happened to
+     hold one.
+- Change: an unproven frame is skipped and the session keeps watching, bounded
+  by `MAX_UNPROVEN_FRAMES` (12, ~5 s at the frame loop's 0.43 s) **consecutive**
+  unproven frames - a proven frame resets the run, so an intermittent page
+  cannot add up to a stop over a long window. Reaching the bound is still
+  resumable and still returns to the mine, so the action lock goes back.
+  `last_ts = now()` after arrival, so the first frame must be captured after
+  the tab was proven open. The record gains `unproven`.
+- Also: `missed` is renamed **`retapped`** in the session record and the
+  `[XHAIR] done:` line. It never counted taps that did nothing - the code
+  taps the cell again and the retry has always cleared it. The name misled
+  two agents in one afternoon into reporting an actuator failure that had not
+  happened (33 taps, 33 crosshairs cleared, one needing two taps, nothing
+  ever blacklisted).
+- Verified: `tests.test_arch_crosshairs` 53 OK. Each of the three changes was
+  reverted in turn and the tests failed (1, 3 and 1). The two existing safety
+  tests were **strengthened, not relaxed**: both now feed *endless* unproven
+  frames and assert that not one tap is taken across all twelve, where before
+  they asserted it across two. The grafted Upgrades frame (the real hazard:
+  the fragment and gem cost buttons sit under the grid columns at x 183, 290
+  and 717) is now tapped at for twelve frames and takes nothing.
+- Not verified: not deployed. No run has yet happened on this code, and what a
+  crosshair hit is worth is still unmeasured.
+
 ### The crosshair mode's deadline is the only bound, and a pause ends it
 
 - Problem (CodeRabbit on PR #240, two Major and one Minor, all reproduced in
