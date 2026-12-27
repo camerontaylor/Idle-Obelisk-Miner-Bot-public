@@ -683,6 +683,145 @@ PRESETS = {
     },
 }
 
+# Combo row defaults (docs/COMBO_ROWS_PLAN.md section 4; the model and the
+# validation live in features/policy/combos.py). One whole row per activity:
+# `star`, `target_ore`, `target_veins` and `other` (everything else, including
+# on the way to a star). Every row carries the Transmuter pulse with 0 clicks.
+# The drones are taken from each preset's current `drones.protocol` in
+# SUIT_PROTOCOLS (all of these presets use stars_gold): star_parked -> `star`,
+# vein_farm -> `target_veins`, `always` -> the rest, and the plenty_in_use
+# suits where the row's bomb is Plenty. A step that changes the bomb of a
+# stars_* protocol the drones depend on also names the drones it needs.
+# `farm` is intentionally absent (removed by the Grainbow PR).
+COMBO_ROWS = {
+    "deep": {
+        "star": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_ore": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_veins": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["veinseeker", "void", "elixir"], "steps": [],
+        },
+        "other": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+    },
+    "prestige": {
+        "star": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"],
+            "steps": [{"from": 22, "auto": "exp",
+                       "drones": ["elixir", "starburst", "void"]}],
+        },
+        "target_ore": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_veins": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["veinseeker", "void", "elixir"], "steps": [],
+        },
+        "other": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"],
+            "steps": [{"from": 22, "auto": "exp",
+                       "drones": ["elixir", "void", "veinseeker"]}],
+        },
+    },
+    "pets": {
+        "star": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"],
+            "steps": [{"from": 22, "auto": "exp",
+                       "drones": ["elixir", "starburst", "void"]}],
+        },
+        "target_ore": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_veins": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["veinseeker", "void", "elixir"], "steps": [],
+        },
+        "other": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"],
+            "steps": [{"from": 22, "auto": "exp",
+                       "drones": ["elixir", "void", "veinseeker"]}],
+        },
+    },
+    "happybot": {
+        "star": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"],
+            "steps": [{"from": 22, "auto": "exp",
+                       "drones": ["elixir", "starburst", "void"]}],
+        },
+        "target_ore": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_veins": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["veinseeker", "void", "elixir"], "steps": [],
+        },
+        "other": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"],
+            "steps": [{"from": 22, "auto": "exp",
+                       "drones": ["elixir", "void", "veinseeker"]}],
+        },
+    },
+    "platinize": {
+        "star": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["elixir", "starburst", "void"], "steps": [],
+        },
+        "target_ore": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_veins": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["veinseeker", "void", "elixir"], "steps": [],
+        },
+        "other": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["elixir", "void", "veinseeker"], "steps": [],
+        },
+    },
+    "leveling": {
+        "star": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_ore": {
+            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["chain", "midas", "elixir"], "steps": [],
+        },
+        "target_veins": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["veinseeker", "void", "elixir"], "steps": [],
+        },
+        "other": {
+            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
+            "drones": ["elixir", "void", "veinseeker"],
+            "steps": [
+                {"from": 79, "auto": "plenty",
+                 "drones": ["chain", "midas", "elixir"]},
+                {"from": 90, "auto": "mega",
+                 "drones": ["elixir", "void", "veinseeker"]},
+            ],
+        },
+    },
+}
+
 EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # Store schema version. Phase 2 wrote no version (reads as 1); phase 4c adds
 # the Chain and drone rows and seeds their per-preset overrides from the old
