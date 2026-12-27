@@ -2082,7 +2082,9 @@ def _step_build_targets(step: dict, wf: dict) -> bool:
     """One pass over the build targets (features/target_queue.py): hold
     prestige, farm the costs of the first unfinished target on their best floor
     and buy it. Never fails."""
-    from features import target_queue
+    from features import target_queue, targets
+    if _current_run_origin(_run_top[0] or "target_upgrade", "timer") == "manual":
+        targets.forget_waits()      # Run now means now, not at the end of a back-off
     screen, tap_, sleep = _game_io()
     target_queue.run(screen, tap_, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled, hit=_note_hit)
     return True

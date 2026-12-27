@@ -660,6 +660,16 @@ class ApiTest(_Files):
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
 
+    def test_switching_a_target_on_ends_its_back_off(self):
+        self.addCleanup(targets.forget_waits)
+        soon = __import__("time").time() + 1800
+        targets._blocked_until.update({"omega_crit": soon, "gild_statues": soon})
+        self.assertEqual(self.call("patch", "/api/targets/omega_crit", {"enabled": False})[0], 200)
+        self.assertIn("omega_crit", targets._blocked_until)
+        self.assertEqual(self.call("patch", "/api/targets/omega_crit", {"enabled": True})[0], 200)
+        self.assertNotIn("omega_crit", targets._blocked_until)
+        self.assertIn("gild_statues", targets._blocked_until)
+
     def test_mark_as_done(self):
         self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"done": True})[0], 200)
         self.assertEqual(targets.level_of("gild_statues"), 9)

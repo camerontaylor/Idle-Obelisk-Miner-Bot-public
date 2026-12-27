@@ -74,6 +74,12 @@ def target_update(body, upgrade):
     if not body:
         raise ValueError("expected at least one {field: value}")
     store.update(upgrade, body)
+    if body.get("enabled") is True:
+        # Switched on: look at the next pass, not after an old back-off.
+        from features import target_queue, targets
+        for target in store.load():
+            if target["upgrade"] == upgrade:
+                targets.forget_waits(target_queue.target_name(target))
     return f"{upgrade} " + ", ".join(f"{k}={v}" for k, v in body.items())
 
 

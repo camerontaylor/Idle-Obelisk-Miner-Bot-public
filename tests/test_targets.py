@@ -1280,6 +1280,17 @@ class BuyOnlyTest(unittest.TestCase):
         targets._buy_only_next["Plat 1"] = 0
         self.assertEqual(targets.idle_reason(self.cfg), "")
 
+    def test_run_now_ends_the_back_off(self):
+        soon = __import__("time").time() + 1800
+        for origin, waiting in (("timer", True), ("manual", False)):
+            targets._blocked_until["Plat 1"] = targets._buy_only_next["Plat 1"] = soon
+            with mock.patch.object(workflows, "_current_run_origin", return_value=origin), \
+                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
+                    mock.patch.object(target_queue, "run"):
+                workflows._step_build_targets({}, {})
+            self.assertEqual("Plat 1" in targets._blocked_until, waiting, origin)
+            self.assertEqual("Plat 1" in targets._buy_only_next, waiting, origin)
+
     def test_off_the_mine_it_does_not_look(self):
         with mock.patch.object(floors, "on_mine", return_value=False):
             r, looks = self.tick()
@@ -1403,6 +1414,44 @@ class LastMissingResourceTest(unittest.TestCase):
         self.assertEqual((row["met"], row["buy"], bool(row["lit"])), ([True, False, False, False], (650, 1081), False))
         self.assertEqual([round(v) for v in targets.read_needs(img, row, "construct_monuments")],
                          [750000, 750000, 750000, 7500])
+
+    def workshop_check(self, frames, row="workshop_w3_morph_chance"):
+        """check_page on a Workshop list showing `frames` in turn (the last one stays)."""
+        frames, drags, taps = [_img(f) for f in frames], [], []
+        cfg = make_cfg(name="w3", page="workshop", row_template=f"workflows/targets/{row}_tpl.png")
+        with mock.patch.object(targets, "scroll", side_effect=lambda d, **k: drags.append(d)), \
+                mock.patch.object(targets, "_open_page", return_value=frames.pop(0)), \
+                mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_missing"):
+            result = targets.check_page(lambda: frames.pop(0) if len(frames) > 1 else frames[0],
+                                        lambda *a: taps.append(a), lambda s: None, lambda m: None, cfg)
+        self.assertEqual(taps, [])
+        return result, drags
+
+    def test_workshop_left_scrolled_into_its_blank_tail(self):
+        # 2026-12-27: an agent job left the list there; every W3 row read as missing.
+        blank, top = "workshop_scrolled_blank.png", "workshop_w3_pickaxe_damage_0_33.png"
+        for row in ("workshop_w3_morph_chance", "workshop_w3_bomb_damage", "workshop_w3_pickaxe_damage"):
+            (result, found, _), drags = self.workshop_check([blank, blank, top, top], row)
+            self.assertEqual((result, found["met"]), ("not affordable yet", [False] * 3), row)
+            self.assertEqual(drags, ["down", "down"], row)
+
+    def test_workshop_row_in_view_does_not_scroll(self):
+        (result, _, _), drags = self.workshop_check(["workshop_w3_pickaxe_damage_0_33.png"] * 2)
+        self.assertEqual((result, drags), ("not affordable yet", []))
+
+    def test_workshop_top_never_reached_is_no_missing_row(self):
+        (result, row, _), drags = self.workshop_check(["workshop_scrolled_blank.png"] * 2)
+        self.assertEqual((result, row), (targets.SCAN_INCOMPLETE, None))
+        self.assertEqual(drags, ["down"] * targets.WORKSHOP_TOP_DRAGS)
+
+    def test_workshop_row_missing_after_a_search_from_the_top(self):
+        (result, row, _), drags = self.workshop_check(["workshop_page.png"] * 2)      # World 1/2 rows only
+        self.assertEqual((result, row), ("row not found on the page", None))
+        self.assertEqual(drags, ["up"] * targets.WORKSHOP_SCAN_DRAGS)
+
+    def test_workshop_covered_list_is_not_dragged(self):
+        (result, _, _), drags = self.workshop_check(["mine_bombs_1029.png"] * 2)
+        self.assertEqual((result, drags), (targets.SCAN_INCOMPLETE, []))
 
     def test_monument_page_scrolls_the_build_button_into_view(self):
         tpl = "workflows/targets/monuments_build_cost_tpl.png"
