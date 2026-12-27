@@ -1140,7 +1140,11 @@ WORKFLOWS = {
     'target_upgrade': {
         'description': 'Build targets: collects the costs of the first unfinished target (prestige held, best floor, Transmuter on auto-fire, pickaxe-only buying) and buys it. The list is on the Targets view, or config/build_targets.json (docs/BUILD_TARGETS.md)',
         'enabled_default': True,
-        'triggers': [{'every_s': 60, 'variance_pct': 0}],
+        # star_buff_over: a target takes its floor back as soon as the buff ends (owner 2026-12-27)
+        'triggers': [
+            {'every_s': 60, 'variance_pct': 0},
+            {'watcher': 'star_buff_over', 'priority': 'urgent', 'expires_s': 60.0},
+        ],
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',
