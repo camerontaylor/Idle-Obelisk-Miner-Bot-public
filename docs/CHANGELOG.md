@@ -11,6 +11,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Stars: an abandoned star move no longer publishes its claim
+
+- Problem (review of PR #245, confirmed here; a defect in the same day's
+  star-park fix): the buff re-check sat after `_remember(claim, action)`, so a
+  move that was abandoned had already published the claim. `_remember` sets
+  `state.floor_claim_hold` for any non-Auto action, and
+  `features/floor_auto.py` reads it to report "holding the floor for
+  star_park" and keep the floor Auto guard blocked, while
+  `features/targets.py` reads it to make a target's provisional claim stand
+  down. Both for a move that never happened, until the next floor manager run
+  recomputed -- up to about 30 s of Auto held off after every abandoned move,
+  and abandoned moves are now the expected behaviour rather than a rarity.
+- Change: the check moved above `_remember` and is gated on `action.kind ==
+  MOVE`, so a `star_park` hold (holding a star floor the miner is already on)
+  is unaffected -- only a move is abandoned. The DELVE branch a few lines
+  above already states the rule this follows: "do not publish a hold that
+  cannot be acted on".
+- Verified: `tests/test_floor_actuator.py` 41 OK. The abandoned-move test now
+  also asserts `floor_claim_hold` false, `floor_claim_activity` empty and
+  `floor_claim` None. Mutation-checked: publishing anyway in the abandon
+  branch fails exactly that test.
+- Note: the earlier changelog line claiming the abandon "is the existing
+  failed-move path, so Auto is left alone" was true of `_auto` but wrong about
+  the published claim, and is corrected above.
+
 ### Stars: a target no longer yields its floor when no star activity is on
 
 - Problem (owner 2026-12-27: "Targets don't need to yield to star buff when
@@ -100,10 +125,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   would not have stopped the incident above:
   1. The floor actuator re-checks `floors.star_buff_active(now)` immediately
      before a `star_park` move and abandons it if the buff is gone, returning
-     "star buff ended before the move to floor N". That is the existing
-     failed-move path, so Auto is left alone, nothing is marked farmed and the
-     next tick re-decides without the buff. The check is a timestamp
-     comparison, so it costs no capture.
+     "star buff ended before the move to floor N". Nothing is marked farmed and
+     the next tick re-decides without the buff. The check is a timestamp
+     comparison, so it costs no capture. The check sits BEFORE `_remember`, so
+     an abandoned move publishes no claim at all -- see the correction below.
   2. `buff_zone.star_buff_start_detect` now clears `state.star_buff_seen_ts`
      on an ordinary (non-gap) falling edge. Without this, part 1 is a no-op
      for the 15:17:15 case: the fall edge logged the end but left the last

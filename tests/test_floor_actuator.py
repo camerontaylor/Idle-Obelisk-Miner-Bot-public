@@ -328,6 +328,11 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(result, "star buff ended before the move to floor 59")
         auto.assert_not_called()                 # the failed-move path: Auto is left alone
         self.assertIsNone(state.target_floor)
+        # and nothing is published: a claim that was not acted on must not keep
+        # the floor Auto guard blocked or make a target stand down (PR #245).
+        self.assertFalse(state.floor_claim_hold)
+        self.assertEqual(state.floor_claim_activity, "")
+        self.assertIsNone(state.floor_claim)
 
     def test_a_follow_move_made_for_the_buff_is_abandoned_too(self):
         # A maxed star star_follow takes only for the buff (PR #244).
