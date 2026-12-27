@@ -11,6 +11,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 2 review follow-up: combo ordering, guessed covers and replay unknown stock
+
+- Problem: the next PR 2 review found the Veinmorpher floor check behind an
+  unknown stock, guessed-floor covers too loose for wrong auto and pulse
+  answers, the arbiter's forced and paused arguments untested, the unknown
+  stock rule unexplained in replay, the `target_veins` probe below the old
+  table's band, and Mega/Infinity old hold and tie picks rejected.
+- Change (commit `0ef4fc45`, branch `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: the Veinmorpher below the last vein floor
+    backs up even when its count is unknown; no known backup keeps applied.
+  - `features/policy/combo_diffs.py`: guessed auto needs the resolved bomb or
+    the rules' backup, guessed pulse needs Transmuter in every step; new
+    `unknown_stock` covers only rule 3's keep-applied answer; naming calls
+    `bomb_policy.pick_destruct` for the old hold and tie order.
+  - `features/policy/combos_legacy.py`: the `target_veins` probe gets at
+    least the resolved cfg band, below the bomb's excess; other rows keep
+    their counts.
+  - Tests: `test_combos`, `test_combo_shadow`, `test_combos_grid` (grid
+    guessed-floor mutations for both fields), `test_arbiter`,
+    `test_arbiter_cutover`, `test_strategy_replay`; `docs/COMBO_ROWS_PLAN.md`
+    lists the unknown-stock expected difference.
+- Verified: 82 tests in `test_combos` and `test_arbiter`; 66 in
+  `test_combo_shadow` and `test_strategy_replay`; 43 in `test_combos_grid` and
+  `test_arbiter_cutover`, all OK. Temporary arbiter mutations (`forced=None`,
+  `paused=False`) failed the new test as expected and were restored. Replay
+  on the refreshed live journal with `--settings`: 572 records, 460 compared,
+  453 equal, 2 differences (both expected: `unknown_stock, guessed` and
+  `guessed`), 112 older build, 5 slot lag, 0 errors, clicks compared 460, no
+  unexpected difference.
+- Not verified: nothing was run on the device or in the game; no push.
+
 ### Pulse clicks go out when the floor is in doubt (combo rows)
 
 - Owner 2026-12-27: "Do send pulse clicks if in doubt. (These are not considered
