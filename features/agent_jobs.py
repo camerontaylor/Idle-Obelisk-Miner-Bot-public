@@ -126,6 +126,19 @@ SCROLL_TOP_EDGE_PX = 3               # thumb top within this of a list top
 SCROLL_TOP_STILL_PX = 2              # both thumb ends within this after one more drag
 SCROLL_TOP_STILL_VIEWS = 2           # still views in a row without a thumb
 SCROLL_MARKER_S = 2.5                # the new-floor banner hides a page marker for about 1 s
+# A job that dragged a list puts it back at the top before it ends (docs/
+# AGENT_JOBS_V2.md 9). The restore gets a budget of its own because a job that
+# ran out of time mid-scan is the dirty state it exists for: SCROLL_TOP_DRAGS
+# (16) drags at 0.9 s + 0.6 s settle is 24 s, plus a frame read per drag.
+RESTORE_TOP_S = 30.0
+# OPEN QUESTION FOR THE OWNER (asked 2026-12-27): when a job could not put a
+# list it scrolled back at the top, does the job report `done` or `failed`?
+# False (today): a job's status describes its own steps, and a failed restore
+# does not invalidate the captures it already took. True: the page is dirty for
+# the next reader, and the caller is the only party who can remedy it with a
+# follow-up `scroll_top`. One switch, one branch in `_finish`; nothing else
+# reads it. Do not decide this in code.
+RESTORE_FAILURE_FAILS_JOB = False
 # `scroll_until` (docs/AGENT_JOBS_V2.md 4.5): drag a list until a condition
 # matches inside the list area, or the list is seen to its end.
 SCROLL_UNTIL_KEYS = {"type", "toward", "found", "absent", "max_drags", "name", "why"}
@@ -156,6 +169,10 @@ UNTIL_CROWDED_PLACES = 12     # a 'not found' over this many candidates is a fra
 SCROLL_UNTIL_SCORE = 0.85
 LIST_STAYS = ("capture", "read_text", "wait", "wait_stable", "scroll_until")   # no move before it looks
 SCROLL_UNTIL_NO_TRACK_Y = (150, 1390)  # the list area without a known track
+# What `ui_nav.where` names a job page as: a menu page (the shared X), or a HUD
+# panel. The mine, the main menu and an unknown screen are none of these, and
+# `_confirm` and the list restore both require one of them.
+MENU_PAGE_WHERE = ("menu_page", "currency_panel", "stat_pages")
 # The one drag, shared by `scroll_until` (both directions) and `scroll_capture`.
 # The list acts like a joystick: it moves for as long as the finger is away from
 # its press point, faster the farther away. Moved px is about
@@ -701,6 +718,7 @@ def _record(job_id, job, now):
             "queued_at": now, "started_at": None, "ended_at": None, "attempts": 0,
             "waited_s": None, "lock_held_s": None, "ended_on": None, "error": None,
             "failed_step": None, "captures": [], "results": [], "steps_done": 0,
+            "restored": None, "restored_on": None, "dragged": [], "unrestored": [],
             "job": job, "cancel": False}
 
 
@@ -1120,6 +1138,8 @@ class _Run:
         self.index = 0
         self.step_number = 0
         self.list_at = None          # "top"/"end" while a step has confirmed it and nothing moved since
+        self.top_drags = 0           # drags the last `_scroll_to_top` issued (for the log)
+        self.budget = None           # the budget `check()` names when it is not the job's max_s
 
     # -- helpers ----------------------------------------------------------
     def screen(self):
@@ -1138,7 +1158,11 @@ class _Run:
         if self.record["cancel"]:
             raise JobStop("cancelled")
         if time.monotonic() > self.deadline:
-            raise JobStop(f"out of time (max_s {self.record['job']['max_s']:.0f})")
+            # The budget that ran out, by name: during a restore it is
+            # RESTORE_TOP_S, not the job's max_s, and saying max_s there sent
+            # the reader to the wrong number (review of PR #252).
+            budget = self.budget or f"max_s {self.record['job']['max_s']:.0f}"
+            raise JobStop(f"out of time ({budget})")
 
     def _check_after_stop(self, number, step):
         """A scroll_until answered, but the job still checks cancel and time."""
@@ -1160,6 +1184,30 @@ class _Run:
         from core.vision import find_template
         template, roi, threshold = marker
         return find_template(img, template, roi=tuple(roi), threshold=threshold)
+
+    def _dragged(self):
+        """A drag went out on the page the job is on: its list may have moved
+        and must be put back (section 9).
+
+        Kept in `record`, not on `_Run`. A yielded job is rerun with a FRESH
+        `_Run`, and the game keeps a menu page's scroll, so `scroll_until` can
+        answer from the frame it reads before any drag -- the rerun would then
+        drag nothing, mark nothing, and the teardown would report "not needed"
+        on a list still scrolled down. The record survives the rerun, which is
+        why `gems_before` lives there too (CodeRabbit, PR #252).
+
+        A list of pages, not one page: a job that scrolls Cards and then
+        Archaeology must not have the second erase the first. A list and not a
+        set because the record is written as JSON."""
+        page = self.page
+        if page and page not in self.record["dragged"]:
+            self.record["dragged"].append(page)
+
+    def _put_back(self, page):
+        """`page`'s list is at its top again (or as near as can be shown):
+        nothing is owed for it."""
+        if page in self.record["dragged"]:
+            self.record["dragged"].remove(page)
 
     def _page_marker_found(self, frame):
         entry = screens.get(self.page) if self.page else None
@@ -1224,7 +1272,7 @@ class _Run:
             self.page, self.confirmed = name, True
             self.log(f"[JOB] on {name}")
             return
-        _img, ok = self.poll(lambda i: ui_nav.where(i) in ("menu_page", "currency_panel", "stat_pages"), 3.0)
+        _img, ok = self.poll(lambda i: ui_nav.where(i) in MENU_PAGE_WHERE, 3.0)
         if not ok:
             raise JobStop(f"nothing opened where page '{name}' was expected")
         self.page, self.confirmed = name, False
@@ -1630,7 +1678,7 @@ class _Run:
                 raise JobStop(f"left page '{self.page}' while scrolling")
         return img
 
-    def _scroll_to_top(self):
+    def _scroll_to_top(self, guard=None):
         """Drag the list to its top and confirm it with the scrollbar thumb.
 
         One shape in every case, success or not:
@@ -1650,6 +1698,13 @@ class _Run:
         mine moving behind the list can keep any view from being still), and it
         is never called true.
         A drag for which scroll() returns False raises JobStop.
+
+        `guard`, when given, is called before EVERY drag and must still say the
+        page is there; it raises JobStop when it does not. The restore passes
+        one because its teardown runs after any outcome: without it, a page
+        that closes mid-restore keeps being dragged, and on a page with no
+        marker those drags land on whatever replaced it (review of PR #252:
+        reproduced as two drags into the mine).
         """
         from core import scrollbar
         from core.scroll import scroll
@@ -1659,6 +1714,7 @@ class _Run:
         area = entry["scroll"]
 
         drags, still, stuck = 0, 0, 0
+        self.top_drags = 0           # named in a restore's log line even when it raises
         previous = self._list_frame()
         thumb = scrollbar.thumb(previous, track)
         last = thumb                 # the reading before this drag, None if unreadable
@@ -1666,10 +1722,20 @@ class _Run:
         seeker.see(thumb)            # already there: one confirming drag is enough
         while drags < SCROLL_TOP_DRAGS:
             self.check()         # cancel and the time limit before every drag
+            if guard is not None:
+                if not guard():
+                    raise JobStop(f"the page '{self.page}' closed during the restore "
+                                  f"after {drags} drag(s)")
+                # The guard reads a frame and may poll SCROLL_MARKER_S, so the
+                # check above it is up to 2.5 s old: a cancel arriving in that
+                # window would otherwise still get one drag (review of PR #252).
+                self.check()
+            self._dragged()      # the drag goes out: the list may move
             if not scroll("down", area=area, distance=SCROLL_TOP_DRAG_PX,
                           duration_ms=SCROLL_TOP_DRAG_MS):
                 raise JobStop("a scroll failed on the way to the top of the list")
             drags += 1
+            self.top_drags = drags
             self.io["sleep"](SCROLL_TOP_SETTLE_S)
             img = self._list_frame()
             seen = scrollbar.thumb(img, track)
@@ -1678,6 +1744,7 @@ class _Run:
                 thumb = last = seen
                 at_top = _at_list_top(seen, tops)
                 if seeker.see(seen):
+                    self._put_back(self.page)   # at the top: nothing left to restore
                     return {"at_top": True, "why": "thumb", "drags": drags,
                             "thumb": [seen[0], seen[1]]}
                 if stuck >= SCROLL_TOP_STILL_DRAGS and not at_top:
@@ -1862,6 +1929,7 @@ class _Run:
             self.check()         # cancel and the time limit before every scroll_until drag
             from core.scroll import scroll
             direction = "up" if toward == "bottom" else "down"
+            self._dragged()      # the drag goes out: the list may move
             if not scroll(direction, area=area, distance=LIST_DRAG_PX,
                           duration_ms=LIST_DRAG_MS):
                 raise JobStop(f"a scroll failed while moving toward the {toward} of the list")
@@ -1975,6 +2043,7 @@ class _Run:
                 break
             # A failed scroll must not read as "the list ended": the next
             # unchanged frame would close the scan as complete (CodeRabbit).
+            self._dragged()  # the drag goes out: the list may move
             if not scroll("up", area=area, distance=LIST_DRAG_PX,
                           duration_ms=LIST_DRAG_MS):
                 raise JobStop(f"a scroll failed after {frame_no} frame(s); the scan is partial")
@@ -2004,6 +2073,149 @@ class _Run:
             return same
 
         self.poll(still, min(step["timeout_s"], self.left()))
+
+    # -- teardown ----------------------------------------------------------
+    def _same_page(self, frame, page, now):
+        """Is `frame` still `page`? Its own marker when the page has one, else
+        the menu-page check (`ui_nav.where`, MENU_PAGE_WHERE) that `_confirm`
+        accepted at the opening tap. The mine, the main menu, a dialog (unknown)
+        and a missing frame are none of these."""
+        entry = screens.get(page) or {}
+        if now not in MENU_PAGE_WHERE:
+            return False
+        if not entry.get("marker"):
+            return True
+        return self.found(frame, entry["marker"])["found"]
+
+    def _page_still_up(self, page):
+        """A fresh frame says the page the restore is dragging on is still
+        there. Used before EVERY restore drag, not only before the first: a
+        page with no marker is held up by `ui_nav.where` alone, and once it
+        closes the drags land on whatever replaced it.
+
+        One miss is not an answer. The new-floor banner covers a page marker
+        for about a second (it does on Contracts), which is why `_list_frame`
+        looks again instead of calling the page gone -- the restore drags on
+        those same pages, so a single frame would end it with "page closed" on
+        a page that never closed (review of PR #252). Costs one frame while
+        the page is up and polls only on a miss."""
+        from features import ui_nav
+
+        def up(frame):
+            return bool(frame is not None
+                        and self._same_page(frame, page, ui_nav.where(frame)))
+        if up(self.screen()):
+            return True
+        return bool(self.poll(up, SCROLL_MARKER_S)[1])
+
+    def restore_list(self, yielded=False):
+        """Put a list this job dragged back at its top before the job ends
+        (docs/AGENT_JOBS_V2.md 9: a job leaves the list where a reader expects
+        it). The top is the target, not the offset the job found (owner,
+        2026-12-27).
+
+        Returns record["restored"]: "not needed" when the job issued no drag,
+        True when the top was confirmed, False when the drags did not confirm
+        it, or "skipped: ..." / "failed: ..." in words. Never raises: a restore
+        that breaks must not turn a done job into a failed one.
+
+        Nothing is dragged unless the page the drag was issued on is still up:
+        a fresh frame, this job's own page, `ui_nav.where` a menu page, and the
+        page's marker when it has one. `self.check()` before every drag keeps a
+        cancelled job from acting; a job that ran out of time gets RESTORE_TOP_S
+        of its own, because a timeout mid-scan is the dirty state this is for.
+        The drags are bounded by `_scroll_to_top`: SCROLL_TOP_DRAGS (16) at
+        most, 0.9 s drag and 0.6 s settle each."""
+        from features import ui_nav
+        pending = self.record["dragged"]
+        if not pending:
+            # True by construction now: "not needed" means no page this job
+            # dragged is still owed a restore (CodeRabbit, PR #252).
+            #
+            # Cleared here as well as in the `finally` below, which this return
+            # is in front of: a rerun that put the list back itself (its own
+            # `scroll_top` confirmed the top) would otherwise keep the pages
+            # the FIRST attempt left behind, and `_finish` would warn "NOT put
+            # back (not needed)" about a list that is at its top (review of
+            # PR #252, r4).
+            self.record["unrestored"] = []
+            return "not needed"
+        # The last page dragged is the one the job is most likely still on; any
+        # other stays pending and is reported by `_warn_unrestored`.
+        page = pending[-1]
+        self.record["restored_on"] = page     # named in the warning `_finish` logs on a failure
+        self.top_drags = 0
+        try:
+            return self._restore_top(page, yielded, ui_nav)
+        except JobStop as stop:
+            word = "skipped" if str(stop) == "cancelled" else "failed"
+            self.log(f"[JOB] list restore: {word} on {page} after {self.top_drags} drag(s) "
+                     f"({stop})")
+            return f"{word}: {stop}"
+        except Exception as exc:     # never break the run or the workflow engine
+            self.log(f"[JOB] list restore failed on {page} after {self.top_drags} drag(s) "
+                     f"({type(exc).__name__}: {exc})")
+            return f"failed: {type(exc).__name__}: {exc}"
+        finally:
+            # Every page this job dragged and did not get back to its top. A
+            # second page cannot erase the first, so a job that scrolled two
+            # lists and restored one still says so (CodeRabbit, PR #252).
+            self.record["unrestored"] = list(self.record["dragged"])
+            self.budget = None
+
+    def _restore_top(self, page, yielded, ui_nav):
+        """`restore_list` with its JobStop handling and its "not needed" answer
+        already dealt with. Everything that reads the screen or the queue is in
+        here, inside the caller's try: `urgent()` sat outside it (review of
+        PR #252), and a JobStop from it is the restore's to report, not the
+        job's to fail on."""
+        urgent = self.io.get("urgent")
+        if not yielded and urgent and urgent():
+            # Urgent work that arrived during the LAST step raises no _Yield --
+            # there is no next step to check it at -- so it would otherwise
+            # wait out the restore. Same trade as the yield case (review of
+            # PR #252).
+            self.log(f"[JOB] list restore: skipped on {page}, urgent work is waiting")
+            return "skipped: urgent work is waiting"
+        if yielded:
+            # A job yields so urgent work can have the lock NOW (section 9).
+            # Up to SCROLL_TOP_DRAGS drags is ~24 s of dragging; spending it
+            # after deciding to give way would be the yield in name only, and
+            # auto_prestige is one of the things that preempts us. The job is
+            # restart-safe and reruns from step 1, so the rerun restores. Say
+            # so loudly rather than quietly: the list is dirty meanwhile.
+            self.log(f"[JOB] list restore: skipped on {page}, gave way to urgent work")
+            return "skipped: gave way to urgent work"
+        if self.page != page:
+            self.log(f"[JOB] list restore: skipped, the job ended on '{self.page}', "
+                     f"not '{page}'")
+            return f"skipped: the job ended on '{self.page}', not '{page}'"
+        # Before the first screen read, not after it: `_page_still_up` polls,
+        # `poll` calls `check()`, and a job that ran out of time mid-scan is
+        # exactly the dirty state this restore exists for -- it gets
+        # RESTORE_TOP_S of its own rather than "failed: out of time".
+        self.deadline = time.monotonic() + RESTORE_TOP_S
+        self.budget = f"RESTORE_TOP_S {RESTORE_TOP_S:.0f}"
+        if not self._page_still_up(page):
+            # The same check the drags get, banner poll and all: a job that
+            # ended while the new-floor banner was up would otherwise skip the
+            # restore outright.
+            now = ui_nav.where(self.screen())
+            self.log(f"[JOB] list restore: skipped, the screen is now {now}, "
+                     f"not '{page}'")
+            return f"skipped: the screen is now {now}, not '{page}'"
+        result = self._scroll_to_top(guard=lambda: self._page_still_up(page))
+        self.log(f"[JOB] list restore: {page} at_top {_json_word(result['at_top'])} "
+                 f"({result['why']}, {result['drags']} drag(s))")
+        if result["at_top"] is None:
+            # A page with no track, or no thumb seen: the drags went up and the
+            # list is at or near its top, but nothing can prove it. Recorded,
+            # NOT warned about -- a page like Workshop has no track, so warning
+            # here would fire on every single job and the warning that matters
+            # would stop meaning anything (review of PR #252).
+            self._put_back(page)
+            return f"unconfirmed: {result['why']} ({result['drags']} drag(s))"
+        return result["at_top"] is True
 
     # -- the run ----------------------------------------------------------
     def go(self):
@@ -2207,6 +2419,9 @@ def run_one(io, log):
     except Exception as exc:         # never let a job break the workflow engine
         status, error = "failed", f"{type(exc).__name__}: {exc}"
     finally:
+        # before the mine: the list page is gone after. `yielded` keeps the
+        # restore off the urgent path: see restore_list.
+        record["restored"] = run.restore_list(yielded=(status == "queued"))
         record["ended_on"] = _back_to_mine(io, run.log)
         record["lock_held_s"] = round(time.time() - record["started_at"], 1)
         _note_gems(record, record["gems_before"], io, log)
@@ -2220,6 +2435,9 @@ def run_one(io, log):
                 record["results"] = []
                 record["seen_taps"] = []
             _write_result(record)
+            # The list stays dirty until the rerun: the pending pages ride in
+            # the record, and this is the path that never said so (CodeRabbit).
+            _warn_unrestored(record)
             log(f"[JOB {record['id']}] {error}; queued again")
             return True
     _finish(record, status, error)
@@ -2264,7 +2482,41 @@ def _back_to_mine(io, log):
         return f"unknown ({type(exc).__name__}: {exc})"
 
 
+def _restore_quiet(restored):
+    """Restore outcomes that need no warning: nothing was dragged, the top was
+    confirmed, or the drags went up on a page with no scrollbar track so the
+    top cannot be proven either way. Everything else means the list was left
+    where the job scrolled it and the next reader must be able to find out."""
+    return (restored in (None, "not needed", True)
+            or (isinstance(restored, str) and restored.startswith("unconfirmed")))
+
+
+def _warn_unrestored(record):
+    """Say loudly that a list was left where the job scrolled it. The next
+    reader of the page is minutes away and has no way to find that out.
+
+    Called from `_finish` AND from the requeue path: a yielded job goes back to
+    the queue without finishing, and that is the one outcome that always leaves
+    a list dirty -- the warning never fired there (CodeRabbit, PR #252). Any
+    page still owed a restore is named, not only the one the teardown tried."""
+    restored = record.get("restored")
+    pages = record.get("unrestored") or []
+    if _restore_quiet(restored) and not pages:
+        return
+    why = restored if isinstance(restored, str) else "the top of the list was not confirmed"
+    named = ", ".join(pages) if pages else record.get("restored_on")
+    bot_log(f"[JOB {record['id']}] WARNING: the list scrolled on {named} was NOT put back "
+            f"({why}); the game keeps that position, so the next reader of {named} may "
+            f"not find its rows", "TXT")
+
+
 def _finish(record, status, error):
+    restored = record.get("restored")
+    page = record.get("restored_on")
+    why = restored if isinstance(restored, str) else "the top of the list was not confirmed"
+    if (RESTORE_FAILURE_FAILS_JOB and status == "done"
+            and (not _restore_quiet(restored) or record.get("unrestored"))):
+        status, error = "failed", f"the list scrolled on {page} was not put back ({why})"
     with _lock:
         record["status"] = status
         record["error"] = error
@@ -2276,7 +2528,11 @@ def _finish(record, status, error):
             + (f": {error}" if error else "")
             + (f" in {held} s" if held is not None else "")
             + (f", back on the mine" if where == "mine" else f", ENDED ON {where}" if where else "")
+            + (", list restored" if restored is True
+               else ", list NOT restored" if restored is False
+               else f", list restore: {restored}" if restored not in (None, "not needed") else "")
             + f", {len(record['captures'])} capture(s)", "TXT")
+    _warn_unrestored(record)
     if where not in (None, "mine"):
         try:
             from core import flight_recorder

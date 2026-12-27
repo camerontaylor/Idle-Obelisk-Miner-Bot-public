@@ -11,6 +11,125 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+
+### Agent jobs put a list they scrolled back at its top
+
+- Problem (live, 2026-12-27): an agent job ran `scroll_capture` on the Workshop
+  page and left the list in its blank tail. `features/targets.py` never scrolls
+  that page, so three build targets read "row not found" and backed off 30
+  minutes; the job reported success and nothing connected the two. Agent jobs
+  are sold as "look without disturbing the bot", and a job that relocates a
+  list a reader depends on breaks that invisibly.
+- Change (`features/agent_jobs.py`): a job that issued a list drag drags the
+  list back to its top in `run_one`'s `finally`, before `_back_to_mine`
+  (owner, 2026-12-27: "Restore if scrolled. Also fix readers."; the reader
+  half is another change). The top is the target, not the offset the job
+  found. `_Run.scrolled_on` records the page a drag was issued on, set at each
+  drag (`_scroll_to_top`, `scroll_until`, `scroll_capture`) and cleared when
+  `_scroll_to_top` confirms the top. The restore takes a fresh frame and drags
+  only when the same page is still up (`ui_nav.where` a menu page, the page's
+  own marker when it has one, the job's own page), never raises, never drags
+  on the mine, a menu or an unknown screen, does not drag for a cancelled job,
+  and is bounded (16 drags; 30 s of its own time when the job ran out).
+  Results gain `restored` (`not needed`, true/false, or `skipped: ...` /
+  `failed: ...`) and `restored_on`. A restore that dragged logs
+  `[JOB <id>] list restore: <page> at_top ...`; a needed restore that did not
+  succeed logs a `[JOB <id>] WARNING: the list scrolled on <page> was NOT put
+  back (...)` line. `RESTORE_FAILURE_FAILS_JOB` (False, an open question for
+  the owner) is the one switch for whether a failed restore fails the job.
+- Docs: `docs/AGENT_JOBS_V2.md` sections 4.5 and 9, `docs/AGENT_JOBS.md`, and
+  `skills/obelisk-agent-jobs/SKILL.md` (the engine puts the list back, so a
+  job needs no trailing `scroll_top` to leave a page clean).
+- Also (review, orchestrator): the restore is NOT run when the job gave way to
+  urgent work. The teardown fires on that path too, and up to
+  `SCROLL_TOP_DRAGS` drags is about 24 s of dragging held after the job had
+  already decided to yield the action lock, with `auto_prestige` among the
+  things that preempt it -- a yield in name only. A yielded job is re-queued
+  and restart-safe, so the rerun restores; it records `"skipped: gave way to
+  urgent work"` and takes the loud warning path. Confirmed real rather than
+  theoretical by removing the guard: `restored` came back `true`, so the
+  restore had dragged on the urgent path.
+- Review fixes (automator, ITERATE on e03937b3): **P2**, the page was checked
+  once before the restore and not again, so on a page with no marker a page
+  that closed mid-restore kept being dragged -- reproduced by the reviewer as
+  two drags into the mine, and by a revert probe here as two extra blind drags
+  (`['down','down','up','down','down','down']` against `['down','down','up','down']`).
+  `_scroll_to_top` now takes a `guard` checked before every drag. **P3**, a
+  page with no scrollbar track (Workshop, the incident page itself) can only
+  answer `at_top` null, which was recorded as a failure and fired the loud
+  "NOT put back" warning on every such job; it is now `"unconfirmed: no
+  scrollbar"` and takes no warning. **P3 (optional)**, urgent work arriving
+  during the last step raises no `_Yield`, so the restore checks `urgent`
+  itself and skips.
+- Second review pass (automator, 2026-12-27): the per-drag page check read
+  ONE frame, and the new-floor banner covers a page marker for about a second
+  (which is why `_list_frame` polls `SCROLL_MARKER_S`), so the restore would
+  have ended "page closed" on Contracts and every other marked page. The check
+  now polls the same way, and the opening check before the first drag goes
+  through it too — a job that ended while the banner was up skipped the
+  restore outright. The deadline extension moved ahead of that first read: the
+  poll calls `check()`, and a job that ran out of time mid-scan is exactly the
+  dirty state the restore is for, so it gets `RESTORE_TOP_S` rather than
+  "failed: out of time". `restore_list` is now a thin wrapper and
+  `_restore_top` holds everything that reads the screen or the queue, so
+  `urgent()` sits inside the try that answers in words (review nit).
+- Third review pass (CodeRabbit, 2026-12-27), six findings, all real. The
+  worst invalidated this entry's own justification: the pending restore lived
+  on `_Run`, which is rebuilt per attempt, so "a yielded job is restart-safe,
+  so the rerun restores" was false -- `scroll_until` tests the frame it reads
+  before any drag and the game keeps the page's scroll, so the rerun could
+  match straight away, drag nothing and report "not needed" on a list still
+  scrolled down. The pending pages moved into the job record, which survives
+  the rerun (the same reason `gems_before` is there). They are a list of pages
+  and not one page: a job that drags Cards and then Archaeology used to lose
+  the Cards mark, and reaching Archaeology's top then cleared it, so the
+  teardown said "not needed" and warned about nothing. `record["dragged"]`
+  is what is still owed a restore and `record["unrestored"]` what was left of
+  it at the end; the WARNING names every one. The warning itself moved into
+  `_warn_unrestored`, shared with the requeue path -- a yielded job returns to
+  the queue without `_finish`, so the one outcome that always leaves a list
+  dirty was the one that never said so. `check()` now also runs after the page
+  guard, which can wait `SCROLL_MARKER_S`, so a cancel arriving during it no
+  longer gets one more drag out. Docs corrected in four places, including the
+  false sentence in spec section 9 and the undocumented `unconfirmed`
+  outcome. `check()`'s timeout message names the budget that ran out
+  (`RESTORE_TOP_S 30`), not the job's `max_s` (automator nit).
+- Fourth review pass (automator, 2026-12-27): the `"not needed"` return sits
+  in FRONT of the `finally` that records what is still owed, so a rerun that
+  put the list back through its own `scroll_top` step kept the pages the first
+  attempt had left behind and warned "NOT put back (not needed)" about a list
+  that was at its top. `record["unrestored"]` is cleared on that return too. A
+  false warning is the failure this change exists to prevent, pointing the
+  other way.
+- Verified: `tests/test_agent_jobs.py` `ListRestore` (seventeen tests: the list
+  back at the top, no drag when nothing scrolled, no drag when the job ends on
+  the mine, no drag when an unmarked page goes dark (Workshop, the incident
+  page) before the teardown, a failed job still restores, a throwing restore
+  leaves the job `done` and warns, a restore that drags but cannot confirm the
+  top is false and warns, and the status switch), plus the existing scroll
+  tests updated for the restore drags, a rerun whose own step drags nothing
+  (`RestoreAcrossRerun`), a second page not erasing the first, a page left
+  unrestored being named, a cancel inside the page guard, and the banner over
+  a marker: one
+  capture of it does not end the restore, a marker that never comes back
+  does. The banner fixture had to target the guard's own capture: the first
+  version put it on the post-drag frame, where `_list_frame`'s poll absorbed
+  it, and the test passed with the fix reverted. The `scroll_until` fixtures
+  were split into `ScrollUntilFixtures` so the rerun test can reuse them
+  without inheriting the tests: a TestCase subclass re-runs every inherited
+  test method, and the first version of that class quietly ran all of
+  `ScrollUntil` a second time (492 tests where 436 was right). Five probes, engine edited
+  and put back; plus the pending restore back on `_Run` (three fail, including
+  the rerun), the post-guard `check()` removed (the cancel arrives one drag
+  late), the requeue warning removed and the warning narrowed to one page (one
+  each). With the poll removed the banner test fails with exactly the
+  message the review predicted ("the page 'cards' closed during the restore
+  after 1 drag(s)"); with the whole change reverted all eight fail (missing
+  `restored`), with only the restore call disabled six fail, with the page and screen
+  checks disabled the mine test fails on `restored` and the dark-page test on
+  the drags reaching the device (`['down', 'down', 'up', 'up', 'down',
+  'down']`). Offline fixture tests only; not yet seen live.
+
 ### Combo card review corrections: preset reset, pending edits, fallback and reasons
 
 - Problem: a PR #253 review found six gaps: an incoming preset change
