@@ -433,3 +433,75 @@ class GoldCrosshairTests(unittest.TestCase):
         self.assertEqual(ch.find_all(None), [])
         grey = cv2.cvtColor(frame(DATA / "digsite_gold.png"), cv2.COLOR_BGR2GRAY)
         self.assertEqual(ch.find_gold(grey), [])
+
+
+class SliceAndResumeTests(unittest.TestCase):
+    """The crosshair MODE runs in slices (owner 2026-12-27).
+
+    The workflow engine takes the action lock at a run's first tap and holds
+    it for the whole run, so a ten minute session blocks every other workflow
+    for ten minutes. The mode therefore gives the lock back and resumes, the
+    way `transmute_hold` steps aside - with the deadline as the only bound.
+    """
+
+    def digsite(self):
+        return frame(DATA / "digsite_4red.png")
+
+    def test_a_waiting_workflow_ends_the_slice(self):
+        game = FakeGame([self.digsite()] * 6)
+        out = game.run(minutes=5, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "a workflow is waiting")
+        self.assertEqual(game.taps, [])          # yields before tapping
+        self.assertTrue(out["resumable"])
+        self.assertEqual(out["ended_on"], "mine")   # hands the screen back
+
+    def test_a_real_stop_beats_a_waiting_workflow(self):
+        """Both true at once must not leave the mode alive. `why_stop` checks
+        the yield last for exactly this."""
+        with mock.patch.object(ch.state, "automation_paused", True, create=True):
+            out = FakeGame([self.digsite()] * 3).run(minutes=5, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "paused")
+        self.assertFalse(out["resumable"])
+        game = FakeGame([self.digsite()] * 3)
+        out = game.run(minutes=5, cancelled=lambda: True, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "cancelled")
+        self.assertFalse(out["resumable"])
+        out = FakeGame([self.digsite()] * 3).run(
+            minutes=5, prestige_due=lambda: True, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "a prestige is due")
+        self.assertFalse(out["resumable"])
+
+    def test_a_lost_tab_is_resumable_but_still_stops_this_slice(self):
+        """The 2026-12-27 debut: one unproven frame ended an approved ten
+        minute window after 18 seconds. It must still stop the slice - we
+        never tap on an unproven frame - but it no longer kills the mode."""
+        blind = self.digsite().copy()
+        for x1, y1, x2, y2 in ch.MARKER_ROIS:
+            blind[y1:y2, x1:x2] = 0
+        game = FakeGame([blind, self.digsite()])
+        out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "the Digsite tab is not showing")
+        self.assertEqual(game.taps, [])
+        self.assertTrue(out["resumable"])
+
+    def test_the_time_being_up_is_not_resumable(self):
+        game = FakeGame([self.digsite()], endless=True, tick=1.0, gap=0.0)
+        out = game.run(minutes=99)
+        self.assertEqual(out["ended"], "the time was up")
+        self.assertFalse(out["resumable"])
+
+    def test_a_failed_tap_is_not_resumable(self):
+        """Broken input: re-queueing would retry it forever inside the window."""
+        game = FakeGame([self.digsite()] * 4)
+        game.tap = lambda x, y, name=None: False
+        out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "the tap failed")
+        self.assertFalse(out["resumable"])
+
+    def test_resumable_reasons_are_exactly_the_documented_set(self):
+        self.assertEqual(set(ch.RESUMABLE),
+                         {"a workflow is waiting", "the Digsite tab is not showing",
+                          "no fresh frame"})
+        for fatal in ("paused", "cancelled", "a prestige is due",
+                      "the time was up", "the tap failed"):
+            self.assertNotIn(fatal, ch.RESUMABLE)

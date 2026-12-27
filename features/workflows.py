@@ -1459,16 +1459,57 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
         urgent = (getattr(state, "workflows_waiting_urgent", None) or ())
         return "auto_prestige" in waiting or "auto_prestige" in urgent
 
+    def yield_when():
+        """Another workflow wants the lock, so end this slice and give it back.
+
+        The engine takes the action lock at a run's first tap and holds it for
+        the whole run, so without this a ten minute session blocks every other
+        workflow for ten minutes. Same signal `transmute_hold.blocked` uses.
+        """
+        return bool(getattr(state, "workflows_waiting", None)
+                    or getattr(state, "workflows_waiting_urgent", None))
+
+    # The MODE's deadline, not this slice's: set once, then every slice runs
+    # for whatever is left of it. Resuming after another workflow must not
+    # hand the mode a fresh ten minutes (owner 2026-12-27: the time limit is
+    # the only bound, so it has to be a bound on the mode).
+    minutes = float(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES)
+    minutes = max(0.0, min(minutes, arch_crosshairs.MAX_MINUTES))
+    until = getattr(state, "arch_crosshairs_until_ts", None)
+    now = time.time()
+    if not until or now >= until:
+        until = now + minutes * 60.0
+        state.arch_crosshairs_until_ts = until
+        _log_step(f"[XHAIR] crosshair mode for {minutes:.0f} min, in slices: "
+                  f"it steps aside for other workflows and resumes", wf)
+    left = max(0.0, until - now)
+
     out = arch_crosshairs.session(
         screen, tap_, sleep, lambda m: _log_step(m, wf),
-        minutes=(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES),
-        cancelled=_cancelled, prestige_due=prestige_due)
+        minutes=left / 60.0,
+        cancelled=_cancelled, prestige_due=prestige_due, yield_when=yield_when)
     if out["taps"]:
         _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
     if out.get("ended_on") not in (None, "mine"):
         # Left in a menu: the run failed, whatever the session managed to tap.
+        state.arch_crosshairs_until_ts = None
         _log_step(f"[XHAIR] ended on {out['ended_on']}, not the mine", wf)
         return False
+
+    remaining = (getattr(state, "arch_crosshairs_until_ts", None) or 0) - time.time()
+    if out.get("resumable") and remaining > 1.0:
+        # Pace a slice that achieved nothing, so a Digsite that will not open
+        # cannot spin through the window re-navigating. Not a cap: the
+        # deadline is still the only thing that ends the mode.
+        if not out["taps"]:
+            time.sleep(min(arch_crosshairs.IDLE_BACKOFF_S, max(0.0, remaining)))
+        _log_step(f"[XHAIR] slice ended ({out['ended']}); {remaining:.0f}s of the "
+                  f"mode left, queueing the next slice", wf)
+        queue_run("arch_crosshairs", source="the crosshair mode resuming")
+    else:
+        state.arch_crosshairs_until_ts = None
+        if out.get("resumable"):
+            _log_step("[XHAIR] crosshair mode done: the time was up", wf)
     return True
 
 
