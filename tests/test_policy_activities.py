@@ -480,6 +480,28 @@ class OrderAndPurityTest(unittest.TestCase):
             self.assertEqual(claim(b).activity, "target_farm")
         self.assertEqual(claim(b).activity, "star_park")
 
+    def test_chase_maxed_parks_for_the_buff_and_follows_only_at_depth(self):
+        from features import zodiac
+        from features import floors
+        names = {20: "aries", 24: "leo", 75: "orion"}
+        for on, buff, deepest, signs, want in (
+                (False, True, 90, (20, 24), ("climb", activities.FREE)),
+                (True, True, 30, (20, 24), ("star_park", 24)),
+                (True, False, 30, (20, 24), ("climb", activities.FREE)),   # still climbing to Orion's floors
+                (True, False, 90, (20, 24), ("star_follow", 24)),
+                (True, True, 90, (20, 24, 75), ("star_park", 75)),
+                (True, False, 90, (20, 75), ("star_follow", 75))):
+            with self.subTest(on=on, buff=buff, deepest=deepest, signs=signs), \
+                    mock.patch.object(floors, "_sign_names", names), \
+                    mock.patch.object(floors, "star_rank_mode", return_value=None), \
+                    mock.patch.object(zodiac, "wanted", return_value=None), \
+                    mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
+                b = make(floor=12, star_floors=signs, max_floor=deepest,
+                         cfg={"star_chase_maxed": on, "star_max_floor": 78},
+                         strategy=deep({"star_park", "star_follow"}, floor_mode="stars", prestige="never"))
+                b["star_buff"] = belief(buff)
+                self.assertEqual((claim(b).activity, claim(b).floor), want)
+
     def test_a_park_whose_sign_left_is_released_when_only_maxed_signs_remain(self):
         from features import floors
         for buff in (True, False):

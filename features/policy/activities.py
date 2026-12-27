@@ -131,6 +131,7 @@ class Params:
     vein_yield: bool = False
     delve_live: bool = False
     delve_hold_s: float = DEFAULT_DELVE_HOLD_S
+    star_chase_maxed: bool = False     # settings STAR_CHASE_MAXED
     memory: dict = field(default_factory=dict)
     plenty_ranked: bool = False        # the strategy's bomb order has a Plenty entry (PLENTY_FIRST)
 
@@ -229,6 +230,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         deep_hold_floor=_int(cfg.get("deep_hold_floor"), 0),
         star_max_floor=cfg.get("star_max_floor"),
         star_zone=cfg.get("star_zone"),
+        star_chase_maxed=bool(cfg.get("star_chase_maxed", False)),
         vein_prefer=cfg.get("star_prefer"),
         star_floors=star_floors,
         veinmorph_min_floor=_int(cfg.get("veinmorph_min_floor"), 0),
@@ -243,7 +245,18 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
     )
 
 
-def _pick_star(p, min_floor, prefer=None):
+MAXED_FOLLOW_FLOOR = 75   # Orion's deepest floor (zodiac.SIGHTING_FLOORS), without a star_max_floor
+
+
+def _maxed_follow(beliefs, p):
+    """STAR_CHASE_MAXED without a buff: only once the run has reached the last
+    star floor, or a park on a shallow maxed star would end the climb before a
+    star with levels left can show (owner 2026-12-27: non maxed first)."""
+    last = _int(p.star_max_floor, 0) or MAXED_FOLLOW_FLOOR
+    return p.star_chase_maxed and _int(_v(beliefs, "max_floor"), 0) >= last
+
+
+def _pick_star(p, min_floor, prefer=None, maxed_ok=False):
     """The floor the live code would pick: `floors.pick_sign` over the star
     floors recorded from the last panel look, bounded by veins_unlocked_to.
     `prefer` defaults to floors.star_prefer(...)[0] (the star zone); the
@@ -255,7 +268,7 @@ def _pick_star(p, min_floor, prefer=None):
     if not usable:
         return None
     from features.floors import pick_sign   # the live chooser, pure
-    return pick_sign(usable, p.star_zone if prefer is None else prefer)
+    return pick_sign(usable, p.star_zone if prefer is None else prefer, maxed_ok)
 
 
 def _buff_only(p):
@@ -340,7 +353,7 @@ def star_park(beliefs, p):
     min_floor = 19 if buff_park else 1
     if min_floor == 19 and _int(_v(beliefs, "max_floor"), 0) < min_floor:
         return None
-    target = _pick_star(p, min_floor)
+    target = _pick_star(p, min_floor, maxed_ok=p.star_chase_maxed)
     label = "keeping the park" if buff_park else "following"
     if target is None:
         if _park_maxed(beliefs) or not sign_kept:
@@ -453,7 +466,7 @@ def star_follow(beliefs, p):
             return None        # a prestiging run holds its climb floor
         if not _climb_done(beliefs, p):
             return None
-    target = _pick_star(p, 1)
+    target = _pick_star(p, 1, maxed_ok=_maxed_follow(beliefs, p))
     if target is None:
         # Not on a floor the last read shows without a sign (2026-12-27: the
         # one star with levels left rotated away, only maxed signs remain).
