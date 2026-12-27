@@ -145,7 +145,12 @@ is false/done regardless of coverage, unless a near match came before it.
 A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
 (true, false, or null when the page has no scrollbar or no thumb was seen),
 `why` (`thumb`, `drag limit`, `not moving` or `no scrollbar`), `drags` and `thumb` (the
-thumb's top and bottom y, or null). The first capture of a `scroll_capture`
+thumb's top and bottom y, or null). **The result of the job itself** also has
+`restored` and `restored_on` for the list restore at the teardown (above):
+`restored` is `not needed` (the job issued no drag), `true` (the top was
+confirmed), `false` (it dragged and the top was not confirmed), or
+`skipped: ...` / `failed: ...` in words; `restored_on` is the page it was for,
+or null. The first capture of a `scroll_capture`
 also has `from_top` with the same true, false or null. Its last capture has
 `end_of_list`: true when the thumb stayed at the bottom of its track (on a page
 without a known scrollbar: when two views were alike), false at `max_frames` or
@@ -338,7 +343,7 @@ the job could not answer, not that the thing is absent.
 | `tap` | Taps a point found from a landmark, or a fixed one, after checking it in place (below) |
 | `capture` | Fresh full-colour frame to a file. Optional `name`, and `rect` to save only that part. A part cannot be the source of a later tap: that needs a full frame |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
-| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames` (1 to 16, default 12). **Leaves the list where it stopped, usually at the bottom**, and the game keeps that position after the job. Its last capture says `complete`: true only when the scan started at the top, saw the end and every pair of frames overlapped; see below |
+| `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames` (1 to 16, default 12). Its drags leave the list where it stopped, usually at the bottom, **until the job ends**: the engine drags a list a job scrolled back to its top before the job finishes (see "Scroll position" below and `restored`). Its last capture says `complete`: true only when the scan started at the top, saw the end and every pair of frames overlapped; see below |
 | `scroll_top` | Drags the list to its top and confirms it with the scrollbar thumb: the thumb top at one of the page's list tops, and one more drag that leaves both ends still. Stops the job unless the top is confirmed |
 | `scroll_until` | Drags a list toward `bottom` or `top` until a picture condition matches or the list is seen to its end. `found`/`absent` are lists of 1 to 4 `{"capture", "rect"}` conditions, checked in the list area only; `max_drags` is 1 to 20 (default 12). Result `found` is true (goes on), false (`done`, later steps do not run) or null (`inconclusive`). A later tap's anchor uses the condition's capture and rect, not the saved name. See [`scroll_until`](#scroll_until) |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
@@ -347,10 +352,26 @@ the job could not answer, not that the thing is absent.
 `scroll_until` ran live for the first time on 2026-12-27; see
 [its section](#scroll_until).
 
-**Scroll position outlives the job.** On 2026-12-26 a list left at its end made
-five `arch_apply` runs fail: past its last row the Upgrades list draws no rows
-at all. A reader must therefore scroll to the top before it checks what is on
-the page. Do not rely on another job to put the list back. `scroll_top` goes
+**Scroll position outlives the job, so the engine puts the list back.** The
+game keeps a list's position after a job ends: on 2026-12-26 a list left at its
+end made five `arch_apply` runs fail (past its last row the Upgrades list draws
+no rows at all). A reader must therefore still scroll to the top before it
+checks what is on the page (PR #195), and this is now paired with a restore:
+**a job that dragged a list drags it back to its top before the job ends**, at
+every outcome (done, inconclusive, failed, yielded; not when cancelled), before
+the bot goes back to the mine (owner, 2026-12-27: "Restore if scrolled. Also
+fix readers."). The target is the **top**, not the offset the job found. A job
+does not need a trailing `scroll_top` of its own to leave a page clean;
+`scroll_top` is still what a bottom `scroll_until` needs, because it is what
+proves `from_end`. The restore drags only when a fresh frame confirms the page
+it scrolled is still up (its marker when it has one, else `ui_nav.where` a menu
+page; never the mine, the main menu or an unknown screen), never raises, and is
+bounded (16 drags at most, plus 30 s of its own time if the job ran out).
+`restored` in the result says what happened: `not needed`, `true`, `false`, or
+`skipped: <why>` / `failed: <why>`; `restored_on` names the page. Every restore
+that dragged leaves a `list restore:` line in the job's log, and one that was
+needed and did not succeed logs a `WARNING` line naming the page, because the
+next reader has no other way to know. `scroll_top` goes
 to the top and confirms it with the scrollbar thumb; `scroll_capture` starts
 with the same check and records `from_top` on its first capture.
 

@@ -44,8 +44,8 @@ UPGRADES_TEXT = ("Max Stamina +2,\nStamina Mod Chance +0.05%\n"
 OLD_RESULT_KEYS = {
     "attempts", "by", "captures", "ended_at", "ended_on", "error",
     "failed_step", "gems_after", "gems_before", "gems_delta", "id",
-    "lock_held_s", "queued_at", "started_at", "status", "steps",
-    "steps_done", "waited_s", "why",
+    "lock_held_s", "queued_at", "restored", "restored_on", "started_at",
+    "status", "steps", "steps_done", "waited_s", "why",
 }
 
 
@@ -2587,7 +2587,9 @@ class ScrollTop(JobTestCase):
             views.append(img)
         game = ThumbGame(views)
         result = self.run_top(game)["results"][0]
-        self.assertEqual((result["at_top"], result["why"], game.down_drags), (None, "no scrollbar", 6))
+        # 6 for the step, 6 more for the restore at the teardown, which cannot
+        # confirm a top either (the page is unreadable in the same way).
+        self.assertEqual((result["at_top"], result["why"], game.down_drags), (None, "no scrollbar", 12))
 
     def test_a_marker_under_the_floor_banner_is_looked_at_again(self):
         top = strip_frame("contracts_top", CONTRACTS)
@@ -2921,9 +2923,13 @@ class ScrollTop(JobTestCase):
                                      {"type": "scroll_capture", "name": "list",
                                       "max_frames": 2}])
         self.assertEqual(record["status"], "done")
-        self.assertEqual(game.down_drags, 1)          # not the old six fast drags
+        # not the old six fast drags: one down for the scan's look at the top,
+        # and one confirming the restore that the scan's own drag needed.
+        self.assertEqual(game.down_drags, 2)
         self.assertIs(record["captures"][0]["from_top"], True)
         self.assertTrue(any("from_top true" in line for line in self.logged), self.logged)
+        self.assertTrue(any("list restore: archaeology at_top true" in line
+                            for line in self.logged), self.logged)
 
     def test_a_challenges_thumb_at_the_top_confirms_on_an_unconfirmed_page(self):
         view = strip_frame("challenges_top", CARDS)     # a menu page frame, no marker needed
@@ -2934,6 +2940,213 @@ class ScrollTop(JobTestCase):
         self.assertEqual(record["status"], "done")
         self.assertEqual(record["results"][0]["at_top"], True)
         self.assertEqual(record["results"][0]["thumb"], [216, 364])
+
+
+class ListRestore(JobTestCase):
+    """A job that dragged a list puts it back at its top before it ends
+    (docs/AGENT_JOBS_V2.md 9). The top is the target, not the offset the job
+    found; a job that never dragged drags nothing at the teardown."""
+
+    def views(self):
+        return [strip_frame(name, CARDS) for name in ("cards_top", "cards_mid", "cards_end")]
+
+    def slider(self, views, at=0):
+        """A list that keeps its place: a drag steps one view either way, so a
+        restore meets the views the scan passed on its way down."""
+        class SliderGame(ThumbGame):
+            def scroll(game, direction, **kwargs):
+                game.scrolls.append(direction)
+                game.at = min(max(game.at + (1 if direction == "up" else -1), 0),
+                              len(game.frames) - 1)
+                return True
+        game = SliderGame(views, state=CARDS)
+        game.at = at
+        return game
+
+    def scan(self, game, steps=None, **io):
+        self.queue(steps or [{"type": "goto", "page": "cards"},
+                             {"type": "scroll_capture", "name": "list", "max_frames": 3}])
+        return self.run_job(game, **io)
+
+    def broken_restore(self):
+        """`_scroll_to_top` breaks on its second call: the scan's top check
+        runs, the restore raises RuntimeError."""
+        real = aj._Run._scroll_to_top
+        calls = [0]
+
+        def broken(run):
+            calls[0] += 1
+            if calls[0] > 1:
+                raise RuntimeError("burst")
+            return real(run)
+        return broken
+
+    def test_a_job_that_scrolled_leaves_the_list_at_the_top(self):
+        game = self.slider(self.views(), at=1)
+        record = self.scan(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIs(record["restored"], True)
+        self.assertEqual(record["restored_on"], "cards")
+        # 2 down for the scan's top check, 2 up for the scan, 3 down for the restore
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up",
+                                         "down", "down", "down"])
+        self.assertEqual(game.at, 0)                  # the list is back at its top
+        self.assertTrue(any("list restore: cards at_top true (thumb, 3 drag(s))" in line
+                            for line in self.logged), self.logged)
+
+    def test_a_job_that_never_scrolled_drags_nothing_at_the_end(self):
+        # Two input classes: no scroll step at all, and a scroll_top that found
+        # the list already at the top (nothing left to put back).
+        for steps, own in (([{"type": "goto", "page": "cards"},
+                            {"type": "capture", "name": "page"}], []),
+                           ([{"type": "goto", "page": "cards"},
+                             {"type": "scroll_top"}], ["down"])):
+            with self.subTest(last=steps[-1]["type"]):
+                self.scrolled = []                    # one list of drags per job
+                game = ThumbGame(self.views()[:1] * 2, state=CARDS)   # the top, twice
+                record = self.scan(game, steps)
+                self.assertEqual(record["status"], "done", record["error"])
+                self.assertEqual(self.scrolled, own)   # no drag reaches the device
+                self.assertEqual(game.scrolls, own)
+                self.assertEqual(record["restored"], "not needed")
+                self.assertIsNone(record["restored_on"])
+                self.assertFalse(any("list restore" in line for line in self.logged))
+
+    def test_a_job_that_ends_on_the_mine_drags_nothing_at_the_end(self):
+        game = self.slider(self.views(), at=1)
+        record = self.scan(game, [
+            {"type": "goto", "page": "cards"},
+            {"type": "scroll_capture", "name": "list", "max_frames": 3},
+            {"type": "tap", "at": [550, 1512], "why": "close the Cards page"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["ended_on"], "mine")
+        # Every drag that reached the device: the scan's own, and not one more
+        # on the mine at the teardown.
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up"])
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up"])
+        self.assertEqual(record["restored"],
+                         "skipped: the screen is now mine, not 'cards'")
+        self.assertEqual(record["restored_on"], "cards")
+        self.assertTrue(any("list restore: skipped, the screen is now mine, not 'cards'"
+                            in line for line in self.logged), self.logged)
+
+    def test_an_unconfirmed_page_that_goes_dark_drags_nothing(self):
+        """The incident page itself (Workshop, no marker): an unknown screen
+        takes over before the teardown and the restore must not drag on it.
+        Only `ui_nav.where` can tell: the page has no marker to check and
+        `_list_frame` checks one only on a confirmed page."""
+        shop = "targets/workshop_page.png"
+        dark = np.full((1600, 900, 3), 40, np.uint8)
+
+        class WorkshopGame(FakeGame):
+            def __init__(self):
+                super().__init__()
+                self.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (333, 400)): shop}
+                self.PLACES = {**FakeGame.PLACES, shop: "workshop"}
+                self.dark = False
+
+            def scroll(self, direction, **kwargs):
+                self.scrolls.append(direction)
+                if direction == "up":
+                    self.dark = True          # the screen changes on the scan's drag
+                return True
+
+            def screen(self):
+                self.captures += 1
+                return dark if self.dark else frame(self.name)
+
+        game = WorkshopGame()
+        record = self.scan(game, [
+            {"type": "goto", "page": "workshop"},
+            {"type": "scroll_capture", "name": "list", "max_frames": 3}])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertFalse(record["captures"][0]["page_confirmed"])
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up"])
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up"])
+        self.assertEqual(record["restored"],
+                         "skipped: the screen is now unknown, not 'workshop'")
+        self.assertEqual(record["restored_on"], "workshop")
+        self.assertTrue(any("list restore: skipped, the screen is now unknown, not 'workshop'"
+                            in line for line in self.logged), self.logged)
+
+    def test_a_failed_job_still_puts_the_list_back(self):
+        game = self.slider(self.views(), at=1)
+        record = self.scan(game, [
+            {"type": "goto", "page": "cards"},
+            {"type": "scroll_capture", "name": "list", "max_frames": 3},
+            {"type": "call_workflow", "target": "stats_export"}],
+            call_workflow=lambda target: False)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("reader", record["error"])
+        self.assertIs(record["restored"], True)
+        self.assertEqual(game.at, 0)
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up",
+                                         "down", "down", "down"])
+
+    def test_a_restore_that_throws_leaves_the_job_done_and_warns(self):
+        game = self.slider(self.views(), at=1)
+        said = []
+
+        def note(message, level="FULL"):
+            said.append(message)
+
+        with mock.patch.object(aj._Run, "_scroll_to_top", new=self.broken_restore()), \
+                mock.patch.object(aj, "bot_log", note):
+            record = self.scan(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(record["restored"], "failed: RuntimeError: burst")
+        self.assertTrue(any("list restore failed on cards after 0 drag(s) (RuntimeError: burst)"
+                            in line for line in self.logged), self.logged)
+        self.assertTrue(any(f"WARNING: the list scrolled on cards was NOT put back" in line
+                            for line in said), said)
+        self.assertTrue(any(line.startswith(f"[JOB {record['id']}] done")
+                            and "list restore: failed: RuntimeError: burst" in line
+                            for line in said), said)
+
+    def test_a_restore_that_cannot_confirm_the_top_is_false_and_warns(self):
+        game = self.slider(self.views(), at=1)
+        real = game.scroll
+
+        def frozen(direction, **kwargs):          # a drag down that moves nothing
+            if direction == "down":
+                game.scrolls.append(direction)
+                return True
+            return real(direction, **kwargs)
+        game.scroll = frozen
+        said = []
+
+        def note(message, level="FULL"):
+            said.append(message)
+
+        with mock.patch.object(aj, "bot_log", note):
+            record = self.scan(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIs(record["restored"], False)
+        # three frozen drags before the thumb proves nothing moves, here and in the
+        # restore: the restore's own line carries the count either way
+        self.assertTrue(any("list restore: cards at_top false (not moving, 3 drag(s))" in line
+                            for line in self.logged), self.logged)
+        self.assertTrue(any("WARNING: the list scrolled on cards was NOT put back" in line
+                            and "the top of the list was not confirmed" in line
+                            for line in said), said)
+
+    def test_the_status_a_failed_restore_gives_is_one_switch(self):
+        """RESTORE_FAILURE_FAILS_JOB is an open question for the owner
+        (2026-12-27): False keeps the job's own status, True fails it."""
+        for fails_job, status in ((False, "done"), (True, "failed")):
+            with self.subTest(fails_job=fails_job):
+                game = self.slider(self.views(), at=1)
+                with mock.patch.object(aj._Run, "_scroll_to_top", new=self.broken_restore()), \
+                        mock.patch.object(aj, "RESTORE_FAILURE_FAILS_JOB", fails_job), \
+                        mock.patch.object(aj, "bot_log", lambda message, level="FULL": None):
+                    record = self.scan(game)
+                self.assertEqual(record["status"], status, record["error"])
+                self.assertEqual(record["restored"], "failed: RuntimeError: burst")
+                if fails_job:
+                    self.assertIn("the list scrolled on cards was not put back",
+                                  record["error"])
+                else:
+                    self.assertIsNone(record["error"])
 
 
 class ScanCapture(JobTestCase):
@@ -2987,7 +3200,9 @@ class ScanCapture(JobTestCase):
         area = screens.get("cards")["scroll"]
         drag = {"area": area, "distance": aj.LIST_DRAG_PX, "duration_ms": aj.LIST_DRAG_MS}
         self.assertEqual([c for c in calls if c[0] == "up"], [("up", drag)] * 2)
-        self.assertEqual(game.sleeps.count(aj.SCROLL_TOP_SETTLE_S), 3)  # one down, two up
+        # one down to start, two up, three down in the restore that could not
+        # confirm a top on the last view (it stayed the end of the list)
+        self.assertEqual(game.sleeps.count(aj.SCROLL_TOP_SETTLE_S), 6)
         self.assertNotIn(0.4, game.sleeps)                              # no coast sleep
         self.assertTrue(any("complete true" in line for line in self.logged), self.logged)
 
@@ -3580,11 +3795,14 @@ class ScrollUntil(JobTestCase):
                           result["stopped_by"]), (True, "found[0]", 2, None))
         self.assertEqual(result["box"], self.LABEL)
         area = screens.get("cards")["scroll"]
-        self.assertEqual(calls, [("up", {"area": area, "distance": aj.LIST_DRAG_PX,
-                                          "duration_ms": aj.LIST_DRAG_MS}),
-                                 ("up", {"area": area, "distance": aj.LIST_DRAG_PX,
-                                          "duration_ms": aj.LIST_DRAG_MS})])
-        self.assertEqual(game.sleeps.count(0.6), 2)
+        up = ("up", {"area": area, "distance": aj.LIST_DRAG_PX,
+                     "duration_ms": aj.LIST_DRAG_MS})
+        restore = ("down", {"area": area, "distance": aj.SCROLL_TOP_DRAG_PX,
+                            "duration_ms": aj.SCROLL_TOP_DRAG_MS})
+        # two up for the search, then three down for the restore (the last view
+        # is still cards_end, so the top is never confirmed)
+        self.assertEqual(calls, [up, up, restore, restore, restore])
+        self.assertEqual(game.sleeps.count(0.6), 5)
         saved = self.saved(record, "arch_section")
         self.assertEqual(scrollbar.thumb(saved, screens.get("cards")["track"]),
                          (1145, 1359))
@@ -3629,7 +3847,9 @@ class ScrollUntil(JobTestCase):
                          (True, "found[0]", 2))
         self.assertEqual(result["box"], self.ARCH_ABSENT)
         self.assertGreater(result["score"], 0.99)
-        self.assertEqual(game.scrolls, ["up", "up"])
+        self.assertEqual(game.scrolls, ["up", "up", "down", "down", "down"])
+        # the restore: three down drags leave the thumb in the middle (upgrades_mid)
+        self.assertIs(record["restored"], False)
         self.assertEqual(self.saved(record, "bottom_section").shape[:2], (1600, 900))
 
     def test_found_wins_over_absent_and_found_conditions_are_tried_in_order(self):
@@ -3860,7 +4080,8 @@ class ScrollUntil(JobTestCase):
         self.assertIs(result["from_end"], False)
         self.assertIs(result["covered"], False)
         self.assertEqual(result["box"], self.ARCH_ABSENT)
-        self.assertEqual(game.scrolls, ["up"])
+        self.assertEqual(game.scrolls, ["up", "down", "down", "down"])
+        self.assertIs(record["restored"], False)      # the thumb stays mid-list
 
     def test_end_of_list_by_the_thumb_on_cards(self):
         top = self.paste(self.cards, "cards_top")
@@ -3879,8 +4100,9 @@ class ScrollUntil(JobTestCase):
                          (False, None, None, None, "end_of_list", 3))
         self.assertIs(result["from_end"], True)
         self.assertIs(result["covered"], True)
-        self.assertEqual(game.scrolls, ["up", "up", "up"])
-        self.assertEqual(game.sleeps.count(0.6), 3)
+        self.assertEqual(game.scrolls, ["up", "up", "up", "down", "down", "down"])
+        # three up for the search, three down for the restore (not confirmed)
+        self.assertEqual(game.sleeps.count(0.6), 6)
         self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
                                          screens.get("cards")["track"]), (1145, 1359))
         self.assertTrue(any("scroll_until answered at step 2" in line
@@ -3935,7 +4157,7 @@ class ScrollUntil(JobTestCase):
                          (False, "end_of_list", 4))
         self.assertIs(result["from_end"], True)
         self.assertIs(result["covered"], True)
-        self.assertEqual(game.down_drags, 4)
+        self.assertEqual(game.down_drags, 5)          # 4 for the search, 1 for the restore
 
     def test_two_dropped_drags_are_inconclusive_and_save_the_last_frame(self):
         top = self.paste(self.cards, "cards_top")
@@ -3952,8 +4174,9 @@ class ScrollUntil(JobTestCase):
         self.assertEqual((result["found"], result["matched"], result["box"],
                           result["score"], result["stopped_by"], result["drags"]),
                          (None, None, None, None, "no_movement", 2))
-        self.assertEqual(game.scrolls, ["up", "up"])
+        self.assertEqual(game.scrolls, ["up", "up", "down"])   # the last is the restore at the top
         self.assertEqual(self.saved(record, "scan").shape[:2], (1600, 900))
+        self.assertIs(record["restored"], True)
         self.assertTrue(any("found null" in line and "no_movement" in line
                             for line in self.logged), self.logged)
         self.assertTrue(any("scroll_until answered at step 2" in line
@@ -3969,7 +4192,7 @@ class ScrollUntil(JobTestCase):
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
                          (None, "no_movement", 2))
-        self.assertEqual(game.down_drags, 2)
+        self.assertEqual(game.down_drags, 5)          # 2 for the search, 3 for the restore
 
     def test_max_drags_is_inconclusive_and_saves_the_last_frame(self):
         top = self.paste(self.cards, "cards_top")
@@ -3985,7 +4208,8 @@ class ScrollUntil(JobTestCase):
         result = record["results"][0]
         self.assertEqual((result["found"], result["matched"], result["stopped_by"],
                           result["drags"]), (None, None, "max_drags", 3))
-        self.assertEqual(game.scrolls, ["up", "up", "up"])
+        self.assertEqual(game.scrolls, ["up", "up", "up", "down", "down", "down"])
+        self.assertIs(record["restored"], False)
         self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
                                          screens.get("cards")["track"]), (832, 1071))
 
@@ -4031,9 +4255,15 @@ class ScrollUntil(JobTestCase):
         self.assertIs(result["from_end"], True)
         self.assertIs(result["covered"], True)
         area = screens.get("cards")["scroll"]
-        self.assertEqual(game.drag_kwargs, [{"area": area, "distance": aj.LIST_DRAG_PX,
-                                             "duration_ms": aj.LIST_DRAG_MS}] * 3)
-        self.assertEqual(game.sleeps.count(0.6), 3)
+        self.assertEqual(game.drag_kwargs[:3],
+                         [{"area": area, "distance": aj.LIST_DRAG_PX,
+                           "duration_ms": aj.LIST_DRAG_MS}] * 3)
+        # the three search drags, then the restore's confirming drag at the top
+        self.assertEqual(game.drag_kwargs[3], {"area": area,
+                                              "distance": aj.SCROLL_TOP_DRAG_PX,
+                                              "duration_ms": aj.SCROLL_TOP_DRAG_MS})
+        self.assertEqual(game.sleeps.count(0.6), 4)
+        self.assertIs(record["restored"], True)
         self.assertEqual(scrollbar.thumb(self.saved(record, "scan"),
                                          screens.get("cards")["track"]), (540, 779))
         # Second input class: the Upgrades list top is data, not a constant.
@@ -4063,7 +4293,7 @@ class ScrollUntil(JobTestCase):
                          (None, "end_of_list", 1))
         self.assertIs(result["from_end"], False)
         self.assertIs(result["covered"], True)
-        self.assertEqual(game.down_drags, 1)
+        self.assertEqual(game.down_drags, 2)          # 1 for the search, 1 for the restore
 
     def test_toward_top_needs_the_confirming_drag(self):
         end = self.paste(self.cards, "cards_end")
@@ -4076,7 +4306,7 @@ class ScrollUntil(JobTestCase):
         result = record["results"][0]
         self.assertEqual((result["found"], result["stopped_by"], result["drags"]),
                          (None, "max_drags", 2))
-        self.assertEqual(game.down_drags, 2)
+        self.assertEqual(game.down_drags, 3)          # 2 for the search, 1 for the restore
 
     def test_an_upgrades_thumb_at_the_idols_top_is_not_a_top(self):
         near = self.paste(self.arch, "upgrades_mid", shift=497 - 457)
@@ -4108,7 +4338,8 @@ class ScrollUntil(JobTestCase):
                 "archaeology", ThumbGame([bottom, bottom_next, bottom_next]),
                 self.until(toward="top"), captures={"label": self.nowhere}, proven="end")
             self.assertEqual(record["status"], "done", record["error"])
-        self.assertEqual(len(made), 2)
+        # the scroll_top step, the scroll_until search, and the list restore
+        self.assertEqual(len(made), 3)
 
     def test_a_match_in_the_header_or_tab_strip_does_not_count(self):
         # Cards header: the patch is in the frame, outside the list area.
@@ -4547,7 +4778,8 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(record["status"], "cancelled")
         self.assertEqual(record["failed_step"], "2 (scroll_until)")
         self.assertEqual(record["results"], [])
-        self.assertEqual(game.scrolls, ["up"])
+        self.assertEqual(game.scrolls, ["up"])       # a cancelled job does not drag to restore
+        self.assertEqual(record["restored"], "skipped: cancelled")
         # A failed scroll keeps "failed", toward bottom and toward top.
         for toward, page, img, needle in (
                 ("bottom", "cards", self.cards, "toward the bottom"),
@@ -4576,7 +4808,11 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(record["status"], "failed")
         self.assertIn("out of time", record["error"])
         self.assertEqual(record["failed_step"], "2 (scroll_until)")
-        self.assertEqual(game.scrolls, ["up"])
+        # A job that ran out of time mid-scroll is the dirty state the restore
+        # exists for: it drags with a budget of its own (the fake list stays
+        # mid-way, so the top is not confirmed).
+        self.assertEqual(game.scrolls, ["up", "down", "down", "down"])
+        self.assertIs(record["restored"], False)
         self.assertEqual(record["results"], [])
         self.assertEqual(aj.result(job_id)["status"], "failed")
 

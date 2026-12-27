@@ -11,6 +11,47 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs put a list they scrolled back at its top
+
+- Problem (live, 2026-12-27): an agent job ran `scroll_capture` on the Workshop
+  page and left the list in its blank tail. `features/targets.py` never scrolls
+  that page, so three build targets read "row not found" and backed off 30
+  minutes; the job reported success and nothing connected the two. Agent jobs
+  are sold as "look without disturbing the bot", and a job that relocates a
+  list a reader depends on breaks that invisibly.
+- Change (`features/agent_jobs.py`): a job that issued a list drag drags the
+  list back to its top in `run_one`'s `finally`, before `_back_to_mine`
+  (owner, 2026-12-27: "Restore if scrolled. Also fix readers."; the reader
+  half is another change). The top is the target, not the offset the job
+  found. `_Run.scrolled_on` records the page a drag was issued on, set at each
+  drag (`_scroll_to_top`, `scroll_until`, `scroll_capture`) and cleared when
+  `_scroll_to_top` confirms the top. The restore takes a fresh frame and drags
+  only when the same page is still up (`ui_nav.where` a menu page, the page's
+  own marker when it has one, the job's own page), never raises, never drags
+  on the mine, a menu or an unknown screen, does not drag for a cancelled job,
+  and is bounded (16 drags; 30 s of its own time when the job ran out).
+  Results gain `restored` (`not needed`, true/false, or `skipped: ...` /
+  `failed: ...`) and `restored_on`. A restore that dragged logs
+  `[JOB <id>] list restore: <page> at_top ...`; a needed restore that did not
+  succeed logs a `[JOB <id>] WARNING: the list scrolled on <page> was NOT put
+  back (...)` line. `RESTORE_FAILURE_FAILS_JOB` (False, an open question for
+  the owner) is the one switch for whether a failed restore fails the job.
+- Docs: `docs/AGENT_JOBS_V2.md` sections 4.5 and 9, `docs/AGENT_JOBS.md`, and
+  `skills/obelisk-agent-jobs/SKILL.md` (the engine puts the list back, so a
+  job needs no trailing `scroll_top` to leave a page clean).
+- Verified: `tests/test_agent_jobs.py` `ListRestore` (eight tests: the list
+  back at the top, no drag when nothing scrolled, no drag when the job ends on
+  the mine, no drag when an unmarked page goes dark (Workshop, the incident
+  page) before the teardown, a failed job still restores, a throwing restore
+  leaves the job `done` and warns, a restore that drags but cannot confirm the
+  top is false and warns, and the status switch), plus the existing scroll
+  tests updated for the restore drags. Four probes, engine edited and put
+  back: with the whole change reverted all eight fail (missing `restored`),
+  with only the restore call disabled six fail, with the page and screen
+  checks disabled the mine test fails on `restored` and the dark-page test on
+  the drags reaching the device (`['down', 'down', 'up', 'up', 'down',
+  'down']`). Offline fixture tests only; not yet seen live.
+
 ### A crosshair continuation no longer opens a new window after a pause
 
 - Problem (review finding, traced by the automator; owner: "Fix crosshair"):

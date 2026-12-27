@@ -434,10 +434,52 @@ top, and nothing said so.
 **The rule this implies, which belongs in `AGENT_JOBS.md` as well:** scroll
 position is shared mutable state between jobs, with no owner. A job that
 scrolls a page can break a workflow that reads it forty minutes later, and no
-log connects the two. Every reader must therefore **assert the top when it
-starts** rather than hope — asserting is better than restoring on exit,
-because the reader that needs the top is the one that should pay for checking
-it, and an exit path can be skipped by a failure or a yield.
+log connects the two. Two things hold now:
+
+- **Every reader asserts the top when it starts** (PR #195), because that is
+  the reader's own proof.
+- **The engine puts the list back (owner, 2026-12-27: "Restore if scrolled. Also
+  fix readers.").** A job that issued a list drag (a drag in
+  `_scroll_to_top`, `scroll_until` or `scroll_capture`) drags the list back to
+  its top before the job ends, at **every** outcome: done, inconclusive,
+  failed and yielded. (A cancelled job does not drag: below.) The drags
+  happen in `run_one`'s
+  `finally`, before `_back_to_mine`, because the list page is gone once the
+  mine is up. **The target is the top, not the offset the job found**: an
+  exact-offset restore was offered as an option and explicitly not chosen.
+- **A job that never dragged drags nothing** at the teardown, and logs nothing
+  about it. `scroll_top` and `scroll_capture` clear the mark when they confirm
+  the top, so a job that left the list at the top has nothing to restore.
+- **Safety.** The teardown runs after any outcome, so the restore drags only
+  when a fresh frame shows the same page the job dragged on: `ui_nav.where` a
+  menu page (`menu_page`, `currency_panel` or `stat_pages`, the check `goto`
+  passed at the opening tap), the page's own marker when it has one, and the
+  job's own last page. The mine, the main menu, a dialog (`unknown`) and a
+  missing frame are never dragged on. A cancelled job does not drag
+  (`self.check()` runs before every drag). The restore never raises: a failure
+  is logged and recorded, never turned into a failed job. Each drag is
+  bounded by `_scroll_to_top`: `SCROLL_TOP_DRAGS` (16) at most, 0.9 s drag and
+  0.6 s settle each. A job that ran out of time gets `RESTORE_TOP_S` (30 s) of
+  its own, because a timeout mid-scan is the dirty state this exists for.
+- **Reported, and loud when it fails.** `record["restored"]` is `"not
+  needed"` (no drag), `true` (the top was confirmed), `false` (it dragged and
+  could not confirm the top), or `"skipped: ..."` / `"failed: ..."` in words;
+  `record["restored_on"]` is the page it was for. A restore that dragged logs
+  its own `[JOB <id>] list restore: <page> at_top ...` line (distinct from the
+  `scroll_top` step's wording). A restore that was **needed and did not
+  succeed** also logs a `[JOB <id>] WARNING: the list scrolled on <page> was
+  NOT put back (...)` line, because the next reader of the page has no way to
+  know the list was left where the job scrolled it (the 2026-12-27 Workshop
+  incident: three build targets read "row not found" and backed off 30 min).
+- **Open question**, put to the owner 2026-12-27: when the restore fails, does
+  the job report `done` or `failed`? `RESTORE_FAILURE_FAILS_JOB = False`
+  today: a job's status describes its own steps, and a failed restore does not
+  invalidate the captures it took; `True` would fail it, since the caller is
+  the only party who can send a follow-up `scroll_top`.
+
+A job therefore does not need a trailing `scroll_top` of its own to leave a
+page clean; `scroll_top` is still what a **bottom search** needs, because it
+is what proves `from_end` (`scroll_until` toward `bottom`).
 
 ### 4.6 Smaller additions
 
@@ -676,6 +718,12 @@ stronger and different thing.
 - refusals say why, in words, and save the frame;
 - a job yields to urgent work and must be **restart-safe** (it reruns from
   step 1);
+- **a job leaves the list where a reader expects it**: a job that dragged a
+  list puts it back at its top before it ends, wherever it ended (done,
+  inconclusive, failed, yielded; a cancelled job does not act), and the top is
+  the target (not the offset the job found). Nothing is dragged unless a
+  fresh frame confirms the same page is still up; the restore never raises,
+  is bounded, and is reported in `restored` (§4.5);
 - jobs wait out an owner pause rather than interrupting it;
 - the Auto switch remains the off switch;
 - `why` required on every tap;
