@@ -1,7 +1,10 @@
 # Combo rows: bombs and drones per situation (implementation plan)
 
-Status: agreed with the reviewer (Fable), 2026-12-27; waits for the owner. Nothing here is built.
-Section 10 records what the review changed and what was disputed.
+Status: approved by the owner, 2026-12-27, for PRs 1 to 5; being built. PR 6 and the
+hard-floor trial (section 8) are skipped for now (owner). Section 10 records
+what the review changed. Section 11 is the binding interface contract,
+section 12 the numbered requirements the finished work is checked against.
+Where an earlier section and section 11 disagree, section 11 wins.
 
 ## 1. Goal and owner decisions
 
@@ -22,6 +25,10 @@ Owner decisions, 2026-12-27:
 - Something more aggressive is wanted for difficult floors: clicks, and
   perhaps firing many Megabombs by hand.
 - Remove Grainbow. The Transmuter pulse covers it.
+- The Infinity Bomb is a choice of its own. Order of the bomb choices (game
+  order): Plenty, Exp, Mega, Infinity, Transmuter; the Veinmorpher, which the
+  owner did not place, comes last. The dropdown shows the bombs' icons.
+- Skip PR 6 and the hard-floor trial for now.
 
 ## 2. Facts the plan rests on
 
@@ -57,7 +64,7 @@ A **combo** has four parts:
 
 | Part | Values | Role |
 | --- | --- | --- |
-| `auto` | exp, plenty, transmuter, veinmorph, mega | the auto-fire slot |
+| `auto` | plenty, exp, mega, infinity, transmuter, veinmorph | the auto-fire slot |
 | `pulse` | transmuter, off | marks each rock set just before the auto bomb lands |
 | `extra` | `{"clicks": n}`, and `"bombs"` beside it if section 8 earns it | extra damage after the auto bomb lands |
 | `drones` | up to 3 suits in priority order, or `leave` | suits worn |
@@ -100,10 +107,11 @@ Fixed rules, not configurable:
    Veinmorpher and Transmuter. A bomb that ran out is used again from 50
    charges. The floor part does not apply to `target_veins`: the export can
    lag behind a zone just unlocked. The reason names the backup.
-2. **`mega`** means Mega or Infinity, whichever has more, and Founders when
-   both are low. This is today's `bomb_policy.pick_destruct` with
-   `BOMB_DESTRUCT_MIN` and its own restart count, unchanged. It always yields
-   a bomb, so rule 1 never applies to `mega`.
+2. **`mega` and `infinity`** each fire the bomb they name. When it is below
+   `BOMB_DESTRUCT_MIN` the other of the two fires, and Founders when both are
+   low. A bomb that ran low is used again from three times that minimum
+   (`DESTRUCT_RESUME`). One of the three always fires, so rule 1 never applies.
+   (Until now "Mega" meant whichever of the two had more.)
 3. **Unknown stock, or paused:** keep what is applied.
 4. **Guessed floor:** a part that is the same in every step is used; a part
    that depends on the floor keeps what is applied (`auto`) or is off (`pulse`
@@ -243,8 +251,8 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   worker resolves them against its own floor on every tick. A resolved value
   would lag up to 30 s behind a floor change.
 - Rows never ask for the other hold modes, so from here they are gone in use.
-- While any row of the active strategy names Mega at any step, the rotation
-  does not Fire All Mega or Infinity. Any row, because rows change every minute
+- While any row of the active strategy names Mega or Infinity at any step, the
+  rotation does not Fire All either of them (each is the other's backup). Any row, because rows change every minute
   or two and the stock must be there when the floor is reached. The test sits
   in the `bomb_count_gt` condition, so custom workflows get it too.
 - One suit actuator (`drone_suits.settle`); the interim switcher is skipped.
@@ -256,11 +264,11 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
 `strategy.saved_combos`; applying one copies it. The value a row had before
 its last change is in the same list.
 
-**Trial.** Section 8. Arm A needs no code and can run before PR 1; the rest
-after PR 3 and before PR 5.
+**Trial.** Section 8. Skipped for now (owner 2026-12-27).
 
-**PR 5. Delete the old rules and the other hold modes.** After at least two
-quiet days on PR 3 and the trial's result.
+**PR 5. Delete the old rules and the other hold modes.** Merged and deployed
+after at least two quiet days on PR 3. It no longer waits for the trial: git
+history keeps the press scheduler if arm C or D is ever wanted.
 - Everything in section 7 marked removed: `policy/autofire.py`,
   `legacy_autofire.py`, `hold_bands.py`, suit protocols, `PAIRS`,
   `SUIT_SWITCH`, `SUIT_PROTOCOL_ACTUATE`, `COMBO_ROWS_ACTUATE`, and the
@@ -268,12 +276,11 @@ quiet days on PR 3 and the trial's result.
 - `bomb_policy.py` keeps `pick_destruct`, `delve_next`, `prefer_ranges`,
   `in_prefer` and `prefer_text`: Deep Delve and star picking use them.
 - `alternate` and `inverted` (transmute+pulse), their settings and the Chain
-  and drone coupling. The press scheduler goes too unless the trial chose a
-  design that uses it. The selected-bomb and slow-mode gates, the phase clock,
+  and drone coupling, and the press scheduler. The selected-bomb and slow-mode gates, the phase clock,
   the click burst and its marks gate stay.
 - `TRANSMUTE_HOLD_HAND_PRESS_MS` stays: the pulse uses it.
 
-**PR 6. Extra bombs**, only if the trial shows they beat what exists.
+**PR 6. Extra bombs.** Skipped for now (owner 2026-12-27).
 
 Each PR: CI green, one crq pass, findings handled, automator told before the
 merge, docs and changelog updated.
@@ -384,3 +391,136 @@ Disputed, and accepted by the reviewer:
 - **Star parks on floors 19-21 (4).** Not reproduced: a three-floor band
   firing the Veinmorpher is a leftover of the park order. Listed as an
   intended difference.
+
+## 11. Interface contract
+
+### 11.1 `features/policy/combos.py` (pure: no settings import, no I/O, no state)
+
+    ROWS = ("star", "target_ore", "target_veins", "other")
+    AUTO_CHOICES = ("plenty", "exp", "mega", "infinity", "transmuter", "veinmorph")
+    PULSE_CHOICES = ("transmuter", "off")
+    PARTS = ("auto", "pulse", "extra", "drones")
+    LEAVE = "leave"
+    MAX_STEPS = 8; CLICKS_MAX = 12
+    KEEP = a sentinel object: "keep what is applied"
+
+- `validate_row(value) -> dict`: a normalised deep copy, or `ValueError` with a
+  message naming the part. All four parts are required in the base. `extra` is
+  `{"clicks": int 0..CLICKS_MAX}` and nothing else. `drones` is `"leave"` or a
+  list of 1 to `strategies.MAX_SUITS` different names from `strategies.SUITS`.
+  `steps` is optional (normalised to a list, sorted by `from`): each has an
+  integer `from` 1..999, unique, plus at least one part. Unknown keys, bools as
+  integers and wrong types are refused.
+- `row_for(claim, facts) -> name`: `claim` is `Decision.claim` (dict or None).
+  `star` when its activity is `star_park` or `star_follow` and the miner is on
+  the claim's floor (exact floor, else the guess); `target_farm` gives
+  `target_veins` when `facts.target_veins`, else `target_ore`; else `other`.
+- `resolve(row, floor, exact) -> dict` of the four parts. Not exact: a part
+  no step changes is its base value; a part whose value differs between steps
+  is `KEEP` for `auto` and `drones`, `"off"` for `pulse`, `{"clicks": 0}` for
+  `extra`. `drones` is always `KEEP` when the floor is not exact.
+- `decide(facts, claim, rows, forced=None, paused=False) -> Answer`, a dataclass
+  with `row, auto, pulse, extra, drones, backup, why` where `auto` is a bomb id
+  that can be applied (`founders` included) or None (keep), `pulse` a bool,
+  `extra` the dict, `drones` a tuple or None (leave or keep), `backup` a bool.
+  Fixed rules 1 to 6 of section 3 live here. `forced` (the prestige bomb)
+  returns before any row is asked, with pulse off, extra 0 and drones None.
+- `pick_named(want, applied, counts, minimum)`: fixed rule 2.
+- `names_destruct(rows) -> bool`: any row, base or step, names mega or infinity.
+
+### 11.2 Store (`features/policy/strategy.py`)
+
+    strategy.rows.<preset>.<row>            a changed row, whole
+    strategy.rows_previous.<preset>.<row>   the row's value before its last change
+    strategy.saved_combos                   [{"name": str 1..40, "value": row}], at most 20
+
+- `effective_rows(preset=None, section=None) -> {row: value}`: stored, else the
+  preset default. `payload_rows()` feeds the API.
+- `set_row(row, value, *, preset)`, `reset_row(row, *, preset)`,
+  `reset_rows(*, preset)`, `save_combo(name, value)`, `delete_combo(name)`: all
+  through `_commit`; `StalePreset` as for fields. `reset_row` restores the
+  preset default.
+- `strategies.COMBO_ROWS[<preset>]`: the defaults of section 4.
+- `rows_from_legacy(settings, store, preset) -> {row: value}` lives in
+  `features/policy/combos_legacy.py`, so that PR 5 can delete it.
+
+### 11.3 HTTP
+
+`GET /api/combos`:
+
+    {"ok": true, "actuate": bool, "preset": "deep",
+     "bombs": [{"id": "plenty", "label": "Bomb of Plenty", "icon": "bomb_plenty"}, ...],
+     "suits": [{"id": "elixir", "label": "Elixir"}, ...],
+     "pulses": ["transmuter", "off"], "clicks_max": 12, "max_suits": 3, "max_steps": 8,
+     "rows": [{"id": "star", "label": "Star floor", "value": ROW, "preset_value": ROW,
+               "changed": bool, "previous": ROW or null}, ...],
+     "saved": [{"name": "...", "value": ROW}, ...],
+     "now": {"row": "other", "floor": 71, "exact": true, "auto": "plenty",
+             "pulse": true, "clicks": 4, "backup": false,
+             "drones": ["elixir", "bombbear", "void"], "suit_status": "...", "why": "..."} or null,
+     "vein_last_floor": int or null, "drone_pause_below": int,
+     "switching": bool}
+
+`bombs` is in `AUTO_CHOICES` order; `icon` names a file in
+`web/static/images/game/`. Row labels: "Star floor", "Target ore",
+"Target veins", "Everything else".
+
+`PUT /api/combos/<row>` `{"preset", "value"}`; `DELETE /api/combos/<row>`
+`{"preset"}`; `DELETE /api/combos` `{"preset"}` resets all four;
+`PUT /api/combos/saved/<name>` `{"value"}`; `DELETE /api/combos/saved/<name>`.
+Answers are the full GET payload. 400 for an invalid value, 404 for an unknown
+row or saved name, 409 `{"ok": false, "stale": true, "error"}` for a stale
+preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
+
+### 11.4 Decision and worker
+
+- `Decision.combo`: the answer as a dict, plus `steps`: the row, whole, for the
+  worker. Journaled as `combo`. In PR 2 it is journaled only.
+- With `COMBO_ROWS_ACTUATE` on: `d.bomb`, `d.hand`, `d.suit` come from it and
+  the hold worker resolves `pulse` and `extra` for its own floor from the row in
+  the last decision. No decision yet, or an old one: pulse and clicks off.
+- `COMBO_ROWS_ACTUATE`: bool, Tuning, default False, in `LIVE_KEYS`.
+
+### 11.5 The card
+
+- New file `web/static/js/dashboard-combos.js`, styles in `dashboard.css`.
+- The bomb control is a button that opens a listbox with an icon and a name per
+  bomb: a native select cannot show images. Keyboard and screen-reader usable
+  (`aria-haspopup="listbox"`, arrows, Enter, Escape), touch targets at least 44 px.
+- The collapsed line shows the bomb icon as well.
+
+## 12. Requirements checklist
+
+Each finished PR is checked against these one by one, against the code.
+
+- **R1** Grainbow and the farm pulse are gone as listed under PR 1; the "Keep"
+  list still works; `hunting` never reads None; a store on `farm` becomes
+  `deep` and never prestiges.
+- **R2** Section 3: parts, steps, row choice with claim memory, and fixed rules
+  1 to 6, with `mega` and `infinity` as separate bombs.
+- **R3** Defaults per preset as in section 4; `rows_from_legacy` maps every old
+  control in the table; every preset is covered by the grid test and only the
+  listed differences appear.
+- **R4** PR 2 changes nothing the bot does; the combo answer is journaled;
+  `tools/strategy_replay.py --combos` works.
+- **R5** Store and API as in 11.2 and 11.3: strict on write, lenient on load,
+  prestige fields untouched, rows outside `overrides`, "Reset all" on the
+  Strategy card leaves rows alone.
+- **R6** The switch covers everything in PR 3 when on, and restores every old
+  rule when off, without a restart; rows are written from the old settings when
+  it is on and none are stored; stored rows survive switching off and on.
+- **R7** The worker resolves floor steps against its own floor; pulse off when
+  the slot shows the Transmuter; clicks need the pulse.
+- **R8** The rotation leaves Mega and Infinity alone while a row of the active
+  strategy names either.
+- **R9** One suit actuator while the switch is on; `leave` changes nothing.
+- **R10** The card as in sections 5 and 11.5; bomb order Plenty, Exp, Mega,
+  Infinity, Transmuter, Veinmorpher; icons; warnings, not refusals; the old
+  controls hidden while the switch is on.
+- **R11** Copy from another row, a saved combo or the previous value; up to 20
+  saved combos.
+- **R12** PR 5 deletes what section 7 lists and keeps what it lists; the three
+  consequences are handled.
+- **R13** No prestige rule, field or level changes; `tests/test_prestige_safety.py`
+  is green without having been weakened.
+- **R14** Docs and changelog are current; no setting is left that nothing reads.
