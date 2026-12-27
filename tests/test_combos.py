@@ -897,7 +897,8 @@ class DefaultsTest(unittest.TestCase):
         def check(preset, name, base, steps):
             value = strategies.COMBO_ROWS[preset][name]
             self.assertEqual(value["drones"], base, (preset, name))
-            got = {step["from"]: step.get("drones") for step in value["steps"]}
+            got = {step["from"]: step["drones"] for step in value["steps"]
+                   if "drones" in step}
             self.assertEqual(got, steps, (preset, name))
         for preset in ("prestige", "pets", "happybot"):
             check(preset, "star", PLENTY_SUITS,
@@ -917,6 +918,20 @@ class DefaultsTest(unittest.TestCase):
         check("leveling", "target_veins", VEIN_SUITS, {})
         check("leveling", "other", ALWAYS_SUITS,
               {79: PLENTY_SUITS, 90: ALWAYS_SUITS})
+
+    def test_every_default_row_pulses_and_clicks(self):
+        # Owner 2026-12-28: "Pulse should always default on." A reset goes
+        # back to these rows, so they must never switch the clicks off.
+        for preset, rows in strategies.COMBO_ROWS.items():
+            for name, value in rows.items():
+                self.assertEqual(combos.validate_row(value), value, (preset, name))
+                for floor, clicks in ((42, 0), (43, 4), (78, 4), (100, 4)):
+                    parts = combos.resolve(value, floor, True)
+                    self.assertEqual(parts["pulse"], "transmuter", (preset, name, floor))
+                    self.assertEqual(parts["extra"], {"clicks": clicks}, (preset, name, floor))
+                guess = combos.resolve(value, None, False)
+                self.assertEqual((guess["pulse"], guess["extra"]),
+                                 ("transmuter", {"clicks": 4}), (preset, name))
 
     def test_default_rows_resolve_from_the_table(self):
         deep = strategies.COMBO_ROWS["deep"]

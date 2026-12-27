@@ -10,6 +10,20 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-28
+### Every combo row's default clicks
+
+- Owner, after "Reset all" had taken the 4 pulse clicks from the `deep` rows:
+  "Pulse should always default on."
+- Change: every row of every preset in `config/strategies.py` COMBO_ROWS has
+  the Transmuter pulse and 4 clicks from floor 43, so a reset keeps both. Rows
+  that are stored do not change.
+- Local: the four `deep` rows were restored through `/api/combos` at 00:51 with
+  the owner's drones and 4 clicks from floor 43.
+- Verified: `test_combos`, `test_combos_grid`, `test_combos_store`,
+  `test_combos_api`, `test_combo_cutover`, `test_combo_shadow`,
+  `test_combo_worker`, `test_strategy_store`.
+
 ## 2026-12-27
 ### A settings write no longer drops the combo rows
 

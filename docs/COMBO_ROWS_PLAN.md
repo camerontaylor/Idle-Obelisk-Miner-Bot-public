@@ -158,7 +158,8 @@ Fixed rules, not configurable:
 
 ### Defaults in the repo
 
-Pulse `transmuter`, clicks 0. This turns the pulse on by default; today's repo
+Pulse `transmuter`, clicks 0 up to floor 42 and 4 from floor 43 (owner
+2026-12-28: "Pulse should always default on."; before, clicks 0). This turns the pulse on by default; today's repo
 default is off.
 
 | Preset | star | target_ore | target_veins | other |
