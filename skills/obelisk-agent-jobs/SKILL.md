@@ -168,7 +168,8 @@ again. Details: `docs/AGENT_JOBS.md`, "From a look to a template".
 - `inconclusive` means the job ran without error but could not answer (for
   example `scroll_until` `found: null`); read `stopped_by`, and do not report
   the thing as absent.
-- **To check an uncertain reading, move the list, do not merely wait.**
+- **To check an uncertain reading, arrive at it differently; waiting, or
+  repeating the same steps, is not a re-check.**
   Repeating a job that opens the page and drags the same way reproduces the
   same pixels: 81 of 85 card sightings in two jobs five hours apart were
   byte-identical to each other (2026-12-27). A second run of the same steps is

@@ -34,10 +34,15 @@ card; calibrate only on the verified grid.
 The live path is not exposed to that artefact the way the offline analysis
 was. Checked by running the engine's own `_until_places` / `_until_problem` on
 a chrome-cut template: it finds 26 places, 12 of them fitting on colour, and
-refuses with "not unique: matches 1.00 and 1.00". A sloppily cut template
-(chrome or empty space included) therefore fails loudly as ambiguous rather
-than quietly matching the wrong card — the uniqueness rule, not the colour
-rule, is what defends that case. Offline analysis should call those helpers
+refuses with "not unique: matches 1.00 and 1.00". The uniqueness rule, not the
+colour rule, is what defends that case — but only when two or more of those
+places also fit on colour. The other chrome rectangle tried, a card's coloured
+header, gave 4 places and none fitting, so it was neither a hit nor a refusal:
+it simply found nothing. So a sloppily cut template fails **loudly** when its
+rivals wear the right colours and **quietly** when they do not, and the quiet
+shape is the one that reads as a missing card. Which of the two you get
+depends on the palette of the list, not on how badly the template was cut, so
+a clean record of refusals is no evidence that framing has been good. Offline analysis should call those helpers
 rather than re-implement matching, or it stays weaker than the shipped path.
 
 ### Agent jobs: `scroll_until` tells look-alikes apart by colour
