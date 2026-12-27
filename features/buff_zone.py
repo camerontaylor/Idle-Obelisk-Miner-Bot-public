@@ -176,7 +176,8 @@ _star = Edge()
 _recharge = Edge()
 _exp = Edge()
 _starburst = Edge()
-_zone = {"rise_ts": 0.0, "box_seen": False, "box_ts": 0.0, "mismatch": False, "box": None, "exp_rise_ts": 0.0}
+_zone = {"rise_ts": 0.0, "box_seen": False, "box_ts": 0.0, "mismatch": False, "box": None, "exp_rise_ts": 0.0,
+         "ended": False}
 _tpl_state = {"ts": 0.0, "exists": False}
 _cap = {"sig": None, "pending": None, "last_eval": 0.0, "last_saved": 0.0, "saved": 0}
 
@@ -188,7 +189,7 @@ def reset() -> None:
     _exp.reset()
     _starburst.reset()
     state.starburst_buff_on = False
-    _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, box=None, exp_rise_ts=0.0)
+    _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, box=None, exp_rise_ts=0.0, ended=False)
     _tpl_state.update(ts=0.0, exists=False)
     _cap.update(sig=None, pending=None, last_eval=0.0, last_saved=0.0, saved=0)
 
@@ -292,7 +293,7 @@ def star_buff_start_detect(frame):
                 metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)
             except Exception:
                 pass
-        _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False)
+        _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, ended=m == "act")
         _publish(star_end_ts=now)
         return None
     if _star.present and _zone["rise_ts"]:
@@ -308,6 +309,16 @@ def star_buff_start_detect(frame):
                  f"box (not parked on a star floor)")
             _publish()
     return None
+
+
+def star_buff_over_detect(frame):
+    """Watcher detect: one hit when `star_buff_start_detect` (the row before
+    this one) saw the star buff end, parked or not (mode act). A build target
+    gives its floor to the buff and takes it back in its own pass, so the hit
+    queues `target_upgrade` (owner 2026-12-27). `star_buff_end` only watches a
+    park, and the floor manager it queues has no target floor to go to yet."""
+    ended, _zone["ended"] = _zone["ended"], False
+    return "star buff ended" if ended else None
 
 
 # ---------- 3x Experience ----------

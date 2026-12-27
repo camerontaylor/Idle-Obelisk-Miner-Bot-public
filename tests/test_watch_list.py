@@ -20,6 +20,7 @@ TABLE = {
     "level": ("features.detect_level", "level_detect", 5.0, True),
     "prestige_level": ("features.detect_level", "prestige_level_detect", 5.0, True),
     "star_buff_start": ("features.buff_zone", "star_buff_start_detect", 0.0, True),
+    "star_buff_over": ("features.buff_zone", "star_buff_over_detect", 0.0, True),
     "star_buff_end": ("features.floors", "star_buff_end_detect", 0.0, True),
     "exp_buff": ("features.buff_zone", "exp_buff_detect", 0.0, True),
     "buff_bomb_recharge": ("features.buff_zone", "recharge_detect", 0.0, True),

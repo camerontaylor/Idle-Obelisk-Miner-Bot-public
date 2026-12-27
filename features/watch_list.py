@@ -44,6 +44,8 @@ def _build():
           says="level reached the prestige target"),
         W("star_buff_start", buff_zone.star_buff_start_detect, every_s=0,
           says="star buff started"),
+        W("star_buff_over", buff_zone.star_buff_over_detect, every_s=0,
+          says="star buff ended, parked or not"),
         W("star_buff_end", floors.star_buff_end_detect, every_s=0,
           says="star buff ended"),
         W("exp_buff", buff_zone.exp_buff_detect, every_s=0,
