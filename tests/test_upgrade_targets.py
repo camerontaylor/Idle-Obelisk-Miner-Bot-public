@@ -80,6 +80,10 @@ class _Base(unittest.TestCase):
         targets._on_done_retry.clear()
         floors.reset_after_prestige()
         floors._max_floor = 72
+        # the status text names the miner's floor: not one left by another test
+        floor = mock.patch("config.app_state.current_floor", None)
+        floor.start()
+        self.addCleanup(floor.stop)
         self.mine = _mine()
         self.taps, self.logs = [], []
         named = tmp / "rows"
