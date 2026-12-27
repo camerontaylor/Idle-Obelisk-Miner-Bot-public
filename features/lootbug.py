@@ -204,9 +204,9 @@ def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None, seen=No
     """Bring the popup's checkboxes in line with LOOTBUG_REWARD_*.
 
     Returns "ok" (Buy may be tapped), "blocked" (no Buy: a reward set to
-    `uncheck` is still ticked or its checkbox stays unreadable), "gone" (the
-    popup is no longer on the fresh frame, although the caller saw it) or
-    "cancelled". A tap toggles, so each one follows a fresh frame that shows
+    `uncheck` is still ticked, its checkbox stays unreadable or the capture
+    failed), "gone" (the popup is no longer on the fresh frame, although the
+    caller saw it) or "cancelled". A tap toggles, so each one follows a fresh frame that shows
     the open popup and the wrong state; a reward that cannot be ticked does
     not block the others. A row whose icon stays unrecognised counts as
     `ignore`, unless `seen` (last tick read per reward, kept over the Buy
@@ -219,9 +219,14 @@ def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None, seen=No
     taps, unreadable = {}, 0
     while not cancelled():
         img = _fresh_own_screen()
-        popup = img is not None and find_template(
+        if img is None:
+            # A failed capture says nothing about the popup: the caller retries.
+            _log("[LOOTBUG] no screenshot while reading reward rows -> no Buy tap",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+            return "blocked"
+        popup = find_template(
             img, s.LOOTBUG_BONUS_BUY_TEMPLATE, roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
-        if not (popup and popup["found"]):
+        if not popup["found"]:
             # 2026-12-27 15:07: the caller had seen the popup; it closed while
             # this loop waited out an unreadable row (Fishing Ticks, then
             # without a template), the checked rewards bought by a tap from

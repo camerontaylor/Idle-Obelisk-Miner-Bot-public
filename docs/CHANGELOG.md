@@ -80,6 +80,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   Lootbug tap at a floor change (the next run bought, and in 10:46 the dialog
   was open late at 10:47:20); that path still exhausts. (The 14:14 and 15:05
   "exhausted" lines are the banked-lootbugs path and count as `banked`.)
+- Review follow-up (CodeRabbit): a failed capture while the rows are read is
+  not a closed popup. It gives no Buy tap and the next bounded attempt retries
+  (`test_failed_capture_while_reading_rows_retries_and_buys`).
+- "Star Spawn is never ticked" (owner 2026-12-27) is a setting, not a reader
+  fault: the live `LOOTBUG_REWARD_STAR_SPAWN` has been `uncheck` since
+  2026-12-24 and the other rewards are `ignore`, which leaves the game's
+  remembered box alone (popup 15:58: Game Speed and Vein Spawn unticked).
+  Replayed on saved frames with every reward on `check`, the same code ticks
+  Star Spawn, Auto-Catch, Game Speed and Vein Spawn. A `check` tap has still
+  not been seen live.
 
 ### A settings write no longer drops the combo rows
 

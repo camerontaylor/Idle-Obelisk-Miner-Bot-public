@@ -523,6 +523,19 @@ class LootbugRewardChoiceTests(unittest.TestCase):
         self.assertEqual(self.f._apply_reward_choices(0.8), "gone")
         self.assertEqual(self.taps, [])
 
+    def test_failed_capture_while_reading_rows_retries_and_buys(self):
+        """A failed capture is not a closed popup: the next attempt buys."""
+        self._choose(**{self.STAR: "uncheck"})
+        self._set(716, False)
+        popup = self.screen.copy()
+        shots = iter([popup, None])      # Buy search, failed row read, then live frames
+        with patch.object(self.f, "_fresh_own_screen",
+                          side_effect=lambda: next(shots, self.screen)):
+            self.assertEqual(self._buy(), "bought")
+        messages = [c.args[0] for c in self.f._log.call_args_list]
+        self.assertIn("[LOOTBUG] buy attempt 2/5", messages)
+        self.assertFalse(any("popup closed while" in m for m in messages))
+
     def test_popup_without_reward_rows_still_allows_buy(self):
         self.screen[680:1400, 109:792] = 93
         self._choose(**{self.STAR: "uncheck"})
