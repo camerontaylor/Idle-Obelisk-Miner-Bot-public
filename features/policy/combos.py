@@ -21,14 +21,17 @@ does.
 
 The fixed rules are the ones in section 3:
 
-1. Backup: an empty Exp, Plenty, Transmuter or Veinmorpher falls back to
-   Plenty (and to the fullest of Exp, Veinmorpher and Transmuter when Plenty
-   has none either). A bomb counts as empty at 0 charges and comes back at
-   BACKUP_RESUME charges. A Veinmorpher below the last vein floor also backs
-   up to Plenty, except on the target_veins row.
+1. Backup: a row bomb that is not usable falls back to Plenty, then the fullest
+   usable one of Exp, Veinmorpher and Transmuter. Firing bombs are usable down
+   to their last charge, others from BACKUP_RESUME charges. A backup from that
+   group stays until empty or a bomb ranked before it is usable; if nothing is
+   usable the most-charged bomb fires, and all-empty keeps what is applied. A
+   Veinmorpher below the last vein floor never backs up, except on target_veins.
 2. Mega and Infinity each name their own bomb (`pick_named`): the named bomb
    is preferred, the other fires when it is low, Founders when both are low,
    and a bomb that ran low comes back at DESTRUCT_RESUME times the minimum.
+   Unknown counts keep the applied bomb; only with nothing applied does the
+   named bomb fire.
 3. Unknown stock, or paused: keep what is applied.
 4. On a guessed floor a part that is the same in every step is used; a part
    that depends on the floor keeps what is applied (auto) or is off (pulse and
@@ -295,15 +298,13 @@ def pick_named(want, applied, counts, minimum):
     table = counts if isinstance(counts, dict) else {}
     n = table.get(named)
     if n is None:
-        if applied in DESTRUCT + ("founders",):
-            return applied
-        return named
+        return named if applied in (None, "") else applied
     need = resume if applied in (other, "founders") else mn
     if n >= need:
         return named
     o = table.get(other)
     if o is None:
-        return "founders" if applied == "founders" else other
+        return named if applied in (None, "") else applied
     other_need = resume if applied == "founders" else mn
     if o >= other_need:
         return other
@@ -339,45 +340,62 @@ def _below_last_vein(facts):
 
 def _fullest(facts, applied=None, exclude=()):
     """A stock of Exp, Veinmorpher and Transmuter, keeping the applied one
-    while it is a candidate with charges so nearly equal stocks do not flip."""
+    while it is allowed and not empty (rule 1: it stays until empty)."""
     candidates = [bomb for bomb in ("exp", "veinmorph", "transmuter")
                   if bomb not in exclude]
     if applied in candidates:
         count = facts.count(applied)
         if count is not None and count > 0:
             return applied
-    best, best_count = None, -1
-    for bomb in candidates:
-        count = facts.count(bomb)
-        if count is None:
-            continue
-        if count > best_count:
-            best, best_count = bomb, count
-    return best
+    usable = [bomb for bomb in candidates
+              if _usable(bomb, facts.count(bomb), applied)]
+    if not usable:
+        return None
+    return max(usable, key=lambda bomb: facts.count(bomb) or 0)
 
 
 def _backup_choice(want, applied, facts, below_veins):
     """(bomb or None, reason) for fixed rule 1."""
     exclude = ("veinmorph",) if below_veins else ()
-    if want == "plenty":
-        choice = _fullest(facts, applied, exclude)
-        if choice is None:
-            return None, "no other stock is known"
-        return choice, f"the {_bomb_name('plenty')} is empty"
+    want_count = facts.count(want)
+    if below_veins and want == "veinmorph":
+        reason = f"the {_bomb_name('veinmorph')} is below the last vein floor"
+    elif want_count == 0:
+        reason = f"the {_bomb_name(want)} is empty"
+    else:
+        reason = f"the {_bomb_name(want)} is not usable"
     plenty = facts.count("plenty")
-    if plenty is None:
-        return None, f"the {_bomb_name('plenty')} stock is unknown"
-    if _usable("plenty", plenty, applied):
-        reason = (f"the {_bomb_name('veinmorph')} is below the last vein floor"
-                  if below_veins else f"the {_bomb_name(want)} is empty")
+    if want != "plenty" and _usable("plenty", plenty, applied):
         return "plenty", reason
     choice = _fullest(facts, applied, exclude)
-    if choice is None:
-        return None, (f"the {_bomb_name('plenty')} is empty and no other stock "
-                      "is known")
-    reason = (f"the {_bomb_name('veinmorph')} is below the last vein floor"
-              if below_veins else f"the {_bomb_name(want)} is empty")
-    return choice, f"{reason} and the {_bomb_name('plenty')} has none either"
+    if choice is not None:
+        if want == "plenty":
+            return choice, reason
+        if plenty == 0:
+            tail = f"the {_bomb_name('plenty')} has none either"
+        elif plenty is None:
+            tail = f"the {_bomb_name('plenty')} stock is unknown"
+        else:
+            tail = f"the {_bomb_name('plenty')} is not usable"
+        return choice, f"{reason} and {tail}"
+    pool = [bomb for bomb in ("exp", "plenty", "transmuter", "veinmorph")
+            if bomb not in exclude]
+    known = [(facts.count(bomb), bomb) for bomb in pool
+             if facts.count(bomb) is not None]
+    most = max((count for count, _ in known), default=0)
+    if most <= 0:
+        if want == "plenty":
+            return None, (f"the {_bomb_name('plenty')} is empty"
+                          if want_count == 0 else reason)
+        return None, f"{reason} and no other stock is known"
+    tied = [bomb for count, bomb in known if count == most]
+    if applied in tied:
+        chosen = applied
+    else:
+        chosen = next(bomb for bomb in BACKUP_BOMBS if bomb in tied)
+    if want == "plenty":
+        return chosen, reason
+    return chosen, f"{reason}; the {_bomb_name(chosen)} has the most charges"
 
 
 def decide(facts, claim, rows, forced=None, paused=False):
@@ -408,14 +426,14 @@ def decide(facts, claim, rows, forced=None, paused=False):
         counts = {bomb: facts.count(bomb) for bomb in DESTRUCT}
         final_auto = pick_named(want_auto, applied, counts, minimum)
     elif want_auto in BACKUP_BOMBS:
-        below = (want_auto == "veinmorph" and name != "target_veins"
-                 and _below_last_vein(facts))
+        below_veins = name != "target_veins" and _below_last_vein(facts)
         count = facts.count(want_auto)
         if count is None:
             final_auto = None
             note = "stock unknown"
-        elif below or not _usable(want_auto, count, applied):
-            chosen, note = _backup_choice(want_auto, applied, facts, below)
+        elif ((want_auto == "veinmorph" and below_veins)
+              or not _usable(want_auto, count, applied)):
+            chosen, note = _backup_choice(want_auto, applied, facts, below_veins)
             final_auto = chosen
             backup = chosen is not None and chosen != want_auto
         else:

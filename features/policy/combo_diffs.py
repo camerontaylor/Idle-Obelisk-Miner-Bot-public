@@ -58,8 +58,77 @@ def guessed_covers(row, field, new, old=None, ctx=None):
                 and old.get("clicks", 0) == 0 and new.get("clicks", 0) > 0
                 and new.get("pulse") is True)
     if field == "drones":
-        return not same(values) and new.get("drones") is None
+        # Rule 4 and section 11.1: on a guessed floor the rows always keep
+        # the suits, even when every step names the same suits.
+        return new.get("drones") is None
     return False
+
+
+def _resolved(ctx):
+    """(auto, drones) resolved from ctx row_obj, floor and exact; or (None, None)."""
+    row = ctx.get("row_obj")
+    if not isinstance(row, dict):
+        return None, None
+    from features.policy import combos
+    try:
+        parts = combos.resolve(row, ctx.get("floor"), bool(ctx.get("exact")))
+    except (KeyError, TypeError, ValueError):
+        return None, None
+    return parts.get("auto"), parts.get("drones")
+
+
+def _row_suits_ok(ctx, new):
+    """The new suits are the row's resolved suits; None only when it says leave."""
+    from features.policy import combos
+    _auto, suits = _resolved(ctx)
+    new_drones = new.get("drones")
+    if suits == combos.KEEP:
+        return False
+    if suits == combos.LEAVE:
+        return new_drones is None
+    if isinstance(suits, (list, tuple)):
+        return new_drones is not None and tuple(new_drones) == tuple(suits)
+    return False
+
+
+def _expected_auto_ok(ctx, new):
+    """The new auto is the row's resolved bomb, or the rules' backup for it."""
+    from features.policy import combos
+    resolved, _suits = _resolved(ctx)
+    if resolved == combos.KEEP or not isinstance(resolved, str):
+        return False
+    raw = new.get("raw_auto")
+    expected = raw if raw is not None else ctx.get("applied")
+    if new.get("auto") != expected:
+        return False
+    if expected == resolved:
+        return True
+    return bool(ctx.get("backup") or new.get("backup"))
+
+
+def _naming_ok(ctx, old, new):
+    old_auto, new_auto = old.get("auto"), new.get("auto")
+    if (old_auto not in ("mega", "infinity") or new_auto not in ("mega", "infinity")
+            or old_auto == new_auto):
+        return False
+    resolved, _suits = _resolved(ctx)
+    if resolved != new_auto:
+        return False
+    counts = ctx.get("counts")
+    if not isinstance(counts, dict):
+        return False
+    old_count, new_count = counts.get(old_auto), counts.get(new_auto)
+    if not isinstance(old_count, (int, float)) or isinstance(old_count, bool):
+        return False
+    if not isinstance(new_count, (int, float)) or isinstance(new_count, bool):
+        return False
+    if new_count <= 0 or old_count <= new_count:
+        return False
+    return new.get("raw_auto") in (None, new_auto)
+
+
+def _expected_row_ok(ctx, new):
+    return _expected_auto_ok(ctx, new) and _row_suits_ok(ctx, new)
 
 
 def classify(ctx, old, new, diffs):
@@ -75,15 +144,16 @@ def classify(ctx, old, new, diffs):
         hits.append(name)
         return True
 
-    destruct = ("mega", "infinity")
-    if old.get("auto") in destruct and new.get("auto") in destruct:
+    if _naming_ok(ctx, old, new):
         cover("naming", ("auto",))
     old_drones, new_drones = old.get("drones"), new.get("drones")
     if (old_drones and new_drones and "frogger" in old_drones
-            and tuple("veinseeker" if s == "frogger" else s for s in old_drones) == tuple(new_drones)):
+            and tuple("veinseeker" if s == "frogger" else s for s in old_drones) == tuple(new_drones)
+            and _row_suits_ok(ctx, new)):
         cover("frogger", ("drones",))
     if (old_drones is None and new_drones is not None
-            and ctx.get("exact") is True and ctx.get("applied_exact") is False):
+            and ctx.get("exact") is True and ctx.get("applied_exact") is False
+            and _row_suits_ok(ctx, new)):
         # The old suit rows' conditions require a known, exact auto-fire slot
         # (drones._condition_holds); the rows do not read the slot, so on an
         # exact floor their suits are used regardless (section 4 mapping).
@@ -91,7 +161,8 @@ def classify(ctx, old, new, diffs):
     if (ctx.get("claim_activity") in ("star_park", "star_follow")
             and ctx.get("row") == "other"
             and old_drones and "starburst" in old_drones
-            and new_drones and "starburst" not in new_drones):
+            and new_drones and "starburst" not in new_drones
+            and _row_suits_ok(ctx, new)):
         # While the miner moves from one star floor to the next the old star
         # flag is still set: the old suits keep Starburst, the rows use the
         # "everything else" row (plan PR 2, expected differences).
@@ -101,17 +172,20 @@ def classify(ctx, old, new, diffs):
     floor = ctx.get("floor") if isinstance(ctx.get("floor"), int) else None
     if (ctx.get("preset") in PRESTIGE_FAMILY and star_situation
             and floor is not None and 19 <= floor <= 21
-            and old.get("auto") == "veinmorph" and new.get("auto") == "plenty"):
+            and old.get("auto") == "veinmorph" and new.get("auto") == "plenty"
+            and _expected_row_ok(ctx, new)):
         cover("prestige_star_19_21", ("auto", "drones"))
     if (old.get("activity") == "vein_spend"
             and ctx.get("claim_activity") == "climb"
-            and old.get("auto") == "veinmorph"):
+            and old.get("auto") == "veinmorph"
+            and _expected_row_ok(ctx, new)):
         # Only the old Veinmorpher pick from the vein_spend activity: a
         # destruct or off answer is another rule and must stay unexplained.
         cover("vein_spend_claim", ("auto", "drones"))
     if (old.get("activity") == "target_farm"
             and ctx.get("claim_activity") in ("star_park", "star_follow")
-            and ctx.get("row") == "star"):
+            and ctx.get("row") == "star"
+            and _expected_row_ok(ctx, new)):
         cover("target_star", ("auto", "drones"))
     covered = []
     if not ctx.get("exact"):

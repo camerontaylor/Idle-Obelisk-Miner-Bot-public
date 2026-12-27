@@ -109,6 +109,7 @@ def legacy_cfg(settings):
     Pure and deterministic: the keys are the ones `features.beliefs.
     config_belief` fills, without reading config.settings or the game.
     """
+    from features.policy.activities import DEFAULT_DELVE_HOLD_S
     hold = str(_setting(settings, "TRANSMUTE_HOLD") or "off").strip().lower()
     bands = str(_setting(settings, "TRANSMUTE_HOLD_BANDS") or "")
     min_hold = _int(_setting(settings, "TRANSMUTE_HOLD_MIN_FLOOR"), 0)
@@ -147,7 +148,7 @@ def legacy_cfg(settings):
         "star_zone": "auto",
         "vein_excess": False,
         "veins_last_floor": cap,
-        "delve_hold_s": 180,
+        "delve_hold_s": DEFAULT_DELVE_HOLD_S,
         "exp_gain_ready": True,
         "exp_gain_level": 999,
         "exp_gain_released": True,

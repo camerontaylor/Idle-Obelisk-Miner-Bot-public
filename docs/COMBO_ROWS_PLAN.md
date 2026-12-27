@@ -102,16 +102,26 @@ Chain and the drone pause (`chain.*`, `drones.pause_below_floor`, unchanged).
 
 Fixed rules, not configurable:
 
-1. **Backup** (Exp, Plenty, Transmuter, Veinmorpher). The auto bomb has no
-   charges, or is the Veinmorpher below the last vein floor: Plenty. Plenty has none either: the fullest of Exp,
-   Veinmorpher and Transmuter. A bomb that ran out is used again from 50
-   charges. The floor part does not apply to `target_veins`: the export can
-   lag behind a zone just unlocked. The reason names the backup.
+1. **Backup** (Exp, Plenty, Transmuter, Veinmorpher). The row's bomb is not
+   usable when it is out of charges, or when it is the Veinmorpher below the
+   last vein floor. Then: Plenty, if usable; else the fullest usable one of
+   Exp, Veinmorpher and Transmuter. A bomb that is firing is usable down to its
+   last charge, any other from 50 charges, so that a bomb that ran out does not
+   come back for single charges. A backup from this fullest group stays until it
+   is empty or a bomb ranked before it is usable. If nothing is usable, the one
+   with the most charges fires, however few; if all are empty, keep what is
+   applied. So an empty bomb is never chosen while another has charges. The
+   Veinmorpher is never a backup below the last vein floor; the floor part does
+   not apply to the row `target_veins`: the export can lag behind a zone just
+   unlocked. The reason names the backup.
 2. **`mega` and `infinity`** each fire the bomb they name. When it is below
    `BOMB_DESTRUCT_MIN` the other of the two fires, and Founders when both are
    low. A bomb that ran low is used again from three times that minimum
    (`DESTRUCT_RESUME`). One of the three always fires, so rule 1 never applies.
    (Until now "Mega" meant whichever of the two had more.)
+   Unknown counts follow rule 3: with the named bomb's count unknown, or the
+   named one low and the other unknown, the applied bomb stays, whichever it is.
+   Only with nothing applied does the named bomb fire.
 3. **Unknown stock, or paused:** keep what is applied.
 4. **Guessed floor:** a part that is the same in every step is used; a part
    that depends on the floor keeps what is applied (`auto`) or is off (`pulse`
@@ -238,6 +248,9 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   - prestige-family star parks on floors 19-21 fire Plenty, not the
     Veinmorpher;
   - Mega and Infinity by name, and Veinseeker no longer replaced by Frogger;
+  - the old rules left the drones alone while the slot was not read exactly;
+  - with `STAR_MAX_FLOOR` 0 ("no limit", the repo default) `leveling` used the
+    Veinmorpher on every floor; the rows stop it at the last vein floor, 78;
   - while the miner moves from one star floor to the next, the old star flag is
     still set: the old suits keep Starburst, the rows use "everything else".
 

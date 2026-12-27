@@ -9,7 +9,9 @@ once. Pure functions only: no settings store, no ADB, no game.
 import copy
 import dataclasses
 import unittest
+from unittest import mock
 
+import config.settings as s
 from config import strategies
 from features.policy import autofire, combos
 from features.policy import combo_diffs
@@ -62,6 +64,9 @@ STORE_LIVE_STARS_BARS = {
     },
 }
 
+STOCK_LIVE = {name: 25000 for name in
+              ("exp", "plenty", "transmuter", "veinmorph", "mega", "infinity")}
+
 PRESETS = ("deep", "prestige", "pets", "happybot", "platinize", "leveling")
 STAR_SITUATIONS = ("star_park", "star_follow_on", "star_follow_way")
 TARGET_SITUATIONS = ("target_ore", "target_veins")
@@ -71,6 +76,8 @@ FIXTURES = (
     ("repo defaults", {**ACCOUNT}, {}),
     ("live el_bear_void", {**ACCOUNT, **LIVE}, STORE_LIVE),
     ("live stars_bars", {**ACCOUNT, **LIVE}, STORE_LIVE_STARS_BARS),
+    ("live stocks 25000 excess 10000",
+     {**ACCOUNT, **LIVE, "BOMB_EXCESS": 10000}, STORE_LIVE, STOCK_LIVE),
 )
 
 
@@ -184,6 +191,7 @@ def _new_values(ans, applied="plenty"):
         "clicks": int(ans.extra.get("clicks") or 0),
         "drones": tuple(ans.drones) if ans.drones is not None else None,
         "raw_auto": ans.auto,
+        "backup": bool(ans.backup),
     }
 
 
@@ -216,8 +224,8 @@ def _scenario_runs(record, cfg):
 
 
 def _run_grid(fixture):
-    label, settings, store = fixture
-    counts = cl.probe_counts(settings)
+    label, settings, store = fixture[:3]
+    counts = fixture[3] if len(fixture) > 3 else cl.probe_counts(settings)
     found = []
     hits = {}
     happybot_guessed = 0
@@ -243,6 +251,8 @@ def _run_grid(fixture):
             "exact": exact, "claim_activity": _claim(claim_sit or sit, floor)["activity"],
             "row": ans.row,
             "row_obj": rows[ans.row],
+            "counts": counts, "applied": "plenty",
+            "applied_exact": True, "backup": bool(ans.backup),
         }
         if not diffs:
             return
@@ -290,6 +300,46 @@ def _run_grid(fixture):
 
 
 class RowsFromLegacyTest(unittest.TestCase):
+    def test_legacy_cfg_matches_config_belief(self):
+        from features import beliefs, econ, floors
+        settings = {**ACCOUNT, **LIVE}
+        expected = cl.legacy_cfg(settings)
+        values = {name: cl._setting(settings, name)
+                  for name in cl.SETTING_NAMES}
+        patches = [
+            mock.patch.multiple(s, **values),
+            mock.patch.object(floors, "destruct_floor",
+                              return_value=expected["destruct_floor"]),
+            mock.patch.object(floors, "deep_floor",
+                              return_value=expected["deep_floor"]),
+            mock.patch.object(floors, "star_max_floor",
+                              return_value=expected["star_max_floor"]),
+            mock.patch.object(floors, "chase_maxed", return_value=False),
+            mock.patch.object(floors, "vein_prefer", return_value=None),
+            mock.patch.object(floors, "star_prefer",
+                              return_value=("auto", "probe")),
+            mock.patch.object(floors, "vein_excess_peek", return_value=False),
+            mock.patch.object(floors, "deep_hold_floor",
+                              return_value=expected["deep_hold_floor"]),
+            mock.patch.object(floors, "climb_floor",
+                              return_value=expected["climb_floor"]),
+            mock.patch.object(floors, "vein_yield", return_value=False),
+            mock.patch.object(econ, "exp_gain_ready", return_value=True),
+            mock.patch.object(econ, "exp_gain_level", return_value=999),
+            mock.patch.object(econ, "released", return_value=True),
+        ]
+        with patches[0]:
+            for patch in patches[1:]:
+                patch.start()
+            try:
+                actual = beliefs.config_belief().value
+            finally:
+                for patch in reversed(patches[1:]):
+                    patch.stop()
+        self.assertEqual(set(actual), set(expected))
+        for key in expected:
+            self.assertEqual(actual[key], expected[key], key)
+
     def test_rows_from_cfg_with_the_same_cfg_matches_rows_from_legacy(self):
         settings = {**ACCOUNT, **LIVE}
         cfg = cl.legacy_cfg(settings)
@@ -339,6 +389,44 @@ class RowsFromLegacyTest(unittest.TestCase):
         self.assertEqual(first, second)
         for row in combos.ROWS:
             self.assertIsNot(first[row]["extra"], second[row]["extra"])
+
+
+class ForcedPausedTest(unittest.TestCase):
+    def test_forced_and_paused_match_the_old_table(self):
+        settings = {**ACCOUNT, **LIVE}
+        cfg = cl.legacy_cfg(settings)
+        counts = cl.probe_counts(settings)
+        for preset in PRESETS:
+            record = cl._record(STORE_LIVE, preset)
+            suit_record = _suit_record(record)
+            rows = cl.rows_from_legacy(settings, STORE_LIVE, preset)
+            for floor in (20, 30, 80, 100):
+                beliefs_now = _beliefs(floor, cfg, counts, sit="climb", exact=True)
+                old_forced, _ = autofire.table(
+                    beliefs_now, record, now=NOW, forced="plenty")
+                facts_now = pf.build(beliefs_now, suit_record, now=NOW)
+                forced = combos.decide(
+                    facts_now, _claim("climb", floor), rows, forced="plenty")
+                self.assertEqual(old_forced, "plenty")
+                self.assertEqual(forced.auto, old_forced)
+                self.assertFalse(forced.pulse)
+                self.assertEqual(forced.extra, {"clicks": 0})
+                self.assertIsNone(forced.drones)
+
+                paused_beliefs = _beliefs(floor, cfg, counts, sit="climb", exact=True)
+                paused_beliefs["automation_paused"] = cl._belief(True)
+                old_paused, _ = autofire.table(
+                    paused_beliefs, record, now=NOW)
+                paused_facts = pf.build(paused_beliefs, suit_record, now=NOW)
+                paused = combos.decide(
+                    paused_facts, _claim("climb", floor), rows)
+                self.assertEqual(old_paused, "plenty")
+                self.assertIsNone(paused.auto)   # keep what is applied
+                self.assertEqual(paused.auto if paused.auto is not None else "plenty",
+                                 old_paused)
+                self.assertFalse(paused.pulse)
+                self.assertEqual(paused.extra, {"clicks": 0})
+                self.assertIsNone(paused.drones)
 
 
 class GridTest(unittest.TestCase):
