@@ -664,6 +664,13 @@ _COMBO_VEIN_SUITS = ("veinseeker", "void", "elixir")
 _COMBO_ALWAYS_SUITS = ("elixir", "void", "veinseeker")
 
 
+# Owner 2026-12-28, after "Reset all" had silently taken the pulse clicks away:
+# "Pulse should always default on." Every preset row pulses the Transmuter and
+# clicks from the first floor where a set outlives one bomb round.
+COMBO_CLICKS = 4
+COMBO_CLICKS_FROM = 43
+
+
 def _combo_row(auto, drones, steps=()):
     """Build one COMBO_ROWS row with its own dict and list objects."""
     row = {
@@ -683,6 +690,12 @@ def _combo_row(auto, drones, steps=()):
         if "drones" in step:
             clean["drones"] = list(step["drones"])
         row["steps"].append(clean)
+    clicks = next((step for step in row["steps"] if step["from"] == COMBO_CLICKS_FROM), None)
+    if clicks is None:
+        clicks = {"from": COMBO_CLICKS_FROM}
+        row["steps"].append(clicks)
+        row["steps"].sort(key=lambda step: step["from"])
+    clicks["extra"] = {"clicks": COMBO_CLICKS}
     return row
 
 

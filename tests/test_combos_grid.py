@@ -384,8 +384,11 @@ class RowsFromLegacyTest(unittest.TestCase):
             cl.rows_from_legacy(settings, STORE_LIVE, "deep"))
 
     def test_repo_defaults_match_the_committed_rows_except_pulse(self):
+        # The committed rows click from floor 43 (owner 2026-12-28); the old
+        # settings' own default is no clicks.
+        clicks = {"TRANSMUTE_HOLD_CLICKS": 4, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 43}
         for preset in PRESETS:
-            got = cl.rows_from_legacy({}, {}, preset)
+            got = cl.rows_from_legacy(clicks, {}, preset)
             expected = strategies.COMBO_ROWS[preset]
             for row in combos.ROWS:
                 a, b = got[row], expected[row]
