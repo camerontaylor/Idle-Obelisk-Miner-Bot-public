@@ -377,7 +377,14 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .cfg-badge.live{color:var(--green);background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.45)}
 .cfg-val{width:124px;min-height:38px;flex-shrink:0;font-family:var(--font);font-size:.82rem;padding:4px 8px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);outline:none;text-align:right}
 .cfg-val:focus{border-color:var(--accent)}
-.cfg-val.changed{border-color:var(--yellow)}
+/* Edited but not saved: row, section title, Settings tab, save bar (markUnsaved). */
+.cfg-row.unsaved{margin:0 -8px;padding-left:8px;padding-right:8px;background:rgba(234,179,8,.1);box-shadow:inset 3px 0 0 var(--yellow)}
+.cfg-row.unsaved .cfg-val{border-color:var(--yellow)}
+.cfg-row.unsaved .cfg-key::after,.has-unsaved>.cfg-section-title::after{content:"not saved";display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font-family:var(--font-ui);font-size:.62rem;font-weight:700;line-height:16px;letter-spacing:.03em;text-transform:none;color:#1a1400;background:var(--yellow)}
+.settings-unsaved #tabs .tab[data-view="settings"]::after{content:"";position:absolute;top:9px;right:0;width:8px;height:8px;border-radius:50%;background:var(--yellow)}
+.settings-unsaved #cfg-save-bar{border-top:2px solid var(--yellow)}
+.settings-unsaved #cfg-save{border-color:var(--yellow);background:var(--yellow);color:#1a1400}
+.settings-unsaved #cfg-save-bar #cfg-save-status{color:var(--yellow)}
 /* Booleans stay read-only text inputs holding "true"/"false" (saveSettings reads .value); drawn as a switch. */
 .cfg-val.bool{width:52px;min-height:32px;height:32px;padding:0;border-radius:16px;color:transparent;text-shadow:none;cursor:pointer;caret-color:transparent;
   background:radial-gradient(circle at 16px 50%,var(--text-dim) 11px,transparent 12px) var(--bg-card2)}

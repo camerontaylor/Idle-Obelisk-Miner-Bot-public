@@ -342,6 +342,7 @@ function renderSettings(data){
   c.innerHTML=html;
   const search=document.getElementById('cfg-search');
   if(search&&search.value&&typeof filterSettings==='function')filterSettings(search.value);
+  markUnsaved();
 }
 
 function toggleCfgSection(el){el.classList.toggle('open');el.nextElementSibling.classList.toggle('open')}
@@ -350,6 +351,7 @@ function toggleBool(el){
   el.value=el.value==='true'?'false':'true';
   if(el.dataset)el.dataset.on=el.value;
   if(el.setAttribute)el.setAttribute('aria-checked',el.value);
+  markUnsaved();                       /* a value set by script fires no input event */
 }
 
 /* Search: show only rows whose key or hint contains every word; open their sections. */
@@ -428,10 +430,47 @@ function settingsApplied(patch){
       if(settingsData[s])settingsData[s][k]=v;
       const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(`cfg-${s}-${k}`):null;
       if(!el||!el.dataset||el.dataset.key!==k)continue;
-      el.value=Array.isArray(v)?v.join(', '):String(v);
+      el.value=Array.isArray(v)?v.join(', '):v==null?'':String(v);
       if(typeof v==='boolean'){el.dataset.on=String(v);if(el.setAttribute)el.setAttribute('aria-checked',String(v));}
     }
   }
+  markUnsaved();
+}
+
+/* Show what is edited but not saved (owner 2026-12-27: an edited row looked applied):
+   the row, its section title, the Settings tab and the save bar with the count.
+   Uses settingsChanges(), so the marks are exactly what Save would post. */
+let unsavedCount=0, savesPending=0;
+function markUnsaved(){
+  if(typeof document==='undefined'||!document.querySelectorAll||!document.getElementById)return;
+  const changes=settingsChanges();
+  const count=Object.values(changes).reduce((n,vals)=>n+Object.keys(vals).length,0);
+  document.querySelectorAll('#cfg-container .cfg-val').forEach(inp=>{
+    const row=inp.closest&&inp.closest('.cfg-row');
+    if(row)row.classList.toggle('unsaved',inp.dataset.key in (changes[inp.dataset.section]||{}));
+  });
+  document.querySelectorAll('#cfg-container .cfg-section').forEach(section=>{
+    if(section.querySelector)section.classList.toggle('has-unsaved',!!section.querySelector('.cfg-row.unsaved'));
+  });
+  if(document.body&&document.body.classList)document.body.classList.toggle('settings-unsaved',count>0);
+  const save=document.getElementById('cfg-save'), discard=document.getElementById('cfg-discard');
+  if(save)save.textContent=count?`Save ${count} change${count===1?'':'s'}`:'Save settings';
+  if(discard){discard.hidden=!count;discard.disabled=savesPending>0;}
+  if(count)setSaveStatus('Not saved yet: the bot still uses the old value'+(count===1?'':'s'));
+  else if(unsavedCount)setSaveStatus('');
+  unsavedCount=count;
+}
+
+/* Put every edited field back to the value the form was loaded with. */
+function discardSettings(){
+  /* A save in flight still writes what Discard would seem to undo. */
+  if(savesPending)return;
+  const original={};
+  for(const[s,vals]of Object.entries(settingsChanges())){
+    original[s]={};
+    for(const k of Object.keys(vals))original[s][k]=settingsData[s]?.[k];
+  }
+  settingsApplied(original);
 }
 
 function setSaveStatus(text){
@@ -443,6 +482,9 @@ function saveSettings(){
   const changes=settingsChanges();
   const count=Object.values(changes).reduce((n,vals)=>n+Object.keys(vals).length,0);
   if(!count){showToast('No changes to save');return;}
+  savesPending++;
+  markUnsaved();
+  const done=()=>{savesPending--;markUnsaved();};
   fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes)}).then(r=>r.json()).then(r=>{
     if(!r.ok){showToast('Save failed: '+(r.error||''),true);return;}
     settingsApplied(changes);
@@ -454,7 +496,7 @@ function saveSettings(){
     setSaveStatus(count+' change'+(count===1?'':'s')+' saved');
     loadPendingRestart();
     if(live.length&&typeof loadRunSettings==='function')loadRunSettings();
-  }).catch(e=>showToast('Save error: '+e,true));
+  }).catch(e=>showToast('Save error: '+e,true)).then(done);
 }
 
 /* Saved settings the running bot has not picked up (they need a restart). */
@@ -467,6 +509,18 @@ function loadPendingRestart(){
     text.textContent=keys.length?'Saved but not applied yet: '+keys.slice(0,6).join(', ')+(keys.length>6?' and '+(keys.length-6)+' more':'')+'.':'';
     note.hidden=!keys.length;
   }).catch(()=>{});
+}
+
+if(typeof document!=='undefined'&&document.addEventListener){
+  /* Selects and text fields; the container's rows are re-rendered, the document stays. */
+  ['input','change'].forEach(type=>document.addEventListener(type,event=>{
+    if(event.target&&event.target.closest&&event.target.closest('#cfg-container'))markUnsaved();
+  }));
+}
+if(typeof window!=='undefined'&&window.addEventListener){
+  window.addEventListener('beforeunload',event=>{
+    if(unsavedCount){event.preventDefault();event.returnValue='';}
+  });
 }
 
 if(typeof onViewChange==='function'){

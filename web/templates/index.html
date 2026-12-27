@@ -202,10 +202,11 @@
 
     <div class="tab-content active" id="tab-settings">
       <input type="search" id="cfg-search" class="cfg-search" placeholder="Search settings&#x2026;" autocomplete="off" aria-label="Search settings" oninput="filterSettings(this.value)">
-      <div class="card-note"><span class="cfg-badge live">live</span> settings apply as soon as they are saved. Everything else is saved to <code>user_settings.json</code> and needs a bot restart.</div>
+      <div class="card-note"><span class="cfg-badge live">live</span> settings apply without a restart once you press <b>Save</b>. Everything else is saved to <code>user_settings.json</code> and needs a bot restart.</div>
       <div id="cfg-container"></div>
-      <div class="save-bar">
-        <button class="btn primary" type="button" onclick="saveSettings()">Save settings</button>
+      <div class="save-bar" id="cfg-save-bar">
+        <button class="btn primary" id="cfg-save" type="button" onclick="saveSettings()">Save settings</button>
+        <button class="btn" id="cfg-discard" type="button" onclick="discardSettings()" hidden>Discard</button>
         <span id="cfg-save-status" role="status"></span>
       </div>
       <div id="cfg-restart-note" class="restart-note" role="status" hidden>

@@ -25,6 +25,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_combo_worker`, `test_strategy_store`.
 
 ## 2026-12-27
+### Settings view: edited rows are marked as not saved (branch `feat/settings-unsaved-indicator`)
+
+- Problem (owner): `LOOTBUG_REWARD_STAR_SPAWN` was set to `check` on the
+  Settings view without pressing Save. Nothing showed that it was unsaved, the
+  row carried a green "live" badge, and Home controls save themselves, so the
+  bot seemed to ignore the setting.
+- Change: an edited row, its section title and the Settings tab are marked
+  "not saved"; the save bar turns yellow with "Save N changes" and Discard; the
+  browser asks before leaving the page. Discard is off while a save is in
+  flight, because that request still writes the value. The marks come from the
+  same comparison Save posts. Settings still save only on Save (text fields and restart-only
+  keys share the page). On Home, the strategy tag "changed" now reads
+  "not preset" and its bar "differ from the preset (saved)": it never meant
+  unsaved.
+- Verified: `tests/test_dashboard_editors.cjs` and the dashboard preview at
+  phone and desktop size. Not deployed yet.
+
 ### Lootbug: a popup that closes while its reward rows are read ends the run, and Fishing Ticks is read (branch `fix/lootbug-buy-box`)
 
 - Problem (owner: the lootbug reward selection fails; live 2026-12-27): the
