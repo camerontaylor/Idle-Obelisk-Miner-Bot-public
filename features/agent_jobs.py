@@ -140,6 +140,9 @@ SCROLL_UNTIL_NEAR = 0.82
 # (2026-12-27): true places at most 29.6, wrong matches scoring 0.90 or more at
 # least 60.3.
 SCROLL_UNTIL_COLOUR = 45
+UNTIL_CROWDED_PLACES = 12     # a 'not found' over this many candidates is a framing smell,
+                              # not evidence of absence: card chrome matched 26 places,
+                              # a tightly framed sprite 4-8 (2026-12-27)
 # With the colours checked, the grey limit can be lower than SEEN_THRESHOLD: a
 # heading in view scored 0.859 and up, and 0.90 found only 4 of its 13 sightings.
 # 0.85 found all 13, with no wrong hit on 222 rectangles of the same two scans.
@@ -1654,15 +1657,29 @@ class _Run:
                                    "rect": cond["rect"], "gray": gray, "patch": patch})
         return conditions
 
-    def _until_match(self, frame, conditions, roi, step, nearest):
+    def _until_match(self, frame, conditions, roi, step, nearest, survey=None):
         """The first scroll_until condition matching in the list area, found
         before absent. A grey place counts only when its colours also fit
         (core.colour); the best fitting place must be unique, as an anchor
         does. `nearest` (a dict) keeps the best grey place a `found` picture
         reached without matching, not rounded: its score and colour difference
-        are compared with the limits."""
+        are compared with the limits.
+
+        `survey` (a dict), if given, is overwritten with what THIS frame held,
+        so the answer can carry it: `places`, the most grey candidates any one
+        `found` picture had, and `rejected`, the best place that was the right
+        shape in the wrong colours. A `not found` over many candidates is a
+        badly framed picture rather than evidence of absence (2026-12-27)."""
+        if survey is not None:
+            survey.clear()
         for cond in conditions:
             detail, fits, rejected = _until_places(frame, cond["gray"], cond["patch"], roi)
+            if survey is not None and cond["group"] == "found":
+                survey["places"] = max(survey.get("places", 0), len(detail["places"]))
+                if rejected is not None and survey.get("rejected") is None:
+                    survey["rejected"] = {"box": _place_box(rejected),
+                                          "score": round(float(rejected["score"]), 3),
+                                          "colour_diff": round(rejected["colour_diff"], 1)}
             best = detail["best"]
             if best is None:
                 continue
@@ -1716,6 +1733,7 @@ class _Run:
             seeker.see(first_thumb)
         previous, drags, still = img, 0, 0
         moves, nearest = [], {}      # px per drag (0: none, None: unknown); the best score without a match
+        survey = {}                  # what the frame that answers held: candidates, best wrong-colour place
 
         def near():
             return nearest.get("score", 0) >= SCROLL_UNTIL_NEAR
@@ -1731,7 +1749,8 @@ class _Run:
                       "box": box, "score": score, "colour_diff": colour,
                       "stopped_by": stopped_by,
                       "drags": drags, "from_end": from_end, "covered": covered,
-                      "moves": moves, "nearest": best}
+                      "moves": moves, "nearest": best,
+                      "places": survey.get("places"), "rejected": survey.get("rejected")}
             self.record["results"].append(result)
             line = f"[JOB] scroll_until {step['name']}: found {_json_word(found)}"
             if matched:
@@ -1743,6 +1762,13 @@ class _Run:
                 line += f", nearest {best['condition']} {best['score']} at {best['box']}"
                 if (nearest["colour_diff"] or 0) > SCROLL_UNTIL_COLOUR:
                     line += f" in other colours ({best['colour_diff']})"
+            if survey.get("rejected"):
+                line += (f", best in other colours {survey['rejected']['score']}"
+                         f" at {survey['rejected']['box']}"
+                         f" ({survey['rejected']['colour_diff']})")
+            if not found and (survey.get("places") or 0) >= UNTIL_CROWDED_PLACES:
+                line += (f", {survey['places']} candidates in the last frame:"
+                         " the picture may be framed on something every row shares")
             self.log(line)
             return result
 
@@ -1757,7 +1783,7 @@ class _Run:
                           match["score"], "absent", frame, match["colour_diff"])
             raise _Stopped("inconclusive" if near() else "done")
 
-        match = self._until_match(img, conditions, roi, step, nearest)    # before any drag
+        match = self._until_match(img, conditions, roi, step, nearest, survey)    # before any drag
         if match is not None:
             answer_match(match, img)
             return
@@ -1783,7 +1809,7 @@ class _Run:
                     self.keep(f"{step['name']}-gap-before", previous)
                     self.keep(f"{step['name']}-gap-after", img)
                 covered = False
-            match = self._until_match(img, conditions, roi, step, nearest)
+            match = self._until_match(img, conditions, roi, step, nearest, survey)
             if match is not None:
                 answer_match(match, img)
                 return

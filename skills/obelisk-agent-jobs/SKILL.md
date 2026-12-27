@@ -118,7 +118,13 @@ condition could fit in an unseen gap). `found: false` ends the job `done` (exit
 (`nearest`: a picture in view can score just under the limit, or be there in other colours), give
 `found: null` and `inconclusive` (exit 1): the bot could not prove the
 target is not there, so never report it as absent. Put `scroll_top` before a
-bottom search, or a bottom miss is inconclusive (`--dry-run` warns). Details
+bottom search, or a bottom miss is inconclusive (`--dry-run` warns).
+**Check an answer against `places` and `rejected` before believing it.**
+`rejected` is the best place in the wrong colours, so a hit says what it
+refused. `places` counts the grey candidates in the frame that answered: a
+`not found` over a dozen of them means the picture is framed on something
+every row shares — card chrome matched 26 places where a tightly framed
+sprite matches 4 to 8 — and that reads as absence without being it. Details
 and examples: `docs/AGENT_JOBS.md`, "scroll_until".
 
 ### Ask the capture before you queue another job

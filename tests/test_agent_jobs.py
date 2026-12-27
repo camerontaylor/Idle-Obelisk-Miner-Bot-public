@@ -3385,7 +3385,7 @@ class ScrollUntil(JobTestCase):
     ARCH_MARK2 = [240, 216, 340, 266]
     RESULTS_KEYS = {"type", "step", "name", "found", "matched", "box", "score",
                     "colour_diff", "stopped_by", "drags", "from_end", "covered",
-                    "moves", "nearest"}
+                    "moves", "nearest", "places", "rejected"}
 
     def setUp(self):
         super().setUp()
@@ -3525,7 +3525,8 @@ class ScrollUntil(JobTestCase):
             "found": True, "matched": "found[0]", "box": self.LABEL,
             "score": result["score"], "colour_diff": result["colour_diff"],
             "stopped_by": None, "drags": 0,
-            "from_end": False, "covered": True, "moves": [], "nearest": None})
+            "from_end": False, "covered": True, "moves": [], "nearest": None,
+            "places": 1, "rejected": None})
         self.assertGreater(result["score"], 0.99)
         self.assertEqual(result["colour_diff"], 0.0)
         self.assertEqual(game.scrolls, [])
@@ -3832,7 +3833,8 @@ class ScrollUntil(JobTestCase):
             "found": False, "matched": "absent[0]", "box": self.CARDS_MARK,
             "score": result["score"], "colour_diff": result["colour_diff"],
             "stopped_by": "absent", "drags": 0,
-            "from_end": False, "covered": True, "moves": [], "nearest": result["nearest"]})
+            "from_end": False, "covered": True, "moves": [], "nearest": result["nearest"],
+            "places": 0, "rejected": None})
         self.assertEqual(result["colour_diff"], 0.0)
         self.assertLess(result["nearest"]["score"], 0.5)
         self.assertIsNone(result["nearest"]["colour_diff"])
@@ -4232,6 +4234,66 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(nearest["colour_diff"], 75.0)
         self.assertTrue(any("in other colours (75.0)" in line for line in self.logged))
         self.assertGreater(nearest["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+
+    def test_a_miss_carries_the_best_place_in_the_wrong_colours(self):
+        # The automator's ask (2026-12-27): a result should say what it beat
+        # or refused, so a reader can check the colour claim without going
+        # back to the frame themselves.
+        top = self.cards_with(frame(self.GREEN), self.GREEN_AT, strip_name="cards_top")
+        end = self.cards_with(frame(self.GREEN), self.GREEN_AT, strip_name="cards_end")
+        game = ThumbGame([top], state=CARDS, up_frames=[end, end])
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(name="scan",
+                       found=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+            captures={"label": self.nowhere, "cards": self.bars_view()}, proven="top")
+        rejected = record["results"][0]["rejected"]
+        self.assertIsNotNone(rejected, "the wrong-colour place must reach the result")
+        self.assertEqual(rejected["box"], [340, 966, 393, 1014])
+        self.assertEqual(rejected["colour_diff"], 75.0)
+        self.assertGreater(rejected["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+        self.assertGreater(rejected["score"], aj.SCROLL_UNTIL_SCORE)
+        self.assertTrue(any("best in other colours" in line for line in self.logged))
+
+    def test_a_hit_counts_the_candidates_it_chose_between(self):
+        # A different input class from the test above: this one FINDS the card,
+        # where `nearest` is never recorded, and the count is the only evidence
+        # of how crowded the frame was. Chrome matched 26 places offline, a
+        # framed sprite 4-8, so the count separates a framing error from a
+        # genuine absence (2026-12-27).
+        top = self.cards_with(frame(self.BARS), self.BARS_AT, strip_name="cards_top")
+        game = ThumbGame([top], state=CARDS)
+        record, _job_id = self.run_until(
+            "cards", game,
+            self.until(name="scan",
+                       found=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+            captures={"label": self.nowhere, "cards": self.bars_view()}, proven="top")
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertIs(result["found"], True)
+        self.assertIsNotNone(result["places"], "a hit must still say how many places it saw")
+        self.assertGreaterEqual(result["places"], 1)
+        self.assertLess(result["places"], aj.UNTIL_CROWDED_PLACES,
+                        "a tightly framed sprite is not a crowded frame")
+
+    def test_a_crowded_miss_says_the_picture_may_be_badly_framed(self):
+        # The quiet failure: a picture framed on something every row shares
+        # (card chrome) matches everywhere and then finds nothing, which reads
+        # as absence. The candidate count is the only signal that it is not.
+        top = self.cards_with(frame(self.GREEN), self.GREEN_AT, strip_name="cards_top")
+        end = self.cards_with(frame(self.GREEN), self.GREEN_AT, strip_name="cards_end")
+        game = ThumbGame([top], state=CARDS, up_frames=[end, end])
+        with mock.patch.object(aj, "UNTIL_CROWDED_PLACES", 1):
+            record, _job_id = self.run_until(
+                "cards", game,
+                self.until(name="scan",
+                           found=[{"capture": self.ref("cards"), "rect": self.SILVER}]),
+                captures={"label": self.nowhere, "cards": self.bars_view()}, proven="top")
+        result = record["results"][0]
+        self.assertIsNot(result["found"], True)
+        self.assertGreaterEqual(result["places"], 1)
+        self.assertTrue(any("candidates in the last frame" in line for line in self.logged),
+                        "a crowded miss must say the framing is suspect")
 
     def test_an_upgraded_card_is_not_reported_as_absent(self):
         # One card on 2026-12-26 (gold) and a day later (rainbow): the upgrade

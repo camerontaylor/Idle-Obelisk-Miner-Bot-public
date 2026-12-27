@@ -11,6 +11,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Agent jobs: a `scroll_until` answer now says what it beat, and how crowded the frame was
+- Problem: a successful search recorded nothing about what it refused, so a
+  colour claim could not be checked without going back to the frame (the
+  automator, reviewing job 1227-1019-1n5). Worse on the failure side: a
+  picture accidentally framed on card chrome matches at many places, none of
+  them fitting on colour, and the search then reports nothing found. That is
+  indistinguishable from the card genuinely being absent, and reads as a
+  missing card. Measured: chrome matched 26 places, a tightly framed sprite
+  4-8 (the Archaeology session).
+- Change: `features/agent_jobs.py`. The `scroll_until` result carries two more
+  keys. `places` is the most grey candidates any one `found` picture had in
+  the frame that answered; `rejected` is the best place in that frame that was
+  the right shape in the wrong colours (`{box, score, colour_diff}`), or null.
+  The log line names the rejected place, and a `not found` over
+  `UNTIL_CROWDED_PLACES` (12) candidates says the picture may be framed on
+  something every row shares. No behaviour change: nothing new is refused or
+  accepted, and no threshold moved.
+- Verified: `tools/run_tests.sh tests.test_agent_jobs tests.test_agent_probe
+  tests.test_inspector`, 413 tests, all passing. Three new tests (a miss
+  carrying the rejected place, a hit counting its candidates, a crowded miss
+  logging the framing smell) and six mutations, all caught.
+
 ### Agent jobs: `scroll_until` tells look-alikes apart by colour
 
 - Problem: conditions are matched in grey. On two saved Cards scans (106 cards) the

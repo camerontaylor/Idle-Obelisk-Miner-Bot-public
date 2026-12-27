@@ -366,7 +366,15 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   "score": float|null, "colour_diff": float|null, "stopped_by":
   null|"absent"|"end_of_list"|"no_movement"|"max_drags", "drags": n,
   "from_end": bool, "covered": bool, "moves": [px|0|null, ...],
-  "nearest": {"condition", "score", "box", "colour_diff"}|null}`. A place counts only when
+  "nearest": {"condition", "score", "box", "colour_diff"}|null,
+  "places": n|null, "rejected": {"box", "score", "colour_diff"}|null}`.
+  `places` is the most grey candidates any one `found` picture had in the
+  frame that answered, and `rejected` is the best place there that was the
+  right shape in the wrong colours. They exist so an answer can be checked
+  without opening the frame: a hit says what it refused, and a `not found`
+  over many candidates is a picture framed on something every row shares
+  (card chrome matched 26 places, a tightly framed sprite 4-8) rather than
+  evidence of absence. A place counts only when
   its colours fit as well (`colour_diff` at most 45). A near match (0.82 or more, under
   the 0.85 limit) or the right shape in other colours makes a miss `null`: thin text in view scored as low as 0.859.
 - **`found: true`**: the job goes on. The frame it matched on is saved under
