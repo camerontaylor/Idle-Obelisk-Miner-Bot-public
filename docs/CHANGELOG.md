@@ -11,6 +11,88 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The crosshair mode's deadline is the only bound, and a pause ends it
+
+- Problem (CodeRabbit on PR #240, two Major and one Minor, all reproduced in
+  tests before the fix): the slice machinery could extend the one thing the
+  owner left as a bound. Three ways:
+  1. A continuation that arrived **after** the deadline was handed a fresh
+     full window instead of ending the mode. A no-tap slice with two seconds
+     left did it directly: the backoff slept those two seconds, queued anyway,
+     and the next slice opened another ten minutes.
+  2. A pause between slices left the queued continuation **and** the deadline
+     alive, so the mode came back after the unpause - with a new window if the
+     deadline had passed meanwhile.
+  3. A pause arriving during a frame wait (up to 3 s) surfaced as the
+     *resumable* "no fresh frame", so the caller re-queued a paused mode.
+- Change: only a new Run may set a deadline. `state.arch_crosshairs_resuming`
+  marks the queued slice that continues the mode; a continuation with a passed
+  or missing deadline ends it. The remaining time is re-read **after** the
+  backoff, so a slice that slept out the window queues nothing.
+  `workflows.note_pause_change` now ends the mode when a pause begins: it
+  clears the deadline and the flag *and* drops the queued continuation.
+  `arch_crosshairs.session` checks `why_stop()` before the missing-frame
+  branch, so a pause beats a missing frame.
+- Verified: `tests.test_arch_crosshairs` 50 OK (8 new, class
+  `ModeDeadlineTests`). Each of the three fixes was reverted in turn and the
+  new tests failed (1, 2 and 1 failures) - they pin the behaviour, not the
+  code shape. `discover -p "test_workflow*.py"` 89 OK,
+  `test_transmute*` 208 OK, plus stuck_guard / archaeology / auto_resume /
+  hit_accounting.
+- Not verified: none of this has run live. The mode has only ever run on the
+  pre-#240 code (two sessions: 18 s, and the owner's 13:50 dashboard Run).
+  What a crosshair hit is worth is still unmeasured.
+
+### The crosshair mode runs in slices and steps aside for other workflows
+
+- Problem, from the actuator's first live run (13:21:39, 9 taps, 9 crosshairs,
+  0 missed): it ended after **18 seconds of an approved 10 minutes** because
+  one frame did not prove the Digsite tab. Two defects behind that:
+  1. A lost tab ended the whole session. The per-tap proving frame is the
+     safety property - it keeps a tap off the fragment and gem cost buttons
+     that sit under the grid on the Upgrades tab - and re-opening the tab
+     does not weaken it, because every tap after the re-open proves its own
+     frame. Ending the SESSION was always stronger than that argument
+     supports.
+  2. Worse, and hidden by the early exit: the workflow engine takes the action
+     lock at a run's first tap and holds it for the whole run, so a full ten
+     minute session would have **blocked every other workflow for ten
+     minutes**.
+- Owner 2026-12-27, having asked whether it was external to the workflow
+  process and whether it could resume around other workflows: make it "like a
+  temporary replacement to the transmute clicker. That steps aside then
+  resumes", and "Leave the cap off ... Because it is expected behaviour it
+  doesn't need a cap (just the time limit)".
+- Change: the mode now has a deadline (`state.arch_crosshairs_until_ts`) and
+  runs in slices. `session()` takes `yield_when`; `_step_arch_crosshairs`
+  passes `workflows_waiting`/`workflows_waiting_urgent` - the same signal
+  `transmute_hold.blocked` uses - ends the slice, returns to the mine so the
+  lock goes back, and re-queues itself while the deadline holds. Each slice
+  runs for what is LEFT of the mode, so resuming cannot hand it a fresh ten
+  minutes. `RESUMABLE` is the three slice-only endings (a waiting workflow, a
+  lost tab, no fresh frame); pause, cancel, a due prestige, the time being up
+  and a failed tap still end the mode outright. The yield is checked LAST in
+  `why_stop` so a real stop wins when both are true.
+- No cap on resumes, per the owner. `IDLE_BACKOFF_S` (5 s) paces a slice that
+  tapped nothing so a Digsite that will not open cannot spin through the
+  window re-navigating - pacing, not a limit; the deadline is still the only
+  thing that ends the mode.
+- UI: no change needed. The workflow has no triggers, so the dashboard already
+  renders it in the "On demand" list with a Run button
+  (`dashboard-status.js` `_wfHasTriggers` -> `_workflowRowHtml({run:true})`,
+  `wf_run:arch_crosshairs`). Verified by code path and the live workflow list,
+  not by a screenshot.
+- Verified: `tests.test_arch_crosshairs` 42 OK (was 36), six new tests. With
+  the yield check moved to the front of `why_stop` - the plausible wrong
+  order - `test_a_real_stop_beats_a_waiting_workflow` fails, so the ordering
+  is actually under test. Also green: `tests.test_workflow_engine`,
+  `tests.test_workflow_safety`, `tests.test_stuck_guard`,
+  `tests.test_archaeology` (171 together) and `tests/test_dashboard_status.cjs`
+  (0 failures).
+- Still unverified: the sliced mode has not run live. What a crosshair hit is
+  worth is still unmeasured - the first run was 18 seconds and moved no
+  counter anybody read.
+
 ### Gold crosshairs on the Archaeology Digsite are detected (`find_gold`)
 
 - Problem: `features/arch_crosshairs.py` found only red crosshairs. Gold ones

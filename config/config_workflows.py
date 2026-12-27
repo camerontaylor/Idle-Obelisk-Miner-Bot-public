@@ -875,11 +875,16 @@ WORKFLOWS = {
     # Digsite during a deep push. They are free hits (-0.076 stamina each,
     # measured 2026-12-26: docs/DEVELOPMENT_NOTES.md "Digsite crosshairs"), so
     # they raise the stage a run reaches. Gold crosshairs detected 2026-12-27
-    # (`find_gold`). **It is a bounded exclusive mode: the bot does
-    # not mine while it runs.** No triggers and off by default, so it only
-    # happens when somebody presses Run.
+    # (`find_gold`). **It is a bounded mode: the bot does not mine while a
+    # slice runs.** Owner 2026-12-27, after the first live run ended at 18 s
+    # of an approved 10 min: it runs in SLICES and steps aside for other
+    # workflows, "like a temporary replacement to the transmute clicker",
+    # with no cap on resumes - "Because it is expected behaviour it doesn't
+    # need a cap (just the time limit)". No triggers and off by default, so
+    # it only happens when somebody presses Run (the dashboard's "On demand"
+    # list renders a Run button for every workflow without triggers).
     'arch_crosshairs': {
-        'description': 'Main menu -> Archaeology -> Digsite: tap the red and gold crosshairs on the dig grid for a few minutes, then back to the mine. THE BOT DOES NOT MINE while it runs. Every tap needs a frame that proves the Digsite tab; a frame that does not ends the session. Ends early on a pause, a cancel or a due prestige. Taps gold crosshairs as well as red ones',
+        'description': 'Main menu -> Archaeology -> Digsite: tap the red and gold crosshairs on the dig grid for a few minutes, then back to the mine. The bot does not mine while a slice runs, but it RUNS IN SLICES: it hands the screen and the action lock back whenever another workflow is waiting, lets it run, then re-opens the Digsite and carries on until its time is up. The 10 minutes are ONE window for the whole mode, not per slice: a slice that resumes after the window has passed ends the mode instead. A frame that does not prove the Digsite tab ends the slice, never a tap - it re-opens and resumes. Ends for good on a pause, a cancel, a due prestige or a failed tap',
         'enabled_default': False,
         'triggers': [],
         'log_level': 'TXT',

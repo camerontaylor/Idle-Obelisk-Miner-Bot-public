@@ -1,6 +1,7 @@
 """Digsite crosshair detector (features/arch_crosshairs.py) on recorded frames
 (tests/data/archaeology/digsite_*.png, agent-job captures of 2026-12-25/26)."""
 import os
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -433,3 +434,209 @@ class GoldCrosshairTests(unittest.TestCase):
         self.assertEqual(ch.find_all(None), [])
         grey = cv2.cvtColor(frame(DATA / "digsite_gold.png"), cv2.COLOR_BGR2GRAY)
         self.assertEqual(ch.find_gold(grey), [])
+
+
+class SliceAndResumeTests(unittest.TestCase):
+    """The crosshair MODE runs in slices (owner 2026-12-27).
+
+    The workflow engine takes the action lock at a run's first tap and holds
+    it for the whole run, so a ten minute session blocks every other workflow
+    for ten minutes. The mode therefore gives the lock back and resumes, the
+    way `transmute_hold` steps aside - with the deadline as the only bound.
+    """
+
+    def digsite(self):
+        return frame(DATA / "digsite_4red.png")
+
+    def test_a_waiting_workflow_ends_the_slice(self):
+        game = FakeGame([self.digsite()] * 6)
+        out = game.run(minutes=5, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "a workflow is waiting")
+        self.assertEqual(game.taps, [])          # yields before tapping
+        self.assertTrue(out["resumable"])
+        self.assertEqual(out["ended_on"], "mine")   # hands the screen back
+
+    def test_a_real_stop_beats_a_waiting_workflow(self):
+        """Both true at once must not leave the mode alive. `why_stop` checks
+        the yield last for exactly this."""
+        with mock.patch.object(ch.state, "automation_paused", True, create=True):
+            out = FakeGame([self.digsite()] * 3).run(minutes=5, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "paused")
+        self.assertFalse(out["resumable"])
+        game = FakeGame([self.digsite()] * 3)
+        out = game.run(minutes=5, cancelled=lambda: True, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "cancelled")
+        self.assertFalse(out["resumable"])
+        out = FakeGame([self.digsite()] * 3).run(
+            minutes=5, prestige_due=lambda: True, yield_when=lambda: True)
+        self.assertEqual(out["ended"], "a prestige is due")
+        self.assertFalse(out["resumable"])
+
+    def test_a_lost_tab_is_resumable_but_still_stops_this_slice(self):
+        """The 2026-12-27 debut: one unproven frame ended an approved ten
+        minute window after 18 seconds. It must still stop the slice - we
+        never tap on an unproven frame - but it no longer kills the mode."""
+        blind = self.digsite().copy()
+        for x1, y1, x2, y2 in ch.MARKER_ROIS:
+            blind[y1:y2, x1:x2] = 0
+        game = FakeGame([blind, self.digsite()])
+        out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "the Digsite tab is not showing")
+        self.assertEqual(game.taps, [])
+        self.assertTrue(out["resumable"])
+
+    def test_the_time_being_up_is_not_resumable(self):
+        game = FakeGame([self.digsite()], endless=True, tick=1.0, gap=0.0)
+        out = game.run(minutes=99)
+        self.assertEqual(out["ended"], "the time was up")
+        self.assertFalse(out["resumable"])
+
+    def test_a_failed_tap_is_not_resumable(self):
+        """Broken input: re-queueing would retry it forever inside the window."""
+        game = FakeGame([self.digsite()] * 4)
+        game.tap = lambda x, y, name=None: False
+        out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "the tap failed")
+        self.assertFalse(out["resumable"])
+
+    def test_resumable_reasons_are_exactly_the_documented_set(self):
+        self.assertEqual(set(ch.RESUMABLE),
+                         {"a workflow is waiting", "the Digsite tab is not showing",
+                          "no fresh frame"})
+        for fatal in ("paused", "cancelled", "a prestige is due",
+                      "the time was up", "the tap failed"):
+            self.assertNotIn(fatal, ch.RESUMABLE)
+
+
+class ModeDeadlineTests(unittest.TestCase):
+    """The mode's deadline is the ONLY bound the owner kept (2026-12-27), so
+    the slice machinery must not be able to extend it. Four ways it could:
+    a continuation that arrives after the deadline, a continuation queued
+    with no time left, a pause that leaves the queue entry behind, and a
+    pause during a frame wait that reports the slice as resumable.
+    """
+
+    def setUp(self):
+        from features import workflows
+        self.wfm = workflows
+        self.queued = []
+        self.logs = []
+        workflows.state.arch_crosshairs_until_ts = None
+        workflows.state.arch_crosshairs_resuming = False
+        self.addCleanup(setattr, workflows.state, "arch_crosshairs_until_ts", None)
+        self.addCleanup(setattr, workflows.state, "arch_crosshairs_resuming", False)
+
+    def step(self, out, paused=False, **kw):
+        """Run `_step_arch_crosshairs` with a canned session result."""
+        w = self.wfm
+        with mock.patch.object(w, "_game_io", lambda: (None, None, None)), \
+             mock.patch.object(w, "_log_step", lambda m, wf: self.logs.append(m)), \
+             mock.patch.object(w, "_note_hit", lambda m: None), \
+             mock.patch.object(w, "queue_run",
+                               lambda slug, **k: self.queued.append(slug)), \
+             mock.patch.object(w.state, "automation_paused", paused, create=True), \
+             mock.patch.object(ch, "session", lambda *a, **k: out):
+            return w._step_arch_crosshairs(dict(kw), {"slug": "arch_crosshairs"})
+
+    @staticmethod
+    def out(**kw):
+        base = {"taps": 1, "seconds": 3.0, "frames": 5, "missed": 0,
+                "ended": "a workflow is waiting", "ended_on": "mine",
+                "resumable": True}
+        base.update(kw)
+        return base
+
+    def test_a_new_run_opens_the_window(self):
+        self.assertTrue(self.step(self.out(), minutes=10))
+        left = self.wfm.state.arch_crosshairs_until_ts - time.time()
+        self.assertTrue(590 < left <= 600, left)
+        self.assertEqual(self.queued, ["arch_crosshairs"])
+        self.assertTrue(self.wfm.state.arch_crosshairs_resuming)
+
+    def test_a_late_continuation_ends_the_mode_instead_of_reopening_it(self):
+        """The defect: a continuation whose deadline passed while it waited
+        for the lock used to mint a fresh ten minute window."""
+        self.wfm.state.arch_crosshairs_until_ts = time.time() - 1.0
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(), minutes=10))
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+        self.assertEqual(self.queued, [])
+        self.assertTrue(any("the time was up" in m for m in self.logs), self.logs)
+
+    def test_a_continuation_with_no_deadline_at_all_ends_the_mode(self):
+        """What a pause leaves behind if its queue entry was already running."""
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(), minutes=10))
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+        self.assertEqual(self.queued, [])
+
+    def test_a_slice_whose_backoff_eats_the_window_queues_nothing(self):
+        """CodeRabbit #240: a no-tap slice with two seconds left slept those
+        two seconds and queued anyway, and the continuation reopened."""
+        # IDLE_BACKOFF_S (5 s) is longer than what is left, so the backoff
+        # sleeps out the rest of the window: nothing to continue into.
+        self.wfm.state.arch_crosshairs_until_ts = time.time() + 1.2
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(taps=0), minutes=10))
+        self.assertEqual(self.queued, [])
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+
+    def test_a_paused_bot_does_not_start_or_continue_the_mode(self):
+        self.wfm.state.arch_crosshairs_until_ts = time.time() + 300.0
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(), paused=True, minutes=10))
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+        self.assertEqual(self.queued, [])
+
+    def test_a_pause_drops_the_queued_continuation(self):
+        """Clearing the deadline alone is not enough: the queue entry would
+        survive the pause and run a surprise session after the unpause."""
+        w = self.wfm
+        w.state.arch_crosshairs_until_ts = time.time() + 300.0
+        w.state.arch_crosshairs_resuming = True
+        with w._manual_lock:
+            w._triggers["arch_crosshairs"] = w._new_trigger(
+                "the crosshair mode resuming", "normal", None, time.time())
+        self.addCleanup(lambda: w._triggers.pop("arch_crosshairs", None))
+        with mock.patch.object(w.state, "automation_paused", True, create=True), \
+             mock.patch.object(w, "_log", lambda m: self.logs.append(m)), \
+             mock.patch.object(w, "_sync_waiting", lambda: None):
+            w.note_pause_change()
+        self.assertNotIn("arch_crosshairs", w._triggers)
+        self.assertIsNone(w.state.arch_crosshairs_until_ts)
+        self.assertFalse(w.state.arch_crosshairs_resuming)
+
+    def test_unpausing_leaves_the_mode_alone(self):
+        """note_pause_change also fires on resume; it must not touch state
+        then, or a Run during the same tick would lose its window."""
+        w = self.wfm
+        w.state.arch_crosshairs_until_ts = 12345.0
+        with mock.patch.object(w.state, "automation_paused", False, create=True):
+            w.note_pause_change()
+        self.assertEqual(w.state.arch_crosshairs_until_ts, 12345.0)
+
+    def test_a_pause_during_the_frame_wait_is_not_resumable(self):
+        """The wait is up to FRAME_WAIT_S long. A pause arriving inside it
+        used to surface as the resumable "no fresh frame", which would have
+        handed a paused mode back to the caller to re-queue."""
+        pause = {"on": False}
+        real = ch.state
+
+        class PausedLate:
+            def __getattr__(self, k):
+                if k == "automation_paused":
+                    return pause["on"]
+                return getattr(real, k)
+
+        class RunsOut(FakeGame):
+            def next_frame(self, after_ts, timeout=None):
+                img, ts = super().next_frame(after_ts, timeout)
+                if img is None:
+                    pause["on"] = True      # the owner paused during the wait
+                return img, ts
+
+        game = RunsOut([frame(DATA / "digsite_4red.png")])
+        with mock.patch.object(ch, "state", PausedLate()):
+            out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "paused")
+        self.assertFalse(out["resumable"])

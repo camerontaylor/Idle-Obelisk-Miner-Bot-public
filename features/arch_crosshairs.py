@@ -245,6 +245,30 @@ def read_state(img) -> dict:
 
 DEFAULT_MINUTES = 10.0
 MAX_MINUTES = 15.0             # the pre-authorised data-collection hold
+# Reasons that END A SLICE but not the MODE (owner 2026-12-27). The workflow
+# engine takes the action lock at a run's first tap and holds it until the run
+# is fully done, so a ten minute session would block every other workflow for
+# ten minutes. Instead the mode runs in slices: each one gives the lock back
+# and the step re-queues itself until the deadline, so the bot steps aside for
+# whatever is waiting and then comes back - the transmute hold's pattern
+# (`features/transmute_hold.blocked`), applied to a mode that needs its own
+# screen rather than the mine.
+#
+# A lost tab is in here, not in the fatal list, and that is the whole point of
+# the 2026-12-27 debut: one frame that did not prove the Digsite ended an
+# approved ten minute window after 18 seconds. The per-tap proving frame is
+# the safety property - it is what keeps a tap off the fragment and gem cost
+# buttons that sit under the grid on the Upgrades tab - and re-opening does
+# not weaken it, because every tap after the re-open proves its own frame.
+# Ending the SESSION was always a stronger rule than that argument supports.
+#
+# No cap on re-opens (owner 2026-12-27: "Leave the cap off ... Because it is
+# expected behaviour it doesn't need a cap (just the time limit)"). The
+# deadline bounds the mode; IDLE_BACKOFF_S below paces a slice that achieved
+# nothing so a Digsite that will not open cannot spin.
+RESUMABLE = ("a workflow is waiting", "the Digsite tab is not showing",
+             "no fresh frame")
+IDLE_BACKOFF_S = 5.0           # pacing after a slice that tapped nothing, not a cap
 ARRIVE_S = 4.0                 # for the Digsite tab to come up after its tap
 DIGSITE_TAB = (225, 1430)      # config/screens.py "archaeology" -> taps -> digsite
 FRAME_WAIT_S = 3.0             # no frame in this long: the loop stopped, end the session
@@ -290,7 +314,7 @@ def _open_digsite(screen, tap, sleep, log, cancelled):
 
 
 def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
-            prestige_due=None, next_frame=None, now=time.time):
+            prestige_due=None, next_frame=None, now=time.time, yield_when=None):
     """Park on the Digsite and tap crosshairs for `minutes`, then back to the
     mine. The bot does not mine for the whole of it.
 
@@ -300,9 +324,11 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
     minutes = max(0.0, min(float(minutes), MAX_MINUTES))
     cancelled = cancelled or (lambda: False)
     prestige_due = prestige_due or (lambda: False)
+    yield_when = yield_when or (lambda: False)
     next_frame = next_frame or _default_next_frame
     out = {"minutes": minutes, "taps": 0, "gold": 0, "seen": 0, "missed": 0, "frames": 0,
-           "ended": None, "ended_on": None, "seconds": 0.0, "blacklisted": []}
+           "ended": None, "ended_on": None, "seconds": 0.0, "blacklisted": [],
+           "resumable": False}
     start = now()
     deadline = start + minutes * 60.0
     tapped_at, misses, last_ts = {}, {}, 0.0
@@ -323,6 +349,10 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
             return "paused"
         if prestige_due():
             return "a prestige is due"
+        # Checked last: a real stop beats a yield when both are true, so the
+        # mode cannot be kept alive by a waiting workflow after a pause.
+        if yield_when():
+            return "a workflow is waiting"
         return None
 
     try:
@@ -336,15 +366,22 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     break
                 # Never wait past the deadline for a frame.
                 img, ts = next_frame(last_ts, min(FRAME_WAIT_S, max(0.0, deadline - now())))
-                if img is None:
-                    stop("no fresh frame")
-                    break
-                last_ts, out["frames"] = ts, out["frames"] + 1
+                # A pause, a cancel or a due prestige that arrives DURING the
+                # wait (up to FRAME_WAIT_S) has to beat a missing frame: "no
+                # fresh frame" is RESUMABLE, so stopping on it would hand a
+                # paused mode back to the caller to re-queue (CodeRabbit #240).
                 reason = why_stop()
                 if reason:
                     stop(reason)
                     break
+                if img is None:
+                    stop("no fresh frame")
+                    break
+                last_ts, out["frames"] = ts, out["frames"] + 1
                 if not on_digsite(img):
+                    # Not fatal to the mode: the caller re-opens and resumes
+                    # while the deadline holds (RESUMABLE). Still fatal to
+                    # THIS slice - we never tap on an unproven frame.
                     stop("the Digsite tab is not showing")
                     break
                 hits = find_all(img)
@@ -394,6 +431,7 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
         stop(str(exc))
     finally:
         out["seconds"] = round(now() - start, 1)
+        out["resumable"] = out["ended"] in RESUMABLE
         from features import ui_nav
         try:
             out["ended_on"] = ui_nav.back_to_mine(screen, tap, sleep, log)
