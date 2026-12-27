@@ -11,6 +11,59 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Combo card review corrections: preset reset, pending edits, fallback and reasons
+
+- Problem: a PR #253 review found six gaps: an incoming preset change
+  replaced `comboData` without dropping drafts, errors or typed names and
+  could save an old draft under the new preset; `comboInherited` took bare
+  numbers that were ambiguous between a step id and a sorted index; a save,
+  reset or saved-combo request in flight could wipe a newer edit; the click
+  trial treated any `/api/combos` failure as an old bot; an arbiter combo
+  failure restored fields computed with the switch on instead of the whole
+  switch-off answer; and `Decision.because` kept the old suit-table line
+  while a combo row decided the suits.
+- Change (commits `99de4684`, `f113e662`, `65e5114e`, branch
+  `feat/combo-3-card`):
+  `web/static/js/dashboard-combos.js` adds `cboDraftPresets`, sends the
+  preset the draft was made on, and makes `cboSetData` detect a preset
+  change: it closes an open bomb list, drops all drafts, errors and typed
+  names, and shows "The strategy preset changed to X; unsaved edits were
+  dropped." in the card; the same preset keeps drafts, errors and names.
+  Save, reset row, reset all and save-combo responses preserve edits made
+  while the request was pending (and on a failure the draft stays
+  editable), and `comboInherited(row, {id})` no longer accepts a bare
+  number. `web/static/css/dashboard.css` styles the notice.
+  `tools/click_trial.py` adds `HttpError`; `fetch_combos` returns `None`
+  only for HTTP 404 on GET `/api/combos`, and raises a clear
+  "GET /api/combos failed" or malformed-answer error for a 500, timeout,
+  refusal or bad payload before any patch or `restore.json` is written.
+  `features/arbiter.py` recomputes the whole decision once with
+  `combo_actuate` set to False on a copy of the beliefs when the row path
+  fails, keeps `Decision.combo` as `{"error": ..., "actuated": False}` and
+  journals the failure note as before; the suit line uses the row's
+  `suit_because` and a `leave` row says the suits are left alone. Tests
+  added in `tests/test_dashboard_combos.cjs`, `tests/test_click_trial.py`
+  and `tests/test_combo_cutover.py`.
+- Verified: `node --test tests/test_dashboard_combos.cjs
+  tests/test_dashboard_editors.cjs` 51 pass (32 combo + 19 editor);
+  `tests.test_arbiter tests.test_combo_cutover tests.test_click_trial` 76
+  pass with `OBELISK_NO_DEVICE=1`, `nice`; `py_compile` on the changed
+  Python and test modules. Preview at 390x844 in Chrome with
+  `tools/dashboard_shots.mjs` (preview on port 6117, stopped afterwards):
+  with a dirty draft open and the bomb list open, POST
+  `/api/strategy/active` `{"preset":"leveling"}` and Save gave the notice
+  "The strategy preset changed to leveling; unsaved edits were dropped.",
+  `dirty:false`, the list closed, clicks reset to 0 and the name blank;
+  with a delayed PUT response, tapping Clicks to 9 while the save of 7 was
+  pending kept value 9, `dirty:true` and Save enabled after the response
+  (the server held 7).
+- Not verified / open: no live bot, ADB, device or game screen was used.
+  `features/floors.py` helpers that read the setting directly were left
+  unchanged: `active_priority()` and `floor_waiter()` still call
+  `policy.combo_rows_actuate()`, so during an arbiter fallback check they
+  can see the switch on while the answer was recomputed with the belief
+  off. No local `config/user_*.json` changes.
+
 ### Combo card: a refresh leaves the scroll position alone (last spec check)
 
 - Problem: the card gives focus back to the control that had it after every
