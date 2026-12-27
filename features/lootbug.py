@@ -334,13 +334,17 @@ def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
             else:
                 lb = _find_any_template(
                     popup_img, tuple(getattr(s, "LOOTBUG_DETECT_ROI", (253, 650, 463, 952))), thr)
-                if lb["found"] and not lb.get("bank") and not _menu_open(popup_img):
+                if lb["found"] and not lb.get("bank") and not _menu_open(popup_img) and attempt < limit:
                     # The earlier tap missed (a floor change under the
                     # critter, or it moved): no dialog opens on its own, so
                     # polling the (never-opened) Buy box would just exhaust
                     # the attempts. Re-tap the Lootbug itself instead
                     # (docs/DEVELOPMENT_NOTES.md, "Open: re-tap the Lootbug
-                    # ... 2026-12-27").
+                    # ... 2026-12-27"). Only when a next attempt remains to
+                    # check whether it landed (CodeRabbit on PR #260): a
+                    # re-tap on the last attempt would be thrown away by the
+                    # exhaustion return right below, and wrongly suppress
+                    # watcher recovery of a dialog it just opened.
                     _log(f"[LOOTBUG] buy box not found but Lootbug still visible "
                          f"(score={lb['score']:.3f}) -> re-tapping",
                          "LOOTBUG_LOG_LEVEL_BONUS", log)

@@ -27,10 +27,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Fix: when a Buy-box check in the retry loop misses, re-detect the Lootbug
   critter itself (`_find_any_template` on `LOOTBUG_DETECT_ROI`, excluding a
   banked-lootbugs counter match and a menu being open); if it is still on
-  screen, re-tap it instead of burning the attempt on an empty dialog.
-- Verified: `tests/test_lootbug.py` (44 existing + 2 new:
+  screen and an attempt remains to check whether the re-tap landed, re-tap it
+  instead of burning the attempt on an empty dialog. CodeRabbit review on PR
+  #260 caught that the last attempt has no following check, so a re-tap there
+  was wasted and wrongly suppressed watcher recovery of a dialog it may have
+  just opened (`_close_popup`'s 60s window); fixed by skipping the re-tap on
+  the final attempt.
+- Verified: `tests/test_lootbug.py` (44 existing + 3 new:
   `test_missed_tap_re_taps_the_lootbug_while_no_dialog_ever_opens`,
-  `test_banked_counter_still_visible_is_never_mistaken_for_a_re_tap`), all 46
+  `test_last_attempt_never_re_taps_since_nothing_would_check_it`,
+  `test_banked_counter_still_visible_is_never_mistaken_for_a_re_tap`), all 47
   pass.
 - Not verified: the real game (next missed tap in the field).
 

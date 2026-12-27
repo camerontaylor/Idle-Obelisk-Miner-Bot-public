@@ -102,13 +102,29 @@ class LootbugActionTests(unittest.TestCase):
     def test_missed_tap_re_taps_the_lootbug_while_no_dialog_ever_opens(self):
         """A tap that misses its target (a floor change under it, the critter
         having moved) never opens a dialog on its own: retry by re-tapping the
-        Lootbug itself, not by polling an empty Buy box until exhaustion."""
+        Lootbug itself, not by polling an empty Buy box until exhaustion. The
+        last attempt has no further check to see whether a re-tap landed, so
+        it is left alone rather than spent on a blind re-tap (CodeRabbit on
+        PR #260)."""
         self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 3
         self.feature.find_template.return_value = self.miss
         self.feature._find_any_template.return_value = dict(self.hit)
         self.assertEqual(self.feature.buy(), "exhausted")
-        self.assertEqual(self.feature.tap.call_count, 4)
+        self.assertEqual(self.feature.tap.call_count, 3)
         self.assertEqual(self.feature.tap.call_args_list[-1].args, (400, 500))
+
+    def test_last_attempt_never_re_taps_since_nothing_would_check_it(self):
+        """Only the final Buy attempt opens the dialog after a re-tap: the
+        fix must not re-tap on that last attempt (there is no attempt left to
+        notice it worked), so the run still ends exhausted and the dialog the
+        re-tap would have opened is never suppressed by _close_popup."""
+        self.settings.LOOTBUG_BUY_MAX_ATTEMPTS = 2
+        self.feature.find_template.return_value = self.miss
+        self.feature._find_any_template.return_value = dict(self.hit)
+        with patch.object(self.feature, "_close_popup") as close_popup:
+            self.assertEqual(self.feature.buy(), "exhausted")
+        self.assertEqual(self.feature.tap.call_count, 2)
+        close_popup.assert_called_once()
 
     def test_banked_counter_still_visible_is_never_mistaken_for_a_re_tap(self):
         """A bank match must not be treated as a re-tappable Lootbug: the
