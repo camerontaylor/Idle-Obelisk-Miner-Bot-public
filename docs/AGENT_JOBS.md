@@ -482,10 +482,17 @@ not recorded then; `moves` and the gap frames below are there for that.
   "Archaeology" swapped, 86 of 108 labels were still a hit. Where that matters ("World 3" or
   "World 4"), read the text on the saved frame (`probe --read`) before you use the hit.
 
-Only `scroll_until` looks at colours and uses 0.85. A `tap` still matches its `anchor`
-in grey at 0.90. After a hit that scored less, it refuses with "anchor not found" and taps
-nothing; give it a lower `min_score` only for an anchor that has no look-alike, such as a
-heading. On a bar or a whole card, frame something unique with it.
+Both `scroll_until` and a `tap`'s anchor look at colours. A `tap` still matches its
+`anchor` in grey at 0.90, and the colour difference at the match must then be at
+most 70 (`TAP_COLOUR`): uniqueness does not catch a row that has scrolled out of
+view, because one look-alike left on the screen is not two, so the search looks more
+confident, not less. 45, the `scroll_until` limit, is calibrated for a sprite-sized
+picture; a whole card's animated frame differs from itself by up to 54.7, so 45
+would refuse 7 of 110 real anchors. A difference that cannot be measured is refused
+too, and the result names it as `colour_diff`. After a hit that scored less, it
+refuses with "anchor not found" and taps nothing; give it a lower `min_score` only
+for an anchor that has no look-alike, such as a heading. On a bar or a whole card,
+frame something unique with it, inside the card rather than the whole card.
 
 Each result also has `moves`, one entry per drag in order: how far the list moved
 in px, 0 when the pixels show no movement, null when that could not be measured. The first pair
@@ -590,7 +597,7 @@ row of fifteen. `tap` (built 2026-12-26) splits the job into three parts:
 
 | Key | Meaning |
 | --- | --- |
-| `anchor` | A landmark. It is searched in the whole frame, however far the page has scrolled, and must be the only one of its kind |
+| `anchor` | A landmark. It is searched in the whole frame, however far the page has scrolled; it must be the only one of its kind, and must match in colour too (`TAP_COLOUR`) |
 | `at` | The point to press, in the capture's own pixels. It moves by as much as the anchor moved |
 | `verify` | A rectangle around `at`, compared **in place** just before the tap. Default: 60 x 60 px around `at` |
 
@@ -611,6 +618,10 @@ place rules below at the final point. On top of that:
 - A match with less than 0.8 or more than 1.25 times the contrast of the capture
   is refused: the page is dimmed behind something, or the button is in another
   state. The score alone cannot see this; a dimmed page still scores 1.00.
+- An anchor match whose colours are another row's is refused (colour difference
+  over 70, or no colour verdict possible), and the result names the difference as
+  `colour_diff`. This is what catches a look-alike row when the row the anchor
+  was framed on has scrolled out of view (docs/AGENT_JOBS_V2.md 4.1).
 - `identity: "position"` in the result means another place looks as much like the
   target (`second`), so only its position says which one was pressed. Normal in a
   grid. Read the page afterwards to be sure.
