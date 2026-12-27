@@ -57,6 +57,8 @@ PARTS = ("auto", "pulse", "extra", "drones")
 LEAVE = "leave"
 MAX_STEPS = 8
 CLICKS_MAX = 12
+MAX_SAVED = 20
+MAX_NAME = 40
 BACKUP_RESUME = 50          # a bomb that ran out is used again from this many charges
 BACKUP_BOMBS = ("exp", "plenty", "transmuter", "veinmorph")
 DESTRUCT = ("mega", "infinity")
@@ -77,6 +79,20 @@ ROW_LABELS = {
     "target_veins": "Target veins",
     "other": "Everything else",
 }
+
+
+def clean_name(value):
+    """The stored, URL-reachable saved-combo name: surrounding spaces are
+    stripped, 1 to MAX_NAME characters, no leading or trailing "/" (so the
+    `<path:name>` route can always reach it)."""
+    if not isinstance(value, str):
+        raise ValueError(f"expected 1 to {MAX_NAME} characters")
+    name = value.strip()
+    if not 1 <= len(name) <= MAX_NAME:
+        raise ValueError(f"expected 1 to {MAX_NAME} characters")
+    if name.startswith("/") or name.endswith("/"):
+        raise ValueError("must not start or end with '/'")
+    return name
 
 
 def _bomb_name(bomb):
@@ -304,6 +320,15 @@ def _usable(bomb, count, applied):
     return count > 0 if applied == bomb else count >= BACKUP_RESUME
 
 
+def pulse_stocked(facts):
+    """Rule 5: the Transmuter has a usable stock for a hold pulse.
+
+    Unknown stock, zero, or below `stocks.start` without a running hold is
+    not usable (`hold_bands.stocked`, the old rule)."""
+    start = facts.stocks.start if facts.stocks is not None else 0
+    return hold_bands.stocked(facts.count("transmuter"), start, facts.hold_running)
+
+
 def _below_last_vein(facts):
     """Floors deeper than the deepest floor with minable veins."""
     last = facts.cfg.get("veins_last_floor")
@@ -421,10 +446,8 @@ def decide(facts, claim, rows, forced=None, paused=False):
     else:
         final_auto = want_auto
     slot = final_auto if final_auto is not None else applied
-    transmuter = facts.count("transmuter")
-    start = facts.stocks.start if facts.stocks is not None else 0
     pulse = (parts["pulse"] == "transmuter" and slot != "transmuter"
-             and hold_bands.stocked(transmuter, start, facts.hold_running))
+             and pulse_stocked(facts))
     extra = ({"clicks": parts["extra"]["clicks"]} if pulse
              else {"clicks": 0})
     if note:

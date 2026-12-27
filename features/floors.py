@@ -253,6 +253,13 @@ def active_priority(log=None):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
     if mode not in ("veinmorph", "delve_stars", "contracts"):
         return mode
+    if policy.combo_rows_actuate():
+        # PR 3 of docs/COMBO_ROWS_PLAN.md: under the switch veinmorph and
+        # delve_stars follow stars regardless of the Veinmorpher's stock;
+        # the old excess pre-emption of contracts is retired.
+        if mode in ("veinmorph", "delve_stars"):
+            return "stars"
+        return "contracts"
     # Owner 2026-12-12: in plain "contracts" too, a Veinmorpher in excess
     # pre-empts Deep Delve / contract holds (star floors for it), as in
     # veinmorph and delve_stars.
@@ -320,7 +327,23 @@ def target_yield():
     2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield).
     Owner 2026-12-27 ("It blocks targets"): only while a star floor can take
     the miner. With every known sign at its cap nothing parks, so yielding
-    left the miner to the climb for the whole buff."""
+    left the miner to the climb for the whole buff.
+
+    Owner 2026-12-27 ("Targets don't need to yield to star buff when star
+    follow is not toggled on"): and only while a star activity is switched on
+    at all. `star_floor_ready()` asks whether a star floor COULD take the
+    miner -- it reads the sign list and STAR_CHASE_MAXED -- not whether
+    anything is allowed to move it there. With `activities.star_park` and
+    `activities.star_follow` both off nothing ever claims a star floor, so the
+    target was giving up its floor for the whole buff to no one. The claim
+    table already had this gate (`features/policy/activities.py` target_farm,
+    commit 633c76cf); this is the workflow-side yield, which did not.
+    Both activities are checked, not `star_follow` alone: `star_park` outranks
+    `target_farm` in the claim table, so while it is on the target cannot farm
+    anyway and a yield here keeps the two answers agreeing."""
+    acts = policy.current().activities      # unguarded, as elsewhere in this module:
+    if "star_park" not in acts and "star_follow" not in acts:   # star_floor_ready() reads it too
+        return ""
     if star_buff_active() and star_floor_ready():
         return "the star buff is on"
     return ""
@@ -390,7 +413,7 @@ def floor_waiter():
         return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
     if star_buff_active():
         return "the star buff waits for a star floor"
-    if _vein_excess():
+    if not policy.combo_rows_actuate() and _vein_excess():
         return "the Veinmorpher in excess waits for a star floor"
     return ""
 
@@ -1493,10 +1516,25 @@ def _hold_cfg():
             "transmute_hold_min_floor": getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0}
 
 
+def _combo_hold_row(now=None):
+    """The combo row the fresh decision actuates, or None (old settings
+    decide). One shared reader for every floors hold branch: it is
+    features.transmute_hold._row, so the worker and the floor check agree."""
+    try:
+        from features import transmute_hold
+        return transmute_hold._row(now)
+    except Exception:
+        return None
+
+
 def transmute_hold_on():
     """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py): the
     master switch of every band."""
     from features.policy import hold_bands
+    row = _combo_hold_row()
+    if row is not None:
+        from features import transmute_hold
+        return transmute_hold.mode(row) != "off"
     return hold_bands.canon(getattr(s, "TRANSMUTE_HOLD", "off")) in hold_bands.MODES
 
 
@@ -1508,6 +1546,10 @@ def transmute_hold_mode(exact):
     TRANSMUTE_HOLD_MIN_FLOOR (owner 2026-12-12, 60: "60:long"; the live
     value is "1:pulse" since owner 2026-12-26)."""
     from features.policy import hold_bands
+    row = _combo_hold_row()
+    if row is not None:
+        from features import transmute_hold
+        return transmute_hold.row_mode_for(row, exact, exact is not None)
     return hold_bands.hold_mode_for(exact, exact is not None, _hold_cfg())
 
 
@@ -1616,6 +1658,15 @@ def _table_cfg():
     from features import beliefs
     return {"veins_last_floor": beliefs.veins_last_floor(star_max_floor()),
             "destruct_floor": destruct_floor(),
+            # `deep_floor` as well, and for the same reason as in
+            # `features/beliefs.py`: without it `facts.deep_floor` falls back to
+            # `destruct_floor`, which is DESTRUCT_OFF while BOMB_DESTRUCT_ON is
+            # off. `mine_holds.allowed` reads `deep_floor` when
+            # MINE_HOLDS_MIN_FLOOR is 0 (the default), so the fallback made
+            # `state.mine_holds_allowed` false on every floor -- switching the
+            # bomb preference off also switched the mine holds off, which is
+            # what mine_holds.py says must not happen (owner 2026-12-27).
+            "deep_floor": deep_floor(),
             "mine_holds": mine_holds_on(), "mine_holds_min_floor":
                 int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
 
@@ -1772,7 +1823,7 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
         from features import arbiter, beliefs
         from features.policy import activities as claims_policy
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
-        snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True)
+        snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True, carry_rows=True)
         b = beliefs.Belief
         floor_ts = getattr(state, "current_floor_ts", 0.0) or now
         snap["floor"] = b(int(exact) if exact else None, "detect_floor.known_floor (manage_autofire)",
@@ -1966,7 +2017,11 @@ def _settle_suits(screen, tap, sleep, log, p):
                       suit_actuate=drone_suits.protocol_actuate_enabled(),
                       suit_switch=drone_suits.switch_enabled(),
                       suit_interim=drone_suits.interim_pair(applied))
-    if suit_want and not getattr(state, "automation_paused", False):
+    combo = getattr(decision, "combo", None) if decision is not None else None
+    combo_actuated = isinstance(combo, dict) and combo.get("actuated") is True
+    action_want = tuple(decision.suit) if combo_actuated and decision.suit else (
+        None if combo_actuated else suit_want)
+    if action_want and not getattr(state, "automation_paused", False):
         # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
         # is off, when the interim is the one acting) and opens no menu then.
         # This is the ONE suit decision per auto-fire check (audit B2): the
@@ -1974,7 +2029,8 @@ def _settle_suits(screen, tap, sleep, log, p):
         # floor keeps the suits) is honoured. `urgent` is a row that admits no
         # hold. `force` is the prestige's forced bomb: a forced step never
         # opens the Drones menu, whatever the strategy's prestige rule says.
-        rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
+        rec = drone_suits.settle(screen, tap, sleep, log, action_want,
+                                 urgent=False if combo_actuated else bool(suit_urgent),
                                  blocked=("prestige" if p["force"] or prestige_runs() else ""))
         last_trace["suit_status"] = rec["status"]
         if "not back on the mine" in str(rec.get("why") or ""):

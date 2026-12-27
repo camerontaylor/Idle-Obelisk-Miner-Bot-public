@@ -81,11 +81,19 @@ class RunTrialTest(unittest.TestCase):
         sec.update({"TRANSMUTE_HOLD": "pulse", "OTHER": 1})
         return {SECTION: sec, "web": {}}
 
-    def _fake(self, calls, fail_restore=False, settings=None, fail_on=None, interrupt_on=None):
-        def fake(base, path, payload=None, timeout=10.0):
+    def _fake(self, calls, fail_restore=False, settings=None, fail_on=None, interrupt_on=None,
+              combos=None, combos_error=None):
+        def fake(base, path, payload=None, timeout=10.0, method=None):
             calls.append((base, path, payload))
             if path == "/api/config/settings":
                 return settings if settings is not None else self._settings()
+            if path == "/api/combos":
+                if combos_error is not None:
+                    raise combos_error
+                if combos is not None:
+                    return combos
+                # the old bot has no /api/combos endpoint
+                raise ct.HttpError(f"GET {base}{path}: HTTP 404 Not Found", 404)
             if path == "/api/state":
                 return {"detect_floor": {"current": 76}}
             if path == "/api/arbiter":
@@ -101,6 +109,60 @@ class RunTrialTest(unittest.TestCase):
                 return {"ok": True, "apply": "live"}
             raise AssertionError(path)
         return fake
+
+    def test_combos_404_uses_the_settings_path(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(ct, "http_json", side_effect=self._fake(calls)):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d,
+                                    "--base-url", "http://test"])
+        self.assertEqual(code, 0)
+        self.assertIn("/api/combos", [path for _b, path, _p in calls])
+
+    def test_a_combo_endpoint_failure_stops_before_changing_anything(self):
+        cases = [
+            ("500", ct.HttpError("GET http://test/api/combos: HTTP 500 boom", 500), "HTTP 500"),
+            ("timeout", TimeoutError("timed out"), "timed out"),
+            ("malformed object", {"not": "the card"}, "malformed answer"),
+            ("malformed list", ["row"], "malformed answer"),
+            ("refused", {"ok": False, "error": "card unavailable"}, "card unavailable"),
+        ]
+        for label, failure, expected in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as d:
+                calls = []
+                err = io.StringIO()
+                if isinstance(failure, Exception):
+                    fake = self._fake(calls, combos_error=failure)
+                else:
+                    fake = self._fake(calls, combos=failure)
+                with mock.patch.object(ct, "http_json", side_effect=fake):
+                    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                        code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d,
+                                        "--base-url", "http://test"])
+                self.assertEqual(code, 1, label)
+                self.assertIn("/api/combos", err.getvalue(), label)
+                self.assertIn(expected, err.getvalue(), label)
+                self.assertEqual([p for _b, path, p in calls if path == "/api/config/settings/patch"], [], label)
+                self.assertFalse((Path(d) / "restore.json").exists(), label)
+                self.assertFalse((Path(d) / "arms.jsonl").exists(), label)
+
+    def test_fetch_combos_only_treats_http_404_as_an_old_bot(self):
+        with mock.patch.object(ct, "http_json",
+                               side_effect=ct.HttpError("GET /api/combos: HTTP 404 Not Found", 404)):
+            self.assertIsNone(ct.fetch_combos("http://test"))
+        with mock.patch.object(ct, "http_json",
+                               side_effect=RuntimeError("GET http://test/api/combos: HTTP 404 Not Found")):
+            self.assertIsNone(ct.fetch_combos("http://test"))
+        with mock.patch.object(ct, "http_json",
+                               side_effect=RuntimeError("GET http://test/api/combos: HTTP 500 boom")):
+            with self.assertRaisesRegex(RuntimeError, r"GET /api/combos failed: .*HTTP 500"):
+                ct.fetch_combos("http://test")
+        with mock.patch.object(ct, "http_json", return_value={"rows": []}):
+            with self.assertRaisesRegex(RuntimeError, "malformed answer"):
+                ct.fetch_combos("http://test")
+        with mock.patch.object(ct, "http_json", return_value={"actuate": True, "now": {}}):
+            self.assertEqual(ct.fetch_combos("http://test")["actuate"], True)
 
     def test_patches_arms_and_restores_saved_values(self):
         calls = []
@@ -384,6 +446,8 @@ class GrabPreflightTest(unittest.TestCase):
 
         def fake(base, path, payload=None, timeout=10.0):
             calls.append(path)
+            if path == "/api/combos":
+                raise ct.HttpError(f"GET {base}{path}: HTTP 404 Not Found", 404)
             return settings
 
         with tempfile.TemporaryDirectory() as d:

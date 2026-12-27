@@ -184,13 +184,15 @@ def probe_counts(settings):
 
 def _target_vein_counts(cfg, counts):
     """The probe counts for the target_veins row: its Veinmorpher must have
-    at least the band the old table really uses, still below its excess."""
+    at least the band the old table really uses."""
     stocks = pf.Stocks.from_cfg(cfg)
     band = max(1, int(stocks.band or 0))
     excess = max(1, int(stocks.excess_for("veinmorph") or 0))
     current = counts.get("veinmorph") or 0
     out = dict(counts)
-    out["veinmorph"] = min(max(int(current), band), max(1, excess - 1))
+    # Below its excess, but never below the band: with the excess at or under
+    # the band the old table still fires it from the band on.
+    out["veinmorph"] = max(band, min(int(current), max(1, excess - 1)))
     return out
 
 

@@ -11,6 +11,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+
 ### Agent jobs put a list they scrolled back at its top
 
 - Problem (live, 2026-12-27): an agent job ran `scroll_capture` on the Workshop
@@ -72,6 +73,386 @@ Local, unversioned changes (`config/user_workflows.json`,
   checks disabled the mine test fails on `restored` and the dark-page test on
   the drags reaching the device (`['down', 'down', 'up', 'up', 'down',
   'down']`). Offline fixture tests only; not yet seen live.
+
+### Combo card review corrections: preset reset, pending edits, fallback and reasons
+
+- Problem: a PR #253 review found six gaps: an incoming preset change
+  replaced `comboData` without dropping drafts, errors or typed names and
+  could save an old draft under the new preset; `comboInherited` took bare
+  numbers that were ambiguous between a step id and a sorted index; a save,
+  reset or saved-combo request in flight could wipe a newer edit; the click
+  trial treated any `/api/combos` failure as an old bot; an arbiter combo
+  failure restored fields computed with the switch on instead of the whole
+  switch-off answer; and `Decision.because` kept the old suit-table line
+  while a combo row decided the suits.
+- Change (commits `99de4684`, `f113e662`, `65e5114e`, branch
+  `feat/combo-3-card`):
+  `web/static/js/dashboard-combos.js` adds `cboDraftPresets`, sends the
+  preset the draft was made on, and makes `cboSetData` detect a preset
+  change: it closes an open bomb list, drops all drafts, errors and typed
+  names, and shows "The strategy preset changed to X; unsaved edits were
+  dropped." in the card; the same preset keeps drafts, errors and names.
+  Save, reset row, reset all and save-combo responses preserve edits made
+  while the request was pending (and on a failure the draft stays
+  editable), and `comboInherited(row, {id})` no longer accepts a bare
+  number. `web/static/css/dashboard.css` styles the notice.
+  `tools/click_trial.py` adds `HttpError`; `fetch_combos` returns `None`
+  only for HTTP 404 on GET `/api/combos`, and raises a clear
+  "GET /api/combos failed" or malformed-answer error for a 500, timeout,
+  refusal or bad payload before any patch or `restore.json` is written.
+  `features/arbiter.py` recomputes the whole decision once with
+  `combo_actuate` set to False on a copy of the beliefs when the row path
+  fails, keeps `Decision.combo` as `{"error": ..., "actuated": False}` and
+  journals the failure note as before; the suit line uses the row's
+  `suit_because` and a `leave` row says the suits are left alone. Tests
+  added in `tests/test_dashboard_combos.cjs`, `tests/test_click_trial.py`
+  and `tests/test_combo_cutover.py`.
+- Verified: `node --test tests/test_dashboard_combos.cjs
+  tests/test_dashboard_editors.cjs` 51 pass (32 combo + 19 editor);
+  `tests.test_arbiter tests.test_combo_cutover tests.test_click_trial` 76
+  pass with `OBELISK_NO_DEVICE=1`, `nice`; `py_compile` on the changed
+  Python and test modules. Preview at 390x844 in Chrome with
+  `tools/dashboard_shots.mjs` (preview on port 6117, stopped afterwards):
+  with a dirty draft open and the bomb list open, POST
+  `/api/strategy/active` `{"preset":"leveling"}` and Save gave the notice
+  "The strategy preset changed to leveling; unsaved edits were dropped.",
+  `dirty:false`, the list closed, clicks reset to 0 and the name blank;
+  with a delayed PUT response, tapping Clicks to 9 while the save of 7 was
+  pending kept value 9, `dirty:true` and Save enabled after the response
+  (the server held 7).
+- Not verified / open: no live bot, ADB, device or game screen was used.
+  `features/floors.py` helpers that read the setting directly were left
+  unchanged: `active_priority()` and `floor_waiter()` still call
+  `policy.combo_rows_actuate()`, so during an arbiter fallback check they
+  can see the switch on while the answer was recomputed with the belief
+  off. No local `config/user_*.json` changes.
+
+### Combo card: a refresh leaves the scroll position alone (last spec check)
+
+- Problem: the card gives focus back to the control that had it after every
+  redraw, and the browser scrolled the page to that control (0 -> 2232 px when
+  only the floor had changed).
+- Change: focus without scrolling (`dashboard-combos.js`). Also: the
+  target_veins carry-over keeps the Veinmorpher when its excess is at or under
+  the band; a test that the pause reaches `combos.decide` while the rows are in
+  charge; `tools/dashboard_preview.py` seeds its demo rows and saved combos
+  again.
+- Verified: `test_combos_grid`, `test_combo_cutover`, `test_combos`,
+  `test_dashboard_combos.cjs`, and `GET /api/combos` of the preview. Not
+  verified: a real phone.
+
+### Bombs & drones card correction round (combo rows task 3c)
+
+- Problem: a spec check of the card, store, API, policy reasons and docs
+  found that a refresh lost focus/selection and wiped a typed saved-combo
+  name; load/save failures could surface raw errors; some controls were under
+  44 px; saved-combo writes were not guarded while `COMBO_ROWS_ACTUATE` was
+  off or when the saved store was missing/unreadable; an actuated no-row
+  decision was reported as a malformed row; `Decision.because` kept the
+  retired bomb-table line beside the row reason; and the docs did not say the
+  combo rows replace the suit protocol while the switch is on.
+- Change (commits `6ef55237`, `770ec434`, `24c5ed57`, branch
+  `feat/combo-3-card`):
+  `web/static/js/dashboard-combos.js` restores the active control's
+  `data-focus` and input selection across redraws, skips a redraw when the
+  refresh payload is unchanged, turns load failures into a plain retrying
+  message, keeps a typed saved-combo name in `cboSavedNames` across refreshes
+  until saved or the row closes, and validates names while keeping the text.
+  `web/static/css/dashboard.css` makes every card control at least 44 px high,
+  including the switches and mini buttons. `features/policy/strategy.py` adds
+  `StoreReadError`, wraps unreadable reads in `_fresh_section_read`, and makes
+  `save_combo`/`delete_combo` require a genuine saved section;
+  `web/combos_api.py` answers unreadable stores with a plain 500 (logging the
+  parser detail), a failed GET with a JSON retrying error, and refuses saved
+  PUT/DELETE with 409 while the switch is off. `features/arbiter.py` drops the
+  retired bomb-table, hand and inverted-hold Chain lines from
+  `Decision.because` while a row is actuated, keeps floor/Chain/drone-pause/
+  suit lines and the row reason, and keeps a forced no-row answer;
+  `features/transmute_hold.py` adds `_ROW_NONE`, so an actuated decision with
+  no row says "no combo row in charge now" and sends nothing without a
+  malformed-row log. Docs updated: `README.md`, `docs/AUTOPLAY.md`,
+  `docs/DRONE_SUIT_PROTOCOL.md`, `docs/RELIABILITY.md` and
+  `docs/PROJECT_CONTEXT.md`. Tests added/updated in
+  `tests/test_dashboard_combos.cjs`, `tests/test_combos_store.py`,
+  `tests/test_combos_api.py`, `tests/test_combo_cutover.py` and
+  `tests/test_combo_worker.py`.
+- Verified: `tests.test_combos_store tests.test_combos_api
+  tests.test_combo_worker tests.test_combo_cutover tests.test_arbiter
+  tests.test_transmute_hold tests.test_inverted_hold tests.test_drone_suits
+  tests.test_combo_shadow tests.test_combos tests.test_combos_grid` 480 pass
+  (`OBELISK_NO_DEVICE=1`, `nice`); `node --test --test-concurrency=3
+  tests/*.cjs` 164 pass; `py_compile` on the changed Python and test modules.
+  Phone preview at 390x844 in Chrome via Playwright (`dashboard_preview.py` on
+  a free port, stopped afterwards; screenshots in scratch, not committed):
+  switch on shows 4 rows and 21 controls with minimum height 44 px and no
+  horizontal overflow; a typed saved-combo name and its selection survive
+  6.2 s of focus and a 6.4 s blur, then survive a changed refresh that
+  recreated the input (active focus restored); copy target veins into
+  everything else saves and reports changed, rows reset back to the preset,
+  saving and deleting `Browser hold` works, and a stale row PUT gets 409 then
+  reloads the new active preset with the "strategy changed on the server"
+  toast. Switching `COMBO_ROWS_ACTUATE` off live (patch 200, live), after
+  waiting past one refresh, shows "Old rules in use", every editable control
+  disabled and no edits possible; after reload the Strategy card shows the
+  `drones.protocol` / "Suit protocol" row again and the card stays read-only.
+- Not verified / open: no live bot, device, ADB or game tap was used; a live
+  check of the card against the real bot store remains. A preview scratch
+  directory with no saved strategy store refuses the first row write with a
+  plain 400 carry-over error; the browser run initialized the scratch store
+  through `POST /api/strategy/active` first. No local `config/user_*.json`
+  changes.
+
+### Combo rows actuate bombs, hold and suits (combo rows task 3a)
+
+- Problem: PR 3 of `docs/COMBO_ROWS_PLAN.md` requires `COMBO_ROWS_ACTUATE` on
+  to make the four combo rows (star, target ore, target veins, everything
+  else) decide the auto-fire bomb, hand, pulse hold and suits, with the old
+  settings carried over once and restored when the switch goes off. The
+  arbiter and hold readers still used the old rules; the row answer was
+  journaled only.
+- Change (commits `9c4767ac`, `0de683f3`, branch `feat/combo-3-card`):
+  `features/policy/strategy.py` adds `combo_rows_actuate()`,
+  `combo_rows_from_legacy()` and the legacy carry-over in `effective_rows()`
+  and `_combo_value()` (previous values record the legacy row too);
+  `features/beliefs.py` derives and stores every preset's rows once on the first
+  snapshot while the switch is on, keeps stored rows across off/on, logs
+  carry-over/store failures once and retries later, and `snapshot()` takes
+  one strategy read for strategy plus rows. `features/arbiter.py` applies the
+  combo answer to `bomb`, `bomb_because`, `hand` (a row using the pulse at any
+  floor holds the Transmuter), `suit` and `Decision.combo` when `actuated`,
+  leaves legacy fields untouched while off, honours forced/paused/guessed
+  floor/unknown stock/suit switching off, and restores the old fields on any
+  row or table error (one log per distinct error). `features/floors.py`
+  resolves hold readers and combo suits from the fresh decision row (one
+  `drone_suits.settle` actuator, `leave` changes nothing, interim pair
+  skipped); `features/transmute_hold.py` adds `row_mode_for`;
+  `features/drone_suits.py` treats the switch as protocol actuation;
+  `features/policy/facts.py`, `activities.py` and `autofire.py` retire the
+  old `vein_spend` miner and bomb claims while on; `config/registry.py` hides
+  `PLENTY_FIRST`, `BOMB_DESTRUCT_ON`, `BOMB_DESTRUCT_FLOOR` and
+  `TRANSMUTE_HOLD` on Run settings and `web/combos_api.py` reports unstored
+  legacy rows as `changed: false`. `strategy.payload()` hides
+  `drones.protocol` while on without refusing field saves. New
+  `tests/test_combo_cutover.py` covers migration once, stored rows winning,
+  on/off/on with edited old settings, each combo row, pulse-only steps,
+  paused/guessed/unknown/forced cases, error fallback and dedup, hold readers,
+  one suit actuator, vein_spend retirement and UI hiding; old-store combo
+  tests were updated to the legacy carry-over contract.
+- Verified: `tests.test_combo_shadow tests.test_combos_store
+  tests.test_combos_api tests.test_combo_cutover` 74 pass;
+  `tests.test_policy_facts tests.test_policy_autofire
+  tests.test_policy_activities tests.test_policy_chain_drones
+  tests.test_policy_journal` with cutover 284 pass; `tests.test_arbiter
+  tests.test_arbiter_cutover tests.test_drone_suits
+  tests.test_transmute_hold tests.test_inverted_hold tests.test_floor_auto
+  tests.test_floor_actuator` 370 pass; `tests.test_workflow_safety
+  tests.test_registry` 31 pass; `tests.test_autoplay
+  tests.test_settings_patch_api` 228 pass; `py_compile` on changed Python.
+- Not verified / open: no live bot, device, ADB or game tap was used, and
+  simulated tests do not confirm in-game behaviour; a live check of each row
+  on `deep` and a phone edit remain as the plan’s done condition. No local
+  `config/user_*.json` changes.
+### Combo cutover review corrections (combo rows task 3a)
+
+- Problem: review of task 3a found pulse hands ignored Transmuter stock, a
+  first card edit before the first check stored only the edited row (other
+  presets/rows fell to defaults), `store_rows` could create a store from
+  missing/fallback data, non-floor snapshots could write rows, a forced
+  prestige bomb with no row logged a false malformed-row error, API polls
+  re-derived legacy rows each time, and `veinmorph`/`delve_stars` floor modes
+  still consulted the old Veinmorpher excess rule.
+- Change (commit `7f0de059`, branch `feat/combo-3-card`):
+  `combos.pulse_stocked()` is the one stock rule used by both `combos.decide`
+  and the arbiter hand; `strategy.set_row`/`reset_row`/`reset_rows` carry all
+  presets in the same commit on a first edit while the switch is on (recording
+  the carried value as `rows_previous`, refusing on derivation failure);
+  `beliefs.snapshot(carry_rows=False)` writes only from the floor check's
+  snapshot and only from a genuinely read store, and `store_rows` refuses a
+  missing/fallback store. `transmute_hold._row` treats an actuated decision
+  with `row_value: null` as nothing goes out without logging; one shared
+  cached legacy derivation serves the API and beliefs; with the switch on,
+  `activities.params_from` forces `vein_excess` true for `veinmorph` and
+  `delve_stars`, `floors.active_priority` returns `stars` for them and drops
+  the old excess pre-emption of `contracts`, and `floors.floor_waiter` ignores
+  the old excess waiter. Tests added in `test_combo_cutover.py` and
+  `test_combos_api.py`.
+- Verified: suites `test_combo_cutover`, `test_combo_shadow`, `test_combo_worker`,
+  `test_combos`, `test_combos_grid`, `test_combos_store`, `test_combos_api`,
+  `test_policy_facts`, `test_policy_activities`, `test_policy_autofire`,
+  `test_policy_chain_drones`, `test_policy_journal`, `test_policy_prestige`
+  (451 tests); `test_arbiter*`, `test_drone_suits`,
+  `test_transmute_hold`, `test_hold_stock_start`, `test_veinmorph`,
+  `test_star_parity`, `test_inverted_hold`, `test_transmute_pulse` (466);
+  `test_strategy_*`, `test_settings_patch_api`, `test_registry`,
+  `test_workflow_safety`, `test_workflow_engine`, `test_prestige_safety`;
+  `test_floor_actuator`, `test_floor_auto`, `test_floor_priority_api`,
+  `test_mine_holds`, `test_prestige_hold`, `test_star_holdout`,
+  `test_hold_phase` (118); `test_autoplay` (201); `node --test
+  tests/test_dashboard_combos.cjs` (21). Phone-size `tools/dashboard_preview.py`
+  plus `tools/dashboard_shots.mjs` confirmed at 390x844: switch off shows the
+  four Run settings entries and `drones.protocol`, the Bombs & drones banner
+  says "Old rules in use" and its controls are disabled; switch on hides them
+  and restores the editable four-row card.
+- Not verified / open: still no live bot, device, ADB or game tap; simulated
+  and preview checks do not confirm in-game behaviour. No local
+  `config/user_*.json` changes.
+### The pulse worker and the click trial read the combo row (combo rows task 3w)
+
+- Problem: the pulse worker (`features/transmute_hold.py`) still read
+  `TRANSMUTE_HOLD`, `TRANSMUTE_HOLD_BANDS`, `TRANSMUTE_HOLD_CLICKS` and
+  `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, and `tools/click_trial.py` patched those
+  old click settings, while plan section 11.4 requires the worker to take pulse
+  and clicks from the fresh decision's actuated row and resolve floor steps on
+  its own floor (R6/R7).
+- Change (commits `dd91a5d3`, `67ce05bd`, `70056d3c`, branch
+  `feat/combo-3-card`): the worker reads one validated row per step from
+  `Decision.combo` when `actuated` is true (`combos.validate_row`, then
+  `combos.resolve(row, floor, True)` for pulse and `extra.clicks`), falls back
+  to the old settings only when there is no actuated row, and treats a
+  malformed row as nothing goes out (one log line per message). A row with
+  pulse off on the floor or a slot showing the Transmuter stops the press; a
+  row with pulse off makes clicks zero; timing settings and the gRPC gate stay
+  settings. `tools/click_trial.py` checks `GET /api/combos`; when `actuate` is
+  true it saves and restores the row value beside the timing settings, PUTs the
+  row with the arm's clicks at every base and step `extra`, and only requires
+  the timing keys; with `actuate` false it still patches the old settings. It
+  also fixes restore-failure reporting after a read error and exposes an
+  explicit HTTP method for PUT. New `tests/test_combo_worker.py` covers no-row
+  fallback, actuated false, fresh versus old decisions, malformed rows, floor
+  steps switching pulse and clicks, unknown floors, old settings ignored while
+  a row is active, slot rule 5, and the click trial row and old-settings paths
+  including restore on error and interruption.
+- Verified: `tests.test_combo_worker tests.test_click_trial` 35 pass;
+  `tests.test_transmute_hold` 178 pass; `tests.test_transmute_pulse
+  tests.test_inverted_hold tests.test_pulse_clicks` 105 pass;
+  `tests.test_hold_stock_start tests.test_hold_phase` 47 pass.
+- Not verified / open: no live bot, device or tap was used, and simulated
+  tests do not confirm the real game. `Decision.combo`'s producer, the arbiter
+  and `features/floors.py` are other tasks, so the floors hold readers
+  (`transmute_hold_on`, `transmute_hold_mode`, `transmute_hold_here`,
+  `hold_fact`, and the inverse-hold condition in the re-pause hook) still read
+  the old settings and must be cut over to the row (pulse or off per resolved
+  floor, no inverted/long/alternate modes). No local `config/user_*.json`
+  changes.
+### The combo row store and the real `/api/combos` endpoint (combo rows task 3b)
+
+- Problem: the Home "Bombs & drones" card (task 3c) was built against a fake
+  API, and the strategy store had no place for the four combo rows, their
+  previous values or the saved combos (plan sections 11.2 and 11.3).
+- Change (commit `536b5bda`, branch `feat/combo-3-card`): `STORE_VERSION`
+  4 -> 5; `config/strategies.py` validates `rows`, `rows_previous` and
+  `saved_combos` strictly for writes and leniently on load (a bad row/preset/
+  part is dropped with a warning and a prestige override or its armed marker is
+  left untouched); `SUIT_LABELS` and `BOMB_ICONS` move to the server.
+  `features/policy/strategy.py` adds `effective_rows`, `payload_rows`,
+  `saved_combos`, `set_row`, `reset_row`, `reset_rows`, `save_combo` and
+  `delete_combo`, all through `_commit`; `_section` now carries the three new
+  keys through every ordinary save (preset switch, field save/reset, Strategy
+  `reset_all`, policy switches, the floor-mode activity upgrade and the v4
+  upgrade), and `rows_previous` records the value before an actual row change
+  only. `web/combos_api.py` adds GET, row PUT/DELETE, reset-all DELETE and
+  saved PUT/DELETE (`<path:name>`, names with `/` work), with the plan's 400,
+  404, stale 409 and read-only 409 answers; a successful row change queues
+  `floor_manager` (a queue failure is logged and does not fail the save).
+  `COMBO_ROWS_ACTUATE` is a live Tuning bool, default False, read at call time;
+  nothing else reads it yet, so the live bot is unchanged. The card drops its
+  JS bomb/suit fallback lists and uses the API labels/icons. The preview uses
+  the real blueprint on its scratch store, with `actuate` on and a sample
+  `now` (and sample rows/saved combos).
+- Verified: `tests.test_combos_store` and `tests.test_combos_api` 27 pass
+  (round trip, status codes, stale preset, the 20-combo limit, odd names,
+  atomic write failure, v4 upgrade, a broken row beside an armed prestige
+  rule, every store function carrying the new keys, `now`, queue failure);
+  `tests.test_combos tests.test_strategy_store tests.test_strategy_api
+  tests.test_strategy_adapter` 136 pass; `tests.test_prestige_safety` 34 pass
+  with only the known `test_13_switching_to_an_armed_preset_asks_first` error
+  (it still uses the retired `farm` preset); `tests.test_dashboard_combos.cjs`
+  21 pass. Existing baseline failures not caused by this change:
+  `tests.test_settings_patch_api` has 3 farm-related failures and
+  `tests.test_floor_priority_api` 1 (same retired `farm` fixture), and
+  `tests.test_arbiter_cutover` passes. Preview smoke: GET `/api/combos`
+  (`actuate: true`, sample now), a row PUT, a saved combo PUT/DELETE with an
+  encoded slash and a stale preset 409.
+- Review corrections (merges of the updated plan `a3d90c43` and `a3ba6c2f`;
+  commits `5d145681`, `668f51ba`, `013fe736`, `49dbc2e3`): the plan's new
+  section 11.2 rule that `rows` present, even as `{}`, means the rows were set
+  up and an absent key means never written is implemented in both validators,
+  `_section`, `_copy_section`, `_clean_combo_maps` and the row/reset actions
+  (an ordinary field save on a store without the key does not add it; a
+  non-object `rows` counts as absent, a broken row inside keeps `rows: {}`);
+  added `rows_stored(section=None)` and `store_rows(rows_by_preset)` (first
+  write only while `rows` is absent, defaults omitted, no `rows_previous`, one
+  owner log line). The API `now` object now has exactly the plan 11.3 keys
+  (`extra` and `floor_exact` removed). `_vein_last_floor` reads
+  `beliefs.veins_last_floor(floors.star_max_floor())`. Saved combo names are
+  trimmed and names starting or ending with `/` are refused (400 through the
+  route where Flask reaches it, and in `save_combo`/`delete_combo` and the
+  loader); the card applies the same trim and slash rule. Flask redirects a
+  percent-encoded leading slash before the route (308), so the route returns
+  400 for a trailing slash and the store function covers leading slash names.
+- Verified after corrections: `tests.test_combos_store` and
+  `tests.test_combos_api` 38 pass; `tests.test_combos tests.test_strategy_store
+  tests.test_strategy_api tests.test_strategy_adapter tests.test_arbiter_cutover`
+  167 pass; `tests.test_dashboard_combos.cjs` 21 pass; `py_compile` on the
+  changed Python files.
+- Not verified / open: the live bot, a real tap or a device; `COMBO_ROWS_ACTUATE`
+  is off and the arbiter does not consume rows yet (another task);
+  `Decision.combo` is still absent, so `now` is null live; the old-settings
+  carry-over caller (`rows_from_legacy` / `store_rows`) is the next task. No
+  local `config/user_*.json` changes; no config file was written by the
+  preview.
+### The Home "Bombs & drones" card (combo rows task 3c)
+
+- Problem: the combo rows contract (`docs/COMBO_ROWS_PLAN.md` 5 and 11.3)
+  needs a Home card to edit the four situations, with drafts, floor steps,
+  saved combos and the one Drone swapping switch. The card was requested on
+  branch `feat/combo-3-card` against the mocked API.
+- Change (commit `10f6ed5`): new `web/static/js/dashboard-combos.js` with the
+  card, pure helpers, a portal bomb listbox (icons, ARIA listbox keyboard and
+  outside tap close), draft editing with Save/Cancel/Reset, Copy from, save
+  and delete combos, inline Veinmorpher/Veinseeker and drone-pause warnings,
+  read-only "Old rules in use" when `actuate` is false, NOW badge from `now`,
+  and one Drone swapping switch posting `drones.switching` through
+  `/api/strategy/field` with the existing confirm flow. `web/templates/index.html`
+  places the card below Strategy and loads the script; `web/static/css/dashboard.css`
+  adds phone-first styles with at least 44 px touch targets. `tools/dashboard_preview.py`
+  serves a stateful fake `/api/combos` (GET, row PUT/DELETE, reset all, saved
+  PUT/DELETE, 400 validation and 409 stale answers). New `tests/test_dashboard_combos.cjs`
+  covers the helpers, rendering and save flows.
+- Verified: `node --test --test-concurrency=3 tests/test_dashboard_combos.cjs`
+  17 pass; `PYTHON=/home/ctaylor/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python node
+  --test --test-concurrency=3 tests/*.cjs` 156 pass. Preview checked with curl
+  (GET, 400 invalid, 200 valid PUT, 409 stale, reset, saved delete) and
+  `tools/dashboard_shots.mjs` at 390 px (Chrome via Playwright): screenshots in
+  `/home/ctaylor/.jcode/scratch/shots/` (not committed), `scrollWidth` 390 on
+  the full Home and expanded card, listbox fully in viewport, keyboard
+  ArrowDown/Escape focus return/Enter save confirmed in the preview. Python
+  `py_compile` on `tools/dashboard_preview.py`.
+- Follow-up (commit `b3d8fab`): removed the per-row drone-pause warnings and
+  put one note under the Drone swapping switch ("All drones are paused below
+  floor 55."); reordered an open row to Copy from, Bomb, Transmuter pulse,
+  Clicks, Drones, Floor changes, Save/Cancel/Reset, then Save as a combo set
+  apart; put pulse and clicks on one label-left/control-right line; compacted
+  floor steps to one line per part ("Bomb - same: Plenty") with the control
+  below only when ticked; made a new step start at the current floor if free,
+  else above the highest step; kept the saved-combo name trimmed, capped at 40
+  characters and URL-encoded including a slash; and made Save/Cancel sticky
+  above the Pause bar only when that band covers no control in the row (a
+  geometry guard rechecked on render, typing, scroll and resize; at 390 px it
+  mostly leaves the bar in place).
+- Verified after `b3d8fab`: `env -u PYTHON node --test --test-concurrency=3
+  tests/test_dashboard_combos.cjs` 20 pass; `PYTHON=/home/ctaylor/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python
+  node --test --test-concurrency=3 tests/*.cjs` 159 pass; preview UI smoke
+  showed the new step at floor 71 and a `Smoke / combo` save and delete through
+  the encoded slash route; screenshots `collapsed.png`, `row-open-step.png`,
+  `row-unsaved.png`, `row-unsaved-bottom.png` and `desktop.png` in
+  `/home/ctaylor/.jcode/scratch/shots/` (not committed) with `scrollWidth` 390 on
+  phone and 1280 desktop; Python `py_compile` on `tools/dashboard_preview.py`.
+- Not verified: the real server `/api/combos` endpoint (another agent's work),
+  a real touch scroll on a phone (the sticky guard was checked in Chrome CDP),
+  and the live bot/dashboard; no live controls were touched. Draft edits are
+  kept on a clean refresh and discarded on a stale 409; closing an open row
+  discards its unsaved draft. No local `config/user_*.json` changes.
 
 ### Targets: the Workshop is scrolled to its row, and Run now ends a back-off
 
@@ -170,7 +551,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   harmful.)" A row whose clicks depend on the floor answered 0 clicks on a
   guessed floor; it now answers the most clicks any step names, while the pulse
   is on (`combos.resolve`, `combo_diffs.guessed_covers`, plan section 3 rule 4).
-  Still shadow only.
+  The pulse worker does the same: with an actuated row whose pulse is the same
+  on every floor it goes on while the floor is unknown, where it used to send
+  nothing (`transmute_hold._row_parts`, `blocked`). By the old settings nothing
+  changes. Not verified in the game.
 - Verified: `test_combos`, `test_combo_shadow`, `test_combos_grid`; the replay of
   717 journal records has no unexpected difference (491 compared, 468 equal).
 
@@ -592,6 +976,104 @@ Local, unversioned changes (`config/user_workflows.json`,
   Not verified in the game yet; after the deploy, "wants floor N" and "floor
   claim: target_farm -> moved to floor N" should be a second or two apart.
 
+### Stars: an abandoned star move no longer publishes its claim
+
+- Problem (review of PR #245, confirmed here; a defect in the same day's
+  star-park fix): the buff re-check sat after `_remember(claim, action)`, so a
+  move that was abandoned had already published the claim. `_remember` sets
+  `state.floor_claim_hold` for any non-Auto action, and
+  `features/floor_auto.py` reads it to report "holding the floor for
+  star_park" and keep the floor Auto guard blocked, while
+  `features/targets.py` reads it to make a target's provisional claim stand
+  down. Both for a move that never happened, until the next floor manager run
+  recomputed -- up to about 30 s of Auto held off after every abandoned move,
+  and abandoned moves are now the expected behaviour rather than a rarity.
+- Change: the check moved above `_remember` and is gated on `action.kind ==
+  MOVE`, so a `star_park` hold (holding a star floor the miner is already on)
+  is unaffected -- only a move is abandoned. The DELVE branch a few lines
+  above already states the rule this follows: "do not publish a hold that
+  cannot be acted on".
+- Verified: `tests/test_floor_actuator.py` 41 OK. The abandoned-move test now
+  also asserts `floor_claim_hold` false, `floor_claim_activity` empty and
+  `floor_claim` None. Mutation-checked: publishing anyway in the abandon
+  branch fails exactly that test.
+- Note: the earlier changelog line claiming the abandon "is the existing
+  failed-move path, so Auto is left alone" was true of `_auto` but wrong about
+  the published claim, and is corrected above.
+
+### Stars: a target no longer yields its floor when no star activity is on
+
+- Problem (owner 2026-12-27: "Targets don't need to yield to star buff when
+  star follow is not toggled on"): with `activities.star_park` and
+  `activities.star_follow` both off in the strategy, `target_upgrade` still
+  logged "yielding the floor (the star buff is on; still armed)" -- seen live
+  at 17:15:32 and 17:15:34, after both were switched off at 17:12:01.
+  `floors.target_yield()` gated only on `star_floor_ready()`, which asks
+  whether a star floor COULD take the miner (the sign list and
+  STAR_CHASE_MAXED) and not whether anything is allowed to move it there. The
+  target gave up its farm floor for the whole buff to nobody.
+- Change: `target_yield()` returns "" unless `star_park` or `star_follow` is
+  in the current strategy's activities.
+- Why both and not `star_follow` alone, as the request was worded: `star_park`
+  outranks `target_farm` in the claim table, so while it is on the target
+  cannot farm regardless, and gating on `star_follow` alone would make the
+  workflow-side yield disagree with the claim table. With both off -- the
+  state that prompted the request -- the behaviour is the same either way.
+- Note: the claim table already had this gate (`features/policy/activities.py`
+  target_farm, "the buff counts only while a star activity can use it",
+  commit 633c76cf). This was the second, workflow-side yield, which that
+  commit did not reach. Two yields, one of them gated.
+- Verified: `tests/test_star_parity.py` 41 OK, with two new tests (neither
+  activity on -> no yield, for an activity list without them and for an empty
+  one; either alone -> still yields). Mutation-checked: removing the gate
+  fails exactly the first, both subtests. `test_build_targets`,
+  `test_challenges`, `test_game_data`, `test_upgrade_targets`,
+  `test_policy_facts`, `test_destruct_switch` all OK.
+- Unverified: not yet seen live. With both activities off the next star buff
+  should leave the target farming instead of logging the yield.
+
+### Bombs: the table cfg lost the deep floor, which switched the mine holds off
+
+- Problem (CodeRabbit on PR #244, confirmed here): `floors._table_cfg()` passed
+  `destruct_floor` but not `deep_floor`, while `features/beliefs.py` passes
+  both. `facts.deep_floor` falls back to `destruct_floor` when the key is
+  missing, and `floors.destruct_floor()` is `DESTRUCT_OFF` (1_000_000) while
+  `BOMB_DESTRUCT_ON` is off. `mine_holds.allowed` reads `deep_floor` whenever
+  `MINE_HOLDS_MIN_FLOOR` is 0, which is the default, so with the Mega-bomb
+  toggle off the mine holds were refused on every floor -- exactly what the
+  comment at `features/policy/mine_holds.py:33` says must not happen. That cfg
+  is what builds `state.mine_holds_allowed` on every floor check (the panel
+  branch of the floor check), so this was the field the hold worker reads, not
+  only a consistency check. A regression from the BOMB_DESTRUCT_ON work
+  earlier the same day.
+- Change: `_table_cfg()` now passes `deep_floor` too, with a comment saying
+  why both numbers are needed.
+- Not live when found: `BOMB_DESTRUCT_ON` is True, `MINE_HOLDS` is off and
+  `MINE_HOLDS_MIN_FLOOR` is 55, so three separate things had to change before
+  the bot would have behaved differently. It was a trap waiting on the
+  toggle the owner was given on the Home card, not an active fault.
+- Verified: `tests/test_destruct_switch.py` 17 OK, with two new tests -- the
+  table cfg carries both numbers and its consumer keeps its threshold with the
+  switch off, and the table cfg and the beliefs agree on both numbers with the
+  switch on and off. Both use floor 77, not 90, because a fixture where the two
+  numbers agree cannot tell the fallback from a hard-coded default (the same
+  trap the existing beliefs test documents). Mutation-checked: removing the new
+  cfg line errors exactly those two tests.
+- Open, not fixed here (CodeRabbit's other finding worth keeping, rated major,
+  in code this session does not own): `features/workflows.py note_pause_change`
+  drops the `arch_crosshairs` trigger only when its state is `"queued"`, so an
+  entry already reserved as `"running"` and waiting for the action lock
+  survives a pause. It also clears `state.arch_crosshairs_resuming`, which
+  disarms the `resuming and not until` guard in `_step_arch_crosshairs` that
+  was added for this very case. After the unpause the reserved run then finds
+  `resuming` false, `until` None and `automation_paused` false, and starts a
+  FRESH full-length crosshair window -- the bot leaves the mine for up to
+  MAX_MINUTES unasked. The in-flight case is genuinely safe
+  (`arch_crosshairs.why_stop` returns "paused" before the frame wait, after it
+  and before every tap); it is the reserved-but-not-started case that is open.
+  Needs an answer first on what the engine does with a `"running"` entry
+  removed before its run completes, which is shared trigger machinery.
+
 ### Stars: a star park no longer moves after the buff ended
 
 - Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst
@@ -608,10 +1090,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   would not have stopped the incident above:
   1. The floor actuator re-checks `floors.star_buff_active(now)` immediately
      before a `star_park` move and abandons it if the buff is gone, returning
-     "star buff ended before the move to floor N". That is the existing
-     failed-move path, so Auto is left alone, nothing is marked farmed and the
-     next tick re-decides without the buff. The check is a timestamp
-     comparison, so it costs no capture.
+     "star buff ended before the move to floor N". Nothing is marked farmed and
+     the next tick re-decides without the buff. The check is a timestamp
+     comparison, so it costs no capture. The check sits BEFORE `_remember`, so
+     an abandoned move publishes no claim at all -- see the correction below.
   2. `buff_zone.star_buff_start_detect` now clears `state.star_buff_seen_ts`
      on an ordinary (non-gap) falling edge. Without this, part 1 is a no-op
      for the 15:17:15 case: the fall edge logged the end but left the last

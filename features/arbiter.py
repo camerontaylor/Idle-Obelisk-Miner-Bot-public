@@ -97,6 +97,76 @@ def _same_slot(want, applied):
     return want == applied or (want == "early" and applied in EARLY)
 
 
+def _combo_error(message):
+    """One log line per distinct combo error, through beliefs' set."""
+    try:
+        from features import beliefs as bl
+        bl._combo_error(message)
+    except Exception:
+        pass
+
+
+def _row_uses_pulse(row):
+    if not isinstance(row, dict):
+        return False
+    if row.get("pulse") == "transmuter":
+        return True
+    return any(isinstance(step, dict) and step.get("pulse") == "transmuter"
+               for step in (row.get("steps") or ()))
+
+
+def _switching_on(strategy):
+    if isinstance(strategy, dict):
+        drones = strategy.get("drones")
+        if isinstance(drones, dict) and drones.get("switching") is False:
+            return False
+    return True
+
+
+def _suit_reason_line(d):
+    """The suit line in Decision.because, with the combo row's reason."""
+    if d.suit:
+        head = f"suit {'+'.join(d.suit)}"
+    else:
+        head = "suits left alone"
+    return (f"{head}{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); "
+            f"mine holds {'allowed' if d.mine_holds else 'blocked'}")
+
+
+def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied,
+                        table_facts=None):
+    """Set the actuated fields from one combo answer (plan 11.4)."""
+    label = combos.ROW_LABELS.get(answer.row, answer.row)
+    auto = answer.auto
+    d.bomb = auto if auto is not None else applied
+    d.bomb_because = str(answer.why or "")
+    if forced or paused:
+        d.hand = None
+    elif (_row_uses_pulse(row) and d.bomb not in (None, "transmuter")
+          and table_facts is not None and combos.pulse_stocked(table_facts)):
+        d.hand = {"bomb": "transmuter", "style": "hold"}
+    else:
+        d.hand = None
+    if forced:
+        d.suit, d.suit_urgent, d.suit_because = None, False, "Prestige: forced bomb, suits left as is"
+    elif paused:
+        d.suit, d.suit_urgent, d.suit_because = None, False, "Paused: suits left as is"
+    elif not exact:
+        d.suit, d.suit_urgent, d.suit_because = None, False, "guessed floor: suits left as is"
+    elif not _switching_on(strategy):
+        d.suit, d.suit_urgent, d.suit_because = None, False, "suit switching off: suits left as is"
+    elif answer.drones is None:
+        d.suit, d.suit_urgent, d.suit_because = None, False, f"{label}: suits left alone"
+    else:
+        d.suit = tuple(answer.drones)
+        d.suit_urgent = False
+        d.suit_because = f"{label}: {'+'.join(d.suit)} (combo row)"
+    if label:
+        d.because.append(f"combo row {answer.row}: {answer.why}")
+    elif answer.why:
+        d.because.append(str(answer.why))
+
+
 def decide(beliefs, now, claim_memory=None):
     """The whole policy for one check. Pure: reads only its arguments."""
     d = Decision()
@@ -104,6 +174,8 @@ def decide(beliefs, now, claim_memory=None):
     fb, gb = beliefs.get("floor"), beliefs.get("floor_guess")
     exact = bool(fb and fb.exact and fb.value is not None)
     floor = fb.value if exact else (gb.value if gb else None)
+    actuate = bool(_v(beliefs, "combo_actuate", False))
+    combo_paused = bool(_v(beliefs, "automation_paused", False))
     d.floor, d.floor_exact = floor, exact
     if exact:
         why.append(f"floor {floor} read ({fb.source}, {fb.age(now) or 0:.0f}s old)")
@@ -151,14 +223,17 @@ def decide(beliefs, now, claim_memory=None):
         d.suit_because = d.toggles_because = d.right_because = reason
     why.append(f"Chain {d.chain or 'left as is'} ({d.chain_because})")
     why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})")
+    suit_why_at = len(why)
     why.append(f"suit {'+'.join(d.suit) if d.suit else 'unchanged'}"
                f"{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); mine holds "
                f"{'allowed' if d.mine_holds else 'blocked'}")
     why.append(f"right toggle {d.right_toggle or 'left as is'} ({d.right_because})")
+    chain_table_answer = d.chain
 
     # Phase 3c: the bomb table is the decision. The table reads the same
     # beliefs. A table error is journaled and leaves the bomb undecided (the
     # slot keeps what is firing), never raised.
+    bomb_why_at = len(why)
     try:
         # `table_facts`, not the read floor above: rebinding it here read as
         # a floor that is really a `Facts` record (review nit under B8).
@@ -194,12 +269,69 @@ def decide(beliefs, now, claim_memory=None):
     except Exception as exc:
         d.claims, d.claim = (), None
         d.claim_error = f"{type(exc).__name__}: {exc}"
-    # PR 2 of docs/COMBO_ROWS_PLAN.md (section 11.4): the combo rows' answer
-    # beside the actuated one, after the claim is known. Journaled only: no
-    # actuated field is read from it yet. A missing belief leaves combo None;
-    # a failure is recorded without touching the other fields.
+    # PR 3 of docs/COMBO_ROWS_PLAN.md (section 11.4): with COMBO_ROWS_ACTUATE
+    # on the combo rows decide the bomb, the hand and the suits. The old
+    # answers above stay for the reverse shadow and are restored on any row
+    # or table failure for this check (actuated False, one log per distinct
+    # error). With the switch off the combo answer is journaled only.
     rows_belief = beliefs.get("combo_rows")
-    if rows_belief is not None:
+    if actuate:
+        because_len = len(d.because)
+        old_fields = (d.bomb, d.bomb_because, d.hand, d.suit, d.suit_urgent,
+                      d.suit_because, d.chain, because_len)
+        try:
+            if rows_belief is None:
+                raise RuntimeError("no combo_rows belief for this check")
+            rows = rows_belief.value
+            if not isinstance(rows, dict):
+                raise ValueError("combo_rows belief is not an object")
+            if table_facts is None:
+                raise RuntimeError("table facts unavailable")
+            answer = combos.decide(
+                table_facts, d.claim, rows, _v(beliefs, "forced"),
+                combo_paused)
+            combo = asdict(answer)
+            row = rows.get(answer.row) if answer.row is not None else None
+            combo["row_value"] = copy.deepcopy(row) if row is not None else None
+            combo["actuated"] = True
+            strategy_value = _v(beliefs, "strategy")
+            _apply_combo_fields(d, answer, row, strategy_value, exact,
+                                bool(_v(beliefs, "forced")), combo_paused, applied,
+                                table_facts=table_facts)
+            # While a row is in charge its reason replaces the retired bomb
+            # table's lines (the table answer, the hand and the old
+            # inverted-hold Chain pause), and the suit line above the bomb
+            # lines is replaced by the row's suit reason; the floor, Chain and
+            # drone pause lines stay.
+            d.because[bomb_why_at:] = d.because[because_len:]
+            d.because[suit_why_at] = _suit_reason_line(d)
+            # The Chain table's answer stands (rows have no inverted hold):
+            # undo a legacy inverted hand's pause from the old answer above.
+            d.chain = chain_table_answer
+            d.combo = combo
+        except Exception as exc:
+            message = f"{type(exc).__name__}: {exc}"
+            _combo_error(f"[COMBO] decision unavailable: {message}")
+            # Recompute the whole old answer with the switch off on a copy of
+            # the beliefs: the fields above were computed with it on, so they
+            # can differ from the switch-off answer (vein spend and excess
+            # rules). The off belief makes this recursion stop after one call.
+            try:
+                from features.beliefs import Belief
+                off_beliefs = dict(beliefs)
+                current = beliefs.get("combo_actuate")
+                off_beliefs["combo_actuate"] = Belief(
+                    False, "combo row failure fallback",
+                    getattr(current, "ts", None), bool(getattr(current, "exact", True)))
+                fallback = decide(off_beliefs, now, claim_memory)
+                fallback.combo = {"error": message, "actuated": False}
+                return fallback
+            except Exception:
+                (d.bomb, d.bomb_because, d.hand, d.suit, d.suit_urgent,
+                 d.suit_because, d.chain, because_len) = old_fields
+                del d.because[because_len:]
+                d.combo = {"error": message, "actuated": False}
+    elif rows_belief is not None:
         try:
             rows = rows_belief.value
             if not isinstance(rows, dict):
@@ -208,14 +340,14 @@ def decide(beliefs, now, claim_memory=None):
                 raise RuntimeError("table facts unavailable")
             answer = combos.decide(
                 table_facts, d.claim, rows, _v(beliefs, "forced"),
-                bool(_v(beliefs, "automation_paused", False)))
+                combo_paused)
             combo = asdict(answer)
             row = rows.get(answer.row) if answer.row is not None else None
             combo["row_value"] = copy.deepcopy(row) if row is not None else None
             combo["actuated"] = False
             d.combo = combo
         except Exception as exc:
-            d.combo = {"error": f"{type(exc).__name__}: {exc}"}
+            d.combo = {"error": f"{type(exc).__name__}: {exc}", "actuated": False}
     return d
 
 

@@ -200,6 +200,12 @@ hand edit). `GET /api/config/pending` compares the file with the settings
 module and lists what a restart would change. `POST /api/config/settings`
 (whole document, nothing applied) is unchanged for scripts.
 
+The live Tuning switch `COMBO_ROWS_ACTUATE` (default off) is read at call time
+by the arbiter and `/api/combos`: turning it on or off changes which
+bomb/pulse/suit rules and card controls apply at the next check without a
+restart. Stored combo rows and saved combos stay in the strategy store either
+way; card writes are refused with 409 while the switch is off.
+
 ## Configuration Protection
 
 `config/validation.py` validates API input and loaded local settings: object
