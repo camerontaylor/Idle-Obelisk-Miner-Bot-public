@@ -11,6 +11,240 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 2 review follow-up: combo ordering, guessed covers and replay unknown stock
+
+- Problem: the next PR 2 review found the Veinmorpher floor check behind an
+  unknown stock, guessed-floor covers too loose for wrong auto and pulse
+  answers, the arbiter's forced and paused arguments untested, the unknown
+  stock rule unexplained in replay, the `target_veins` probe below the old
+  table's band, and Mega/Infinity old hold and tie picks rejected.
+- Change (commit `0ef4fc45`, branch `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: the Veinmorpher below the last vein floor
+    backs up even when its count is unknown; no known backup keeps applied.
+  - `features/policy/combo_diffs.py`: guessed auto needs the resolved bomb or
+    the rules' backup, guessed pulse needs Transmuter in every step; new
+    `unknown_stock` covers only rule 3's keep-applied answer; naming calls
+    `bomb_policy.pick_destruct` for the old hold and tie order.
+  - `features/policy/combos_legacy.py`: the `target_veins` probe gets at
+    least the resolved cfg band, below the bomb's excess; other rows keep
+    their counts.
+  - Tests: `test_combos`, `test_combo_shadow`, `test_combos_grid` (grid
+    guessed-floor mutations for both fields), `test_arbiter`,
+    `test_arbiter_cutover`, `test_strategy_replay`; `docs/COMBO_ROWS_PLAN.md`
+    lists the unknown-stock expected difference.
+- Verified: 82 tests in `test_combos` and `test_arbiter`; 66 in
+  `test_combo_shadow` and `test_strategy_replay`; 43 in `test_combos_grid` and
+  `test_arbiter_cutover`, all OK. Temporary arbiter mutations (`forced=None`,
+  `paused=False`) failed the new test as expected and were restored. Replay
+  on the refreshed live journal with `--settings`: 572 records, 460 compared,
+  453 equal, 2 differences (both expected: `unknown_stock, guessed` and
+  `guessed`), 112 older build, 5 slot lag, 0 errors, clicks compared 460, no
+  unexpected difference.
+- Not verified: nothing was run on the device or in the game; no push.
+
+### Pulse clicks go out when the floor is in doubt (combo rows)
+
+- Owner 2026-12-27: "Do send pulse clicks if in doubt. (These are not considered
+  harmful.)" A row whose clicks depend on the floor answered 0 clicks on a
+  guessed floor; it now answers the most clicks any step names, while the pulse
+  is on (`combos.resolve`, `combo_diffs.guessed_covers`, plan section 3 rule 4).
+  Still shadow only.
+- Verified: `test_combos`, `test_combo_shadow`, `test_combos_grid`; the replay of
+  717 journal records has no unexpected difference (491 compared, 468 equal).
+
+### PR 2 review follow-up: combo rules, predicates, replay and journal
+
+- Problem: the second PR 2 review found the backup and unknown-count rules
+  incomplete, expected-difference predicates too broad, replay click
+  comparison missing, journal rotation dropping carried rows, and no journal
+  copy of the click settings. Point 11 of the follow-up is the journaled
+  click settings.
+- Change (commits `abf5080b`, `00976bf7`, `80bb454d`, `cb63a9f6`, branch
+  `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: rule 1 never keeps an empty bomb when another
+    has charges, keeps the applied fullest-group backup until empty or a
+    bomb ranked before it is usable, fires the most-charged bomb when nothing
+    is usable (all-empty keeps applied), and excludes Veinmorpher from every
+    backup below the last vein floor except `target_veins`; rule 2's unknown
+    counts keep the applied bomb (also fixed the top docstring).
+  - `features/policy/combo_diffs.py`: every predicate now requires the row's
+    resolved bomb and suits; naming checks old counts and stock; guessed
+    floors cover suits even when every step names the same suits; suits are
+    `None` only when the row says leave.
+  - `tools/strategy_replay.py`: compares clicks from `--settings` or the
+    record's own click settings, reports records with neither as not
+    compared, makes `older_build` a JSON-safe list, and reports invalid click
+    settings as errors. `--combos --json` works with old records.
+  - `features/arbiter.py`: `write_journal` returns success; carried
+    `claim_memory` and `combo_rows` are rewritten after rotation; failed
+    writes do not advance the checkpoints; every record's `settings` now
+    carries `TRANSMUTE_HOLD_CLICKS` and `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`.
+  - `features/policy/combos_legacy.py` and `tests/test_combos_grid.py`:
+    `legacy_cfg` uses the shared Default Delve hold; parity test against
+    `config_belief`; forced and paused tests; ~25,000-charge stock fixture
+    with `BOMB_EXCESS` 10,000.
+  - `docs/PROJECT_CONTEXT.md`: combo rows modules and shadow behavior added.
+- Verified: `tests.test_combos` (58), `tests.test_combo_shadow` (39),
+  `tests.test_combos_grid` (8), plus `tests.test_strategy_replay`,
+  `tests.test_arbiter`, `tests.test_arbiter_cutover`,
+  `tests.test_policy_journal`, `tests.test_policy_activities`,
+  `tests.test_floor_actuator`, `tests.test_prestige_safety`,
+  `tests.test_policy_buy`, `tests.test_policy_prestige` and
+  `tests.test_policy_facts`: all OK. Replay on the three old 16:22 journal
+  copies with `--settings`: 622 records, 396 compared, 350 equal, 40
+  expected differences, 0 unexpected, 226 older build, 6 slot lag, clicks
+  compared for 396, 0 errors. Fresh 17:24 copy: 717 records, 491 compared,
+  434 equal, 50 expected differences, 0 unexpected, 226 older build, 7 slot
+  lag, clicks compared for 491, 0 errors. Fresh copy with `combo_rows` and
+  no `--settings`: 717 records, carried=713/recorded=4, 16 expected
+  differences, 0 unexpected, clicks reported not compared for 491 (old
+  records have no click settings).
+- Not verified: nothing was run on the device or in the game; live journals
+  gain the click settings only after the next bot restart; no push.
+### PR 2 follow-up: rules-versus-rows replay and predicate scoping
+
+- Problem: the combo replay trusted the recorded decision, observed slot and
+  suit table, so decisions made by an older live build and slots that had not
+  changed yet looked like combo differences. The expected predicates could
+  also clear every differing field, hiding an unrelated bomb or pulse, and a
+  journaled row was labelled `record` rather than `recorded`.
+- Change (commit `6dad1904`, branch `feat/combo-2-shadow`):
+  - `tools/strategy_replay.py`: `replay_combo_one` now recomputes the old rules
+    with `autofire.judge`/`autofire.hand` and the old suit table on the
+    decision bomb (switching on), instead of using the recorded decision or
+    observed slot. A recorded decision that differs from today's rules is
+    counted apart as `older_build` (grouped by bomb and hand change); when
+    rules and rows agree but the observed slot differs it is counted as
+    `slot_not_yet` in one line. Details are labelled `rules`/`rows` with
+    `rules_why`; rows journaled in the record have source `recorded` and
+    carry forward as before.
+  - `features/policy/combo_diffs.py`: each predicate covers only the fields it
+    explains. `naming` covers auto; the drone predicates cover drones;
+    `prestige_star_19_21` and `target_star` cover auto and drones;
+    `vein_spend_claim` requires old activity `vein_spend`, claim `climb` and
+    old auto `veinmorph`, and covers auto and drones. Nothing is cleared
+    wholesale.
+  - `tests/test_combo_shadow.py`: tests for older-build grouping, slot lag,
+    fresh journaled rows on the CLI, and predicates leaving unrelated bomb or
+    pulse differences unexplained.
+- Verified: `tests.test_combo_shadow` (29, 2.103 s), `tests.test_combos` (53,
+  0.015 s), `tests.test_combos_grid` (6, 12.053 s), `tests.test_strategy_replay`
+  (21, 0.251 s), `tests.test_arbiter` (22, 2.970 s),
+  `tests.test_arbiter_cutover` (33, 6.601 s), `tests.test_policy_journal` (7,
+  2.011 s), `tests.test_policy_activities` (62, 0.303 s),
+  `tests.test_floor_actuator` (40, 0.382 s), `tests.test_prestige_safety`
+  (35, 1.327 s); 308 tests, all OK. Same replay command on the three 16:22
+  journal copies: 622 records (compared 396; equal 374; differences 16;
+  older build 226; slot lag 6; errors 0), 16 expected differences in 4 groups
+  (7 mega -> plenty, 4 infinity -> plenty, 3 off -> plenty + pulse, 2 pulse
+  only, all `guessed`), no unexpected. Older-build groups: 153 veinmorph ->
+  plenty, 40 mega -> plenty, 17 infinity -> plenty, 16 off -> plenty + hand.
+  Fresh Saturn copy (17:24): 717 records, 16 expected `guessed` differences,
+  226 older build, 7 slot lag, 0 errors. A fresh copied journal given
+  top-level `combo_rows` on each row change (4 writes) replays with
+  `carried=713, recorded=4` and the same 16 expected differences.
+- Not verified: the live journal still has no `combo_rows` or `combo` keys
+  (live bot not restarted on this branch); a real tomorrow journal with rows
+  journaled, and no live game run. Nothing was pushed.
+### PR 2 follow-up: replay derives rows from each record and the pulse waits for stock
+
+- Problem: after merging PR 1, the owner's live replay still showed stale
+  fallback rows for records that did not journal `combo_rows`, and the 11:56:07
+  record pulsed the Transmuter with an unknown count. The `--settings` file
+  could also override a record's own cfg and strategy.
+- Change (commits `6cc25bf7` merge of `feat/combo-1-remove`, `366ca58b`,
+  `f12430bc`, branch `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: rule 5 now keeps the pulse off while the
+    Transmuter count is unknown, below `stocks.start` without a running hold,
+    or zero, using `hold_bands.stocked`; `extra` is zero whenever the pulse is
+    off. `names_destruct` and its test are gone (Mega and Infinity have left
+    the bomb rotation).
+  - `features/policy/combos_legacy.py`: `rows_from_cfg(cfg, store, preset,
+    settings=None)` builds from an already-resolved legacy cfg;
+    `rows_from_legacy` derives the cfg and calls it; `settings` now supplies
+    only the click fields.
+  - `tools/strategy_replay.py`: rows journaled in a record are used as is;
+    a record without them derives rows from its own cfg belief and strategy
+    with `rows_from_cfg`, cached on preset, cfg, strategy store and click
+    values. `--settings` fills only click fields a record does not hold. The
+    replay prefers the journaled claim and old decision activity, and prints
+    differences grouped by kind with count, expected flag, predicates, floor
+    range, first and last time and one example (`--verbose` lists individual
+    unexpected records).
+  - `features/policy/combo_diffs.py`: `guessed` also covers a static row pulse
+    and guard 1's kept auto on a guessed floor; `unknown_slot` covers the old
+    suit rows requiring an exact known slot while the rows do not read it.
+- Verified: `tests.test_combo_shadow`, `tests.test_combos`,
+  `tests.test_combos_grid`, `tests.test_strategy_replay` (102 tests, 12.184 s);
+  `tests.test_arbiter`, `tests.test_arbiter_cutover`, `tests.test_policy_journal`,
+  `tests.test_policy_activities` (124 tests, 6.817 s); `tests.test_floor_actuator`,
+  `tests.test_prestige_safety` (75 tests, 0.924 s); all OK. Real replay of the
+  live day (622 records): 331 equal, 291 differences, 0 errors,
+  `rows_sources derived=622`, 137 expected differences in 12 groups and 154
+  unexpected in 6 groups. All 154 unexpected records have `saving` set to an
+  armed target: 149 left the old slot on Veinmorph before the 14:22 deployment
+  of `4ca7c42e` (including the 13:30 stale-slot record after Floor Select was
+  left open and 9 records with HUD skips), and 5 left it off after a failed
+  action (`Auto button not found` 4, `skip (mine HUD not visible)` 1). The 137
+  expected differences are 91 `vein_spend_claim`, 53 `unknown_slot` (10 of
+  those overlapping) and 3 `guessed` (2 pulse, 1 guard-1 auto). `combo_rows_belief`
+  timing: median 54.51 ms uncached, 0.361 ms cached (15 runs). Bytes on the
+  live records (compact journal encoding): 329.4 B per combo copy, 658.8 B per
+  record for `decision.combo` plus top-level `combo`; 3 `combo_rows` writes
+  averaging 618 B (about 3.0 B/record amortized).
+- Not verified: a live hour after the new follow-up; nothing was pushed.
+### PR 2: the combo rows are journaled beside the actuated decision (shadow)
+
+- Problem: `docs/COMBO_ROWS_PLAN.md` PR 2 keeps the bot's behaviour unchanged
+  while it builds the combo-row shadow: a live hour must compare the rows with
+  what the old table actually did, without changing the bomb, hand or suits.
+- Change (commits `152788f1`, `5a0b5977`, branch `feat/combo-2-shadow`):
+  - `features/policy/combos_legacy.py`: the leftover Grainbow/farm-pulse
+    settings are gone and `SETTING_NAMES` names the 26 settings the legacy
+    rows read.
+  - `features/beliefs.py`: `combo_rows_belief()` builds `rows_from_legacy`
+    for the active preset from the live settings and strategy overrides,
+    cached on the preset, its overrides and the frozen settings values.
+    An error logs one `[COMBO] rows unavailable` line per message and gives
+    no belief, never raises; `snapshot()` adds `combo_rows` when present.
+  - `features/arbiter.py`: `Decision.combo` carries the `combos.decide`
+    answer plus `row_value` (the whole row, deep-copied) and `actuated`
+    False; a combo error is `{"error": "Type: msg"}` and leaves every
+    other field alone. The journal writes `record["combo"]` and the rows
+    as top-level `combo_rows` only when they change (removed from `beliefs`).
+  - `features/floors.py`: `_decide_bomb` passes the floor claim memory
+    (`activities.memory()`) into `arbiter.decide`, like the floor step.
+  - `features/policy/combo_diffs.py`: the grid test's expected-difference
+    predicates moved to one shared classifier, with the new plan entries:
+    Mega/Infinity by name and the old Starburst suits while moving between
+    star floors (`star_while_moving`).
+  - `tools/strategy_replay.py`: `--combos` replays `exp_autofire` records
+    using `combo_rows` from the record, carried forward, or
+    `rows_from_legacy` on `--settings FILE` (a `user_settings.json`-shaped
+    file, flattened). It compares bomb, journaled hand pulse and suits
+    (the journaled suit table, or the old suit table with switching on),
+    classifies differences with `combo_diffs`, prints every unexpected one
+    with both reasons and exits 1 when any is left; 0/1 differ as expected.
+- Verified: `tests.test_combo_shadow` (new, 16 tests), `tests.test_combos`,
+  `tests.test_combos_grid`, `tests.test_arbiter`,
+  `tests.test_arbiter_cutover`, `tests.test_policy_journal`,
+  `tests.test_strategy_replay`, `tests.test_policy_activities`,
+  `tests.test_prestige_safety`; at that point `test_floor_actuator` had one
+  failure (`CLAIM_LEGACY_OWNER` still listed `rainbow` after PR 1 removed it
+  from `ACTIVITY_ORDER`), fixed by the PR 1 merge above. This run is
+  superseded by the follow-up entry above. `combo_rows_belief` timing:
+  59.2 ms uncached, 0.285 ms cached per check. Real replay of the live day
+  (`decisions.jsonl.2`, `.1`, `decisions.jsonl`, 622 records): 244 equal,
+  378 differences, 0 errors, exit 1; the differences are grouped in the
+  handoff report and are explained by the old live armed-target rule before
+  its 14:22 deployment, the `BOMB_DESTRUCT_FLOOR` 60 -> 90 change, the old
+  suits leaving the slot unknown, and the 15:08 / 15:48 `drones.protocol`
+  changes. Bytes added: 680.5 per record for `combo` (340.2 in each of
+  `decision.combo` and top-level `combo`), 643 per `combo_rows` change
+  (0 when unchanged).
+- Not verified: one live hour with the new journal fields; no PR was opened
+  and nothing was pushed (per the task).
+
 ### `tap`'s anchor must match in colour: a look-alike row can no longer stand in for the framed one
 
 - Problem: `tap`'s anchor path accepted a match whose grey shape fits but which
