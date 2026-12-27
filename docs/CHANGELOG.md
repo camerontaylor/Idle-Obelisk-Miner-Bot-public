@@ -11,6 +11,53 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 2 follow-up: replay derives rows from each record and the pulse waits for stock
+
+- Problem: after merging PR 1, the owner's live replay still showed stale
+  fallback rows for records that did not journal `combo_rows`, and the 11:56:07
+  record pulsed the Transmuter with an unknown count. The `--settings` file
+  could also override a record's own cfg and strategy.
+- Change (commits `6cc25bf7` merge of `feat/combo-1-remove`, `366ca58b`,
+  `f12430bc`, branch `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: rule 5 now keeps the pulse off while the
+    Transmuter count is unknown, below `stocks.start` without a running hold,
+    or zero, using `hold_bands.stocked`; `extra` is zero whenever the pulse is
+    off. `names_destruct` and its test are gone (Mega and Infinity have left
+    the bomb rotation).
+  - `features/policy/combos_legacy.py`: `rows_from_cfg(cfg, store, preset,
+    settings=None)` builds from an already-resolved legacy cfg;
+    `rows_from_legacy` derives the cfg and calls it; `settings` now supplies
+    only the click fields.
+  - `tools/strategy_replay.py`: rows journaled in a record are used as is;
+    a record without them derives rows from its own cfg belief and strategy
+    with `rows_from_cfg`, cached on preset, cfg, strategy store and click
+    values. `--settings` fills only click fields a record does not hold. The
+    replay prefers the journaled claim and old decision activity, and prints
+    differences grouped by kind with count, expected flag, predicates, floor
+    range, first and last time and one example (`--verbose` lists individual
+    unexpected records).
+  - `features/policy/combo_diffs.py`: `guessed` also covers a static row pulse
+    and guard 1's kept auto on a guessed floor; `unknown_slot` covers the old
+    suit rows requiring an exact known slot while the rows do not read it.
+- Verified: `tests.test_combo_shadow`, `tests.test_combos`,
+  `tests.test_combos_grid`, `tests.test_strategy_replay` (102 tests, 12.184 s);
+  `tests.test_arbiter`, `tests.test_arbiter_cutover`, `tests.test_policy_journal`,
+  `tests.test_policy_activities` (124 tests, 6.817 s); `tests.test_floor_actuator`,
+  `tests.test_prestige_safety` (75 tests, 0.924 s); all OK. Real replay of the
+  live day (622 records): 331 equal, 291 differences, 0 errors,
+  `rows_sources derived=622`, 137 expected differences in 12 groups and 154
+  unexpected in 6 groups. All 154 unexpected records have `saving` set to an
+  armed target: 149 left the old slot on Veinmorph before the 14:22 deployment
+  of `4ca7c42e` (including the 13:30 stale-slot record after Floor Select was
+  left open and 9 records with HUD skips), and 5 left it off after a failed
+  action (`Auto button not found` 4, `skip (mine HUD not visible)` 1). The 137
+  expected differences are 91 `vein_spend_claim`, 53 `unknown_slot` (10 of
+  those overlapping) and 3 `guessed` (2 pulse, 1 guard-1 auto). `combo_rows_belief`
+  timing: median 54.51 ms uncached, 0.361 ms cached (15 runs). Bytes on the
+  live records (compact journal encoding): 329.4 B per combo copy, 658.8 B per
+  record for `decision.combo` plus top-level `combo`; 3 `combo_rows` writes
+  averaging 618 B (about 3.0 B/record amortized).
+- Not verified: a live hour after the new follow-up; nothing was pushed.
 ### PR 2: the combo rows are journaled beside the actuated decision (shadow)
 
 - Problem: `docs/COMBO_ROWS_PLAN.md` PR 2 keeps the bot's behaviour unchanged
@@ -47,9 +94,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_combos_grid`, `tests.test_arbiter`,
   `tests.test_arbiter_cutover`, `tests.test_policy_journal`,
   `tests.test_strategy_replay`, `tests.test_policy_activities`,
-  `tests.test_prestige_safety`; `test_floor_actuator` has one pre-existing
-  failure already on HEAD (`CLAIM_LEGACY_OWNER` still lists `rainbow` after
-  PR 1 removed it from `ACTIVITY_ORDER`). `combo_rows_belief` timing:
+  `tests.test_prestige_safety`; at that point `test_floor_actuator` had one
+  failure (`CLAIM_LEGACY_OWNER` still listed `rainbow` after PR 1 removed it
+  from `ACTIVITY_ORDER`), fixed by the PR 1 merge above. This run is
+  superseded by the follow-up entry above. `combo_rows_belief` timing:
   59.2 ms uncached, 0.285 ms cached per check. Real replay of the live day
   (`decisions.jsonl.2`, `.1`, `decisions.jsonl`, 622 records): 244 equal,
   378 differences, 0 errors, exit 1; the differences are grouped in the
