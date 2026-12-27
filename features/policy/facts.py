@@ -96,6 +96,21 @@ def _fresh(beliefs, key):
     return b.value if b is not None and b.exact else None
 
 
+def combo_actuate_on(beliefs=None):
+    """COMBO_ROWS_ACTUATE for this check, from the snapshot belief when it
+    carries one else the live setting. While on, the vein_spend miner and
+    bomb claims are retired (PR 3 of docs/COMBO_ROWS_PLAN.md)."""
+    b = (beliefs or {}).get("combo_actuate")
+    if b is not None:
+        return bool(b.value)
+    try:
+        from features.policy import strategy
+        return bool(strategy.combo_rows_actuate())
+    except Exception:
+        from config import settings as s
+        return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
+
+
 def strategy_view(strategy):
     """The strategy as a plain dict, from a dict, a Strategy record or None."""
     if strategy is None:
@@ -223,6 +238,9 @@ class Facts:
     # Owner 2026-12-20: the floor claim has floor Auto on (climbing) or delves:
     # the drones run. Set only by the live floor check (features/floors.py).
     auto_floor: bool = False
+    # PR 3 (docs/COMBO_ROWS_PLAN.md): COMBO_ROWS_ACTUATE for this check. On,
+    # the old vein_spend miner and bomb claims are retired.
+    combo_actuate: bool = False
 
     @property
     def prestige(self):
@@ -461,11 +479,12 @@ def _claims(beliefs, strategy, cfg, forced, levels):
     vein_excess = cfg.get("vein_excess")
     if vein_excess is None:
         vein_excess = levels.get("veinmorph") == EXCESS
-    if vein_excess and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
+    if (vein_excess and not combo_actuate_on(beliefs)
+            and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
             and "star_park" not in out and "star_follow" not in out \
             and not _plenty_first_claims(strategy, cfg, levels, _exact_claim_floor(beliefs),
                                          _fresh(beliefs, "bombs.plenty"),
-                                         str(_v(beliefs, "saving", "") or "")):
+                                         str(_v(beliefs, "saving", "") or ""))):
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
         # pre-empts the next contract hold and does not fire inside one
         # (owner c), so `delve` below is skipped while it is in excess.
@@ -517,13 +536,14 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         target_veins=bool(_v(beliefs, "target_veins", "")),
         target_ore=bool(_v(beliefs, "target_ore", False)),
         hold_running=bool(_v(beliefs, "hold_running", False)),
-        pulse_bomb=_v(beliefs, "hold_pulse"))
+        pulse_bomb=_v(beliefs, "hold_pulse"),
+        combo_actuate=combo_actuate_on(beliefs))
 
 
 def live(floor=None, exact=False, applied=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
          plenty_firing=None, activity="climb", away=False, hold_mode="off",
-         pulse_bomb=None, parked=False, auto_floor=False):
+         pulse_bomb=None, parked=False, auto_floor=False, combo_actuate=False):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/actuators/floor.py, features/floors.py).
     The auto-fire table keeps `build()`; this factory is for actuators that
@@ -544,7 +564,8 @@ def live(floor=None, exact=False, applied=None, strategy=None, cfg=None,
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
         target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),
         away=bool(away), hold_mode=str(hold_mode or "off"), pulse_bomb=pulse_bomb,
-        parked=bool(parked), auto_floor=bool(auto_floor))
+        parked=bool(parked), auto_floor=bool(auto_floor),
+        combo_actuate=bool(combo_actuate))
 
 
 def bomb_entries(value):

@@ -1,5 +1,13 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-27 (combo rows):** with the live Tuning switch
+> `COMBO_ROWS_ACTUATE` on, the four combo rows
+> ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md); Home "Bombs & drones" card)
+> decide the suit pair for the row in charge and this protocol is not used.
+> With the switch off (the repo default) the protocol remains in charge; the
+> Strategy card shows its `drones.protocol` field only while the switch is
+> off.
+
 > **Update 2026-12-27 (owner):** new protocol `el_bear_void`: `el_bear_plus`
 > with Void instead of Frogger in the `always` row, for the Pinnacle ore card
 > challenge.

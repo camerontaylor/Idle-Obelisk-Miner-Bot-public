@@ -103,6 +103,19 @@ SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker",
          "starburst", "elixir", "void", "angler", "prism",
          "minotaur")
 SUIT_CHOICES = ("off",) + SUITS
+SUIT_LABELS = {
+    "bombbear": "Bomb Bear",
+    "chain": "Chain Bomber",
+    "midas": "Midas",
+    "frogger": "Frogger",
+    "veinseeker": "Veinseeker",
+    "starburst": "Starburst",
+    "elixir": "Elixir",
+    "void": "Void",
+    "angler": "Angler",
+    "prism": "Prism",
+    "minotaur": "Minotaur",
+}
 MAX_SUITS = 3   # suits worn at once: the third drone (skill "Three's A Crowd", owner 2026-12-22)
 
 # Drone suit protocols (phase 4d, docs/DRONE_SUIT_PROTOCOL.md section 2). A
@@ -717,8 +730,10 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # settings once, then writes the current version (2 added the Chain and Drones
 # rows, 3 added drones.pause_below_floor, 4 replaces drones.suit /
 # drones.plenty_suit / drones.chain_restore with drones.protocol and its pair
-# rows). The old keys stay in the settings file until phase 6.
-STORE_VERSION = 4
+# rows, 5 adds the combo rows, their previous values and the saved combos:
+# `rows`, `rows_previous` and `saved_combos`). The old keys stay in the
+# settings file until phase 6.
+STORE_VERSION = 5
 
 
 def preset(name):
@@ -887,11 +902,128 @@ def check_field(key, value):
     return _bad(field, value)
 
 
+def _combo_model():
+    """The combo rows model, imported late so the policy table can import this
+    module at load time without a cycle."""
+    from features.policy import combos
+    return combos
+
+
+def _validated_combo_rows(value, key, warnings, strict):
+    """One `rows` or `rows_previous` map: {preset: {row: value}}.
+
+    A value that is not an object reads as absent (None). An object keeps
+    its key even when every entry is dropped: a broken row inside counts as
+    the rows having been set up (docs/COMBO_ROWS_PLAN.md section 11.2)."""
+    path = f"strategy.{key}"
+    model = _combo_model()
+    if not isinstance(value, dict):
+        message = f"{path}: expected an object"
+        if strict:
+            raise ValueError(message)
+        warnings.append(message + "; dropped")
+        return None
+    clean = {}
+    for preset_name, row_map in value.items():
+        preset_path = f"{path}.{preset_name}"
+        if preset_name not in PRESETS:
+            if strict:
+                raise ValueError(f"{preset_path}: unknown preset")
+            warnings.append(f"{preset_path}: unknown preset dropped")
+            continue
+        if not isinstance(row_map, dict):
+            message = f"{preset_path}: expected an object"
+            if strict:
+                raise ValueError(message)
+            warnings.append(message + "; dropped")
+            continue
+        kept = {}
+        for row_id, item in row_map.items():
+            row_path = f"{preset_path}.{row_id}"
+            if row_id not in model.ROWS:
+                if strict:
+                    raise ValueError(f"{row_path}: unknown row")
+                warnings.append(f"{row_path}: unknown row dropped")
+                continue
+            try:
+                kept[row_id] = model.validate_row(item)
+            except ValueError as exc:
+                if strict:
+                    raise ValueError(f"{row_path}: {exc}") from exc
+                warnings.append(f"{row_path}: {exc} (dropped)")
+        if kept:
+            clean[preset_name] = kept
+    return clean
+
+
+def _validated_saved_combos(value, warnings, strict):
+    """The saved combos: [{name, value}] in their display order."""
+    path = "strategy.saved_combos"
+    model = _combo_model()
+    if not isinstance(value, list):
+        message = f"{path}: expected a list"
+        if strict:
+            raise ValueError(message)
+        warnings.append(message + "; dropped")
+        return None
+    clean = []
+    seen = set()
+    full_warned = False
+    for index, item in enumerate(value):
+        item_path = f"{path}[{index}]"
+        if not isinstance(item, dict):
+            message = f"{item_path}: expected an object"
+            if strict:
+                raise ValueError(message)
+            warnings.append(message + "; dropped")
+            continue
+        extra = set(item) - {"name", "value"}
+        if extra:
+            message = f"{item_path}: unknown field {sorted(extra)[0]}"
+            if strict:
+                raise ValueError(message)
+            warnings.append(message + "; dropped")
+            continue
+        try:
+            name = model.clean_name(item.get("name"))
+        except ValueError as exc:
+            message = f"{item_path}.name: {exc}"
+            if strict:
+                raise ValueError(message)
+            warnings.append(message + "; dropped")
+            continue
+        if name in seen:
+            message = f"{item_path}.name: duplicate name {name!r}"
+            if strict:
+                raise ValueError(message)
+            warnings.append(message + "; dropped")
+            continue
+        try:
+            value_row = model.validate_row(item.get("value"))
+        except ValueError as exc:
+            if strict:
+                raise ValueError(f"{item_path}.value: {exc}") from exc
+            warnings.append(f"{item_path}: {exc} (dropped)")
+            continue
+        if len(clean) >= model.MAX_SAVED:
+            message = f"{path}: at most {model.MAX_SAVED} saved combos"
+            if strict:
+                raise ValueError(message)
+            if not full_warned:
+                warnings.append(message + "; the rest dropped")
+                full_warned = True
+            continue
+        seen.add(name)
+        clean.append({"name": name, "value": value_row})
+    return clean or None
+
+
 def validate_section(value):
     """Strict validation for the API: returns the cleaned section or raises."""
     if not isinstance(value, dict):
         raise ValueError("strategy: expected object")
-    unknown = set(value) - {"active", "overrides", "version"}
+    unknown = set(value) - {"active", "overrides", "version",
+                            "rows", "rows_previous", "saved_combos"}
     if unknown:
         raise ValueError(f"strategy: unknown field {sorted(unknown)[0]}")
     active = value.get("active")
@@ -927,6 +1059,15 @@ def validate_section(value):
             else:
                 kept[key] = check_field(key, item)
         clean["overrides"][preset_name] = kept
+    for key in ("rows", "rows_previous"):
+        if key in value:
+            rows_clean = _validated_combo_rows(value[key], key, [], strict=True)
+            if rows_clean is not None and (key == "rows" or rows_clean):
+                clean[key] = rows_clean
+    if "saved_combos" in value:
+        saved_clean = _validated_saved_combos(value["saved_combos"], [], strict=True)
+        if saved_clean:
+            clean["saved_combos"] = saved_clean
     return clean
 
 
@@ -938,7 +1079,8 @@ def normalize_section(value):
     warnings = []
     if not isinstance(value, dict):
         return dict(EMPTY_SECTION), ["strategy: expected an object; using deep with prestige never"]
-    unknown = set(value) - {"active", "overrides", "version"}
+    unknown = set(value) - {"active", "overrides", "version",
+                            "rows", "rows_previous", "saved_combos"}
     for key in sorted(unknown):
         warnings.append(f"strategy.{key}: unknown field dropped")
     version = value.get("version")
@@ -1020,6 +1162,15 @@ def normalize_section(value):
             clean["overrides"][preset_name] = kept
     for preset_name in sorted(invalid_threshold):
         clean["overrides"].setdefault(preset_name, {})["prestige.rule"] = "never"
+    for key in ("rows", "rows_previous"):
+        if key in value:
+            rows_clean = _validated_combo_rows(value[key], key, warnings, strict=False)
+            if rows_clean is not None and (key == "rows" or rows_clean):
+                clean[key] = rows_clean
+    if "saved_combos" in value:
+        saved_clean = _validated_saved_combos(value["saved_combos"], warnings, strict=False)
+        if saved_clean:
+            clean["saved_combos"] = saved_clean
     if force_never:
         # An explicit never wins over any marker (resolve() applies the same
         # order), so the fallback and a malformed store cannot arm prestige

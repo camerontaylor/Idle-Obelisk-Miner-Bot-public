@@ -772,7 +772,7 @@ class MigrationTest(StoreTestCase):
                                      "drones.chain_restore": "on"}}}})
         strategy.ensure_store()
         saved = self.saved()["strategy"]
-        self.assertEqual(saved["version"], 4)
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
         self.assertEqual(saved["overrides"]["deep"], {"drones.protocol": "off"})
         self.assertEqual(saved["overrides"]["leveling"], {"drones.protocol": "stars_gold"})
         self.assertEqual(strategy.current().drones.protocol, "off")

@@ -163,6 +163,12 @@ verified or dropped.
 
 ### Automated and verified live
 
+With the live Tuning switch `COMBO_ROWS_ACTUATE` on (default off), the four
+combo rows on the Home "Bombs & drones" card decide the auto-fire bomb, the
+Transmuter pulse, clicks and the drone suits for each situation, and the old
+bomb/suit rules in this table apply only while it is off (see
+[COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)).
+
 | Workflow / feature | Interval | What it does | Verified |
 | --- | --- | --- | --- |
 | `craft_and_buy` | 300 s (60 s until 2026-12-03) | Craft pin (or Menu -> Craft when not pinned) -> **Craft All** (tap twice: arm, confirm) -> (only with settings `CRAFT_BUY_UPGRADES` on, default on; owner 2026-12-08: off for a challenge run, the workflow then only crafts) Upgrades pin (or Menu -> Upgrades) -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. While the miner farms a World 2 floor for a targeted upgrade (condition `target_farming_w2`; World 1 farming keeps Buy All, owner 2026-12-03 21:30: negligible next to the target and it buys the resource upgrades) Buy All is skipped: scroll to the top and tap the Upgrade Pickaxe Buy (752,400) 20 times instead (owner 2026-12-03: pickaxe only; extra taps on an unaffordable row do nothing). Since 2026-12-14 (owner, Dwarf quest data) every buy cycle ends with `read_upgrade_rows`: it scrolls to the top of the Upgrades list, finds the "World 2 Upgrades" heading and reads the unlocked rows below it until the locked ones (at most 12 frames), names each row by its icon and bar icon (`features/upgrade_rows.py`, library `images/workflows/menu/this_prestige/upgrades/rows/`, unknown icons learned as `temp/upgrade_rows/row_<n>.png`) and its level box, and appends one record to `temp/upgrade_rows.jsonl` with the level, the floor, the deepest floor and since 2026-12-15 the two cost lines of each row (`costs`: `bar_have`, `bar_need`, `gold_need`; unreadable is None) and names in the log line which rows are short of bars or of gold (metric `w2_upgrade_levels`, log `[UPGRADES]`); the pets prestige reads them once more after its Buy All (label `before_prestige`). | 349 runs to 2026-12-03 07:00, all completed While it is false the Chain bomb is also kept unpaused on every floor (owner 2026-12-09, no-upgrades challenge; `floors.chain_kept_running`). |

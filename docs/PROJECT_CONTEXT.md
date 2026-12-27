@@ -1190,6 +1190,54 @@ decision cannot combine two presets.
   owner had selected and reject the edit if the active preset changed in the
   meantime: `strategy.StalePreset` answers 409 `stale: true` and the card
   reloads, so a stale click does not land on another preset.
+- **Combo rows (PR 3)**: the same section holds `rows`, `rows_previous` and
+  `saved_combos` beside `overrides`; `strategy.rows_stored()` treats a present
+  `rows` object (even `{}`) as set up and an absent key as never written. While
+  `COMBO_ROWS_ACTUATE` (live Tuning bool, default off) is on, only the floor
+  check's own `beliefs.snapshot(..., carry_rows=True)` derives every preset's
+  four rows from the old settings through `features/policy/combos_legacy.rows_from_legacy`
+  and stores them once (`strategy.store_rows`, defaults omitted, no prestige
+  fields touched); every other snapshot defaults to read-only. Carry-over runs
+  only from a genuinely read store: a missing store, the conservative fallback
+  or an unreadable file yields no `combo_rows` belief and no write. A first
+  card edit (`set_row`, `reset_row`, `reset_rows`) before that check carries
+  every preset into the same commit and records the carried value in
+  `rows_previous` (a derivation failure refuses the edit). The arbiter then
+  takes the bomb, hand and suits from `features/policy/combos.py` on
+  `Decision.combo` (`actuated: true`); a pulse hand requires the shared
+  `combos.pulse_stocked()` rule (known Transmuter stock at/above `stocks.start`,
+  or any while a hold runs); failures fall back to the old rules for that
+  check and log one line per distinct error. The hold worker and `floors`
+  readers (`transmute_hold_mode`, `transmute_hold_on`, `transmute_hold_here`,
+  `hold_fact`) read pulse from the fresh decision row, resolving floor steps
+  on their own floor; an actuated forced/paused decision has no row, sends
+  nothing and reports "no combo row in charge now" (not a malformed row, no
+  log). The one suit actuator is
+  `drone_suits.settle` and the interim `manage_pair` path is skipped. With the
+  switch off all of those return to the old settings at the next decision;
+  stored rows stay and win again when it is switched on, while old controls
+  edited meanwhile are not merged into stored rows. Legacy derivation is
+  cached once and shared by beliefs and the API/card. Saved-combo routes are
+  refused with 409 while the switch is off; `save_combo` and `delete_combo`
+  require a real saved section, leaving a missing or unreadable file untouched
+  (`StoreReadError`). A write on an unreadable store answers 500 with "The
+  saved strategy file cannot be read, so nothing was changed." and logs the
+  parser detail; a GET failure returns a JSON error the card shows while it
+  retries. The arbiter's `Decision.because` drops the retired bomb-table/hand
+  lines while a row is actuated and keeps the floor, Chain, drone-pause and
+  suit lines plus the combo row reason (a forced no-row decision keeps its
+  answer). The Bombs & drones card preserves focus and selection across
+  changed redraws, skips unchanged answers, keeps a typed saved-combo name
+  until saved or closed and gives every control 44 px touch height. With the
+  switch on,
+  floor modes `veinmorph` and `delve_stars` follow stars regardless of the
+  Veinmorpher stock, the old excess pre-emption of `contracts` and the excess
+  floor waiter are retired, and `vein_spend` claims stay retired. The Home Run
+  settings hide `PLENTY_FIRST`, `BOMB_DESTRUCT_ON`, `BOMB_DESTRUCT_FLOOR` and
+  `TRANSMUTE_HOLD`, and the Strategy card hides `drones.protocol`, while the
+  switch is on (the API still accepts them). When `rows` is absent,
+  `effective_rows()` and the read-only Bombs & drones card show the legacy
+  carry-over; `payload_rows()` reports `changed` only once rows are stored.
 - **Migration**: `web.app.run_server` calls `strategy.ensure_store()` before
   the bot thread. With no section it derives the nearest preset from the old
   settings and `temp/workflow_auto.json` (the phase 1 adapter), stores one

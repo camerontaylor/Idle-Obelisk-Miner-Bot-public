@@ -619,6 +619,12 @@ SETTINGS = (
                 'suit_because / suit_status) but the Drones menu is never opened; on: the actuator '
                 'wears the protocol pair (75 s hold, 120 s between attempts, 30 min back-off). '
                 'Rollback: off'),
+    # PR 3 of docs/COMBO_ROWS_PLAN.md (11.4): the combo rows decide the bomb,
+    # hand, hold and suits only when this is on; off, the old rules decide and
+    # the Bombs & drones card is read-only.
+    Setting("COMBO_ROWS_ACTUATE", "tuning", False, "bool",
+            hint='on: the Bombs & drones card decides; off: the old rules decide and the card is '
+                 'read-only'),
 ) + tuple(
     Setting(key, "lootbug_rewards", "ignore", "choice", hint=name,
             choices=("ignore", "check", "uncheck"))
@@ -651,7 +657,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
-    "SUIT_PROTOCOL_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
+    "SUIT_PROTOCOL_ACTUATE", "COMBO_ROWS_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 }) | {key for key, _name in LOOTBUG_REWARDS}
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
@@ -745,7 +751,14 @@ def field(s):
 def quick(settings_module):
     """Home card rows: the QUICK_KEYS fields with section and the value in use right now."""
     rows = []
+    hidden = ({"PLENTY_FIRST", "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "TRANSMUTE_HOLD"}
+              if getattr(settings_module, "COMBO_ROWS_ACTUATE", False) else set())
     for key, label in QUICK:
+        if key in hidden:
+            # The replaced Run settings entries: hidden while the combo rows
+            # actuate (PR 3), shown again when the switch is off. The patch
+            # endpoint still accepts them, so no server refusal.
+            continue
         s = by_key(key)
         rows.append({**field(s), "label": label, "section": s.section,
                      "value": getattr(settings_module, s.name)})

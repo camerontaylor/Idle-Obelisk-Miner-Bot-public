@@ -400,7 +400,16 @@ def protocol_actuate_enabled():
     section 1): the interim is what runs on saturn, and this actuator differs in
     how it holds and retries. Live key: read here at call time, never at import
     time."""
-    return bool(getattr(s, "SUIT_PROTOCOL_ACTUATE", False))
+    if bool(getattr(s, "SUIT_PROTOCOL_ACTUATE", False)):
+        return True
+    # PR 3 of docs/COMBO_ROWS_PLAN.md: with COMBO_ROWS_ACTUATE on the combo
+    # row's suits are applied by this one actuator and the interim pair
+    # switcher is skipped.
+    try:
+        from features.policy import strategy
+        return bool(strategy.combo_rows_actuate())
+    except Exception:
+        return False
 
 
 def status():

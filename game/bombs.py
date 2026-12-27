@@ -20,3 +20,6 @@ BOMB_NAMES = {
     "founders": "Founders Bomb",
     "veinmorph": "Veinmorpher Bomb",
 }
+
+# The dashboard's icon files in web/static/images/game/ (one per bomb).
+BOMB_ICONS = {bomb: f"bomb_{bomb}" for bomb in BOMBS}

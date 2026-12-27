@@ -151,6 +151,69 @@ def _seed_resources(state, now):
         metrics.record(key, value, ts=now - 95, log=False)
 
 
+# ============ BOMBS & DRONES (preview) ============
+
+
+def install_preview_combos(webapp, strategy_store):
+    """Use the real /api/combos blueprint on the preview's temporary store,
+    with `actuate` on and a sample `now` answer so the card can be reviewed
+    live (the preview never talks to the bot or a device)."""
+    from config import settings as settings_module
+    from web import combos_api
+    settings_module.COMBO_ROWS_ACTUATE = True
+
+    def preview_now(record):
+        switching = bool(record.drones.switching)
+        if switching:
+            status = "Elixir + Bomb Bear + Void (drone swapping on)"
+        else:
+            status = "drone swapping off: suits left as they are"
+        return {"row": "other", "floor": 71, "exact": True,
+                "auto": "plenty", "pulse": True, "clicks": 4, "backup": False,
+                "drones": ["elixir", "bombbear", "void"],
+                "suit_status": status,
+                "why": "Everything else: Bomb of Plenty"}
+    combos_api._now_payload = preview_now
+    combos_api._queue_floor_manager = lambda: False
+    # A fresh scratch store has no rows yet: put the demo rows in the scratch
+    # copy only, so the card shows a changed row and two saved combos.
+    try:
+        if not strategy_store.store_available():
+            # Rows and saved combos are refused without a saved section.
+            strategy_store.set_active("leveling", confirm=True)
+            strategy_store.set_active("deep", confirm=True)
+        section = strategy_store._store_section()
+        if not section.get("rows") and not section.get("saved_combos"):
+            preset = section.get("active", "deep")
+            demo = {
+                "star": {"auto": "plenty", "pulse": "transmuter",
+                         "extra": {"clicks": 0},
+                         "drones": ["elixir", "bombbear", "starburst"], "steps": []},
+                "target_ore": {"auto": "plenty", "pulse": "transmuter",
+                               "extra": {"clicks": 0},
+                               "drones": ["elixir", "bombbear", "void"], "steps": []},
+                "target_veins": {"auto": "veinmorph", "pulse": "transmuter",
+                                 "extra": {"clicks": 0},
+                                 "drones": ["veinseeker", "void", "elixir"], "steps": []},
+                "other": {"auto": "plenty", "pulse": "transmuter",
+                          "extra": {"clicks": 0},
+                          "drones": ["elixir", "bombbear", "void"],
+                          "steps": [{"from": 43, "extra": {"clicks": 4}}]},
+            }
+            for row_id, value in demo.items():
+                try:
+                    strategy_store.set_row(row_id, value, preset=preset)
+                except Exception:
+                    pass
+            for name in ("Star hold", "Vein farm"):
+                try:
+                    strategy_store.save_combo(name, demo["star"])
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
@@ -228,6 +291,7 @@ def main():
         if source.exists():
             shutil.copy(source, target)
     _seed_resources(state, time.time())
+    install_preview_combos(webapp, strategy_store)
 
     webapp.build_state_dict = lambda: json.loads(json.dumps(state))
     webapp.app.config["TEMPLATES_AUTO_RELOAD"] = True
