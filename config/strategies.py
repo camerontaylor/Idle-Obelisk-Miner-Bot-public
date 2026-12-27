@@ -911,7 +911,11 @@ def _combo_model():
 
 
 def _validated_combo_rows(value, key, warnings, strict):
-    """One `rows` or `rows_previous` map: {preset: {row: value}}."""
+    """One `rows` or `rows_previous` map: {preset: {row: value}}.
+
+    A value that is not an object reads as absent (None). An object keeps
+    its key even when every entry is dropped: a broken row inside counts as
+    the rows having been set up (docs/COMBO_ROWS_PLAN.md section 11.2)."""
     path = f"strategy.{key}"
     model = _combo_model()
     if not isinstance(value, dict):
@@ -950,7 +954,7 @@ def _validated_combo_rows(value, key, warnings, strict):
                 warnings.append(f"{row_path}: {exc} (dropped)")
         if kept:
             clean[preset_name] = kept
-    return clean or None
+    return clean
 
 
 def _validated_saved_combos(value, warnings, strict):
@@ -1059,7 +1063,7 @@ def validate_section(value):
     for key in ("rows", "rows_previous"):
         if key in value:
             rows_clean = _validated_combo_rows(value[key], key, [], strict=True)
-            if rows_clean:
+            if rows_clean is not None and (key == "rows" or rows_clean):
                 clean[key] = rows_clean
     if "saved_combos" in value:
         saved_clean = _validated_saved_combos(value["saved_combos"], [], strict=True)
@@ -1162,7 +1166,7 @@ def normalize_section(value):
     for key in ("rows", "rows_previous"):
         if key in value:
             rows_clean = _validated_combo_rows(value[key], key, warnings, strict=False)
-            if rows_clean:
+            if rows_clean is not None and (key == "rows" or rows_clean):
                 clean[key] = rows_clean
     if "saved_combos" in value:
         saved_clean = _validated_saved_combos(value["saved_combos"], warnings, strict=False)

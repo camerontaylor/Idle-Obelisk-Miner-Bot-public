@@ -1368,9 +1368,13 @@ def _section(name, overrides, old=None):
     if isinstance(old, dict):
         if "version" in old:
             out["version"] = old["version"]
-        for key in ("rows", "rows_previous"):
-            if old.get(key):
-                out[key] = copy.deepcopy(old[key])
+        # `rows` present, even as {}, means the rows were set up; absent
+        # means they never were (docs/COMBO_ROWS_PLAN.md section 11.2). An
+        # ordinary field save must not add the key to a store without it.
+        if "rows" in old:
+            out["rows"] = copy.deepcopy(old["rows"])
+        if old.get("rows_previous"):
+            out["rows_previous"] = copy.deepcopy(old["rows_previous"])
         if old.get("saved_combos"):
             out["saved_combos"] = copy.deepcopy(old["saved_combos"])
     return out
@@ -1818,10 +1822,9 @@ def _combo_maps(section):
 def _clean_combo_maps(section, rows, previous):
     rows = {preset: row_map for preset, row_map in rows.items() if row_map}
     previous = {preset: row_map for preset, row_map in previous.items() if row_map}
-    if rows:
-        section["rows"] = rows
-    else:
-        section.pop("rows", None)
+    # Even empty, the key stays: `{}` means all rows are at their defaults
+    # and the old settings must not be carried over again.
+    section["rows"] = rows
     if previous:
         section["rows_previous"] = previous
     else:
@@ -1837,6 +1840,54 @@ def _combo_row_brief(value):
     return (f"bomb {value['auto']}, pulse {value['pulse']}, "
             f"clicks {value['extra']['clicks']}, drones {drones_text}, "
             f"steps {len(value.get('steps') or ())}")
+
+
+def rows_stored(section=None):
+    """True when the store's `rows` key is present as an object, even empty:
+    the rows were set up. An absent key, or one that is not an object, means
+    they were never written (docs/COMBO_ROWS_PLAN.md section 11.2)."""
+    section = _combo_section(section)
+    return isinstance(section.get("rows"), dict)
+
+
+def store_rows(rows_by_preset):
+    """The first write of the combo rows (the old-settings carry-over calls
+    this): {preset: {row: value}}. It writes only while `rows` is still
+    absent, checked inside the commit, and leaves out every row equal to its
+    preset default. No `rows_previous` entry is written. One owner log line."""
+    from features.policy import combos
+    if not isinstance(rows_by_preset, dict):
+        raise ValueError("rows: expected an object of preset row maps")
+    clean_rows = {}
+    for preset_name, row_map in rows_by_preset.items():
+        if preset_name not in strategies.COMBO_ROWS:
+            raise ValueError(f"preset: unknown combo row preset {preset_name!r}")
+        if not isinstance(row_map, dict):
+            raise ValueError(f"rows.{preset_name}: expected an object")
+        kept = {}
+        for row_id, value in row_map.items():
+            if row_id not in combos.ROWS:
+                raise ValueError(f"{row_id}: unknown combo row")
+            clean = combos.validate_row(value)
+            if clean != _default_combo_row(preset_name, row_id):
+                kept[row_id] = clean
+        if kept:
+            clean_rows[preset_name] = kept
+    state = {"wrote": False}
+
+    def mutate(section):
+        if isinstance(section.get("rows"), dict):
+            return None
+        state["wrote"] = True
+        section["rows"] = copy.deepcopy(clean_rows)
+        section["version"] = strategies.STORE_VERSION
+        return section
+
+    def action(saved):
+        return "rows: stored from the old settings" if state["wrote"] else None
+
+    result = _commit(mutate, confirm=False, owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
 
 
 def set_row(row, value, *, preset):
@@ -1858,6 +1909,8 @@ def set_row(row, value, *, preset):
         base = _default_combo_row(name, row)
         state["changed"] = before != clean
         if not state["changed"]:
+            if "rows" not in section:
+                return _clean_combo_maps(section, rows, previous)
             if clean == base and row in preset_rows:
                 preset_rows.pop(row, None)
                 return _clean_combo_maps(section, rows, previous)
@@ -1891,6 +1944,8 @@ def reset_row(row, *, preset):
         rows, previous = _combo_maps(section)
         preset_rows = rows.get(name) or {}
         if row not in preset_rows:
+            if "rows" not in section:
+                return _clean_combo_maps(section, rows, previous)
             return None
         before = _combo_value(section, name, row)
         base = _default_combo_row(name, row)
@@ -1923,6 +1978,8 @@ def reset_rows(*, preset):
         rows, previous = _combo_maps(section)
         preset_rows = rows.get(name)
         if not preset_rows:
+            if "rows" not in section:
+                return _clean_combo_maps(section, rows, previous)
             return None
         changed_rows = []
         for row in list(preset_rows):
