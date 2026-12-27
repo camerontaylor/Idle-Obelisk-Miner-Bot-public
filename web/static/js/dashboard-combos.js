@@ -735,7 +735,7 @@ function loadCombos(){
     })
     .catch(() => {
       cboLoadError = 'Could not load the Bombs & drones card. Retrying.';
-      cboRender();
+      if (!cboBusy()) cboRender();
       return false;
     });
 }
