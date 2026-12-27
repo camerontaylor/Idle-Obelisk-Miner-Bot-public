@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### Agent jobs: the list restore's time is budgeted against `max_s` (docs)
+
+- Problem (review of PR #255, P3, non-blocking): nothing told a job's author
+  that the restore spends the job's own time. A restore cannot be cut short by
+  the job's deadline, because `_restore_top` gives it `RESTORE_TOP_S` (30 s) of
+  its own, but `max_s` is absolute from the job's start, so the wall clock the
+  restore spends is time later steps no longer have. `SCROLL_TOP_DRAGS` (16) at
+  0.9 s drag plus 0.6 s settle is 24 s, which is 40% of the default `max_s` of
+  60 s, and since PR #255 a `goto` restores the page it leaves as well as the
+  teardown, so a job that scrolls several pages pays it per page and can fail a
+  later step with `out of time (max_s 60)`.
+- Change: documented in `docs/AGENT_JOBS.md`, `docs/AGENT_JOBS_V2.md` 4.5 and
+  `skills/obelisk-agent-jobs/SKILL.md`, with the advice to raise `--max-s`
+  (ceiling `MAX_S_LIMIT`, 120 s) or submit one job per page. No code change.
+- Verified: documentation only, read against the constants in
+  `features/agent_jobs.py` (lines 44-45, 119-133). The 24 s and 40% are
+  arithmetic from those constants, not measured in game; no job has exercised a
+  multi-page restore yet.
+
 ### Agent jobs: restore at a goto, pick the page the job is on, guard scroll_top
 
 Follow-up to PR #252 (merged `390475d9`). Three fixes, one commit each, all in

@@ -98,6 +98,11 @@ on a page with no scrollbar track, or `skipped: ...` / `failed: ...`), and
 did not succeed logs a WARNING line. A job that gives way to urgent work
 drags nothing and leaves the page owed to the rerun. An `unconfirmed` restore
 does not warn: the drags went up, but a page with no track cannot show its top.
+Budget for it: a restore can drag 16 times at 1.5 s each (24 s), and that comes
+off `max_s`, which is absolute from the job's start. A job that scrolls more
+than one page pays it per page, because a `goto` restores the page it leaves as
+well as the teardown, and can then run out of time on a later step. Raise
+`--max-s` (120 s is the ceiling) or submit one job per page.
 `scroll_capture` does
 the same check first and marks its first capture `from_top`; false in
 `--quiet` output means the scan could not be confirmed to start
