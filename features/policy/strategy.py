@@ -62,6 +62,7 @@ on/off separately.
 """
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
+import copy
 import threading
 
 import config.settings as s
@@ -1360,10 +1361,18 @@ def _override(section, key, value, base):
 
 
 def _section(name, overrides, old=None):
-    """A section dict, keeping the store version of `old` when it has one."""
+    """A section dict, keeping the store version and the combo keys of `old`
+    when it has them (the combo rows are not overrides of a preset and every
+    ordinary save must carry them along)."""
     out = {"active": name, "overrides": overrides}
-    if isinstance(old, dict) and "version" in old:
-        out["version"] = old["version"]
+    if isinstance(old, dict):
+        if "version" in old:
+            out["version"] = old["version"]
+        for key in ("rows", "rows_previous"):
+            if old.get(key):
+                out[key] = copy.deepcopy(old[key])
+        if old.get("saved_combos"):
+            out["saved_combos"] = copy.deepcopy(old["saved_combos"])
     return out
 
 
@@ -1711,4 +1720,279 @@ def reset_all(*, preset=None, confirm=False, expect=None):
 
     result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
                      owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+# ============ combo rows and saved combos ============
+# docs/COMBO_ROWS_PLAN.md section 11.2. The rows sit beside `overrides`, never
+# inside it, so no prestige field or level is ever touched by a row change.
+# Every write goes through `_commit` like the other store actions; the row
+# defaults live in config.strategies.COMBO_ROWS.
+
+class ComboNotFound(KeyError):
+    """No saved combo has this name (the API answers 404)."""
+
+
+def _combo_section(section=None):
+    if section is not None:
+        return section
+    if store_unavailable():
+        return _fallback_store_section()
+    return _store_section()
+
+
+def _default_combo_row(preset, row):
+    from features.policy import combos
+    if preset not in strategies.COMBO_ROWS:
+        raise ValueError(f"preset: unknown combo row preset {preset!r}")
+    try:
+        base = strategies.COMBO_ROWS[preset][row]
+    except KeyError:
+        raise ValueError(f"{row}: no default row for preset {preset!r}") from None
+    return combos.validate_row(base)
+
+
+def _combo_value(section, preset, row):
+    from features.policy import combos
+    stored = ((section.get("rows") or {}).get(preset) or {}).get(row)
+    if stored is not None:
+        return combos.validate_row(stored)
+    return _default_combo_row(preset, row)
+
+
+def effective_rows(preset=None, section=None):
+    """{row: value} for one preset: the stored row where one exists, else the
+    preset's default from config.strategies.COMBO_ROWS."""
+    from features.policy import combos
+    section = _combo_section(section)
+    name = section["active"] if preset is None else preset
+    if name not in strategies.COMBO_ROWS:
+        raise ValueError(f"preset: unknown combo row preset {name!r}")
+    stored = ((section.get("rows") or {}).get(name) or {})
+    return {row_id: combos.validate_row(stored[row_id] if row_id in stored
+                                       else strategies.COMBO_ROWS[name][row_id])
+            for row_id in combos.ROWS}
+
+
+def payload_rows(preset=None, section=None):
+    """The API's rows list: value, preset value, changed and the previous
+    value of each of the four rows."""
+    from features.policy import combos
+    section = _combo_section(section)
+    name = section["active"] if preset is None else preset
+    effective = effective_rows(name, section)
+    previous = ((section.get("rows_previous") or {}).get(name) or {})
+    out = []
+    for row_id in combos.ROWS:
+        preset_value = combos.validate_row(strategies.COMBO_ROWS[name][row_id])
+        value = effective[row_id]
+        prev = previous.get(row_id)
+        out.append({
+            "id": row_id,
+            "label": combos.ROW_LABELS[row_id],
+            "value": value,
+            "preset_value": preset_value,
+            "changed": value != preset_value,
+            "previous": combos.validate_row(prev) if prev is not None else None,
+        })
+    return out
+
+
+def saved_combos(section=None):
+    """The saved combos, newest last, as stored."""
+    from features.policy import combos
+    section = _combo_section(section)
+    return [{"name": item["name"], "value": combos.validate_row(item["value"])}
+            for item in (section.get("saved_combos") or [])]
+
+
+def _combo_maps(section):
+    """Private deep copies of the stored rows and previous rows."""
+    rows = {preset: {row: copy.deepcopy(value) for row, value in (row_map or {}).items()}
+            for preset, row_map in (section.get("rows") or {}).items()}
+    previous = {preset: {row: copy.deepcopy(value) for row, value in (row_map or {}).items()}
+                for preset, row_map in (section.get("rows_previous") or {}).items()}
+    return rows, previous
+
+
+def _clean_combo_maps(section, rows, previous):
+    rows = {preset: row_map for preset, row_map in rows.items() if row_map}
+    previous = {preset: row_map for preset, row_map in previous.items() if row_map}
+    if rows:
+        section["rows"] = rows
+    else:
+        section.pop("rows", None)
+    if previous:
+        section["rows_previous"] = previous
+    else:
+        section.pop("rows_previous", None)
+    # The store now carries the combo keys: it is a version-5 store.
+    section["version"] = strategies.STORE_VERSION
+    return section
+
+
+def _combo_row_brief(value):
+    drones = value["drones"]
+    drones_text = drones if isinstance(drones, str) else "+".join(drones)
+    return (f"bomb {value['auto']}, pulse {value['pulse']}, "
+            f"clicks {value['extra']['clicks']}, drones {drones_text}, "
+            f"steps {len(value.get('steps') or ())}")
+
+
+def set_row(row, value, *, preset):
+    """Save one whole combo row on the active preset. Saving a row equal to
+    the preset's own default removes the stored row. `rows_previous` records
+    the value the row had before this change; an unchanged row writes no
+    previous value."""
+    from features.policy import combos
+    if row not in combos.ROWS:
+        raise ValueError(f"{row}: unknown combo row")
+    clean = combos.validate_row(value)
+    state = {"changed": False}
+
+    def mutate(section):
+        name = section["active"]
+        rows, previous = _combo_maps(section)
+        preset_rows = rows.setdefault(name, {})
+        before = _combo_value(section, name, row)
+        base = _default_combo_row(name, row)
+        state["changed"] = before != clean
+        if not state["changed"]:
+            if clean == base and row in preset_rows:
+                preset_rows.pop(row, None)
+                return _clean_combo_maps(section, rows, previous)
+            return None
+        if clean == base:
+            preset_rows.pop(row, None)
+        else:
+            preset_rows[row] = copy.deepcopy(clean)
+        if not preset_rows:
+            rows.pop(name, None)
+        previous.setdefault(name, {})[row] = copy.deepcopy(before)
+        return _clean_combo_maps(section, rows, previous)
+
+    def action(saved):
+        return f"row {row}: {_combo_row_brief(clean)}" if state["changed"] else None
+
+    result = _commit(mutate, confirm=False, preset=preset, owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def reset_row(row, *, preset):
+    """Drop one stored row, restoring the preset's default; the value before
+    the reset goes to `rows_previous`."""
+    from features.policy import combos
+    if row not in combos.ROWS:
+        raise ValueError(f"{row}: unknown combo row")
+    state = {"changed": False}
+
+    def mutate(section):
+        name = section["active"]
+        rows, previous = _combo_maps(section)
+        preset_rows = rows.get(name) or {}
+        if row not in preset_rows:
+            return None
+        before = _combo_value(section, name, row)
+        base = _default_combo_row(name, row)
+        preset_rows.pop(row, None)
+        if preset_rows:
+            rows[name] = preset_rows
+        else:
+            rows.pop(name, None)
+        state["changed"] = before != base
+        if state["changed"]:
+            previous.setdefault(name, {})[row] = copy.deepcopy(before)
+        return _clean_combo_maps(section, rows, previous)
+
+    def action(saved):
+        return f"row {row}: reset" if state["changed"] else None
+
+    result = _commit(mutate, confirm=False, preset=preset, owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def reset_rows(*, preset):
+    """Drop all four stored rows of the active preset; each row whose value
+    actually changes records its old value in `rows_previous`. This is the
+    Bombs & drones card's "Reset all": the Strategy card's reset_all leaves
+    the rows alone."""
+    state = {"changed": False}
+
+    def mutate(section):
+        name = section["active"]
+        rows, previous = _combo_maps(section)
+        preset_rows = rows.get(name)
+        if not preset_rows:
+            return None
+        changed_rows = []
+        for row in list(preset_rows):
+            before = _combo_value(section, name, row)
+            base = _default_combo_row(name, row)
+            if before != base:
+                previous.setdefault(name, {})[row] = copy.deepcopy(before)
+                changed_rows.append(row)
+        rows.pop(name, None)
+        state["changed"] = bool(changed_rows)
+        return _clean_combo_maps(section, rows, previous)
+
+    def action(saved):
+        return "rows: all reset" if state["changed"] else None
+
+    result = _commit(mutate, confirm=False, preset=preset, owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def save_combo(name, value):
+    """Save a named combo (at most 20; a repeated name replaces its value)."""
+    from features.policy import combos
+    if not isinstance(name, str) or not 1 <= len(name) <= combos.MAX_NAME:
+        raise ValueError(f"combo name: expected 1 to {combos.MAX_NAME} characters")
+    clean = combos.validate_row(value)
+    state = {"changed": False}
+
+    def mutate(section):
+        saved = [{"name": item["name"], "value": copy.deepcopy(item["value"])}
+                 for item in (section.get("saved_combos") or [])]
+        for index, item in enumerate(saved):
+            if item["name"] == name:
+                if item["value"] == clean:
+                    state["changed"] = False
+                    return None
+                saved[index] = {"name": name, "value": copy.deepcopy(clean)}
+                state["changed"] = True
+                break
+        else:
+            if len(saved) >= combos.MAX_SAVED:
+                raise ValueError(f"saved combos: at most {combos.MAX_SAVED}")
+            saved.append({"name": name, "value": copy.deepcopy(clean)})
+            state["changed"] = True
+        section["saved_combos"] = saved
+        section["version"] = strategies.STORE_VERSION
+        return section
+
+    def action(saved):
+        return f"combo {name!r} saved" if state["changed"] else None
+
+    result = _commit(mutate, confirm=False, owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def delete_combo(name):
+    """Delete one saved combo; ComboNotFound when the name is not stored."""
+    if not isinstance(name, str) or not name:
+        raise ValueError("combo name: expected a name")
+    def mutate(section):
+        saved = [{"name": item["name"], "value": copy.deepcopy(item["value"])}
+                 for item in (section.get("saved_combos") or [])]
+        remaining = [item for item in saved if item["name"] != name]
+        if len(remaining) == len(saved):
+            raise ComboNotFound(f"combo {name!r}: not found")
+        if remaining:
+            section["saved_combos"] = remaining
+        else:
+            section.pop("saved_combos", None)
+        section["version"] = strategies.STORE_VERSION
+        return section
+
+    result = _commit(mutate, confirm=False, owner_action=f"combo {name!r} deleted")
     return result if result.get("needs_confirm") else result["payload"]

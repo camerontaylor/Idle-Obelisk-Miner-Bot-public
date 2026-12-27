@@ -485,6 +485,24 @@ test('the sticky Save bar only shows when it would cover no control', () => {
   assert.equal(value(ctx, 'comboStickyFree(null, [], 772)'), false);
 });
 
+test('bomb and suit labels, icons and lists come from the API payload only', () => {
+  const ctx = context();
+  ctx.data = payload();
+  assert.equal(value(ctx, 'comboBombs(data).length'), BOMBS.length);
+  assert.equal(value(ctx, 'comboSuits(data).length'), SUITS.length);
+  assert.equal(value(ctx, 'comboBombs({}).length'), 0);
+  assert.equal(value(ctx, 'comboSuits({}).length'), 0);
+  assert.equal(value(ctx, 'comboBombName("plenty", data)'), 'Plenty');
+  assert.equal(value(ctx, 'comboSuitName("chain", data)'), 'Chain Bomber');
+  assert.equal(value(ctx, 'comboBombIcon("veinmorph", data)'), 'bomb_veinmorph');
+  assert.equal(value(ctx, 'comboBombName("plenty", {})'), 'plenty');
+  assert.equal(value(ctx, 'comboSuitName("elixir", {})'), 'elixir');
+  assert.equal(value(ctx, 'comboBombIcon("plenty", {})'), '');
+  for (const name of ['COMBO_DEFAULT_BOMBS', 'COMBO_DEFAULT_SUITS', 'COMBO_SUIT_NAMES', 'COMBO_BOMB_SHORT']) {
+    assert.equal(source.includes(name), false, name);
+  }
+});
+
 test('the template and stylesheet place the card and keep phone touch targets', () => {
   const html = readFileSync(join(__dirname, '../web/templates/index.html'), 'utf8');
   const css = readFileSync(join(__dirname, '../web/static/css/dashboard.css'), 'utf8');

@@ -1,0 +1,467 @@
+"""The combo row store (docs/COMBO_ROWS_PLAN.md section 11.2).
+
+Every write goes through strategy._commit; the rows live beside `overrides`
+and never touch a prestige field. These tests use a temporary BASE_DIR like
+tests/test_strategy_store.py, so no developer's config file is read.
+"""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from config import strategies
+from features import workflows
+from features.policy import combos, strategy
+
+
+def default_row(preset="deep", row="star"):
+    return combos.validate_row(strategies.COMBO_ROWS[preset][row])
+
+
+class ComboStoreTestCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="combos-store-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+        self.warnings = []
+        self.logs = []
+        self.mirrors = []
+        for p in (mock.patch.object(strategy, "BASE_DIR", self.root),
+                  mock.patch.object(strategy, "_fallback_section", None),
+                  mock.patch.object(strategy, "_warn", self.warnings.append),
+                  mock.patch.object(strategy, "_log_change", lambda record: None),
+                  mock.patch("core.file_logger.bot_log",
+                             lambda message, *a, **k: self.logs.append(message)),
+                  mock.patch.object(workflows, "apply_policy_switch",
+                                    lambda slug, enabled, log=True, persist=True:
+                                    self.mirrors.append((slug, bool(enabled)))),
+                  mock.patch.object(workflows, "_auto_file",
+                                    return_value=self.root / "temp" / "workflow_auto.json")):
+            p.start()
+            self.addCleanup(p.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def saved(self):
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def saved_strategy(self):
+        return self.saved()["strategy"]
+
+    def write(self, doc):
+        self.path.write_text(json.dumps(doc), encoding="utf-8")
+        strategy._invalidate_store()
+
+    def seed_strategy(self, section):
+        self.write({"strategy": section})
+
+    def fixture_section(self):
+        custom_star = default_row("deep", "star")
+        custom_star.update({"auto": "exp", "pulse": "transmuter",
+                            "extra": {"clicks": 2},
+                            "drones": ["elixir", "bombbear", "void"],
+                            "steps": []})
+        custom_leveling = default_row("leveling", "other")
+        custom_leveling.update({"auto": "mega", "drones": ["chain", "midas", "elixir"],
+                                "steps": []})
+        previous_other = default_row("deep", "other")
+        previous_other.update({"steps": [{"from": 43, "extra": {"clicks": 4}}]})
+        saved_row = default_row("deep", "target_ore")
+        saved_row.update({"auto": "transmuter"})
+        return {
+            "active": "deep",
+            "version": strategies.STORE_VERSION,
+            "overrides": {"deep": {"prestige.at_level": 171}},
+            "rows": {"deep": {"star": copy.deepcopy(custom_star)},
+                     "leveling": {"other": copy.deepcopy(custom_leveling)}},
+            "rows_previous": {"deep": {"other": copy.deepcopy(previous_other)}},
+            "saved_combos": [
+                {"name": "one", "value": copy.deepcopy(saved_row)},
+                {"name": "combo/two", "value": copy.deepcopy(default_row("deep", "target_veins"))},
+            ],
+        }
+
+
+class ComboRowsReadWriteTest(ComboStoreTestCase):
+    def test_an_old_store_without_rows_reads_the_defaults_and_round_trips_a_row(self):
+        self.seed_strategy({"active": "deep", "overrides": {
+            "deep": {"floor_mode": "stars"}}})
+        effective = strategy.effective_rows()
+        self.assertEqual(set(effective), set(combos.ROWS))
+        for row_id in combos.ROWS:
+            self.assertEqual(effective[row_id], default_row("deep", row_id))
+        rows = strategy.payload_rows()
+        self.assertEqual([row["id"] for row in rows], list(combos.ROWS))
+        self.assertTrue(all(row["changed"] is False and row["previous"] is None
+                            for row in rows))
+        self.assertEqual(rows[0]["label"], "Star floor")
+
+        value = copy.deepcopy(effective["star"])
+        value.update({"auto": "exp", "extra": {"clicks": 2},
+                      "steps": [{"from": 43, "auto": "veinmorph"}]})
+        strategy.set_row("star", value, preset="deep")
+        stored = self.saved_strategy()
+        self.assertEqual(stored["version"], strategies.STORE_VERSION)
+        self.assertEqual(stored["rows"]["deep"]["star"], value)
+        self.assertEqual(stored["rows_previous"]["deep"]["star"],
+                         default_row("deep", "star"))
+        # The ordinary override and every other saved key survive.
+        self.assertEqual(stored["overrides"]["deep"], {"floor_mode": "stars"})
+        self.assertEqual(strategy.current().floor_mode, "stars")
+        star = next(row for row in strategy.payload_rows() if row["id"] == "star")
+        self.assertTrue(star["changed"])
+        self.assertEqual(star["value"], value)
+        self.assertEqual(star["previous"], default_row("deep", "star"))
+        self.assertTrue(any("[STRATEGY] owner: deep row star:" in line
+                            for line in self.logs), self.logs)
+
+        # Saving the same value changes nothing and writes no new previous/log.
+        log_count = len(self.logs)
+        strategy.set_row("star", copy.deepcopy(value), preset="deep")
+        self.assertEqual(self.saved_strategy()["rows_previous"]["deep"]["star"],
+                         default_row("deep", "star"))
+        self.assertEqual(len(self.logs), log_count)
+
+        # A second change records the value from before that change.
+        value2 = copy.deepcopy(value)
+        value2["auto"] = "plenty"
+        strategy.set_row("star", value2, preset="deep")
+        self.assertEqual(self.saved_strategy()["rows_previous"]["deep"]["star"], value)
+        self.assertEqual(strategy.effective_rows()["star"], combos.validate_row(value2))
+
+        # Saving the preset's own row removes the stored row, previous included.
+        strategy.set_row("star", default_row("deep", "star"), preset="deep")
+        self.assertNotIn("deep", self.saved_strategy().get("rows", {}))
+        self.assertEqual(self.saved_strategy()["rows_previous"]["deep"]["star"],
+                         combos.validate_row(value2))
+        self.assertFalse(next(row for row in strategy.payload_rows()
+                              if row["id"] == "star")["changed"])
+
+    def test_reset_row_and_reset_rows_record_previous_and_only_touch_the_active_preset(self):
+        section = self.fixture_section()
+        self.seed_strategy(section)
+        self.logs.clear()
+        strategy.reset_row("star", preset="deep")
+        stored = self.saved_strategy()
+        self.assertNotIn("deep", stored.get("rows", {}))
+        self.assertEqual(stored["rows"]["leveling"], section["rows"]["leveling"])
+        self.assertEqual(stored["rows_previous"]["deep"]["star"],
+                         section["rows"]["deep"]["star"])
+        self.assertEqual(stored["rows_previous"]["deep"]["other"],
+                         section["rows_previous"]["deep"]["other"])
+        self.assertEqual(stored["saved_combos"], section["saved_combos"])
+        self.assertEqual(strategy.effective_rows()["star"], default_row("deep", "star"))
+        self.assertTrue(any("deep row star: reset" in line for line in self.logs), self.logs)
+
+        # A second reset of an absent row changes nothing and logs nothing.
+        log_count = len(self.logs)
+        strategy.reset_row("star", preset="deep")
+        self.assertEqual(len(self.logs), log_count)
+
+        # Reset all four of the active preset only; the other preset survives.
+        strategy.set_row("star", section["rows"]["deep"]["star"], preset="deep")
+        strategy.set_row("target_ore", default_row("deep", "target_ore") | {"auto": "exp"},
+                         preset="deep")
+        self.logs.clear()
+        strategy.reset_rows(preset="deep")
+        stored = self.saved_strategy()
+        self.assertNotIn("deep", stored.get("rows", {}))
+        self.assertEqual(stored["rows"]["leveling"], section["rows"]["leveling"])
+        target_ore = default_row("deep", "target_ore") | {"auto": "exp"}
+        self.assertEqual(stored["rows_previous"]["deep"]["target_ore"],
+                         combos.validate_row(target_ore))
+        self.assertEqual(stored["rows_previous"]["deep"]["star"],
+                         section["rows"]["deep"]["star"])
+        self.assertEqual(stored["saved_combos"], section["saved_combos"])
+        self.assertTrue(any("rows: all reset" in line for line in self.logs), self.logs)
+
+    def test_reset_all_on_the_strategy_card_leaves_rows_and_saved_combos_alone(self):
+        section = self.fixture_section()
+        self.seed_strategy(section)
+        strategy.reset_all()
+        stored = self.saved_strategy()
+        self.assertEqual(stored["overrides"], {})
+        self.assertEqual(stored["rows"], section["rows"])
+        self.assertEqual(stored["rows_previous"], section["rows_previous"])
+        self.assertEqual(stored["saved_combos"], section["saved_combos"])
+        self.assertEqual(strategy.effective_rows()["star"], section["rows"]["deep"]["star"])
+
+    def test_every_store_action_carries_rows_previous_and_saved_combos(self):
+        def set_field():
+            strategy.set_field("prestige.at_level", 180)
+
+        def reset_field():
+            strategy.reset_field("prestige.at_level")
+
+        def toggle():
+            strategy.toggle_policy_switch("contracts_buy")
+
+        def toggle_auto_prestige():
+            strategy.toggle_policy_switch("auto_prestige")
+
+        actions = [
+            ("set_active", lambda: strategy.set_active("leveling")),
+            ("set_field", set_field),
+            ("reset_field", reset_field),
+            ("reset_all", lambda: strategy.reset_all()),
+            ("toggle_policy_switch", toggle),
+            ("toggle_auto_prestige", toggle_auto_prestige),
+            ("set_row", lambda: strategy.set_row(
+                "target_veins", default_row("deep", "target_veins") | {"auto": "exp"},
+                preset="deep")),
+            ("reset_row", lambda: strategy.reset_row("star", preset="deep")),
+            ("reset_rows", lambda: strategy.reset_rows(preset="deep")),
+            ("save_combo", lambda: strategy.save_combo(
+                "three", default_row("deep", "target_ore") | {"pulse": "off"})),
+            ("delete_combo", lambda: strategy.delete_combo("one")),
+        ]
+        for name, action in actions:
+            with self.subTest(action=name):
+                section = self.fixture_section()
+                self.seed_strategy(section)
+                action()
+                stored = self.saved_strategy()
+                # Every action keeps the other preset's row and both saved combos
+                # unless it is a combo action itself.
+                leveling_row = stored.get("rows", {}).get("leveling")
+                if name != "reset_rows":
+                    self.assertEqual(leveling_row, section["rows"]["leveling"])
+                else:
+                    self.assertEqual(leveling_row, section["rows"]["leveling"])
+                remaining = [item["name"] for item in stored.get("saved_combos", [])]
+                if name == "save_combo":
+                    self.assertEqual(remaining, ["one", "combo/two", "three"])
+                elif name == "delete_combo":
+                    self.assertEqual(remaining, ["combo/two"])
+                else:
+                    self.assertEqual(stored["saved_combos"], section["saved_combos"])
+                if name not in ("set_row", "reset_row", "reset_rows"):
+                    self.assertEqual(stored["rows"], section["rows"])
+                if name not in ("set_row", "reset_row", "reset_rows"):
+                    self.assertEqual(stored["rows_previous"], section["rows_previous"])
+                else:
+                    self.assertEqual(stored["rows_previous"]["deep"]["other"],
+                                     section["rows_previous"]["deep"]["other"])
+                self.assertEqual(stored["version"], strategies.STORE_VERSION)
+
+    def test_copy_section_and_floor_mode_activity_upgrade_carry_the_combo_keys(self):
+        section = self.fixture_section()
+        section["overrides"]["deep"]["floor_mode"] = "leveling"
+        copied = strategy._copy_section(section)
+        self.assertEqual(copied["rows"], section["rows"])
+        self.assertEqual(copied["rows_previous"], section["rows_previous"])
+        self.assertEqual(copied["saved_combos"], section["saved_combos"])
+        # A copy must be independent of the original.
+        copied["rows"]["deep"]["star"]["auto"] = "mega"
+        self.assertNotEqual(copied["rows"]["deep"]["star"]["auto"],
+                            section["rows"]["deep"]["star"]["auto"])
+        upgraded = strategy._floor_mode_activity_upgrade(strategy._copy_section(section))
+        self.assertIsNotNone(upgraded)
+        self.assertEqual(upgraded["rows"], section["rows"])
+        self.assertEqual(upgraded["rows_previous"], section["rows_previous"])
+        self.assertEqual(upgraded["saved_combos"], section["saved_combos"])
+        self.assertIn("activities.star_park", upgraded["overrides"]["deep"])
+
+    def test_a_row_change_on_a_version_4_store_writes_version_5(self):
+        section = self.fixture_section()
+        section["version"] = 4
+        self.seed_strategy(section)
+        strategy.set_row("star", section["rows"]["deep"]["star"] | {"auto": "plenty"},
+                         preset="deep")
+        self.assertEqual(self.saved_strategy()["version"], strategies.STORE_VERSION)
+
+    def test_duplicate_payload_rows_are_copies_and_do_not_share_mutable_state(self):
+        section = self.fixture_section()
+        self.seed_strategy(section)
+        rows = strategy.payload_rows()
+        rows[0]["value"]["steps"].append({"from": 99, "auto": "exp"})
+        self.assertNotIn({"from": 99, "auto": "exp"},
+                         strategy.effective_rows()["star"]["steps"])
+        self.assertNotIn({"from": 99, "auto": "exp"},
+                         self.saved_strategy()["rows"]["deep"]["star"]["steps"])
+
+
+class ComboSavedCombosTest(ComboStoreTestCase):
+    def test_twenty_saved_combos_are_allowed_and_the_twenty_first_is_refused(self):
+        value = default_row()
+        for index in range(20):
+            strategy.save_combo(f"combo {index}", copy.deepcopy(value))
+        self.assertEqual(len(self.saved_strategy()["saved_combos"]), 20)
+        before = self.path.read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            strategy.save_combo("twenty-one", copy.deepcopy(value))
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(len(self.saved_strategy()["saved_combos"]), 20)
+
+        # A repeated name replaces its value and does not need a new slot.
+        changed = copy.deepcopy(value)
+        changed.update({"auto": "exp", "pulse": "off"})
+        strategy.save_combo("combo 0", changed)
+        saved = self.saved_strategy()["saved_combos"]
+        self.assertEqual(len(saved), 20)
+        self.assertEqual(saved[0], {"name": "combo 0", "value": combos.validate_row(changed)})
+        strategy.delete_combo("combo 1")
+        self.assertEqual(len(self.saved_strategy()["saved_combos"]), 19)
+        strategy.save_combo("new one", copy.deepcopy(value))
+        self.assertEqual(len(self.saved_strategy()["saved_combos"]), 20)
+
+    def test_names_with_slashes_and_odd_characters_round_trip(self):
+        value = default_row()
+        names = ["a/b", "name with spaces", 'quote " and \\ slash', "ünïcode/日本", "/"]
+        for index, name in enumerate(names):
+            row = copy.deepcopy(value)
+            row["extra"] = {"clicks": index}
+            strategy.save_combo(name, row)
+        saved = {item["name"]: item["value"] for item in strategy.saved_combos()}
+        self.assertEqual(set(saved), set(names))
+        for index, name in enumerate(names):
+            self.assertEqual(saved[name]["extra"], {"clicks": index})
+        strategy.delete_combo("a/b")
+        self.assertNotIn("a/b", {item["name"] for item in strategy.saved_combos()})
+
+    def test_bad_names_values_and_unknown_deletes_write_nothing(self):
+        value = default_row()
+        section = self.fixture_section()
+        self.seed_strategy(section)
+        before = self.path.read_text(encoding="utf-8")
+        for name in ("", "x" * 41, None, 3):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    strategy.save_combo(name, value)
+        for bad in (None, {}, {"auto": "plenty"}, {"auto": "nope", "pulse": "off",
+                                                   "extra": {"clicks": 0},
+                                                   "drones": "leave", "steps": []}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    strategy.save_combo("name", bad)
+                with self.assertRaises(ValueError):
+                    strategy.set_row("star", bad, preset="deep")
+        with self.assertRaises(strategy.ComboNotFound):
+            strategy.delete_combo("missing")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.saved_strategy(), section)
+
+    def test_a_failing_write_leaves_the_old_file_byte_for_byte(self):
+        section = self.fixture_section()
+        self.seed_strategy(section)
+        before = self.path.read_text(encoding="utf-8")
+        with mock.patch("config.user_overrides.atomic_write_json",
+                        side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                strategy.set_row("star", section["rows"]["deep"]["star"] | {"auto": "plenty"},
+                                 preset="deep")
+            with self.assertRaises(OSError):
+                strategy.save_combo("new", default_row())
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        strategy._invalidate_store()
+        self.assertEqual(strategy.effective_rows()["star"], section["rows"]["deep"]["star"])
+
+
+class ComboStoreMigrationTest(ComboStoreTestCase):
+    def test_a_version_4_store_is_upgraded_to_5_with_nothing_else_changed(self):
+        section = self.fixture_section()
+        section["version"] = 4
+        self.seed_strategy(section)
+        result = strategy._upgrade_store({})
+        self.assertIsNotNone(result)
+        stored = self.saved_strategy()
+        self.assertEqual(stored["version"], strategies.STORE_VERSION)
+        self.assertEqual(stored["active"], section["active"])
+        self.assertEqual(stored["overrides"], section["overrides"])
+        self.assertEqual(stored["rows"], section["rows"])
+        self.assertEqual(stored["rows_previous"], section["rows_previous"])
+        self.assertEqual(stored["saved_combos"], section["saved_combos"])
+        self.assertEqual(strategy.current().prestige.at_level, 171)
+        self.assertEqual(strategy.effective_rows("deep")["star"], section["rows"]["deep"]["star"])
+
+    def test_a_broken_row_beside_an_armed_prestige_rule_leaves_the_rule_alone(self):
+        armed = {"active": "deep", "version": 4,
+                 "overrides": {"deep": {"prestige.armed_by_owner": True,
+                                        "prestige.at_level": 171}}}
+        broken = copy.deepcopy(armed)
+        good_row = default_row("deep", "other")
+        broken["rows"] = {
+            "deep": {"star": {"auto": "nope", "pulse": "off",
+                              "extra": {"clicks": 0}, "drones": "leave", "steps": []},
+                     "other": good_row},
+            "ghost": {"star": good_row},
+        }
+        broken["rows_previous"] = {"deep": {"star": "not a row"}}
+        broken["saved_combos"] = [
+            {"name": "good", "value": default_row("deep", "star")},
+            {"name": "", "value": good_row},
+            {"name": "bad part", "value": {"auto": "plenty", "pulse": "transmuter",
+                                           "extra": {"clicks": 0}, "drones": "leave",
+                                           "steps": [], "junk": 1}},
+        ]
+        clean = strategies.normalize_section(armed)[0]
+        clean_broken, warnings = strategies.normalize_section(broken)
+        # The armed rule, level and marker are exactly what they were.
+        self.assertEqual(clean_broken["overrides"], clean["overrides"])
+        self.assertEqual(clean_broken["overrides"]["deep"],
+                         {"prestige.armed_by_owner": True, "prestige.at_level": 171})
+        self.assertTrue(strategies.is_prestiging(clean_broken))
+        self.assertTrue(strategies.is_prestiging(clean))
+        self.assertEqual(strategies.resolve(clean_broken["active"],
+                                           clean_broken["overrides"]["deep"]),
+                         strategies.resolve(clean["active"], clean["overrides"]["deep"]))
+        # The invalid row is dropped with a warning; the good one and good saved combo stay.
+        self.assertEqual(clean_broken["rows"], {"deep": {"other": good_row}})
+        self.assertNotIn("rows_previous", clean_broken)
+        self.assertEqual([item["name"] for item in clean_broken["saved_combos"]], ["good"])
+        self.assertTrue(any("strategy.rows.deep.star" in w for w in warnings), warnings)
+        self.assertTrue(any("strategy.rows.deep.ghost" in w or "strategy.rows.ghost" in w
+                            for w in warnings), warnings)
+        self.assertTrue(any("strategy.rows_previous.deep.star" in w for w in warnings), warnings)
+        self.assertTrue(any("strategy.saved_combos[1].name" in w for w in warnings), warnings)
+        # The same document is refused on the strict API path.
+        with self.assertRaises(ValueError):
+            strategies.validate_section(broken)
+        self.assertEqual(strategies.validate_section({
+            "active": "pets", "overrides": {}, "saved_combos": [
+                {"name": "ok", "value": good_row}]})["saved_combos"][0]["name"], "ok")
+
+    def test_unknown_parts_never_force_never_or_touch_prestige_fields(self):
+        section = {"active": "pets", "version": 5,
+                   "overrides": {"pets": {"prestige.armed_by_owner": True}},
+                   "rows": {"pets": {"star": {"auto": "plenty", "pulse": "transmuter",
+                                               "extra": {"clicks": 0}, "drones": "leave",
+                                               "steps": [{"from": 43, "bogus": 1}]}}}}
+        clean, warnings = strategies.normalize_section(section)
+        self.assertEqual(clean["overrides"], section["overrides"])
+        self.assertTrue(strategies.is_prestiging(clean))
+        self.assertNotIn("rows", clean)
+        self.assertTrue(warnings)
+
+    def test_normalize_accepts_a_complete_combo_store_and_strict_validates_it(self):
+        section = self.fixture_section()
+        self.seed_strategy(section)
+        clean, warnings = strategies.normalize_section(section)
+        self.assertEqual(warnings, [])
+        self.assertEqual(clean, strategies.validate_section(section))
+        self.assertEqual(set(clean["saved_combos"][0]), {"name", "value"})
+        self.assertEqual(clean["rows_previous"], section["rows_previous"])
+        bad = copy.deepcopy(section)
+        bad["rows"]["deep"]["star"]["auto"] = "nope"
+        with self.assertRaises(ValueError):
+            strategies.validate_section(bad)
+        bad = copy.deepcopy(section)
+        bad["rows"]["ghost"] = {"star": default_row()}
+        with self.assertRaises(ValueError):
+            strategies.validate_section(bad)
+        bad = copy.deepcopy(section)
+        bad["saved_combos"][0]["what"] = 1
+        with self.assertRaises(ValueError):
+            strategies.validate_section(bad)
+        bad = copy.deepcopy(section)
+        bad["saved_combos"] = [{"name": f"c{i}", "value": default_row()} for i in range(21)]
+        with self.assertRaises(ValueError):
+            strategies.validate_section(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

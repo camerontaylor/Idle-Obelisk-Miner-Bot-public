@@ -11,24 +11,6 @@
 const COMBO_REFRESH_MS = 5000;
 const COMBO_PART_LIST = ['auto', 'pulse', 'extra', 'drones'];
 const COMBO_PART_LABELS = {auto: 'Bomb', pulse: 'Transmuter pulse', extra: 'Clicks', drones: 'Drones'};
-const COMBO_BOMB_SHORT = {
-  plenty: 'Plenty', exp: 'Exp', mega: 'Mega', infinity: 'Infinity',
-  transmuter: 'Transmuter', veinmorph: 'Veinmorpher',
-};
-const COMBO_SUIT_NAMES = {
-  bombbear: 'Bomb Bear', chain: 'Chain Bomber', midas: 'Midas', frogger: 'Frogger',
-  veinseeker: 'Veinseeker', starburst: 'Starburst', elixir: 'Elixir', void: 'Void',
-  angler: 'Angler', prism: 'Prism', minotaur: 'Minotaur',
-};
-const COMBO_DEFAULT_BOMBS = [
-  {id: 'plenty', label: 'Bomb of Plenty', icon: 'bomb_plenty'},
-  {id: 'exp', label: 'Exp Bomb', icon: 'bomb_exp'},
-  {id: 'mega', label: 'Megabomb', icon: 'bomb_mega'},
-  {id: 'infinity', label: 'Infinity Bomb', icon: 'bomb_infinity'},
-  {id: 'transmuter', label: 'Transmuter Bomb', icon: 'bomb_transmuter'},
-  {id: 'veinmorph', label: 'Veinmorpher Bomb', icon: 'bomb_veinmorph'},
-];
-const COMBO_DEFAULT_SUITS = Object.keys(COMBO_SUIT_NAMES).map(id => ({id, label: COMBO_SUIT_NAMES[id]}));
 
 let comboData = null;
 const cboOpen = new Set();          /* rows whose details are shown */
@@ -44,11 +26,11 @@ function comboClone(value){ return JSON.parse(JSON.stringify(value)); }
 function comboHas(obj, key){ return !!obj && Object.prototype.hasOwnProperty.call(obj, key); }
 function comboBombs(data){
   const list = (data || comboData || {}).bombs;
-  return Array.isArray(list) && list.length ? list : COMBO_DEFAULT_BOMBS;
+  return Array.isArray(list) ? list : [];
 }
 function comboSuits(data){
   const list = (data || comboData || {}).suits;
-  return Array.isArray(list) && list.length ? list : COMBO_DEFAULT_SUITS;
+  return Array.isArray(list) ? list : [];
 }
 function comboBombById(id, data){
   return comboBombs(data).find(bomb => bomb.id === id) || null;
@@ -60,18 +42,16 @@ function comboBombShortLabel(label){
     .replace(/^Megabomb$/i, 'Mega');
 }
 function comboBombName(id, data){
-  if (COMBO_BOMB_SHORT[id]) return COMBO_BOMB_SHORT[id];
   const bomb = comboBombById(id, data);
   return bomb && bomb.label ? comboBombShortLabel(bomb.label) : String(id || '');
 }
 function comboSuitName(id, data){
   const suit = comboSuits(data).find(item => item.id === id);
-  return (suit && suit.label) || COMBO_SUIT_NAMES[id] || String(id || '');
+  return (suit && suit.label) || String(id || '');
 }
 function comboBombIcon(id, data){
   const bomb = comboBombById(id, data);
-  if (bomb && bomb.icon) return bomb.icon;
-  return id ? 'bomb_' + id : '';
+  return bomb && bomb.icon ? bomb.icon : '';
 }
 
 /* ---------- plain-English text ---------- */
@@ -196,10 +176,10 @@ function comboWarnings(value, opts){
 /* ---------- draft validation and payload ---------- */
 function comboBuildPayload(draft, opts){
   const options = opts || {};
-  const bombIds = (Array.isArray(options.bombs) && options.bombs.length ? options.bombs
-    : COMBO_DEFAULT_BOMBS.map(bomb => bomb.id)).map(item => typeof item === 'string' ? item : item.id);
-  const suitIds = (Array.isArray(options.suits) && options.suits.length ? options.suits
-    : COMBO_DEFAULT_SUITS.map(suit => suit.id)).map(item => typeof item === 'string' ? item : item.id);
+  const bombIds = (Array.isArray(options.bombs) ? options.bombs : [])
+    .map(item => typeof item === 'string' ? item : item.id);
+  const suitIds = (Array.isArray(options.suits) ? options.suits : [])
+    .map(item => typeof item === 'string' ? item : item.id);
   const pulses = Array.isArray(options.pulses) && options.pulses.length ? options.pulses : ['transmuter', 'off'];
   const maxClicks = Number.isInteger(options.clicks_max) ? options.clicks_max : 12;
   const maxSuits = Number.isInteger(options.max_suits) ? options.max_suits : 3;

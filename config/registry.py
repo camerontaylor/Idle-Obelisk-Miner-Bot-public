@@ -645,6 +645,12 @@ SETTINGS = (
                  'suit_because / suit_status) but the Drones menu is never opened, golden clear '
                  'included; on: the actuator wears the protocol pair (75 s hold, 120 s between '
                  'attempts, 30 min back-off). Rollback: off'),
+    # PR 3 of docs/COMBO_ROWS_PLAN.md (11.4): the combo rows are read by the
+    # arbiter only when this is on. Nothing else reads it yet; the Bombs &
+    # drones card is read-only while it is off.
+    Setting("COMBO_ROWS_ACTUATE", "tuning", False, "bool",
+            hint='on: the Bombs & drones card decides; off: the old rules decide and the card is '
+                 'read-only'),
 ) + tuple(
     Setting(key, "lootbug_rewards", "ignore", "choice", hint=name,
             choices=("ignore", "check", "uncheck"))
@@ -678,7 +684,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
-    "SUIT_PROTOCOL_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
+    "SUIT_PROTOCOL_ACTUATE", "COMBO_ROWS_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 }) | {key for key, _name in LOOTBUG_REWARDS}
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
