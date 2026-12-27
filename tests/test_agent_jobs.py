@@ -2711,6 +2711,81 @@ class ScrollTop(JobTestCase):
                 record = self.run_top(game, [{"type": "goto", "page": "contracts"}, {"type": "scroll_top"}])
                 self.assertEqual(record["status"], status, record["error"])
 
+    def test_scroll_top_stops_when_the_page_closes_before_the_next_drag(self):
+        """The `scroll_top` step carries the same per-drag page guard as the
+        restore. Cards here: the page closes after the first drag's frame was
+        read, so the guard's own frame BEFORE the second drag finds it gone.
+        The capture count targets that guard: a fixture that lands on
+        `_list_frame` after a drag proves nothing about it (that reader
+        already sees a missing marker and reports "left page")."""
+        mid, top = strip_frame("cards_mid", CARDS), strip_frame("cards_top", CARDS)
+        dark = np.full((1600, 900, 3), 40, np.uint8)
+
+        class ClosingGame(ThumbGame):
+            def __init__(game, close_at, **kw):
+                super().__init__(**kw)
+                game.close_at = close_at
+                game.on_page = 0
+
+            def screen(game):
+                if game.name == CARDS:
+                    game.on_page += 1
+                    if game.on_page >= game.close_at:
+                        game.captures += 1
+                        return dark
+                return super().screen()
+
+        # cards frames: goto confirm 1, _list_frame 2, guard before drag 1 is
+        # 3, the frame after drag 1 is 4, the guard before drag 2 is 5.
+        game = ClosingGame(5, frames=[mid, top, top], state=CARDS)
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None), \
+                mock.patch.object(aj, "SCROLL_MARKER_S", 0.2):
+            record = self.run_top(game, [{"type": "goto", "page": "cards"},
+                                         {"type": "scroll_top"}])
+        self.assertEqual(game.scrolls, ["down"])       # one drag, not the second
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(
+            record["error"],
+            "the page 'cards' closed while scrolling to the top after 1 drag(s)")
+        self.assertEqual(record["results"], [])        # the step never answered
+        self.assertEqual(record["dragged"], ["cards"])
+
+    def test_scroll_top_on_a_page_with_no_marker_stops_when_it_closes(self):
+        """The other input class: a page with no marker (Workshop) is held up
+        by ui_nav.where alone. Without the guard the step drags blind on the
+        blank screen (three drags before its still-view rule ends it); with
+        it, one drag and the closed-page JobStop."""
+        shop = "targets/workshop_page.png"
+        dark = np.full((1600, 900, 3), 40, np.uint8)
+
+        class ClosingWorkshop(FakeGame):
+            def __init__(game):
+                super().__init__()
+                game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (333, 400)): shop}
+                game.PLACES = {**FakeGame.PLACES, shop: "workshop"}
+                game.closed = False
+
+            def scroll(game, direction, **kwargs):
+                game.scrolls.append(direction)
+                game.closed = True            # the page closes on the first drag
+                return True
+
+            def screen(game):
+                game.captures += 1
+                return dark if game.closed else frame(game.name)
+
+        game = ClosingWorkshop()
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None), \
+                mock.patch.object(aj, "SCROLL_MARKER_S", 0.2):
+            record = self.run_top(game, [{"type": "goto", "page": "workshop"},
+                                         {"type": "scroll_top"}])
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(
+            record["error"],
+            "the page 'workshop' closed while scrolling to the top after 1 drag(s)")
+        self.assertEqual(record["dragged"], ["workshop"])
+
     def test_a_scan_ends_at_the_bottom_though_the_mine_moves(self):
         """Job 1226-2337-p23 took the last view three times. A thumb that stays
         in the middle is a dropped drag, not the end. Here so much of the view
@@ -3296,6 +3371,279 @@ class ListRestore(JobTestCase):
         run.page = "cards"
         run._dragged()
         self.assertEqual(record["dragged"], ["cards", "archaeology"])
+
+    def restore_alone(self, game, page, dragged, deadline=None, budget=None):
+        """Call `restore_list` at the teardown with the job ended on `page`
+        and `dragged` still owed a restore, on a game already showing the
+        cards frame. No step ran, so the fixture is the teardown's own choice
+        of page."""
+        record = aj._record("t", {"by": "test", "why": "a test", "max_s": 60,
+                                  "steps": []}, time.time())
+        record["dragged"] = list(dragged)
+        game.name = CARDS
+        self.game = game
+        self.logged = []
+        run = aj._Run(record, game.io(), self.logged.append)
+        run.page = page
+        run.deadline = deadline if deadline is not None else time.monotonic() + 60.0
+        run.budget = budget
+        result = run.restore_list()
+        return record, run, result
+
+    def test_the_restore_picks_the_page_the_job_ended_on_when_it_is_owed_one(self):
+        """The job dragged cards, then dragged archaeology, then went back to
+        cards and ended there. The teardown chose pending[-1] (archaeology),
+        reported "the job ended on 'cards', not 'archaeology'" and restored
+        nothing while standing on a page it owed a restore for."""
+        game = self.slider(self.views(), at=0)        # cards, at its top
+        record, _run, result = self.restore_alone(
+            game, "cards", ["cards", "archaeology"])
+        self.assertIs(result, True)
+        self.assertEqual(record["restored_on"], "cards")
+        self.assertEqual(game.scrolls, ["down"])       # the drag reached the device
+        self.assertEqual(record["dragged"], ["archaeology"])
+        self.assertEqual(record["unrestored"], ["archaeology"])
+
+    def test_the_restore_prefers_the_current_page_over_the_last_of_three(self):
+        """Another input class: three dragged pages, the current one dragged
+        first. It is restored and the other two stay owed."""
+        game = self.slider(self.views(), at=0)
+        record, _run, result = self.restore_alone(
+            game, "cards", ["cards", "archaeology", "contracts"])
+        self.assertIs(result, True)
+        self.assertEqual(record["restored_on"], "cards")
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(record["unrestored"], ["archaeology", "contracts"])
+
+    def test_the_restore_still_tries_the_last_page_when_the_job_ended_elsewhere(self):
+        """The other branch of the choice: the page the job ended on is not
+        owed a restore, so the last dragged page is still tried -- and skipped
+        because the job is not on it. Nothing is dragged on the page the job
+        is on."""
+        game = self.slider(self.views(), at=0)
+        record, _run, result = self.restore_alone(game, "archaeology", ["cards"])
+        self.assertEqual(result,
+                         "skipped: the job ended on 'archaeology', not 'cards'")
+        self.assertEqual(game.scrolls, [])
+        self.assertEqual(record["dragged"], ["cards"])
+        self.assertEqual(record["unrestored"], ["cards"])
+
+    # -- the restore before a goto leaves a page (docs/AGENT_JOBS_V2.md
+    #    4.5 and 9): a job that scrolls two pages puts the first back too.
+    def test_a_goto_restores_the_page_it_leaves_before_navigating(self):
+        """A job that scrolls Cards and then goes to Archaeology restores
+        Cards before it leaves: the goto's next lines forget which page the
+        job is on and walk back to the mine."""
+        game = self.slider(self.views(), at=1)
+        record = self.scan(game, [
+            {"type": "goto", "page": "cards"},
+            {"type": "scroll_capture", "name": "list", "max_frames": 3},
+            {"type": "goto", "page": "archaeology"},
+            {"type": "capture", "name": "after"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        # the scan's four drags, then three down drags on Cards before the
+        # navigation (the teardown would have skipped: the job left Cards)
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up",
+                                        "down", "down", "down"])
+        self.assertEqual(record["dragged"], [])       # Cards was put back mid-job
+        self.assertEqual(record["restored"], "not needed")
+        self.assertEqual(record["captures"][-1]["name"], "after")
+        self.assertEqual(record["captures"][-1]["page"], "archaeology")
+        self.assertTrue(any("list restore: cards at_top true (thumb, 3 drag(s))" in line
+                            for line in self.logged), self.logged)
+
+    def test_restore_list_puts_the_jobs_own_deadline_and_budget_back(self):
+        """A restore runs its drags on RESTORE_TOP_S. Done inside restore_list
+        for every caller (the teardown included, harmlessly there): `goto`
+        calls it mid-run and the rest of the job must not continue on a 30 s
+        budget the restore gave itself."""
+        game = self.slider(self.views(), at=0)
+        deadline = time.monotonic() + 120.0
+        record, run, result = self.restore_alone(
+            game, "cards", ["cards"], deadline=deadline, budget="max_s 120")
+        self.assertIs(result, True)
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(run.deadline, deadline)
+        self.assertEqual(run.budget, "max_s 120")
+
+    def test_a_mid_job_restore_leaves_the_job_running_on_its_own_deadline(self):
+        """The other input class for the same rule, end to end: the clock
+        jumps 40 s on the Archaeology tile tap, AFTER the restore at the goto
+        and inside a 60 s job. Without the deadline put back the goto fails
+        on RESTORE_TOP_S (30 s); with it the job finishes."""
+        now = {"t": 0.0}
+        game = self.slider(self.views(), at=1)
+        base_tap = game.tap
+
+        def tap(x, y):
+            acted = base_tap(x, y)
+            if game.name == ARCH:                    # after the restore at the goto
+                now["t"] = 40.0
+            return acted
+        game.tap = tap
+        with mock.patch("time.monotonic", lambda: now["t"]):
+            record = self.scan(game, [
+                {"type": "goto", "page": "cards"},
+                {"type": "scroll_capture", "name": "list", "max_frames": 3},
+                {"type": "goto", "page": "archaeology"},
+                {"type": "capture", "name": "after"}], max_s=60)
+        self.assertIsNone(record["error"])
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up",
+                                        "down", "down", "down"])
+        self.assertEqual(record["captures"][-1]["page"], "archaeology")
+
+    def test_urgent_work_at_a_goto_skips_the_restore_and_leaves_the_page_owed(self):
+        """Urgent work is checked before the restore: it drags nothing, the
+        job gives way without navigating, and the page stays pending for the
+        rerun (the loud warning says so)."""
+        calls = {"n": 0}
+
+        def urgent():
+            calls["n"] += 1
+            return calls["n"] == 4        # the goto's restore, after three step checks
+
+        game = self.slider(self.views(), at=1)
+        warned = []
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game, [
+                {"type": "goto", "page": "cards"},
+                {"type": "scroll_capture", "name": "list", "max_frames": 3},
+                {"type": "goto", "page": "archaeology"},
+                {"type": "capture", "name": "after"}], urgent=urgent)
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up"])   # no restore drag
+        self.assertEqual(record["status"], "queued")
+        self.assertEqual(record["attempts"], 1)
+        self.assertFalse([t for t in game.taps
+                          if abs(t[0] - 167) <= 45 and abs(t[1] - 700) <= 45], game.taps)
+        self.assertEqual(record["dragged"], ["cards"])
+        self.assertEqual(record["unrestored"], ["cards"])
+        self.assertEqual(record["restored"], "skipped: gave way to urgent work")
+        self.assertTrue(any("list restore: skipped on cards, urgent work is waiting" in line
+                            for line in self.logged), self.logged)
+        self.assertTrue(any("NOT put back" in m and "cards" in m for m in warned), warned)
+
+    def test_a_cancel_during_the_goto_restore_stops_further_drags(self):
+        """The mid-job restore checks cancellation before every drag too: a
+        cancel arriving on its first drag stops the second, the page stays
+        owed, and the cancelled job never navigates."""
+        state = {"cancel": False}
+        game = self.slider(self.views(), at=1)
+        real_scroll = game.scroll
+
+        def scroll(direction, **kwargs):
+            done = real_scroll(direction, **kwargs)
+            if len(game.scrolls) == 5:      # the restore's first drag
+                state["cancel"] = True
+            return done
+        game.scroll = scroll
+        first_taps = []
+        real_restore = aj._Run.restore_list
+
+        def restore(run, **kwargs):
+            if not first_taps:          # the taps the FIRST goto needed, before the cancel
+                first_taps.extend(game.taps)
+            return real_restore(run, **kwargs)
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None), \
+                mock.patch.object(aj._Run, "restore_list", new=restore):
+            record = self.scan(game, [
+                {"type": "goto", "page": "cards"},
+                {"type": "scroll_capture", "name": "list", "max_frames": 3},
+                {"type": "goto", "page": "archaeology"},
+                {"type": "capture", "name": "after"}],
+                cancelled=lambda: state["cancel"])
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up", "down"])
+        self.assertEqual(record["status"], "cancelled")
+        self.assertEqual(record["dragged"], ["cards"])
+        self.assertEqual(record["unrestored"], ["cards"])
+        self.assertTrue(any("list restore: skipped on cards after 1 drag(s) (cancelled)"
+                            in line for line in self.logged), self.logged)
+        # It never reaches the Archaeology tile. The one tap after the cancel,
+        # the menu close X at (550, 1512), is the TEARDOWN's `_back_to_mine`,
+        # which every job ends with -- not the goto tapping on through. Checked
+        # by printing the tap list with and without the `check()` after the
+        # mid-job restore: identical both ways.
+        self.assertEqual(game.taps, first_taps + [(550, 1512)])
+        self.assertFalse([t for t in game.taps
+                          if abs(t[0] - 167) <= 45 and abs(t[1] - 700) <= 45], game.taps)
+
+    def test_a_goto_of_a_page_the_job_never_dragged_restores_nothing(self):
+        game = self.slider(self.views(), at=0)
+        record = self.scan(game, [
+            {"type": "goto", "page": "cards"},
+            {"type": "goto", "page": "archaeology"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(game.scrolls, [])
+        self.assertFalse([line for line in self.logged if "list restore" in line],
+                         self.logged)
+        self.assertEqual(record["dragged"], [])
+        self.assertEqual(record["restored"], "not needed")
+
+    def test_a_scroll_top_that_confirmed_the_top_leaves_nothing_for_goto(self):
+        """A second input class for the dragged-page check: the page WAS
+        dragged, but `scroll_top` confirmed its top and marked it clean
+        before the goto, so the goto restores nothing."""
+        top = strip_frame("cards_top", CARDS)
+        game = ThumbGame([top, top], state=CARDS)
+        record = self.scan(game, [
+            {"type": "goto", "page": "cards"},
+            {"type": "scroll_top"},
+            {"type": "goto", "page": "archaeology"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(record["dragged"], [])
+        self.assertFalse([line for line in self.logged if "list restore" in line],
+                         self.logged)
+
+    def test_a_page_that_closes_during_the_mid_job_restore_stops_dragging(self):
+        """The mid-job restore uses the same per-drag guard as the teardown.
+        Workshop has no marker, so only ui_nav.where holds it up; the page
+        closes on the restore's first drag (scroll 4: the scan made three)
+        and the guard stops the second."""
+        game = self.workshop_game(dark_from=4)
+        game.BUTTONS = {**game.BUTTONS, ("workshop", (550, 1512)): MINE}
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None):
+            record = self.scan(game, [
+                {"type": "goto", "page": "workshop"},
+                {"type": "scroll_capture", "name": "list", "max_frames": 3},
+                {"type": "goto", "page": "cards"}])
+        self.assertEqual(game.scrolls, ["down", "down", "up", "down"])
+        self.assertTrue(any("list restore: failed on workshop after 1 drag(s) "
+                            "(the page 'workshop' closed during the restore after 1 drag(s))"
+                            in line for line in self.logged), self.logged)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("could not start from the mine (on unknown)", record["error"])
+        self.assertEqual(record["dragged"], ["workshop"])
+        self.assertEqual(record["unrestored"], ["workshop"])
+
+    def test_a_failed_mid_job_restore_warns_and_the_goto_still_happens(self):
+        """A restore that raises never stops the navigation: the job goes on
+        to Archaeology, captures there, and the Cards list stays owed and
+        named by the warning."""
+        game = self.slider(self.views(), at=1)
+        warned = []
+        with mock.patch.object(aj._Run, "_scroll_to_top", new=self.broken_restore()), \
+                mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game, [
+                {"type": "goto", "page": "cards"},
+                {"type": "scroll_capture", "name": "list", "max_frames": 3},
+                {"type": "goto", "page": "archaeology"},
+                {"type": "capture", "name": "after"}])
+        self.assertEqual(record["status"], "done", record["error"])
+        # the scan's drags only: the failed restore dragged nothing, then the
+        # goto walked to the mine and opened Archaeology
+        self.assertEqual(game.scrolls, ["down", "down", "up", "up"])
+        self.assertEqual(record["captures"][-1]["name"], "after")
+        self.assertEqual(record["captures"][-1]["page"], "archaeology")
+        self.assertTrue(any(abs(x - 167) <= 45 and abs(y - 700) <= 45 for x, y in game.taps),
+                        game.taps)
+        self.assertTrue(any("list restore failed on cards after 0 drag(s) (RuntimeError: burst)"
+                            in line for line in self.logged), self.logged)
+        self.assertTrue(any("NOT put back" in m and "cards" in m for m in warned), warned)
+        self.assertEqual(record["restored"],
+                         "skipped: the job ended on 'archaeology', not 'cards'")
+        self.assertEqual(record["dragged"], ["cards"])
+        self.assertEqual(record["unrestored"], ["cards"])
 
     def test_a_page_left_unrestored_is_named_in_the_warning(self):
         """The other half: a job that restores the page it ended on still says

@@ -12,6 +12,71 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-27
 
+### Agent jobs: restore at a goto, pick the page the job is on, guard scroll_top
+
+Follow-up to PR #252 (merged `390475d9`). Three fixes, one commit each, all in
+`features/agent_jobs.py`:
+
+- **Restore before a `goto` leaves a page** (`34365301`). A job that scrolled
+  two pages could only restore the last one: `goto` clears `self.page` and
+  walks back to the mine, so the teardown tried a page the job was not on.
+  `goto` now calls `restore_list` with the page it is about to leave, at the
+  top of `goto`, when that page is still in `record["dragged"]`, under the
+  same per-drag page guard as the teardown. `restore_list` takes the page and
+  saves the job's own deadline and budget and puts them back in its `finally`
+  (the drags run on `RESTORE_TOP_S`; without this the rest of the job
+  continued on a 30 s budget). Cancellation and the deadline are checked
+  first; urgent work is `restore_list`'s own check, which returns
+  `"skipped: urgent work is waiting"` without dragging and leaves the page
+  pending, and the `goto` then gives way (`_Yield`) instead of navigating. A
+  restore that fails is logged and the `goto` still happens.
+- **The teardown picks the page the job is on when it is owed one**
+  (`ac49f588`). `restore_list` chose `pending[-1]`: a job that dragged A,
+  dragged B and ended back on A tried B, reported `skipped: the job ended on
+  'A', not 'B'` and restored nothing while standing on a page it owed. Prefer
+  `self.page` when it is pending, else `pending[-1]`; other pending pages stay
+  owed and the warning names them.
+- **The `scroll_top` step checks the page before every drag** (`d1c8bac5`).
+  `scroll_top` called `_scroll_to_top()` with no guard, so on a page with no
+  marker (`workshop`, `prestige`, `drones`) the step dragged blind after the
+  page was gone. It now passes the same guard the restore uses
+  (`_page_still_up`, polling `SCROLL_MARKER_S`). New JobStop message:
+  `the page '<page>' closed while scrolling to the top after N drag(s)`.
+- Review of the above (coordinator): the `goto` yield hinged on comparing the
+  returned string with a copy of the message `_restore_top` formats, so a
+  reworded skip would have stopped the yield silently -- it is one
+  `SKIPPED_URGENT` constant now, and the existing urgent test fails if the two
+  ever drift. `restore_list` no longer needs `hasattr(self, "deadline")`: the
+  deadline is `float("inf")` from `_Run.__init__` until `go()` sets the job's
+  own. `_restore_leaving` checks cancellation after the restore as well as
+  before it, so a cancelled job stops in the step rather than relying on a
+  later poll; this changes no observable behaviour in the fixtures, and the
+  one tap that follows a cancel there is the teardown's own `_back_to_mine`
+  (checked by printing the tap list with and without it, identical both
+  ways) -- the assertion that it was the `goto` tapping on would have been
+  false, and the test now says where the tap comes from.
+- Docs: `docs/AGENT_JOBS_V2.md` 4.5 and 9, `docs/AGENT_JOBS.md` and
+  `skills/obelisk-agent-jobs/SKILL.md`.
+- Verified: `tools/run_tests.sh tests.test_agent_jobs` (351 tests, OK).
+  Revert probes, engine edited and put back (diff clean):
+  - slice 1 (`page = pending[-1]`): two `ListRestore` tests fail with
+    `AssertionError: "skipped: the job ended on 'cards', not 'archaeology'"
+    is not True` and `... not 'contracts' ...`.
+  - slice 2, goto call removed (6 of 9 fail): the goto test on `scrolls ==
+    ['down', 'down', 'up', 'up']` against the expected seven; the clock test the
+    same; urgent work on the archaeology tap `(167, 700)` still tapped; cancel
+    on `['down', 'down', 'up', 'up']` against five drags; the
+    closes-during-restore test on `['down', 'down', 'up']`; the failed-restore
+    test on the missing WARNING (its log ends `list restore: skipped, the job
+    ended on 'archaeology', not 'cards'`).
+  - slice 2, deadline/budget restore removed: the direct test fails
+    `6404007.610431541 != 6404097.609106541`; the end-to-end clock test fails
+    with `'out of time (max_s 60)' is not None`.
+  - slice 3 (guard removed): marked page `game.scrolls` `['down', 'down']`
+    against `['down']`; unconfirmed page `['down', 'down', 'down']` against
+    `['down']`.
+  Offline fixture tests only; none of the three has run live.
+
 ### Agent jobs put a list they scrolled back at its top
 
 - Problem (live, 2026-12-27): an agent job ran `scroll_capture` on the Workshop
