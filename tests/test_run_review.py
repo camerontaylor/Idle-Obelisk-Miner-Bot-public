@@ -296,6 +296,22 @@ class PauseFlagTest(unittest.TestCase):
         self.assertIn("PAUSED mid-run: 5.0 min", line)
         self.assertIn("50% of the run", line)
 
+    def test_a_resume_and_a_new_pause_in_the_same_second_keep_both_spans(self):
+        # The log has one-second resolution and a resume immediately followed
+        # by a new pause in the same second is the dashboard's own signature
+        # (a human pressing both). Sorting (ts, kind) puts "pause" before
+        # "unpause" on the tie, so the new pause was processed while a span was
+        # still open, ignored, and then lost: the line reported 2.0 min instead
+        # of 7.0 (CodeRabbit on PR #237).
+        same = self.T0 + 180
+        line = self._pause_line([(self.T0 + 60, "pause", None),
+                                 (same, "unpause", None),
+                                 (same, "pause", None),
+                                 (self.T0 + 480, "unpause", None)])
+        self.assertIn("PAUSED mid-run: 7.0 min", line)
+        self.assertIn("(2 x)", line)
+        self.assertNotIn("2.0 min", line)
+
     def test_an_unpaused_run_stays_quiet(self):
         self.assertIsNone(self._pause_line([(self.T0 + 60, "taps", "3")]))
 

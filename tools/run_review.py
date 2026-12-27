@@ -147,9 +147,18 @@ def paused_for(events, t0, t1):
     A pause open at t1 (the run ended while still paused) counts to t1, and one
     open at t0 counts from t0: the run only owns the part of the pause that
     overlaps it."""
-    marks = sorted((ts, kind) for ts, kind, _ in events if kind in ("pause", "unpause"))
+    # Sort by (ts, position), never by `kind`: the log has one-second
+    # resolution, and a resume immediately followed by a new pause in the same
+    # second is the dashboard's own signature (a human pressing both). A plain
+    # tuple sort breaks that tie alphabetically -- "pause" before "unpause" --
+    # which processes the new pause first, where the loop ignores it because a
+    # span is still open, and then closes that span on the resume. The second
+    # pause is dropped and the line under-reports (CodeRabbit on PR #237).
+    marks = sorted(((ts, i, kind) for i, (ts, kind, _) in enumerate(events)
+                    if kind in ("pause", "unpause")),
+                   key=lambda m: (m[0], m[1]))
     spans, open_at = [], None
-    for ts, kind in marks:
+    for ts, _i, kind in marks:
         if kind == "pause" and open_at is None:
             open_at = ts
         elif kind == "unpause" and open_at is not None:
