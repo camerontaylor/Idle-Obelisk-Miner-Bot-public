@@ -1,5 +1,10 @@
 # Design: one frame loop, watchers and triggered workflows
 
+Note 2026-12-27: the rainbow hold (`features/action_hold.py`), the frame
+loop's `hurry()` and the Grainbow watcher references below are gone; PR 1 of
+[COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) removed Grainbow hunting and the farm
+pulse, so the loop only captures and hands the frame over.
+
 Status 2026-12-23: **built and live.** The owner accepted it on 2026-12-22,
 including workers as workflows, the single dashboard list and the removal of the
 Workflows master switch. "Build plan" below has the pull requests; the results

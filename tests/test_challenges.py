@@ -113,6 +113,8 @@ class ChallengeTargetTest(unittest.TestCase):
         self.patches = [mock.patch.object(targets, "_progress_path",
                                           return_value=Path(self.tmp.name) / "targets.json"),
                         mock.patch.object(floors, "_max_floor", 54),
+                        # the status text names the miner's floor: not one left by another test
+                        mock.patch("config.app_state.current_floor", None),
                         mock.patch.object(targets, "move_to", side_effect=self.move),
                         mock.patch.object(targets, "_read_charges", side_effect=self.read)]
         for p in self.patches:

@@ -23,9 +23,10 @@ Scheduling rules:
       when the WF wants to start, the WF retries after
       WORKFLOWS_BUSY_RETRY_S seconds; if another input went out since the
       run started (its checks may have seen an old screen), the run starts
-      over under the lock it now holds. Manual runs, reserved locks
-      (features/action_hold.py) and ignore_action_lock keep their old
-      behaviour (held from the start / never taken).
+      over under the lock it now holds. Manual runs and ignore_action_lock
+      keep their old behaviour (held from the start / never taken). The lock
+      reserved for a workflow went with Grainbow (PR 1 of
+      docs/COMBO_ROWS_PLAN.md).
     - Manual trigger ("Run" button) is queued like a triggered run when
       another workflow runs or a feature holds the lock, and is retried
       until MANUAL_EXPIRES_S of unpaused time; it keeps manual semantics
@@ -863,7 +864,7 @@ def _step_buy_lootbug(step: dict, wf: dict) -> bool:
     if result in ("bought", "banked"):
         _note_hit(f"lootbug {result}")
     _log_step(f"[WF] buy_lootbug: {result}", wf)
-    return result in ("bought", "banked", "no_lootbug", "rainbow_paused", "cancelled")
+    return result in ("bought", "banked", "no_lootbug", "cancelled")
 
 
 def _step_claim_freebies(step: dict, wf: dict) -> bool:
@@ -1993,31 +1994,24 @@ def _floor_recheck_succeeded():
     state.floor_recheck_warning = ""
 
 
-def _step_floor_confirm(step: dict, wf: dict) -> bool:
+def _step_floor_confirm(step: dict, wf: dict, at_once: bool = False) -> bool:
     """Floor Select read when the tracked floor (features/detect_floor.py)
     has been unknown or stale for `min_stale_s` (default 60): opens the
     panel, reads the green button (note_panel, also an audit check) and
-    closes it. Only on the mine and never on a possibly drone-paused
-    rainbow floor; nothing to do while the floor is known.
-    For floors whose picture cannot confirm them (a paused rainbow floor
-    after a restart, 2026-12-04 21:36). Never fails."""
+    closes it. Only on the mine; nothing to do while the floor is known.
+    For floors whose picture cannot confirm them (after a restart,
+    2026-12-04 21:36). `at_once` skips the wait: the floor actuator has a move
+    to make and only the exact floor is missing (`_floor_for_move`). Never
+    fails."""
     from features import detect_floor, floors
     wait = float(step.get("min_stale_s") or 60.0)
     stale = detect_floor.stale_for()
     forced = bool(getattr(state, "floor_recheck_now", False))   # resumed after a pause
-    if stale < wait and not forced:
-        _log_step(f"[WF] floor_confirm: floor known ({getattr(state, 'current_floor', None)})", wf)
-        return True
-    try:
-        from features import catcher, drone_pause
-        paused_rainbow = drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
-    except Exception:
-        paused_rainbow = False
-    if paused_rainbow:
-        # Automator 2026-12-04: any tap can end a drone pause before the
-        # Grainbow marks; that run handles such floors without a floor.
-        _floor_recheck_failed("paused rainbow floor", wf)
-        _log_step("[WF] floor_confirm: skip (paused rainbow floor)", wf)
+    if stale < wait and not forced and not (at_once and stale > 0):
+        current = getattr(state, "current_floor", None)
+        _log_step(f"[WF] floor_confirm: floor known ({current})" if stale <= 0 else
+                  f"[WF] floor_confirm: floor {current} unconfirmed for {stale:.0f}s "
+                  f"(panel read from {wait:.0f}s)", wf)
         return True
     screen, tap_, sleep = _game_io()
     img = screen()
@@ -2041,35 +2035,6 @@ def _step_floor_confirm(step: dict, wf: dict) -> bool:
     _floor_recheck_succeeded()
     _log_step(f"[WF] floor_confirm: panel shows floor {floor} (was unknown/stale {stale:.0f}s"
               + (", re-read after a pause)" if forced else ")"), wf)
-    return True
-
-
-def _step_grainbow(step: dict, wf: dict) -> bool:
-    """Grainbow (features/floors.grainbow_mark): on a drone-paused Golden
-    Rainbow floor fire one Transmuter and one Plenty, finish with two centre
-    holds or release the pause. Never fails."""
-    from features import floors
-    screen, tap_, sleep = _game_io()
-    hold = lambda x, y, ms: tap(int(x), int(y), jitter=3, hold_ms=int(ms))
-    result = floors.grainbow_mark(screen, tap_, sleep, lambda m: _log_step(m, wf), hold=hold)
-    _log_step(f"[WF] grainbow: {result}", wf)
-    if str(result).startswith("marked"):
-        _note_hit(f"grainbow {result}")
-    return True
-
-
-def _step_farm_pulse(step: dict, wf: dict) -> bool:
-    """Fire one Transmuter and one Plenty now (features/floors.farm_pulse,
-    force): Grainbow, queued by the stars watcher when the drones are paused
-    on a Golden Rainbow floor or the mine stays rainbow. The auto-fire step
-    restores its normal choice on its next run. Never fails."""
-    from features import floors
-    screen, tap_, sleep = _game_io()
-    where = floors.current_floor() or "?"
-    result = floors.farm_pulse(screen, tap_, sleep, lambda m: _log_step(m, wf), where, force=True)
-    _log_step(f"[WF] farm_pulse: {result}", wf)
-    if str(result).startswith("farm pulse: ") and "no charges" not in str(result):
-        _note_hit(result)
     return True
 
 
@@ -2144,8 +2109,8 @@ def _star_signs_due(decision, now) -> bool:
         except Exception:
             free_claim = False
     if not star_claim:
-        # A rainbow/Grainbow, target, delve, contract or prestige claim owns
-        # the floor: opening the panel would tap over it (review follow-up 3).
+        # A target, delve, contract or prestige claim owns the floor: opening
+        # the panel would tap over it (review follow-up 3).
         # `climb` is the free-floor fallback, not an owner: on a cold start
         # (empty list, no star known yet) the first pass must still read the
         # signs, exactly like the old step's first pass on a restart.
@@ -2174,6 +2139,9 @@ def _star_signs_due(decision, now) -> bool:
     if star_claim and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
             and hasattr(floors, "signs_outgrown") and floors.signs_outgrown():
         return True        # about to chase a maxed star from an old, shallower list
+    if age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+            and hasattr(floors, "signs_incomplete") and floors.signs_incomplete():
+        return True        # the last read lacked a star that must be there (2026-12-27)
     if looked > read:
         # The last look failed (the panel did not open): retry soon, not
         # after the full re-read interval (2026-12-18).
@@ -2227,6 +2195,30 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
         pass
 
 
+def _floor_for_move(claim, pre, screen, tap_, wf) -> bool:
+    """Read the floor panel now when `claim` wants a move and only the exact
+    current floor is missing. True when the floor is known afterwards.
+
+    Live 2026-12-27 15:57: the target claimed floor 85, the picture of floor 73
+    stopped matching 3 s later, and the actuator held ("guessed floor") for two
+    ticks until a look happened to match again: 84 s. `floor_confirm` could not
+    help sooner: it waits for 60 s of staleness and runs after the actuator, so
+    even its read only served the next tick. The rule that a guess never moves
+    the miner stays; this gets the read the rule asks for. A resume after a
+    pause keeps its own path (`floor_recheck_now`)."""
+    from features.actuators import floor as floor_actuator
+    if floor_actuator.plan(claim).kind != floor_actuator.MOVE \
+            or floor_actuator._exact_floor(pre) is not None \
+            or getattr(state, "automation_paused", False) \
+            or getattr(state, "smart_craft_trip", None) \
+            or getattr(state, "floor_recheck_now", False) \
+            or not (callable(screen) and callable(tap_)):
+        return False
+    from features import detect_floor
+    _step_floor_confirm({}, wf, at_once=True)
+    return detect_floor.known_floor() is not None
+
+
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """Phase 4b: apply the activity claim through the floor actuator.
 
@@ -2275,6 +2267,11 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
                 decision = arbiter.decide(pre, now,
                                           claim_memory=activities.memory())
                 _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
+        if _floor_for_move(decision.claim, pre, screen, tap_, wf):
+            # The claim may have been chosen from the guess: decide again.
+            pre = beliefs.snapshot()
+            now = time.time()
+            decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         claim = decision.claim
         _log_buff_no_park(claim, pre, floors, decision, now, wf)
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
@@ -3287,8 +3284,6 @@ _STEP_EXECUTORS = {
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,
     "build_targets": _step_build_targets,
-    "farm_pulse": _step_farm_pulse,
-    "grainbow": _step_grainbow,
     "floor_confirm": _step_floor_confirm,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
@@ -3324,7 +3319,7 @@ _STEP_EXECUTORS = {
 # _note_hit when they acted, and deliberately not when they only visited).
 _SELF_HIT_STEPS = frozenset({
     "claim_founders", "buy_lootbug", "claim_freebies", "dismiss_notices",
-    "prestige_check", "exp_autofire", "grainbow", "farm_pulse",
+    "prestige_check", "exp_autofire",
     "build_targets", "star_floor", "star_levels",
 })
 
@@ -3785,9 +3780,10 @@ def _take_step_run(step: dict) -> bool:
 
 
 def _urgent_waiting(wf: dict):
-    """Urgent triggers queued (e.g. grainbow_fire) that a workflow with
-    `yield_urgent` gives way to before its next step; () otherwise. The
-    caller's own run never counts (it is not queued while it runs)."""
+    """Urgent triggers queued (the Founders rotation among them) that a
+    workflow with `yield_urgent` gives way to before its next step; ()
+    otherwise. The caller's own run never counts (it is not queued while it
+    runs)."""
     if not wf.get("yield_urgent"):
         return ()
     urgent = getattr(state, "workflows_waiting_urgent", None) or ()
@@ -3822,8 +3818,9 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
             return "yielded"
         urgent = _urgent_waiting(wf)
         if urgent:
-            # Owner 2026-12-05: the bomb rotation gives way to Grainbow between
-            # taps (it waited up to 20 s for the lock); the next run does the rest.
+            # Owner 2026-12-05: the bomb rotation gives way to an urgent trigger
+            # between taps (it waited up to 20 s for the lock); the next run does
+            # the rest.
             _run_yield[0] = urgent
             _log(f"[WF:{slug}] urgent workflow(s) waiting {list(urgent)} -> yielding at step {idx}/{len(steps)} "
                  f"(depth={depth}); the next run does the rest", wf)
@@ -4068,15 +4065,10 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     if ignore_lock:
         _log(f"[WF:{slug}] override: ignoring action lock", wf)
     elif lock is not None and not _call_stack:
-        # A held lock reserved for this workflow (features/action_hold.py: the
-        # star stream holds it from the first rainbow frame) passes over directly.
-        from features import action_hold
-        action_hold.expire()
         acquiring = getattr(state, "acquiring_for", None)
         with (acquiring(slug) if acquiring else contextlib.nullcontext()):   # the lock hook tells floor_manager apart (PR #11)
-            taken = action_hold.take_reserved(slug)
-            if not taken and ((manual and not triggered) or lock.locked()):
-                taken = lock.acquire(blocking=False)
+            taken = (((manual and not triggered) or lock.locked())
+                     and lock.acquire(blocking=False))
         if taken:
             owns_lock = True
             state.workflow_lock_holder = slug

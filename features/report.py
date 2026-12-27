@@ -8,7 +8,6 @@
   temp/targets.json           targeted-upgrade purchase counts
   temp/decisions.jsonl(.N)    shadow arbiter journal
   temp/incidents/             flight recorder bundles
-  temp/grainbow/              Grainbow capture sets
 
 `build_report(hours)` returns a JSON-able dict, `render_markdown(report)` a
 Markdown text. Nothing is written, nothing here touches the game or the
@@ -20,7 +19,7 @@ import os
 import re
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -33,8 +32,6 @@ TOP = 8                     # rows kept per "top N" table
 _TS_FMT = "%Y-%m-%d %H:%M:%S"
 _LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$")
 _NUM = re.compile(r"\d+(?:\.\d+)?")
-_GB_FLOOR = re.compile(r"^\[GRAINBOW\] floor (\S+?): (.*)$")
-_GB_OUTCOME = re.compile(r"^(.*?)(?: in ([\d.]+)s)?(?:,|$)")
 _WF_DONE = re.compile(r"^\[WF:([\w\-]+)\] completed")
 _WF_ABORT = re.compile(r"^\[WF:([\w\-]+)\] step (\d+) \((\w+)\) reported failure -> abort")
 _WF_CALL_ERR = re.compile(r"^\[WF\] call_workflow '([\w\-]+)' ended with '(\w+)'")
@@ -144,12 +141,6 @@ class _Log:
         self.near_misses = 0
         self.star_moves = 0
         self.world_reached = []
-        self.gb_outcomes = Counter()
-        self.gb_secs = defaultdict(list)
-        self.gb_floors = Counter()
-        self.gb_detect = 0
-        self.gb_drone = Counter()
-        self.gb_fire = 0
         self.t_armed = Counter()
         self.t_bought = {}
         self.t_wait = Counter()
@@ -202,23 +193,6 @@ class _Log:
                 self.rainbow_bursts += 1
             elif t.startswith("[CATCH] near miss"):
                 self.near_misses += 1
-        elif t.startswith("[GRAINBOW]"):
-            m = _GB_FLOOR.match(t)
-            if m:
-                o = _GB_OUTCOME.match(m.group(2))
-                outcome = (o.group(1) if o else m.group(2)).strip() or "unknown"
-                self.gb_outcomes[outcome] += 1
-                self.gb_floors[m.group(1)] += 1
-                if o and o.group(2):
-                    self.gb_secs[outcome].append(float(o.group(2)))
-            elif t.startswith("[GRAINBOW] rainbow floor"):
-                self.gb_detect += 1
-                if "fire Transmuter" in t or "fire Plenty" in t:
-                    self.gb_fire += 1
-            elif t.startswith("[GRAINBOW] drone pause mode"):
-                m = re.search(r"mode (\w+) -> (\w+)", t)
-                if m:
-                    self.gb_drone[f"{m.group(1)} -> {m.group(2)}"] += 1
         elif t.startswith("[FLOORS]"):
             m = _FIRE.match(t)
             if m:
@@ -416,20 +390,6 @@ def scan_incidents(temp_dir, since_ts):
     return out[-20:]
 
 
-def scan_grainbow_dir(temp_dir, since_ts):
-    sets = set()
-    try:
-        names = os.listdir(os.path.join(temp_dir, "grainbow"))
-    except OSError:
-        return 0
-    for name in names:
-        m = re.match(r"(\d{8})_(\d{6})_", name)
-        ts = _stamp_ts(m.group(1), m.group(2)) if m else None
-        if ts and ts >= since_ts:
-            sets.add(m.group(1) + m.group(2))
-    return len(sets)
-
-
 # ------------------------------------------------------------------- builder
 
 def build_report(hours=DEFAULT_HOURS, base_dir=None, temp_dir=None, now=None):
@@ -459,7 +419,6 @@ def build_report(hours=DEFAULT_HOURS, base_dir=None, temp_dir=None, now=None):
 
     h = hours
     taps = log.stars["taps"]
-    gb_total = sum(log.gb_outcomes.values())
     bombs_stock = {k.split(".", 1)[1]: v.get("value") for k, v in latest.items()
                    if k.startswith("bombs.") and isinstance(v, dict)}
     arbiter = scan_arbiter(temp_dir, since)
@@ -479,15 +438,6 @@ def build_report(hours=DEFAULT_HOURS, base_dir=None, temp_dir=None, now=None):
                   "near_misses": log.near_misses,
                   "near_misses_per_hour": round(log.near_misses / h, 1),
                   "star_floor_moves": log.star_moves},
-        "grainbow": {"instances": gb_total,
-                     "per_hour": round(gb_total / h, 1),
-                     "by_outcome": [[k, v, round(sum(log.gb_secs[k]) / len(log.gb_secs[k]), 1)
-                                     if log.gb_secs.get(k) else None]
-                                    for k, v in log.gb_outcomes.most_common(TOP)],
-                     "by_floor": _top(log.gb_floors),
-                     "detections": log.gb_detect, "fires_queued": log.gb_fire,
-                     "drone_mode_changes": _top(log.gb_drone),
-                     "capture_sets": scan_grainbow_dir(temp_dir, since)},
         "targets": {"bought_in_window": dict(log.t_bought),
                     "bought_total": {k: v for k, v in targets.items()
                                      if not k.startswith("_") and isinstance(v, int)},
@@ -497,7 +447,6 @@ def build_report(hours=DEFAULT_HOURS, base_dir=None, temp_dir=None, now=None):
                     "last_wait": log.t_last_wait},
         "bombs": {"auto_fire_switches": _top(log.fire),
                   "fire_all_taps": log.fire_all_taps,
-                  "grainbow_fires_queued": log.gb_fire,
                   "stock_now": bombs_stock},
         "workflows": {"completed": _top(log.wf_done, 12),
                       "aborts": _top(log.wf_abort),
@@ -527,7 +476,7 @@ def _table(rows, head):
 
 def render_markdown(rep):
     w, r, f, s = rep["window"], rep["runs"], rep["floors"], rep["stars"]
-    g, t, b = rep["grainbow"], rep["targets"], rep["bombs"]
+    t, b = rep["targets"], rep["bombs"]
     wf, ar, e, rs = rep["workflows"], rep["arbiter"], rep["errors"], rep["restarts"]
     cr = r["current_run"]
     o = [f"# Morning report: last {w['hours']:g} h ({w['from']} to {w['to']})", "",
@@ -553,13 +502,7 @@ def render_markdown(rep):
           f"- Taps: {s['taps']} ({s['taps_per_hour']}/h), skipped {s['skipped']}, failed {s['failed_taps']}",
           f"- Rainbow bursts: {s['rainbow_bursts']}, near misses: {s['near_misses']} "
           f"({s['near_misses_per_hour']}/h), star-floor moves: {s['star_floor_moves']}", "",
-          "## Grainbow", "",
-          f"- Instances: {g['instances']} ({g['per_hour']}/h), detections {g['detections']}, "
-          f"fires queued {g['fires_queued']}, capture sets {g['capture_sets']}", ""]
-    o += _table(g["by_outcome"], ["outcome", "count", "avg s"])
-    if g["by_floor"]:
-        o += ["", "By floor: " + ", ".join(f"{k}: {v}" for k, v in g["by_floor"])]
-    o += ["", "## Targets", "",
+          "## Targets", "",
           f"- Armed now: {t['armed'] or '-'}; bought in window: "
           f"{', '.join(f'{k} x{v}' for k, v in t['bought_in_window'].items()) or 'none'}",
           f"- Levels of permanent upgrades: {sum(t['bought_total'].values())} over {len(t['bought_total'])} targets"]
@@ -567,7 +510,7 @@ def render_markdown(rep):
         o += ["- Waiting: " + "; ".join(f"{k} (x{v})" for k, v in t["waiting_reasons"][:4])]
     o += ["", "## Bombs", "",
           "- Auto-fire switches: " + (", ".join(f"{k} {v}" for k, v in b["auto_fire_switches"]) or "none"),
-          f"- Fire All taps: {b['fire_all_taps']}, Grainbow fires queued: {b['grainbow_fires_queued']}",
+          f"- Fire All taps: {b['fire_all_taps']}",
           "- Stock now: " + (", ".join(f"{k} {v}" for k, v in sorted(b["stock_now"].items())) or "unknown"), "",
           "## Workflows, aborts, incidents", "",
           "- Completed: " + (", ".join(f"{k} {v}" for k, v in wf["completed"][:8]) or "none")]

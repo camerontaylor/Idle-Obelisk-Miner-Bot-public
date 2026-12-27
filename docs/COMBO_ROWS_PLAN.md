@@ -117,7 +117,9 @@ Fixed rules, not configurable:
    that depends on the floor keeps what is applied (`auto`) or is off (`pulse`
    and `extra`). Suits change only on an exact floor, as today. Mega no longer
    needs an exact floor of its own: a row that names it everywhere means it.
-5. `pulse` is off while the auto-fire slot shows the Transmuter. The worker
+5. `pulse` starts only when the Transmuter's count is known and at least
+   `stocks.start`; once running it goes on down to 0 (`hold_bands.stocked`, as
+   today). It is off while the auto-fire slot shows the Transmuter. The worker
    reads the slot on its own frame, as it does today.
 6. `extra` needs the pulse: its timing comes from the pulse's clock. The card
    greys it out, with the reason, while the pulse is off.
@@ -243,7 +245,7 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
 - `arbiter.decide` takes bomb, hand, extra and suits from the combo decision,
   behind a live switch `COMBO_ROWS_ACTUATE`, deleted again in PR 5.
 - **On,** it covers everything at once: bomb and hand, the worker's steps, the
-  suit actuator and the rotation rule. Every reader of the hold mode (the
+  and suit actuator. Every reader of the hold mode (the
   worker's `blocked()`, the Chain row, the drone toggle) gets it from the row,
   and `TRANSMUTE_HOLD_BANDS` is ignored.
 - **Off,** all of that returns to the old rules. The card says "old rules in
@@ -255,10 +257,8 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   worker resolves them against its own floor on every tick. A resolved value
   would lag up to 30 s behind a floor change.
 - Rows never ask for the other hold modes, so from here they are gone in use.
-- While any row of the active strategy names Mega or Infinity at any step, the
-  rotation does not Fire All either of them (each is the other's backup). Any row, because rows change every minute
-  or two and the stock must be there when the floor is reached. The test sits
-  in the `bomb_count_gt` condition, so custom workflows get it too.
+- The bomb rotation needs no rule: Mega and Infinity left it on 2026-12-27
+  (owner, 742ca249), so nothing empties the stock a row relies on.
 - One suit actuator (`drone_suits.settle`); the interim switcher is skipped.
 - `config/user_settings.json` is backed up before the first start.
 - Done when: a live check of each row (bomb slot, pulse, clicks, suits) on
@@ -430,7 +430,6 @@ Disputed, and accepted by the reviewer:
   Fixed rules 1 to 6 of section 3 live here. `forced` (the prestige bomb)
   returns before any row is asked, with pulse off, extra 0 and drones None.
 - `pick_named(want, applied, counts, minimum)`: fixed rule 2.
-- `names_destruct(rows) -> bool`: any row, base or step, names mega or infinity.
 
 ### 11.2 Store (`features/policy/strategy.py`)
 
@@ -532,8 +531,8 @@ Each finished PR is checked against these one by one, against the code.
   it is on and none are stored; stored rows survive switching off and on.
 - **R7** The worker resolves floor steps against its own floor; pulse off when
   the slot shows the Transmuter; clicks need the pulse.
-- **R8** The rotation leaves Mega and Infinity alone while a row of the active
-  strategy names either.
+- **R8** The bomb rotation does not fire Mega or Infinity (done on runtime,
+  742ca249); no rule about rows is added to it.
 - **R9** One suit actuator while the switch is on; `leave` changes nothing.
 - **R10** The card as in sections 5 and 11.5; bomb order Plenty, Exp, Mega,
   Infinity, Transmuter, Veinmorpher; icons; warnings, not refusals; the old

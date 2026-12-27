@@ -271,6 +271,42 @@ class SuperStarBuffTests(unittest.TestCase):
         buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1012.0))
         self.assertFalse(buff_zone._star.present)
 
+    def _saw_the_buff(self, ts):
+        saved = getattr(state, "star_buff_seen_ts", 0.0)
+        self.addCleanup(setattr, state, "star_buff_seen_ts", saved)
+        state.star_buff_seen_ts = ts
+
+    def test_the_fall_clears_the_last_sighting_so_the_buff_is_over_at_once(self):
+        # 2026-12-27 15:17:15: "star buff ended after 9s" and
+        # "star_park -> moved to floor 59 (was None)" share a second. The
+        # BUFF_SEEN_S grace exists for a missed look, but this edge needed
+        # four frames without either icon over 1.5 s, so the buff is over --
+        # and `release_buff_park` only clears the sighting when the bot was
+        # parked, which it was not here ("was None").
+        self.tele = True
+        buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1000.0))
+        self.tele = False
+        self._saw_the_buff(1009.0)                       # last seen 1 s before the edge
+        self.assertTrue(floors.star_buff_active(1010.0))
+        for k in range(4):
+            buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1010.0 + 0.5 * k))
+        self.assertFalse(buff_zone._star.present)        # the edge fired
+        self.assertEqual(state.star_buff_seen_ts, 0.0)
+        self.assertFalse(floors.star_buff_active(1011.5))
+        self.assertFalse(floors.star_buff_active(1012.0))
+
+    def test_a_gap_fall_keeps_the_last_sighting(self):
+        # Across a frame gap the icon's absence is unobserved menu time, not
+        # an observed end, so the grace must stand: the bot may come back to
+        # the mine with the buff still running.
+        self.tele = True
+        buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1000.0))
+        self.tele = False
+        self._saw_the_buff(1009.0)
+        buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1300.0))
+        self.assertEqual(buff_zone._star.gap_fall_s, 300.0)
+        self.assertEqual(state.star_buff_seen_ts, 1009.0)
+
     def test_fast_end_waits_for_both_icons_to_go(self):
         with mock.patch.object(floors, "buff_parked", return_value=True):
             self.tele, self.sup = False, True                          # only the super star shows

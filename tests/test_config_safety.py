@@ -343,6 +343,40 @@ class WorkflowValidationTests(unittest.TestCase):
                 self.assertEqual(module.load_workflow_definitions()["a"]["triggers"],
                                  [{"watcher": "exp_buff"}])
 
+    def test_a_saved_grainbow_step_and_workflow_are_dropped_and_the_rest_loads(self):
+        """docs/COMBO_ROWS_PLAN.md PR 1: a saved collection with the removed
+        `grainbow_fire` workflow (even edited) and a custom workflow with the
+        removed `grainbow` / `farm_pulse` steps loads without error and keeps
+        everything else."""
+        module = helpers.load_module("workflow_loader_grainbow", "config/config_workflows.py")
+        saved = {
+            "grainbow_fire": {"triggers": [{"watcher": "rainbow_floor"}],
+                              "steps": [{"type": "tap_xy", "x": 1, "y": 2}]},
+            "edited_grainbow": {"triggers": [{"every_s": 30}],
+                                "steps": [{"type": "tap_xy", "x": 10, "y": 20},
+                                          {"type": "grainbow"},
+                                          {"type": "if",
+                                           "branches": [{"condition": {"kind": "star_floor_active"},
+                                                         "steps": [{"type": "farm_pulse"}]}],
+                                           "else_steps": [{"type": "grainbow"}]},
+                                          {"type": "target_upgrade", "target": "x"}]},
+        }
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_workflows.json").write_text(json.dumps(saved), encoding="utf-8")
+            with warnings.catch_warnings(record=True) as caught, patch.object(module, "BASE_DIR", root):
+                warnings.simplefilter("always", RuntimeWarning)
+                loaded = module.load_workflow_definitions()
+        self.assertNotIn("grainbow_fire", loaded)
+        steps = loaded["edited_grainbow"]["steps"]
+        self.assertEqual([st["type"] for st in steps], ["tap_xy", "if"])
+        self.assertEqual(steps[0], {"type": "tap_xy", "x": 10, "y": 20})
+        self.assertEqual((steps[1]["branches"][0]["steps"], steps[1]["else_steps"]), ([], []))
+        messages = [str(w.message) for w in caught]
+        self.assertTrue(any("grainbow_fire" in m for m in messages), messages)
+        self.assertTrue(any("3 grainbow/farm_pulse step(s) dropped" in m for m in messages), messages)
+
 
 class AtomicStorageTests(unittest.TestCase):
     def test_briefly_locked_target_is_retried_and_persistent_lock_raises(self):

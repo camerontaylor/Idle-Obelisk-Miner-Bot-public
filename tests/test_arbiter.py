@@ -110,7 +110,7 @@ class BombDecisionTest(unittest.TestCase):
             same = "early" if applied in arbiter.EARLY else applied
             self.assertIn(d.bomb, (applied, same, "off", None), (guess, applied, exp, d.because))
             self.assertIsNone(d.chain)
-            self.assertIsNone(d.drone_mode)
+            self.assertEqual(d.drone_mode, "off")   # the pause mode is off everywhere but paused
 
 
 class JournalFindingsTest(unittest.TestCase):
@@ -139,12 +139,12 @@ class JournalFindingsTest(unittest.TestCase):
 
     def test_a_paused_rainbow_floor_no_longer_holds_the_pause_mode(self):
         """The rainbow hold went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md):
-        the drone table's answer (off, or nothing on a guessed floor) stands,
-        even with a pause mode already set and a rainbow running."""
+        the drone table's answer (off, also on a guessed floor) stands, even
+        with a pause mode already set and a rainbow running."""
         d = run(make(floor=20, drone_mode="grainbow"))
         self.assertEqual(d.drone_mode, "off")
         d = run(make(floor=20, exact=False, guess=20, drone_mode="grainbow"))
-        self.assertIsNone(d.drone_mode)
+        self.assertEqual(d.drone_mode, "off")
 
     def test_journal_summary_tool(self):
         from tools import arbiter_journal as aj
@@ -212,17 +212,9 @@ class LegacyAgreementTest(unittest.TestCase):
 
 class GrainbowGoneTest(unittest.TestCase):
     """PR 1 of docs/COMBO_ROWS_PLAN.md: Grainbow and the farm pulse are gone.
-    The plan's trap: the pulse runs only while `hunting` is False, so the fact
-    must read False, never None, until its last reader is gone; a deep
-    decision on an exact floor still carries the Transmuter hand."""
-
-    def test_the_hunting_fact_reads_false_never_none(self):
-        from features import bomb_policy as bp
-        for floor in (1, 20, 30, 90, None):
-            for enabled in (True, False):
-                for released in (True, False):
-                    self.assertIs(bp.hunting(enabled, released, floor, 30), False,
-                                  (enabled, released, floor))
+    The plan's trap: the pulse ran only while `hunting` was False; the hunting
+    fact and its readers are gone now, and a deep decision on an exact floor
+    still carries the Transmuter hand."""
 
     def test_a_deep_decision_still_carries_the_transmuter_hand(self):
         b = make(floor=30, plenty=300, transmuter=400, wf={"auto_prestige": False},
@@ -255,9 +247,10 @@ class ShadowTest(unittest.TestCase):
         exact = run(make(floor=64, exact=True, applied="exp", exp=500))
         diffs, _ = arbiter.compare(exact, {"drone": "off"}, "exp", observed_drone="grainbow")
         self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
-        # A guessed floor leaves the pause mode alone: nothing to compare.
+        # A guessed floor decides too (pause mode off everywhere but paused),
+        # so a mode the game still shows is a difference there as well.
         diffs, _ = arbiter.compare(d, {"drone": "off"}, "exp", observed_drone="grainbow")
-        self.assertEqual(diffs, [])
+        self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
         d = run(make(floor=30, exp=100, applied="plenty"))     # "early" = the applied resource bomb
         self.assertEqual(arbiter.compare(d, {"autofire": "plenty"}, "plenty")[0], [])
         with tempfile.TemporaryDirectory() as tmp:

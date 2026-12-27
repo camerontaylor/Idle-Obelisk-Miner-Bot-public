@@ -210,6 +210,32 @@ class StoreActionsTest(StoreTestCase):
         self.assertNotIn("rainbow", record.activities)
         self.assertTrue(any("farm" in w and "deep" in w for w in self.warnings), self.warnings)
 
+    def test_a_retired_preset_does_not_inherit_deep_arming(self):
+        """The same store with an armed prestige rule on `deep` (the fallback
+        preset) must still read prestige never: an unknown active cannot arm
+        prestige through deep's own overrides, before or after the rewrite."""
+        self.write({"strategy": {"active": "farm", "overrides": {
+            "farm": {"prestige.rule": "never"},
+            "deep": {"prestige.rule": "level", "prestige.armed_by_owner": True,
+                     "prestige.at_level": 5, "activities.delve": True}}}})
+        record = strategy.current()
+        self.assertEqual(record.name, "deep")
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertIn("delve", record.activities)        # the rest of the override survives
+        # ensure_store rewrites the file from the normalized section
+        strategy.ensure_store(self.root)
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["active"], "deep")
+        deep = saved["overrides"].get("deep", {})
+        self.assertEqual(deep.get("prestige.rule"), "never")
+        self.assertNotIn("prestige.armed_by_owner", deep)
+        self.assertIs(deep.get("activities.delve"), True)
+        self.assertNotIn("farm", saved["overrides"])
+        strategy._invalidate_store()
+        again = strategy.current()
+        self.assertEqual(again.name, "deep")
+        self.assertEqual(again.prestige.rule, "never")
+
     def test_the_floor_mode_sentinel_resolves_to_the_old_setting(self):
         save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
         with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
