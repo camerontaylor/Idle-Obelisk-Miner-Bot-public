@@ -40,6 +40,37 @@ for _setting in registry.SETTINGS:
     _BY_NAME[_setting.key.lower()] = _setting.default
     _BY_NAME[_setting.name.lower()] = _setting.default
 
+# The settings `legacy_cfg` and `_clicks` read. `features.beliefs` builds the
+# live settings dict from these and uses them as its cache key.
+SETTING_NAMES = (
+    "BOMB_DESTRUCT_FLOOR",
+    "BOMB_DESTRUCT_MIN",
+    "BOMB_DESTRUCT_ON",
+    "BOMB_EXCESS",
+    "BOMB_EXCESS_OVERRIDES",
+    "BOMB_EXCESS_RANGE",
+    "BOMB_EXCESS_START",
+    "DEEP_HOLD_FLOOR",
+    "DEEP_RESOURCE_BOMBS",
+    "EXP_BUFF_AUTOFIRE",
+    "EXP_MIN_FLOOR",
+    "MINE_HOLDS",
+    "MINE_HOLDS_BOMB_MIN",
+    "MINE_HOLDS_MIN_FLOOR",
+    "PLENTY_FIRST",
+    "STAR_CHASE_FROM_FLOOR",
+    "STAR_EXP_MIN_FLOOR",
+    "STAR_MAX_FLOOR",
+    "TRANSMUTE_HOLD",
+    "TRANSMUTE_HOLD_BANDS",
+    "TRANSMUTE_HOLD_CLICKS",
+    "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR",
+    "TRANSMUTE_HOLD_FORCE",
+    "TRANSMUTE_HOLD_HAND_BOMB",
+    "TRANSMUTE_HOLD_MIN_FLOOR",
+    "VEINMORPH_MIN_FLOOR",
+)
+
 
 def _setting(settings, name):
     """The setting value, accepting the registry's JSON key too."""
@@ -94,9 +125,6 @@ def legacy_cfg(settings):
         "destruct_floor": deep_floor if destruct_on else 1_000_000,
         "deep_floor": deep_floor,
         "destruct_min": _int(_setting(settings, "BOMB_DESTRUCT_MIN"), 50),
-        "grainbow_max_floor": _int(_setting(settings, "BOMB_GRAINBOW_MAX_FLOOR"), 30),
-        "grainbow_pause_mode": str(_setting(settings, "BOMB_GRAINBOW_PAUSE_MODE") or "grainbow"),
-        "farm_pulse": _bool(_setting(settings, "BOMB_FARM_PULSE"), False),
         "mine_holds": str(_setting(settings, "MINE_HOLDS") or "off").strip().lower() == "on",
         "mine_holds_min_floor": _int(_setting(settings, "MINE_HOLDS_MIN_FLOOR"), 0),
         "mine_holds_bomb_min": _int(_setting(settings, "MINE_HOLDS_BOMB_MIN"), 300),
@@ -166,7 +194,6 @@ def _beliefs(floor, cfg, counts, *, applied="plenty", exact=True,
         "target_ore": _belief(target_ore),
         "saving": _belief(""),
         "delve_live": _belief(False),
-        "grainbow_release_until": _belief(0.0),
         "floor_hold_until": _belief(0.0),
         "exp_buff": _belief(False),
         "world1_done": _belief(True),
