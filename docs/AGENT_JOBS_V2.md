@@ -554,6 +554,16 @@ log connects the two. Two things hold now:
   bounded by `_scroll_to_top`: `SCROLL_TOP_DRAGS` (16) at most, 0.9 s drag and
   0.6 s settle each. A job that ran out of time gets `RESTORE_TOP_S` (30 s) of
   its own, because a timeout mid-scan is the dirty state this exists for.
+
+  **The restore's wall clock comes off the job's `max_s`** (review of PR #255,
+  P3). It cannot be cut short by the job's own deadline -- it runs on
+  `RESTORE_TOP_S` -- but `max_s` is absolute from the job's start, so the time
+  the restore spends is time later steps no longer have. 16 drags at 1.5 s is
+  24 s, 40% of the default `max_s` of 60. A job that scrolls several pages pays
+  it more than once, because a `goto` restores the page it leaves as well as
+  the teardown: a three-page scan can spend most of its budget putting lists
+  back and then fail a later step with `out of time (max_s 60)`. Give such a
+  job a larger `max_s` (ceiling `MAX_S_LIMIT`, 120 s) or one job per page.
 - **Reported, and loud when it fails.** `record["restored"]` is `"not
   needed"` (no page the job dragged is still owed one), `true` (the top was
   confirmed), `false` (it dragged and could not confirm the top),

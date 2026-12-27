@@ -376,6 +376,17 @@ else `ui_nav.where` a menu page; never the mine, the main menu or an unknown
 screen), checked before every drag (the `scroll_top` step now uses the same
 check), never raises, and is bounded (16 drags at most, plus 30 s of its own
 time if the job ran out).
+
+**Budget a restore into `max_s`.** A restore cannot be cut short by the job's
+own deadline -- it runs on `RESTORE_TOP_S` (30 s) of its own -- but the wall
+clock it spends still comes off the job's remaining time, because `max_s` is an
+absolute deadline from when the job started. Sixteen drags at 0.9 s plus a
+0.6 s settle is **24 s**, so one worst-case restore eats 40% of the default
+`max_s` of 60 s. A job that scrolls SEVERAL pages pays that more than once: the
+engine restores a page when a `goto` leaves it as well as at the teardown, so a
+three-page scan can spend most of its budget putting lists back and then fail a
+later step with `out of time (max_s 60)`. Give a multi-page scrolling job a
+larger `--max-s` (the ceiling is 120 s), or split it into one job per page.
 Three outcomes drag nothing: a **cancelled** job, a job that **gave way to
 urgent work**, and urgent work that arrived during the job's **last step**
 (there is no next step to yield at, so the restore would otherwise make it
