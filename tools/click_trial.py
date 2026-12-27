@@ -22,6 +22,7 @@ analyze:
   images (DIR/grid_<n>_<arm>.png).
 """
 import argparse
+import copy
 import json
 import os
 import signal
@@ -45,6 +46,8 @@ ARM_KEYS = ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
             "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_PRESS_MS",
             "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS",
             "TRANSMUTE_HOLD_CLICKS_STYLE")   # every arm sets all of them; the run restores them
+ROW_TIMING_KEYS = tuple(k for k in ARM_KEYS
+                        if k not in ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"))
 SETTLE_S = 30.0              # the first 30 s of each arm are dropped (settling)
 CLEAR_BOMB_WINDOW_S = 0.040  # a clear within 0-40 ms after a landing counts as a bomb kill
 CROP_FX = 0.5                # half-size field crops
@@ -110,7 +113,7 @@ def parser():
 
 # ------------------------------------------------------------------ HTTP (patched in tests)
 
-def http_json(base_url, path, payload=None, timeout=10.0):
+def http_json(base_url, path, payload=None, timeout=10.0, method=None):
     """GET or POST JSON; raises RuntimeError on an HTTP error."""
     import urllib.error
     import urllib.request
@@ -120,8 +123,10 @@ def http_json(base_url, path, payload=None, timeout=10.0):
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
+    if method is None:
+        method = "POST" if payload is not None else "GET"
     req = urllib.request.Request(url, data=data, headers=headers,
-                                 method="POST" if payload is not None else "GET")
+                                 method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read().decode("utf-8")
@@ -143,11 +148,49 @@ def patch_settings(base_url, values):
     return result
 
 
-def check_arm_keys(settings):
+def check_arm_keys(settings, keys=ARM_KEYS):
     sec = settings.get(SECTION) if isinstance(settings, dict) else None
-    missing = [k for k in ARM_KEYS if not isinstance(sec, dict) or k not in sec]
+    missing = [k for k in keys if not isinstance(sec, dict) or k not in sec]
     if missing:
         raise RuntimeError(f"settings response has no {', '.join(missing)} in {SECTION}")
+
+
+def fetch_combos(base_url):
+    """GET /api/combos, or None when the bot has no such endpoint."""
+    try:
+        payload = http_json(base_url, "/api/combos")
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def combo_row_target(payload):
+    """(row id, preset, original row value) for the row in `now`."""
+    now = payload.get("now") if isinstance(payload, dict) else None
+    if not isinstance(now, dict) or not isinstance(now.get("row"), str) or not now["row"]:
+        raise RuntimeError("GET /api/combos has no current row in now")
+    row = now["row"]
+    preset = payload.get("preset")
+    if not isinstance(preset, str) or not preset:
+        raise RuntimeError("GET /api/combos has no preset")
+    for item in payload.get("rows") or []:
+        if isinstance(item, dict) and item.get("id") == row:
+            return row, preset, copy.deepcopy(item.get("value"))
+    raise RuntimeError(f"GET /api/combos has no row {row!r}")
+
+
+def row_with_clicks(value, clicks):
+    """A copy of the combo row with its base clicks and every step's clicks
+    replaced by the arm's value."""
+    from features.policy import combos
+    row = copy.deepcopy(value)
+    if not isinstance(row, dict) or not isinstance(row.get("extra"), dict):
+        raise RuntimeError("the combo row has no extra clicks")
+    row["extra"]["clicks"] = int(clicks)
+    for step in row.get("steps") or []:
+        if isinstance(step, dict) and isinstance(step.get("extra"), dict):
+            step["extra"]["clicks"] = int(clicks)
+    return combos.validate_row(row)
 
 
 def read_live(base_url):
@@ -315,16 +358,26 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     base = args.base_url.rstrip("/")
     settings = fetch_settings(base)
-    check_arm_keys(settings)
+    combos_payload = fetch_combos(base)
+    row_mode = isinstance(combos_payload, dict) and combos_payload.get("actuate") is True
+    if row_mode:
+        check_arm_keys(settings, ROW_TIMING_KEYS)
+        row_id, row_preset, row_original = combo_row_target(combos_payload)
+    else:
+        check_arm_keys(settings)
     if args.grab:
         grab_preflight(args.device)        # before any patch: a silent grab failure loses the frames
-    saved = {k: settings[SECTION][k] for k in ARM_KEYS}
+    saved = {k: settings[SECTION][k] for k in (ROW_TIMING_KEYS if row_mode else ARM_KEYS)}
+    restore_payload = {SECTION: saved}
+    if row_mode:
+        restore_payload["combos"] = {"row": row_id, "preset": row_preset,
+                                     "value": copy.deepcopy(row_original)}
     restore_path = out / "restore.json"
     if restore_path.exists():
         # a run in this directory may have ended without its restore: the
         # live values now could be an arm's, so never overwrite the saved ones
         raise RuntimeError(f"{restore_path} exists: restore it by hand or use a new --out")
-    restore_path.write_text(json.dumps({SECTION: saved}, indent=1), encoding="utf-8")
+    restore_path.write_text(json.dumps(restore_payload, indent=1), encoding="utf-8")
     arms = load_arms(args.arms, args.arms_file)
     stop = threading.Event()
     grab_thread = None
@@ -347,7 +400,13 @@ def run(args):
     lines = out / "arms.jsonl"
     try:
         for name, keys in arms:
-            patch_settings(base, keys)
+            if row_mode:
+                patch_settings(base, {k: keys[k] for k in ROW_TIMING_KEYS})
+                row_value = row_with_clicks(row_original, keys["TRANSMUTE_HOLD_CLICKS"])
+                http_json(base, f"/api/combos/{row_id}",
+                          {"preset": row_preset, "value": row_value}, method="PUT")
+            else:
+                patch_settings(base, keys)
             floor0, bomb0 = read_live(base)
             wall0, mono0 = time.time(), time.monotonic()
             _wait_until(mono0 + max(0.0, float(args.minutes) * 60.0), stop)
@@ -367,14 +426,30 @@ def run(args):
         stop.set()
         if grab_thread is not None:
             grab_thread.join(timeout=15.0)
+        restore_errors = []
         try:
             restore = json.loads(restore_path.read_text(encoding="utf-8"))
-            patch_settings(base, restore[SECTION])
         except Exception as exc:
+            restore = None
+            restore_errors.append(f"restore file: {exc}")
+        if isinstance(restore, dict):
+            try:
+                patch_settings(base, restore[SECTION])
+            except Exception as exc:
+                restore_errors.append(f"settings: {exc}")
+            row_restore = restore.get("combos") if row_mode else None
+            if isinstance(row_restore, dict):
+                try:
+                    http_json(base, f"/api/combos/{row_restore['row']}",
+                              {"preset": row_restore["preset"], "value": row_restore["value"]},
+                              method="PUT")
+                except Exception as exc:
+                    restore_errors.append(f"combo row: {exc}")
+        if restore_errors:
             # keep restore.json for a manual restore and fail the run (CodeRabbit, PR #127)
-            print(f"[click_trial] RESTORE FAILED, the last arm may still be live: {exc}; "
+            restore_failed = RuntimeError("; ".join(restore_errors))
+            print(f"[click_trial] RESTORE FAILED, the last arm may still be live: {restore_failed}; "
                   f"restore {restore_path} by hand", file=sys.stderr)
-            restore_failed = exc
         else:
             restore_failed = None
             restore_path.rename(out / "restored.json")
