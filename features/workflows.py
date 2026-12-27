@@ -2106,6 +2106,9 @@ def _star_signs_due(decision, now) -> bool:
         return True
     if star_claim and age >= SIGN_ROTATION_MIN_S and _sign_rotation_on_park(floors):
         return True        # the parked floor's sign moved: read the panel now
+    if star_claim and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+            and hasattr(floors, "signs_outgrown") and floors.signs_outgrown():
+        return True        # about to chase a maxed star from an old, shallower list
     if looked > read:
         # The last look failed (the panel did not open): retry soon, not
         # after the full re-read interval (2026-12-18).

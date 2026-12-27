@@ -243,6 +243,18 @@ class MaxedSignTest(unittest.TestCase):
             self.assertFalse(floors.sign_maxed(None))
             self.assertIn("46 sagittarius maxed", floors.sign_note())
 
+    def test_maxed_ok_takes_the_best_maxed_floor_only_without_another(self):
+        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
+                mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"sagittarius", "leo"})):
+            self.assertIsNone(floors.pick_sign([46, 59]))
+            self.assertEqual(floors.pick_sign([46, 59], maxed_ok=True), 59)
+            self.assertEqual(floors.pick_sign([46, 59], prefer=(43, 48), maxed_ok=True), 46)
+            self.assertEqual(floors.pick_sign([22, 46, 59], maxed_ok=True), 22)     # levels left: first
+
+    def test_chase_maxed_is_a_live_setting_off_by_default(self):
+        self.assertIs(registry.by_key("STAR_CHASE_MAXED").default, False)
+        self.assertIn("STAR_CHASE_MAXED", registry.LIVE_KEYS)
+
     def test_unread_glyph_counts_as_maxed_when_every_unnamed_sign_is(self):
         # 2026-12-22 12:26: floors 5, 9 and 46 read "?"; the nine named signs
         # lacked exactly the maxed gemini, capricorn and sagittarius.

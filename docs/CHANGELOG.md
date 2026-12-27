@@ -11,6 +11,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Chase maxed stars when nothing else is left (`STAR_CHASE_MAXED`)
+
+- Owner: "If everything is maxed allow it to ignore the maxed out state and take
+  the highest priority location ... it will prioritise non maxed stars over maxed
+  stars, but still hunt a candidate anyway. (Motive is super stars.)"
+- Change: new live setting `stars.STAR_CHASE_MAXED` (off by default, Home card
+  "Chase maxed stars"). On: when every usable star floor is maxed, the normal
+  sign and zone rules pick among them. A star with levels left always wins.
+- With a star buff this holds at any depth, and an armed target yields to it.
+  Without a buff a maxed star is followed only once the run has reached
+  `STAR_MAX_FLOOR` (75 when that is 0): parking on floor 17 early would end the
+  climb before Orion's floors (65-75) can show.
+- A list of maxed signs read at a shallower depth is read again (at most once
+  every 60 s) before one of them is chased.
+- Local settings: to be enabled live through `/api/config/settings/patch` once
+  the code is deployed. Verified by unit tests only, not in game.
+
 ### Star tracking with every known sign maxed: targets keep their floor, Orion is found
 
 - Problem (owner: "It blocks targets but if on star floor it immediately

@@ -335,20 +335,33 @@ def target_yield():
     return ""
 
 
-def star_target():
+def chase_maxed():
+    """settings.STAR_CHASE_MAXED (live; owner 2026-12-27, for super stars)."""
+    return bool(getattr(s, "STAR_CHASE_MAXED", False))
+
+
+def star_target(maxed_ok=False):
     """The star floor of the last panel read worth going to now, or None: none
-    known, all above STAR_MAX_FLOOR, or every one at its level cap."""
+    known, all above STAR_MAX_FLOOR, or every one at its level cap (unless
+    `maxed_ok`)."""
     cap = star_max_floor()
     usable = [f for f in _sign_floors if cap is None or f <= cap]
     if active_priority() not in ("stars", "platinize"):
         usable = [f for f in usable if f >= 19]     # a buff park's floor minimum (activities.star_park)
-    return pick_sign(usable, star_prefer(STAR_PREFER_DEFAULT)[0]) if usable else None
+    return pick_sign(usable, star_prefer(STAR_PREFER_DEFAULT)[0], maxed_ok) if usable else None
+
+
+def signs_outgrown():
+    """Only maxed stars are known and the run is deeper than when they were
+    read: a better star floor may show by now (the panel lists reached floors)."""
+    return bool(_sign_floors) and (_max_floor or 0) > _sign_read_max and star_target() is None
 
 
 def star_floor_ready():
-    """A star floor can take the miner: one to go to, or the current park
-    (kept with an empty list, activities.star_park)."""
-    if star_target() is not None:
+    """During a star buff a star floor can take the miner: one to go to (a
+    maxed one with STAR_CHASE_MAXED), or the current park (kept with an empty
+    list, activities.star_park)."""
+    if star_target(chase_maxed()) is not None:
         return True
     return bool(getattr(state, "star_floor_active", False)) and _parked_floor is not None \
         and not _sign_floors
@@ -451,6 +464,7 @@ _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
+_sign_read_max = 0     # the deepest floor reached when the signs were read
 _sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
 SIGN_RECHECK_S = 600.0
 # A look whose panel did not open is retried after this, not SIGN_RECHECK_S:
@@ -2833,7 +2847,7 @@ def _rank_by_level(usable, mode):
     return best[1] if best else None
 
 
-def pick_sign(usable, prefer=None):
+def pick_sign(usable, prefer=None, maxed_ok=False):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
     deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
@@ -2847,7 +2861,9 @@ def pick_sign(usable, prefer=None):
 
     Owner 2026-12-18: a star at its level cap (zodiac.maxed_signs, from the
     stats export) is not a star floor here, unless it is the STAR_SIGN
-    choice. None when only maxed star floors are left.
+    choice. None when only maxed star floors are left, unless `maxed_ok`
+    (STAR_CHASE_MAXED, owner 2026-12-27, for super stars): then the rules here
+    pick among the maxed ones.
 
     Owner 2026-12-25: STAR_PREFER_ZONE "most_left" / "least_level" rank the
     usable floors by the star's own level (star_rank_mode), after STAR_SIGN
@@ -2858,9 +2874,10 @@ def pick_sign(usable, prefer=None):
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
-        usable = [f for f in usable if not _floor_maxed(int(f), maxed)]
-        if not usable:
+        left = [f for f in usable if not _floor_maxed(int(f), maxed)]
+        if not left and not maxed_ok:
             return None
+        usable = left or usable
     sign = zodiac.wanted()
     if sign:
         mine = sign_floors_of(sign, usable)
@@ -3000,7 +3017,7 @@ def _read_sign_panel(screen, tap, sleep):
     panel title and `sign_floors`/`_world_signs` validate their frames, so a
     failed capture never clears or replaces the remembered list.
     """
-    global _sign_floors, _sign_floors_ts, _sign_names
+    global _sign_floors, _sign_floors_ts, _sign_names, _sign_read_max
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
         return None, 1
@@ -3033,6 +3050,7 @@ def _read_sign_panel(screen, tap, sleep):
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
     _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
+    _sign_read_max = _max_floor or 0
     _hud_sign.update(floor=None, ref=None, cand=None, misses=0, rotated=False)   # a fresh read: start over
     return floors, tab
 

@@ -228,6 +228,21 @@ class OnlyMaxedSignsTest(unittest.TestCase):
             self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
 
 
+    def test_chase_maxed_yields_to_a_maxed_star_but_keeps_looking(self):
+        with mock.patch.object(floors.s, "STAR_CHASE_MAXED", True, create=True):
+            self.assertEqual(floors.target_yield(), "the star buff is on")
+            self.assertTrue(workflows._star_signs_due(self.climb, 5000.0))
+
+    def test_an_outgrown_maxed_list_is_read_before_it_is_chased(self):
+        star = mock.Mock(claim={"activity": "star_park", "floor": 17})
+        soon = 1000.0 + floors.SIGN_RETRY_S
+        with mock.patch.object(floors, "_sign_read_max", 20):
+            self.assertTrue(workflows._star_signs_due(star, soon))
+            self.assertFalse(workflows._star_signs_due(star, soon - 1))
+        with mock.patch.object(floors, "_sign_read_max", 80):
+            self.assertFalse(workflows._star_signs_due(star, soon))
+
+
 class StarStepRefreshTest(unittest.TestCase):
     """The workflow refreshes before it decides, then decides again."""
 

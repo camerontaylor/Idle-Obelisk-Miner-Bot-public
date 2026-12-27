@@ -315,6 +315,7 @@ def config_belief(step=None):
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors
         cfg["star_max_floor"] = floors.star_max_floor()
+        cfg["star_chase_maxed"] = floors.chase_maxed()
         cfg["star_prefer"] = floors.vein_prefer()
         # Phase 4a: the star zone (STAR_PREFER_ZONE, with auto's target-vein
         # fallback then the deepest floor) and the excess-Veinmorpher latch
