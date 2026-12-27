@@ -461,13 +461,35 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
 
 
 class OrderAndPurityTest(unittest.TestCase):
-    def test_a_star_buff_drops_the_target_claim_even_without_a_star_floor(self):
+    def test_a_star_buff_without_a_star_floor_leaves_the_target_its_floor(self):
+        # Owner 2026-12-27 "It blocks targets": every known sign was maxed, the
+        # target yielded and the climb took the miner for the whole buff.
         b = make(floor=18)
         b["star_buff"] = belief(True)
         b["target_hold"] = belief("Jungle")
         b["target_floor"] = belief(18)
-        self.assertIsNone(called("target_farm", b))
-        self.assertEqual(claim(b).activity, "climb")
+        self.assertEqual((claim(b).activity, claim(b).floor), ("target_farm", 18))
+
+    def test_only_maxed_signs_leave_the_target_its_floor(self):
+        from features import floors
+        b = make(floor=18, star_floors=(20, 24))
+        b["star_buff"] = belief(True)
+        b["target_hold"] = belief("Jungle")
+        b["target_floor"] = belief(18)
+        with mock.patch.object(floors, "pick_sign", return_value=None):
+            self.assertEqual(claim(b).activity, "target_farm")
+        self.assertEqual(claim(b).activity, "star_park")
+
+    def test_a_park_whose_sign_left_is_released_when_only_maxed_signs_remain(self):
+        from features import floors
+        for buff in (True, False):
+            with self.subTest(buff=buff), mock.patch.object(floors, "pick_sign", return_value=None):
+                b = make(floor=75, star_floors=(2, 9), max_floor=80,
+                         strategy=deep({"star_park", "star_follow"}, floor_mode="stars", prestige="never"))
+                b["star_buff"] = belief(buff)
+                b["star_floor_active"] = belief(True)
+                b["parked_floor"] = belief(75)
+                self.assertEqual(claim(b).activity, "climb")
 
     def test_climb_is_the_floor_free_fallback(self):
         b = make(floor=30, exact=False)
