@@ -313,8 +313,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified: a live hour after the new follow-up; nothing was pushed.
 ### PR 2: the combo rows are journaled beside the actuated decision (shadow)
 
-
-
 - Problem: `docs/COMBO_ROWS_PLAN.md` PR 2 keeps the bot's behaviour unchanged
   while it builds the combo-row shadow: a live hour must compare the rows with
   what the old table actually did, without changing the bomb, hand or suits.
@@ -464,58 +462,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   `deep` (`test_arbiter_cutover.GrainbowGoneCutoverTest`).
 - Not verified: the live hour the plan asks for; only the simulated tests
   cover the removal.
-
-### PR 2: the combo rows are journaled beside the actuated decision (shadow)
-
-- Problem: `docs/COMBO_ROWS_PLAN.md` PR 2 keeps the bot's behaviour unchanged
-  while it builds the combo-row shadow: a live hour must compare the rows with
-  what the old table actually did, without changing the bomb, hand or suits.
-- Change (commits `152788f1`, `5a0b5977`, branch `feat/combo-2-shadow`):
-  - `features/policy/combos_legacy.py`: the leftover Grainbow/farm-pulse
-    settings are gone and `SETTING_NAMES` names the 26 settings the legacy
-    rows read.
-  - `features/beliefs.py`: `combo_rows_belief()` builds `rows_from_legacy`
-    for the active preset from the live settings and strategy overrides,
-    cached on the preset, its overrides and the frozen settings values.
-    An error logs one `[COMBO] rows unavailable` line per message and gives
-    no belief, never raises; `snapshot()` adds `combo_rows` when present.
-  - `features/arbiter.py`: `Decision.combo` carries the `combos.decide`
-    answer plus `row_value` (the whole row, deep-copied) and `actuated`
-    False; a combo error is `{"error": "Type: msg"}` and leaves every
-    other field alone. The journal writes `record["combo"]` and the rows
-    as top-level `combo_rows` only when they change (removed from `beliefs`).
-  - `features/floors.py`: `_decide_bomb` passes the floor claim memory
-    (`activities.memory()`) into `arbiter.decide`, like the floor step.
-  - `features/policy/combo_diffs.py`: the grid test's expected-difference
-    predicates moved to one shared classifier, with the new plan entries:
-    Mega/Infinity by name and the old Starburst suits while moving between
-    star floors (`star_while_moving`).
-  - `tools/strategy_replay.py`: `--combos` replays `exp_autofire` records
-    using `combo_rows` from the record, carried forward, or
-    `rows_from_legacy` on `--settings FILE` (a `user_settings.json`-shaped
-    file, flattened). It compares bomb, journaled hand pulse and suits
-    (the journaled suit table, or the old suit table with switching on),
-    classifies differences with `combo_diffs`, prints every unexpected one
-    with both reasons and exits 1 when any is left; 0/1 differ as expected.
-- Verified: `tests.test_combo_shadow` (new, 16 tests), `tests.test_combos`,
-  `tests.test_combos_grid`, `tests.test_arbiter`,
-  `tests.test_arbiter_cutover`, `tests.test_policy_journal`,
-  `tests.test_strategy_replay`, `tests.test_policy_activities`,
-  `tests.test_prestige_safety`; `test_floor_actuator` has one pre-existing
-  failure already on HEAD (`CLAIM_LEGACY_OWNER` still lists `rainbow` after
-  PR 1 removed it from `ACTIVITY_ORDER`). `combo_rows_belief` timing:
-  59.2 ms uncached, 0.285 ms cached per check. Real replay of the live day
-  (`decisions.jsonl.2`, `.1`, `decisions.jsonl`, 622 records): 244 equal,
-  378 differences, 0 errors, exit 1; the differences are grouped in the
-  handoff report and are explained by the old live armed-target rule before
-  its 14:22 deployment, the `BOMB_DESTRUCT_FLOOR` 60 -> 90 change, the old
-  suits leaving the slot unknown, and the 15:08 / 15:48 `drones.protocol`
-  changes. Bytes added: 680.5 per record for `combo` (340.2 in each of
-  `decision.combo` and top-level `combo`), 643 per `combo_rows` change
-  (0 when unchanged).
-- Not verified: one live hour with the new journal fields; no PR was opened
-  and nothing was pushed (per the task).
-
 
 ### Grainbow hunting and the farm pulse are gone from the policy (PR 1, policy side)
 
