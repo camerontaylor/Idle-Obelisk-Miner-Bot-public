@@ -144,6 +144,13 @@ class ReconcileTest(unittest.TestCase):
         self.assertFalse(auto.call_args[0][0])                    # _auto(on=False)
         self.assertTrue(state.floor_claim_hold)
 
+    def test_the_target_status_says_farming_only_on_the_farm_floor(self):
+        # Live 2026-12-27 15:58:03: "farming floor 85" with the miner on 73.
+        for current, want in ((73, "waiting to move to floor 85 (miner on 73)"),
+                              (85, "farming floor 85"), (None, "farming floor 85")):
+            with self.subTest(current), mock.patch.object(state, "current_floor", current):
+                self.assertEqual(targets._farm_status(85), want)
+
     def test_a_resume_with_an_unread_floor_takes_no_floor_action(self):
         # Live 2026-12-13 06:05: a hand move while paused. The resume marks the
         # floor stale; until floor_confirm reads the panel, neither the old

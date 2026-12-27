@@ -1714,6 +1714,16 @@ def move_to(screen, tap, sleep, floor):
     return f"moved to floor {floor} (was {current})"
 
 
+def _farm_status(floor):
+    """"farming floor 85" only while the miner is not known to be elsewhere:
+    `target_floor` is the wanted floor, set before the actuator moves there
+    (live 2026-12-27 15:58:03: "farming floor 85" with the miner on 73)."""
+    current = getattr(state, "current_floor", None)
+    if current is not None and int(current) != int(floor):
+        return f"waiting to move to floor {floor} (miner on {current})"
+    return f"farming floor {floor}"
+
+
 def note_farmed(floor):
     """Phase 4b: the floor actuator reached the target's floor.
 
@@ -1823,7 +1833,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
         publish_claim(floor, name)
         log(f"[TARGET] {name}: wants floor {floor} for {ores} (moved by the floor actuator)")
         return f"floor {floor} for {ores} requested"
-    return f"farming floor {floor} for {ores} (challenge, Plenty {plenty})"
+    return f"{_farm_status(floor)} for {ores} (challenge, Plenty {plenty})"
 
 
 def _note_cap(name, cap):
@@ -1995,7 +2005,7 @@ def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
         publish_claim(floor, name)
         log(f"[TARGET] {name}: wants floor {floor} for {wanted} (moved by the floor actuator)")
         return f"floor {floor} for {wanted} requested"
-    return f"farming floor {floor} for {wanted}"
+    return f"{_farm_status(floor)} for {wanted}"
 
 
 def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
