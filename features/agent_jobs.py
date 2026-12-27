@@ -1701,7 +1701,7 @@ class _Run:
                 raise JobStop(f"left page '{self.page}' while scrolling")
         return img
 
-    def _scroll_to_top(self, guard=None):
+    def _scroll_to_top(self, guard=None, guard_note="during the restore"):
         """Drag the list to its top and confirm it with the scrollbar thumb.
 
         One shape in every case, success or not:
@@ -1723,11 +1723,14 @@ class _Run:
         A drag for which scroll() returns False raises JobStop.
 
         `guard`, when given, is called before EVERY drag and must still say the
-        page is there; it raises JobStop when it does not. The restore passes
-        one because its teardown runs after any outcome: without it, a page
-        that closes mid-restore keeps being dragged, and on a page with no
-        marker those drags land on whatever replaced it (review of PR #252:
-        reproduced as two drags into the mine).
+        page is there; `_scroll_to_top` raises JobStop (naming `guard_note`)
+        when it does not. Both callers that can outlive the page pass one: the
+        restore, because its teardown runs after any outcome, and the
+        `scroll_top` step, so a page that closes mid-step stops the drags
+        instead of blind-dragging on whatever replaced it (the hole that was
+        closed for the restore first; the restore still needs one because a
+        page with no marker is held up by `ui_nav.where` alone and once it
+        closes the drags land on the mine).
         """
         from core import scrollbar
         from core.scroll import scroll
@@ -1747,7 +1750,7 @@ class _Run:
             self.check()         # cancel and the time limit before every drag
             if guard is not None:
                 if not guard():
-                    raise JobStop(f"the page '{self.page}' closed during the restore "
+                    raise JobStop(f"the page '{self.page}' closed {guard_note} "
                                   f"after {drags} drag(s)")
                 # The guard reads a frame and may poll SCROLL_MARKER_S, so the
                 # check above it is up to 2.5 s old: a cancel arriving in that
@@ -1788,7 +1791,11 @@ class _Run:
 
     def scroll_top(self, step):
         """Drag the list to its top and confirm it; stop the job unless it is."""
-        result = self._scroll_to_top()
+        # The same per-drag page guard the restore uses: on a page with no
+        # marker (Workshop, Prestige, Drones) `_list_frame` checks nothing, so
+        # without it the step dragged blind after the page was gone.
+        result = self._scroll_to_top(guard=lambda: self._page_still_up(self.page),
+                                     guard_note="while scrolling to the top")
         self.record["results"].append({"type": "scroll_top", "step": self.step_number, **result})
         self.log(f"[JOB] scroll_top: at_top {_json_word(result['at_top'])} "
                  f"({result['why']}, {result['drags']} drag(s))")

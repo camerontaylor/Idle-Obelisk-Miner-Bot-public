@@ -2711,6 +2711,81 @@ class ScrollTop(JobTestCase):
                 record = self.run_top(game, [{"type": "goto", "page": "contracts"}, {"type": "scroll_top"}])
                 self.assertEqual(record["status"], status, record["error"])
 
+    def test_scroll_top_stops_when_the_page_closes_before_the_next_drag(self):
+        """The `scroll_top` step carries the same per-drag page guard as the
+        restore. Cards here: the page closes after the first drag's frame was
+        read, so the guard's own frame BEFORE the second drag finds it gone.
+        The capture count targets that guard: a fixture that lands on
+        `_list_frame` after a drag proves nothing about it (that reader
+        already sees a missing marker and reports "left page")."""
+        mid, top = strip_frame("cards_mid", CARDS), strip_frame("cards_top", CARDS)
+        dark = np.full((1600, 900, 3), 40, np.uint8)
+
+        class ClosingGame(ThumbGame):
+            def __init__(game, close_at, **kw):
+                super().__init__(**kw)
+                game.close_at = close_at
+                game.on_page = 0
+
+            def screen(game):
+                if game.name == CARDS:
+                    game.on_page += 1
+                    if game.on_page >= game.close_at:
+                        game.captures += 1
+                        return dark
+                return super().screen()
+
+        # cards frames: goto confirm 1, _list_frame 2, guard before drag 1 is
+        # 3, the frame after drag 1 is 4, the guard before drag 2 is 5.
+        game = ClosingGame(5, frames=[mid, top, top], state=CARDS)
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None), \
+                mock.patch.object(aj, "SCROLL_MARKER_S", 0.2):
+            record = self.run_top(game, [{"type": "goto", "page": "cards"},
+                                         {"type": "scroll_top"}])
+        self.assertEqual(game.scrolls, ["down"])       # one drag, not the second
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(
+            record["error"],
+            "the page 'cards' closed while scrolling to the top after 1 drag(s)")
+        self.assertEqual(record["results"], [])        # the step never answered
+        self.assertEqual(record["dragged"], ["cards"])
+
+    def test_scroll_top_on_a_page_with_no_marker_stops_when_it_closes(self):
+        """The other input class: a page with no marker (Workshop) is held up
+        by ui_nav.where alone. Without the guard the step drags blind on the
+        blank screen (three drags before its still-view rule ends it); with
+        it, one drag and the closed-page JobStop."""
+        shop = "targets/workshop_page.png"
+        dark = np.full((1600, 900, 3), 40, np.uint8)
+
+        class ClosingWorkshop(FakeGame):
+            def __init__(game):
+                super().__init__()
+                game.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (333, 400)): shop}
+                game.PLACES = {**FakeGame.PLACES, shop: "workshop"}
+                game.closed = False
+
+            def scroll(game, direction, **kwargs):
+                game.scrolls.append(direction)
+                game.closed = True            # the page closes on the first drag
+                return True
+
+            def screen(game):
+                game.captures += 1
+                return dark if game.closed else frame(game.name)
+
+        game = ClosingWorkshop()
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None), \
+                mock.patch.object(aj, "SCROLL_MARKER_S", 0.2):
+            record = self.run_top(game, [{"type": "goto", "page": "workshop"},
+                                         {"type": "scroll_top"}])
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(
+            record["error"],
+            "the page 'workshop' closed while scrolling to the top after 1 drag(s)")
+        self.assertEqual(record["dragged"], ["workshop"])
+
     def test_a_scan_ends_at_the_bottom_though_the_mine_moves(self):
         """Job 1226-2337-p23 took the last view three times. A thumb that stays
         in the middle is a dropped drag, not the end. Here so much of the view
