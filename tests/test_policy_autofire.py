@@ -171,18 +171,20 @@ class RowTest(unittest.TestCase):
         b = make(floor=20)
         self.assertEqual(run(b, rainbow())[0], "off")            # nothing has charges
 
-    def test_a_yielded_but_armed_target_keeps_banking_its_charges(self):
+    def test_a_yielded_but_armed_target_no_longer_banks_its_charges(self):
         # saturn-autoplay 878cf90: a target that yields its floor during the
-        # star buff stays ARMED, so targets.saving() keeps banking Plenty and
-        # Transmuter; the table keys its banking guard on `saving`, not on
-        # `target_floor` (which the yield clears).
+        # star buff stays ARMED, so targets.saving() keeps reporting
+        # "target ... armed"; the table keyed its banking guard on `saving`,
+        # not on `target_floor` (which the yield clears).
+        # Owner 2026-12-27: the banking itself is gone - the charges fire
+        # (bomb_policy.target_banks_charges, tests/test_target_charge_saving.py).
         b = make(floor=46, applied="plenty", plenty=700, transmuter=2300)
         b["saving"] = belief("target Unlock Jungle Zone Veins armed")
         b["target_floor"] = belief(None)
         b["star_floor_active"] = belief(True)
         b["parked_floor"] = belief(46)
         b["parked_final"] = belief(True)
-        self.assertEqual(run(b)[0], "off")            # not spent while banked
+        self.assertEqual(run(b)[0], "transmuter")     # spent, not banked
         # 2d21469: the yield is what lets the star buff fire (owner 2026-12-12).
         b["exp_buff"] = belief(True)
         b["bombs.exp"] = belief(500)
@@ -1019,13 +1021,20 @@ class ExpFloorGuardTest(unittest.TestCase):
         bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_bombs": False}, transmuter=2000)
         self.assertEqual(bomb, "off")
 
-    def test_a_target_saving_run_does_not_fall_back(self):
-        bomb, _ = self.guard(cfg={"exp_min_floor": 30}, transmuter=2000)
-        b = make(floor=20, applied="exp", exp=4000, transmuter=2000,
-                 cfg={"exp_min_floor": 30})
-        b["saving"] = belief("target Stone")
-        f = facts.build(b, deep(), now=NOW)
-        self.assertEqual(guards.apply(f, "exp", "a row wanted it")[0], "off")
+    def test_a_target_saving_run_still_falls_back(self):
+        # owner 2026-12-27: an armed target no longer banks the resource bombs,
+        # so the Exp floor block falls back to one (it used to answer "off")
+        def blocked(saving, **cfg):
+            b = make(floor=20, applied="exp", exp=4000, transmuter=2000,
+                     cfg={"exp_min_floor": 30, **cfg})
+            b["saving"] = belief(saving)
+            f = facts.build(b, deep(), now=NOW)
+            return guards.apply(f, "exp", "a row wanted it")[0]
+        self.assertNotEqual(blocked("target Stone"), "off")
+        # the live shape (exp_autofire resource_min "excess"): the armed target
+        # is no longer visible in the answer at all
+        self.assertEqual(blocked("target Stone", resource_min="excess"),
+                         blocked("", resource_min="excess"))
 
     def test_the_charge_threshold_gates_the_fallback(self):
         # owner 2026-12-15: below the threshold the fallback still fires the
@@ -1268,9 +1277,10 @@ class ExpGainPlentyRowTest(unittest.TestCase):
         self.assertNotEqual(run(self.b(plenty=0), prestige())[0], "plenty")
         self.assertNotEqual(run(self.b(cfg={"resource_bombs": False}), prestige())[0], "plenty")
         self.assertNotEqual(run(self.b(floor=60), prestige())[0], "plenty")   # destruct floor
+        # owner 2026-12-27: an armed target is no longer a reason to refuse it
         b = self.b()
         b["saving"] = belief("target gold")
-        self.assertNotEqual(run(b, prestige())[0], "plenty")
+        self.assertEqual(run(b, prestige())[0], run(self.b(), prestige())[0])
 
     def test_a_guessed_floor_keeps_what_fires(self):
         b = make(floor=45, exact=False, applied="veinmorph",

@@ -393,9 +393,14 @@ def is_collected(name):
 
 
 def saving():
-    """"" when Plenty/Transmuter charges are free to fire, else why they are
-    banked (owner 2026-12-04): a target is armed, or the targets are switched
-    on with bars still to farm."""
+    """Why the Plenty/Transmuter slot looks the way it does, "" when there is
+    nothing to say (owner 2026-12-04): a target is armed, or the targets are
+    switched on with bars still to farm.
+
+    Since owner 2026-12-27 the armed case is a report, not a rule: the auto-fire
+    table no longer holds charges back for it (`bomb_policy.target_banks_charges`).
+    The string is still produced because the dashboard and the journal show it
+    as the reason beside the slot."""
     armed = armed_name()
     if armed:
         return f"target {armed} armed"

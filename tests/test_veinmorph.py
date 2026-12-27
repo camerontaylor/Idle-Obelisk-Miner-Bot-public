@@ -730,8 +730,12 @@ class ExpMinFloorTest(unittest.TestCase):
         self.assertTrue(ok(replace(obs, resource_min=None, saving="")))              # no threshold
         self.assertTrue(ok(replace(obs, resource_min=floors.EXCESS, saving="")))     # 2500 >= 2000
         self.assertFalse(ok(replace(obs, resource_min=3000, saving="")))             # below resource_min
-        self.assertFalse(ok(replace(obs, resource_min=None, saving="target Jungle")))  # armed target saves
-        self.assertFalse(ok(replace(obs, resource_min=1700, saving="target Jungle")))
+        # owner 2026-12-27: an armed target no longer banks the charges, so with
+        # a threshold set (the live shape) only the threshold decides. With no
+        # threshold at all any saving reason still switches off, as before.
+        self.assertFalse(ok(replace(obs, resource_min=None, saving="target Jungle")))
+        self.assertTrue(ok(replace(obs, resource_min=1700, saving="target Jungle")))
+        self.assertFalse(ok(replace(obs, resource_min=3000, saving="target Jungle")))
         self.assertFalse(ok(replace(obs, resource_bombs=False, resource_min=None)))  # resource bombs off
         self.assertEqual(bp.exp_floor_block("exp", 2, 60, vein=False,
                                             early_ok=ok(replace(obs, resource_min=3000, saving="")))[0],

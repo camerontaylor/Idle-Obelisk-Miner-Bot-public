@@ -87,17 +87,41 @@ def delve_next(enabled, live, early, ex, ex_range):
     return live
 
 
+def target_banks_charges(saving):
+    """Does an armed build target bank the Plenty / Transmuter charges for its
+    own farming? No, never, since owner 2026-12-27: "Regarding the changing of
+    the megabomb. Replace those positions with plenty."
+
+    Raising BOMB_DESTRUCT_FLOOR from 60 to 90 took the destruct row out of
+    reach on floors 60-89, and with an armed target reserving the resource
+    bombs and the Exp Gain gate closed, nothing was left to fire: the live bot
+    logged `off (nothing applies and no bomb can fire here: off)` on floors
+    87-89 while the shadow answered `plenty` (2026-12-27 12:02-12:10). The
+    reservation is a charge-preserving rule, and the owner retired that whole
+    class on 2026-12-26 ("Income now exceeds possible expenditure (at auto
+    rates). For all bombs.") and already struck the stock thresholds on
+    2026-12-16 ("remove the charge saving").
+
+    `targets.saving()` still reports "target <name> armed" - the dashboard and
+    the journal show why a bomb slot looks the way it does - so the rule lives
+    here, in one named predicate the table (autofire._resource_eligible,
+    facts.plenty_fires_here, guards._fallback_ok) and the legacy shadow
+    (legacy_autofire._plenty_first_ok, resource_rest below) all ask, instead of
+    five copies of the same `startswith` drifting apart."""
+    return False
+
+
 def resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range):
     """'early' or 'off' for when the Exp Bomb is not wanted. `delve` is a
     callable (evaluated only where the legacy code evaluated it)."""
     if parked or not resource_bombs:
         return "off"
-    if delve() and not saving.startswith("target "):
+    if delve() and not target_banks_charges(saving):
         known = [v for v in early.values() if v is not None]
         if not known:
             return "early"
         return "early" if buffered(max(known), applied in EARLY, ex_range) else "off"
-    if saving and (resource_min is None or saving.startswith("target ")):
+    if saving and (resource_min is None or target_banks_charges(saving)):
         return "off"
     if resource_min is None:
         return "early"

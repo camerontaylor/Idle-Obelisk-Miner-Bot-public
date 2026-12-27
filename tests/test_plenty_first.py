@@ -164,8 +164,9 @@ class LegacyParityTest(unittest.TestCase):
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**base)))
         self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "resource_bombs": False})))
         self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "exact": None})))
-        # only a "target ..." saving blocks, as the table's _resource_eligible (review P3)
-        self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "saving": "target Y armed"})))
+        # owner 2026-12-27: no saving blocks any more (bomb_policy.target_banks_charges),
+        # so the armed case answers exactly as the unarmed one does
+        self.assertTrue(legacy._plenty_wins(legacy.Obs(**{**base, "saving": "target Y armed"})))
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**{**base, "saving": "saving for Gild"})))
         unread = {**base, "early": {"plenty": None, "transmuter": 0}}
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**unread)))
@@ -220,8 +221,15 @@ class LegacyParityTest(unittest.TestCase):
         self.assertNotIn("vein_spend", facts.build(b, no_delve(), now=NOW).claims)
 
     def test_the_claim_follows_the_tables_resource_eligibility(self):
-        """CodeRabbit (PR #36): resource bombs off or a target saving keep the
-        claim; past the destruct floor, mine holds let available Plenty fire."""
+        """CodeRabbit (PR #36): resource bombs off keeps the claim; past the
+        destruct floor, mine holds let available Plenty fire.
+
+        Owner 2026-12-27: an armed target no longer keeps the claim. It used to
+        make Plenty ineligible, which re-enabled the Veinmorpher's detour; now
+        the armed case steps aside exactly as the unarmed one does, so while a
+        target is armed and Plenty can fire the miner no longer moves to vein
+        floors (the documented PLENTY_FIRST step-aside, owner 2026-12-13,
+        reaching the armed case too)."""
         from features.policy import facts
         from tests.test_policy_autofire import NOW
         cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
@@ -235,7 +243,9 @@ class LegacyParityTest(unittest.TestCase):
             return facts.build(b, no_delve(), now=NOW).claims
         self.assertNotIn("vein_spend", claims(41, 3629))
         self.assertIn("vein_spend", claims(41, 3629, cfg={"resource_bombs": False}))
-        self.assertIn("vein_spend", claims(41, 3629, saving="target Gild armed"))
+        self.assertEqual(claims(41, 3629, saving="target Gild armed"),
+                         claims(41, 3629))          # armed == unarmed since 2026-12-27
+        self.assertNotIn("vein_spend", claims(41, 3629, saving="target Gild armed"))
         self.assertIn("vein_spend", claims(62, 600))
         self.assertNotIn("vein_spend", claims(62, 600, cfg={"mine_holds": True, "mine_holds_bomb_min": 300}))
         self.assertIn("vein_spend", claims(62, 200, cfg={"mine_holds": True, "mine_holds_bomb_min": 300}))

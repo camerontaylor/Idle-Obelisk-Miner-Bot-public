@@ -176,8 +176,9 @@ def _vein_eligible(f, need):
 def _resource_eligible(f, name, need):
     if not f.resource_bombs:
         return False
-    if f.saving.startswith("target "):
-        return False                                # an armed target owns the charges
+    if bp.target_banks_charges(f.saving):
+        return False          # never, since owner 2026-12-27: an armed target
+                              # no longer banks the resource bombs
     level = f.level(name)
     if level == facts.UNKNOWN:
         return f.applied == name
@@ -493,8 +494,9 @@ def _exp_gain_plenty_row(f):
     minute 16 on (docs/DEVELOPMENT_NOTES.md, 2026-12-15). The old
     `floors.econ_override` (2026-12-09) never fired it over the Veinmorpher,
     and the phase 3 table dropped it. Plenty must be eligible as an
-    available resource bomb (resource bombs on, no target saving, below the
-    destruct floor); a strategy without the gate (Happy-Bot) is unaffected,
+    available resource bomb (resource bombs on, below the destruct floor; an
+    armed target no longer banks the charges, owner 2026-12-27); a strategy
+    without the gate (Happy-Bot) is unaffected,
     and the 3x Experience buff row still fires Exp after it."""
     after = facts._int(f.exp.get("after_exp_gain"), 0)
     if after <= 0 or not f.prestige or _exp_gate(f):

@@ -136,6 +136,69 @@ Local, unversioned changes (`config/user_workflows.json`,
   stays off by default with no triggers. What a crosshair hit is worth (its
   damage, and so the stage gain per session) is still unmeasured - the
   optimizer does not model crosshairs at all.
+### An armed build target no longer banks the Plenty / Transmuter charges
+
+**Problem.** After `BOMB_DESTRUCT_FLOOR` went 60 -> 90 earlier the same day,
+the live bot switched auto-fire *off* on floors 87-89:
+`[DECIDE] deep | vein spend floor 87 | off (nothing applies and no bomb can
+fire here: off)` at 12:02:19, 12:05:24, 12:07:56 and 12:10:29, with the
+shadow disagreeing in the same breath --
+`[ARBITER] decision differs (exp_autofire): autofire table=off legacy=plenty`.
+Three rules met in the gap the raise opened: the destruct row was now out of
+reach below floor 90, an armed build target reserved the resource bombs on
+every floor (`autofire._resource_eligible`, "an armed target owns the
+charges"), and the Exp Gain gate was closed. Nothing was left to fire.
+Denominator first: 0 of 206 decisions in the three hours before the raise,
+4 of the first 8 after it.
+
+**Change.** The reservation is gone. It was a charge-preserving rule, the
+class the owner retired on 2026-12-26 ("Income now exceeds possible
+expenditure (at auto rates). For all bombs."), and whose stock half already
+went on 2026-12-16 ("remove the charge saving"). Owner 2026-12-27, on this
+exact gap: "Regarding the changing of the megabomb. Replace those positions
+with plenty."
+
+The same `saving.startswith("target ")` test was copied into five places --
+the table (`autofire._resource_eligible`, `facts.plenty_fires_here`,
+`guards._fallback_ok` through `bomb_policy.resource_rest`) and the legacy
+shadow (`legacy_autofire._plenty_first_ok`, `resource_rest` again). That
+duplication is how the table and its shadow came to disagree in the log, so
+all five now ask one named predicate, `bomb_policy.target_banks_charges()`,
+which answers False. `targets.saving()` still returns "target <name> armed":
+the string is a *reason* the dashboard and the journal show beside the slot,
+not a rule. Floors 60-89 therefore fire Plenty / the Transmuter whether or not
+a target is armed, and floors 90+ still go to Mega / Infinity.
+
+**Second-order effect, on floor moves.** The reservation made Plenty
+ineligible while a target was armed, and `activities._plenty_first` reads that
+same eligibility, so an armed target used to re-enable the Veinmorpher's
+detour: `vein_spend` claimed the miner and moved it to a vein floor. Now the
+armed case steps aside exactly as the unarmed one does, so while a target is
+armed and Plenty can fire the miner stays put instead. That is the documented
+PLENTY_FIRST step-aside (owner 2026-12-13, "the excess Veinmorpher has no
+reason to move the miner") finally reaching the armed case too, but it is a
+movement change as well as a bomb change and was not part of the original ask.
+Caught by `tests/test_plenty_first.py`, not by the modules picked by hand.
+
+Not changed: resource bombs switched off is still a refusal, the charge
+threshold (`resource_min`) still gates the Exp-floor fallback, and with no
+threshold configured at all any saving reason still switches off (not the live
+shape -- `config/config_workflows.py` sets `resource_min: "excess"`).
+
+**Verified.** Reproduced offline before the change and re-run after it: at
+destruct 90, floor 77 and 87 answered `exp`/`off` with a target armed and
+`transmuter` without one; afterwards the armed and unarmed answers are
+identical on floors 30, 59, 60, 77, 87, 89, 90, 95 and 120, and 90+ still
+picks a destruct bomb. New `tests/test_target_charge_saving.py` (11 tests)
+covers the predicate, the band, both sides of the destruct floor, the
+surviving refusals and all five mirror sites. Four older tests asserted the
+removed rule and were updated with the owner's reasoning in place
+(`test_policy_autofire.py` x3, `test_veinmorph.py` x1). Named modules re-run:
+policy 304 OK, targets 102, autoplay 200, arbiter 20, stars 145, floors 51,
+veinmorph 67, destruct switch 15, bombs 7, suits 20, mine holds 12.
+Not verified in game at the time of writing: whether the floors the raise
+emptied now visibly fire Plenty on the live bot.
+
 ### Chase maxed stars when nothing else is left (`STAR_CHASE_MAXED`)
 
 - Owner: "If everything is maxed allow it to ignore the maxed out state and take

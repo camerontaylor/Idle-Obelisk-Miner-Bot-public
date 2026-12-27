@@ -177,17 +177,20 @@ def _deep_value(obs, floor):
 
 def _plenty_first_ok(obs):
     """PLENTY_FIRST applies and Plenty is eligible at all (resource bombs on,
-    no "target ..." saving, as autofire._resource_eligible): `deep_pick` checks no resource eligibility, so the
-    reorder alone would pick a Plenty the table rejects (CodeRabbit, PR #35)."""
+    and an armed target no longer banks the charges, as
+    autofire._resource_eligible): `deep_pick` checks no resource eligibility,
+    so the reorder alone would pick a Plenty the table rejects (CodeRabbit,
+    PR #35)."""
     return (bool(obs.plenty_first) and not _prestige(obs) and obs.resource_bombs
-            and not str(obs.saving or "").startswith("target "))   # the table's _resource_eligible rule
+            and not bp.target_banks_charges(str(obs.saving or "")))   # the table's _resource_eligible rule
 
 
 def _plenty_wins(obs):
     """PLENTY_FIRST on a deep run: Plenty can fire, so the Veinmorpher's star
     preference gives way (the table's `autofire._plenty_first`)."""
     # the table's resource eligibility, as far as the shadow observes it
-    # (review P3s, PR #35): resource bombs on, an exact floor, no target saving
+    # (review P3s, PR #35): resource bombs on and an exact floor (the target
+    # reservation is gone, owner 2026-12-27)
     if not _plenty_first_ok(obs) or not obs.exact:
         return False
     plenty = obs.early.get("plenty")
