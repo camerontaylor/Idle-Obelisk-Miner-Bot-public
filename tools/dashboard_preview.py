@@ -178,6 +178,10 @@ def install_preview_combos(webapp, strategy_store):
     # A fresh scratch store has no rows yet: put the demo rows in the scratch
     # copy only, so the card shows a changed row and two saved combos.
     try:
+        if not strategy_store.store_available():
+            # Rows and saved combos are refused without a saved section.
+            strategy_store.set_active("leveling", confirm=True)
+            strategy_store.set_active("deep", confirm=True)
         section = strategy_store._store_section()
         if not section.get("rows") and not section.get("saved_combos"):
             preset = section.get("active", "deep")

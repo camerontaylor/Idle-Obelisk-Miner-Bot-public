@@ -414,9 +414,15 @@ class ArbiterComboCutoverTest(unittest.TestCase):
 
     def test_paused_keeps_the_applied_bomb_and_leaves_hand_and_suits(self):
         rows = self.rows()
-        d = self.decide(rows, claim=activities.Claim("climb", "free"),
-                        floor=30, applied="mega", plenty=500, exp=500,
-                        transmuter=500, veinmorph=500, paused=True)
+        with mock.patch.object(arbiter.combos, "decide",
+                               wraps=arbiter.combos.decide) as called:
+            d = self.decide(rows, claim=activities.Claim("climb", "free"),
+                            floor=30, applied="mega", plenty=500, exp=500,
+                            transmuter=500, veinmorph=500, paused=True)
+        # the pause itself is handed on, not only through Facts.paused
+        self.assertTrue(called.call_args_list)
+        for call in called.call_args_list:
+            self.assertTrue(call.args[4])
         self.assertEqual(d.bomb, "mega")
         self.assertIsNone(d.hand)
         self.assertIsNone(d.suit)

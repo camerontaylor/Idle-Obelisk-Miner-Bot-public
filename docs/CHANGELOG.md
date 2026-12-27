@@ -11,6 +11,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Combo card: a refresh leaves the scroll position alone (last spec check)
+
+- Problem: the card gives focus back to the control that had it after every
+  redraw, and the browser scrolled the page to that control (0 -> 2232 px when
+  only the floor had changed).
+- Change: focus without scrolling (`dashboard-combos.js`). Also: the
+  target_veins carry-over keeps the Veinmorpher when its excess is at or under
+  the band; a test that the pause reaches `combos.decide` while the rows are in
+  charge; `tools/dashboard_preview.py` seeds its demo rows and saved combos
+  again.
+- Verified: `test_combos_grid`, `test_combo_cutover`, `test_combos`,
+  `test_dashboard_combos.cjs`, and `GET /api/combos` of the preview. Not
+  verified: a real phone.
+
 ### Bombs & drones card correction round (combo rows task 3c)
 
 - Problem: a spec check of the card, store, API, policy reasons and docs

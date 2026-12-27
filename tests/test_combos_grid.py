@@ -453,6 +453,14 @@ class RowsFromLegacyTest(unittest.TestCase):
         self.assertGreaterEqual(target_counts["veinmorph"], 500)
         self.assertLess(target_counts["veinmorph"], 1500)
 
+    def test_target_veins_carry_over_with_an_excess_at_or_under_the_band(self):
+        settings = {**ACCOUNT, "BOMB_EXCESS": 1050, "BOMB_EXCESS_RANGE": 100,
+                    "BOMB_EXCESS_OVERRIDES": "veinmorph=50"}
+        rows = cl.rows_from_legacy(settings, STORE_LIVE, "deep")
+        for floor in (1, 50, 78, 102):
+            self.assertEqual(combos.resolve(rows["target_veins"], floor, True)["auto"],
+                             "veinmorph", floor)
+
     def test_unknown_preset_is_refused(self):
         with self.assertRaises(ValueError):
             cl.rows_from_legacy({}, {}, "not-a-preset")

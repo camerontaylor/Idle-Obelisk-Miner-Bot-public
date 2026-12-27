@@ -395,7 +395,7 @@ test('a changed refresh keeps focus and selection and an unchanged one draws not
   const active = {tagName: 'INPUT', type: 'text', dataset: {focus: 'combo-name-other'},
     selectionStart: 2, selectionEnd: 5};
   const next = {tagName: 'INPUT', type: 'text', dataset: {focus: 'combo-name-other'},
-    focus: () => { focused += 1; }, setSelectionRange: (a, b) => { selection = [a, b]; }};
+    focus: options => { focused += 1; assert.equal(options.preventScroll, true); }, setSelectionRange: (a, b) => { selection = [a, b]; }};
   const replies = [payload(), payload({now: {...payload().now, floor: 72}})];
   const ctx = {
     esc, console, setTimeout, clearTimeout, showToast() {}, confirm: () => true,

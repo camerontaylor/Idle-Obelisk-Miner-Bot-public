@@ -626,7 +626,7 @@ function cboRender(focusKey){
   const next = nodes.find(el => el.dataset && el.dataset.focus === key);
   if (!next || typeof next.focus !== 'function') return;
   try {
-    next.focus();
+    next.focus({preventScroll: true});   /* a refresh must not pull the page back here */
     if (selection && typeof next.setSelectionRange === 'function' && next.type === 'text'){
       next.setSelectionRange(selection[0], selection[1]);
     }
