@@ -56,14 +56,14 @@ function stratRender(data){
       <div class="run-ctl"><select id="strat-preset" aria-label="Active strategy" onchange="stratSelect(this.value)">${options}</select></div>
       <div class="strat-note">${esc(preset.note||'')} <span class="strat-eff">Floor mode: ${esc(data.floor_mode)}.${source}</span></div>
     </div>`
-    +(count?`<div class="strat-bar"><span>${count} field${count===1?'':'s'} changed from the preset</span><button class="strat-reset" type="button" onclick="stratResetAll()">Reset all</button></div>`:'');
+    +(count?`<div class="strat-bar"><span>${count} field${count===1?'':'s'} ${count===1?'differs':'differ'} from the preset (saved)</span><button class="strat-reset" type="button" onclick="stratResetAll()">Reset all</button></div>`:'');
   let html='', group='';
   for(const f of data.fields){
     if(f.group!==group){
       group=f.group;
       html+=`<div class="strat-grp">${esc(group)}</div>`;
     }
-    const changed=f.changed?`<span class="strat-changed">changed</span>`:'';
+    const changed=f.changed?`<span class="strat-changed">not preset</span>`:'';
     html+=`<div class="run-row" id="strat-row-${esc(f.key)}">
         <div class="run-label" onclick="stratHint(${jsArg(f.key)})" title="${esc(f.hint)}"><span class="run-name">${esc(f.label)}${changed}</span><span class="run-key">${esc(f.key)}${f.changed?' · preset '+esc(String(f.preset_value)):''}</span></div>
         <div class="run-ctl">${stratControl(f)}${stratResetButton(f)}</div>

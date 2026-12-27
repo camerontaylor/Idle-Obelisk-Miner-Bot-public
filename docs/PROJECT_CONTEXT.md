@@ -629,7 +629,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
 - **Strategy** (`dashboard-strategy.js`, `GET /api/strategy`, phase 2 of the
   redesign): the preset selector and the active preset's fields generated
   from `config/strategies.FIELDS`. Each field changed from the preset shows a
-  `changed` mark, its preset value and a reset; the header shows the
+  `not preset` mark, its preset value and a reset; the header shows the
   effective prestige rule, the floor mode and how many fields differ, with
   Reset all for the active preset. A save posts
   `POST /api/strategy/field` (`active` / `reset` for the others) and the

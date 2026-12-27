@@ -122,7 +122,7 @@ Open the **Settings** view. Sections are grouped into four tiers: **Account** (w
 | **Humanized Taps** | Default press duration, bounded duration variation and global position jitter. |
 | **workflows** | Global variance, tap jitter, screenshot reuse, busy retries and logging. |
 
-**Save settings** validates and writes only the changed fields to `config/user_settings.json`. Fields marked **live** (the Account, Strategy and Tuning sections listed above) take effect at once; for everything else the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
+Changing a field on the Settings view does nothing until it is saved: edited rows, their section and the Settings tab are marked **not saved**, the save bar shows how many there are, and **Discard** puts them back. (Controls on Home save themselves.) **Save settings** validates and writes only the changed fields to `config/user_settings.json`. Fields marked **live** (the Account, Strategy and Tuning sections listed above) take effect at once; for everything else the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
 
 ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match scores from 0 to 1; higher means stricter, not a probability. Timings are seconds unless explicitly marked milliseconds.
 

@@ -749,3 +749,53 @@ test('restored worker workflows show a hint and cannot be deleted in the editor'
   h.run('delWorkflow("custom")');
   assert.equal(h.run('Object.prototype.hasOwnProperty.call(wfeData, "custom")'), false);
 });
+
+test('edited settings are marked as not saved until they are saved or discarded', async () => {
+  const classes = () => { const set=new Set(); return {set,toggle(c,on){on?set.add(c):set.delete(c);}}; };
+  const input = (key,value) => { const row={classList:classes()};
+    return {row,dataset:{section:'lootbug_rewards',key},value,closest:()=>row,setAttribute(){}}; };
+  const star=input('STAR_SPAWN','uncheck'), ore=input('ORE_INCOME','ignore'), flag=input('FLAG','false');
+  const section={classList:classes(),querySelector:()=>[star,ore,flag].find(i=>i.row.classList.set.has('unsaved'))};
+  const els={'cfg-save':{},'cfg-discard':{},'cfg-save-status':{},'cfg-lootbug_rewards-STAR_SPAWN':star,
+    'cfg-lootbug_rewards-ORE_INCOME':ore,'cfg-lootbug_rewards-FLAG':flag};
+  const body={classList:classes(),dataset:{}}, on={}, winOn={};
+  const context = vm.createContext({esc,showToast(){},
+    window:{addEventListener(type,fn){winOn[type]=fn;}},
+    document:{body,getElementById:id=>els[id]||null,addEventListener(type,fn){on[type]=fn;},
+      querySelectorAll:q=>q.endsWith('.cfg-section')?[section]:[star,ore,flag]},
+    fetch:()=>Promise.resolve({json:()=>({ok:true,live:[{key:'STAR_SPAWN'}],restart:[]})})});
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
+  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
+  vm.runInContext("settingsData={lootbug_rewards:{STAR_SPAWN:'uncheck',ORE_INCOME:'ignore',FLAG:false}}",context);
+  const edit=(el,value)=>{el.value=value;on.change({target:el});};
+  const leaving=()=>{let asked=false;winOn.beforeunload({preventDefault(){asked=true;}});return asked;};
+
+  edit(star,'check');
+  assert.ok(star.row.classList.set.has('unsaved'));
+  assert.ok(!ore.row.classList.set.has('unsaved'));
+  assert.ok(section.classList.set.has('has-unsaved'));
+  assert.ok(body.classList.set.has('settings-unsaved'));
+  assert.equal(els['cfg-save'].textContent,'Save 1 change');
+  assert.match(els['cfg-save-status'].textContent,/Not saved/);
+  assert.equal(els['cfg-discard'].hidden,false);
+  assert.ok(leaving());
+  edit(star,'uncheck');                     // edited back by hand: nothing to save
+  assert.ok(!body.classList.set.has('settings-unsaved'));
+  assert.ok(!leaving());
+
+  edit(ore,'check');
+  context.flag=flag; vm.runInContext('toggleBool(flag)',context);
+  assert.equal(els['cfg-save'].textContent,'Save 2 changes');
+  vm.runInContext('discardSettings()',context);
+  assert.equal(ore.value,'ignore'); assert.equal(flag.value,'false');
+  assert.ok(!body.classList.set.has('settings-unsaved'));
+  assert.equal(els['cfg-discard'].hidden,true);
+
+  edit(star,'check');
+  vm.runInContext('saveSettings()',context);
+  assert.ok(body.classList.set.has('settings-unsaved'));   // still unsaved until the server answers
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(!star.row.classList.set.has('unsaved'));
+  assert.equal(els['cfg-save'].textContent,'Save settings');
+  assert.equal(els['cfg-save-status'].textContent,'1 change saved');
+});
