@@ -242,6 +242,11 @@ def _row(now=None):
     if not isinstance(combo, dict) or combo.get("actuated") is not True:
         return None
     from features.policy import combos
+    if combo.get("row_value") is None:
+        # A forced prestige bomb (or a paused decision) actuates no row: the
+        # worker sends nothing and this is not a malformed-row error.
+        _bad_row_msg = None
+        return _ROW_MALFORMED
     try:
         row = combos.validate_row(combo.get("row_value"))
     except Exception as exc:

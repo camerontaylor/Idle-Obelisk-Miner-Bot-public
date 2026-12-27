@@ -777,6 +777,27 @@ def _log_change(record):
         pass
 
 
+def current_snapshot_context():
+    """`(record, section, genuine)` for one check, from one store read.
+
+    `genuine` is True only when `_read_store()` returned a saved section (not
+    the conservative fallback and not the pre-store legacy adapter). Combo
+    row carry-over may write only from a genuine section."""
+    try:
+        section = _read_store()
+        if section is not None:
+            return _record(section), section, True
+        fallback = _fallback_for_root()
+        if fallback is not None:
+            return _record(fallback), fallback, False
+        if store_initialized():
+            section = dict(_fallback_store_section())
+            return Strategy(), section, False
+        return _build(), None, False
+    except Exception:
+        return Strategy(), None, False
+
+
 def current_snapshot():
     """`(record, section)` for one check, from one store read.
 
@@ -784,19 +805,8 @@ def current_snapshot():
     the conservative fallback while the store is unavailable, or None before
     the store exists). The combo rows read their preset and `rows` key from
     this same snapshot, never from a second read."""
-    try:
-        section = _read_store()
-        if section is not None:
-            return _record(section), section
-        fallback = _fallback_for_root()
-        if fallback is not None:
-            return _record(fallback), fallback
-        if store_initialized():
-            section = dict(_fallback_store_section())
-            return Strategy(), section
-        return _build(), None
-    except Exception:
-        return Strategy(), None
+    record, section, _genuine = current_snapshot_context()
+    return record, section
 
 
 def current():
@@ -1425,14 +1435,21 @@ def store_initialized():
     return _initialized_dir is not None and _initialized_dir == str(store_dir())
 
 
+def _fresh_section_read():
+    """`(section, genuine)` read now. `genuine` is False when the file or the
+    section is missing; raises when the file cannot be read, so a mutation
+    never replaces a file it cannot parse."""
+    loaded = load_strategy_section(store_dir())
+    if loaded is None:
+        return dict(strategies.EMPTY_SECTION), False
+    return loaded[0], True
+
+
 def _fresh_section():
     """The stored section read now, deep/never when the file or the section is
     missing. Raises when the file cannot be read: a mutation must not replace
     a file it cannot parse."""
-    loaded = load_strategy_section(store_dir())
-    if loaded is None:
-        return dict(strategies.EMPTY_SECTION)
-    return loaded[0]
+    return _fresh_section_read()[0]
 
 
 def _copy_section(section):
@@ -1457,7 +1474,8 @@ def _expect_mismatch(expect, candidate):
     return any(expect.get(key) != value for key, value in candidate.items())
 
 
-def _commit(mutate, *, confirm=False, owner_action=None, preset=None, expect=None):
+def _commit(mutate, *, confirm=False, owner_action=None, preset=None, expect=None,
+            require_store=False):
     """The one place the strategy store changes.
 
     Under the store lock: read the section again, check the edit is made on
@@ -1475,7 +1493,9 @@ def _commit(mutate, *, confirm=False, owner_action=None, preset=None, expect=Non
     change needs the owner's confirmation, else {"section", "payload"}.
     """
     with _LOCK:
-        section = _fresh_section()
+        section, genuine = _fresh_section_read()
+        if require_store and not genuine:
+            raise ValueError("the strategy store is unavailable: no saved section to update")
         if preset is not None and section.get("active") != preset:
             raise StalePreset(
                 f"strategy: the active preset is {section['active']!r}, not {preset!r}; "
@@ -1791,17 +1811,14 @@ def _combo_value(section, preset, row):
 def combo_rows_from_legacy(section=None, preset=None):
     """The rows carried over from the live old settings for one preset
     (docs/COMBO_ROWS_PLAN.md section 4). Used while `rows` is absent so the
-    read-only card and effective_rows show what the bot would do."""
-    from config import settings as s
-    from features.policy import combos_legacy
+    read-only card and effective_rows show what the bot would do.
+
+    The derivation goes through beliefs' cache so the API, the card and the
+    check share one cached answer for the same settings and preset."""
+    from features import beliefs
     section = _combo_section(section)
     name = section["active"] if preset is None else preset
-    settings = {}
-    for setting_name in combos_legacy.SETTING_NAMES:
-        value = getattr(s, setting_name, None)
-        if value is not None:
-            settings[setting_name] = value
-    return combos_legacy.rows_from_legacy(settings, section, name)
+    return beliefs.legacy_rows_cached(section, name)
 
 
 def effective_rows(preset=None, section=None):
@@ -1930,8 +1947,36 @@ def store_rows(rows_by_preset):
     def action(saved):
         return "rows: stored from the old settings" if state["wrote"] else None
 
-    result = _commit(mutate, confirm=False, owner_action=action)
+    result = _commit(mutate, confirm=False, owner_action=action, require_store=True)
     return result if result.get("needs_confirm") else result["payload"]
+
+
+def _carry_combo_rows_into(section):
+    """Carry every preset's rows over on a first row edit while the switch is
+    on and `rows` is absent. All presets are derived and put in this same
+    section (one commit); a derivation failure refuses the edit."""
+    from features.policy import combos
+    if isinstance(section.get("rows"), dict) or not combo_rows_actuate():
+        return False
+    if not store_available():
+        raise ValueError("combo rows: cannot carry over the old settings without a saved strategy store")
+    try:
+        carried = {}
+        for preset_name in strategies.PRESET_NAMES:
+            rows = combo_rows_from_legacy(section, preset_name)
+            kept = {}
+            for row_id, value in rows.items():
+                clean = combos.validate_row(value)
+                if clean != _default_combo_row(preset_name, row_id):
+                    kept[row_id] = clean
+            if kept:
+                carried[preset_name] = kept
+    except Exception as exc:
+        raise ValueError(f"combo rows: cannot carry over the old settings: "
+                         f"{type(exc).__name__}: {exc}") from None
+    section["rows"] = carried
+    section["version"] = strategies.STORE_VERSION
+    return True
 
 
 def set_row(row, value, *, preset):
@@ -1946,6 +1991,7 @@ def set_row(row, value, *, preset):
     state = {"changed": False}
 
     def mutate(section):
+        carried = _carry_combo_rows_into(section)
         name = section["active"]
         rows, previous = _combo_maps(section)
         preset_rows = rows.setdefault(name, {})
@@ -1953,7 +1999,7 @@ def set_row(row, value, *, preset):
         base = _default_combo_row(name, row)
         state["changed"] = before != clean
         if not state["changed"]:
-            if "rows" not in section:
+            if carried or "rows" not in section:
                 return _clean_combo_maps(section, rows, previous)
             if clean == base and row in preset_rows:
                 preset_rows.pop(row, None)
@@ -1984,11 +2030,12 @@ def reset_row(row, *, preset):
     state = {"changed": False}
 
     def mutate(section):
+        carried = _carry_combo_rows_into(section)
         name = section["active"]
         rows, previous = _combo_maps(section)
         preset_rows = rows.get(name) or {}
         if row not in preset_rows:
-            if "rows" not in section:
+            if carried or "rows" not in section:
                 return _clean_combo_maps(section, rows, previous)
             return None
         before = _combo_value(section, name, row)
@@ -2018,11 +2065,12 @@ def reset_rows(*, preset):
     state = {"changed": False}
 
     def mutate(section):
+        carried = _carry_combo_rows_into(section)
         name = section["active"]
         rows, previous = _combo_maps(section)
         preset_rows = rows.get(name)
         if not preset_rows:
-            if "rows" not in section:
+            if carried or "rows" not in section:
                 return _clean_combo_maps(section, rows, previous)
             return None
         changed_rows = []

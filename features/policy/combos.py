@@ -317,6 +317,15 @@ def _usable(bomb, count, applied):
     return count > 0 if applied == bomb else count >= BACKUP_RESUME
 
 
+def pulse_stocked(facts):
+    """Rule 5: the Transmuter has a usable stock for a hold pulse.
+
+    Unknown stock, zero, or below `stocks.start` without a running hold is
+    not usable (`hold_bands.stocked`, the old rule)."""
+    start = facts.stocks.start if facts.stocks is not None else 0
+    return hold_bands.stocked(facts.count("transmuter"), start, facts.hold_running)
+
+
 def _below_last_vein(facts):
     """Floors deeper than the deepest floor with minable veins."""
     last = facts.cfg.get("veins_last_floor")
@@ -414,10 +423,8 @@ def decide(facts, claim, rows, forced=None, paused=False):
     else:
         final_auto = want_auto
     slot = final_auto if final_auto is not None else applied
-    transmuter = facts.count("transmuter")
-    start = facts.stocks.start if facts.stocks is not None else 0
     pulse = (parts["pulse"] == "transmuter" and slot != "transmuter"
-             and hold_bands.stocked(transmuter, start, facts.hold_running))
+             and pulse_stocked(facts))
     extra = ({"clicks": parts["extra"]["clicks"]} if pulse
              else {"clicks": 0})
     if note:

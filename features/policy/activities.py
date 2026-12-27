@@ -211,9 +211,14 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
     record = facts.strategy_view(strategy)
     cfg = dict(_v(beliefs, "cfg", {}) or {})
     prestige = record.get("prestige") or {}
+    floor_mode = str(record.get("floor_mode") or "contracts")
     vein_excess = cfg.get("vein_excess")
     if vein_excess is None:
         vein_excess = _stock_excess(beliefs, cfg)
+    if facts.combo_actuate_on(beliefs) and floor_mode in ("veinmorph", "delve_stars"):
+        # PR 3 of docs/COMBO_ROWS_PLAN.md: with the switch on these two floor
+        # modes follow stars regardless of the Veinmorpher's stock.
+        vein_excess = True
     star_floors = _v(beliefs, "star_floors", ()) or cfg.get("star_floors") or ()
     try:
         star_floors = tuple(sorted({_int(f, 0) for f in star_floors if _int(f, 0) > 0}))
@@ -225,7 +230,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         delve_hold_s = DEFAULT_DELVE_HOLD_S
     return Params(
         activities=frozenset(record.get("activities") or ()),
-        floor_mode=str(record.get("floor_mode") or "contracts"),
+        floor_mode=floor_mode,
         prestige_rule=str(prestige.get("rule") or "never"),
         prestige_running=bool(_v(beliefs, "prestige_running", False)),
         now=float(now or 0.0),

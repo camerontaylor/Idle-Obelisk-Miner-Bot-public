@@ -253,6 +253,13 @@ def active_priority(log=None):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
     if mode not in ("veinmorph", "delve_stars", "contracts"):
         return mode
+    if policy.combo_rows_actuate():
+        # PR 3 of docs/COMBO_ROWS_PLAN.md: under the switch veinmorph and
+        # delve_stars follow stars regardless of the Veinmorpher's stock;
+        # the old excess pre-emption of contracts is retired.
+        if mode in ("veinmorph", "delve_stars"):
+            return "stars"
+        return "contracts"
     # Owner 2026-12-12: in plain "contracts" too, a Veinmorpher in excess
     # pre-empts Deep Delve / contract holds (star floors for it), as in
     # veinmorph and delve_stars.
@@ -390,7 +397,7 @@ def floor_waiter():
         return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
     if star_buff_active():
         return "the star buff waits for a star floor"
-    if _vein_excess():
+    if not policy.combo_rows_actuate() and _vein_excess():
         return "the Veinmorpher in excess waits for a star floor"
     return ""
 
@@ -1791,7 +1798,7 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
         from features import arbiter, beliefs
         from features.policy import activities as claims_policy
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
-        snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True)
+        snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True, carry_rows=True)
         b = beliefs.Belief
         floor_ts = getattr(state, "current_floor_ts", 0.0) or now
         snap["floor"] = b(int(exact) if exact else None, "detect_floor.known_floor (manage_autofire)",

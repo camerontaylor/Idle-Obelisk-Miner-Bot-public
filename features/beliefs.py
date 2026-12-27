@@ -20,6 +20,7 @@ timestamp gets "unchanged since" (the first snapshot that saw the value),
 `source` ends in "(memory)". Only the shadow check updates that memory;
 snapshot(remember=False) (the dashboard) is read-only.
 """
+import copy
 import time
 from dataclasses import dataclass
 
@@ -388,7 +389,7 @@ def strategy_belief(record=_MISSING):
         return Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
 
 
-_combo_cache = {}       # cache key -> ("ok", rows)
+_combo_cache = {}       # (preset, frozen overrides, frozen settings) -> rows
 _combo_errors = set()   # distinct error messages already logged
 
 
@@ -436,29 +437,58 @@ def _combo_settings_snapshot(combos_legacy):
     return settings, tuple(frozen)
 
 
-def combo_rows_belief(actuate=None, migrate=True, record=_MISSING, section=_MISSING):
+def legacy_rows_cached(section, preset):
+    """`rows_from_legacy` for one preset through the shared combo cache.
+
+    The cache key is the preset, its stored overrides and a frozen snapshot of
+    every old setting, so a settings or override change derives again while
+    repeated polls of the card or check reuse one answer. Returns a deep copy
+    so callers cannot mutate the cached rows."""
+    from config import strategies
+    from features.policy import combos_legacy
+    if not isinstance(section, dict):
+        section = {}
+    if preset not in strategies.COMBO_ROWS:
+        raise ValueError(f"unknown combo row preset {preset!r}")
+    overrides = section.get("overrides")
+    overrides = overrides if isinstance(overrides, dict) else {}
+    settings, frozen = _combo_settings_snapshot(combos_legacy)
+    key = (preset, _freeze(overrides.get(preset)), frozen)
+    entry = _combo_cache.get(key)
+    if entry is None:
+        entry = combos_legacy.rows_from_legacy(settings, section, preset)
+        if len(_combo_cache) >= 128:
+            _combo_cache.clear()
+        _combo_cache[key] = entry
+    return copy.deepcopy(entry)
+
+
+def combo_rows_belief(actuate=None, migrate=False, record=_MISSING, section=_MISSING,
+                      genuine=_MISSING):
     """The combo rows for the active preset and where they came from.
 
     Stored rows win whenever the store has the `rows` key, even empty
-    (docs/COMBO_ROWS_PLAN.md section 11.2). Without it the rows are carried
-    over from the live legacy settings: the shadow path while the switch is
-    off, and with COMBO_ROWS_ACTUATE on the first write of every preset's
-    rows into the store (`store_rows`, only while `rows` is absent). A
-    failed carry-over or store writes no belief, logs one line per distinct
-    error, falls back to the old rules for this check and is retried on the
-    next call. `actuate` is the switch read once by snapshot(); direct
-    callers may omit it. `migrate=False` (the read-only card) derives the
-    active preset's rows without writing the store."""
+    (docs/COMBO_ROWS_PLAN.md section 11.2). Without it the rows are derived
+    from the live legacy settings through the shared cache. `migrate=True`
+    (only the floor check's snapshot) writes every preset's rows when the
+    switch is on, from a genuinely read store only; a failed carry-over or
+    store writes no belief, logs one line per distinct error, falls back to
+    the old rules and is retried next call. A missing store or the fallback
+    with the switch on yields no rows belief and never writes."""
     if actuate is None:
         actuate = combo_actuate()
     try:
         from config import strategies
-        from features.policy import combos_legacy, strategy
+        from features.policy import strategy
         if record is _MISSING:
             record = strategy.current()
             section = strategy._store_section()
+            if genuine is _MISSING:
+                genuine = strategy.store_available()
         elif section is _MISSING:
             section = None
+        if genuine is _MISSING:
+            genuine = strategy.store_available()
         if not isinstance(section, dict):
             section = {}
         preset = getattr(record, "name", None)
@@ -467,20 +497,14 @@ def combo_rows_belief(actuate=None, migrate=True, record=_MISSING, section=_MISS
         if strategy.rows_stored(section):
             return Belief(strategy.effective_rows(preset, section),
                           "stored rows", None)
-        overrides = section.get("overrides")
-        overrides = overrides if isinstance(overrides, dict) else {}
-        settings, frozen = _combo_settings_snapshot(combos_legacy)
-        key = (preset, _freeze(overrides.get(preset)), frozen,
-               bool(actuate), bool(migrate))
-        entry = _combo_cache.get(key)
-        if entry is not None:
-            return Belief(entry[1], "legacy settings", None)
-        rows = combos_legacy.rows_from_legacy(settings, section, preset)
+        if actuate and not genuine:
+            return None
+        rows = legacy_rows_cached(section, preset)
         if actuate and migrate:
             rows_by_preset = {}
             for name in strategies.PRESET_NAMES:
                 rows_by_preset[name] = (rows if name == preset else
-                                        combos_legacy.rows_from_legacy(settings, section, name))
+                                        legacy_rows_cached(section, name))
             try:
                 strategy.store_rows(rows_by_preset)
             except Exception as exc:
@@ -489,14 +513,13 @@ def combo_rows_belief(actuate=None, migrate=True, record=_MISSING, section=_MISS
                 return None
             _combo_cache.clear()
             return Belief(rows, "stored rows", None)
-        _combo_cache.clear()
-        _combo_cache[key] = ("ok", rows)
         return Belief(rows, "legacy settings", None)
     except Exception as exc:
         _combo_error(f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}")
         return None
 
-def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False):
+def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False,
+             carry_rows=False):
     """All beliefs as {key: Belief}. `step`: the exp_autofire step parameters
     (tiers, resource_bombs, resource_min). `memory_from`: an earlier snapshot
     whose MEMORY_KEYS are used instead, so a snapshot taken after a legacy
@@ -504,7 +527,10 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     `remember` False: do not update the "unchanged since" memory.
     `slot_from_screen`: take the applied bomb from the slot the last
     manage_autofire saw (floors.last_trace, before it acted) when that is
-    recent; otherwise it is floors._applied, a guess."""
+    recent; otherwise it is floors._applied, a guess.
+    `carry_rows`: the floor check's own snapshot passes True so a first check
+    with COMBO_ROWS_ACTUATE on writes the rows; every other snapshot defaults
+    off (read-only)."""
     r = _Reader(time.time() if now is None else now, remember)
     r.slot_from_screen = slot_from_screen
     out = {}
@@ -516,14 +542,15 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     out["combo_actuate"] = Belief(actuate, "settings.COMBO_ROWS_ACTUATE", None, True)
     try:
         from features.policy import strategy
-        record, section = strategy.current_snapshot()
+        record, section, genuine = strategy.current_snapshot_context()
         out["strategy"] = strategy_belief(record)
     except Exception as exc:
-        record, section = None, None
+        record, section, genuine = None, None, False
         out["strategy"] = Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
     out["cfg"] = config_belief(step)
     out["saving"] = saving_belief(r, out["cfg"].value["resource_min"])
-    rows = combo_rows_belief(actuate, record=record, section=section)
+    rows = combo_rows_belief(actuate, migrate=carry_rows, record=record, section=section,
+                             genuine=genuine)
     if rows is not None:
         out["combo_rows"] = rows
     if memory_from:

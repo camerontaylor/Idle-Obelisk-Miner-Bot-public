@@ -12,7 +12,7 @@ from flask import Flask
 import config.app_state as state
 import config.settings as s
 from config import registry, strategies
-from features import arbiter, workflows
+from features import arbiter, beliefs, workflows
 from features.policy import combos, combos_legacy as cl, strategy
 from web import combos_api as api
 
@@ -137,6 +137,15 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual(data["vein_last_floor"], 78)
         self.assertIsInstance(data["drone_pause_below"], int)
         self.assertTrue(data["switching"])
+
+    def test_get_caches_the_legacy_row_derivation_across_polls(self):
+        with mock.patch.object(beliefs, "_combo_cache", {}), \
+                mock.patch.object(cl, "rows_from_legacy",
+                                  wraps=cl.rows_from_legacy) as rows:
+            first = self.get()
+            second = self.get()
+        self.assertEqual(rows.call_count, 1)
+        self.assertEqual(first["rows"], second["rows"])
 
     def test_get_reports_the_pause_and_switching_and_the_active_preset(self):
         strategy.set_active("leveling")

@@ -9,6 +9,7 @@ import copy
 import dataclasses
 import json
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -103,7 +104,7 @@ class RowsSourceAndMigrationTest(StoreFixture):
         with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True), \
                 mock.patch.object(cl, "rows_from_legacy", wraps=cl.rows_from_legacy) as rows, \
                 mock.patch("core.file_logger.bot_log", self.logs.append):
-            snap = beliefs.snapshot(NOW, remember=False)
+            snap = beliefs.snapshot(NOW, remember=False, carry_rows=True)
         self.assertTrue(snap["combo_actuate"].value)
         self.assertIsNotNone(snap.get("combo_rows"))
         self.assertEqual(snap["combo_rows"].source, "stored rows")
@@ -119,7 +120,7 @@ class RowsSourceAndMigrationTest(StoreFixture):
         # A second check uses stored rows and edits to old settings do not leak in.
         with mock.patch.object(cl, "rows_from_legacy", wraps=cl.rows_from_legacy) as again:
             with mock.patch.object(s, "TRANSMUTE_HOLD", "long"):
-                second = beliefs.combo_rows_belief(actuate=True)
+                second = beliefs.combo_rows_belief(actuate=True, migrate=True)
             self.assertIsNotNone(second)
             self.assertEqual(second.value, snap["combo_rows"].value)
             self.assertEqual(again.call_count, 0)
@@ -137,14 +138,14 @@ class RowsSourceAndMigrationTest(StoreFixture):
         with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True), \
                 mock.patch.object(cl, "rows_from_legacy", side_effect=ValueError("boom")), \
                 mock.patch("core.file_logger.bot_log") as logged:
-            self.assertIsNone(beliefs.combo_rows_belief(actuate=True))
-            self.assertIsNone(beliefs.combo_rows_belief(actuate=True))
+            self.assertIsNone(beliefs.combo_rows_belief(actuate=True, migrate=True))
+            self.assertIsNone(beliefs.combo_rows_belief(actuate=True, migrate=True))
         self.assertEqual(logged.call_count, 1)
         self.assertIn("[COMBO] rows unavailable: ValueError: boom",
                       logged.call_args.args[0])
         self.assertFalse(strategy.rows_stored())
         # The next call retries and stores.
-        good = beliefs.combo_rows_belief(actuate=True)
+        good = beliefs.combo_rows_belief(actuate=True, migrate=True)
         self.assertIsNotNone(good)
         self.assertTrue(strategy.rows_stored())
 
@@ -154,8 +155,8 @@ class RowsSourceAndMigrationTest(StoreFixture):
                 mock.patch.object(strategy, "store_rows",
                                   side_effect=RuntimeError("no write")) as store, \
                 mock.patch("core.file_logger.bot_log") as logged:
-            self.assertIsNone(beliefs.combo_rows_belief(actuate=True))
-            self.assertIsNone(beliefs.combo_rows_belief(actuate=True))
+            self.assertIsNone(beliefs.combo_rows_belief(actuate=True, migrate=True))
+            self.assertIsNone(beliefs.combo_rows_belief(actuate=True, migrate=True))
         self.assertEqual(store.call_count, 2)
         self.assertEqual(logged.call_count, 1)
         self.assertIn("rows not stored: RuntimeError: no write",
@@ -209,6 +210,91 @@ class RowsSourceAndMigrationTest(StoreFixture):
         strategy.set_row("star", custom, preset="deep")
         self.assertEqual(self.saved()["rows_previous"]["deep"]["star"], expected)
 
+    def test_first_edit_with_the_switch_on_carries_every_preset_in_one_commit(self):
+        section = {"active": "deep", "overrides": {}}
+        self.seed(section)
+        settings = {name: getattr(s, name) for name in cl.SETTING_NAMES
+                    if getattr(s, name, None) is not None}
+        expected = {name: cl.rows_from_legacy(settings, section, name)
+                    for name in strategies.PRESET_NAMES}
+        custom = rows_for_cutover()["star"] | {"auto": "exp"}
+        with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True):
+            strategy.set_row("star", custom, preset="deep")
+        stored = self.saved()
+        self.assertTrue(strategy.rows_stored(stored))
+        self.assertEqual(stored["rows_previous"]["deep"]["star"],
+                         expected["deep"]["star"])
+        for name in strategies.PRESET_NAMES:
+            want = dict(expected[name])
+            if name == "deep":
+                want["star"] = custom
+            self.assertEqual(strategy.effective_rows(name, stored), want, name)
+
+    def test_first_reset_with_the_switch_on_carries_then_resets(self):
+        section = {"active": "deep", "overrides": {}}
+        settings = {name: getattr(s, name) for name in cl.SETTING_NAMES
+                    if getattr(s, name, None) is not None}
+        expected = {name: cl.rows_from_legacy(settings, section, name)
+                    for name in strategies.PRESET_NAMES}
+        for action in ("reset_row", "reset_rows"):
+            with self.subTest(action=action):
+                self.seed(section)
+                with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True):
+                    if action == "reset_row":
+                        strategy.reset_row("star", preset="deep")
+                    else:
+                        strategy.reset_rows(preset="deep")
+                stored = self.saved()
+                self.assertTrue(strategy.rows_stored(stored))
+                want_deep = dict(expected["deep"])
+                for row_id in combos.ROWS:
+                    if action == "reset_row" and row_id != "star":
+                        continue
+                    want_deep[row_id] = combos.validate_row(
+                        strategies.COMBO_ROWS["deep"][row_id])
+                self.assertEqual(strategy.effective_rows("deep", stored), want_deep)
+                self.assertEqual(stored["rows_previous"]["deep"]["star"],
+                                 expected["deep"]["star"])
+                for name in strategies.PRESET_NAMES:
+                    if name != "deep":
+                        self.assertEqual(strategy.effective_rows(name, stored), expected[name], name)
+
+    def test_first_carry_over_that_cannot_be_derived_refuses_the_edit(self):
+        section = {"active": "deep", "overrides": {}}
+        self.seed(section)
+        before = self.path.read_text(encoding="utf-8")
+        with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True), \
+                mock.patch.object(cl, "rows_from_legacy", side_effect=ValueError("boom")):
+            with self.assertRaisesRegex(ValueError, "carry over.*boom"):
+                strategy.set_row("star", rows_for_cutover()["star"], preset="deep")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertFalse(strategy.rows_stored())
+
+    def test_snapshots_other_than_the_floor_check_never_write_rows(self):
+        section = {"active": "deep", "overrides": {}}
+        self.seed(section)
+        before = self.path.read_text(encoding="utf-8")
+        with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True):
+            snap = beliefs.snapshot(NOW, remember=False)
+        self.assertNotIn("rows", self.saved())
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(snap["combo_rows"].source, "legacy settings")
+        with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True):
+            snap = beliefs.snapshot(NOW, remember=False, carry_rows=True)
+        self.assertIn("rows", self.saved())
+        self.assertEqual(snap["combo_rows"].source, "stored rows")
+
+    def test_store_rows_and_carry_over_do_nothing_without_a_real_store(self):
+        self.assertFalse(self.path.exists())
+        rows = rows_for_cutover()
+        with self.assertRaises(ValueError):
+            strategy.store_rows({"deep": rows})
+        self.assertFalse(self.path.exists())
+        with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True):
+            snap = beliefs.snapshot(NOW, remember=False, carry_rows=True)
+        self.assertNotIn("combo_rows", snap)
+        self.assertFalse(self.path.exists())
+
 
 class ArbiterComboCutoverTest(unittest.TestCase):
     def decide(self, rows=None, claim=None, **kw):
@@ -255,7 +341,7 @@ class ArbiterComboCutoverTest(unittest.TestCase):
         rows["other"].update({"pulse": "off", "auto": "plenty",
                               "steps": [{"from": 50, "pulse": "transmuter"}]})
         b = combo_beliefs(rows, floor=30, applied="exp",
-                          plenty=500, exp=500)
+                          plenty=500, exp=500, transmuter=500)
         b["combo_rows"] = Belief(rows, "test", NOW)
         with mock.patch.object(arbiter.claims_policy, "claims",
                                return_value=(activities.Claim("climb", "free"),)):
@@ -263,6 +349,22 @@ class ArbiterComboCutoverTest(unittest.TestCase):
         self.assertEqual(d.combo["pulse"], False)
         self.assertEqual(d.bomb, "plenty")
         self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
+
+    def test_hand_waits_for_transmuter_stock_or_a_running_hold(self):
+        rows = self.rows()
+        rows["other"].update({"auto": "plenty", "pulse": "transmuter"})
+        for transmuter, running, hand in (
+                (None, False, None), (0, False, None), (0, True, None),
+                (50, False, None), (50, True, {"bomb": "transmuter", "style": "hold"}),
+                (100, False, {"bomb": "transmuter", "style": "hold"})):
+            with self.subTest(transmuter=transmuter, running=running):
+                b = combo_beliefs(rows, floor=30, applied="exp", plenty=500,
+                                  exp=500, transmuter=transmuter, veinmorph=500)
+                b["hold_running"] = Belief(running, "test", NOW)
+                with mock.patch.object(arbiter.claims_policy, "claims",
+                                       return_value=(activities.Claim("climb", "free"),)):
+                    d = arbiter.decide(b, NOW)
+                self.assertEqual(d.hand, hand)
 
     def test_switch_off_fields_are_unchanged_and_the_combo_is_shadow_only(self):
         rows = self.rows()
@@ -418,6 +520,60 @@ class HoldAndSuitCutoverTest(unittest.TestCase):
         self.assertEqual(floors.last_trace["suit_interim"],
                          drone_suits.interim_pair("exp"))
         self.assertEqual(floors.last_trace["suit_table"], ("old", "pair"))
+
+    def test_forced_decision_with_no_row_goes_nowhere_without_a_malformed_log(self):
+        decision = types.SimpleNamespace(combo={
+            "row": None, "actuated": True, "row_value": None,
+            "why": "Prestige: Exp Bomb (forced)"})
+        with mock.patch.object(transmute_hold, "_decision",
+                               return_value=decision), \
+                mock.patch("core.file_logger.bot_log") as logged:
+            row = transmute_hold._row()
+            why = transmute_hold.blocked(row=row)
+        self.assertIs(row, transmute_hold._ROW_MALFORMED)
+        self.assertTrue(why)
+        self.assertEqual(logged.call_count, 0)
+
+    def test_excess_floor_modes_follow_stars_without_vein_stock_while_on(self):
+        from features.policy import strategy as ps
+        for mode in ("veinmorph", "delve_stars"):
+            for combo_on in (True, False):
+                with self.subTest(mode=mode, combo_on=combo_on):
+                    record = tpa.deep(floor_mode=mode)
+                    b = tpa.make(floor=30, strategy=record, star_floors=(20, 24, 30),
+                                 veinmorph=0, delve_live=True,
+                                 cfg={"vein_excess": False, "star_max_floor": 60})
+                    b["combo_actuate"] = tpa.belief(combo_on)
+                    p = activities.params_from(record.as_dict(), b, now=NOW)
+                    claim = activities.star_follow(b, p)
+                    if combo_on:
+                        self.assertIs(p.vein_excess, True)
+                        self.assertIsNotNone(claim)
+                        self.assertEqual(claim.activity, "star_follow")
+                    else:
+                        self.assertFalse(p.vein_excess)
+                        self.assertIsNone(claim)
+
+    def test_active_priority_and_floor_waiter_ignore_the_old_excess_rule_while_on(self):
+        record = types.SimpleNamespace(floor_mode="contracts")
+        with mock.patch.object(floors.policy, "current", return_value=record), \
+                mock.patch.object(s, "COMBO_ROWS_ACTUATE", True), \
+                mock.patch.object(floors, "_vein_excess", return_value=True) as excess:
+            self.assertEqual(floors.active_priority(), "contracts")
+            excess.assert_not_called()
+        for mode in ("veinmorph", "delve_stars"):
+            with self.subTest(mode=mode):
+                record = types.SimpleNamespace(floor_mode=mode)
+                with mock.patch.object(floors.policy, "current", return_value=record), \
+                        mock.patch.object(s, "COMBO_ROWS_ACTUATE", True), \
+                        mock.patch.object(floors, "_vein_excess", return_value=False):
+                    self.assertEqual(floors.active_priority(), "stars")
+        with mock.patch.object(floors, "_vein_excess", return_value=True), \
+                mock.patch.object(floors, "star_buff_active", return_value=False), \
+                mock.patch("features.targets._armed", None, create=True), \
+                mock.patch.object(state, "target_hold", "", create=True), \
+                mock.patch.object(s, "COMBO_ROWS_ACTUATE", True):
+            self.assertEqual(floors.floor_waiter(), "")
 
     def test_the_switch_makes_the_protocol_actuator_the_one_actor(self):
         with mock.patch.object(s, "COMBO_ROWS_ACTUATE", True), \

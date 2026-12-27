@@ -123,7 +123,8 @@ def _switching_on(strategy):
     return True
 
 
-def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied):
+def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied,
+                        table_facts=None):
     """Set the actuated fields from one combo answer (plan 11.4)."""
     label = combos.ROW_LABELS.get(answer.row, answer.row)
     auto = answer.auto
@@ -131,7 +132,8 @@ def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied
     d.bomb_because = str(answer.why or "")
     if forced or paused:
         d.hand = None
-    elif _row_uses_pulse(row) and d.bomb not in (None, "transmuter"):
+    elif (_row_uses_pulse(row) and d.bomb not in (None, "transmuter")
+          and table_facts is not None and combos.pulse_stocked(table_facts)):
         d.hand = {"bomb": "transmuter", "style": "hold"}
     else:
         d.hand = None
@@ -279,7 +281,8 @@ def decide(beliefs, now, claim_memory=None):
             combo["actuated"] = True
             strategy_value = _v(beliefs, "strategy")
             _apply_combo_fields(d, answer, row, strategy_value, exact,
-                                bool(_v(beliefs, "forced")), combo_paused, applied)
+                                bool(_v(beliefs, "forced")), combo_paused, applied,
+                                table_facts=table_facts)
             # The Chain table's answer stands (rows have no inverted hold):
             # undo a legacy inverted hand's pause from the old answer above.
             d.chain = chain_table_answer
