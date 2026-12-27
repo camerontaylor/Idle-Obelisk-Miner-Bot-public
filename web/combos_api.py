@@ -53,12 +53,8 @@ def _queue_floor_manager():
 
 def _vein_last_floor():
     try:
-        from config import settings as s
-        from features import beliefs
-        setting = getattr(s, "STAR_MAX_FLOOR", None)
-        if not isinstance(setting, int) or isinstance(setting, bool) or setting <= 0:
-            setting = getattr(s, "veins_unlocked_to", None)
-        return beliefs.veins_last_floor(setting if isinstance(setting, int) else None)
+        from features import beliefs, floors
+        return beliefs.veins_last_floor(floors.star_max_floor())
     except Exception:
         return None
 

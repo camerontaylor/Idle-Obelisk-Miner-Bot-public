@@ -38,6 +38,7 @@ class CombosApiTestCase(unittest.TestCase):
         self.queued = []
         self.actuate = True
         self.latest = {"decision": {"floor": None, "floor_exact": False}}
+        self.real_vein_last_floor = api._vein_last_floor
 
         def queue_run(slug, priority="normal", expires_s=None, source="a feature"):
             self.queued.append({"slug": slug, "priority": priority,
@@ -194,6 +195,15 @@ class CombosApiTestCase(unittest.TestCase):
     def test_get_now_is_null_when_arbiter_latest_raises(self):
         with mock.patch.object(arbiter, "latest", side_effect=RuntimeError("no snapshot")):
             self.assertIsNone(self.get()["now"])
+
+    def test_vein_last_floor_reads_floors_star_max_floor_and_the_belief(self):
+        with mock.patch("features.floors.star_max_floor", return_value=123) as cap, \
+                mock.patch("features.beliefs.veins_last_floor", return_value=120) as last:
+            self.assertEqual(self.real_vein_last_floor(), 120)
+        cap.assert_called_once_with()
+        last.assert_called_once_with(123)
+        with mock.patch("features.floors.star_max_floor", side_effect=RuntimeError("x")):
+            self.assertIsNone(self.real_vein_last_floor())
 
     def test_put_row_round_trip_queues_floor_manager_and_keeps_other_keys(self):
         value = self.custom_star()
