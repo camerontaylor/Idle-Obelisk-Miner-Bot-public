@@ -143,6 +143,30 @@ Local, unversioned changes (`config/user_workflows.json`,
   hold tests); an old journal record with a `rainbow` claim still replays.
 - Not verified: the live hour the plan asks for, which needs the runtime
   half.
+### Build targets: a needed floor move is made at once
+
+- Problem (owner): the targets queued their moves, "not as an intent, but as a
+  passive implementation choice". A pass only stated the wanted floor, and the
+  floor actuator came by on its own 30 s timer: at 17:19:38 `upgrade_pickaxe`
+  logged "wants floor 91" and the miner stayed on 95 until `floor_manager` was
+  run by hand at 17:19:51. Two more waits sat in front of that one: a change to
+  the list waited for the 60 s target timer, and so did a target taking its
+  floor back after a star buff (15:57:01 buff ended, 15:57:22 pass run by hand).
+- Change: each of these events queues the workflow that does the next step, as
+  an urgent run. A pass that changes `state.target_floor` (also to none) queues
+  `floor_manager`; a saved change through `/api/targets` queues
+  `target_upgrade`; the new watcher `star_buff_over` queues `target_upgrade`
+  when the star buff ends, parked or not (`star_buff_end` only watches a park).
+- Not changed: the floor actuator still makes every move and decides who gets
+  the floor, a guessed floor still never moves the miner, a pause and the
+  workflows' Auto switches are respected, and the timers stay as the fallback.
+  A failed move is still retried by the 30 s timer.
+- Side effect: when star buffs follow each other within seconds, the miner now
+  goes back to the farm floor in between.
+- Verified: named tests with mocked screens (`test_build_targets`,
+  `test_buff_zone`, `test_watch_list`, `test_targets`, `test_triggers`).
+  Not verified in the game yet; after the deploy, "wants floor N" and "floor
+  claim: target_farm -> moved to floor N" should be a second or two apart.
 
 ### Stars: a star park no longer moves after the buff ended
 
