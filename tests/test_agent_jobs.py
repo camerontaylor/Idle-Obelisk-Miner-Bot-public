@@ -2994,6 +2994,33 @@ class ListRestore(JobTestCase):
         self.assertTrue(any("list restore: cards at_top true (thumb, 3 drag(s))" in line
                             for line in self.logged), self.logged)
 
+    def test_a_job_that_gave_way_to_urgent_work_drags_nothing(self):
+        """A job yields so urgent work can have the lock NOW (section 9). Up to
+        SCROLL_TOP_DRAGS drags is ~24 s; spending it after deciding to give way
+        would be the yield in name only, and auto_prestige is one of the things
+        that preempts us. The rerun restores instead. Asserted on the drags that
+        reached the device, not on the field."""
+        seen = [0]
+
+        def urgent():
+            seen[0] += 1
+            return seen[0] > 2          # yields at the step after the scan
+
+        game = self.slider(self.views(), at=1)
+        record = self.scan(game, steps=[{"type": "goto", "page": "cards"},
+                                        {"type": "scroll_capture", "name": "list",
+                                         "max_frames": 3},
+                                        {"type": "capture", "name": "after"}],
+                           urgent=urgent)
+        # the drags that reached the device come first: a field can say the
+        # right thing while the device was dragged anyway
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up"])
+        self.assertEqual(record["restored"], "skipped: gave way to urgent work")
+        self.assertEqual(record["restored_on"], "cards")
+        self.assertNotEqual(game.at, 0)              # still where the scan left it
+        self.assertTrue(any("gave way to urgent work" in line for line in self.logged),
+                        self.logged)
+
     def test_a_job_that_never_scrolled_drags_nothing_at_the_end(self):
         # Two input classes: no scroll step at all, and a scroll_top that found
         # the list already at the top (nothing left to put back).

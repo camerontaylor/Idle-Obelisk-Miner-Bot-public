@@ -441,8 +441,9 @@ log connects the two. Two things hold now:
 - **The engine puts the list back (owner, 2026-12-27: "Restore if scrolled. Also
   fix readers.").** A job that issued a list drag (a drag in
   `_scroll_to_top`, `scroll_until` or `scroll_capture`) drags the list back to
-  its top before the job ends, at **every** outcome: done, inconclusive,
-  failed and yielded. (A cancelled job does not drag: below.) The drags
+  its top before the job ends, at **every** outcome but two: done,
+  inconclusive and failed. (A cancelled job does not drag, and neither does a
+  job that **gave way to urgent work**: both below.) The drags
   happen in `run_one`'s
   `finally`, before `_back_to_mine`, because the list page is gone once the
   mine is up. **The target is the top, not the offset the job found**: an
@@ -457,7 +458,17 @@ log connects the two. Two things hold now:
   job's own last page. The mine, the main menu, a dialog (`unknown`) and a
   missing frame are never dragged on. A cancelled job does not drag
   (`self.check()` runs before every drag). The restore never raises: a failure
-  is logged and recorded, never turned into a failed job. Each drag is
+  is logged and recorded, never turned into a failed job.
+
+  A job that **yielded to urgent work** does not drag either, and this is the
+  one case where leaving the list dirty is the right trade. A job yields so
+  that urgent work can have the action lock *now* (section 9); up to
+  `SCROLL_TOP_DRAGS` drags is about 24 s, and spending it after deciding to
+  give way would make the yield one in name only, with `auto_prestige` among
+  the things that preempt us. A yielded job is re-queued and is restart-safe,
+  so the rerun restores. It is recorded as `"skipped: gave way to urgent
+  work"`, which takes the loud warning path: the list is dirty in the
+  meantime and the next reader must be able to find out why. Each drag is
   bounded by `_scroll_to_top`: `SCROLL_TOP_DRAGS` (16) at most, 0.9 s drag and
   0.6 s settle each. A job that ran out of time gets `RESTORE_TOP_S` (30 s) of
   its own, because a timeout mid-scan is the dirty state this exists for.

@@ -39,7 +39,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Docs: `docs/AGENT_JOBS_V2.md` sections 4.5 and 9, `docs/AGENT_JOBS.md`, and
   `skills/obelisk-agent-jobs/SKILL.md` (the engine puts the list back, so a
   job needs no trailing `scroll_top` to leave a page clean).
-- Verified: `tests/test_agent_jobs.py` `ListRestore` (eight tests: the list
+- Also (review, orchestrator): the restore is NOT run when the job gave way to
+  urgent work. The teardown fires on that path too, and up to
+  `SCROLL_TOP_DRAGS` drags is about 24 s of dragging held after the job had
+  already decided to yield the action lock, with `auto_prestige` among the
+  things that preempt it -- a yield in name only. A yielded job is re-queued
+  and restart-safe, so the rerun restores; it records `"skipped: gave way to
+  urgent work"` and takes the loud warning path. Confirmed real rather than
+  theoretical by removing the guard: `restored` came back `true`, so the
+  restore had dragged on the urgent path.
+- Verified: `tests/test_agent_jobs.py` `ListRestore` (nine tests: the list
   back at the top, no drag when nothing scrolled, no drag when the job ends on
   the mine, no drag when an unmarked page goes dark (Workshop, the incident
   page) before the teardown, a failed job still restores, a throwing restore

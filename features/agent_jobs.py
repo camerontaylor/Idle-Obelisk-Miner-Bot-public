@@ -2009,7 +2009,7 @@ class _Run:
             return True
         return self.found(frame, entry["marker"])["found"]
 
-    def restore_list(self):
+    def restore_list(self, yielded=False):
         """Put a list this job dragged back at its top before the job ends
         (docs/AGENT_JOBS_V2.md 9: a job leaves the list where a reader expects
         it). The top is the target, not the offset the job found (owner,
@@ -2032,6 +2032,15 @@ class _Run:
         if page is None:
             return "not needed"
         self.record["restored_on"] = page     # named in the warning `_finish` logs on a failure
+        if yielded:
+            # A job yields so urgent work can have the lock NOW (section 9).
+            # Up to SCROLL_TOP_DRAGS drags is ~24 s of dragging; spending it
+            # after deciding to give way would be the yield in name only, and
+            # auto_prestige is one of the things that preempts us. The job is
+            # restart-safe and reruns from step 1, so the rerun restores. Say
+            # so loudly rather than quietly: the list is dirty meanwhile.
+            self.log(f"[JOB] list restore: skipped on {page}, gave way to urgent work")
+            return "skipped: gave way to urgent work"
         self.top_drags = 0
         try:
             if self.page != page:
@@ -2261,7 +2270,9 @@ def run_one(io, log):
     except Exception as exc:         # never let a job break the workflow engine
         status, error = "failed", f"{type(exc).__name__}: {exc}"
     finally:
-        record["restored"] = run.restore_list()   # before the mine: the list page is gone after
+        # before the mine: the list page is gone after. `yielded` keeps the
+        # restore off the urgent path: see restore_list.
+        record["restored"] = run.restore_list(yielded=(status == "queued"))
         record["ended_on"] = _back_to_mine(io, run.log)
         record["lock_held_s"] = round(time.time() - record["started_at"], 1)
         _note_gems(record, record["gems_before"], io, log)
