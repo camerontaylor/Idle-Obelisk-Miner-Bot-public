@@ -11,6 +11,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Star tracking with every known sign maxed: targets keep their floor, Orion is found
+
+- Problem (owner: "It blocks targets but if on star floor it immediately
+  switches off"): only Orion (floors 65, 67, 69, 73 and 75) still has levels to
+  gain. The signs were read at 10:57 (floors 2, 9, 12 and 17, all maxed) and,
+  because that list was not empty, never again: 12:30 still used it at floor 93.
+  During each star buff the target yielded its farm floor, no star floor could
+  be picked, and `climb` switched floor Auto on, also with the miner on floor 75
+  (12:29:13, zodiac box seen). World 3 sign reading itself existed; nothing
+  triggered it.
+- Change: a list with no star floor worth going to is re-read every
+  `SIGN_RECHECK_S` (600 s), once a sign below its cap can show on a reached
+  floor (`floors.star_sign_possible`). A target yields to the star buff only
+  while a star floor can take the miner (`floors.star_floor_ready`; same rule in
+  `activities.target_farm`). A park whose sign rotated away is released when
+  only maxed signs remain, instead of being held.
+- Behaviour change to the 2026-12-12 rule: the star buff still goes before
+  targets, but no longer when there is no star floor to use.
+- Verified: new and existing unit tests; the live 12:30 state replayed against
+  the live stats export. Not verified in game: an Orion read and park.
+- Remaining: a star that rotates in just after a read is seen up to 10 min late.
+
 ### Prestige target raised 185 -> 192 (pets), and the field that does not bind
 
 - Context: after the owner replaced the Void drone suit with Frogger at ~08:07,

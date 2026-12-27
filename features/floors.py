@@ -326,10 +326,44 @@ def target_yield():
     """Why a targeted upgrade gives up its farm floor now, or "": the star
     buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
     before target farming while the buff is on, every floor mode). Owner
-    2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield)."""
-    if star_buff_active():
+    2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield).
+    Owner 2026-12-27 ("It blocks targets"): only while a star floor can take
+    the miner. With every known sign at its cap nothing parks, so yielding
+    left the miner to the climb for the whole buff."""
+    if star_buff_active() and star_floor_ready():
         return "the star buff is on"
     return ""
+
+
+def star_target():
+    """The star floor of the last panel read worth going to now, or None: none
+    known, all above STAR_MAX_FLOOR, or every one at its level cap."""
+    cap = star_max_floor()
+    usable = [f for f in _sign_floors if cap is None or f <= cap]
+    if active_priority() not in ("stars", "platinize"):
+        usable = [f for f in usable if f >= 19]     # a buff park's floor minimum (activities.star_park)
+    return pick_sign(usable, star_prefer(STAR_PREFER_DEFAULT)[0]) if usable else None
+
+
+def star_floor_ready():
+    """A star floor can take the miner: one to go to, or the current park
+    (kept with an empty list, activities.star_park)."""
+    if star_target() is not None:
+        return True
+    return bool(getattr(state, "star_floor_active", False)) and _parked_floor is not None \
+        and not _sign_floors
+
+
+def star_sign_possible():
+    """A sign below its cap may show on a floor reached this run. False saves
+    the panel visits that could only find maxed stars: Orion, the last sign
+    with levels left, shows on floors 65-75 only (zodiac.SIGHTING_FLOORS)."""
+    from features import zodiac
+    cap = star_max_floor()
+    top = min((v for v in (_max_floor, cap) if v is not None), default=None)
+    maxed = zodiac.maxed_signs()
+    return any(top is None or min(zodiac.SIGHTING_FLOORS.get(name, (1,))) <= top
+               for name in zodiac.SIGNS if name not in maxed)
 
 
 def floor_waiter():

@@ -2057,8 +2057,9 @@ def _star_following_now(floors) -> bool:
 
 def _star_signs_due(decision, now) -> bool:
     """A star claim is active, or the floor is free (climb / no claim) and the
-    remembered list is empty, and the list is old enough to re-read (the live
-    `SIGN_RECHECK_S`, 600 s).
+    remembered list has no star floor worth going to (empty, or since
+    2026-12-27 only maxed signs), and the list is old enough to re-read (the
+    live `SIGN_RECHECK_S`, 600 s).
     `_sign_floors_ts` is 0 before the first successful panel look, so the
     first need reads once; a read that found no star floor is trusted for the
     same interval instead of opening the panel every step."""
@@ -2085,7 +2086,10 @@ def _star_signs_due(decision, now) -> bool:
         # signs, exactly like the old step's first pass on a restart.
         if not free_claim:
             return False
-    if not star_claim and getattr(floors, "_sign_floors", ()):
+    if not star_claim and getattr(floors, "_sign_floors", ()) \
+            and (floors.star_target() is not None or not floors.star_sign_possible()):
+        # Owner 2026-12-27: a list of maxed signs only, read early in the run,
+        # is no reason to stop looking: it hid Orion (floors 65-75) for good.
         return False
     if not star_claim and not _star_following_now(floors):
         # Live only enters the star path in a mode that follows stars now.

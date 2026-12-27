@@ -343,7 +343,7 @@ def star_park(beliefs, p):
     target = _pick_star(p, min_floor)
     label = "keeping the park" if buff_park else "following"
     if target is None:
-        if _park_maxed(beliefs):
+        if _park_maxed(beliefs) or not sign_kept:
             return None
         if _star_active(beliefs) and parked:
             if _on_park(beliefs):
@@ -369,7 +369,8 @@ def star_park(beliefs, p):
 def target_farm(beliefs, p):
     """An armed target farms its floor; a star buff makes it yield first
     (features/floors.target_yield). Owner 2026-12-16: an excess Veinmorpher
-    no longer does (`vein_yield` is always False now)."""
+    no longer does (`vein_yield` is always False now). Owner 2026-12-27: the
+    buff counts only while a star activity can use it."""
     if "target_farm" not in p.activities:
         return None
     if not _v(beliefs, "target_hold", ""):
@@ -377,7 +378,9 @@ def target_farm(beliefs, p):
     floor = _int(_v(beliefs, "target_floor"), 0)
     if floor <= 0:
         return None
-    if p.vein_yield or _v(beliefs, "star_buff", False):
+    if p.vein_yield:
+        return None
+    if _v(beliefs, "star_buff", False) and (star_park(beliefs, p) or star_follow(beliefs, p)):
         return None
     return Claim("target_farm", floor, None,
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
@@ -452,8 +455,10 @@ def star_follow(beliefs, p):
             return None
     target = _pick_star(p, 1)
     if target is None:
+        # Not on a floor the last read shows without a sign (2026-12-27: the
+        # one star with levels left rotated away, only maxed signs remain).
         if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs) \
-                and not _park_maxed(beliefs):
+                and not _park_maxed(beliefs) and not p.star_floors:
             return Claim("star_follow", HOLD, None,
                          f"following stars: parked on floor {_parked_floor(beliefs)}")
         return None

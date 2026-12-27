@@ -185,6 +185,49 @@ class StarSignsDueGateTest(unittest.TestCase):
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
 
 
+class OnlyMaxedSignsTest(unittest.TestCase):
+    """2026-12-27: the signs read early in a run were all maxed, so the list
+    was never read again and Orion (floors 65-75) stayed unseen."""
+
+    def setUp(self):
+        from features import zodiac
+        others = frozenset(zodiac.SIGNS) - {"orion"}
+        climb = {"activity": "climb", "floor": activities.FREE}
+        self.climb = mock.Mock(claim=climb)
+        for patch in (mock.patch.object(floors, "_sign_floors", (2, 9, 17)),
+                      mock.patch.object(floors, "_sign_names", {2: "capricorn", 9: "taurus", 17: "virgo"}),
+                      mock.patch.object(floors, "_sign_floors_ts", 1000.0),
+                      mock.patch.object(floors, "_sign_looked", 999.0),
+                      mock.patch.object(floors, "_max_floor", 80),
+                      mock.patch.object(floors, "star_max_floor", return_value=78),
+                      mock.patch.object(floors, "active_priority", return_value="stars"),
+                      mock.patch.object(floors, "star_buff_active", return_value=True),
+                      mock.patch.object(zodiac, "maxed_signs", return_value=others),
+                      mock.patch.object(state, "star_floor_active", False, create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_list_is_read_again_after_the_interval(self):
+        self.assertFalse(workflows._star_signs_due(self.climb, 1000.0 + floors.SIGN_RECHECK_S - 1))
+        self.assertTrue(workflows._star_signs_due(self.climb, 1000.0 + floors.SIGN_RECHECK_S))
+
+    def test_a_target_claim_does_not_stop_the_read_during_the_buff(self):
+        target = mock.Mock(claim={"activity": "target_farm", "floor": 78})
+        self.assertTrue(workflows._star_signs_due(target, 5000.0))
+
+    def test_no_visit_before_orion_can_show(self):
+        with mock.patch.object(floors, "_max_floor", 64):
+            self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
+
+    def test_the_target_yields_only_once_orion_is_known(self):
+        self.assertEqual(floors.target_yield(), "")
+        with mock.patch.object(floors, "_sign_floors", (2, 9, 75)), \
+                mock.patch.object(floors, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
+            self.assertEqual(floors.star_target(), 75)
+            self.assertEqual(floors.target_yield(), "the star buff is on")
+            self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
+
+
 class StarStepRefreshTest(unittest.TestCase):
     """The workflow refreshes before it decides, then decides again."""
 
