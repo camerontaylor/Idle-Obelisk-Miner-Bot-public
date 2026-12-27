@@ -11,6 +11,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The crosshair mode's deadline is the only bound, and a pause ends it
+
+- Problem (CodeRabbit on PR #240, two Major and one Minor, all reproduced in
+  tests before the fix): the slice machinery could extend the one thing the
+  owner left as a bound. Three ways:
+  1. A continuation that arrived **after** the deadline was handed a fresh
+     full window instead of ending the mode. A no-tap slice with two seconds
+     left did it directly: the backoff slept those two seconds, queued anyway,
+     and the next slice opened another ten minutes.
+  2. A pause between slices left the queued continuation **and** the deadline
+     alive, so the mode came back after the unpause - with a new window if the
+     deadline had passed meanwhile.
+  3. A pause arriving during a frame wait (up to 3 s) surfaced as the
+     *resumable* "no fresh frame", so the caller re-queued a paused mode.
+- Change: only a new Run may set a deadline. `state.arch_crosshairs_resuming`
+  marks the queued slice that continues the mode; a continuation with a passed
+  or missing deadline ends it. The remaining time is re-read **after** the
+  backoff, so a slice that slept out the window queues nothing.
+  `workflows.note_pause_change` now ends the mode when a pause begins: it
+  clears the deadline and the flag *and* drops the queued continuation.
+  `arch_crosshairs.session` checks `why_stop()` before the missing-frame
+  branch, so a pause beats a missing frame.
+- Verified: `tests.test_arch_crosshairs` 50 OK (8 new, class
+  `ModeDeadlineTests`). Each of the three fixes was reverted in turn and the
+  new tests failed (1, 2 and 1 failures) - they pin the behaviour, not the
+  code shape. `discover -p "test_workflow*.py"` 89 OK,
+  `test_transmute*` 208 OK, plus stuck_guard / archaeology / auto_resume /
+  hit_accounting.
+- Not verified: none of this has run live. The mode has only ever run on the
+  pre-#240 code (two sessions: 18 s, and the owner's 13:50 dashboard Run).
+  What a crosshair hit is worth is still unmeasured.
+
 ### The crosshair mode runs in slices and steps aside for other workflows
 
 - Problem, from the actuator's first live run (13:21:39, 9 taps, 9 crosshairs,

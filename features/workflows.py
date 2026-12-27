@@ -1469,14 +1469,30 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
         return bool(getattr(state, "workflows_waiting", None)
                     or getattr(state, "workflows_waiting_urgent", None))
 
-    # The MODE's deadline, not this slice's: set once, then every slice runs
-    # for whatever is left of it. Resuming after another workflow must not
-    # hand the mode a fresh ten minutes (owner 2026-12-27: the time limit is
-    # the only bound, so it has to be a bound on the mode).
+    # The MODE's deadline, not this slice's: set once by the Run that starts
+    # the mode, then every slice runs for whatever is left of it. The time
+    # limit is the only bound the owner kept (2026-12-27), so only a new Run
+    # may ever set one - a continuation that arrives late ENDS the mode
+    # instead of starting a fresh window (CodeRabbit #240).
     minutes = float(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES)
     minutes = max(0.0, min(minutes, arch_crosshairs.MAX_MINUTES))
+    resuming = bool(getattr(state, "arch_crosshairs_resuming", False))
+    state.arch_crosshairs_resuming = False     # consumed: one flag, one slice
     until = getattr(state, "arch_crosshairs_until_ts", None)
     now = time.time()
+    if resuming and (not until or now >= until):
+        # Late continuation: the deadline passed while it waited for the lock,
+        # or a pause cleared it. Either way the mode is over.
+        state.arch_crosshairs_until_ts = None
+        _log_step("[XHAIR] crosshair mode done: the time was up while the "
+                  "next slice waited for the lock", wf)
+        return True
+    if state.automation_paused:
+        # "Pause after current" ends the mode outright. A continuation must
+        # never come back to life after the unpause.
+        state.arch_crosshairs_until_ts = None
+        _log_step("[XHAIR] crosshair mode not started: the bot is paused", wf)
+        return True
     if not until or now >= until:
         until = now + minutes * 60.0
         state.arch_crosshairs_until_ts = until
@@ -1496,15 +1512,23 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
         _log_step(f"[XHAIR] ended on {out['ended_on']}, not the mine", wf)
         return False
 
-    remaining = (getattr(state, "arch_crosshairs_until_ts", None) or 0) - time.time()
-    if out.get("resumable") and remaining > 1.0:
+    def _left():
+        return (getattr(state, "arch_crosshairs_until_ts", None) or 0) - time.time()
+
+    if out.get("resumable") and _left() > 1.0:
         # Pace a slice that achieved nothing, so a Digsite that will not open
         # cannot spin through the window re-navigating. Not a cap: the
         # deadline is still the only thing that ends the mode.
         if not out["taps"]:
-            time.sleep(min(arch_crosshairs.IDLE_BACKOFF_S, max(0.0, remaining)))
+            time.sleep(min(arch_crosshairs.IDLE_BACKOFF_S, max(0.0, _left())))
+    # Re-read after the backoff: the sleep can take the deadline with it, and
+    # a continuation queued with no time left would be a slice that does
+    # nothing but re-navigate (CodeRabbit #240).
+    remaining = _left()
+    if out.get("resumable") and remaining > 1.0:
         _log_step(f"[XHAIR] slice ended ({out['ended']}); {remaining:.0f}s of the "
                   f"mode left, queueing the next slice", wf)
+        state.arch_crosshairs_resuming = True
         queue_run("arch_crosshairs", source="the crosshair mode resuming")
     else:
         state.arch_crosshairs_until_ts = None
@@ -4581,8 +4605,25 @@ def _track_pause(now: float):
 def note_pause_change(now: float = None):
     """Record a "Pause after current" toggle at once (bot_app command), so
     time paused while a long workflow runs stops the queue expiry clock before
-    the next scheduler tick. `_track_pause` keeps running at every tick."""
+    the next scheduler tick. `_track_pause` keeps running at every tick.
+
+    A pause also ENDS the Archaeology crosshair mode. Clearing the deadline
+    alone is not enough: the queued continuation would survive the pause and
+    run after the unpause, so drop that too (CodeRabbit #240). A slice that
+    is running stops by itself - `arch_crosshairs.why_stop` sees the pause."""
     _track_pause(time.time() if now is None else now)
+    if state.automation_paused:
+        state.arch_crosshairs_until_ts = None
+        state.arch_crosshairs_resuming = False
+        with _manual_lock:
+            entry = _triggers.get("arch_crosshairs")
+            dropped = bool(entry) and entry["state"] == "queued"
+            if dropped:
+                _triggers.pop("arch_crosshairs", None)
+        if dropped:
+            _log("[WORKFLOWS] trigger 'arch_crosshairs' dropped "
+                 "(the bot was paused, so the crosshair mode is over)")
+            _sync_waiting()
 
 
 def _trigger_age(entry: dict, now: float) -> float:

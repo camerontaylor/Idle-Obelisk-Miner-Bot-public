@@ -366,14 +366,18 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     break
                 # Never wait past the deadline for a frame.
                 img, ts = next_frame(last_ts, min(FRAME_WAIT_S, max(0.0, deadline - now())))
-                if img is None:
-                    stop("no fresh frame")
-                    break
-                last_ts, out["frames"] = ts, out["frames"] + 1
+                # A pause, a cancel or a due prestige that arrives DURING the
+                # wait (up to FRAME_WAIT_S) has to beat a missing frame: "no
+                # fresh frame" is RESUMABLE, so stopping on it would hand a
+                # paused mode back to the caller to re-queue (CodeRabbit #240).
                 reason = why_stop()
                 if reason:
                     stop(reason)
                     break
+                if img is None:
+                    stop("no fresh frame")
+                    break
+                last_ts, out["frames"] = ts, out["frames"] + 1
                 if not on_digsite(img):
                     # Not fatal to the mode: the caller re-opens and resumes
                     # while the deadline holds (RESUMABLE). Still fatal to

@@ -884,7 +884,7 @@ WORKFLOWS = {
     # it only happens when somebody presses Run (the dashboard's "On demand"
     # list renders a Run button for every workflow without triggers).
     'arch_crosshairs': {
-        'description': 'Main menu -> Archaeology -> Digsite: tap the red and gold crosshairs on the dig grid for a few minutes, then back to the mine. The bot does not mine while a slice runs, but it RUNS IN SLICES: it hands the screen and the action lock back whenever another workflow is waiting, lets it run, then re-opens the Digsite and carries on until its time is up. A frame that does not prove the Digsite tab ends the slice, never a tap - it re-opens and resumes. Ends for good on a pause, a cancel, a due prestige or a failed tap',
+        'description': 'Main menu -> Archaeology -> Digsite: tap the red and gold crosshairs on the dig grid for a few minutes, then back to the mine. The bot does not mine while a slice runs, but it RUNS IN SLICES: it hands the screen and the action lock back whenever another workflow is waiting, lets it run, then re-opens the Digsite and carries on until its time is up. The 10 minutes are ONE window for the whole mode, not per slice: a slice that resumes after the window has passed ends the mode instead. A frame that does not prove the Digsite tab ends the slice, never a tap - it re-opens and resumes. Ends for good on a pause, a cancel, a due prestige or a failed tap',
         'enabled_default': False,
         'triggers': [],
         'log_level': 'TXT',

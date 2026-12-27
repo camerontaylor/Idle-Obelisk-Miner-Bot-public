@@ -1,6 +1,7 @@
 """Digsite crosshair detector (features/arch_crosshairs.py) on recorded frames
 (tests/data/archaeology/digsite_*.png, agent-job captures of 2026-12-25/26)."""
 import os
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -505,3 +506,137 @@ class SliceAndResumeTests(unittest.TestCase):
         for fatal in ("paused", "cancelled", "a prestige is due",
                       "the time was up", "the tap failed"):
             self.assertNotIn(fatal, ch.RESUMABLE)
+
+
+class ModeDeadlineTests(unittest.TestCase):
+    """The mode's deadline is the ONLY bound the owner kept (2026-12-27), so
+    the slice machinery must not be able to extend it. Four ways it could:
+    a continuation that arrives after the deadline, a continuation queued
+    with no time left, a pause that leaves the queue entry behind, and a
+    pause during a frame wait that reports the slice as resumable.
+    """
+
+    def setUp(self):
+        from features import workflows
+        self.wfm = workflows
+        self.queued = []
+        self.logs = []
+        workflows.state.arch_crosshairs_until_ts = None
+        workflows.state.arch_crosshairs_resuming = False
+        self.addCleanup(setattr, workflows.state, "arch_crosshairs_until_ts", None)
+        self.addCleanup(setattr, workflows.state, "arch_crosshairs_resuming", False)
+
+    def step(self, out, paused=False, **kw):
+        """Run `_step_arch_crosshairs` with a canned session result."""
+        w = self.wfm
+        with mock.patch.object(w, "_game_io", lambda: (None, None, None)), \
+             mock.patch.object(w, "_log_step", lambda m, wf: self.logs.append(m)), \
+             mock.patch.object(w, "_note_hit", lambda m: None), \
+             mock.patch.object(w, "queue_run",
+                               lambda slug, **k: self.queued.append(slug)), \
+             mock.patch.object(w.state, "automation_paused", paused, create=True), \
+             mock.patch.object(ch, "session", lambda *a, **k: out):
+            return w._step_arch_crosshairs(dict(kw), {"slug": "arch_crosshairs"})
+
+    @staticmethod
+    def out(**kw):
+        base = {"taps": 1, "seconds": 3.0, "frames": 5, "missed": 0,
+                "ended": "a workflow is waiting", "ended_on": "mine",
+                "resumable": True}
+        base.update(kw)
+        return base
+
+    def test_a_new_run_opens_the_window(self):
+        self.assertTrue(self.step(self.out(), minutes=10))
+        left = self.wfm.state.arch_crosshairs_until_ts - time.time()
+        self.assertTrue(590 < left <= 600, left)
+        self.assertEqual(self.queued, ["arch_crosshairs"])
+        self.assertTrue(self.wfm.state.arch_crosshairs_resuming)
+
+    def test_a_late_continuation_ends_the_mode_instead_of_reopening_it(self):
+        """The defect: a continuation whose deadline passed while it waited
+        for the lock used to mint a fresh ten minute window."""
+        self.wfm.state.arch_crosshairs_until_ts = time.time() - 1.0
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(), minutes=10))
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+        self.assertEqual(self.queued, [])
+        self.assertTrue(any("the time was up" in m for m in self.logs), self.logs)
+
+    def test_a_continuation_with_no_deadline_at_all_ends_the_mode(self):
+        """What a pause leaves behind if its queue entry was already running."""
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(), minutes=10))
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+        self.assertEqual(self.queued, [])
+
+    def test_a_slice_whose_backoff_eats_the_window_queues_nothing(self):
+        """CodeRabbit #240: a no-tap slice with two seconds left slept those
+        two seconds and queued anyway, and the continuation reopened."""
+        # IDLE_BACKOFF_S (5 s) is longer than what is left, so the backoff
+        # sleeps out the rest of the window: nothing to continue into.
+        self.wfm.state.arch_crosshairs_until_ts = time.time() + 1.2
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(taps=0), minutes=10))
+        self.assertEqual(self.queued, [])
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+
+    def test_a_paused_bot_does_not_start_or_continue_the_mode(self):
+        self.wfm.state.arch_crosshairs_until_ts = time.time() + 300.0
+        self.wfm.state.arch_crosshairs_resuming = True
+        self.assertTrue(self.step(self.out(), paused=True, minutes=10))
+        self.assertIsNone(self.wfm.state.arch_crosshairs_until_ts)
+        self.assertEqual(self.queued, [])
+
+    def test_a_pause_drops_the_queued_continuation(self):
+        """Clearing the deadline alone is not enough: the queue entry would
+        survive the pause and run a surprise session after the unpause."""
+        w = self.wfm
+        w.state.arch_crosshairs_until_ts = time.time() + 300.0
+        w.state.arch_crosshairs_resuming = True
+        with w._manual_lock:
+            w._triggers["arch_crosshairs"] = w._new_trigger(
+                "the crosshair mode resuming", "normal", None, time.time())
+        self.addCleanup(lambda: w._triggers.pop("arch_crosshairs", None))
+        with mock.patch.object(w.state, "automation_paused", True, create=True), \
+             mock.patch.object(w, "_log", lambda m: self.logs.append(m)), \
+             mock.patch.object(w, "_sync_waiting", lambda: None):
+            w.note_pause_change()
+        self.assertNotIn("arch_crosshairs", w._triggers)
+        self.assertIsNone(w.state.arch_crosshairs_until_ts)
+        self.assertFalse(w.state.arch_crosshairs_resuming)
+
+    def test_unpausing_leaves_the_mode_alone(self):
+        """note_pause_change also fires on resume; it must not touch state
+        then, or a Run during the same tick would lose its window."""
+        w = self.wfm
+        w.state.arch_crosshairs_until_ts = 12345.0
+        with mock.patch.object(w.state, "automation_paused", False, create=True):
+            w.note_pause_change()
+        self.assertEqual(w.state.arch_crosshairs_until_ts, 12345.0)
+
+    def test_a_pause_during_the_frame_wait_is_not_resumable(self):
+        """The wait is up to FRAME_WAIT_S long. A pause arriving inside it
+        used to surface as the resumable "no fresh frame", which would have
+        handed a paused mode back to the caller to re-queue."""
+        pause = {"on": False}
+        real = ch.state
+
+        class PausedLate:
+            def __getattr__(self, k):
+                if k == "automation_paused":
+                    return pause["on"]
+                return getattr(real, k)
+
+        class RunsOut(FakeGame):
+            def next_frame(self, after_ts, timeout=None):
+                img, ts = super().next_frame(after_ts, timeout)
+                if img is None:
+                    pause["on"] = True      # the owner paused during the wait
+                return img, ts
+
+        game = RunsOut([frame(DATA / "digsite_4red.png")])
+        with mock.patch.object(ch, "state", PausedLate()):
+            out = game.run(minutes=5)
+        self.assertEqual(out["ended"], "paused")
+        self.assertFalse(out["resumable"])
