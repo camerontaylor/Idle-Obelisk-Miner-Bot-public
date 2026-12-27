@@ -261,6 +261,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_floor_actuator`, `tests.test_targets`,
   `tests.test_upgrade_targets`, `tests.test_challenges`.
 
+### Review fixes for the runtime merge (PR #244)
+
+- With `STAR_CHASE_MAXED` and a star buff, a progression run past its climb
+  floor now follows a maxed star (`star_park` hands over to `star_follow`,
+  which refused it above `veins_unlocked_to`), and the signs are read again
+  even while no star with levels left can show yet. Both are what the setting
+  already promised; such a move is dropped when the buff ends before the tap,
+  like a `star_park` move. Neither changes the live "stars" mode at depth.
+- The Bomb-Rotation description no longer names Infinity and Mega.
+- Verified: new tests in `tests/test_policy_activities.py` and
+  `tests/test_star_parity.py`; not seen in game.
+
 ### Star floors: an incomplete sign read no longer hides Orion
 
 - Problem (owner 2026-12-27): "star park was recently on the wrong level."

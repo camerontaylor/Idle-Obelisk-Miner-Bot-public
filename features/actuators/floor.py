@@ -306,7 +306,7 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
     # button itself. A failed move is retried on the next tick: the target's
     # `_farm_floor` mark and the legacy views are updated only after a
     # successful result, so a failed move cannot look like success.
-    if _read(claim, "activity") == "star_park":
+    if _read(claim, "activity") == "star_park" or _read(claim, "needs_buff", False):
         from features import floors as _floors   # deferred: features.floors imports this module
         star_gone = not _floors.star_buff_active(now)
     else:

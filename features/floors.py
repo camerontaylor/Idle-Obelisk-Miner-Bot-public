@@ -367,7 +367,10 @@ def star_floor_ready():
 def star_sign_possible():
     """A sign below its cap may show on a floor reached this run. False saves
     the panel visits that could only find maxed stars: Orion, the last sign
-    with levels left, shows on floors 65-75 only (zodiac.SIGHTING_FLOORS)."""
+    with levels left, shows on floors 65-75 only (zodiac.SIGHTING_FLOORS).
+    With STAR_CHASE_MAXED a maxed star is worth finding during a star buff."""
+    if chase_maxed() and star_buff_active():
+        return True
     from features import zodiac
     cap = star_max_floor()
     top = min((v for v in (_max_floor, cap) if v is not None), default=None)

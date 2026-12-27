@@ -477,6 +477,25 @@ class OrderAndPurityTest(unittest.TestCase):
                 b["star_buff"] = belief(buff)
                 self.assertEqual((claim(b).activity, claim(b).floor), want)
 
+    def test_chase_maxed_follows_for_the_buff_after_the_progression_climb(self):
+        """star_park leaves a never-prestige progression run to star_follow
+        after the climb, which then has to take the maxed star (PR #244)."""
+        from features import floors, zodiac
+        for on, buff, want in ((True, True, ("star_follow", 24)),
+                               (True, False, ("climb", activities.FREE)),
+                               (False, True, ("climb", activities.FREE))):
+            with self.subTest(on=on, buff=buff), \
+                    mock.patch.object(floors, "_sign_names", {20: "aries", 24: "leo"}), \
+                    mock.patch.object(floors, "star_rank_mode", return_value=None), \
+                    mock.patch.object(zodiac, "wanted", return_value=None), \
+                    mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
+                b = make(floor=48, star_floors=(20, 24), max_floor=48,
+                         cfg={"star_chase_maxed": on, "star_max_floor": 78, "climb_floor": 42},
+                         strategy=deep({"star_park", "star_follow"}, floor_mode="progression", prestige="never"))
+                b["star_buff"] = belief(buff)
+                self.assertEqual((claim(b).activity, claim(b).floor), want)
+                self.assertEqual(claim(b).needs_buff, on and buff)
+
     def test_a_park_whose_sign_left_is_released_when_only_maxed_signs_remain(self):
         from features import floors
         for buff in (True, False):
