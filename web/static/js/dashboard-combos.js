@@ -4,9 +4,12 @@
    else): the auto-fire bomb, the Transmuter pulse, clicks and the drone suits
    (docs/COMBO_ROWS_PLAN.md, GET /api/combos). Every row is edited as a draft
    with Save and Cancel; Save sends only that row with PUT. Rows are not drawn
-   again while a finger is down, a field is focused or a change is on its way.
-   Pure helpers (summary, inherited values, warnings, draft to payload) are
-   small functions so tests/test_dashboard_combos.cjs can call them.
+   again while a finger is down, a field is focused or a change is on its way;
+   a changed refresh keeps the focused control and an input's selection, and
+   an unchanged answer draws nothing. A typed saved-combo name stays in its
+   row until the combo is saved or the row is closed. Pure helpers (summary,
+   inherited values, warnings, draft to payload) are small functions so
+   tests/test_dashboard_combos.cjs can call them.
    ============================================================ */
 const COMBO_REFRESH_MS = 5000;
 const COMBO_PART_LIST = ['auto', 'pulse', 'extra', 'drones'];
@@ -16,7 +19,9 @@ let comboData = null;
 const cboOpen = new Set();          /* rows whose details are shown */
 const cboDrafts = {};               /* row id -> draft value (steps carry an internal _id) */
 const cboErrors = {};               /* row id -> error text shown beside the row */
+const cboSavedNames = {};           /* row id -> typed saved-combo name */
 let cboSavedError = '';
+let cboLoadError = '';
 let cboSaving = 0, cboSwitchBusy = false, cboPointerDown = false;
 let cboListbox = null, cboIdSeq = 0;
 let cboLast = Promise.resolve();    /* changes are sent one after the other */
@@ -539,7 +544,7 @@ function cboBodyHtml(row, draft, readonly){
     </div>
     <div class="cbo-save-combo">
       <label class="cbo-field"><span>Save as a combo</span>
-        <input type="text" maxlength="40" value="" placeholder="Name" data-act="combo-name" data-row="${esc(rowId)}"
+        <input type="text" maxlength="40" value="${esc(cboSavedNames[rowId] || '')}" placeholder="Name" data-act="combo-name" data-row="${esc(rowId)}"
           data-focus="combo-name-${esc(rowId)}" aria-label="Name for the saved combo"${dis}>
       </label>
       <button class="btn" type="button" data-act="save-combo" data-row="${esc(rowId)}" data-focus="save-combo-${esc(rowId)}"${dis}>Save as a combo</button>
@@ -597,13 +602,35 @@ function cboSavedHtml(){
     </div>`).join('')}</div>
   </div>`;
 }
-function cboRender(){
-  if (!comboData) return;
+function cboRender(focusKey){
   const top = document.getElementById('combo-top'), rows = document.getElementById('combo-rows'), saved = document.getElementById('combo-saved');
-  if (top) top.innerHTML = cboTopHtml();
+  if (!comboData){
+    if (top) top.innerHTML = cboLoadError
+      ? `<div class="cbo-error" role="alert">${esc(cboLoadError)}</div>`
+      : '<div class="scr-placeholder">Loading\u2026</div>';
+    return;
+  }
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  const key = focusKey || (active && active.dataset && active.dataset.focus);
+  let selection = null;
+  if (active && active.tagName === 'INPUT' && typeof active.selectionStart === 'number'){
+    selection = [active.selectionStart, active.selectionEnd];
+  }
+  const banner = cboLoadError ? `<div class="cbo-error" role="alert">${esc(cboLoadError)}</div>` : '';
+  if (top) top.innerHTML = banner + cboTopHtml();
   if (rows) rows.innerHTML = (comboData.rows || []).map(cboRowHtml).join('');
   if (saved) saved.innerHTML = cboSavedHtml();
   cboUpdateSticky();
+  if (!key || typeof document === 'undefined' || !document.querySelectorAll) return;
+  const nodes = [...document.querySelectorAll('#card-combos [data-focus]')];
+  const next = nodes.find(el => el.dataset && el.dataset.focus === key);
+  if (!next || typeof next.focus !== 'function') return;
+  try {
+    next.focus();
+    if (selection && typeof next.setSelectionRange === 'function' && next.type === 'text'){
+      next.setSelectionRange(selection[0], selection[1]);
+    }
+  } catch (error) { /* focus can be refused while the page is hidden */ }
 }
 /* Save and Cancel are sticky above the Pause bar only when that band covers no control. */
 function comboStickyFree(barRect, fieldRects, stickyBottom){
@@ -648,25 +675,7 @@ function cboQueueSticky(){
     cboUpdateSticky();
   });
 }
-function cboRedraw(focusKey){
-  const active = typeof document !== 'undefined' ? document.activeElement : null;
-  const key = focusKey || (active && active.dataset && active.dataset.focus);
-  let selection = null;
-  if (active && active.tagName === 'INPUT' && typeof active.selectionStart === 'number'){
-    selection = [active.selectionStart, active.selectionEnd];
-  }
-  cboRender();
-  if (!key || typeof document === 'undefined' || !document.querySelectorAll) return;
-  const nodes = [...document.querySelectorAll('#card-combos [data-focus]')];
-  const next = nodes.find(el => el.dataset && el.dataset.focus === key);
-  if (!next || typeof next.focus !== 'function') return;
-  try {
-    next.focus();
-    if (selection && typeof next.setSelectionRange === 'function' && next.type === 'text'){
-      next.setSelectionRange(selection[0], selection[1]);
-    }
-  } catch (error) { /* focus can be refused while the page is hidden */ }
-}
+function cboRedraw(focusKey){ cboRender(focusKey); }
 
 /* ---------- data updates and refresh ---------- */
 function cboSetData(data, clear){
@@ -704,28 +713,55 @@ function cboBusy(){
 function loadCombos(){
   if (cboBusy()) return Promise.resolve(false);
   return fetch('/api/combos', {cache: 'no-store'})
-    .then(reply => reply.json())
-    .then(data => {
-      if (!data || !Array.isArray(data.rows)) return false;
+    .then(reply => Promise.resolve(reply.json()).catch(() => null)
+      .then(data => ({status: reply.status || 0, data})))
+    .then(reply => {
       if (cboBusy()) return false;
-      cboSetData(data);
-      cboRender();
+      const data = reply.data;
+      if (!data || data.ok === false || !Array.isArray(data.rows)){
+        const message = data && typeof data.error === 'string' ? data.error.trim() : '';
+        cboLoadError = message || 'Could not load the Bombs & drones card. Retrying.';
+        cboRender();
+        return false;
+      }
+      const hadError = !!cboLoadError;
+      const same = !!comboData && JSON.stringify(data) === JSON.stringify(comboData);
+      cboLoadError = '';
+      if (!same || hadError){
+        if (!same) cboSetData(data);
+        cboRender();
+      }
       return true;
     })
-    .catch(() => false);
+    .catch(() => {
+      cboLoadError = 'Could not load the Bombs & drones card. Retrying.';
+      cboRender();
+      return false;
+    });
 }
 function cboReloadFresh(){
   cboCloseListbox(false);
   for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
   for (const id of Object.keys(cboErrors)) delete cboErrors[id];
+  for (const id of Object.keys(cboSavedNames)) delete cboSavedNames[id];
   cboSavedError = '';
+  cboLoadError = '';
   return fetch('/api/combos', {cache: 'no-store'})
-    .then(reply => reply.json())
-    .then(data => {
-      if (data && Array.isArray(data.rows)){ cboSetData(data, 'all'); cboRender(); }
-      else cboRender();
+    .then(reply => Promise.resolve(reply.json()).catch(() => null)
+      .then(data => ({data})))
+    .then(reply => {
+      const data = reply.data;
+      if (data && data.ok !== false && Array.isArray(data.rows)){
+        cboLoadError = '';
+        cboSetData(data, 'all');
+      } else { cboLoadError = (data && typeof data.error === 'string' && data.error.trim())
+        || 'Could not load the Bombs & drones card. Retrying.'; }
+      cboRender();
     })
-    .catch(() => cboRender());
+    .catch(() => {
+      cboLoadError = 'Could not load the Bombs & drones card. Retrying.';
+      cboRender();
+    });
 }
 
 /* ---------- requests ---------- */
@@ -874,6 +910,9 @@ function cboSaveCombo(rowId){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
   const row = cboRow(rowId);
   if (!row) return Promise.resolve(false);
+  const input = cboFieldByAttr({act: 'combo-name', row: rowId});
+  const typed = input && typeof input.value === 'string' ? input.value : (cboSavedNames[rowId] || '');
+  cboSavedNames[rowId] = typed;
   const draft = cboDrafts[rowId] || comboDraftFrom(row.value);
   const built = comboBuildPayload(draft, comboLimits());
   if (!built.ok){
@@ -881,8 +920,7 @@ function cboSaveCombo(rowId){
     cboRedraw();
     return Promise.resolve(false);
   }
-  const input = cboFieldByAttr({act: 'combo-name', row: rowId});
-  const name = ((input && input.value) || '').trim();
+  const name = typed.trim();
   if (!name){
     cboErrors[rowId] = 'Enter a name for the saved combo.';
     cboRedraw();
@@ -911,6 +949,7 @@ function cboSaveCombo(rowId){
         cboRedraw();
         return false;
       }
+      delete cboSavedNames[rowId];
       cboSetData(data);
       cboRedraw();
       cboSavedError = '';
@@ -1155,6 +1194,7 @@ function cboClick(event){
       cboOpen.delete(rowId);
       delete cboDrafts[rowId];
       delete cboErrors[rowId];
+      delete cboSavedNames[rowId];
     } else {
       cboOpen.add(rowId);
       comboDraft(rowId);
@@ -1332,6 +1372,10 @@ function cboInput(event){
   const field = event.target.closest && event.target.closest('[data-act]');
   if (!field) return;
   const act = field.dataset.act, rowId = field.dataset.row;
+  if (act === 'combo-name'){
+    cboSavedNames[rowId] = field.value || '';
+    return;
+  }
   const draft = cboDrafts[rowId];
   if (!draft) return;
   if (act === 'floor'){

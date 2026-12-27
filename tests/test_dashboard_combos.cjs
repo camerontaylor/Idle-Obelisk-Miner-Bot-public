@@ -389,6 +389,87 @@ test('a refresh does not draw while a field has focus, a draft is dirty or a fin
   assert.equal(vm.runInContext('cboBusy()', h.ctx), false);
 });
 
+test('a changed refresh keeps focus and selection and an unchanged one draws nothing', async () => {
+  const els = {'combo-top': {innerHTML: ''}, 'combo-rows': {innerHTML: ''}, 'combo-saved': {innerHTML: ''}};
+  let focused = 0, selection = null;
+  const active = {tagName: 'INPUT', type: 'text', dataset: {focus: 'combo-name-other'},
+    selectionStart: 2, selectionEnd: 5};
+  const next = {tagName: 'INPUT', type: 'text', dataset: {focus: 'combo-name-other'},
+    focus: () => { focused += 1; }, setSelectionRange: (a, b) => { selection = [a, b]; }};
+  const replies = [payload(), payload({now: {...payload().now, floor: 72}})];
+  const ctx = {
+    esc, console, setTimeout, clearTimeout, showToast() {}, confirm: () => true,
+    document: {activeElement: active, getElementById: id => els[id] ?? null,
+      querySelectorAll: sel => sel === '#card-combos [data-focus]' ? [next] : []},
+    fetch: () => Promise.resolve({status: 200,
+      json: () => Promise.resolve(clone(replies.shift()))}),
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+  vm.runInContext(`comboData=${JSON.stringify(payload())}; cboOpen.add('other');
+    cboDrafts.other=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);`, ctx);
+  ctx.__draws = 0;
+  vm.runInContext(`const _cboRender = cboRender;
+    cboRender = function(...args){ globalThis.__draws += 1; return _cboRender(...args); };`, ctx);
+  await vm.runInContext('loadCombos()', ctx);
+  assert.equal(ctx.__draws, 0);                 // identical answer: no redraw
+  assert.equal(focused, 0);
+  await vm.runInContext('loadCombos()', ctx);
+  assert.equal(ctx.__draws, 1);                 // changed answer: one redraw
+  assert.equal(focused, 1);
+  assert.deepEqual(selection, [2, 5]);
+  assert.match(els['combo-rows'].innerHTML, /cbo-badge-now/);
+});
+
+test('a typed saved-combo name survives refreshes until saved or the row is closed', async () => {
+  const changed = payload();
+  changed.now = {...changed.now, floor: 88};
+  const h = actionHarness([{status: 200, data: changed}]);
+  vm.runInContext("cboInput({target:{closest:()=>({dataset:{act:'combo-name',row:'other'}, value:'  My hold  '})}});", h.ctx);
+  assert.equal(vm.runInContext('cboSavedNames.other', h.ctx), '  My hold  ');
+  await vm.runInContext('loadCombos()', h.ctx);
+  assert.match(h.els['combo-rows'].innerHTML, /value="  My hold  "[^>]*data-act="combo-name" data-row="other"/);
+  // A local validation failure redraws and keeps the typed text.
+  vm.runInContext("cboInput({target:{closest:()=>({dataset:{act:'combo-name',row:'other'}, value:'x'.repeat(41)})}});", h.ctx);
+  const invalid = await vm.runInContext("cboSaveCombo('other')", h.ctx);
+  assert.equal(invalid, false);
+  assert.match(h.els['combo-rows'].innerHTML, new RegExp('value="' + 'x'.repeat(41) + '"'));
+  // Closing the row clears the unsaved name.
+  vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'toggle',row:'other'}})}});", h.ctx);
+  assert.equal(vm.runInContext('cboSavedNames.other', h.ctx), undefined);
+  assert.doesNotMatch(h.els['combo-rows'].innerHTML, /data-act="combo-name"/);
+});
+
+test('a failed load shows a plain error and the next refresh recovers', async () => {
+  const replies = [
+    {status: 500, data: {ok: false, error: 'Could not read the combo rows from the saved strategy. Retrying.'}},
+    {status: 200, data: payload()},
+  ];
+  let fetches = 0;
+  const ctx = context({fetch: () => {
+    fetches += 1;
+    const reply = replies.shift();
+    return Promise.resolve({status: reply.status, json: () => Promise.resolve(reply.data)});
+  }});
+  const first = await vm.runInContext('loadCombos()', ctx);
+  assert.equal(first, false);
+  assert.match(ctx.els['combo-top'].innerHTML, /role="alert"/);
+  assert.match(ctx.els['combo-top'].innerHTML, /Could not read the combo rows from the saved strategy/);
+  const second = await vm.runInContext('loadCombos()', ctx);
+  assert.equal(second, true);
+  assert.equal(fetches, 2);
+  assert.doesNotMatch(ctx.els['combo-top'].innerHTML, /role="alert"/);
+  assert.match(ctx.els['combo-rows'].innerHTML, /Star floor/);
+});
+
+test('a non-JSON load failure shows the fallback and still retries', async () => {
+  const ctx = context({fetch: () => Promise.resolve({status: 502,
+    json: () => Promise.reject(new SyntaxError('bad gateway'))})});
+  const result = await vm.runInContext('loadCombos()', ctx);
+  assert.equal(result, false);
+  assert.match(ctx.els['combo-top'].innerHTML, /Could not load the Bombs &amp; drones card\. Retrying\./);
+});
+
 test('Reset all asks first, sends the preset once and clears the drafts', async () => {
   const data = payload();
   const next = payload({rows: data.rows.map(item => ({...item, value: clone(item.preset_value), changed: false}))});
@@ -515,6 +596,9 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-run"'));
   assert.match(css, /\.cbo-lb-opt\{[^}]*min-height:44px/);
   assert.match(css, /\.cbo-lb-btn\{[^}]*min-height:44px/);
+  assert.match(css, /#card-combos \.switch\{[^}]*height:44px/);
+  assert.match(css, /#card-combos \.btn\{min-height:44px\}/);
+  assert.match(css, /\.cbo-saved-block \.btn/);
   assert.match(css, /\.cbo-head\{[^}]*min-height:58px/);
   assert.match(css, /\.cbo-field select,\.cbo-field input\{[^}]*min-height:44px/);
   assert.match(css, /\.cbo-actions\.cbo-actions-dirty\.cbo-actions-stuck\{position:sticky;z-index:5/);

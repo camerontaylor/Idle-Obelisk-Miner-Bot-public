@@ -191,6 +191,12 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .cbo-now-row{border-left:3px solid var(--green);padding-left:8px}
 .cbo-head{display:flex;align-items:center;gap:10px;width:100%;min-height:58px;padding:8px 0;background:none;border:0;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
 .cbo-head:focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px}
+/* Card switches are 44 px high; the 52x32 track is drawn inside the button. */
+#card-combos .switch{height:44px;border:0;border-radius:0;background:transparent}
+#card-combos .switch::before{inset:6px 0;border:1px solid var(--border-hi);border-radius:16px;background:var(--bg-card2);transition:background .15s,border-color .15s}
+#card-combos .switch::after{top:9px;left:3px}
+#card-combos .switch.on{background:transparent;border-color:transparent}
+#card-combos .switch.on::before{background:rgba(34,197,94,.22);border-color:var(--green)}
 .cbo-bomb-icon{flex:0 0 28px;width:28px;height:28px;object-fit:contain;image-rendering:pixelated;display:block}
 .cbo-headtext{flex:1 1 auto;min-width:0;display:block}
 .cbo-name{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;font-size:.94rem;color:var(--text-hi)}
@@ -234,7 +240,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .cbo-slot select:focus{border-color:var(--accent)}
 .cbo-steps{margin-top:10px;padding-top:8px;border-top:1px solid var(--border);min-width:0}
 .cbo-steps-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.82rem;font-weight:600;color:var(--text-hi)}
-.cbo-steps .btn,.cbo-row-extra .btn,.cbo-actions .btn,.cbo-saved .btn{min-height:44px}
+.cbo-steps .btn,.cbo-row-extra .btn,.cbo-actions .btn,.cbo-saved-block .btn,.cbo-save-combo .btn,#card-combos .btn{min-height:44px}
 .cbo-hint{margin:6px 0;font-size:.74rem;line-height:1.4;color:var(--text-dim)}
 .cbo-step{margin:8px 0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card2);min-width:0}
 .cbo-step-head{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;flex-wrap:wrap}
