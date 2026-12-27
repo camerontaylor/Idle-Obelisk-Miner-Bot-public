@@ -61,6 +61,50 @@ Local, unversioned changes (`config/user_workflows.json`,
   simulated tests do not confirm in-game behaviour; a live check of each row
   on `deep` and a phone edit remain as the plan’s done condition. No local
   `config/user_*.json` changes.
+### Combo cutover review corrections (combo rows task 3a)
+
+- Problem: review of task 3a found pulse hands ignored Transmuter stock, a
+  first card edit before the first check stored only the edited row (other
+  presets/rows fell to defaults), `store_rows` could create a store from
+  missing/fallback data, non-floor snapshots could write rows, a forced
+  prestige bomb with no row logged a false malformed-row error, API polls
+  re-derived legacy rows each time, and `veinmorph`/`delve_stars` floor modes
+  still consulted the old Veinmorpher excess rule.
+- Change (commit `7f0de059`, branch `feat/combo-3-card`):
+  `combos.pulse_stocked()` is the one stock rule used by both `combos.decide`
+  and the arbiter hand; `strategy.set_row`/`reset_row`/`reset_rows` carry all
+  presets in the same commit on a first edit while the switch is on (recording
+  the carried value as `rows_previous`, refusing on derivation failure);
+  `beliefs.snapshot(carry_rows=False)` writes only from the floor check's
+  snapshot and only from a genuinely read store, and `store_rows` refuses a
+  missing/fallback store. `transmute_hold._row` treats an actuated decision
+  with `row_value: null` as nothing goes out without logging; one shared
+  cached legacy derivation serves the API and beliefs; with the switch on,
+  `activities.params_from` forces `vein_excess` true for `veinmorph` and
+  `delve_stars`, `floors.active_priority` returns `stars` for them and drops
+  the old excess pre-emption of `contracts`, and `floors.floor_waiter` ignores
+  the old excess waiter. Tests added in `test_combo_cutover.py` and
+  `test_combos_api.py`.
+- Verified: suites `test_combo_cutover`, `test_combo_shadow`, `test_combo_worker`,
+  `test_combos`, `test_combos_grid`, `test_combos_store`, `test_combos_api`,
+  `test_policy_facts`, `test_policy_activities`, `test_policy_autofire`,
+  `test_policy_chain_drones`, `test_policy_journal`, `test_policy_prestige`
+  (451 tests); `test_arbiter*`, `test_drone_suits`,
+  `test_transmute_hold`, `test_hold_stock_start`, `test_veinmorph`,
+  `test_star_parity`, `test_inverted_hold`, `test_transmute_pulse` (466);
+  `test_strategy_*`, `test_settings_patch_api`, `test_registry`,
+  `test_workflow_safety`, `test_workflow_engine`, `test_prestige_safety`;
+  `test_floor_actuator`, `test_floor_auto`, `test_floor_priority_api`,
+  `test_mine_holds`, `test_prestige_hold`, `test_star_holdout`,
+  `test_hold_phase` (118); `test_autoplay` (201); `node --test
+  tests/test_dashboard_combos.cjs` (21). Phone-size `tools/dashboard_preview.py`
+  plus `tools/dashboard_shots.mjs` confirmed at 390x844: switch off shows the
+  four Run settings entries and `drones.protocol`, the Bombs & drones banner
+  says "Old rules in use" and its controls are disabled; switch on hides them
+  and restores the editable four-row card.
+- Not verified / open: still no live bot, device, ADB or game tap; simulated
+  and preview checks do not confirm in-game behaviour. No local
+  `config/user_*.json` changes.
 ### The pulse worker and the click trial read the combo row (combo rows task 3w)
 
 - Problem: the pulse worker (`features/transmute_hold.py`) still read
