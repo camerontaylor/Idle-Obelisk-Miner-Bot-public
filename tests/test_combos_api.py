@@ -13,7 +13,7 @@ import config.app_state as state
 import config.settings as s
 from config import registry, strategies
 from features import arbiter, workflows
-from features.policy import combos, strategy
+from features.policy import combos, combos_legacy as cl, strategy
 from web import combos_api as api
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +21,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def default_row(preset="deep", row="star"):
     return combos.validate_row(strategies.COMBO_ROWS[preset][row])
+
+
+def legacy_rows(section, preset="deep"):
+    settings = {name: getattr(s, name) for name in cl.SETTING_NAMES
+                if getattr(s, name, None) is not None}
+    return cl.rows_from_legacy(settings, section, preset)
 
 
 class CombosApiTestCase(unittest.TestCase):
@@ -120,8 +126,9 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual([row["id"] for row in data["rows"]], list(combos.ROWS))
         self.assertEqual([row["label"] for row in data["rows"]],
                          ["Star floor", "Target ore", "Target veins", "Everything else"])
+        expected = legacy_rows(self.section)
         for row in data["rows"]:
-            self.assertEqual(row["value"], default_row("deep", row["id"]))
+            self.assertEqual(row["value"], expected[row["id"]])
             self.assertEqual(row["preset_value"], default_row("deep", row["id"]))
             self.assertFalse(row["changed"])
             self.assertIsNone(row["previous"])
@@ -139,7 +146,8 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual(data["preset"], "leveling")
         self.assertFalse(data["switching"])
         self.assertEqual(data["drone_pause_below"], 60)
-        self.assertEqual(data["rows"][0]["value"], default_row("leveling", "star"))
+        expected = legacy_rows({"active": "leveling", "overrides": {}}, "leveling")
+        self.assertEqual(data["rows"][0]["value"], expected["star"])
         self.assertEqual(data["rows"][0]["preset_value"], default_row("leveling", "star"))
 
     def test_now_maps_the_last_decision_combo_and_is_null_until_it_exists(self):
@@ -213,11 +221,12 @@ class CombosApiTestCase(unittest.TestCase):
         star = next(row for row in data["rows"] if row["id"] == "star")
         self.assertTrue(star["changed"])
         self.assertEqual(star["value"], value)
-        self.assertEqual(star["previous"], default_row("deep", "star"))
+        expected = legacy_rows(self.section)["star"]
+        self.assertEqual(star["previous"], expected)
         stored = self.saved()
         self.assertEqual(stored["rows"]["deep"]["star"], value)
         self.assertEqual(stored["rows_previous"]["deep"]["star"],
-                         default_row("deep", "star"))
+                         expected)
         self.assertEqual(stored["overrides"], {})
         self.assertEqual(stored["version"], strategies.STORE_VERSION)
         self.assertEqual(len(self.queued), 1)

@@ -11,13 +11,20 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from config import settings as s
 from config import strategies
 from features import workflows
-from features.policy import combos, strategy
+from features.policy import combos, combos_legacy as cl, strategy
 
 
 def default_row(preset="deep", row="star"):
     return combos.validate_row(strategies.COMBO_ROWS[preset][row])
+
+
+def legacy_rows(section, preset="deep"):
+    settings = {name: getattr(s, name) for name in cl.SETTING_NAMES
+                if getattr(s, name, None) is not None}
+    return cl.rows_from_legacy(settings, section, preset)
 
 
 class ComboStoreTestCase(unittest.TestCase):
@@ -90,10 +97,12 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
     def test_an_old_store_without_rows_reads_the_defaults_and_round_trips_a_row(self):
         self.seed_strategy({"active": "deep", "overrides": {
             "deep": {"floor_mode": "stars"}}})
+        expected = legacy_rows({"active": "deep",
+                                "overrides": {"deep": {"floor_mode": "stars"}}})
         effective = strategy.effective_rows()
         self.assertEqual(set(effective), set(combos.ROWS))
         for row_id in combos.ROWS:
-            self.assertEqual(effective[row_id], default_row("deep", row_id))
+            self.assertEqual(effective[row_id], expected[row_id])
         rows = strategy.payload_rows()
         self.assertEqual([row["id"] for row in rows], list(combos.ROWS))
         self.assertTrue(all(row["changed"] is False and row["previous"] is None
@@ -108,14 +117,14 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         self.assertEqual(stored["version"], strategies.STORE_VERSION)
         self.assertEqual(stored["rows"]["deep"]["star"], value)
         self.assertEqual(stored["rows_previous"]["deep"]["star"],
-                         default_row("deep", "star"))
+                         expected["star"])
         # The ordinary override and every other saved key survive.
         self.assertEqual(stored["overrides"]["deep"], {"floor_mode": "stars"})
         self.assertEqual(strategy.current().floor_mode, "stars")
         star = next(row for row in strategy.payload_rows() if row["id"] == "star")
         self.assertTrue(star["changed"])
         self.assertEqual(star["value"], value)
-        self.assertEqual(star["previous"], default_row("deep", "star"))
+        self.assertEqual(star["previous"], expected["star"])
         self.assertTrue(any("[STRATEGY] owner: deep row star:" in line
                             for line in self.logs), self.logs)
 
@@ -123,7 +132,7 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         log_count = len(self.logs)
         strategy.set_row("star", copy.deepcopy(value), preset="deep")
         self.assertEqual(self.saved_strategy()["rows_previous"]["deep"]["star"],
-                         default_row("deep", "star"))
+                         expected["star"])
         self.assertEqual(len(self.logs), log_count)
 
         # A second change records the value from before that change.
@@ -342,7 +351,7 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         base = {"active": "deep", "overrides": {}}
         for name, action, previous in (
             ("set_row default", lambda: strategy.set_row(
-                "star", default_row("deep", "star"), preset="deep"), False),
+                "star", default_row("deep", "star"), preset="deep"), True),
             ("set_row changed", lambda: strategy.set_row(
                 "star", default_row("deep", "star") | {"auto": "exp"}, preset="deep"), True),
             ("reset_row", lambda: strategy.reset_row("star", preset="deep"), False),
