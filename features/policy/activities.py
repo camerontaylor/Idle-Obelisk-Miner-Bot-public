@@ -249,9 +249,13 @@ MAXED_FOLLOW_FLOOR = 75   # Orion's deepest floor (zodiac.SIGHTING_FLOORS), with
 
 
 def _maxed_follow(beliefs, p):
-    """STAR_CHASE_MAXED without a buff: only once the run has reached the last
-    star floor, or a park on a shallow maxed star would end the climb before a
-    star with levels left can show (owner 2026-12-27: non maxed first)."""
+    """STAR_CHASE_MAXED while following: at any depth with a star buff (after
+    the climb `star_park` leaves a progression run's buff to star_follow).
+    Without one only once the run has reached the last star floor, or a park on
+    a shallow maxed star would end the climb before a star with levels left can
+    show (owner 2026-12-27: non maxed first)."""
+    if p.star_chase_maxed and _v(beliefs, "star_buff", False):
+        return True
     last = _int(p.star_max_floor, 0) or MAXED_FOLLOW_FLOOR
     return p.star_chase_maxed and _int(_v(beliefs, "max_floor"), 0) >= last
 

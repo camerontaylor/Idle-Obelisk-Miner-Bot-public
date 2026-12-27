@@ -1527,7 +1527,8 @@ journal as the legacy reverse-shadow value.
   or no claim) and no list has been read yet, and `_sign_floors_ts` is older
   than `SIGN_RECHECK_S` (600 s; `SIGN_RETRY_S`, 60 s, after an incomplete read:
   a discovered star below its cap whose `zodiac.SIGHTING_FLOORS` are all
-  reached was not on the panel even after `SIGN_REREADS` more passes), the
+  reached was not on the panel even after `SIGN_REREADS` more passes, and no
+  other known star floor is worth going to), the
   `star_floor` step makes one verified `_open_panel` visit, closes the panel,
   takes a fresh beliefs snapshot and decides again. A failed frame leaves the
   remembered list alone. Before any tap, the refresh repeats the live star

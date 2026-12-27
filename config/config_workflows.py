@@ -1148,7 +1148,7 @@ WORKFLOWS = {
         'steps': [{'type': 'build_targets'}],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain, Infinity, Basic and Mega above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': True,
         'triggers': [{'every_s': 600}],

@@ -38,6 +38,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Unverified: not yet seen in the live log; the rotation runs often (183 times
   today), so the next runs should show no Mega/Infinity selection.
 
+### Review fixes for the runtime merge (PR #244)
+
+- With `STAR_CHASE_MAXED` and a star buff, a progression run past its climb
+  floor now follows a maxed star (`star_park` hands over to `star_follow`,
+  which refused it above `veins_unlocked_to`), and the signs are read again
+  even while no star with levels left can show yet. Both are what the setting
+  already promised; neither changes the live "stars" mode at depth.
+- The Bomb-Rotation description no longer names Infinity and Mega.
+- Verified: new tests in `tests/test_policy_activities.py` and
+  `tests/test_star_parity.py`; not seen in game.
+
 ### Star floors: an incomplete sign read no longer hides Orion
 
 - Problem (owner 2026-12-27): "star park was recently on the wrong level."
