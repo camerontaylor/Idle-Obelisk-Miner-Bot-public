@@ -468,7 +468,7 @@ class ComboSavedCombosTest(ComboStoreTestCase):
 
     def test_names_with_slashes_and_odd_characters_round_trip(self):
         value = default_row()
-        names = ["a/b", "name with spaces", 'quote " and \\ slash', "ünïcode/日本", "/"]
+        names = ["a/b", "name with spaces", 'quote " and \\ slash', "ünïcode/日本"]
         for index, name in enumerate(names):
             row = copy.deepcopy(value)
             row["extra"] = {"clicks": index}
@@ -479,6 +479,48 @@ class ComboSavedCombosTest(ComboStoreTestCase):
             self.assertEqual(saved[name]["extra"], {"clicks": index})
         strategy.delete_combo("a/b")
         self.assertNotIn("a/b", {item["name"] for item in strategy.saved_combos()})
+
+    def test_names_are_trimmed_and_may_not_start_or_end_with_a_slash(self):
+        value = default_row()
+        strategy.save_combo("  hold me  ", value)
+        self.assertEqual([item["name"] for item in strategy.saved_combos()], ["hold me"])
+        changed = copy.deepcopy(value)
+        changed["auto"] = "exp"
+        strategy.save_combo(" hold me ", changed)
+        saved = strategy.saved_combos()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0], {"name": "hold me", "value": combos.validate_row(changed)})
+        strategy.delete_combo("  hold me  ")
+        self.assertEqual(strategy.saved_combos(), [])
+
+        self.seed_strategy(self.fixture_section())
+        before = self.path.read_text(encoding="utf-8")
+        for bad in ("/", "/lead", "trail/", " /lead ", "trail/ ", "/both/"):
+            with self.subTest(name=bad):
+                with self.assertRaises(ValueError):
+                    strategy.save_combo(bad, value)
+                with self.assertRaises(ValueError):
+                    strategy.delete_combo(bad)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_saved_names_in_a_file_are_trimmed_and_slash_edges_dropped(self):
+        good = default_row()
+        section = {
+            "active": "deep",
+            "overrides": {},
+            "saved_combos": [
+                {"name": "  trimmed  ", "value": good},
+                {"name": "/lead", "value": good},
+                {"name": "trail/", "value": good},
+                {"name": "/", "value": good},
+                {"name": "a/b", "value": good},
+            ],
+        }
+        clean, warnings = strategies.normalize_section(section)
+        self.assertEqual([item["name"] for item in clean["saved_combos"]], ["trimmed", "a/b"])
+        self.assertEqual(len([w for w in warnings if "saved_combos" in w]), 3, warnings)
+        with self.assertRaises(ValueError):
+            strategies.validate_section(section)
 
     def test_bad_names_values_and_unknown_deletes_write_nothing(self):
         value = default_row()

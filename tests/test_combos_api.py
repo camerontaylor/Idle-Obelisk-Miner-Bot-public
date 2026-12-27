@@ -359,6 +359,30 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertNotIn("a/b", [item["name"] for item in r.get_json()["saved"]])
         self.assertEqual(self.queued, [])
 
+    def test_saved_names_are_trimmed_and_slash_edges_are_400(self):
+        value = self.custom_star()
+        r = self.put_saved("  spaced name  ", value)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual([item["name"] for item in r.get_json()["saved"]],
+                         ["spaced name"])
+        r = self.put_saved("trail/", value)
+        self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertFalse(r.get_json()["ok"])
+        r = self.delete_saved("trail/")
+        self.assertEqual(r.status_code, 400, r.get_json())
+        # A leading slash is normalized away by Flask's routing before the
+        # view runs; the store function refuses it directly.
+        for bad in ("/lead", "/"):
+            with self.subTest(name=bad):
+                with self.assertRaises(ValueError):
+                    strategy.save_combo(bad, value)
+                with self.assertRaises(ValueError):
+                    strategy.delete_combo(bad)
+        self.assertEqual([item["name"] for item in self.get()["saved"]], ["spaced name"])
+        r = self.delete_saved("  spaced name  ")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["saved"], [])
+
     def test_a_queue_failure_is_logged_and_does_not_fail_the_save(self):
         value = self.custom_star()
         with mock.patch.object(workflows, "queue_run",

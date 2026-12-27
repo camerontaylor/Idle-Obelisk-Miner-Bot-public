@@ -2002,8 +2002,10 @@ def reset_rows(*, preset):
 def save_combo(name, value):
     """Save a named combo (at most 20; a repeated name replaces its value)."""
     from features.policy import combos
-    if not isinstance(name, str) or not 1 <= len(name) <= combos.MAX_NAME:
-        raise ValueError(f"combo name: expected 1 to {combos.MAX_NAME} characters")
+    try:
+        name = combos.clean_name(name)
+    except ValueError as exc:
+        raise ValueError(f"combo name: {exc}") from None
     clean = combos.validate_row(value)
     state = {"changed": False}
 
@@ -2036,8 +2038,12 @@ def save_combo(name, value):
 
 def delete_combo(name):
     """Delete one saved combo; ComboNotFound when the name is not stored."""
-    if not isinstance(name, str) or not name:
-        raise ValueError("combo name: expected a name")
+    from features.policy import combos
+    try:
+        name = combos.clean_name(name)
+    except ValueError as exc:
+        raise ValueError(f"combo name: {exc}") from None
+
     def mutate(section):
         saved = [{"name": item["name"], "value": copy.deepcopy(item["value"])}
                  for item in (section.get("saved_combos") or [])]

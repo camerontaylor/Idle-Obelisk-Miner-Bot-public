@@ -73,6 +73,20 @@ ROW_LABELS = {
 }
 
 
+def clean_name(value):
+    """The stored, URL-reachable saved-combo name: surrounding spaces are
+    stripped, 1 to MAX_NAME characters, no leading or trailing "/" (so the
+    `<path:name>` route can always reach it)."""
+    if not isinstance(value, str):
+        raise ValueError(f"expected 1 to {MAX_NAME} characters")
+    name = value.strip()
+    if not 1 <= len(name) <= MAX_NAME:
+        raise ValueError(f"expected 1 to {MAX_NAME} characters")
+    if name.startswith("/") or name.endswith("/"):
+        raise ValueError("must not start or end with '/'")
+    return name
+
+
 def _bomb_name(bomb):
     return BOMB_NAMES.get(bomb, str(bomb))
 

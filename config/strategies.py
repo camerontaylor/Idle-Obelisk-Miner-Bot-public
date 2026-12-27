@@ -985,10 +985,10 @@ def _validated_saved_combos(value, warnings, strict):
                 raise ValueError(message)
             warnings.append(message + "; dropped")
             continue
-        name = item.get("name")
-        if not isinstance(name, str) or not 1 <= len(name) <= model.MAX_NAME:
-            message = (f"{item_path}.name: expected 1 to {model.MAX_NAME} "
-                       "characters")
+        try:
+            name = model.clean_name(item.get("name"))
+        except ValueError as exc:
+            message = f"{item_path}.name: {exc}"
             if strict:
                 raise ValueError(message)
             warnings.append(message + "; dropped")

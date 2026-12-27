@@ -893,6 +893,11 @@ function cboSaveCombo(rowId){
     cboRedraw();
     return Promise.resolve(false);
   }
+  if (name.startsWith('/') || name.endsWith('/')){
+    cboErrors[rowId] = "A combo name can't start or end with /.";
+    cboRedraw();
+    return Promise.resolve(false);
+  }
   delete cboErrors[rowId];
   return cboRequest('PUT', '/api/combos/saved/' + encodeURIComponent(name), {value: built.value})
     .then(reply => {

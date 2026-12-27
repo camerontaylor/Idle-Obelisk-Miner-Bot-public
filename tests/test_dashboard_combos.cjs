@@ -464,6 +464,9 @@ test('a saved combo name is trimmed, capped at 40 and URL-encoded with a slash',
   for (const [name, pattern] of [
     ['   ', /Enter a name for the saved combo/],
     ['x'.repeat(41), /at most 40 characters/],
+    ['/lead', /start or end with/],
+    ['trail/', /start or end with/],
+    ['/', /start or end with/],
   ]) {
     const bad = actionHarness([]);
     const field = {dataset: {act: 'combo-name', row: 'other'}, value: name};
