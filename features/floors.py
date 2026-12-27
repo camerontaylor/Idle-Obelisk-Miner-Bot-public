@@ -330,7 +330,23 @@ def target_yield():
     2026-12-16: an excess Veinmorpher no longer makes it yield (vein_yield).
     Owner 2026-12-27 ("It blocks targets"): only while a star floor can take
     the miner. With every known sign at its cap nothing parks, so yielding
-    left the miner to the climb for the whole buff."""
+    left the miner to the climb for the whole buff.
+
+    Owner 2026-12-27 ("Targets don't need to yield to star buff when star
+    follow is not toggled on"): and only while a star activity is switched on
+    at all. `star_floor_ready()` asks whether a star floor COULD take the
+    miner -- it reads the sign list and STAR_CHASE_MAXED -- not whether
+    anything is allowed to move it there. With `activities.star_park` and
+    `activities.star_follow` both off nothing ever claims a star floor, so the
+    target was giving up its floor for the whole buff to no one. The claim
+    table already had this gate (`features/policy/activities.py` target_farm,
+    commit 633c76cf); this is the workflow-side yield, which did not.
+    Both activities are checked, not `star_follow` alone: `star_park` outranks
+    `target_farm` in the claim table, so while it is on the target cannot farm
+    anyway and a yield here keeps the two answers agreeing."""
+    acts = policy.current().activities      # unguarded, as elsewhere in this module:
+    if "star_park" not in acts and "star_follow" not in acts:   # star_floor_ready() reads it too
+        return ""
     if star_buff_active() and star_floor_ready():
         return "the star buff is on"
     return ""

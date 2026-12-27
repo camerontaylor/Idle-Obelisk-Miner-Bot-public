@@ -11,6 +11,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Stars: a target no longer yields its floor when no star activity is on
+
+- Problem (owner 2026-12-27: "Targets don't need to yield to star buff when
+  star follow is not toggled on"): with `activities.star_park` and
+  `activities.star_follow` both off in the strategy, `target_upgrade` still
+  logged "yielding the floor (the star buff is on; still armed)" -- seen live
+  at 17:15:32 and 17:15:34, after both were switched off at 17:12:01.
+  `floors.target_yield()` gated only on `star_floor_ready()`, which asks
+  whether a star floor COULD take the miner (the sign list and
+  STAR_CHASE_MAXED) and not whether anything is allowed to move it there. The
+  target gave up its farm floor for the whole buff to nobody.
+- Change: `target_yield()` returns "" unless `star_park` or `star_follow` is
+  in the current strategy's activities.
+- Why both and not `star_follow` alone, as the request was worded: `star_park`
+  outranks `target_farm` in the claim table, so while it is on the target
+  cannot farm regardless, and gating on `star_follow` alone would make the
+  workflow-side yield disagree with the claim table. With both off -- the
+  state that prompted the request -- the behaviour is the same either way.
+- Note: the claim table already had this gate (`features/policy/activities.py`
+  target_farm, "the buff counts only while a star activity can use it",
+  commit 633c76cf). This was the second, workflow-side yield, which that
+  commit did not reach. Two yields, one of them gated.
+- Verified: `tests/test_star_parity.py` 41 OK, with two new tests (neither
+  activity on -> no yield, for an activity list without them and for an empty
+  one; either alone -> still yields). Mutation-checked: removing the gate
+  fails exactly the first, both subtests. `test_build_targets`,
+  `test_challenges`, `test_game_data`, `test_upgrade_targets`,
+  `test_policy_facts`, `test_destruct_switch` all OK.
+- Unverified: not yet seen live. With both activities off the next star buff
+  should leave the target farming instead of logging the yield.
+
 ### Bombs: the table cfg lost the deep floor, which switched the mine holds off
 
 - Problem (CodeRabbit on PR #244, confirmed here): `floors._table_cfg()` passed
