@@ -2056,10 +2056,21 @@ def _step_floor_confirm(step: dict, wf: dict, at_once: bool = False) -> bool:
 def _step_build_targets(step: dict, wf: dict) -> bool:
     """One pass over the build targets (features/target_queue.py): hold
     prestige, farm the costs of the first unfinished target on their best floor
-    and buy it. Never fails."""
-    from features import target_queue
+    and buy it. Never fails.
+
+    Owner 2026-12-27: a move the pass asks for is made now. The pass only
+    states the wanted floor; the floor actuator moves the miner, and its
+    workflow came by on a 30 s timer. A changed wish (another floor, or the
+    floor given up) queues that workflow right behind this run."""
+    from features import buff_zone, target_queue
     screen, tap_, sleep = _game_io()
+    before = getattr(state, "target_floor", None)
     target_queue.run(screen, tap_, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled, hit=_note_hit)
+    wanted = getattr(state, "target_floor", None)
+    if wanted != before:
+        # origin "watcher": dropped when the floor workflow's Auto is off.
+        queue_run(buff_zone.FLOOR_WORKFLOW, priority="urgent", expires_s=60.0, origin="watcher",
+                  source=f"build targets (floor {wanted or 'free'}, was {before or 'free'})")
     return True
 
 
