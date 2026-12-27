@@ -50,13 +50,34 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_arbiter_cutover` passes. Preview smoke: GET `/api/combos`
   (`actuate: true`, sample now), a row PUT, a saved combo PUT/DELETE with an
   encoded slash and a stale preset 409.
+- Review corrections (merges of the updated plan `a3d90c43` and `a3ba6c2f`;
+  commits `5d145681`, `668f51ba`, `013fe736`, `49dbc2e3`): the plan's new
+  section 11.2 rule that `rows` present, even as `{}`, means the rows were set
+  up and an absent key means never written is implemented in both validators,
+  `_section`, `_copy_section`, `_clean_combo_maps` and the row/reset actions
+  (an ordinary field save on a store without the key does not add it; a
+  non-object `rows` counts as absent, a broken row inside keeps `rows: {}`);
+  added `rows_stored(section=None)` and `store_rows(rows_by_preset)` (first
+  write only while `rows` is absent, defaults omitted, no `rows_previous`, one
+  owner log line). The API `now` object now has exactly the plan 11.3 keys
+  (`extra` and `floor_exact` removed). `_vein_last_floor` reads
+  `beliefs.veins_last_floor(floors.star_max_floor())`. Saved combo names are
+  trimmed and names starting or ending with `/` are refused (400 through the
+  route where Flask reaches it, and in `save_combo`/`delete_combo` and the
+  loader); the card applies the same trim and slash rule. Flask redirects a
+  percent-encoded leading slash before the route (308), so the route returns
+  400 for a trailing slash and the store function covers leading slash names.
+- Verified after corrections: `tests.test_combos_store` and
+  `tests.test_combos_api` 38 pass; `tests.test_combos tests.test_strategy_store
+  tests.test_strategy_api tests.test_strategy_adapter tests.test_arbiter_cutover`
+  167 pass; `tests.test_dashboard_combos.cjs` 21 pass; `py_compile` on the
+  changed Python files.
 - Not verified / open: the live bot, a real tap or a device; `COMBO_ROWS_ACTUATE`
   is off and the arbiter does not consume rows yet (another task);
-  `Decision.combo` is still absent, so `now` is null live. A saved-combo name
-  of exactly `/` cannot be routed through the `<path:name>` segment (the store
-  accepts it; names like `a/b` work). The `now` object carries both the plan's
-  `clicks`/`exact` names and the task's `extra`/`floor_exact` names. No local
-  `config/user_*.json` changes; no config file was written by the preview.
+  `Decision.combo` is still absent, so `now` is null live; the old-settings
+  carry-over caller (`rows_from_legacy` / `store_rows`) is the next task. No
+  local `config/user_*.json` changes; no config file was written by the
+  preview.
 ### The Home "Bombs & drones" card (combo rows task 3c)
 
 - Problem: the combo rows contract (`docs/COMBO_ROWS_PLAN.md` 5 and 11.3)
