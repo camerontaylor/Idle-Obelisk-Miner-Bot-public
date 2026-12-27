@@ -1583,7 +1583,7 @@ class RomanJurassicAndWorkshopW3TargetsTest(unittest.TestCase):
     Rate and Unlock Roman Zone Veins. Frames captured 17:31 on saturn."""
     SHOP = "workshop_w3_hamburger_plenty_0_35.png"
     RESEARCH = "research_roman_veins_jurassic_spawn_unmet.png"
-    ROWS = {"workshop_w3_hamburger_bonus": (SHOP, 898), "workshop_w3_plenty_bomb_multi": (SHOP, 1090),
+    ROWS = {"workshop_w3_turns_ores_gold": (SHOP, 706), "workshop_w3_hamburger_bonus": (SHOP, 898), "workshop_w3_plenty_bomb_multi": (SHOP, 1090),
             "unlock_roman_veins": (RESEARCH, 550), "jurassic_vein_spawn_rate": (RESEARCH, 850)}
     NEEDS = {"unlock_roman_veins": [20.5e6, 7.5e12, 7.5e12],
              "jurassic_vein_spawn_rate": [1500.0, 25.5e12, 25.5e12]}
@@ -1606,7 +1606,10 @@ class RomanJurassicAndWorkshopW3TargetsTest(unittest.TestCase):
             for other in ("workshop_page.png", "workshop_w3_bomb_damage_3_29.png", "workshop_w3_pickaxe_damage_0_33.png",
                           "research_jurassic_veins_unmet.png", "research_volcano_spawn_rate_unmet.png",
                           "research_jungle_spawn_rate_unmet.png", self.SHOP, self.RESEARCH):
-                if other != frame:
+                if (upgrade_id, other) == ("workshop_w3_turns_ores_gold", "workshop_w3_bomb_damage_3_29.png"):
+                    row = targets.read_row(_img(other), up.template, up.page)     # that frame shows the row too
+                    self.assertLess(abs(row["buy"][1] - 1080), 6)
+                elif other != frame:
                     with self.subTest(upgrade_id, other=other):
                         self.assertIsNone(targets.read_row(_img(other), up.template, up.page))
 

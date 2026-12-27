@@ -11,6 +11,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Targets: Turns Ores Gold
+
+- Request (owner): a target for this new Workshop row too.
+- Change: catalog entry `workshop_w3_turns_ores_gold` (Telophite, Steamstone,
+  Equinine; cap 35) with its label image, and in the default list with
+  `skip_if_floor_locked` (Equinine first drops on floor 89).
+- Verified on the 17:31 frame and by named test files; no purchase in game yet.
+
 ### Targets: Hamburger Bonus, Plenty Bomb Multi, Jurassic Vein Spawn Rate, Roman veins
 
 - Request (owner): targets for the new Workshop rows and the two Construct
