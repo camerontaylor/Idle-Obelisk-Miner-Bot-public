@@ -4679,7 +4679,8 @@ def note_pause_change(now: float = None):
         with _manual_lock:
             entry = _triggers.get("arch_crosshairs")
             dropped = bool(entry) and (entry["state"] == "queued"
-                                       or _queue_executing[0] != "arch_crosshairs")
+                                       or (entry["source"] == XHAIR_RESUME_SOURCE
+                                           and _queue_executing[0] != "arch_crosshairs"))
             if dropped:
                 _triggers.pop("arch_crosshairs", None)
         if dropped:

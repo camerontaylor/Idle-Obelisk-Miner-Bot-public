@@ -689,10 +689,12 @@ class ModeDeadlineTests(unittest.TestCase):
     def test_a_pause_drops_a_reserved_continuation_behind_another_run(self):
         w = self.wfm
         self.addCleanup(setattr, w.state, "automation_paused", w.state.automation_paused)
-        self.entry(state="running")
-        with mock.patch.object(w, "_queue_executing", ["lootbug"]):
-            self.pause()
-        self.assertNotIn("arch_crosshairs", w._triggers)
+        for manual in (False, True):      # a reserved Run click is not a continuation
+            with self.subTest(manual=manual):
+                self.entry(state="running", manual=manual)
+                with mock.patch.object(w, "_queue_executing", ["lootbug"]):
+                    self.pause()
+                self.assertEqual("arch_crosshairs" in w._triggers, manual)
 
     def test_a_pause_keeps_the_entry_of_the_run_in_progress(self):
         w = self.wfm
