@@ -186,7 +186,8 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   +4 clicks / Elixir, Bomb Bear, Void"), a NOW badge on the row in use.
 - Expanded row: a control per part, "Change at a floor" to add a step, Reset.
 - Inline warnings, never refusals: Veinseeker or Veinmorpher below the last
-  vein floor; any drone below `drones.pause_below_floor`.
+  vein floor. The drone pause is one line for the whole card ("All drones are
+  paused below floor N"), not a warning per row: it would show nearly always.
 - "Copy from" (PR 4): another row, a saved combo, or what the row was before.
 - Follows the Targets view's rules: only the changed row is sent, and rows are
   not redrawn under a finger or an open field.
@@ -233,7 +234,10 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
     included;
   - guessed floors, among them Happy-Bot's Exp on a guessed floor, which goes;
   - prestige-family star parks on floors 19-21 fire Plenty, not the
-    Veinmorpher.
+    Veinmorpher;
+  - Mega and Infinity by name, and Veinseeker no longer replaced by Frogger;
+  - while the miner moves from one star floor to the next, the old star flag is
+    still set: the old suits keep Starburst, the rows use "everything else".
 
 **PR 3. Cut over, with the card.**
 - `arbiter.decide` takes bomb, hand, extra and suits from the combo decision,
@@ -441,6 +445,13 @@ Disputed, and accepted by the reviewer:
   through `_commit`; `StalePreset` as for fields. `reset_row` restores the
   preset default.
 - `strategies.COMBO_ROWS[<preset>]`: the defaults of section 4.
+- **"Never set up" and "all at their defaults" differ.** The key `rows` present,
+  even as `{}`, means the rows are in charge; absent means they were never
+  written. Resetting every row leaves `{}`. Only an absent key makes the old
+  settings be carried over (section 4). Loading, saving and every rebuild of a
+  section keep an empty `rows`.
+- While the key is absent, `effective_rows` and the API show the rows carried
+  over from the old settings, so the read-only card shows what the bot would do.
 - `rows_from_legacy(settings, store, preset) -> {row: value}` lives in
   `features/policy/combos_legacy.py`, so that PR 5 can delete it.
 
@@ -468,17 +479,27 @@ Disputed, and accepted by the reviewer:
 `PUT /api/combos/<row>` `{"preset", "value"}`; `DELETE /api/combos/<row>`
 `{"preset"}`; `DELETE /api/combos` `{"preset"}` resets all four;
 `PUT /api/combos/saved/<name>` `{"value"}`; `DELETE /api/combos/saved/<name>`.
+The name is a path segment that may contain "/" (`<path:name>`).
 Answers are the full GET payload. 400 for an invalid value, 404 for an unknown
 row or saved name, 409 `{"ok": false, "stale": true, "error"}` for a stale
 preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
 
 ### 11.4 Decision and worker
 
-- `Decision.combo`: the answer as a dict, plus `steps`: the row, whole, for the
-  worker. Journaled as `combo`. In PR 2 it is journaled only.
-- With `COMBO_ROWS_ACTUATE` on: `d.bomb`, `d.hand`, `d.suit` come from it and
-  the hold worker resolves `pulse` and `extra` for its own floor from the row in
-  the last decision. No decision yet, or an old one: pulse and clicks off.
+- `Decision.combo`: the answer of `combos.decide` as a dict, plus `row_value`
+  (the whole row, for the worker) and `actuated` (bool: this decision was made
+  by the rows). Journaled as `combo`; the row itself only when it changes. In
+  PR 2 `actuated` is always False.
+- With `COMBO_ROWS_ACTUATE` on, `d.bomb`, `d.hand` and `d.suit` come from it.
+- `d.hand` is the Transmuter hold whenever the row uses the pulse at any floor
+  (base or step) and the chosen auto bomb is not the Transmuter, even if the
+  pulse is off at the decision's floor. A decision is up to 30 s old, and the
+  worker decides for the floor it stands on.
+- The worker reads the row from its fresh decision, never the setting: with
+  `actuated` true it resolves `pulse` and `extra` with `combos.resolve` on its
+  own exact floor. No decision, an old one or an unknown floor: nothing goes
+  out. With `actuated` false the old settings decide, as today. So one tick
+  never mixes both, and switching over takes effect with the next decision.
 - `COMBO_ROWS_ACTUATE`: bool, Tuning, default False, in `LIVE_KEYS`.
 
 ### 11.5 The card
