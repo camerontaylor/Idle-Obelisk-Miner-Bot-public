@@ -11,6 +11,67 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Bombs & drones card correction round (combo rows task 3c)
+
+- Problem: a spec check of the card, store, API, policy reasons and docs
+  found that a refresh lost focus/selection and wiped a typed saved-combo
+  name; load/save failures could surface raw errors; some controls were under
+  44 px; saved-combo writes were not guarded while `COMBO_ROWS_ACTUATE` was
+  off or when the saved store was missing/unreadable; an actuated no-row
+  decision was reported as a malformed row; `Decision.because` kept the
+  retired bomb-table line beside the row reason; and the docs did not say the
+  combo rows replace the suit protocol while the switch is on.
+- Change (commits `6ef55237`, `770ec434`, `24c5ed57`, branch
+  `feat/combo-3-card`):
+  `web/static/js/dashboard-combos.js` restores the active control's
+  `data-focus` and input selection across redraws, skips a redraw when the
+  refresh payload is unchanged, turns load failures into a plain retrying
+  message, keeps a typed saved-combo name in `cboSavedNames` across refreshes
+  until saved or the row closes, and validates names while keeping the text.
+  `web/static/css/dashboard.css` makes every card control at least 44 px high,
+  including the switches and mini buttons. `features/policy/strategy.py` adds
+  `StoreReadError`, wraps unreadable reads in `_fresh_section_read`, and makes
+  `save_combo`/`delete_combo` require a genuine saved section;
+  `web/combos_api.py` answers unreadable stores with a plain 500 (logging the
+  parser detail), a failed GET with a JSON retrying error, and refuses saved
+  PUT/DELETE with 409 while the switch is off. `features/arbiter.py` drops the
+  retired bomb-table, hand and inverted-hold Chain lines from
+  `Decision.because` while a row is actuated, keeps floor/Chain/drone-pause/
+  suit lines and the row reason, and keeps a forced no-row answer;
+  `features/transmute_hold.py` adds `_ROW_NONE`, so an actuated decision with
+  no row says "no combo row in charge now" and sends nothing without a
+  malformed-row log. Docs updated: `README.md`, `docs/AUTOPLAY.md`,
+  `docs/DRONE_SUIT_PROTOCOL.md`, `docs/RELIABILITY.md` and
+  `docs/PROJECT_CONTEXT.md`. Tests added/updated in
+  `tests/test_dashboard_combos.cjs`, `tests/test_combos_store.py`,
+  `tests/test_combos_api.py`, `tests/test_combo_cutover.py` and
+  `tests/test_combo_worker.py`.
+- Verified: `tests.test_combos_store tests.test_combos_api
+  tests.test_combo_worker tests.test_combo_cutover tests.test_arbiter
+  tests.test_transmute_hold tests.test_inverted_hold tests.test_drone_suits
+  tests.test_combo_shadow tests.test_combos tests.test_combos_grid` 480 pass
+  (`OBELISK_NO_DEVICE=1`, `nice`); `node --test --test-concurrency=3
+  tests/*.cjs` 164 pass; `py_compile` on the changed Python and test modules.
+  Phone preview at 390x844 in Chrome via Playwright (`dashboard_preview.py` on
+  a free port, stopped afterwards; screenshots in scratch, not committed):
+  switch on shows 4 rows and 21 controls with minimum height 44 px and no
+  horizontal overflow; a typed saved-combo name and its selection survive
+  6.2 s of focus and a 6.4 s blur, then survive a changed refresh that
+  recreated the input (active focus restored); copy target veins into
+  everything else saves and reports changed, rows reset back to the preset,
+  saving and deleting `Browser hold` works, and a stale row PUT gets 409 then
+  reloads the new active preset with the "strategy changed on the server"
+  toast. Switching `COMBO_ROWS_ACTUATE` off live (patch 200, live), after
+  waiting past one refresh, shows "Old rules in use", every editable control
+  disabled and no edits possible; after reload the Strategy card shows the
+  `drones.protocol` / "Suit protocol" row again and the card stays read-only.
+- Not verified / open: no live bot, device, ADB or game tap was used; a live
+  check of the card against the real bot store remains. A preview scratch
+  directory with no saved strategy store refuses the first row write with a
+  plain 400 carry-over error; the browser run initialized the scratch store
+  through `POST /api/strategy/active` first. No local `config/user_*.json`
+  changes.
+
 ### Combo rows actuate bombs, hold and suits (combo rows task 3a)
 
 - Problem: PR 3 of `docs/COMBO_ROWS_PLAN.md` requires `COMBO_ROWS_ACTUATE` on

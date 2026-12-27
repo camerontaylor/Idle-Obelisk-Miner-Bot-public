@@ -1210,13 +1210,26 @@ decision cannot combine two presets.
   check and log one line per distinct error. The hold worker and `floors`
   readers (`transmute_hold_mode`, `transmute_hold_on`, `transmute_hold_here`,
   `hold_fact`) read pulse from the fresh decision row, resolving floor steps
-  on their own floor; an actuated forced/paused decision has no row and sends
-  nothing without a malformed log. The one suit actuator is
+  on their own floor; an actuated forced/paused decision has no row, sends
+  nothing and reports "no combo row in charge now" (not a malformed row, no
+  log). The one suit actuator is
   `drone_suits.settle` and the interim `manage_pair` path is skipped. With the
   switch off all of those return to the old settings at the next decision;
   stored rows stay and win again when it is switched on, while old controls
   edited meanwhile are not merged into stored rows. Legacy derivation is
-  cached once and shared by beliefs and the API/card. With the switch on,
+  cached once and shared by beliefs and the API/card. Saved-combo routes are
+  refused with 409 while the switch is off; `save_combo` and `delete_combo`
+  require a real saved section, leaving a missing or unreadable file untouched
+  (`StoreReadError`). A write on an unreadable store answers 500 with "The
+  saved strategy file cannot be read, so nothing was changed." and logs the
+  parser detail; a GET failure returns a JSON error the card shows while it
+  retries. The arbiter's `Decision.because` drops the retired bomb-table/hand
+  lines while a row is actuated and keeps the floor, Chain, drone-pause and
+  suit lines plus the combo row reason (a forced no-row decision keeps its
+  answer). The Bombs & drones card preserves focus and selection across
+  changed redraws, skips unchanged answers, keeps a typed saved-combo name
+  until saved or closed and gives every control 44 px touch height. With the
+  switch on,
   floor modes `veinmorph` and `delve_stars` follow stars regardless of the
   Veinmorpher stock, the old excess pre-emption of `contracts` and the excess
   floor waiter are retired, and `vein_spend` claims stay retired. The Home Run
