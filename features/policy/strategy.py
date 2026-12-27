@@ -1415,6 +1415,14 @@ def _log_owner(section, message):
 
 # ============ the one commit path ============
 
+class StoreReadError(ValueError):
+    """The saved strategy file could not be read; no change was made.
+
+    Subclasses ValueError for existing callers. The message keeps the parser
+    or I/O detail; HTTP routes show a plain-English line and log this detail.
+    """
+
+
 class StalePreset(ValueError):
     """The card showed a different preset than the one now active: the edit is
     refused rather than landing on another preset (the dashboard reloads)."""
@@ -1437,9 +1445,12 @@ def store_initialized():
 
 def _fresh_section_read():
     """`(section, genuine)` read now. `genuine` is False when the file or the
-    section is missing; raises when the file cannot be read, so a mutation
-    never replaces a file it cannot parse."""
-    loaded = load_strategy_section(store_dir())
+    section is missing; raises StoreReadError when the file cannot be read, so
+    a mutation never replaces a file it cannot parse."""
+    try:
+        loaded = load_strategy_section(store_dir())
+    except (OSError, ValueError) as exc:
+        raise StoreReadError(f"{type(exc).__name__}: {exc}") from exc
     if loaded is None:
         return dict(strategies.EMPTY_SECTION), False
     return loaded[0], True
@@ -2124,7 +2135,7 @@ def save_combo(name, value):
     def action(saved):
         return f"combo {name!r} saved" if state["changed"] else None
 
-    result = _commit(mutate, confirm=False, owner_action=action)
+    result = _commit(mutate, confirm=False, owner_action=action, require_store=True)
     return result if result.get("needs_confirm") else result["payload"]
 
 
@@ -2149,5 +2160,6 @@ def delete_combo(name):
         section["version"] = strategies.STORE_VERSION
         return section
 
-    result = _commit(mutate, confirm=False, owner_action=f"combo {name!r} deleted")
+    result = _commit(mutate, confirm=False, owner_action=f"combo {name!r} deleted",
+                     require_store=True)
     return result if result.get("needs_confirm") else result["payload"]

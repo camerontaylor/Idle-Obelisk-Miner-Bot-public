@@ -16,6 +16,8 @@ field; all writes go through features.policy.strategy._commit.
 """
 from flask import Blueprint, jsonify, request
 
+import json
+
 combos_bp = Blueprint("combos_api", __name__)
 
 
@@ -187,9 +189,16 @@ def _error(exc):
         return jsonify({"ok": False, "stale": True, "error": str(exc)}), 409
     if isinstance(exc, strategy.ComboNotFound):
         return jsonify({"ok": False, "error": str(exc.args[0]) if exc.args else str(exc)}), 404
+    if (isinstance(exc, (strategy.StoreReadError, OSError, json.JSONDecodeError))
+            or str(exc) == "settings: expected an object"):
+        _log(f"write failed: saved strategy unreadable: {type(exc).__name__}: {exc}")
+        return jsonify({"ok": False,
+                        "error": "The saved strategy file cannot be read, so nothing was changed."}), 500
     if isinstance(exc, (TypeError, ValueError)):
         return jsonify({"ok": False, "error": str(exc)}), 400
-    return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 500
+    _log(f"write failed: {type(exc).__name__}: {exc}")
+    return jsonify({"ok": False,
+                    "error": "The change could not be saved. Nothing was changed."}), 500
 
 
 @combos_bp.route("/api/combos", methods=["GET"])
@@ -197,7 +206,9 @@ def combos_get():
     try:
         return jsonify(_payload())
     except Exception as exc:
-        return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 500
+        _log(f"load failed: {type(exc).__name__}: {exc}")
+        return jsonify({"ok": False,
+                        "error": "Could not read the combo rows from the saved strategy. Retrying."}), 500
 
 
 @combos_bp.route("/api/combos/<row>", methods=["PUT"])
@@ -252,6 +263,9 @@ def combos_reset_all():
 @combos_bp.route("/api/combos/saved/<path:name>", methods=["PUT"])
 def combo_saved_put(name):
     from features.policy import strategy
+    readonly = _readonly_error()
+    if readonly is not None:
+        return readonly
     try:
         body = _json_body()
         strategy.save_combo(name, body.get("value"))
@@ -263,6 +277,9 @@ def combo_saved_put(name):
 @combos_bp.route("/api/combos/saved/<path:name>", methods=["DELETE"])
 def combo_saved_delete(name):
     from features.policy import strategy
+    readonly = _readonly_error()
+    if readonly is not None:
+        return readonly
     try:
         _json_body(required=False)
         strategy.delete_combo(name)

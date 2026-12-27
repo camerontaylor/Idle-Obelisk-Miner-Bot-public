@@ -453,6 +453,7 @@ class ComboRowsFirstWriteTest(ComboStoreTestCase):
 
 class ComboSavedCombosTest(ComboStoreTestCase):
     def test_twenty_saved_combos_are_allowed_and_the_twenty_first_is_refused(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
         value = default_row()
         for index in range(20):
             strategy.save_combo(f"combo {index}", copy.deepcopy(value))
@@ -476,6 +477,7 @@ class ComboSavedCombosTest(ComboStoreTestCase):
         self.assertEqual(len(self.saved_strategy()["saved_combos"]), 20)
 
     def test_names_with_slashes_and_odd_characters_round_trip(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
         value = default_row()
         names = ["a/b", "name with spaces", 'quote " and \\ slash', "ünïcode/日本"]
         for index, name in enumerate(names):
@@ -490,6 +492,7 @@ class ComboSavedCombosTest(ComboStoreTestCase):
         self.assertNotIn("a/b", {item["name"] for item in strategy.saved_combos()})
 
     def test_names_are_trimmed_and_may_not_start_or_end_with_a_slash(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
         value = default_row()
         strategy.save_combo("  hold me  ", value)
         self.assertEqual([item["name"] for item in strategy.saved_combos()], ["hold me"])
@@ -530,6 +533,34 @@ class ComboSavedCombosTest(ComboStoreTestCase):
         self.assertEqual(len([w for w in warnings if "saved_combos" in w]), 3, warnings)
         with self.assertRaises(ValueError):
             strategies.validate_section(section)
+
+    def test_saved_combo_writes_refuse_a_missing_or_unreadable_store(self):
+        value = default_row()
+        self.assertFalse(self.path.exists())
+        for action in (lambda: strategy.save_combo("hold", value),
+                       lambda: strategy.delete_combo("hold")):
+            with self.assertRaisesRegex(ValueError, "strategy store is unavailable"):
+                action()
+        self.assertFalse(self.path.exists())
+
+        self.write({"startup_defaults": {"lootbug_enabled": True}})
+        before = self.path.read_text(encoding="utf-8")
+        for action in (lambda: strategy.save_combo("hold", value),
+                       lambda: strategy.delete_combo("hold")):
+            with self.assertRaisesRegex(ValueError, "strategy store is unavailable"):
+                action()
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+        self.path.write_text("{not json", encoding="utf-8")
+        strategy._invalidate_store()
+        before = self.path.read_text(encoding="utf-8")
+        with self.assertRaises(strategy.StoreReadError) as caught:
+            strategy.save_combo("hold", value)
+        self.assertIsInstance(caught.exception, ValueError)
+        self.assertIn("JSONDecodeError", str(caught.exception))
+        with self.assertRaises(strategy.StoreReadError):
+            strategy.delete_combo("hold")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_bad_names_values_and_unknown_deletes_write_nothing(self):
         value = default_row()

@@ -323,13 +323,16 @@ class CombosApiTestCase(unittest.TestCase):
             self.assertIn("COMBO_ROWS_ACTUATE", payload["error"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(self.queued, [])
-        # Saved combos are not row changes: they still work while read-only.
-        r = self.put_saved("hold", value)
-        self.assertEqual(r.status_code, 200, r.get_json())
-        self.assertEqual([item["name"] for item in r.get_json()["saved"]], ["hold"])
-        r = self.delete_saved("hold")
-        self.assertEqual(r.status_code, 200, r.get_json())
-        self.assertEqual(r.get_json()["saved"], [])
+        # Saved-combo routes are behind the same switch as the row routes.
+        saved_value = self.custom_star()
+        for r in (self.put_saved("hold", saved_value), self.delete_saved("hold")):
+            self.assertEqual(r.status_code, 409, r.get_json())
+            payload = r.get_json()
+            self.assertFalse(payload["ok"])
+            self.assertNotIn("stale", payload)
+            self.assertIn("read-only", payload["error"])
+            self.assertIn("COMBO_ROWS_ACTUATE", payload["error"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(self.queued, [])
 
     def test_saved_combo_routes_names_with_slashes_and_status_codes(self):
@@ -429,12 +432,55 @@ class CombosApiTestCase(unittest.TestCase):
                          "on: the Bombs & drones card decides; off: the old rules "
                          "decide and the card is read-only")
 
+    def test_saved_combo_writes_refuse_a_missing_store_or_section_and_leave_the_file(self):
+        value = self.custom_star()
+        self.path.write_text(json.dumps({"startup_defaults": {"lootbug_enabled": True}}),
+                             encoding="utf-8")
+        strategy._invalidate_store()
+        before = self.path.read_text(encoding="utf-8")
+        for r in (self.put_saved("hold", value), self.delete_saved("hold")):
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertFalse(r.get_json()["ok"])
+            self.assertIn("strategy store is unavailable", r.get_json()["error"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+        self.path.unlink()
+        strategy._invalidate_store()
+        for r in (self.put_saved("hold", value), self.delete_saved("hold")):
+            self.assertEqual(r.status_code, 400, r.get_json())
+            self.assertFalse(r.get_json()["ok"])
+        self.assertFalse(self.path.exists())
+        self.assertEqual(self.queued, [])
+
+    def test_a_write_on_an_unreadable_store_is_plain_and_logged(self):
+        value = self.custom_star()
+        self.path.write_text("{not json", encoding="utf-8")
+        before = self.path.read_text(encoding="utf-8")
+        for r in (self.put_saved("hold", value), self.put_row("star", value),
+                  self.delete_saved("hold")):
+            self.assertEqual(r.status_code, 500, r.get_json())
+            payload = r.get_json()
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["error"],
+                             "The saved strategy file cannot be read, so nothing was changed.")
+            self.assertNotIn("Expecting value", payload["error"])
+            self.assertNotIn("JSONDecodeError", payload["error"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertTrue(any("[COMBOS] card: write failed: saved strategy unreadable:"
+                            in line and "JSONDecodeError" in line
+                            for line in self.logs), self.logs)
+
     def test_a_get_failure_is_a_json_500(self):
         with mock.patch.object(api, "_payload", side_effect=RuntimeError("boom")):
             r = self.client.get("/api/combos")
         self.assertEqual(r.status_code, 500)
-        self.assertFalse(r.get_json()["ok"])
-        self.assertIn("boom", r.get_json()["error"])
+        payload = r.get_json()
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"],
+                         "Could not read the combo rows from the saved strategy. Retrying.")
+        self.assertNotIn("boom", payload["error"])
+        self.assertTrue(any("[COMBOS] card: load failed: RuntimeError: boom" in line
+                            for line in self.logs), self.logs)
 
 
 if __name__ == "__main__":
