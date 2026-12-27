@@ -220,7 +220,11 @@ LOOTBUG_REWARDS = (
 #   matters more spread out than dumped at once, was why it was off).
 # - BOMB_DESTRUCT_FLOOR / BOMB_DESTRUCT_MIN (owner 2026-12-04): from this floor resource
 #   bombs are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
-#   and the Founders bomb when both are below BOMB_DESTRUCT_MIN.
+#   and the Founders bomb when both are below BOMB_DESTRUCT_MIN. Owner 2026-12-27:
+#   raised 60 -> 90, with BOMB_DESTRUCT_ON as the switch that turns the depth rule off
+#   entirely. Both are on the Home card "Run settings" (QUICK), the toggle and the
+#   floor together; `features.floors.destruct_floor()` is the one place that resolves
+#   them, and returns DESTRUCT_OFF while the switch is off.
 # - BOMB_GRAINBOW_* (owner 2026-12-04), active while the "Grainbow" workflow is on: up
 #   to MAX_FLOOR auto-fire stays off (it cannot stop in time for a Golden Rainbow floor)
 #   and the drone pause mode is set to PAUSE_MODE; a frozen rainbow floor (at most
@@ -262,9 +266,13 @@ SETTINGS = (
     _b("BOMB_FARM_PULSE", False, "bool",
        'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s '
        '(auto-fire on for 0.6 s each); off (default) = Transmuter (else Plenty) on plain auto-fire'),
-    _b("BOMB_DESTRUCT_FLOOR", 60, "int",
+    _b("BOMB_DESTRUCT_ON", True, "bool",
+       'on (default): from BOMB_DESTRUCT_FLOOR Mega / Infinity replace the resource bombs on auto-fire; '
+       'off: depth never switches away from the Exp Bomb or Plenty/Transmuter, however deep the run goes'),
+    _b("BOMB_DESTRUCT_FLOOR", 90, "int",
        'from this floor the floor manager puts Mega or Infinity (more charges) on auto-fire instead of '
-       'the Exp Bomb or Plenty/Transmuter',
+       'the Exp Bomb or Plenty/Transmuter (raised 60 -> 90, owner 2026-12-27); ignored while '
+       'BOMB_DESTRUCT_ON is off',
        min=1, max=100000),
     _b("BOMB_DESTRUCT_MIN", 50, "int",
        'Mega/Infinity count as empty below this many charges; when both are, the Founders bomb goes on '
@@ -645,7 +653,7 @@ LIVE_KEYS = frozenset({
     "veins_unlocked_to",
     "stocks.excess", "stocks.start", "stocks.band", "stocks.excess_overrides",
     "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
-    "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
+    "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
     "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX",
     "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
@@ -677,6 +685,9 @@ QUICK = (
     ("MINE_HOLDS", "Mine holds"),
     ("TRANSMUTE_HOLD", "Transmute hold"),
     ("PLENTY_FIRST", "Plenty before Veinmorpher"),   # owner 2026-12-13: "Make simple way to switch"
+    # owner 2026-12-27: "make that accessible on the UI as both a toggle and a variable"
+    ("BOMB_DESTRUCT_ON", "Megabomb by depth"),
+    ("BOMB_DESTRUCT_FLOOR", "Megabomb from floor"),
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)
 
