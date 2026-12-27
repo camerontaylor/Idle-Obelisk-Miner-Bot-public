@@ -200,64 +200,80 @@ def _reward_choices() -> dict:
     return {key: value == "check" for key, value in values.items() if value in ("check", "uncheck")}
 
 
-def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None, seen=None) -> bool:
-    """Bring the popup's checkboxes in line with LOOTBUG_REWARD_*; True = Buy may be tapped.
+def _apply_reward_choices(thr: float, cancelled=lambda: False, log=None, seen=None) -> str:
+    """Bring the popup's checkboxes in line with LOOTBUG_REWARD_*.
 
-    A tap toggles, so each one follows a fresh frame that shows the open popup
-    and the wrong state. False (no Buy) while a reward set to `uncheck` is
-    still ticked, its checkbox stays unreadable or the popup is not visible; a
-    reward that cannot be ticked does not block the others. A row whose icon
-    stays unrecognised counts as `ignore`, unless `seen` (last tick read per
-    reward, kept over the Buy attempts of one popup) holds an unwanted tick."""
+    Returns "ok" (Buy may be tapped), "blocked" (no Buy: a reward set to
+    `uncheck` is still ticked, its checkbox stays unreadable or the capture
+    failed), "gone" (the popup is no longer on the fresh frame, although the
+    caller saw it) or "cancelled". A tap toggles, so each one follows a fresh frame that shows
+    the open popup and the wrong state; a reward that cannot be ticked does
+    not block the others. A row whose icon stays unrecognised counts as
+    `ignore`, unless `seen` (last tick read per reward, kept over the Buy
+    attempts of one popup) holds an unwanted tick."""
     wanted = _reward_choices()
     if not wanted:
-        return True
+        return "ok"
     names = dict(registry.LOOTBUG_REWARDS)
     seen = {} if seen is None else seen
     taps, unreadable = {}, 0
     while not cancelled():
         img = _fresh_own_screen()
-        popup = img is not None and find_template(
+        if img is None:
+            # A failed capture says nothing about the popup: the caller retries.
+            _log("[LOOTBUG] no screenshot while reading reward rows -> no Buy tap",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+            return "blocked"
+        popup = find_template(
             img, s.LOOTBUG_BONUS_BUY_TEMPLATE, roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
-        rows = read_reward_rows(img, popup["cy"]) if popup and popup["found"] else []
+        if not popup["found"]:
+            # 2026-12-27 15:07: the caller had seen the popup; it closed while
+            # this loop waited out an unreadable row (Fishing Ticks, then
+            # without a template), the checked rewards bought by a tap from
+            # outside the bot's input recorder. No checkbox was mis-set and
+            # there is no dialog left to buy from: say so, do not retry.
+            _log("[LOOTBUG] popup closed while reading reward rows -> nothing left to set",
+                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+            return "gone"
+        rows = read_reward_rows(img, popup["cy"])
         seen.update({r.reward: r.checked for r in rows if r.reward and r.checked is not None})
         wrong = [r for r in rows if r.reward in wanted and r.checked is not None
                  and r.checked != wanted[r.reward]]
         row = next((r for r in wrong if taps.get(r.reward, 0) < _TICK_MAX_TAPS), None)
         if row is not None:
             if cancelled():
-                return False
+                return "cancelled"
             taps[row.reward] = taps.get(row.reward, 0) + 1
             action = "check" if wanted[row.reward] else "uncheck"
             _click(_BOX_X, row.cy, f"{action} {names[row.reward]}", log=log)
             if not _sleep_interruptible(_TICK_SETTLE_S, cancelled):
-                return False
+                return "cancelled"
             continue
         blocked = [names[r.reward] for r in wrong if not wanted[r.reward]]
         if blocked:
             _log(f"[LOOTBUG] could not uncheck {', '.join(blocked)} -> no Buy tap",
                  "LOOTBUG_LOG_LEVEL_BONUS", log)
-            return False
+            return "blocked"
         unclear = [r for r in rows if r.reward is None or (r.reward in wanted and r.checked is None)]
         if (unclear or not rows) and unreadable < _TICK_MAX_UNREADABLE:
             unreadable += 1
             if not _sleep_interruptible(0.5, cancelled):
-                return False
+                return "cancelled"
             continue
         hidden = sorted({names[r.reward] for r in unclear if r.reward and not wanted[r.reward]}
                         | {names[key] for key, tick in wanted.items() if not tick and seen.get(key)})
         if hidden:
             _log(f"[LOOTBUG] checkbox of {', '.join(hidden)} not readable -> no Buy tap",
                  "LOOTBUG_LOG_LEVEL_BONUS", log)
-            return False
+            return "blocked"
         for r in unclear:
             _log(f"[LOOTBUG] reward row at y={r.cy} not readable (best icon score={r.score:.3f}, "
                  f"checked={r.checked}) -> left as it is", "LOOTBUG_LOG_LEVEL_BONUS", log)
         for r in wrong:
             _log(f"[LOOTBUG] could not check {names[r.reward]} -> buying without it",
                  "LOOTBUG_LOG_LEVEL_BONUS", log)
-        return bool(popup and popup["found"])
-    return False
+        return "ok"
+    return "cancelled"
 
 
 def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
@@ -273,39 +289,48 @@ def _buy_when_visible(thr: float, cancelled=lambda: False, log=None) -> str:
         if popup_img is not None:
             bm = find_template(popup_img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
                                roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
-            if bm["found"] and not _apply_reward_choices(thr, cancelled, log, seen_ticks):
-                if cancelled():
+            if bm["found"]:
+                state = _apply_reward_choices(thr, cancelled, log, seen_ticks)
+                if state == "cancelled":
                     return "cancelled"
-                _log("[LOOTBUG] reward checkboxes not as set -> retrying", "LOOTBUG_LOG_LEVEL_BONUS", log)
-            elif bm["found"]:
-                jitter = int(s.LOOTBUG_BONUS_TAP_JITTER_PX)
-                _log(f"[LOOTBUG] buy box detected (score={bm['score']:.3f}) "
-                     f"-> tap near target center ({bm['cx']},{bm['cy']}); "
-                     f"position jitter +/-{jitter}px per axis applied by tapper",
-                     "LOOTBUG_LOG_LEVEL_BONUS", log)
-                if cancelled():
-                    return "cancelled"
-                if tap(bm["cx"], bm["cy"], jitter=jitter):
-                    delay = max(0.1, float(s.LOOTBUG_BUY_RETRY_S))
-                    if not _sleep_interruptible(delay, cancelled):
-                        return "cancelled"
-                    waited_after_tap = True
-                    check_img = _fresh_own_screen()
-                    if check_img is not None:
-                        check = find_template(check_img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
-                                              roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
-                        if not check["found"]:
-                            _log("[LOOTBUG] Buy box absent after tap; reward not independently verified",
-                                 "LOOTBUG_LOG_LEVEL_BONUS", log)
-                            _close_popup(thr, "after Buy", cancelled, log)
-                            return "bought"
-                        _log("[LOOTBUG] Buy box still visible after tap -> retrying",
-                             "LOOTBUG_LOG_LEVEL_BONUS", log)
-                    else:
-                        _log("[LOOTBUG] no verification screenshot -> retrying without counting",
-                             "LOOTBUG_LOG_LEVEL_BONUS", log)
+                if state == "gone":
+                    # The dialog closed after this run saw it (a purchase made
+                    # from outside, a floor change, the game's own close): no
+                    # Buy tap is possible and nothing was mis-set, so this is
+                    # the end of the run, not an exhausted search (no incident).
+                    return "no_lootbug"
+                if state == "blocked":
+                    _log("[LOOTBUG] reward checkboxes not as set -> retrying",
+                         "LOOTBUG_LOG_LEVEL_BONUS", log)
                 else:
-                    _log("[LOOTBUG] buy tap failed -> retrying", "LOOTBUG_LOG_LEVEL_BONUS", log)
+                    jitter = int(s.LOOTBUG_BONUS_TAP_JITTER_PX)
+                    _log(f"[LOOTBUG] buy box detected (score={bm['score']:.3f}) "
+                         f"-> tap near target center ({bm['cx']},{bm['cy']}); "
+                         f"position jitter +/-{jitter}px per axis applied by tapper",
+                         "LOOTBUG_LOG_LEVEL_BONUS", log)
+                    if cancelled():
+                        return "cancelled"
+                    if tap(bm["cx"], bm["cy"], jitter=jitter):
+                        delay = max(0.1, float(s.LOOTBUG_BUY_RETRY_S))
+                        if not _sleep_interruptible(delay, cancelled):
+                            return "cancelled"
+                        waited_after_tap = True
+                        check_img = _fresh_own_screen()
+                        if check_img is not None:
+                            check = find_template(check_img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
+                                                  roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
+                            if not check["found"]:
+                                _log("[LOOTBUG] Buy box absent after tap; reward not independently verified",
+                                     "LOOTBUG_LOG_LEVEL_BONUS", log)
+                                _close_popup(thr, "after Buy", cancelled, log)
+                                return "bought"
+                            _log("[LOOTBUG] Buy box still visible after tap -> retrying",
+                                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+                        else:
+                            _log("[LOOTBUG] no verification screenshot -> retrying without counting",
+                                 "LOOTBUG_LOG_LEVEL_BONUS", log)
+                    else:
+                        _log("[LOOTBUG] buy tap failed -> retrying", "LOOTBUG_LOG_LEVEL_BONUS", log)
             else:
                 _log(f"[LOOTBUG] buy box obscured/not found (score={bm['score']:.3f}) -> retrying",
                      "LOOTBUG_LOG_LEVEL_BONUS", log)

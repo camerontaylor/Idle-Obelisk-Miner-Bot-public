@@ -98,6 +98,10 @@ conditions read these values.
   Each toggle follows a fresh frame; a reward that stays ticked (or whose
   checkbox stays unreadable) against `uncheck` blocks Buy, one that cannot be
   ticked does not. A row whose icon is not recognised is left as it is.
+  When the popup was seen and then closes while the rows are still being read
+  (a purchase made elsewhere, a floor change, the game's own close), the run
+  ends as `no_lootbug`: no Buy tap, no retry and no incident. A Buy search
+  that never finds the popup still ends `exhausted` (60 s dialog suppression).
 - **Founders:** the `founders_crate` watcher (colour ring and blue straps,
   `needs_mine=False`, no open menu) and the shipped `founders` workflow own the
   flow. `features/founders.py` provides the guarded crate check and
