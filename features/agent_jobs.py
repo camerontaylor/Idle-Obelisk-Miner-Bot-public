@@ -1227,7 +1227,30 @@ class _Run:
         return img, matched
 
     # -- steps ------------------------------------------------------------
+    def _restore_leaving(self):
+        """Put the list of the page `goto` is about to leave back at its top
+        (docs/AGENT_JOBS_V2.md 4.5, 9: a job that scrolls two pages puts the
+        first back too, not only the last).
+
+        Cancellation and the job's deadline are checked first: a cancelled or
+        out-of-time job drags nothing. Urgent work is `restore_list`'s own
+        check: it returns "skipped: urgent work is waiting" without dragging
+        and leaves the page pending, and the job then gives way (`_Yield`)
+        instead of navigating while urgent work waits for the lock -- the page
+        stays owed, so a later restore or the rerun still restores it.
+        `restore_list` puts the job's own deadline and budget back and never
+        raises: a failed restore is logged and recorded, and the goto still
+        happens."""
+        self.check()
+        result = self.restore_list(page=self.page)
+        if result == "skipped: urgent work is waiting":
+            raise _Yield(self.step_number)
+
     def goto(self, step):
+        # Before the reset below forgets which page this job is leaving, and
+        # before the walk back to the mine: restore it if it is owed one.
+        if self.page and self.page in self.record["dragged"]:
+            self._restore_leaving()
         from features import ui_nav
         name = step["page"]
         entry = screens.get(name)
@@ -2154,6 +2177,12 @@ class _Run:
             page = self.page if self.page in pending else pending[-1]
         self.record["restored_on"] = page     # named in the warning `_finish` logs on a failure
         self.top_drags = 0
+        # `_restore_top` runs the drags on RESTORE_TOP_S of its own time. The
+        # job's own deadline and budget belong to the caller: `goto` calls
+        # this mid-run, and the rest of the job must not silently continue on
+        # a 30 s budget (or lose the budget that names a timeout).
+        had_deadline = hasattr(self, "deadline")
+        previous = (getattr(self, "deadline", None), self.budget)
         try:
             return self._restore_top(page, yielded, ui_nav)
         except JobStop as stop:
@@ -2170,7 +2199,9 @@ class _Run:
             # second page cannot erase the first, so a job that scrolled two
             # lists and restored one still says so (CodeRabbit, PR #252).
             self.record["unrestored"] = list(self.record["dragged"])
-            self.budget = None
+            if had_deadline:
+                self.deadline = previous[0]
+            self.budget = previous[1]
 
     def _restore_top(self, page, yielded, ui_nav):
         """`restore_list` with its JobStop handling and its "not needed" answer
