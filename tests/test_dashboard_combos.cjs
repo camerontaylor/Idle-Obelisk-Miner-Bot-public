@@ -133,7 +133,7 @@ test('the draft builds a strict payload in floor order and reports bad steps in 
   }
 });
 
-test('warnings word the row floors and never refuse a value', () => {
+test('warnings word the vein floors and the drone pause is left to the card note', () => {
   const ctx = context();
   const warnings = (candidate, opts) => {
     ctx.candidate = candidate;
@@ -149,15 +149,9 @@ test('warnings word the row floors and never refuse a value', () => {
     {rowId: 'other', vein_last_floor: 78, drone_pause_below: 0}), []);
   assert.deepEqual(warnings(veins, {rowId: 'target_veins', vein_last_floor: 78, drone_pause_below: 0}), []);
   assert.deepEqual(warnings(row({auto: 'plenty'}), {rowId: 'other', vein_last_floor: null, drone_pause_below: 0}), []);
-  assert.deepEqual(warnings(row(), {rowId: 'other', vein_last_floor: 78, drone_pause_below: 0}), []);
-  assert.deepEqual(warnings(row(), {rowId: 'other', vein_last_floor: 78, drone_pause_below: 55}),
-    ['Drones are paused below floor 55: this row wears them from floor 1.']);
-  assert.deepEqual(warnings(row({drones: 'leave', steps: [{from: 55, drones: ['elixir']}]}),
-    {rowId: 'other', drone_pause_below: 55}), []);
+  assert.deepEqual(warnings(row(), {rowId: 'other', vein_last_floor: 78, drone_pause_below: 55}), []);
   assert.deepEqual(warnings(row({drones: 'leave', steps: [{from: 10, drones: ['elixir']}]}),
-    {rowId: 'other', drone_pause_below: 55}),
-    ['Drones are paused below floor 55: this row wears them from floor 10.']);
-  assert.deepEqual(warnings(row(), {rowId: 'other', drone_pause_below: 0}), []);
+    {rowId: 'other', drone_pause_below: 55}), []);
 });
 
 test('copy sources, drone slots and listbox keys follow the contract', () => {
@@ -195,6 +189,7 @@ test('the card renders four rows, the NOW badge, icons, steps and inherited valu
   const saved = ctx.els['combo-saved'].innerHTML;
   assert.match(top, /Drone swapping/);
   assert.match(top, /role="switch"[^>]*aria-checked="true"[^>]*data-act="switching"/);
+  assert.match(top, /All drones are paused below floor 55\./);
   assert.match(top, /1 row changed from the preset/);
   assert.match(top, /Reset all/);
   assert.doesNotMatch(top, /Old rules in use/);
@@ -209,22 +204,37 @@ test('the card renders four rows, the NOW badge, icons, steps and inherited valu
   assert.match(rows, /Plenty \+ Transmuter pulse, from 43 \+4 clicks \/ Elixir, Bomb Bear, Void/);
   assert.match(rows, /aria-haspopup="listbox" aria-expanded="false"/);
   assert.match(rows, /cbo-part-label">Bomb<\/div>/);
-  assert.match(rows, /Transmuter pulse/);
+  assert.match(rows, /cbo-part cbo-part-line"><div class="cbo-part-label">Transmuter pulse<\/div>/);
+  assert.match(rows, /cbo-part cbo-part-line"><div class="cbo-part-label">Clicks<\/div>/);
   assert.match(rows, /min="0" max="12"[^>]*value="4"/);
   assert.match(rows, /Leave as they are/);
-  assert.match(rows, /Inherited: Plenty/);
-  assert.match(rows, /Inherited: Transmuter pulse on/);
-  assert.match(rows, /Inherited: Elixir, Bomb Bear, Void/);
+  assert.match(rows, /Bomb <span class="cbo-step-same">- same: Plenty<\/span>/);
+  assert.match(rows, /Transmuter pulse <span class="cbo-step-same">- same: on<\/span>/);
+  assert.match(rows, /Drones <span class="cbo-step-same">- same: Elixir, Bomb Bear, Void<\/span>/);
   assert.match(rows, /Change at a floor/);
-  assert.match(rows, /Copy from/);
-  assert.match(rows, /Save as a combo/);
-  assert.match(rows, /Drones are paused below floor 55: this row wears them from floor 1\./);
+  assert.doesNotMatch(rows, /Inherited:/);
+  assert.doesNotMatch(rows, /Drones are paused below/);
   assert.match(saved, /Saved combos \(1 of 20\)/);
   assert.match(saved, /Saved one/);
   assert.match(saved, /data-act="delete-saved"/);
+  assert.ok(rows.indexOf('Copy from') < rows.indexOf('cbo-part-label">Bomb'));
+  assert.ok(rows.indexOf('cbo-part-label">Drones') < rows.indexOf('cbo-steps'));
+  assert.ok(rows.indexOf('cbo-steps') < rows.indexOf('cbo-actions'));
+  assert.ok(rows.indexOf('cbo-actions') < rows.indexOf('cbo-save-combo'));
+  assert.match(rows, /class="cbo-actions"/);
+  assert.doesNotMatch(rows, /cbo-actions-dirty/);
+  assert.match(rows, /data-act="save"[^>]*disabled/);
+  value(ctx, "cboDrafts.other.auto = 'exp'; cboRender();");
+  const dirtyRows = ctx.els['combo-rows'].innerHTML;
+  assert.match(dirtyRows, /class="cbo-actions cbo-actions-dirty"/);
+  assert.doesNotMatch(dirtyRows, /data-act="save"[^>]*disabled/);
+  assert.doesNotMatch(dirtyRows, /data-act="cancel"[^>]*disabled/);
+  value(ctx, "cboDrafts.other.auto = 'plenty'; cboRender();");
 
   value(ctx, 'comboData.now = null; cboRender();');
   assert.doesNotMatch(ctx.els['combo-rows'].innerHTML, /cbo-badge-now/);
+  value(ctx, 'comboData.drone_pause_below = 0; cboRender();');
+  assert.doesNotMatch(ctx.els['combo-top'].innerHTML, /All drones are paused/);
   value(ctx, 'comboData.actuate = false; cboRender();');
   assert.match(ctx.els['combo-top'].innerHTML, /Old rules in use/);
   const readOnly = ctx.els['combo-rows'].innerHTML;
@@ -424,6 +434,57 @@ test('Drone swapping sends the server preset in the confirm retry and stops on C
   assert.equal(vm.runInContext('cboSwitchBusy', no.ctx), false);
 });
 
+test('a new step starts at the current floor or just above the highest step', () => {
+  const ctx = context();
+  assert.equal(value(ctx, 'comboNewStepFloor([], 71)'), 71);
+  assert.equal(value(ctx, 'comboNewStepFloor([{from: 43}], 71)'), 71);
+  assert.equal(value(ctx, 'comboNewStepFloor([{from: 71}], 71)'), 72);
+  assert.equal(value(ctx, 'comboNewStepFloor([{from: 71}, {from: 80}], 71)'), 81);
+  assert.equal(value(ctx, 'comboNewStepFloor([{from: 43}], null)'), 44);
+  const h = actionHarness([]);
+  vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'add-step',row:'other'}})}})", h.ctx);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(cboDrafts.other.steps.map(s => s.from))', h.ctx)), [43, 71]);
+});
+
+test('a saved combo name is trimmed, capped at 40 and URL-encoded with a slash', async () => {
+  const data = payload();
+  const next = clone(data);
+  next.saved.push({name: 'My / combo', value: row()});
+  const h = actionHarness([{status: 200, data: next}]);
+  const input = {dataset: {act: 'combo-name', row: 'other'}, value: '  My / combo  '};
+  h.ctx.document.querySelectorAll = sel => sel === '#card-combos [data-act]' ? [input] : [];
+  const ok = await vm.runInContext("cboSaveCombo('other')", h.ctx);
+  assert.equal(ok, true);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].method, 'PUT');
+  assert.equal(h.sent[0].url, '/api/combos/saved/My%20%2F%20combo');
+  assert.deepEqual(Object.keys(h.sent[0].body), ['value']);
+  assert.equal(input.value, '');
+
+  for (const [name, pattern] of [
+    ['   ', /Enter a name for the saved combo/],
+    ['x'.repeat(41), /at most 40 characters/],
+  ]) {
+    const bad = actionHarness([]);
+    const field = {dataset: {act: 'combo-name', row: 'other'}, value: name};
+    bad.ctx.document.querySelectorAll = sel => sel === '#card-combos [data-act]' ? [field] : [];
+    const result = await vm.runInContext("cboSaveCombo('other')", bad.ctx);
+    assert.equal(result, false);
+    assert.equal(bad.sent.length, 0);
+    assert.match(bad.els['combo-rows'].innerHTML, pattern);
+  }
+});
+
+test('the sticky Save bar only shows when it would cover no control', () => {
+  const ctx = context();
+  const bar = '{left:0,right:300,top:1200,bottom:1260,height:60}';
+  assert.equal(value(ctx, `comboStickyFree(${bar}, [{left:10,right:290,top:700,bottom:750,height:50}], 772)`), false);
+  assert.equal(value(ctx, `comboStickyFree(${bar}, [{left:10,right:290,top:600,bottom:640,height:40}], 772)`), true);
+  assert.equal(value(ctx, `comboStickyFree(${bar}, [{left:10,right:290,top:800,bottom:840,height:40}], 772)`), true);
+  assert.equal(value(ctx, 'comboStickyFree({left:0,right:300,top:700,bottom:760,height:60}, [], 772)'), false);
+  assert.equal(value(ctx, 'comboStickyFree(null, [], 772)'), false);
+});
+
 test('the template and stylesheet place the card and keep phone touch targets', () => {
   const html = readFileSync(join(__dirname, '../web/templates/index.html'), 'utf8');
   const css = readFileSync(join(__dirname, '../web/static/css/dashboard.css'), 'utf8');
@@ -435,5 +496,6 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   assert.match(css, /\.cbo-lb-btn\{[^}]*min-height:44px/);
   assert.match(css, /\.cbo-head\{[^}]*min-height:58px/);
   assert.match(css, /\.cbo-field select,\.cbo-field input\{[^}]*min-height:44px/);
+  assert.match(css, /\.cbo-actions\.cbo-actions-dirty\.cbo-actions-stuck\{position:sticky;z-index:5/);
   assert.doesNotMatch(css, /[äöüß]/i);
 });

@@ -81,7 +81,7 @@ function comboDronesText(drones, data){
 }
 function comboPartValueText(part, value, data){
   if (part === 'auto') return comboBombName(value, data);
-  if (part === 'pulse') return value === 'transmuter' ? 'Transmuter pulse on' : 'Transmuter pulse off';
+  if (part === 'pulse') return value === 'transmuter' ? 'on' : 'off';
   if (part === 'extra'){
     const n = value && Number.isInteger(value.clicks) ? value.clicks : 0;
     return `${n} click${n === 1 ? '' : 's'}`;
@@ -165,7 +165,7 @@ function comboInherited(row, stepIdOrIndex){
   return out;
 }
 
-/* ---------- inline warnings (never refusals) ---------- */
+/* The pause applies to every row, so the card shows it once under the switch. */
 function comboWarnings(value, opts){
   const out = [];
   if (!value) return out;
@@ -189,21 +189,6 @@ function comboWarnings(value, opts){
     }
     if (autoAt != null) out.push(`Veinmorpher only works up to floor ${last}: this row uses it from floor ${autoAt}.`);
     if (droneAt != null) out.push(`Veinseeker only works up to floor ${last}: this row wears it from floor ${droneAt}.`);
-  }
-  /* The drone pause covers floors with a lower number than drone_pause_below. */
-  const pause = options.drone_pause_below;
-  if (Number.isInteger(pause) && pause > 1){
-    const candidates = [1];
-    for (const step of steps){
-      if (step && Number.isInteger(step.from) && step.from < pause) candidates.push(step.from);
-    }
-    const floors = [...new Set(candidates)].sort((a, b) => a - b);
-    let at = null;
-    for (const floor of floors){
-      const parts = comboResolve(value, floor);
-      if (Array.isArray(parts.drones) && parts.drones.length){ at = floor; break; }
-    }
-    if (at != null) out.push(`Drones are paused below floor ${pause}: this row wears them from floor ${at}.`);
   }
   return out;
 }
@@ -287,15 +272,15 @@ function comboBuildPayload(draft, opts){
   steps.sort((a, b) => a.from - b.from);
   return {ok: true, value: {...base, steps}};
 }
-function comboNextFloor(steps){
+function comboNewStepFloor(steps, nowFloor){
   const used = new Set((Array.isArray(steps) ? steps : [])
     .map(step => step && step.from).filter(from => Number.isInteger(from)));
+  if (Number.isInteger(nowFloor) && nowFloor >= 1 && nowFloor <= 999 && !used.has(nowFloor)) return nowFloor;
   let max = 0;
   used.forEach(from => { if (from > max) max = from; });
-  if (!max) return 1;
-  if (max < 999) return max + 1;
+  if (max && max < 999) return max + 1;
   for (let floor = 1; floor <= 999; floor++) if (!used.has(floor)) return floor;
-  return 999;
+  return 1;
 }
 function comboSetDrone(drones, index, suitId, maxSuits){
   const limit = Number.isInteger(maxSuits) && maxSuits > 0 ? maxSuits : 3;
@@ -497,9 +482,10 @@ function cboStepHtml(row, draft, step, readonly){
   const parts = COMBO_PART_LIST.map(part => {
     const changed = comboHas(step, part);
     const label = COMBO_PART_LABELS[part];
+    const same = changed ? '' : ` <span class="cbo-step-same">- same: ${esc(comboPartValueText(part, inherited[part]))}</span>`;
     const pick = `<label class="cbo-step-pick"><input type="checkbox" data-act="step-part" data-row="${esc(rowId)}"
       data-step="${esc(stepKey)}" data-part="${part}" data-focus="${esc('step-part-' + rowId + '-' + stepKey + '-' + part)}"
-      ${changed ? 'checked' : ''}${dis}><span>Change ${esc(label.toLowerCase())}</span></label>`;
+      ${changed ? 'checked' : ''}${dis}><span class="cbo-step-pick-text">${esc(label)}${same}</span></label>`;
     let control = '';
     if (changed){
       if (part === 'auto'){
@@ -515,10 +501,8 @@ function cboStepHtml(row, draft, step, readonly){
       } else if (part === 'drones'){
         control = cboDronesControl(rowId, stepKey, step.drones, readonly, 'step-drones-' + rowId + '-' + stepKey);
       }
-    } else {
-      control = `<span class="cbo-inherited">Inherited: ${esc(comboPartValueText(part, inherited[part]))}</span>`;
     }
-    return `<div class="cbo-step-part">${pick}<div class="cbo-step-ctl">${control}</div></div>`;
+    return `<div class="cbo-step-part">${pick}${changed ? `<div class="cbo-step-ctl">${control}</div>` : ''}</div>`;
   }).join('');
   return `<div class="cbo-step" data-step="${esc(stepKey)}">
     <div class="cbo-step-head">
@@ -558,26 +542,27 @@ function cboBodyHtml(row, draft, readonly){
       </select>`
     : '<span class="cbo-hint">Nothing to copy from yet.</span>';
   return `<div class="cbo-body" id="cbo-body-${esc(rowId)}">
+    <div class="cbo-copy-row"><label class="cbo-field"><span>Copy from</span>${copyOptions}</label></div>
     ${warnings.length ? `<ul class="cbo-warnings">${warnings.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : ''}
     <div class="cbo-part"><div class="cbo-part-label">Bomb</div>${cboBombControl(rowId, 'base', draft.auto, readonly, 'auto-' + rowId)}</div>
-    <div class="cbo-part"><div class="cbo-part-label">Transmuter pulse</div>${cboPulseControl(rowId, 'base', draft.pulse, readonly, 'pulse-' + rowId)}</div>
-    <div class="cbo-part"><div class="cbo-part-label">Clicks</div>
-      ${cboClicksControl(rowId, 'base', draft.extra.clicks, pulseOn, readonly, 'clicks-' + rowId)}
-      ${pulseOn ? '' : '<span class="cbo-reason">Turn the Transmuter pulse on to set clicks.</span>'}</div>
+    <div class="cbo-part cbo-part-line"><div class="cbo-part-label">Transmuter pulse</div>
+      <div class="cbo-part-ctl">${cboPulseControl(rowId, 'base', draft.pulse, readonly, 'pulse-' + rowId)}</div></div>
+    <div class="cbo-part cbo-part-line"><div class="cbo-part-label">Clicks</div>
+      <div class="cbo-part-ctl">${cboClicksControl(rowId, 'base', draft.extra.clicks, pulseOn, readonly, 'clicks-' + rowId)}</div>
+      ${pulseOn ? '' : '<span class="cbo-reason cbo-part-note">Turn the Transmuter pulse on to set clicks.</span>'}</div>
     <div class="cbo-part"><div class="cbo-part-label">Drones</div>${cboDronesControl(rowId, 'base', draft.drones, readonly, 'drones-' + rowId)}</div>
     ${cboStepsHtml(row, draft, readonly)}
-    <div class="cbo-row-extra">
-      <label class="cbo-field"><span>Copy from</span>${copyOptions}</label>
+    <div class="cbo-actions${dirty ? ' cbo-actions-dirty' : ''}">
+      <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}"${readonly || !dirty ? ' disabled' : ''}>Save</button>
+      <button class="btn" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}"${readonly || !dirty ? ' disabled' : ''}>Cancel</button>
+      <button class="btn danger" type="button" data-act="reset" data-row="${esc(rowId)}" data-focus="reset-${esc(rowId)}"${readonly || !row.changed ? ' disabled' : ''}>Reset</button>
+    </div>
+    <div class="cbo-save-combo">
       <label class="cbo-field"><span>Save as a combo</span>
         <input type="text" maxlength="40" value="" placeholder="Name" data-act="combo-name" data-row="${esc(rowId)}"
           data-focus="combo-name-${esc(rowId)}" aria-label="Name for the saved combo"${dis}>
       </label>
       <button class="btn" type="button" data-act="save-combo" data-row="${esc(rowId)}" data-focus="save-combo-${esc(rowId)}"${dis}>Save as a combo</button>
-    </div>
-    <div class="cbo-actions">
-      <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}"${readonly || !dirty ? ' disabled' : ''}>Save</button>
-      <button class="btn" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}"${readonly || !dirty ? ' disabled' : ''}>Cancel</button>
-      <button class="btn danger" type="button" data-act="reset" data-row="${esc(rowId)}" data-focus="reset-${esc(rowId)}"${readonly || !row.changed ? ' disabled' : ''}>Reset</button>
     </div>
   </div>`;
 }
@@ -614,6 +599,8 @@ function cboTopHtml(){
       <button class="switch ${data.switching ? 'on' : 'off'}" type="button" role="switch" aria-checked="${data.switching ? 'true' : 'false'}"
         aria-label="Drone swapping" data-act="switching" data-focus="switching"${readonly || cboSwitchBusy ? ' disabled aria-disabled="true"' : ''}></button>
     </div>`
+    + (Number.isInteger(data.drone_pause_below) && data.drone_pause_below > 1
+      ? `<div class="cbo-pause-note">All drones are paused below floor ${data.drone_pause_below}.</div>` : '')
     + (changed ? `<div class="cbo-bar"><span>${changed} row${changed === 1 ? '' : 's'} changed from the preset</span>
       <button class="btn" type="button" data-act="reset-all" data-focus="reset-all"${readonly ? ' disabled' : ''}>Reset all</button></div>` : '');
 }
@@ -636,6 +623,50 @@ function cboRender(){
   if (top) top.innerHTML = cboTopHtml();
   if (rows) rows.innerHTML = (comboData.rows || []).map(cboRowHtml).join('');
   if (saved) saved.innerHTML = cboSavedHtml();
+  cboUpdateSticky();
+}
+/* Save and Cancel are sticky above the Pause bar only when that band covers no control. */
+function comboStickyFree(barRect, fieldRects, stickyBottom){
+  if (!barRect || !Array.isArray(fieldRects) || !barRect.height) return false;
+  if (barRect.bottom <= stickyBottom + 0.5) return false;
+  const pad = 4;
+  const band = {left: barRect.left, right: barRect.right, top: stickyBottom - barRect.height - pad, bottom: stickyBottom + pad};
+  return !fieldRects.some(rect => rect && rect.height > 0 && rect.right > band.left && rect.left < band.right
+    && rect.bottom > band.top && rect.top < band.bottom);
+}
+function cboStickyBottom(bar){
+  let inset = 0;
+  if (typeof getComputedStyle === 'function'){
+    const value = parseFloat(getComputedStyle(bar).bottom);
+    if (Number.isFinite(value)) inset = value;
+  }
+  const height = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 0;
+  return height - inset;
+}
+function cboUpdateSticky(){
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  const bars = [...document.querySelectorAll('#combo-rows .cbo-actions-dirty')];
+  for (const bar of bars){
+    const body = bar.closest && bar.closest('.cbo-body');
+    if (!body || typeof bar.getBoundingClientRect !== 'function') continue;
+    const fields = [...body.querySelectorAll('label, input, select, button')]
+      .filter(el => !(el.closest && el.closest('.cbo-actions')))
+      .map(el => el.getBoundingClientRect());
+    const stickyBottom = cboStickyBottom(bar);
+    const wasStuck = bar.classList.contains('cbo-actions-stuck');
+    if (wasStuck) bar.classList.remove('cbo-actions-stuck');
+    const free = comboStickyFree(bar.getBoundingClientRect(), fields, stickyBottom);
+    if (free) bar.classList.add('cbo-actions-stuck');
+  }
+}
+let cboStickyFrame = 0;
+function cboQueueSticky(){
+  if (typeof requestAnimationFrame !== 'function'){ cboUpdateSticky(); return; }
+  if (cboStickyFrame) return;
+  cboStickyFrame = requestAnimationFrame(() => {
+    cboStickyFrame = 0;
+    cboUpdateSticky();
+  });
 }
 function cboRedraw(focusKey){
   const active = typeof document !== 'undefined' ? document.activeElement : null;
@@ -756,6 +787,12 @@ function cboRefreshActions(id){
       button.disabled = dirty ? readonly : true;
     }
   }
+  const actions = rowEl.querySelector ? rowEl.querySelector('.cbo-actions') : null;
+  if (actions && actions.classList){
+    actions.classList.toggle('cbo-actions-dirty', dirty);
+    if (!dirty) actions.classList.remove('cbo-actions-stuck');
+  }
+  if (dirty) cboUpdateSticky();
 }
 function cboSaveRow(rowId){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
@@ -1200,7 +1237,7 @@ function cboClick(event){
   }
   if (act === 'add-step' && draft){
     if (draft.steps.length >= cboMaxSteps()) return;
-    const step = {from: comboNextFloor(draft.steps), _id: ++cboIdSeq};
+    const step = {from: comboNewStepFloor(draft.steps, comboData.now && comboData.now.floor), _id: ++cboIdSeq};
     draft.steps.push(step);
     comboSortDraft(draft);
     cboClearError(rowId);
@@ -1363,6 +1400,8 @@ if (typeof document !== 'undefined' && document.addEventListener){
       for (const type of ['pointerup', 'pointercancel']){
         window.addEventListener(type, () => setTimeout(() => { cboPointerDown = false; }, 300));
       }
+      window.addEventListener('scroll', cboQueueSticky, {passive: true});
+      window.addEventListener('resize', cboQueueSticky);
     }
     if (typeof onViewChange === 'function') onViewChange(view => { if (view === 'home') loadCombos(); });
     loadCombos();
