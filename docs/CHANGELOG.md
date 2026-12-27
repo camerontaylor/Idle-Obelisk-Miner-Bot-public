@@ -11,6 +11,60 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Targets: the Workshop is scrolled to its row, and Run now ends a back-off
+
+- Problem (owner: "Target is not enabling, even when I click it a bunch of
+  times"): the Workshop page keeps its scroll. Agent job 1227-1731-2za left it
+  about 7000 px down in the blank tail, and `features/targets.py` never
+  scrolled that page, so from 17:36 all three World 3 rows read as "row not
+  found" and each target backed off for 30 minutes. Run now and the target's
+  switch did not end a back-off, so every click logged "waiting (next look in
+  1600 s)" and did nothing.
+- Change: `_workshop_view` drags to the top of the list (scrollbar thumb), then
+  down its rows, and reads the row only once the list stands still. "Row not
+  found" now needs a search from the top; an unknown position is "scan
+  incomplete" (stays armed, again in a minute). A manual `target_upgrade` run
+  ends every back-off, and switching a target on ends its own
+  (`targets.forget_waits`).
+- Verified: tests on the saved live frames (`workshop_scrolled_blank.png` is
+  the 17:37 miss).
+- Not covered: the Construct and Stargazing pages still assume their row is in
+  view (Monuments scrolls already).
+
+### Targets: World 3 Workshop caps are 30, 35 and 35
+
+- Problem: the catalog capped Bomb Damage at 29, Morph Chance at 33 and
+  Pickaxe Damage at 33. The World 3 page shows 30, 35 and 35 (agent job
+  1227-1731-2za, `02_workshop-1.png`: 6/30, 0/35, 0/35).
+- Change (owner: "Raise caps"): the three caps in `game/upgrade_catalog.py`
+  and the default target levels now match the game.
+- Local, unversioned changes on the live bot: `config/build_targets.json`
+  levels set to 30, 35 and 35 (were 28, 33, 34); Bomb Damage counted level
+  corrected from 4 to 6 (owner confirmed). Earlier the same day five targets
+  were added: Jurassic Vein Spawn Rate, Unlock Roman Veins, and World 3
+  Turns Ores Gold, Hamburger Bonus and Plenty Bomb Multi.
+- Still unverified: a buy above the old caps.
+
+## 2026-12-27
+### Targets: the Workshop is scrolled to its row, and Run now ends a back-off
+
+- Problem (owner: "Target is not enabling, even when I click it a bunch of
+  times"): the Workshop page keeps its scroll. Agent job 1227-1731-2za left it
+  about 7000 px down in the blank tail, and `features/targets.py` never
+  scrolled that page, so from 17:36 all three World 3 rows read as "row not
+  found" and each target backed off for 30 minutes. Run now and the target's
+  switch did not end a back-off, so every click logged "waiting (next look in
+  1600 s)" and did nothing.
+- Change: `_workshop_view` drags to the top of the list (scrollbar thumb), then
+  down its rows, and reads the row only once the list stands still. "Row not
+  found" now needs a search from the top; an unknown position is "scan
+  incomplete" (stays armed, again in a minute). A manual `target_upgrade` run
+  ends every back-off, and switching a target on ends its own
+  (`targets.forget_waits`).
+- Verified: tests on the saved live frames (`workshop_scrolled_blank.png` is
+  the 17:37 miss).
+- Not covered: the Construct and Stargazing pages still assume their row is in
+  view (Monuments scrolls already).
 ### Targets: Turns Ores Gold
 
 - Request (owner): a target for this new Workshop row too.

@@ -73,9 +73,9 @@ DEFAULT_TARGETS = [
     {"upgrade": catalog.CHALLENGE, "ore": "Macawrock"},
     {"upgrade": "upgrade_pickaxe", "level": 171, "skip_if_floor_locked": True},
     {"upgrade": "pickaxe_damage_w3", "level": 7},
-    {"upgrade": "workshop_w3_bomb_damage", "level": 28, "take_turns": 5},
-    {"upgrade": "workshop_w3_morph_chance", "level": 33, "take_turns": 5},
-    {"upgrade": "workshop_w3_pickaxe_damage", "level": 33, "take_turns": 5},
+    {"upgrade": "workshop_w3_bomb_damage", "level": 30, "take_turns": 5},
+    {"upgrade": "workshop_w3_morph_chance", "level": 35, "take_turns": 5},
+    {"upgrade": "workshop_w3_pickaxe_damage", "level": 35, "take_turns": 5},
     # Their last bars drop from floors 89, 97 and 101: skipped until those are open.
     {"upgrade": "workshop_w3_turns_ores_gold", "level": 35, "take_turns": 5, "skip_if_floor_locked": True},
     {"upgrade": "workshop_w3_hamburger_bonus", "level": 35, "take_turns": 5, "skip_if_floor_locked": True},

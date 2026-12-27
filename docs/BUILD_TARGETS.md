@@ -11,8 +11,8 @@ minute; no restart or reload.
   "targets": [
     {"upgrade": "super_star_10x_chance", "level": 20},
     {"upgrade": "triple_contract_chance", "level": 17, "level_this_prestige": 20},
-    {"upgrade": "workshop_w3_bomb_damage", "level": 28, "take_turns": 5},
-    {"upgrade": "workshop_w3_morph_chance", "level": 33, "take_turns": 5},
+    {"upgrade": "workshop_w3_bomb_damage", "level": 30, "take_turns": 5},
+    {"upgrade": "workshop_w3_morph_chance", "level": 35, "take_turns": 5},
     {"upgrade": "platinize_statues", "level": 9, "mode": "collect_only"}
   ]
 }
