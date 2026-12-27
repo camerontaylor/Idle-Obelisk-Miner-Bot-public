@@ -279,11 +279,59 @@ class ClassifierTest(unittest.TestCase):
         left, _hits, _covered = combo_diffs.classify(ctx, old, new, {"drones"})
         self.assertEqual(left, {"drones"})
 
+    def test_a_drone_predicate_never_excuses_a_bomb(self):
+        old = {"auto": "plenty", "pulse": True, "clicks": 0, "drones": None,
+               "activity": "climb"}
+        new = {"auto": "transmuter", "raw_auto": "transmuter", "pulse": True,
+               "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
+        ctx = {"claim_activity": "climb", "row": "other", "exact": True,
+               "applied": "plenty", "applied_exact": False}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto", "drones"})
+        self.assertEqual(left, {"auto"})
+        self.assertIn("unknown_slot", hits)
+
+    def test_vein_spend_claim_only_explains_the_old_veinmorph_pick(self):
+        ctx = {"claim_activity": "climb", "row": "other", "exact": True}
+        old = {"auto": "mega", "pulse": True, "clicks": 0, "drones": None,
+               "activity": "vein_spend"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": None}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertEqual(left, {"auto"})
+        self.assertNotIn("vein_spend_claim", hits)
+        old = {"auto": "off", "pulse": False, "clicks": 0, "drones": None,
+               "activity": "vein_spend"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": None}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"auto", "pulse"})
+        self.assertEqual(left, {"auto", "pulse"})
+        self.assertNotIn("vein_spend_claim", hits)
+        old = {"auto": "veinmorph", "pulse": True, "clicks": 0, "drones": None,
+               "activity": "vein_spend"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": ("chain", "midas", "elixir")}
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, new, {"auto", "pulse", "drones"})
+        self.assertEqual(left, {"pulse"})
+        self.assertIn("vein_spend_claim", hits)
+
+    def test_target_star_does_not_clear_a_pulse_difference(self):
+        ctx = {"claim_activity": "star_park", "row": "star", "exact": True}
+        old = {"auto": "plenty", "pulse": False, "clicks": 0, "drones": None,
+               "activity": "target_farm"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
+        left, hits, _covered = combo_diffs.classify(
+            ctx, old, new, {"auto", "pulse", "drones"})
+        self.assertEqual(left, {"pulse"})
+        self.assertIn("target_star", hits)
+
 
 def replay_record(rows=None, **kw):
     from tests.test_strategy_replay import record
     rec = record(floor=30, applied="plenty", plenty=300, transmuter=400,
                  actuated="plenty", **kw)
+    rec["beliefs"]["cfg"]["value"].update(cl.legacy_cfg(LIVE_SETTINGS))
     rec["decision"] = {"bomb": "plenty",
                        "hand": {"bomb": "transmuter", "style": "hold"},
                        "suit_because": "test"}
@@ -303,8 +351,46 @@ class ComboReplayTest(unittest.TestCase):
         self.assertEqual(out["compared"], 2)
         self.assertEqual(out["equal"], 2)
         self.assertEqual(out["differences"], 0)
-        self.assertEqual(out["rows_sources"], {"record": 1, "carried": 1})
+        self.assertEqual(out["rows_sources"], {"recorded": 1, "carried": 1})
         self.assertEqual(out["unexpected"], [])
+
+    def test_cli_reads_a_fresh_journal_with_recorded_rows(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        first = replay_record(rows)
+        first["combo_rows"] = rows
+        second = replay_record(rows)
+        with tempfile.TemporaryDirectory(prefix="combo-recorded-") as tmp:
+            path = os.path.join(tmp, "decisions.jsonl")
+            settings_path = os.path.join(tmp, "settings.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(first) + "\n" + json.dumps(second) + "\n")
+            with open(settings_path, "w", encoding="utf-8") as fh:
+                json.dump(LIVE_SETTINGS, fh)
+            with mock.patch("sys.stdout", new=io.StringIO()) as shown:
+                code = strategy_replay.main(
+                    [path, "--combos", "--settings", settings_path])
+            self.assertEqual(code, 0)
+            self.assertIn("rows sources: carried=1, recorded=1", shown.getvalue())
+
+    def test_cli_reports_slot_lag_in_one_line_not_as_a_difference(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows)
+        rec["combo_rows"] = rows
+        rec["actuated"] = "exp"
+        with tempfile.TemporaryDirectory(prefix="combo-lag-") as tmp:
+            path = os.path.join(tmp, "decisions.jsonl")
+            settings_path = os.path.join(tmp, "settings.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            with open(settings_path, "w", encoding="utf-8") as fh:
+                json.dump(LIVE_SETTINGS, fh)
+            with mock.patch("sys.stdout", new=io.StringIO()) as shown:
+                code = strategy_replay.main(
+                    [path, "--combos", "--settings", settings_path])
+            text = shown.getvalue()
+            self.assertEqual(code, 0)
+            self.assertIn("slot not yet there: 1 records", text)
+            self.assertNotIn("[UNEXPECTED]", text)
 
     def test_without_record_rows_the_record_and_settings_derive_them(self):
         rows = rows_deep(LIVE_SETTINGS)
@@ -347,17 +433,52 @@ class ComboReplayTest(unittest.TestCase):
                 rec, {"TRANSMUTE_HOLD_CLICKS": 4})["TRANSMUTE_HOLD_CLICKS"], 2)
 
     def test_recorded_activity_and_claim_drive_the_vein_spend_predicate(self):
-        rows = rows_deep(LIVE_SETTINGS)
-        rec = replay_record(rows)
-        rec["combo_rows"] = rows
-        rec["decision"]["bomb"] = "plenty"
-        rec["decision"]["activity"] = "vein_spend"
-        rec["decision"]["bomb_because"] = "vein spend: the Veinmorpher is in excess"
+        rec = replay_record(None)
+        cfg = rec["beliefs"]["cfg"]["value"]
+        cfg.update({"vein_excess": True, "plenty_first": False})
+        rec["beliefs"]["bombs.veinmorph"] = {
+            "value": 5000, "source": "test", "ts": NOW, "exact": True, "age_s": 0}
+        rec["strategy"]["activities"] = ["delve", "vein_spend"]
         rec["claim"] = {"activity": "climb", "floor": "free"}
-        rec["actuated"] = "veinmorph"
+        rec["combo_rows"] = copy.deepcopy(rows_deep(LIVE_SETTINGS))
+        rec["decision"] = {
+            "bomb": "veinmorph",
+            "hand": {"bomb": "transmuter", "style": "hold"},
+            "bomb_because": "vein spend: the Veinmorpher is in excess",
+            "activity": "vein_spend",
+        }
         out = strategy_replay.replay_combos([rec], settings=LIVE_SETTINGS)
         self.assertEqual(out["expected"].get("vein_spend_claim", {}).get("count"), 1)
         self.assertEqual(out["unexpected"], [])
+
+    def test_an_older_build_decision_is_counted_apart(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows)
+        rec["combo_rows"] = rows
+        rec["decision"]["bomb"] = "veinmorph"
+        rec["decision"]["hand"] = None
+        out = strategy_replay.replay_combos([rec], settings=LIVE_SETTINGS)
+        self.assertEqual(out["older_build_count"], 1)
+        self.assertEqual(out["compared"], 0)
+        self.assertEqual(out["differences"], 0)
+        self.assertEqual(out["unexpected"], [])
+        groups = list(out["older_build"].values())
+        self.assertEqual(groups[0]["old_bomb"], "veinmorph")
+        self.assertEqual(groups[0]["new_bomb"], "plenty")
+        self.assertEqual(groups[0]["count"], 1)
+        self.assertEqual(groups[0]["first"], "2026-12-12 00:00:00")
+
+    def test_a_lagging_slot_is_one_line_not_a_difference(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows)
+        rec["combo_rows"] = rows
+        rec["actuated"] = "exp"
+        out = strategy_replay.replay_combos([rec], settings=LIVE_SETTINGS)
+        self.assertEqual(out["slot_count"], 1)
+        self.assertEqual(out["differences"], 0)
+        self.assertEqual(out["unexpected"], [])
+        self.assertEqual(out["slot_not_yet"][0]["observed"], "exp")
+        self.assertEqual(out["slot_not_yet"][0]["decision"], "plenty")
 
     def test_pulse_records_are_replayed_not_skipped(self):
         rows = rows_deep(LIVE_SETTINGS)
@@ -383,7 +504,9 @@ class ComboReplayTest(unittest.TestCase):
         equal = replay_record(rows)
         equal["combo_rows"] = rows
         unexpected = replay_record(rows)
-        unexpected["actuated"] = "exp"
+        changed = copy.deepcopy(rows)
+        changed["other"]["auto"] = "transmuter"
+        unexpected["combo_rows"] = changed
         with tempfile.TemporaryDirectory(prefix="combo-cli-") as tmp:
             good = os.path.join(tmp, "good.jsonl")
             bad = os.path.join(tmp, "bad.jsonl")
@@ -405,7 +528,9 @@ class ComboReplayTest(unittest.TestCase):
     def test_cli_prints_one_group_and_lists_records_only_verbose(self):
         rows = rows_deep(LIVE_SETTINGS)
         rec = replay_record(rows)
-        rec["actuated"] = "exp"
+        changed = copy.deepcopy(rows)
+        changed["other"]["auto"] = "transmuter"
+        rec["combo_rows"] = changed
         with tempfile.TemporaryDirectory(prefix="combo-cli-") as tmp:
             path = os.path.join(tmp, "bad.jsonl")
             settings_path = os.path.join(tmp, "settings.json")

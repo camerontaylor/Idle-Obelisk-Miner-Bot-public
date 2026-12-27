@@ -66,22 +66,28 @@ def classify(ctx, old, new, diffs):
     """Covered difference fields and the names of the predicates that fired."""
     left = set(diffs)
     hits = []
+
+    def cover(name, fields):
+        dropped = [field for field in fields if field in left]
+        if not dropped:
+            return False
+        left.difference_update(dropped)
+        hits.append(name)
+        return True
+
     destruct = ("mega", "infinity")
     if old.get("auto") in destruct and new.get("auto") in destruct:
-        left.discard("auto")
-        hits.append("naming")
+        cover("naming", ("auto",))
     old_drones, new_drones = old.get("drones"), new.get("drones")
     if (old_drones and new_drones and "frogger" in old_drones
             and tuple("veinseeker" if s == "frogger" else s for s in old_drones) == tuple(new_drones)):
-        left.discard("drones")
-        hits.append("frogger")
-    if ("drones" in left and old_drones is None and new_drones is not None
+        cover("frogger", ("drones",))
+    if (old_drones is None and new_drones is not None
             and ctx.get("exact") is True and ctx.get("applied_exact") is False):
         # The old suit rows' conditions require a known, exact auto-fire slot
         # (drones._condition_holds); the rows do not read the slot, so on an
         # exact floor their suits are used regardless (section 4 mapping).
-        left.discard("drones")
-        hits.append("unknown_slot")
+        cover("unknown_slot", ("drones",))
     if (ctx.get("claim_activity") in ("star_park", "star_follow")
             and ctx.get("row") == "other"
             and old_drones and "starburst" in old_drones
@@ -89,25 +95,24 @@ def classify(ctx, old, new, diffs):
         # While the miner moves from one star floor to the next the old star
         # flag is still set: the old suits keep Starburst, the rows use the
         # "everything else" row (plan PR 2, expected differences).
-        left.discard("drones")
-        hits.append("star_while_moving")
+        cover("star_while_moving", ("drones",))
     star_situation = (ctx.get("situation") in STAR_SITUATIONS
                       or ctx.get("claim_activity") in ("star_park", "star_follow"))
     floor = ctx.get("floor") if isinstance(ctx.get("floor"), int) else None
     if (ctx.get("preset") in PRESTIGE_FAMILY and star_situation
             and floor is not None and 19 <= floor <= 21
             and old.get("auto") == "veinmorph" and new.get("auto") == "plenty"):
-        left.discard("auto")
-        left.discard("drones")
-        hits.append("prestige_star_19_21")
-    if old.get("activity") == "vein_spend" and ctx.get("claim_activity") == "climb":
-        left.clear()
-        hits.append("vein_spend_claim")
+        cover("prestige_star_19_21", ("auto", "drones"))
+    if (old.get("activity") == "vein_spend"
+            and ctx.get("claim_activity") == "climb"
+            and old.get("auto") == "veinmorph"):
+        # Only the old Veinmorpher pick from the vein_spend activity: a
+        # destruct or off answer is another rule and must stay unexplained.
+        cover("vein_spend_claim", ("auto", "drones"))
     if (old.get("activity") == "target_farm"
             and ctx.get("claim_activity") in ("star_park", "star_follow")
             and ctx.get("row") == "star"):
-        left.clear()
-        hits.append("target_star")
+        cover("target_star", ("auto", "drones"))
     covered = []
     if not ctx.get("exact"):
         for field in ("auto", "pulse", "clicks", "drones"):
