@@ -185,7 +185,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         # A posted strategy section is ignored, not written (follow-up 3, CR F5).
         posted = self.client.post("/api/config/settings", json={
             "account": {"veins_unlocked_to": 50},
-            "strategy": {"active": "leveling", "overrides": {}}})
+            "strategy": {"active": "deep", "overrides": {}}})
         self.assertEqual(posted.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
 

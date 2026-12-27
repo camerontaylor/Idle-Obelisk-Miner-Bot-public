@@ -58,7 +58,7 @@ class Decision:
     drone_mode: object = None         # off | None (leave): the drone table
     drone_because: object = None      # the pause-mode row that decided
     suit: object = None               # the wanted suit pair, or None (no change)
-    suit_urgent: bool = False         # the golden-clear row: no hold
+    suit_urgent: bool = False         # urgent suit change: skips the failure wait
     suit_because: object = None       # the suit row that decided
     toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
     toggles_because: object = None
