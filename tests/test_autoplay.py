@@ -1193,15 +1193,34 @@ class BombFireModeTest(unittest.TestCase):
         self.assertIn("bomb_fire_mode_all", [s.get("target") for s in cherry[1]["else_steps"]])
 
 
-    def test_basic_and_mega_fire_above_excess_without_the_clear_switch(self):
-        # Owner 2026-12-15: Basic and Mega back in the rotation like Chain and
-        # Infinity, above BOMB_EXCESS without needing BOMB_EXCESS_CLEAR.
+    def _rotation_conds(self):
         from config import config_workflows as cw
         steps = cw.WORKFLOWS["bomb_rotation_fire"]["steps"]
-        conds = {s["branches"][0]["condition"]["bomb"]: s["branches"][0]["condition"]
-                 for s in steps if s["type"] == "if" and "bomb" in s["branches"][0]["condition"]}
-        for bomb in ("chain", "infinity", "basic", "mega"):
+        return {s["branches"][0]["condition"]["bomb"]: s["branches"][0]["condition"]
+                for s in steps if s["type"] == "if" and "bomb" in s["branches"][0]["condition"]}
+
+    def test_chain_and_basic_fire_above_excess_without_the_clear_switch(self):
+        # Owner 2026-12-15: Basic back in the rotation like Chain, above
+        # BOMB_EXCESS without needing BOMB_EXCESS_CLEAR. Mega and Infinity were
+        # here too until owner 2026-12-27 (see the test below).
+        conds = self._rotation_conds()
+        for bomb in ("chain", "basic"):
             self.assertEqual(conds[bomb].get("value"), "excess", bomb)
+
+    def test_mega_and_infinity_are_not_in_the_rotation(self):
+        # Owner 2026-12-27: "Please disable mega and infinity on the bomb
+        # rotation." They are still auto-fired by the floor manager from
+        # BOMB_DESTRUCT_FLOOR upward; what stops is the panel pass emptying
+        # them on every run.
+        conds = self._rotation_conds()
+        self.assertNotIn("mega", conds)
+        self.assertNotIn("infinity", conds)
+        # and no step selects their tiles any more
+        from config import config_workflows as cw
+        import json
+        blob = json.dumps(cw.WORKFLOWS["bomb_rotation_fire"])
+        self.assertNotIn("mega_bomb_tpl", blob)
+        self.assertNotIn("infinity_bomb_tpl", blob)
 
     def test_chain_fires_after_the_gem_chain(self):
         # Owner 2026-12-08: Battery first spends any free Cherry charges,

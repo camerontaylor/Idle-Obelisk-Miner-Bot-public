@@ -351,7 +351,9 @@ conditions read these values.
   from their banners. A tap on the contract floor button (`click_template`
   with `contract_floor_btn`) reads the button's floor number and notes it.
   Workflow step `floor_confirm` (`min_stale_s`) opens Floor Select only
-  when the floor has been unknown or stale that long; a resume forces one
+  when the floor has been unknown or stale that long; the `star_floor` step
+  runs the same read at once when its claim wants a move and only the exact
+  floor is missing, then decides again and moves (2026-12-27). A resume forces one
   read at once, and five consecutive failed post-resume reads log one
   `[FLOOR] WARNING` and set `state.floor_recheck_warning` for the floor
   tile's tooltip (cleared by a successful read; an unreadable panel counts
@@ -1530,7 +1532,9 @@ journal as the legacy reverse-shadow value.
   refreshes that list through `floors.refresh_sign_floors()`: while a
   `star_park`/`star_follow` claim is active, or the floor is free (`climb`,
   or no claim) and no list has been read yet, and `_sign_floors_ts` is older
-  than `SIGN_RECHECK_S` (600 s), the
+  than `SIGN_RECHECK_S` (600 s; `SIGN_RETRY_S`, 60 s, after an incomplete read:
+  a discovered star below its cap whose `zodiac.SIGHTING_FLOORS` are all
+  reached was not on the panel even after `SIGN_REREADS` more passes), the
   `star_floor` step makes one verified `_open_panel` visit, closes the panel,
   takes a fresh beliefs snapshot and decides again. A failed frame leaves the
   remembered list alone. Before any tap, the refresh checks for a fresh frame

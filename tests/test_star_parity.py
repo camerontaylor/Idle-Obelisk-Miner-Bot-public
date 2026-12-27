@@ -8,6 +8,7 @@ import numpy as np
 import config.app_state as state
 from features import (arbiter, beliefs, catcher, detect_floor, drone_pause, floors,
                       targets, workflows)
+from features import zodiac as floors_zodiac
 from features.beliefs import Belief
 from features.policy import activities
 from tests.test_policy_activities import belief, deep, make
@@ -246,6 +247,104 @@ class OnlyMaxedSignsTest(unittest.TestCase):
             self.assertFalse(workflows._star_signs_due(star, soon - 1))
         with mock.patch.object(floors, "_sign_read_max", 80):
             self.assertFalse(workflows._star_signs_due(star, soon))
+
+
+class IncompleteSignReadTest(unittest.TestCase):
+    """Live 2026-12-27: Orion, the only star below its cap, was missing from
+    three reads and the bot parked on a maxed star."""
+
+    NAMES = ("_sign_floors", "_sign_floors_ts", "_sign_looked", "_sign_names", "_sign_read_max",
+             "_sign_missing", "_max_floor", "_world1_done", "_climb_logged")
+
+    def setUp(self):
+        for name in self.NAMES:
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        floors._max_floor, floors._sign_missing = 94, False
+        floors._world1_done = floors._climb_logged = True
+        levels = {name: 50 for name in floors_zodiac.SIGNS}
+        levels["orion"] = 2
+        for patch in (mock.patch.object(floors_zodiac, "levels", return_value=levels),
+                      mock.patch.object(floors_zodiac, "maxed_signs",
+                                        return_value=frozenset(floors_zodiac.SIGNS) - {"orion"}),
+                      mock.patch.object(floors.s, "STAR_MAX_FLOOR", 78, create=True),
+                      mock.patch.object(floors, "active_priority", return_value="stars"),
+                      mock.patch.object(floors, "_open_panel", return_value=object()),
+                      mock.patch.object(floors, "_note_panel")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def _read(self, passes, econ_floor=0):
+        """`passes`: {floor: sign} per pass over the tabs, split by world.
+        Returns (floors read, tabs shown, log)."""
+        shown, logged = [], []
+        state_ = {"pass": -1}
+
+        def tab(_screen, _tap, _sleep, world):
+            state_["pass"] += world == 1
+            shown.append(world)
+            return world
+
+        def signs(world):
+            now = passes[min(state_["pass"], len(passes) - 1)]
+            low, high = {1: (1, 42), 2: (43, 72), 3: (73, 999)}[world]
+            return {f: n for f, n in now.items() if low <= f <= high}
+
+        def world_signs(screen, tap, sleep, world, names):
+            tab(screen, tap, sleep, world)
+            names.update(signs(world))
+            return sorted(signs(world))
+
+        with mock.patch.object(floors, "_show_tab", tab), \
+                mock.patch.object(floors, "settled_sign_frame", side_effect=lambda _sc, _sl, img: img), \
+                mock.patch.object(floors, "sign_floors", side_effect=lambda w: sorted(signs(w))), \
+                mock.patch.object(floors, "sign_map", side_effect=lambda w: signs(w)), \
+                mock.patch.object(floors, "_world_signs", world_signs), \
+                mock.patch("features.econ.deepest_floor", return_value=econ_floor), \
+                mock.patch.object(floors, "bot_log", lambda m, *a: logged.append(m)):
+            out, _tab = floors._read_sign_panel(None, lambda *xy: None, lambda _s: None)
+        return out, shown, logged
+
+    def test_a_restart_restores_the_deepest_floor_before_the_read(self):
+        floors._max_floor = None
+        out, shown, _log = self._read([{4: "libra", 60: "gemini", 73: "orion"}], econ_floor=94)
+        self.assertEqual((out, shown), ([4, 60, 73], [1, 2, 3]))
+        self.assertEqual(floors.star_target(), 73)
+
+    def test_a_covered_star_is_found_on_another_pass(self):
+        whole = {6: "taurus", 59: "scorpio", 67: "orion"}
+        out, shown, logged = self._read([{6: "taurus", 59: "scorpio"}, whole])
+        self.assertEqual((out, shown), ([6, 59, 67], [1, 2, 3] * 2))
+        self.assertFalse(floors.signs_incomplete())
+        self.assertTrue(any("without orion" in line and "found" in line for line in logged), logged)
+
+    def test_a_star_still_missing_is_looked_for_again_soon(self):
+        out, shown, _log = self._read([{6: "taurus", 59: "scorpio"}])
+        self.assertEqual(out, [6, 59])
+        self.assertEqual(len(shown), 3 * (1 + floors.SIGN_REREADS))      # bounded
+        self.assertTrue(floors.signs_incomplete())
+        floors._sign_floors_ts = floors._sign_looked = 1000.0
+        soon = 1000.0 + floors.SIGN_RETRY_S
+        for activity in ("star_park", "climb"):
+            decision = mock.Mock(claim={"activity": activity, "floor": 59})
+            with mock.patch.object(workflows, "_star_following_now", return_value=True):
+                self.assertTrue(workflows._star_signs_due(decision, soon), activity)
+                self.assertFalse(workflows._star_signs_due(decision, soon - 1), activity)
+
+    def test_no_extra_pass_when_the_star_need_not_show(self):
+        short = {6: "taurus", 59: "scorpio"}
+        for why, setup in (("shallow run", lambda: setattr(floors, "_max_floor", 74)),
+                           ("an unread glyph on its floor", lambda: short.update({67: None}))):
+            with self.subTest(why):
+                floors._max_floor = 94
+                setup()
+                _out, shown, _log = self._read([short])
+                self.assertEqual(shown.count(1), 1)
+        short.pop(67)
+        floors._max_floor = 94
+        with mock.patch.object(floors_zodiac, "maxed_signs", return_value=frozenset(floors_zodiac.SIGNS)):
+            self.assertEqual(self._read([short])[1].count(1), 1)
+        with mock.patch.object(floors_zodiac, "levels", return_value={}):
+            self.assertEqual(self._read([short])[1].count(1), 1)
 
 
 class StarStepRefreshTest(unittest.TestCase):
@@ -519,6 +618,94 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
         auto.assert_called_once()                     # Auto off after the move
         self.assertEqual(state.floor_claim_activity, "star_follow")
         self.assertTrue(state.floor_claim_hold)
+
+
+class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
+    """Live 2026-12-27 15:57:23-15:58:47: a claim for another floor, and the
+    tracked floor went stale before the move. The step reads the panel and
+    moves in the same pass instead of holding until the floor is known."""
+
+    test_a_resume_waits_for_the_read_then_returns_to_the_star_floor = None
+
+    def _beliefs(self, floor, exact):
+        return make(floor=floor, exact=exact, max_floor=60, target_floor=60,
+                    target_hold="upgrade_pickaxe",
+                    strategy=deep({"target_farm"}, prestige="never"))
+
+    def _pass(self, panel_floor, paused_rainbow=False):
+        """One star step with the real floor_confirm; the panel shows `panel_floor`."""
+        def read_panel(_img):
+            if panel_floor is not None:
+                detect_floor.note(panel_floor, "panel")
+            return panel_floor
+
+        def snapshot():
+            known = detect_floor.known_floor()
+            return self._beliefs(known or state.current_floor, exact=known is not None)
+
+        logs, taps = [], []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None)), \
+                mock.patch("features.beliefs.snapshot", side_effect=snapshot), \
+                mock.patch.object(arbiter, "decide", side_effect=self._decide) as decide, \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(workflows, "_star_signs_due", return_value=False), \
+                mock.patch.object(workflows, "_log_step",
+                                  side_effect=lambda msg, *a: logs.append(msg)), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
+                mock.patch.object(detect_floor, "note_panel", side_effect=read_panel), \
+                mock.patch.object(drone_pause, "_last_mode", "grainbow" if paused_rainbow else None), \
+                mock.patch.object(catcher, "rainbow_lasting",
+                                  return_value=12.0 if paused_rainbow else 0.0), \
+                mock.patch("features.metrics.record"), \
+                mock.patch("features.actuators.floor._auto"), \
+                mock.patch.object(targets, "move_to", return_value="moved to floor 60") as move:
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        return logs, opened, move, decide
+
+    def _stale(self, seconds=19.0):
+        state.current_floor = 42
+        state.current_floor_stale = True
+        state.current_floor_stale_since = time.time() - seconds
+
+    def test_a_freshly_stale_floor_is_read_and_the_move_made_in_one_pass(self):
+        self._stale()                                  # well below floor_confirm's 60 s
+        logs, opened, move, decide = self._pass(42)
+        opened.assert_called_once()
+        move.assert_called_once()
+        self.assertEqual(move.call_args[0][3], 60)
+        self.assertEqual(decide.call_count, 2)         # decided again on the read floor
+        self.assertFalse(any("guessed floor" in line for line in logs), logs)
+
+    def test_an_unreadable_panel_still_never_moves_on_a_guess(self):
+        self._stale()
+        logs, opened, move, _decide = self._pass(None)
+        opened.assert_called_once()
+        move.assert_not_called()
+        self.assertTrue(any("guessed floor" in line for line in logs), logs)
+
+    def test_a_paused_rainbow_floor_is_not_tapped(self):
+        self._stale()
+        _logs, opened, move, _decide = self._pass(42, paused_rainbow=True)
+        opened.assert_not_called()
+        move.assert_not_called()
+
+    def test_a_known_floor_needs_no_extra_read(self):
+        state.current_floor = 42
+        _logs, opened, move, decide = self._pass(42)
+        opened.assert_not_called()
+        move.assert_called_once()
+        self.assertEqual(decide.call_count, 1)
+
+    def test_a_pause_or_a_craft_trip_opens_nothing(self):
+        for name, value in (("automation_paused", True), ("smart_craft_trip", "crafting")):
+            with self.subTest(name), mock.patch.object(state, name, value, create=True):
+                self._stale()
+                _logs, opened, move, _decide = self._pass(42)
+                opened.assert_not_called()
+                move.assert_not_called()
 
 
 class _ColdStartBase:

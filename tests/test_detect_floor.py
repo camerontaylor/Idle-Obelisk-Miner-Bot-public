@@ -794,6 +794,8 @@ class FloorConfirmStepTests(Base):
         state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 10
         workflows._step_floor_confirm({"min_stale_s": 60}, {})
         self.assertEqual(self.taps, [])
+        line = workflows._log_step.call_args[0][0]
+        self.assertIn("floor 30 unconfirmed for 10s", line)     # was "floor known (30)"
 
 
 class ConditionTests(Base):

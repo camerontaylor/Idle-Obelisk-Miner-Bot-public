@@ -1176,7 +1176,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain when above the excess count (settings BOMB_EXCESS; owner 2026-12-06, after D20 since 2026-12-08), and Infinity (owner 2026-12-11), Basic and Mega (owner 2026-12-15) likewise (owner 2026-12-03: less lock time, the next run takes the rest)',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain and Basic when above the excess count (settings BOMB_EXCESS; Chain owner 2026-12-06, after D20 since 2026-12-08; Basic owner 2026-12-15) (owner 2026-12-03: less lock time, the next run takes the rest). Mega and Infinity were in the rotation from 2026-12-11 / 2026-12-15 and left it on owner 2026-12-27; the floor manager still auto-fires them from BOMB_DESTRUCT_FLOOR upward',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': False,
         'triggers': [],
@@ -1210,22 +1210,11 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'mega: above the excess count (settings BOMB_EXCESS; owner 2026-12-15: back in the rotation like Chain and Infinity, not gated by BOMB_EXCESS_CLEAR)',
-             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'mega', 'value': 'excess'}, 'steps': [
-                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Megabomb', 'template': 'bomb_interface/mega_bomb_tpl',
-                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
-                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
-                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
-                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-             ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: above the excess count (settings BOMB_EXCESS; owner 2026-12-11: back in the rotation like Chain, not gated by BOMB_EXCESS_CLEAR)',
-             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity', 'value': 'excess'}, 'steps': [
-                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
-                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
-                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
-                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
-                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-             ]}]},
+            # Mega and Infinity left the rotation (owner 2026-12-27: "disable mega
+            # and infinity on the bomb rotation"). They are still fired where the
+            # floor rules ask for them: the floor manager puts Mega/Infinity on
+            # auto-fire from BOMB_DESTRUCT_FLOOR (90) upward, so taking them out
+            # here only stops the panel pass from emptying them on every run.
             {'type': 'read_metrics', 'note': 'gems after the bombs (records gems_from_bombs)', 'kind': 'gems',
              'label': 'after_bombs'},
         ],
