@@ -170,6 +170,38 @@ them. What was learned about the tiles:
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
+- **The 15 live runs of 2026-12-27 (13:22-13:52), and what they taught.** One
+  was the approved trial (`API request from 127.0.0.1`); the other 14 were the
+  owner pressing the dashboard button. Every single run ended on `the Digsite
+  tab is not showing`, and **nine ended on their first frame** (0 taps, 1
+  frame, 0-2 s). The substantive five: 9 taps/18 s, 1/2 s, 4/18 s, 6/29 s,
+  13/97 s. Totals: 33 taps, 33 crosshairs cleared, 1 retap, 0 blacklisted.
+  - *The first frame is captured before the navigation finishes.* The session
+    asked `next_frame(last_ts=0.0)`, and `frames.wait_after` honours
+    `max_age` (1.5 s), so the loop could hand back a pre-navigation frame.
+    This, not the detector, caused the nine instant deaths. Fixed by seeding
+    `last_ts` with the arrival time.
+  - *`missed` was always a retry counter*, never "the tap landed and did
+    nothing" - the code taps the cell again (`features/arch_crosshairs.py`,
+    the `cell in tapped_at` branch). Two agents read the name and the gloss
+    rather than the branch and both reported an actuator failure that had not
+    happened. Renamed `retapped`. **The thing worth alerting on is a
+    `kept its crosshair` line**, which has never appeared.
+  - *The one retap is predictable, not a fault.* A red crosshair lives ~0.9 s,
+    the shared frame loop delivers at ~0.43 s and `CELL_COOLDOWN_S` is 0.6 s,
+    so one frame of lag reads as "still there". Cell (3,2), frames 0.875 s
+    apart, cleared on the retry. Expect a low persistent rate.
+  - *A 97-second action-lock hold was observed* on the pre-slice code:
+    `manual 'arch_crosshairs' queued - waits for 'event_collect'`, then
+    `ran after 2s wait`. The ten-minute figure was never reached live.
+- **An unproven frame is not a reason to end a session.** It authorises
+  exactly one thing: do not tap on *this* frame. The proving frame is a
+  per-tap property - every tap after a gap proves its own frame - so carrying
+  on to look at the next frame weakens nothing. Conflating "do not tap here"
+  with "abandon the session" cost nine of fifteen runs. The stopping rule is
+  now `MAX_UNPROVEN_FRAMES` (12) **consecutive** unproven frames, which is a
+  bound on an undiagnosed condition, not a cap on designed behaviour.
+
 - **Crosshair taps are free: MEASURED 2026-12-26 21:45-21:51.** The owner
   tapped crosshairs by hand on the live Digsite while `tools/digsite_record.py`
   captured read only: 782 frames over 340 s, 776 on the Digsite, 0 errors
