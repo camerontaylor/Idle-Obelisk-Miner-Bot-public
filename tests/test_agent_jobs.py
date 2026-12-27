@@ -3537,7 +3537,15 @@ class ListRestore(JobTestCase):
                 state["cancel"] = True
             return done
         game.scroll = scroll
-        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None):
+        first_taps = []
+        real_restore = aj._Run.restore_list
+
+        def restore(run, **kwargs):
+            if not first_taps:          # the taps the FIRST goto needed, before the cancel
+                first_taps.extend(game.taps)
+            return real_restore(run, **kwargs)
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": None), \
+                mock.patch.object(aj._Run, "restore_list", new=restore):
             record = self.scan(game, [
                 {"type": "goto", "page": "cards"},
                 {"type": "scroll_capture", "name": "list", "max_frames": 3},
@@ -3550,6 +3558,12 @@ class ListRestore(JobTestCase):
         self.assertEqual(record["unrestored"], ["cards"])
         self.assertTrue(any("list restore: skipped on cards after 1 drag(s) (cancelled)"
                             in line for line in self.logged), self.logged)
+        # It never reaches the Archaeology tile. The one tap after the cancel,
+        # the menu close X at (550, 1512), is the TEARDOWN's `_back_to_mine`,
+        # which every job ends with -- not the goto tapping on through. Checked
+        # by printing the tap list with and without the `check()` after the
+        # mid-job restore: identical both ways.
+        self.assertEqual(game.taps, first_taps + [(550, 1512)])
         self.assertFalse([t for t in game.taps
                           if abs(t[0] - 167) <= 45 and abs(t[1] - 700) <= 45], game.taps)
 

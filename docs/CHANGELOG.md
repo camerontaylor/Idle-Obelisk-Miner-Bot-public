@@ -42,6 +42,19 @@ Follow-up to PR #252 (merged `390475d9`). Three fixes, one commit each, all in
   page was gone. It now passes the same guard the restore uses
   (`_page_still_up`, polling `SCROLL_MARKER_S`). New JobStop message:
   `the page '<page>' closed while scrolling to the top after N drag(s)`.
+- Review of the above (coordinator): the `goto` yield hinged on comparing the
+  returned string with a copy of the message `_restore_top` formats, so a
+  reworded skip would have stopped the yield silently -- it is one
+  `SKIPPED_URGENT` constant now, and the existing urgent test fails if the two
+  ever drift. `restore_list` no longer needs `hasattr(self, "deadline")`: the
+  deadline is `float("inf")` from `_Run.__init__` until `go()` sets the job's
+  own. `_restore_leaving` checks cancellation after the restore as well as
+  before it, so a cancelled job stops in the step rather than relying on a
+  later poll; this changes no observable behaviour in the fixtures, and the
+  one tap that follows a cancel there is the teardown's own `_back_to_mine`
+  (checked by printing the tap list with and without it, identical both
+  ways) -- the assertion that it was the `goto` tapping on would have been
+  false, and the test now says where the tap comes from.
 - Docs: `docs/AGENT_JOBS_V2.md` 4.5 and 9, `docs/AGENT_JOBS.md` and
   `skills/obelisk-agent-jobs/SKILL.md`.
 - Verified: `tools/run_tests.sh tests.test_agent_jobs` (351 tests, OK).
