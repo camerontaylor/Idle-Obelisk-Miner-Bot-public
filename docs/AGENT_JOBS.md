@@ -146,8 +146,8 @@ A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
 (true, false, or null when the page has no scrollbar or no thumb was seen),
 `why` (`thumb`, `drag limit`, `not moving` or `no scrollbar`), `drags` and `thumb` (the
 thumb's top and bottom y, or null). **The result of the job itself** also has
-`restored` and `restored_on` for the list restore at the teardown (above):
-`restored` is `not needed` (no page the job dragged is still owed one), `true` (the top was confirmed), `false` (it dragged and could not confirm the top), `unconfirmed: ...` (the drags went up on a page with no scrollbar track, so the top cannot be shown either way — recorded, and deliberately NOT warned about, or the warning would fire on every job on such a page), or `skipped: ...` / `failed: ...` in words; `restored_on` is the page it was for, or null.
+`restored` and `restored_on` for the list restore (at the teardown, and before a `goto` leaves a page the job dragged) (above):
+`restored` is `not needed` (no page the job dragged is still owed one), `true` (the top was confirmed), `false` (it dragged and could not confirm the top), `unconfirmed: ...` (the drags went up on a page with no scrollbar track, so the top cannot be shown either way — recorded, and deliberately NOT warned about, or the warning would fire on every job on such a page), or `skipped: ...` / `failed: ...` in words; `restored_on` is the page the restore last tried (mid-run at a `goto` or at the teardown), or null.
 `dragged` lists the pages whose lists are still owed a restore (empty when
 nothing is), and `unrestored` is what was left of that when the job ended —
 non-empty there is what the WARNING names. The first capture of a `scroll_capture`
@@ -344,7 +344,7 @@ the job could not answer, not that the thing is absent.
 | `capture` | Fresh full-colour frame to a file. Optional `name`, and `rect` to save only that part. A part cannot be the source of a later tap: that needs a full frame |
 | `read_text` | Reads the text in `rect` of a fresh frame and saves that part as a capture. Optional `font` (`auto`, `large`, `small`) and `name`. Taps nothing, so it also works on unconfirmed pages |
 | `scroll_capture` | Scrolls to the top (confirmed with the scrollbar thumb and recorded as `from_top` on its first capture), then captures and scrolls until the list stops moving or `max_frames` (1 to 16, default 12). Its drags leave the list where it stopped, usually at the bottom, **until the job ends**: the engine drags a list a job scrolled back to its top before the job finishes (see "Scroll position" below and `restored`). Its last capture says `complete`: true only when the scan started at the top, saw the end and every pair of frames overlapped; see below |
-| `scroll_top` | Drags the list to its top and confirms it with the scrollbar thumb: the thumb top at one of the page's list tops, and one more drag that leaves both ends still. Stops the job unless the top is confirmed |
+| `scroll_top` | Drags the list to its top and confirms it with the scrollbar thumb: the thumb top at one of the page's list tops, and one more drag that leaves both ends still. Stops the job unless the top is confirmed. Checks the page is still up before every drag (the same guard the restore uses), so a page that closes mid-step fails the job with `the page '<page>' closed while scrolling to the top after N drag(s)` instead of blind-dragging |
 | `scroll_until` | Drags a list toward `bottom` or `top` until a picture condition matches or the list is seen to its end. `found`/`absent` are lists of 1 to 4 `{"capture", "rect"}` conditions, checked in the list area only; `max_drags` is 1 to 20 (default 12). Result `found` is true (goes on), false (`done`, later steps do not run) or null (`inconclusive`). A later tap's anchor uses the condition's capture and rect, not the saved name. See [`scroll_until`](#scroll_until) |
 | `call_workflow` | An existing reader only: `arch_read`, `currency_panel`, `stats_export` |
 | `wait`, `wait_stable` | The existing steps |
@@ -360,13 +360,22 @@ checks what is on the page (PR #195), and this is now paired with a restore:
 **a job that dragged a list drags it back to its top before the job ends**
 (done, inconclusive or failed), before
 the bot goes back to the mine (owner, 2026-12-27: "Restore if scrolled. Also
-fix readers."). The target is the **top**, not the offset the job found. A job
-does not need a trailing `scroll_top` of its own to leave a page clean;
-`scroll_top` is still what a bottom `scroll_until` needs, because it is what
-proves `from_end`. The restore drags only when a fresh frame confirms the page
-it scrolled is still up (its marker when it has one, else `ui_nav.where` a menu
-page; never the mine, the main menu or an unknown screen), never raises, and is
-bounded (16 drags at most, plus 30 s of its own time if the job ran out).
+fix readers."). A `goto` that leaves a page the job dragged restores that
+page first, before it clears the page and walks back to the mine, so a job
+that scrolls two pages puts both back; the restore there uses the same
+per-drag page check, keeps the job's own deadline and budget (only the drags
+run on the restore's 30 s), gives way to urgent work without dragging (the
+page stays owed), and if it fails the `goto` still happens. The teardown
+restores the page the job is on when that page is still owed one, else the
+last page it dragged. The target is the **top**, not the offset the job
+found. A job does not need a trailing `scroll_top` of its own to leave a
+page clean; `scroll_top` is still what a bottom `scroll_until` needs,
+because it is what proves `from_end`. The restore drags only when a fresh
+frame confirms the page it scrolled is still up (its marker when it has one,
+else `ui_nav.where` a menu page; never the mine, the main menu or an unknown
+screen), checked before every drag (the `scroll_top` step now uses the same
+check), never raises, and is bounded (16 drags at most, plus 30 s of its own
+time if the job ran out).
 Three outcomes drag nothing: a **cancelled** job, a job that **gave way to
 urgent work**, and urgent work that arrived during the job's **last step**
 (there is no next step to yield at, so the restore would otherwise make it
@@ -375,7 +384,7 @@ scrolled it, say so with a WARNING, and hand the restore to the rerun — the
 pending pages travel in the job record, so the rerun puts the list back even
 when it finds what it wanted without dragging.
 `restored` in the result says what happened: `not needed` (no page the job dragged is still owed one), `true` (the top was confirmed), `false` (it dragged and could not confirm the top), `unconfirmed: ...` (the drags went up on a page with no scrollbar track, so the top cannot be shown either way — recorded, and deliberately NOT warned about, or the warning would fire on every job on such a page), or `skipped: ...` / `failed: ...` in words; `restored_on` names
-the page the teardown tried and `unrestored` every page still owed one. Every restore
+the page the restore last tried and `unrestored` every page still owed one. Every restore
 that dragged leaves a `list restore:` line in the job's log, and one that was
 needed and did not succeed logs a `WARNING` line naming the page, because the
 next reader has no other way to know. `scroll_top` goes

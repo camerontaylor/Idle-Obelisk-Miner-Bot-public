@@ -457,6 +457,11 @@ or six drags and returns `at_top: null`, never true. `scroll_capture` calls the 
 function instead of its six fast drags and records `from_top` (true, false or
 null) on its first capture; it does not stop when the top is unconfirmed.
 A thumb that three drags do not move, at no known top, ends it with false.
+The `scroll_top` step checks the page before every drag, with the same guard
+as the restore (`_page_still_up`, polling `SCROLL_MARKER_S` on a miss), so a
+page that closes mid-step stops the drags instead of blind-dragging on a page
+with no marker; its JobStop is "the page '<page>' closed while scrolling to
+the top after N drag(s)" (follow-up to PR #252, 2026-12-27).
 Measured on 16 saved scans: 4 of the old six-fast-drag starts began below the
 top, and nothing said so.
 
@@ -482,6 +487,22 @@ log connects the two. Two things hold now:
   `finally`, before `_back_to_mine`, because the list page is gone once the
   mine is up. **The target is the top, not the offset the job found**: an
   exact-offset restore was offered as an option and explicitly not chosen.
+- **A `goto` restores the page it leaves (follow-up to PR #252,
+  2026-12-27).** A job that scrolls two pages must not leave the first dirty:
+  `goto` calls `restore_list` with the page it is about to leave, before it
+  clears `self.page` and walks back to the mine, when that page is still in
+  `record["dragged"]`. The teardown prefers the page the job is on when that
+  page is still owed a restore, else the last page dragged (a job that dragged
+  A and B and ended back on A used to try B, report "the job ended on 'A', not
+  'B'" and restore nothing while standing on a page it owed). `restore_list`
+  saves the job's own deadline and budget and puts them back in its `finally`:
+  its drags run on `RESTORE_TOP_S`, and a mid-job restore must not leave the
+  rest of the job on a 30 s budget. Cancellation and the deadline are checked
+  before it; urgent work is `restore_list`'s own check, which returns
+  `"skipped: urgent work is waiting"` without dragging and leaves the page
+  pending, and the `goto` then gives way (`_Yield`) instead of navigating. It
+  uses the same per-drag page guard as the teardown; a restore that fails is
+  logged and recorded and the `goto` still happens.
 - **A job that never dragged drags nothing** at the teardown, and logs nothing
   about it. `scroll_top` and `scroll_capture` clear the mark when they confirm
   the top, so a job that left the list at the top has nothing to restore.
@@ -497,7 +518,12 @@ log connects the two. Two things hold now:
   (Workshop, Prestige, Drones) is held up by `ui_nav.where` alone, and
   `_list_frame` does not re-check it, so a page that closes mid-restore was
   dragged on twice more before the blind-drag bound stopped it (review of
-  PR #252, reproduced as two drags into the mine).
+  PR #252, reproduced as two drags into the mine). The **`scroll_top` step**
+  passes the same guard (`_page_still_up`), because on a page with no marker
+  `_list_frame` checks nothing: without it the step dragged blind after the
+  page was gone. Its JobStop is "the page '<page>' closed while scrolling to
+  the top after N drag(s)" (new with the follow-up; the restore's own message
+  is unchanged).
 
   A page with **no scrollbar track** (Workshop is one) can only ever answer
   `at_top` null, so the restore records `"unconfirmed: no scrollbar"` and does
@@ -535,8 +561,9 @@ log connects the two. Two things hold now:
   recorded and deliberately NOT warned about, since Workshop has no track and
   a warning there would fire on every job and stop meaning anything), or
   `"skipped: ..."` / `"failed: ..."` in words. `record["restored_on"]` is the
-  page the teardown tried; `record["dragged"]` is what is still owed one and
-  `record["unrestored"]` what was left of it at the end. **A page is kept per
+  page the restore last tried (mid-run or the teardown); `record["dragged"]`
+  is what is still owed one and `record["unrestored"]` what was left of it at
+  the end. **A page is kept per
   page**: a job that scrolls Cards and then Archaeology must not have the
   second erase the first, so `"not needed"` means no dragged page is
   outstanding rather than "the last one is fine". A restore that dragged logs
@@ -797,15 +824,20 @@ stronger and different thing.
   list puts it back at its top before it ends, wherever it ended (done,
   inconclusive or failed; a cancelled job does not act, and a job that gave
   way to urgent work warns and leaves it to the rerun, §4.5), and the top is
-  the target (not the offset the job found). Nothing is dragged unless the
-  same page is still up, checked before **every** drag and not only the first
-  (a page with no marker is held up by `ui_nav.where` alone, and once it
-  closes the drags land on whatever replaced it) — and one missed frame is not
-  an answer: the new-floor banner covers a page marker for about a second (it
-  does on Contracts), so the check polls `SCROLL_MARKER_S` exactly as
-  `_list_frame` does, or the restore would report "page closed" on a page that
-  never closed. The restore never raises, is bounded, and is reported in
-  `restored` (§4.5);
+  the target (not the offset the job found). A `goto` that leaves a page the
+  job dragged restores that page first, before it clears the page and walks
+  back to the mine (§4.5); the teardown prefers the page the job is on when
+  that page is still owed a restore, else the last page dragged. Nothing is
+  dragged unless the same page is still up, checked before **every** drag and
+  not only the first (a page with no marker is held up by `ui_nav.where`
+  alone, and once it closes the drags land on whatever replaced it) — and one
+  missed frame is not an answer: the new-floor banner covers a page marker
+  for about a second (it does on Contracts), so the check polls
+  `SCROLL_MARKER_S` exactly as `_list_frame` does, or the restore would report
+  "page closed" on a page that never closed. The same per-drag guard holds
+  the `scroll_top` step (§4.5). The restore never raises, is bounded, and is
+  reported in `restored` (§4.5); mid-run it puts the job's own deadline and
+  budget back, and a failed restore never stops the `goto`;
 - jobs wait out an owner pause rather than interrupting it;
 - the Auto switch remains the off switch;
 - `why` required on every tap;
