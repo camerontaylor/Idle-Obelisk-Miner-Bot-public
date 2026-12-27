@@ -2,12 +2,14 @@
 """Turn the old bomb, hold and suit controls into combo rows.
 
 `docs/COMBO_ROWS_PLAN.md` section 4 has the mapping table and section 11.2
-the contract. `rows_from_legacy(settings, store, preset)` is pure: no
-settings import, no I/O and no module state. `settings` is a plain dict of
-setting name to value (missing keys read the registry default) and `store`
-is the strategy section. The rows are derived by asking the old auto-fire
-table, the hold bands and the suit protocol what they answer on each floor,
-so a change at a floor becomes a step. PR 5 can delete this module.
+the contract. `rows_from_cfg(cfg, store, preset, settings=None)` builds from
+an already-resolved legacy cfg (the `cfg` belief the old tables read);
+`rows_from_legacy(settings, store, preset)` derives that cfg from a plain
+settings dict and calls it. `settings` is a plain dict of setting name to
+value (missing keys read the registry default) and `store` is the strategy
+section. The rows are derived by asking the old auto-fire table, the hold
+bands and the suit protocol what they answer on each floor, so a change at a
+floor becomes a step. PR 5 can delete this module.
 
 The probe uses a well-stocked bomb profile: Exp, Plenty, Mega and Infinity
 are in excess; the Transmuter and Veinmorpher have charges above
@@ -155,10 +157,7 @@ def legacy_cfg(settings):
     }
 
 
-def probe_counts(settings):
-    """Well-stocked charges for the probe: resource/Exp/destructive in excess,
-    Transmuter and Veinmorpher above the available threshold."""
-    cfg = legacy_cfg(settings)
+def _probe_counts_for_cfg(cfg):
     start = max(1, _int(cfg.get("stocks_start"), 100))
     excess = max(1, _int(cfg.get("excess"), 1050))
     band = max(1, _int(cfg.get("excess_range"), 100))
@@ -173,6 +172,12 @@ def probe_counts(settings):
         "mega": excess + band,
         "infinity": excess + 2 * band,
     }
+
+
+def probe_counts(settings):
+    """Well-stocked charges for the probe: resource/Exp/destructive in excess,
+    Transmuter and Veinmorpher above the available threshold."""
+    return _probe_counts_for_cfg(legacy_cfg(settings))
 
 
 def _belief(value, exact=True):
@@ -328,21 +333,24 @@ def _row_from_arrays(auto, pulse, extra, drones):
     return combos.validate_row(base)
 
 
-def rows_from_legacy(settings, store, preset):
-    """`{row: value}` for `preset` from the old settings and strategy store.
+def rows_from_cfg(cfg, store, preset, settings=None):
+    """`{row: value}` for `preset` from a resolved legacy cfg belief.
 
-    Section 4's mapping table: the old auto-fire table supplies `auto`, the
-    hold bands `pulse`, the click settings `extra`, and the drone protocol
-    `drones`. `settings` is a plain dict (missing keys read registry defaults);
-    `store` is the strategy section with its overrides.
+    `cfg` is a complete legacy cfg (see `legacy_cfg`; the journal's `cfg`
+    belief holds it). `store` is the strategy section with its overrides.
+    `settings` supplies only the click settings, which the cfg does not hold
+    (missing keys read registry defaults).
     """
     if preset not in strategies.PRESETS:
         raise ValueError(f"unknown preset {preset!r}")
+    if not isinstance(cfg, dict):
+        cfg = {}
+    else:
+        cfg = dict(cfg)
     if not isinstance(settings, dict):
         settings = {}
     record = _record(store, preset)
-    cfg = legacy_cfg(settings)
-    counts = probe_counts(settings)
+    counts = _probe_counts_for_cfg(cfg)
     # The old account cap is carried by the setting, not by the rows; the
     # leveling preset's defaults stop at the last vein zone.
     if preset == "leveling" and cfg.get("star_max_floor") is None:
@@ -365,3 +373,16 @@ def rows_from_legacy(settings, store, preset):
                   for floor in range(1, LAST_FLOOR + 1)}
         rows[row_name] = _row_from_arrays(auto, pulse, extra, drones)
     return rows
+
+
+def rows_from_legacy(settings, store, preset):
+    """`{row: value}` for `preset` from the old settings and strategy store.
+
+    Section 4's mapping table: the old auto-fire table supplies `auto`, the
+    hold bands `pulse`, the click settings `extra`, and the drone protocol
+    `drones`. `settings` is a plain dict (missing keys read registry defaults);
+    `store` is the strategy section with its overrides.
+    """
+    if not isinstance(settings, dict):
+        settings = {}
+    return rows_from_cfg(legacy_cfg(settings), store, preset, settings=settings)

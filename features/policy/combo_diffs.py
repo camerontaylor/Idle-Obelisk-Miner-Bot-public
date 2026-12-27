@@ -31,15 +31,32 @@ def same(values):
     return len({repr(value) for value in values}) <= 1
 
 
-def guessed_covers(row, field, new):
+def guessed_covers(row, field, new, old=None, ctx=None):
     """Rule 4: a step-varying part collapses on a guessed floor."""
+    if not isinstance(row, dict):
+        return False
     values = part_values(row, field)
     if field == "auto":
-        return not same(values) and new.get("raw_auto") is None
+        if not same(values) and new.get("raw_auto") is None:
+            return True
+        # A part that is the same in every step is used even on a guess; the
+        # old table's guard 1 kept the applied bomb instead.
+        return (same(values) and old is not None and ctx is not None
+                and new.get("raw_auto") is not None
+                and old.get("auto") == ctx.get("applied")
+                and old.get("auto") != new.get("auto"))
     if field == "pulse":
-        return not same(values) and new.get("pulse") is False
+        if not same(values) and new.get("pulse") is False:
+            return True
+        # The old hold needed an exact floor; a static row pulse applies.
+        return (same(values) and old is not None
+                and old.get("pulse") is False and new.get("pulse") is True)
     if field == "clicks":
-        return not same(values) and new.get("clicks") == 0
+        if not same(values) and new.get("clicks") == 0:
+            return True
+        return (same(values) and old is not None
+                and old.get("clicks", 0) == 0 and new.get("clicks", 0) > 0
+                and new.get("pulse") is True)
     if field == "drones":
         return not same(values) and new.get("drones") is None
     return False
@@ -58,6 +75,13 @@ def classify(ctx, old, new, diffs):
             and tuple("veinseeker" if s == "frogger" else s for s in old_drones) == tuple(new_drones)):
         left.discard("drones")
         hits.append("frogger")
+    if ("drones" in left and old_drones is None and new_drones is not None
+            and ctx.get("exact") is True and ctx.get("applied_exact") is False):
+        # The old suit rows' conditions require a known, exact auto-fire slot
+        # (drones._condition_holds); the rows do not read the slot, so on an
+        # exact floor their suits are used regardless (section 4 mapping).
+        left.discard("drones")
+        hits.append("unknown_slot")
     if (ctx.get("claim_activity") in ("star_park", "star_follow")
             and ctx.get("row") == "other"
             and old_drones and "starburst" in old_drones
@@ -87,7 +111,8 @@ def classify(ctx, old, new, diffs):
     covered = []
     if not ctx.get("exact"):
         for field in ("auto", "pulse", "clicks", "drones"):
-            if field in left and guessed_covers(ctx.get("row_obj"), field, new):
+            if field in left and guessed_covers(
+                    ctx.get("row_obj"), field, new, old, ctx):
                 left.discard(field)
                 covered.append(field)
     if covered:

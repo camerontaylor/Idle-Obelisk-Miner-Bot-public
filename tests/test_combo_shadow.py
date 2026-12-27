@@ -4,6 +4,8 @@ Covers the combo_rows belief (cache, error, snapshot), Decision.combo and its
 journal, the claim memory passed by floors._decide_bomb, the shared expected
 difference classifier, and the combo replay. No ADB, no store, no bot.
 """
+import copy
+import io
 import json
 import os
 import tempfile
@@ -239,6 +241,44 @@ class ClassifierTest(unittest.TestCase):
         self.assertFalse(left)
         self.assertIn("star_while_moving", hits)
 
+    def test_a_guessed_floor_uses_a_static_pulse_and_keeps_guard_1_auto_expected(self):
+        row_obj = {"auto": "plenty", "pulse": "transmuter",
+                   "extra": {"clicks": 0}, "drones": "leave", "steps": []}
+        old = {"auto": "plenty", "pulse": False, "clicks": 0, "drones": None,
+               "applied": "plenty"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": None}
+        ctx = {"claim_activity": "target_farm", "row": "target_ore",
+               "exact": False, "row_obj": row_obj, "applied": "plenty"}
+        left, hits, covered = combo_diffs.classify(ctx, old, new, {"pulse"})
+        self.assertFalse(left)
+        self.assertIn("guessed", hits)
+        self.assertIn("pulse", covered)
+        old = {"auto": "mega", "pulse": True, "clicks": 0, "drones": None,
+               "applied": "mega"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": False,
+               "clicks": 0, "drones": None}
+        ctx = {"claim_activity": "climb", "row": "other", "exact": False,
+               "row_obj": row_obj, "applied": "mega"}
+        left, hits, covered = combo_diffs.classify(ctx, old, new, {"auto"})
+        self.assertFalse(left)
+        self.assertIn("guessed", hits)
+        self.assertIn("auto", covered)
+
+    def test_an_inexact_slot_explains_the_old_empty_suits(self):
+        old = {"auto": "plenty", "pulse": True, "clicks": 0, "drones": None,
+               "activity": "climb"}
+        new = {"auto": "plenty", "raw_auto": "plenty", "pulse": True,
+               "clicks": 0, "drones": ("elixir", "bombbear", "frogger")}
+        ctx = {"claim_activity": "climb", "row": "other", "exact": True,
+               "applied": "plenty", "applied_exact": False}
+        left, hits, _covered = combo_diffs.classify(ctx, old, new, {"drones"})
+        self.assertFalse(left)
+        self.assertIn("unknown_slot", hits)
+        ctx["applied_exact"] = True
+        left, _hits, _covered = combo_diffs.classify(ctx, old, new, {"drones"})
+        self.assertEqual(left, {"drones"})
+
 
 def replay_record(rows=None, **kw):
     from tests.test_strategy_replay import record
@@ -266,12 +306,58 @@ class ComboReplayTest(unittest.TestCase):
         self.assertEqual(out["rows_sources"], {"record": 1, "carried": 1})
         self.assertEqual(out["unexpected"], [])
 
-    def test_without_record_rows_the_settings_fallback_is_used(self):
+    def test_without_record_rows_the_record_and_settings_derive_them(self):
         rows = rows_deep(LIVE_SETTINGS)
         rec = replay_record(rows)
+        rec["beliefs"]["cfg"]["value"].update(cl.legacy_cfg(LIVE_SETTINGS))
         out = strategy_replay.replay_combos([rec], settings=LIVE_SETTINGS)
-        self.assertEqual(out["rows_sources"], {"fallback": 1})
+        self.assertEqual(out["rows_sources"], {"derived": 1})
         self.assertEqual(out["equal"], 1)
+
+    def test_derived_rows_follow_record_inputs_and_are_cached_on_them(self):
+        base = replay_record(None)
+        base["strategy"] = copy.deepcopy(base["strategy"])
+        base["strategy"]["drones"]["protocol"] = "el_bear_plus"
+        same = copy.deepcopy(base)
+        changed = copy.deepcopy(base)
+        changed["strategy"]["drones"]["protocol"] = "el_bear_void"
+        with mock.patch.object(cl, "rows_from_cfg", wraps=cl.rows_from_cfg) as rows_call:
+            out = strategy_replay.replay_combos(
+                [base, same, changed], settings=LIVE_SETTINGS)
+        self.assertEqual(out["rows_sources"], {"derived": 3})
+        self.assertEqual(rows_call.call_count, 2)
+
+    def test_derived_rows_use_the_record_cfg_not_the_settings_file(self):
+        rec = replay_record(None)
+        cfg = rec["beliefs"]["cfg"]["value"]
+        cfg["destruct_floor"] = 60
+        cfg.pop("deep_floor", None)
+        cfg["plenty_first"] = True
+        resolved = strategy_replay._rows_cfg_from_record(
+            rec, {"BOMB_DESTRUCT_FLOOR": 90})
+        self.assertEqual(resolved["destruct_floor"], 60)
+        self.assertEqual(resolved["deep_floor"], 60)
+        self.assertTrue(resolved["plenty_first"])
+        self.assertEqual(
+            strategy_replay._rows_settings_from_record(
+                rec, {"TRANSMUTE_HOLD_CLICKS": 4})["TRANSMUTE_HOLD_CLICKS"], 4)
+        rec["settings"]["TRANSMUTE_HOLD_CLICKS"] = 2
+        self.assertEqual(
+            strategy_replay._rows_settings_from_record(
+                rec, {"TRANSMUTE_HOLD_CLICKS": 4})["TRANSMUTE_HOLD_CLICKS"], 2)
+
+    def test_recorded_activity_and_claim_drive_the_vein_spend_predicate(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows)
+        rec["combo_rows"] = rows
+        rec["decision"]["bomb"] = "plenty"
+        rec["decision"]["activity"] = "vein_spend"
+        rec["decision"]["bomb_because"] = "vein spend: the Veinmorpher is in excess"
+        rec["claim"] = {"activity": "climb", "floor": "free"}
+        rec["actuated"] = "veinmorph"
+        out = strategy_replay.replay_combos([rec], settings=LIVE_SETTINGS)
+        self.assertEqual(out["expected"].get("vein_spend_claim", {}).get("count"), 1)
+        self.assertEqual(out["unexpected"], [])
 
     def test_pulse_records_are_replayed_not_skipped(self):
         rows = rows_deep(LIVE_SETTINGS)
@@ -315,6 +401,31 @@ class ComboReplayTest(unittest.TestCase):
             with mock.patch("sys.stderr"):
                 self.assertEqual(strategy_replay.main(
                     [good, "--combos", "--settings", os.path.join(tmp, "missing")]), 2)
+
+    def test_cli_prints_one_group_and_lists_records_only_verbose(self):
+        rows = rows_deep(LIVE_SETTINGS)
+        rec = replay_record(rows)
+        rec["actuated"] = "exp"
+        with tempfile.TemporaryDirectory(prefix="combo-cli-") as tmp:
+            path = os.path.join(tmp, "bad.jsonl")
+            settings_path = os.path.join(tmp, "settings.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n" + json.dumps(rec) + "\n")
+            with open(settings_path, "w", encoding="utf-8") as fh:
+                json.dump(LIVE_SETTINGS, fh)
+            with mock.patch("sys.stdout", new=io.StringIO()) as shown:
+                code = strategy_replay.main(
+                    [path, "--combos", "--settings", settings_path])
+            text = shown.getvalue()
+            self.assertEqual(code, 1)
+            self.assertIn("2x [UNEXPECTED]", text)
+            self.assertNotIn("unexpected {", text)
+            with mock.patch("sys.stdout", new=io.StringIO()) as shown:
+                code = strategy_replay.main(
+                    [path, "--combos", "--settings", settings_path, "--verbose"])
+            text = shown.getvalue()
+            self.assertEqual(code, 1)
+            self.assertEqual(text.count("unexpected {"), 2)
 
 
 if __name__ == "__main__":

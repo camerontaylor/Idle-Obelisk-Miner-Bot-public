@@ -51,6 +51,16 @@ the comparison is then two implementations of the same decision, not an
 independent one. The table includes the hold, `decision.autofire` does not, so
 a hold difference is not a table disagreement with the actuated bomb.
 
+With `--combos`, each `exp_autofire` record replays the combo rows against
+its journaled `actuated` bomb, hand pulse and suit table (or the old suit
+table with switching on). Rows journaled in the record are used as is; a
+record without them derives rows from its own cfg belief and strategy, cached
+on those inputs and the click settings. `--settings` supplies only the click
+fields a record does not hold, never its cfg or strategy. Differences are
+grouped by kind with the count, floor range, first and last time and one
+example; `--verbose` lists the individual unexpected records. Exit status is
+1 when any difference is left unexplained, 0 when all are equal or expected.
+
 Deployments changed the live bot during the journal; the 3b review names the
 windows (docs/ARCH_PHASE3B_DIFFERENCES.md).
 
@@ -386,6 +396,43 @@ def _rows_from_record(record):
     return None
 
 
+def _rows_settings_from_record(record, settings):
+    """The settings for the click fields: --settings, then the record's own."""
+    merged = dict(settings or {})
+    top = record.get("settings")
+    if isinstance(top, dict):
+        for name in ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"):
+            if name in top:
+                merged[name] = top[name]
+    return merged
+
+
+def _rows_cfg_from_record(record, settings):
+    """The legacy cfg for one record: its own cfg belief, defaults for the
+    keys the old belief did not carry, --settings only when it has no cfg."""
+    from features.policy import combos_legacy
+    belief = (record.get("beliefs") or {}).get("cfg")
+    value = belief.get("value") if isinstance(belief, dict) else None
+    if not isinstance(value, dict) or not value:
+        return combos_legacy.legacy_cfg(settings)
+    base = combos_legacy.legacy_cfg({})
+    cfg = {**base, **value}
+    if "deep_floor" not in value:
+        # config_belief gained deep_floor after the first live journal; at
+        # these records it was the destruct floor itself.
+        cfg["deep_floor"] = value.get("destruct_floor", base.get("deep_floor"))
+    return cfg
+
+
+def _rows_cache_key(cfg, store, preset, settings):
+    """A stable key for the inputs rows_from_cfg reads."""
+    from features.policy import combos_legacy
+    clicks = [combos_legacy._setting(settings, name)
+              for name in ("TRANSMUTE_HOLD_CLICKS",
+                           "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR")]
+    return json.dumps([preset, cfg, store, clicks], sort_keys=True, default=str)
+
+
 def _store_from_strategy(strategy):
     """(store section, preset) from a journaled strategy record."""
     from config import strategies
@@ -483,7 +530,11 @@ def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
     try:
         params = activities.params_from(strategy, beliefs, now=now, memory=memory)
         found = activities.claims(beliefs, params)
-        claim = found[0].to_json() if found else None
+        recomputed_claim = found[0].to_json() if found else None
+        # The claim the check actually used is journaled beside the old
+        # decision; prefer it so replay is not moved by later claim code.
+        recorded_claim = record.get("claim")
+        claim = recorded_claim if isinstance(recorded_claim, dict) else recomputed_claim
         table_facts = facts.build(beliefs, strategy, now=now, forced=forced)
         paused = bool((beliefs.get("automation_paused") and beliefs["automation_paused"].value))
         answer = combos.decide(table_facts, claim, rows, forced=forced, paused=paused)
@@ -508,15 +559,21 @@ def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
     if not diffs:
         return {"equal": True, "row": answer.row, "claim": claim, "rows_source": rows_source}
     row_obj = rows.get(answer.row) if isinstance(rows, dict) and answer.row is not None else None
+    old_activity = decision.get("activity")
+    if not isinstance(old_activity, str):
+        old_activity = table_facts.activity
     old = {"auto": old_auto, "pulse": old_pulse, "clicks": 0,
-           "drones": old_drones, "activity": table_facts.activity}
+           "drones": old_drones, "activity": old_activity,
+           "applied": table_facts.applied}
     new = {"auto": new_auto, "raw_auto": answer.auto, "pulse": new_pulse,
            "clicks": int((answer.extra or {}).get("clicks") or 0),
            "drones": new_drones}
     ctx = {"preset": preset_from_strategy(strategy),
            "situation": claim_activity,
            "floor": table_facts.floor, "exact": table_facts.floor_exact,
-           "claim_activity": claim_activity, "row": answer.row, "row_obj": row_obj}
+           "claim_activity": claim_activity, "row": answer.row, "row_obj": row_obj,
+           "applied": table_facts.applied,
+           "applied_exact": table_facts.applied_exact}
     left, hits, covered = combo_diffs.classify(ctx, old, new, diffs)
     result = {
         "equal": False,
@@ -549,27 +606,37 @@ def preset_from_strategy(strategy):
 
 
 def replay_combos(records, settings=None, examples=5):
-    """Replay the combo rows over exp_autofire records (PR 2)."""
+    """Replay the combo rows over exp_autofire records (PR 2).
+
+    Rows journaled in a record are used as is and carried until the next
+    journaled rows. Records with no journaled rows derive them from their own
+    strategy and cfg belief (`rows_from_cfg`), cached on those inputs;
+    --settings fills only the click fields the record does not hold.
+    """
     from features.policy import combos_legacy
     settings = settings if isinstance(settings, dict) else {}
     out = {"records": 0, "compared": 0, "equal": 0, "differences": 0,
            "skipped_no_strategy": 0, "errors": 0,
            "expected": {}, "unexpected": [], "unexpected_count": 0,
-           "rows_sources": {}, "examples": []}
-    carried_rows = None
+           "rows_sources": {}, "examples": [], "groups": {}}
+    journaled_rows = None
+    rows_cache = {}
     claim_memory = {}
     for record in records:
         if "claim_memory" in record:
             claim_memory = dict(record.get("claim_memory") or {})
         record_rows = _rows_from_record(record)
         if record_rows is not None:
-            carried_rows = record_rows
+            journaled_rows = record_rows
         if record.get("stage") != "exp_autofire":
             continue
         out["records"] += 1
-        rows = record_rows if record_rows is not None else carried_rows
-        source = "record" if record_rows is not None else ("carried" if rows is not None else "fallback")
-        if rows is None:
+        if record_rows is not None:
+            rows, source = record_rows, "record"
+        elif journaled_rows is not None:
+            rows, source = journaled_rows, "carried"
+        else:
+            source = "derived"
             try:
                 beliefs = _record_facts(beliefs_from(record), record)
                 strategy = _strategy(record, beliefs)
@@ -577,8 +644,14 @@ def replay_combos(records, settings=None, examples=5):
                     out["skipped_no_strategy"] += 1
                     continue
                 store, preset = _store_from_strategy(strategy)
-                rows = combos_legacy.rows_from_legacy(settings, store, preset)
-                carried_rows = rows
+                row_settings = _rows_settings_from_record(record, settings)
+                cfg = _rows_cfg_from_record(record, row_settings)
+                key = _rows_cache_key(cfg, store, preset, row_settings)
+                rows = rows_cache.get(key)
+                if rows is None:
+                    rows = combos_legacy.rows_from_cfg(
+                        cfg, store, preset, settings=row_settings)
+                    rows_cache[key] = rows
             except Exception as exc:
                 out["errors"] += 1
                 out["unexpected_count"] += 1
@@ -620,10 +693,64 @@ def replay_combos(records, settings=None, examples=5):
             for name in result.get("hits") or ():
                 group = out["expected"].setdefault(name, {"count": 0, "first": record.get("time")})
                 group["count"] += 1
+        _add_replay_group(out, record, result)
         if len(out["examples"]) < examples:
             out["examples"].append({"time": record.get("time"), **result})
     out["unexpected_count"] = len(out["unexpected"])
     return out
+
+
+def _format_diff_value(value):
+    if isinstance(value, (list, tuple)):
+        return "(" + ", ".join(str(item) for item in value) + ")" if value else "()"
+    return json.dumps(value, default=str)
+
+
+def _add_replay_group(out, record, result):
+    """Add one differing record to the by-kind summary with one example."""
+    diffs = result.get("diffs") or {}
+    kind = "; ".join(
+        f"{name}: {_format_diff_value(pair['actuated'])} -> "
+        f"{_format_diff_value(pair['combo'])}"
+        for name, pair in sorted(diffs.items()))
+    hits = list(result.get("hits") or ())
+    expected = not result.get("left")
+    if hits:
+        kind += " [" + ", ".join(hits) + "]"
+    group = out["groups"].get(kind)
+    floor = result.get("floor")
+    if group is None:
+        group = {
+            "kind": kind,
+            "expected": expected,
+            "predicates": hits,
+            "count": 0,
+            "first": record.get("time"),
+            "last": record.get("time"),
+            "floor_min": floor,
+            "floor_max": floor,
+            "example": {
+                "time": record.get("time"),
+                "floor": floor,
+                "exact": result.get("exact"),
+                "row": result.get("row"),
+                "claim": ((result.get("claim") or {}).get("activity")
+                          if isinstance(result.get("claim"), dict) else None),
+                "rows_source": result.get("rows_source"),
+                "diffs": diffs,
+                "combo_why": result.get("combo_why"),
+                "actuated_why": result.get("actuated_why"),
+            },
+        }
+        out["groups"][kind] = group
+    group["count"] += 1
+    group["last"] = record.get("time")
+    if isinstance(floor, int):
+        if not isinstance(group["floor_min"], int) or floor < group["floor_min"]:
+            group["floor_min"] = floor
+        if not isinstance(group["floor_max"], int) or floor > group["floor_max"]:
+            group["floor_max"] = floor
+
 
 
 def replay(records, examples=5):
@@ -705,15 +832,47 @@ def replay(records, examples=5):
     return out
 
 
+def _print_combo_groups(out, verbose=False):
+    groups = sorted(out.get("groups", {}).items(),
+                    key=lambda kv: (-kv[1]["count"], kv[0]))
+    if groups:
+        print("  differences by kind:")
+    for kind, group in groups:
+        floor_min, floor_max = group.get("floor_min"), group.get("floor_max")
+        if isinstance(floor_min, int) and isinstance(floor_max, int):
+            floors = str(floor_min) if floor_min == floor_max else f"{floor_min}-{floor_max}"
+        else:
+            floors = "?"
+        label = "expected" if group.get("expected") else "UNEXPECTED"
+        print(f"    {group['count']}x [{label}] {kind} "
+              f"(floors {floors}; first {group['first']}; last {group['last']})")
+        ex = group.get("example") or {}
+        print(f"      example {ex.get('time')} floor {ex.get('floor')} "
+              f"exact={ex.get('exact')} row={ex.get('row')} "
+              f"claim={ex.get('claim')} rows={ex.get('rows_source')}")
+        print(f"        combo: {ex.get('combo_why')}")
+        why = ex.get("actuated_why") or {}
+        print("        actuated: "
+              f"bomb={why.get('bomb')}; "
+              f"hand={json.dumps(why.get('hand'), default=str)}; "
+              f"suits={why.get('suits')}; "
+              f"claim={why.get('claim')}")
+    if verbose:
+        for item in out.get("unexpected") or ():
+            print("  unexpected " + json.dumps(item, default=str))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("paths", nargs="*", default=[str(DEFAULT)])
     ap.add_argument("--examples", type=int, default=5)
+    ap.add_argument("--verbose", action="store_true",
+                    help="with --combos, list every unexpected record")
     ap.add_argument("--json", action="store_true", help="print the result as one JSON object")
     ap.add_argument("--combos", action="store_true",
                     help="replay the combo rows against the actuated bomb, pulse and suits")
     ap.add_argument("--settings", metavar="FILE",
-                    help="user_settings.json-shaped file for the combo rows fallback")
+                    help="user_settings.json-shaped file for the combo click fields")
     args = ap.parse_args(argv)
     paths = args.paths or [str(DEFAULT)]
     opened = []
@@ -738,10 +897,7 @@ def main(argv=None):
                   f"no strategy: {out['skipped_no_strategy']}; errors: {out['errors']})")
             print("  rows sources: " + ", ".join(
                 f"{key}={value}" for key, value in sorted(out["rows_sources"].items())))
-            for name, group in sorted(out["expected"].items()):
-                print(f"  expected {name}: {group['count']} (first {group['first']})")
-            for item in out["unexpected"]:
-                print("  unexpected " + json.dumps(item, default=str))
+            _print_combo_groups(out, verbose=args.verbose)
         return 1 if out["unexpected"] else 0
     out = replay(records, examples=args.examples)
     if args.json:
