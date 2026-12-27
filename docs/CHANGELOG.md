@@ -11,6 +11,54 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 1 review fixes: a collection naming the removed workflow loads, copy and docs tell the truth
+
+- Problem (independent check of PR #245): a saved workflow with a
+  `call_workflow` or `trigger_workflow` step that names `grainbow_fire` failed
+  validation (`unknown workflow`), so the loader fell back to the built-in
+  defaults and the owner lost every edit in `user_workflows.json`. Hint and
+  label texts, and some docs, still described the removed hunt, the farm pulse
+  and the golden clear as current; `tools/arbiter_journal.py --ready` still
+  asked for a Grainbow event that can never come again.
+- Change (migration, commit `config/workflows`): `_drop_retired_steps` also
+  drops a `call_workflow` / `trigger_workflow` step whose target is in
+  `RETIRED_WORKFLOWS` (`grainbow_fire`), at any depth (through `if` branches
+  and `else_steps`) and when disabled; the rest of the collection loads, with
+  one warning per workflow. Ruled out, no code needed: triggers hold a watcher
+  name or `every_s`, conditions hold a leaf kind (`CONDITION_LEAF_KINDS`),
+  `order` is a number, and a `temp/workflow_auto.json` entry for a removed slug
+  is inert (`features/workflows.py` reads that map only by the slug of a
+  workflow it has).
+- Change (copy): `config/registry.py` hints for `EXP_BUFF_AUTOFIRE`,
+  `STAR_EXP_MIN_FLOOR` (now marked not in use: nothing reads it since the star
+  hunting rule went), `MINE_HOLDS`, `MINE_HOLDS_MIN_FLOOR`, `TRANSMUTE_HOLD`
+  (also dropped the retired `long` mode) and `_BOMB_NOTE`;
+  `config/strategies.py` `drones.switching` and the `el_bear_plus` note no
+  longer mention a golden clear.
+- Change (docs): `PROJECT_CONTEXT.md` presets list without `farm`, activity
+  order without `rainbow` (eight, not nine), the suit rows without the
+  golden-clear row, the drone guards (`switching` off, guessed floor, no rows)
+  and the `urgent` note; `INVERTED_HOLD.md` gets one banner at the top saying
+  the Grainbow mentions are historical; `DEVELOPMENT_NOTES.md` puts the four
+  remaining present-tense claims in the past tense and keeps the measured
+  facts.
+- Change (tool): `tools/arbiter_journal.py --ready` no longer lists a Grainbow
+  event (`EVENTS`, `LOG_EVENTS`, `journal_events`); an old record's `rainbow`
+  claim and old `[GRAINBOW]` log lines still read without error.
+- Change (comments only in `features/`): `arbiter.py` `suit_urgent`,
+  `drone_suits.py` module docstring and `settle` docstring;
+  `config/config_workflows.py` `floor_confirm` note. The `urgent` argument and
+  `suit_urgent` stay for the other branch.
+- Verified: `test_config_safety` (25 OK, including a new collection with
+  owner edits, a disabled call and calls inside `if` branches and `else_steps`),
+  `test_registry`, `test_workflow_safety` and `test_workflow_engine` with
+  `PYTHONPATH=tests`, `test_settings_migration`, `test_strategy_api`,
+  `test_strategy_store`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_policy_journal`, `test_star_parity`, `test_drone_pause` and
+  `test_veinmorph`, 384 tests in three parallel runs, all OK.
+- Not verified: the live bot's own `user_workflows.json` (not in git); no
+  restart or deploy from this branch.
+
 ### Grainbow hunting, the farm pulse and the rainbow hold are gone from the runtime (PR 1, runtime side)
 
 - Problem: the other half of the PR 1 entry below. The policy side already
