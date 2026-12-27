@@ -132,6 +132,8 @@ ALL = (
                ("Resinite", "Impactium", "Tricerastone"), cap=33),
     _permanent("workshop_w3_pickaxe_damage", "Workshop W3 Pickaxe Damage", "workshop", "workshop_w3_pickaxe_damage",
                ("Arcusite", "Phalanxite", "Guardium"), cap=33),
+    _permanent("workshop_w3_turns_ores_gold", "Workshop W3 Turns Ores Gold", "workshop",
+               "workshop_w3_turns_ores_gold", ("Telophite", "Steamstone", "Equinine"), cap=35),
     _permanent("workshop_w3_hamburger_bonus", "Workshop W3 Hamburger Bonus", "workshop",
                "workshop_w3_hamburger_bonus", ("Dynamite", "Manhattite", "Vaporium"), cap=35),
     _permanent("workshop_w3_plenty_bomb_multi", "Workshop W3 Plenty Bomb Multi", "workshop",

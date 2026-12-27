@@ -76,7 +76,8 @@ DEFAULT_TARGETS = [
     {"upgrade": "workshop_w3_bomb_damage", "level": 28, "take_turns": 5},
     {"upgrade": "workshop_w3_morph_chance", "level": 33, "take_turns": 5},
     {"upgrade": "workshop_w3_pickaxe_damage", "level": 33, "take_turns": 5},
-    # Their last bars drop from floors 97 and 101: skipped until those are open.
+    # Their last bars drop from floors 89, 97 and 101: skipped until those are open.
+    {"upgrade": "workshop_w3_turns_ores_gold", "level": 35, "take_turns": 5, "skip_if_floor_locked": True},
     {"upgrade": "workshop_w3_hamburger_bonus", "level": 35, "take_turns": 5, "skip_if_floor_locked": True},
     {"upgrade": "workshop_w3_plenty_bomb_multi", "level": 35, "take_turns": 5, "skip_if_floor_locked": True},
     {"upgrade": "platinize_statues", "level": 9},
