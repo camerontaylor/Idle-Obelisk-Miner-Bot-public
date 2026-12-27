@@ -1,4 +1,4 @@
-"""The nine activities and their claim memory (phase 4a, design section 6).
+"""The eight activities and their claim memory (phase 4a, design section 6).
 
 Pure unit tests: no settings store, no ADB, no game. `tests/test_policy_facts.py`
 covers the facts; this file pins each activity, the owner's priorities and the
@@ -16,7 +16,7 @@ from features.policy import strategy as ps
 NOW = 1000.0
 CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
        "star_max_floor": 60, "star_prefer": None, "star_zone": None,
-       "resource_bombs": True, "resource_min": None, "grainbow_max_floor": 30,
+       "resource_bombs": True, "resource_min": None,
        "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
        "transmute_hold": "off", "transmute_hold_force": "off", "exp_buff_autofire": True,
        "deepest_floor": 40, "star_exp_min_floor": 25, "veinmorph_min_floor": 0,
@@ -48,11 +48,11 @@ def make(floor=30, exact=True, applied="plenty", strategy=None, cfg=None,
         "target_hold": belief(""), "target_floor": belief(None),
         "target_veins": belief(""), "target_ore": belief(False),
         "target_armed": belief(""), "saving": belief(""),
-        "delve_live": belief(False), "grainbow_release_until": belief(0.0),
+        "delve_live": belief(False),
         "floor_hold_until": belief(0.0), "exp_buff": belief(False),
         "star_buff": belief(False), "prestige_running": belief(False),
         "max_floor": belief(kw.pop("max_floor", 40)), "world1_done": belief(True),
-        "drone_mode": belief(None), "rainbow_lasting_s": belief(0.0),
+        "drone_mode": belief(None),
         "star_floors": belief(tuple(star_floors)),
         "cfg": belief({**CFG, **(cfg or {})}),
         "strategy": belief((strategy or deep()).as_dict()),
@@ -84,31 +84,6 @@ class PrestigeActivityTest(unittest.TestCase):
         c = called("prestige", b)
         self.assertEqual((c.activity, c.floor), ("prestige", activities.HOLD))
         self.assertEqual(claim(b).activity, "prestige")
-
-
-class RainbowActivityTest(unittest.TestCase):
-    def test_a_paused_rainbow_floor_holds_with_the_grainbow_deadline(self):
-        b = make(strategy=deep({"rainbow"}))
-        b["drone_mode"] = belief("grainbow")
-        b["rainbow_lasting_s"] = belief(30.0)
-        c = called("rainbow", b)
-        self.assertEqual((c.activity, c.floor), ("rainbow", activities.HOLD))
-        self.assertEqual(c.expires, NOW - 30.0 + activities.GRAINBOW_HOLD_S)
-
-    def test_no_rainbow_claim_without_the_pause_mode(self):
-        b = make()
-        b["rainbow_lasting_s"] = belief(30.0)
-        self.assertIsNone(called("rainbow", b))
-
-    def test_target_farm_outranks_rainbow(self):
-        # Review follow-up 1 (B1): the proposal and arbiter.priority() keep
-        # target above Grainbow; only the star buff moved above target.
-        b = make(strategy=deep({"target_farm", "rainbow"}))
-        b["target_hold"] = belief("Jungle")
-        b["target_floor"] = belief(18)
-        b["drone_mode"] = belief("grainbow")
-        b["rainbow_lasting_s"] = belief(30.0)
-        self.assertEqual(claim(b).activity, "target_farm")
 
 
 class StarParkOutranksTargetTest(unittest.TestCase):
@@ -538,8 +513,9 @@ class OrderAndPurityTest(unittest.TestCase):
         self.assertEqual((c.activity, c.floor), ("climb", activities.FREE))
 
     def test_the_fixed_order(self):
+        # Grainbow hunting (`rainbow`) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
         self.assertEqual(activities.ACTIVITY_ORDER,
-                         ("prestige", "star_park", "target_farm", "rainbow",
+                         ("prestige", "star_park", "target_farm",
                           "vein_spend", "star_follow", "delve", "hold", "climb"))
 
     def test_the_shadow_never_moves_the_live_latches_or_flags(self):
@@ -589,7 +565,7 @@ class PlatinizePresetTest(unittest.TestCase):
         self.assertTrue(flat["activities.target_farm"])
         self.assertFalse(flat["activities.hold"])
         self.assertFalse(flat["activities.delve"])
-        self.assertFalse(flat["activities.rainbow"])
+        self.assertNotIn("activities.rainbow", flat)
 
     def test_the_bomb_order_is_veinmorpher_then_resources_without_exp(self):
         order = strategies.bomb_entries(strategies.preset("platinize")["bombs.order"])

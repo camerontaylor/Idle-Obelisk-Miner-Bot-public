@@ -9,7 +9,7 @@ get_cached_screen the current one) and an input sink in core/tapper (tap,
 send_input, path and passive_tap record and never reach ADB), points
 settings.TEMP_DIR at a scratch directory, replaces time.time with a virtual
 clock, and offers screen/tap/sleep/log/hold callables for functions that take
-them (features/floors.grainbow_mark, manage_autofire, targets.tick ...).
+them (features/floors.manage_autofire, features/targets.tick ...).
 
 Virtual clock: sleep() advances it. Frames from a bundle carry their capture
 time: a screen() returns the newest unserved frame captured by "now" (frames

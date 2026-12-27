@@ -124,8 +124,9 @@ class ArbiterTest(unittest.TestCase):
         self.assertEqual(run(vein(make(floor=45, exp=50), 120)).bomb, "exp")
         self.assertEqual(run(vein(make(floor=45, exp=0, applied="veinmorph"), 1)).bomb, "veinmorph")
 
-    def test_ahead_of_grainbow_hunting_not_of_target_farming(self):
-        d = run(vein(make(floor=25, exp=50, transmuter=1200, wf={"grainbow_fire": True}), 1740))
+    def test_ahead_of_target_farming(self):
+        # Grainbow hunting, the old competitor here, is gone (PR 1).
+        d = run(vein(make(floor=25, exp=50, transmuter=1200), 1740))
         self.assertEqual(d.bomb, "veinmorph")
         d = run(vein(make(floor=30, exp=50, transmuter=500, target_floor=30, target_hold="x"), 1740))
         self.assertNotEqual(d.bomb, "veinmorph")
@@ -745,10 +746,10 @@ class ExpBuffTest(unittest.TestCase):
     """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
 
-    def fire(self, want="veinmorph", exp=500, applied=None, farming=None, hunting=False, floor=40,
+    def fire(self, want="veinmorph", exp=500, applied=None, farming=None, floor=40,
              prestige=True, active=True, min_floor=0):
         return bp.exp_buff_fire(want, active=active, exp_count=exp, applied=applied, ex=2000, ex_range=100,
-                                farming=farming, hunting=hunting, floor=floor, destruct_floor=60,
+                                farming=farming, floor=floor, destruct_floor=60,
                                 prestige=prestige, min_floor=min_floor)
 
     def test_a_preset_minimum_blocks_the_buff_on_an_unknown_floor(self):
@@ -770,9 +771,10 @@ class ExpBuffTest(unittest.TestCase):
 
     def test_exceptions(self):
         self.assertEqual(self.fire(active=False)[0], "veinmorph")
+        # The Grainbow hunting exception went (PR 1 of docs/COMBO_ROWS_PLAN.md):
+        # a cheap floor no longer keeps its choice.
+        self.assertEqual(self.fire("transmuter", floor=20)[0], "exp")
         self.assertEqual(self.fire("transmuter", farming=17)[0], "transmuter")      # target farming
-        self.assertEqual(self.fire("transmuter", hunting=True)[0], "transmuter")    # Grainbow hunting
-        self.assertEqual(self.fire("off", hunting=None)[0], "off")                   # hunting unknown
 
     def test_destructive_floor(self):
         # prestige runs: XP is the goal, fires past BOMB_DESTRUCT_FLOOR and on a guessed floor
@@ -821,7 +823,6 @@ class ExpBuffTest(unittest.TestCase):
         b = make(floor=65, exp=600, mega=300, infinity=200, wf={"auto_prestige": True})
         b["exp_buff"] = buff
         self.assertEqual(run(b).bomb, "exp")                          # prestige run
-        b = make(floor=20, exp=600, transmuter=1500, wf={"grainbow_fire": True},
-                 cfg={"resource_min": "excess"})
+        b = make(floor=20, exp=600, transmuter=1500, cfg={"resource_min": "excess"})
         b["exp_buff"] = buff
-        self.assertNotEqual(run(b).bomb, "exp")                      # Grainbow hunting (floor <= 30)
+        self.assertEqual(run(b).bomb, "exp")                          # no Grainbow hunting exception (PR 1)

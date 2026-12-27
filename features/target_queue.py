@@ -189,7 +189,7 @@ def workflows_running_it():
     The toggle read here is the runtime mirror, which is what the owner's
     dashboard switch writes and what `workflows._saved_target_enabled` has
     always read. It is deliberately not the strategy store, although the
-    scheduler reads the store for the six `POLICY_SWITCHES` and
+    scheduler reads the store for the five `POLICY_SWITCHES` and
     `target_upgrade` is one of them (`activities.target_farm`). The two can
     diverge after a store edit the mirror has not received, but `activities`
     does not carry `target_farm` by default, so answering from the store

@@ -28,7 +28,7 @@ def obs(**kw):
     floor 59, Plenty applied and available, the Transmuter in excess."""
     base = dict(floor=59, exact=59, exp=600, applied="plenty",
                 early={"plenty": 618, "transmuter": 2789}, vein=0, destruct={},
-                world1_done=True, hunting=False,      # the Grainbow workflow is off
+                world1_done=True,      # the Grainbow workflow is off
                 tiers=((0, 38), (300, 19), (900, 0)),
                 resource_min=1050, ex=1050, ex_range=100, strategy=deep())
     base.update(kw)
@@ -120,16 +120,6 @@ class ReverseShadowTest(unittest.TestCase):
         self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, resource_bombs=False),
                                                        floor=45, exact=45)))
 
-    def test_the_star_floor_exp_keeps_the_live_exp_min_floor_gate(self):
-        """`floors.star_exp` (the live wrapper) returns False below
-        EXP_MIN_FLOOR, so a Grainbow run puts its own bomb back instead of
-        Exp; the shadow mirrors that."""
-        star = dict(floor=27, exact=27, exp=5000, exp_mem=5000, applied="off",
-                    parked=True, hunting=True, exp_min_floor=60, star_exp_min_floor=1,
-                    early={"plenty": 0, "transmuter": 2500})
-        self.assertEqual(legacy.decide(obs(**star))[0], "transmuter")
-        self.assertEqual(legacy.decide(obs(**dict(star, exp_min_floor=0)))[0], "exp")
-
     def test_the_transmute_hold_puts_plenty_on_auto_fire(self):
         bomb, reasons = legacy.decide(obs(floor=30, exact=30, hold_on=True,
                                           early={"plenty": 300, "transmuter": 400}))
@@ -149,21 +139,12 @@ class ReverseShadowTest(unittest.TestCase):
         self.assertNotEqual(bomb, "exp")
         self.assertTrue(any("Exp Gain" in r for r in reasons), reasons)
 
-    def test_a_farm_target_fires_its_own_bomb_and_pulses(self):
+    def test_a_farm_target_fires_its_own_bomb(self):
         bomb, _reasons = legacy.decide(obs(farming=62, target_ore=True,
                                            early={"plenty": 1200, "transmuter": 400}))
         self.assertEqual(bomb, "plenty")
-        self.assertEqual(legacy.decide(obs(farming=62, farm_pulse=True))[0], "pulse")
         # a vein farm is not a pulse: the Veinmorpher fires on auto-fire
-        self.assertEqual(legacy.decide(obs(farming=62, vein_farm=True, vein=1600,
-                                           farm_pulse=True))[0], "veinmorph")
-
-    def test_hunting_turns_auto_fire_off_or_keeps_the_transmuter_in_excess(self):
-        self.assertEqual(legacy.decide(obs(floor=20, exact=20, hunting=True,
-                                           early={"plenty": 300, "transmuter": 1200}))[0],
-                         "transmuter")
-        self.assertEqual(legacy.decide(obs(floor=20, exact=20, hunting=True,
-                                           early={"plenty": 300, "transmuter": 100}))[0], "off")
+        self.assertEqual(legacy.decide(obs(farming=62, vein_farm=True, vein=1600))[0], "veinmorph")
 
     def test_a_prestige_run_keeps_the_exp_bomb_first(self):
         # prestige.bombs.exp.first: the destruct floor does not apply to Exp.

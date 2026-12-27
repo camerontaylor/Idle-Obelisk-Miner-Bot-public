@@ -26,8 +26,8 @@ Journals: shadow_check() (after the exp_autofire step) and shadow_star()
 (after the star_floor step) append every check to temp/decisions.jsonl
 (rotated). In the first case the record is the decision manage_autofire
 actuated ("mode": "cutover") with `differs` naming any place where the
-observation trace disagrees; when the step did not decide (the farm pulse or
-a table error) the record is a fresh decision ("mode": "shadow"). Neither
+observation trace disagrees; when the step did not decide (a table error)
+the record is a fresh decision ("mode": "shadow"). Neither
 path taps, and a changed set of differences is logged once as
 "[ARBITER] decision differs: ...".
 """
@@ -43,11 +43,6 @@ from features.policy import autofire, chain, drones, facts, mine_holds
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 
-# A paused rainbow floor keeps the pause mode on this long after the rainbow
-# started (the old "grainbow" intent's deadline: floors.GRAINBOW_MAX_S 60 s run
-# plus the queue to start it). Past it the drone table's answer stands.
-GRAINBOW_HOLD_S = 120.0
-
 
 @dataclass
 class Decision:
@@ -59,10 +54,10 @@ class Decision:
                                       # {"bomb": ..., "style": "hold"|"press"} or None
     chain: object = None              # running | paused | None (leave): the Chain table's answer
     chain_because: object = None      # the Chain row and guard that decided
-    drone_mode: object = None         # off | grainbow | rainbow | None (leave): the drone table
+    drone_mode: object = None         # off | None (leave): the drone table
     drone_because: object = None      # the pause-mode row that decided
     suit: object = None               # the wanted suit pair, or None (no change)
-    suit_urgent: bool = False         # the golden-clear row: no hold
+    suit_urgent: bool = False         # urgent suit change: skips the failure wait
     suit_because: object = None       # the suit row that decided
     toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
     toggles_because: object = None
@@ -100,25 +95,10 @@ def _same_slot(want, applied):
     return want == applied or (want == "early" and applied in EARLY)
 
 
-def _strategy_modes(beliefs):
-    """The mode fields decide() needs, from the `strategy` belief (phase 1).
-    A missing or malformed record reads as no activity and no floor limit
-    (missing means never, plan section 2.2)."""
-    record = _v(beliefs, "strategy")
-    if not isinstance(record, dict):
-        record = {}
-    activities = set(record.get("activities") or [])
-    exp = (record.get("bombs") or {}).get("exp") or {}
-    return {"rainbow": "rainbow" in activities,
-            "exp_min_floor": int(exp.get("min_floor") or 0)}
-
-
 def decide(beliefs, now, claim_memory=None):
     """The whole policy for one check. Pure: reads only its arguments."""
     d = Decision()
     why = d.because
-    st = _strategy_modes(beliefs)
-    cfg = beliefs["cfg"].value
     fb, gb = beliefs.get("floor"), beliefs.get("floor_guess")
     exact = bool(fb and fb.exact and fb.value is not None)
     floor = fb.value if exact else (gb.value if gb else None)
@@ -131,12 +111,6 @@ def decide(beliefs, now, claim_memory=None):
         why.append("floor unknown: only safer actions")
 
     # ---- auto-fire, Chain, drone pause
-    # A paused rainbow floor the bot is handling keeps the pause mode on (the
-    # old intents_from "grainbow" intent: a mode and a running rainbow), for
-    # the 120 s the old intent carried (GRAINBOW_HOLD_S).
-    rainbow_s = float(_v(beliefs, "rainbow_lasting_s", 0.0) or 0.0)
-    rainbow_held = _v(beliefs, "drone_mode") not in (None, "off") \
-        and 0 < rainbow_s < GRAINBOW_HOLD_S
     applied_b = beliefs.get("applied")
     applied = applied_b.value if applied_b else None
     memory = _v(beliefs, "applied_memory")
@@ -153,16 +127,8 @@ def decide(beliefs, now, claim_memory=None):
            and not beliefs[f"bombs.{n}"].exact]
     if old:
         why.append(f"bomb counts {', '.join(old)} too old: unknown")
-    f = floor if exact else None
     if not exact and floor is not None:
         why.append(f"guessed floor {floor} treated as unknown: no Exp tier, destructive or Chain change")
-    grainbow_on = st["rainbow"]
-    released = now < float(_v(beliefs, "grainbow_release_until", 0.0) or 0.0)
-    hunt = bp.hunting(grainbow_on, released, f, cfg["grainbow_max_floor"])
-    if grainbow_on:
-        why.append("Grainbow hunting: " + {True: f"yes (floor <= {cfg['grainbow_max_floor']})",
-                                            False: "no (deeper floor or released)",
-                                            None: "unknown (floor guessed): keep"}[hunt])
     # Phase 4c tables: Chain, the pause mode, the suits, the fixed toggles
     # and the mine-hold field, on the same beliefs. A malformed strategy or
     # belief must degrade to "no table answer", never raise.
@@ -170,9 +136,6 @@ def decide(beliefs, now, claim_memory=None):
         table_facts = facts.build(beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
         d.chain, d.chain_because = chain.decide(table_facts)
         d.drone_mode, d.drone_because = drones.pause_mode(table_facts)
-        if d.drone_mode == "off" and rainbow_held:
-            d.drone_mode = None
-            d.drone_because = "a paused rainbow floor is being handled: pause mode kept"
         d.suit, d.suit_urgent, d.suit_because = drones.suit(table_facts)
         d.toggles, d.toggles_because = drones.fixed_toggles(table_facts)
         d.right_toggle, d.right_because = drones.right_toggle(table_facts)
@@ -194,9 +157,8 @@ def decide(beliefs, now, claim_memory=None):
     # beliefs. A table error is journaled and leaves the bomb undecided (the
     # slot keeps what is firing), never raised.
     try:
-        # `table_facts`, not `f`: `f` above is the read floor (None on a
-        # guess), and rebinding it here read as a floor that is really a
-        # `Facts` record (review nit under B8).
+        # `table_facts`, not the read floor above: rebinding it here read as
+        # a floor that is really a `Facts` record (review nit under B8).
         (bomb, why_bomb), table_facts = autofire.judge(
             beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
         d.bomb, d.bomb_because, d.activity = bomb, why_bomb, table_facts.activity
@@ -204,12 +166,12 @@ def decide(beliefs, now, claim_memory=None):
         why.append(f"bomb table: {why_bomb}")
         if d.hand:
             why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
-        if d.hand and d.hand.get("style") == "press" and hunt is False and d.chain != "paused":
+        if d.hand and d.hand.get("style") == "press" and d.chain != "paused":
             # docs/INVERTED_HOLD.md 6: on an inverted-hold floor the pressed
             # bomb is the only clear; the Chain bomb would clear on its own.
-            # Grainbow hunting wins (no hand while hunting); this beats the
-            # deferred no-upgrades challenge (coordinator 2026-12-12); the
-            # prestige's forced bomb names no hand, so the normal rule stays.
+            # This beats the deferred no-upgrades challenge (coordinator
+            # 2026-12-12); the prestige's forced bomb names no hand, so the
+            # normal rule stays.
             d.chain = "paused"
             why.append("Chain paused (transmute+pulse: the hand bomb clears)")
     except Exception as exc:
@@ -439,8 +401,8 @@ def _last_diffs_prev_note(prev):
 
 def shadow_check(pre, step=None, result="", log=None, now=None):
     """After the exp_autofire step: journal the decision manage_autofire
-    actuated (mode "cutover"); when the step did not decide (the farm pulse or
-    a table error), decide on the beliefs that step saw and journal that
+    actuated (mode "cutover"); when the step did not decide (a table error),
+    decide on the beliefs that step saw and journal that
     (mode "shadow"). Never raises, never taps."""
     try:
         from features import beliefs as bl, floors

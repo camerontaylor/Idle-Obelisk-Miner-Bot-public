@@ -610,7 +610,7 @@ stream slowly leaves it to gRPC flow control and the emulator's reactor
   to clear a floor, and clicks land before the bombs, so a floor cleared by
   clicks loses the bomb effects (ore / bars, veins, Exp). Background mine holds
   (MINE_HOLDS) are therefore off while bomb effects matter; the Grainbow run's
-  holds come after its bombs. Use clicks where effects don't matter (early
+  holds came after its bombs. Use clicks where effects don't matter (early
   floors of happy-bot runs). A finer click strategy is open.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
@@ -775,8 +775,8 @@ analysis by the phase-calibration agent, not an owner observation.
   `TRANSMUTE_HOLD` on, `bomb_policy.transmute_hold_pick` turns a policy pick
   of "early", Plenty or the Transmuter into Plenty on auto-fire, applied in
   `floors.manage_autofire` after every other rule and before the 3x
-  Experience buff and the prestige's forced bomb. Not while Grainbow hunts or
-  may hunt (its own Transmuter rule), not when either stock is empty or
+  Experience buff and the prestige's forced bomb. Not while Grainbow hunted or
+  might hunt (its own Transmuter rule), not when either stock is empty or
   unread, and on a guessed floor only where Plenty is already applied. The
   switch logs `[FLOORS] auto-fire: Bomb of Plenty (..., transmute hold: ...)`.
   Exp-over-Transmuter (`early_or_exp`) still wins: it picks the Exp Bomb, not
@@ -804,8 +804,8 @@ analysis by the phase-calibration agent, not an owner observation.
     `exact or guess`. The reverse shadow mirrors live (the exact floor only),
     so the journal will show a table/legacy difference on a guessed floor
     with Exp below the floor until that lands.
-  - `floors.star_exp` (live) also returns False below the floor, so a
-    Grainbow run puts its Transmuter back; the shadow mirrors that gate.
+  - `floors.star_exp` also returned False below the floor, so a Grainbow run
+    put its Transmuter back; the shadow mirrored that gate.
 - Trial forcing (owner 2026-12-11, "force on hold floor only"): the deep run
   rarely picks a resource bomb (star parks take the Veinmorpher / Exp), so
   `TRANSMUTE_HOLD_FORCE` `hold_floor` makes Plenty + the hold replace any pick
@@ -1665,7 +1665,7 @@ are also a different colour now."
     (`MINE_HOLDS_MIN_FLOOR`) up to the floor-60 hold; before they started at
     61 (past BOMB_GRAINBOW_MAX_FLOOR 60 and from BOMB_DESTRUCT_FLOOR 60).
 - Owner strategy 2026-12-04: "get gud" - buy expensive upgrades where they
-  are cheap to farm; Grainbow only on cheap floors (deep Grainbow is not
+  are cheap to farm; Grainbow only on cheap floors (deep Grainbow was not
   practical: auto-fire cannot stop in time). Deferred idea (may be needed to
   afford pickaxe upgrades): a timed mark/destroy burn over all floors that
   catches bonus floors by accident - Transmuter on auto-fire, Mega by Fire,

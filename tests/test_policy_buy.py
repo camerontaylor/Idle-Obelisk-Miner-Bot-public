@@ -21,7 +21,7 @@ from config import strategies
 from features import econ, floors, run_tracker, targets, workflows
 from features.policy import buy, strategy
 
-PRESETS = ("deep", "farm", "leveling", "prestige", "pets", "happybot", "platinize")
+PRESETS = ("deep", "leveling", "prestige", "pets", "happybot", "platinize")
 MODES = ("setting", "pets", "happybot")
 # (armed, waiting for a veins/gems cost, state.target_floor)
 TARGET_STATES = (

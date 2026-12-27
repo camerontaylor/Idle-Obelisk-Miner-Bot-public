@@ -82,7 +82,7 @@ class WorkflowHitAccountingTests(unittest.TestCase):
     def test_lootbug_hit_only_when_bought_or_banked(self):
         for outcome, expected_return, expected_hit in (
             ("bought", True, True), ("banked", True, True),
-            ("no_lootbug", True, False), ("rainbow_paused", True, False),
+            ("no_lootbug", True, False),
             ("cancelled", True, False), ("exhausted", False, False),
             ("tap_failed", False, False), ("no_screenshot", False, False),
         ):

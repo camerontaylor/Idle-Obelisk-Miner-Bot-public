@@ -523,8 +523,6 @@ STEPS = {
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
     "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min),
                      "bomb": optional(choice("exp", "plenty", "transmuter", "veinmorph", "before_prestige"))},
-    "farm_pulse": {},
-    "grainbow": {},
     "floor_confirm": {"min_stale_s": optional(POS)},
     "bomb_chain": {"bombs": text, "jitter": optional(number(0, 50, integer=True)),
                    "arm_interval_s": optional(number(0, 5)), "after_fire_s": optional(number(0, 5))},

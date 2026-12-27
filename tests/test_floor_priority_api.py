@@ -64,7 +64,7 @@ class FloorPriorityApiTest(unittest.TestCase):
             root = Path(folder)
             (root / "config").mkdir()
             path = root / "config/user_settings.json"
-            path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {}}}),
+            path.write_text(json.dumps({"strategy": {"active": "leveling", "overrides": {}}}),
                             encoding="utf-8")
             app = Flask(__name__)
             app.register_blueprint(api.config_bp)
@@ -77,7 +77,7 @@ class FloorPriorityApiTest(unittest.TestCase):
                 self.assertTrue(r.get_json()["stale"])
                 self.assertFalse(r.get_json()["ok"])
                 self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["strategy"],
-                                 {"active": "farm", "overrides": {}})
+                                 {"active": "leveling", "overrides": {}})
 
 
 if __name__ == "__main__":

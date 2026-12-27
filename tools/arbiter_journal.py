@@ -15,11 +15,10 @@ the order given.
 
 prints the exit-criteria checklist for letting auto-fire follow the arbiter
 (settings ARBITER_AUTOFIRE, cutover step 2): enough exp_autofire checks; a
-prestige, a contract jump, a Grainbow run and target farming seen in the
-journal or in the bot log inside the journal's time window (default: the
-bot.log* files of the checkout holding the journal); and auto-fire
-differences without a known explanation below the rate. Exit status 0 when
-every item is met, else 1.
+prestige, a contract jump and target farming seen in the journal or in the bot
+log inside the journal's time window (default: the bot.log* files of the
+checkout holding the journal); and auto-fire differences without a known
+explanation below the rate. Exit status 0 when every item is met, else 1.
 """
 import argparse
 import json
@@ -90,7 +89,11 @@ def summarise(records, stage=None, examples=1):
 
 MIN_CHECKS = 300            # "several hundred clean checks" (advisor's cutover plan)
 MAX_UNEXPLAINED = 0.01      # unexplained auto-fire differences per exp_autofire check
-EVENTS = ("prestige", "contract jump", "Grainbow", "target farming")
+EVENTS = ("prestige", "contract jump", "target farming")
+# No Grainbow event: the hunt went with Grainbow hunting (PR 1 of
+# docs/COMBO_ROWS_PLAN.md) and no run can happen again. Old records still read
+# (`rainbow` shows in the owners; the `[GRAINBOW]` log lines are simply not
+# counted).
 # An auto-fire difference is explained when the decision's reasons name a
 # known, intended difference (docs/DEVELOPMENT_NOTES.md, arbiter section).
 EXPLANATIONS = (
@@ -113,7 +116,6 @@ HOLD_PAIR = re.compile(r"^autofire legacy=\S+ arbiter=(plenty|transmuter)\b")
 LOG_EVENTS = (
     ("prestige", re.compile(r"\[WF\] mark_prestige: new run|\[RUN\] new run")),
     ("contract jump", re.compile(r"\[WF\] floor Auto held off for|\[WF\] contract floor button: floor \d")),
-    ("Grainbow", re.compile(r"\[GRAINBOW\] floor \S+: ")),
     ("target farming", re.compile(r"\[WF\] target_upgrade: farming")),
 )
 _LOG_LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$")
@@ -147,7 +149,6 @@ def journal_events(records):
     for rec in records:
         owners = _owners(rec)
         seen["contract jump"] += "contract" in owners or "delve" in owners
-        seen["Grainbow"] += "grainbow" in owners or "rainbow" in owners
         seen["target farming"] += bool(_belief(rec, "target_floor")) \
             or "target" in owners or "target_farm" in owners
         # A prestige puts the miner back on floor 1: the deepest floor reached

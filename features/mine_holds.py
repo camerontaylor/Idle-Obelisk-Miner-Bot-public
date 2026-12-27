@@ -8,8 +8,8 @@ in the background:
 
   - only where the arbiter's one `mine_holds` decision field says allowed
     (design 7.5, features/policy/mine_holds.py: the MINE_HOLDS setting, the
-    exact floor, MINE_HOLDS_MIN_FLOOR or the destruct floor, and Grainbow
-    hunting in its range). The worker reads no floor or range itself;
+    exact floor, MINE_HOLDS_MIN_FLOOR or the destruct floor). The worker
+    reads no floor or range itself;
   - never while the action lock is held or a workflow waits for it, while
     "Pause after current" is set, or while any frame shows a rainbow floor
     (a tap would end a drone pause);

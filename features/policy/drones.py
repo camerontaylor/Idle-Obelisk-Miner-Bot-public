@@ -5,31 +5,26 @@ the arbiter. The journal holds each answer next to the legacy path's.
 
 Pause mode (the button at drone_pause.BUTTON):
 
-   1 rainbow activity - Grainbow hunting on an exact floor: the strategy's
-                        pause mode (BOMB_GRAINBOW_PAUSE_MODE)
    last otherwise     - off
 
 A guessed floor leaves the mode as it is (the stars watcher also leaves an
 active pause alone; features/floors._manage_drone_mode keeps that guard).
-Owner 2026-12-12: `grainbow_fire` fires only from this mode button, never
-from the rightmost "all drones paused" toggle; the fixed toggles below do
-not read it as a trigger.
+Grainbow hunting (the old first row, the strategy's pause mode while it
+hunted) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md): the button is only ever
+kept off. A paused bot leaves it as it is (guard 6).
 
 Suits (up to three since the third drone, owner 2026-12-22; the pairs below
 are the first two of each row, the third is in config/strategies.SUIT_PROTOCOLS;
 phase 4d, docs/DRONE_SUIT_PROTOCOL.md; the strategy's `drones.protocol`
 names the rows, top row wins):
 
-   0 golden clear    - a golden rainbow floor is being cleared and
-                       `drones.chain_clear` is on: the Plenty pair, urgent
-                       (worn before the clear fires)
    1 vein_farm       - a build target is locked on its vein zone's
                        last floor farming the short veins (state.target_veins;
                        owner 2026-12-19): Veinseeker + Void, in every protocol
                        that swaps suits
-   1b plenty_in_use  - the Bomb of Plenty is the auto-fire bomb, the farm
-                       pulse fires it, or transmute+pulse pulses it by hand
-                       (owner 2026-12-13): Chain Bomber + Midas
+   1b plenty_in_use  - the Bomb of Plenty is the auto-fire bomb, or
+                       transmute+pulse pulses it by hand (owner 2026-12-13):
+                       Chain Bomber + Midas
    2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb or the bomb
                        transmute+pulse pulses (no protocol uses it since
                        2026-12-16)
@@ -72,11 +67,10 @@ DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
                      hand bomb is the only clear; running from it, "presses
                      with the drones running on purpose", docs/INVERTED_HOLD.md 6)
    3 setting 0     - running (the old rule)
-   4 Grainbow on   - running (drones help the hunt)
-   5 guessed floor - leave it as it is
-   6 below floor   - paused (drones interfere with the auto bomber; bombs
+   4 guessed floor - leave it as it is
+   5 below floor   - paused (drones interfere with the auto bomber; bombs
                      clear these floors alone)
-   7 otherwise     - running
+   6 otherwise     - running
 
 The fixed toggles (design 7.8 guard 5) leave the right toggle to that row and
 keep the Cherry toggle paused. They are not decisions. The owner, 2026-12-12:
@@ -98,15 +92,15 @@ def _drones(f):
 
 
 def pause_mode(f):
-    """(mode, reason): the mode to show, or None (leave the button alone)."""
+    """(mode, reason): the mode to show, or None (leave the button alone).
+    Off everywhere except while paused (guard 6): Grainbow hunting, the one
+    row that asked for another mode, is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
+    With hunting switched off today's code answered off on a guessed or
+    unknown floor too (`bp.hunting` was False when not enabled), so only the
+    owner's pause leaves the button alone."""
     if f.paused:
         return None, "guard 6 (paused): pause mode left as is"
-    if f.hunting is None:
-        return None, "uncertain floor: pause mode left as is"
-    if f.hunting is True:
-        mode = str(f.cfg.get("grainbow_pause_mode") or "grainbow")
-        return mode, f"rainbow activity: Grainbow hunting, pause mode {mode}"
-    return "off", "otherwise: not hunting, pause mode off"
+    return "off", "otherwise: pause mode off"
 
 
 def fixed_toggles(f):
@@ -140,8 +134,6 @@ def right_toggle(f):
         below = 0
     if below <= 0:
         return "running", "pause below 0: right toggle runs (old rule)"
-    if f.rainbow:
-        return "running", f"Grainbow on: right toggle runs (pause below {below})"
     if not f.floor_exact or f.floor is None:
         return None, "guessed floor: right toggle left as is"
     if f.floor < below:
@@ -194,10 +186,11 @@ def suit(f):
     that decided. `want` None means the suits are left as they are.
 
     Guards first (design 2.2): the owner's pause (guard 6), a protocol with no
-    rows, a guessed floor (guard 1: a guess only keeps) and the rainbow
-    activity between clears (its golden-clear row acts during one). An unknown
+    rows and a guessed floor (guard 1: a guess only keeps). An unknown
     floor is not a guess: the workflow's auto-fire step knows the bomb without
-    reading the floor, so the rows still answer there."""
+    reading the floor, so the rows still answer there. The golden-clear and
+    Grainbow suit rows are gone (PR 1 of docs/COMBO_ROWS_PLAN.md), so `urgent`
+    is always False; the third value stays for the journal and the actuator."""
     if f.paused:
         return None, False, "guard 6 (paused): suits left as is"
     drones = _drones(f)
@@ -209,17 +202,6 @@ def suit(f):
         return None, False, f"protocol {protocol}: no suit changes"
     if f.floor is not None and not f.floor_exact:
         return None, False, "guard 1 (guessed floor): suits left as is"
-    if f.hunting is True and not f.golden_clear:
-        return None, False, "rainbow activity: the Grainbow run owns the suits between clears"
-    chain_clear = drones.get("chain_clear")
-    chain_clear = True if chain_clear is None else (
-        chain_clear not in (False, "off", "no", 0))
-    if f.golden_clear and chain_clear:
-        plenty_pair = next((pair for condition, pair in rows
-                            if condition == "plenty_in_use"), None)
-        if plenty_pair is not None:
-            return plenty_pair, True, (f"golden clear: {'+'.join(plenty_pair)} before "
-                                       f"the clear ({protocol})")
     for condition, pair in rows:
         if _condition_holds(condition, f):
             pair = _for_depth(condition, pair, f)

@@ -19,7 +19,7 @@ from features.policy import strategy as ps
 NOW = 1000.0
 CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 1050,
        "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
-       "grainbow_max_floor": 30, "chain_floor": 60, "mine_holds": False,
+       "chain_floor": 60, "mine_holds": False,
        "mine_holds_bomb_min": 300, "transmute_hold": "off", "transmute_hold_force": "off",
        "exp_buff_autofire": True, "deepest_floor": 40, "star_exp_min_floor": 25,
        "veinmorph_min_floor": 0, "star_max_floor": 48, "star_prefer": None}
@@ -42,7 +42,7 @@ def make():
         "automation_paused": belief(False), "star_floor_active": belief(False),
         "parked_floor": belief(None), "target_floor": belief(None), "target_veins": belief(""),
         "target_ore": belief(False), "saving": belief(""), "delve_live": belief(False),
-        "grainbow_release_until": belief(0.0), "floor_hold_until": belief(0.0),
+        "floor_hold_until": belief(0.0),
         "exp_buff": belief(False), "world1_done": belief(True),
         "cfg": belief(dict(CFG)), "strategy": belief(deep().as_dict()),
     }
