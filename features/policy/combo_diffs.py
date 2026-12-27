@@ -52,11 +52,12 @@ def guessed_covers(row, field, new, old=None, ctx=None):
         return (same(values) and old is not None
                 and old.get("pulse") is False and new.get("pulse") is True)
     if field == "clicks":
-        if not same(values) and new.get("clicks") == 0:
-            return True
-        return (same(values) and old is not None
-                and old.get("clicks", 0) == 0 and new.get("clicks", 0) > 0
-                and new.get("pulse") is True)
+        if new.get("pulse") is not True:
+            # No pulse, no clicks: expected only when the guess dropped the pulse.
+            return (not same(part_values(row, "pulse")) and new.get("clicks") == 0)
+        # Owner 2026-12-27: in doubt, the most clicks any step names.
+        most = max((value or {}).get("clicks", 0) for value in values)
+        return new.get("clicks") == most
     if field == "drones":
         # Rule 4 and section 11.1: on a guessed floor the rows always keep
         # the suits, even when every step names the same suits.

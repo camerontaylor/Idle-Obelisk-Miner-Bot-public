@@ -248,7 +248,7 @@ class ResolveTest(unittest.TestCase):
             parts = combos.resolve(value, floor, False)
             self.assertIs(parts["auto"], combos.KEEP)
             self.assertEqual(parts["pulse"], "off")
-            self.assertEqual(parts["extra"], {"clicks": 0})
+            self.assertEqual(parts["extra"], {"clicks": 6})
             self.assertIs(parts["drones"], combos.KEEP)
 
     def test_inexact_floor_keeps_a_part_that_is_the_same_everywhere(self):
@@ -727,6 +727,19 @@ class FixedRuleTest(unittest.TestCase):
         answer = self.decide(f, rows=rows)
         self.assertTrue(answer.pulse)
         self.assertEqual(answer.extra, {"clicks": 4})
+
+    def test_guessed_floor_sends_the_most_clicks_any_step_names(self):
+        # Owner 2026-12-27: "Do send pulse clicks if in doubt."
+        for base, steps, expected in (
+                (0, [{"from": 77, "extra": {"clicks": 4}}], 4),
+                (6, [{"from": 77, "extra": {"clicks": 0}}], 6),
+                (2, [{"from": 50, "extra": {"clicks": 5}},
+                     {"from": 77, "extra": {"clicks": 3}}], 5)):
+            rows = rows_for(other=row(extra={"clicks": base}, steps=steps))
+            guess = make_facts(floor=30, exact=False, counts_map=counts())
+            self.assertEqual(self.decide(guess, rows=rows).extra, {"clicks": expected})
+            exact = make_facts(floor=30, exact=True, counts_map=counts())
+            self.assertEqual(self.decide(exact, rows=rows).extra, {"clicks": base})
 
     # rule 5 and 6: pulse and extra
     def test_pulse_waits_for_a_known_transmuter_stock_above_start(self):

@@ -263,6 +263,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   kept on a clean refresh and discarded on a stale 409; closing an open row
   discards its unsaved draft. No local `config/user_*.json` changes.
 
+### Pulse clicks go out when the floor is in doubt (combo rows)
+
+- Owner 2026-12-27: "Do send pulse clicks if in doubt. (These are not considered
+  harmful.)" A row whose clicks depend on the floor answered 0 clicks on a
+  guessed floor; it now answers the most clicks any step names, while the pulse
+  is on (`combos.resolve`, `combo_diffs.guessed_covers`, plan section 3 rule 4).
+  Still shadow only.
+- Verified: `test_combos`, `test_combo_shadow`, `test_combos_grid`; the replay of
+  717 journal records has no unexpected difference (491 compared, 468 equal).
+
 ### PR 2 review follow-up: combo rules, predicates, replay and journal
 
 - Problem: the second PR 2 review found the backup and unknown-count rules
