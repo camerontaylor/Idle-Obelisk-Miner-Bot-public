@@ -535,8 +535,10 @@ class ReadyTest(unittest.TestCase):
         out = aj.readiness(recs, (), min_checks=5, max_unexplained=0.5)
         items = {label: ok for ok, label, _ in out["items"]}
         self.assertEqual(items, {"checks": True, "reverse shadow": True, "prestige": False,
-                                 "contract jump": True, "Grainbow": True, "target farming": False,
+                                 "contract jump": True, "target farming": False,
                                  "unexplained auto-fire differences": True})
+        self.assertNotIn("Grainbow", aj.EVENTS)      # PR 1 of docs/COMBO_ROWS_PLAN.md
+        self.assertEqual(aj.journal_events(recs)["contract jump"], 1)   # rec 2's old intent still reads
         self.assertFalse(out["ready"])
         self.assertEqual(len(out["unexplained"]), 1)
         self.assertEqual(sum(out["explained"].values()), 1)
@@ -592,9 +594,11 @@ class ReadyTest(unittest.TestCase):
         recs[2] = newrec(2, ["rainbow"])
         recs[3] = newrec(3, ["target_farm"], target_floor=29)
         self.assertEqual(aj._owners(recs[1]), {"delve"})
+        self.assertEqual(aj._owners(recs[2]), {"rainbow"})     # an old record still reads
         self.assertEqual(aj._owners({"claims": [{"activity": "hold"}]}), {"hold"})   # a dict entry still reads
         seen = aj.journal_events(recs)
-        self.assertEqual((seen["contract jump"], seen["Grainbow"], seen["target farming"]), (1, 1, 1))
+        self.assertEqual((seen["contract jump"], seen["target farming"]), (1, 1))
+        self.assertNotIn("Grainbow", seen)
 
     def test_slot_first_legacy_no_longer_excuses_slot_and_guess_classes(self):
         """After fix/legacy-guess-slot legacy reads the slot first: a slot vs

@@ -225,6 +225,14 @@ class OnlyMaxedSignsTest(unittest.TestCase):
         with mock.patch.object(floors, "_max_floor", 64):
             self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
 
+    def test_a_maxed_star_is_looked_for_during_a_buff_when_chased(self):
+        for on, buff, want in ((True, True, True), (True, False, False), (False, True, False)):
+            with self.subTest(on=on, buff=buff), \
+                    mock.patch.object(floors, "_max_floor", 30), \
+                    mock.patch.object(floors, "star_buff_active", return_value=buff), \
+                    mock.patch.object(floors.s, "STAR_CHASE_MAXED", on, create=True):
+                self.assertEqual(workflows._star_signs_due(self.climb, 5000.0), want)
+
     def test_the_target_yields_only_once_orion_is_known(self):
         self.assertEqual(floors.target_yield(), "")
         with mock.patch.object(floors, "_sign_floors", (2, 9, 75)), \

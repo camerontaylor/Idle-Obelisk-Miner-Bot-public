@@ -290,6 +290,13 @@ def _run_grid(fixture):
 
 
 class RowsFromLegacyTest(unittest.TestCase):
+    def test_rows_from_cfg_with_the_same_cfg_matches_rows_from_legacy(self):
+        settings = {**ACCOUNT, **LIVE}
+        cfg = cl.legacy_cfg(settings)
+        self.assertEqual(
+            cl.rows_from_cfg(cfg, STORE_LIVE, "deep", settings=settings),
+            cl.rows_from_legacy(settings, STORE_LIVE, "deep"))
+
     def test_repo_defaults_match_the_committed_rows_except_pulse(self):
         for preset in PRESETS:
             got = cl.rows_from_legacy({}, {}, preset)

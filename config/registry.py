@@ -79,7 +79,7 @@ _STOCKS_NOTE = ('<b>Stock levels</b> (Tuning, design 4): the owner\'s "we have e
                 'count (e.g. <code>veinmorph=2500,plenty=1500</code>); empty uses the general count. '
                 'Saved changes apply at once.')
 
-_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation and the destructive / Grainbow / deep-run rules. '
+_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation and the destructive / deep-run rules. '
               'The "we have excess" count and its thresholds are under <b>Bomb stock levels</b>. '
               'Saved changes apply at once.')
 
@@ -292,8 +292,8 @@ SETTINGS = (
     # Owner 2026-12-11: the Elixir drone's 3x Experience buff -> Exp Bomb on auto-fire.
     Setting("EXP_BUFF_AUTOFIRE", "prestige", True, "bool",
             hint='on (default): while the 3x Experience buff shows, the Exp Bomb goes on auto-fire whenever it '
-                 'has charges, over every other choice, except a target farming its floor, Grainbow hunting, '
-                 'and floors from BOMB_DESTRUCT_FLOOR outside prestige runs unless Exp is in excess'),
+                 'has charges, over every other choice, except a target farming its floor and floors from '
+                 'BOMB_DESTRUCT_FLOOR outside prestige runs unless Exp is in excess'),
     # Owner 2026-12-09: Exp Gain (World 2 row, x(1 + 0.15 L) on all XP) first; 24 is the owner value.
     Setting("EXP_GAIN_TARGET", "prestige", 0, "int",
             hint='0: off. Otherwise, from the first World 2 floor until the Experience Gain upgrade reaches '
@@ -332,12 +332,11 @@ SETTINGS = (
             hint='0: no minimum. Otherwise the Veinmorpher Bomb goes on auto-fire below this floor only '
                  'while in excess (stocks.excess); 31: Cloud, 37: Atomic. A target farming its veins is not limited',
             min=0, max=1000),
-    # Owner 2026-12-06: Exp charges in excess may fire while star hunting (Grainbow
-    # hunting or not) from this floor; raise it as deeper floors become the norm.
+    # Owner 2026-12-06: Exp charges in excess may fire while star hunting from
+    # this floor; raise it as deeper floors become the norm.
     Setting("STAR_EXP_MIN_FLOOR", "stars", 25, "int",
-            hint='parked on a star floor from this floor: the Exp Bomb goes on auto-fire while its stock is '
-                 'at the excess count (stocks.excess, down to stocks.excess - stocks.band), also while Grainbow hunting '
-                 '(instead of the Transmuter). 0 = never',
+            hint='not in use: the bomb choice does not read this value; on a star floor the Exp Bomb is '
+                 'chosen like any other bomb, from the park order and the excess count',
             min=0, max=1000),
     # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
     # LIVE: with SUIT_PROTOCOL_ACTUATE (Tuning) off this is the only suit
@@ -407,9 +406,8 @@ SETTINGS = (
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "mine_holds", "off", "choice",
-            hint='on: hold the mine field in the background on floors past the Grainbow range and from the '
-                 'destruct floor, whenever nothing else needs the game; a resource bomb replaces Mega / '
-                 'Infinity there while its stock lasts',
+            hint='on: hold the mine field in the background from the destruct floor, whenever nothing else '
+                 'needs the game; a resource bomb replaces Mega / Infinity there while its stock lasts',
             choices=("off", "on")),
     Setting("DEEP_HOLD_FLOOR", "mine_holds", 0, "int",
             hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
@@ -417,9 +415,8 @@ SETTINGS = (
                  'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
             min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "mine_holds", 0, "int",
-            hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
-                 'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
-                 'blocks while Grainbow hunts',
+            hint='0: mine holds from the destruct floor (BOMB_DESTRUCT_FLOOR). Otherwise from this floor on '
+                 '(55: the "Ultra crit+ only" floors)',
             min=0, max=1000),
     Setting("MINE_HOLDS_MS", "mine_holds", 500, "int",
             hint='length of one hold; another feature waits at most this long for the screen',
@@ -434,10 +431,10 @@ SETTINGS = (
     Setting("TRANSMUTE_HOLD", "transmute_hold", "off", "choice",
             hint='master switch (off: no hold anywhere). With TRANSMUTE_HOLD_BANDS set, any other value only '
                  'means "on" and the bands pick the mode per floor; with no bands this mode applies from '
-                 'TRANSMUTE_HOLD_MIN_FLOOR. Where the bomb policy picks either resource bomb (both stocked, '
-                 'not Grainbow hunting): long / pulse / alternate = Bomb of Plenty on auto-fire and the '
-                 'Transmuter fired in the panel\'s slow mode (long = hold Fire until anything else needs the '
-                 'screen; pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold '
+                 'TRANSMUTE_HOLD_MIN_FLOOR. Where the bomb policy picks either resource bomb (both stocked): '
+                 'pulse / alternate = Bomb of Plenty on auto-fire and the '
+                 'Transmuter fired in the panel\'s slow mode (pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; '
+                 'alternate = tap Fire, then hold '
                  'the mine field TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS); transmute+pulse '
                  '(was "inverted") = the Transmuter on auto-fire and TRANSMUTE_HOLD_HAND_BOMB pulsed in slow '
                  'mode every TRANSMUTE_HOLD_HAND_EVERY_MS (low floors; drones and Chain stay paused there); '

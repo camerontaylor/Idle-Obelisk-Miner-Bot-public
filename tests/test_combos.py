@@ -641,6 +641,23 @@ class FixedRuleTest(unittest.TestCase):
         self.assertEqual(answer.extra, {"clicks": 4})
 
     # rule 5 and 6: pulse and extra
+    def test_pulse_waits_for_a_known_transmuter_stock_above_start(self):
+        # Owner decision 2026-12-27 (replay 11:56:07): an unread stock counts
+        # as none; no pulse starts on unknown, below stocks.start or empty.
+        for transmuter, running, expected in (
+                (None, False, False), (0, False, False), (0, True, False),
+                (50, False, False), (50, True, True), (100, False, True)):
+            counts_map = counts(transmuter=transmuter)
+            if transmuter is None:
+                counts_map.pop("transmuter")
+            f = make_facts(counts_map=counts_map, applied="plenty",
+                           hold_running=running)
+            answer = self.decide(f, rows=rows_for(other=row(
+                extra={"clicks": 4})))
+            self.assertEqual(answer.pulse, expected, (transmuter, running))
+            self.assertEqual(answer.extra["clicks"], 4 if expected else 0,
+                             (transmuter, running))
+
     def test_pulse_is_off_when_the_row_auto_bomb_is_the_transmuter(self):
         rows = rows_for(other=row(auto="transmuter", pulse="transmuter",
                                   extra={"clicks": 4}))
@@ -705,22 +722,6 @@ class FixedRuleTest(unittest.TestCase):
         answer = self.decide(f, rows=rows)
         self.assertIsNot(answer.extra, rows["other"]["extra"])
         self.assertEqual(rows, before)
-
-
-class NamesDestructTest(unittest.TestCase):
-    def test_base_or_step_naming_mega_or_infinity(self):
-        self.assertFalse(combos.names_destruct(None))
-        self.assertFalse(combos.names_destruct({}))
-        self.assertFalse(combos.names_destruct(rows_for()))
-        self.assertTrue(combos.names_destruct(rows_for(other=row(auto="mega"))))
-        self.assertTrue(combos.names_destruct(rows_for(other=row(auto="infinity"))))
-        self.assertTrue(combos.names_destruct(rows_for(
-            other=row(steps=[{"from": 90, "auto": "mega"}]))))
-        self.assertTrue(combos.names_destruct(rows_for(
-            other=row(steps=[{"from": 60, "auto": "exp"},
-                             {"from": 90, "auto": "infinity"}]))))
-        self.assertFalse(combos.names_destruct(rows_for(
-            other=row(auto="exp", steps=[{"from": 22, "auto": "plenty"}]))))
 
 
 class DefaultsTest(unittest.TestCase):

@@ -1158,10 +1158,11 @@ bomb override (`floors.econ_override`, `exp_gate_open(floor, record)`) and
 `econ.buy_all_spent()` take a single record, so a preset switch inside a
 decision cannot combine two presets.
 
-- **Presets** (`config/strategies.py`, pure data): `deep`, `farm`, `leveling`,
+- **Presets** (`config/strategies.py`, pure data): `deep`, `leveling`,
   `prestige`, `pets` (extends `prestige`), `happybot` (extends `pets`) and
   `platinize` (extends `deep`, never prestiges), with an owner rationale per
-  preset. `platinize` tracks stars permanently on the lowest Stone floor
+  preset (`farm` is a retired preset: a store that names it loads as `deep`).
+  `platinize` tracks stars permanently on the lowest Stone floor
   (1-8), follows the Stone veins after the Veinmorpher, and has no contract
   jump and no Exp row. `FIELDS` declares every stored field
   (dotted key, group, kind, limits) and which are editable; the dashboard
@@ -1453,9 +1454,8 @@ into pure tables. Their answers actuate today; the old code path stays in
   2026-12-12: "Cherry should always be paused. There is no reason for that
   feature to even exist." It is a constant, not a strategy field, setting or
   dashboard control, and the next active tick re-enforces it) and the
-  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`; the golden-clear
-  and Grainbow rows went in PR 1 of `docs/COMBO_ROWS_PLAN.md`): a golden
-  clear -> the Plenty suits, urgent; `vein_farm` -> Veinseeker + Void +
+  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): `vein_farm`
+  -> Veinseeker + Void +
   Elixir; `plenty_in_use` -> Chain Bomber + Midas + Elixir (`stars_gold`) or
   Chain Bomber + Void + Elixir (`stars_bars`); `star_parked` -> Elixir +
   Starburst + Void; `always` -> Elixir + Void + Veinseeker for every other
@@ -1469,15 +1469,15 @@ into pure tables. Their answers actuate today; the old code path stays in
   (`stars_gold` default; `el_bear_plus`, owner 2026-12-23: Elixir + Bomb Bear
   plus Starburst star parked, Veinseeker on a vein farm, else Frogger, no
   Plenty row; `el_bear_void`, owner 2026-12-27: the same with Void instead of
-  Frogger; `off` = no rows at all). Guards: the owner's pause,
-  a guessed floor and the rainbow activity between clears answer "leave".
+  Frogger; `off` = no rows at all). Guards: the owner's pause, suit switching
+  off, a guessed floor and a protocol with no rows answer "leave".
   The failure retry (120 s after a failed visit, doubling to 30 min)
   belongs to `features/drone_suits.settle`, not the table; there is no hold
   before a swap and no wait after a successful one (owner 2026-12-16).
   Suit actuation itself is gated by `SUIT_PROTOCOL_ACTUATE` (Tuning, default
   off, live): with it off the decision is journaled as
   `suit_table`/`suit_urgent`/`suit_because` plus `suit_actuate` and nothing
-  opens the Drones menu, the golden clear included. Off is deliberate
+  opens the Drones menu. Off is deliberate
   (shadow before control): the live bot's interim pair switcher
   (`SUIT_SWITCH`, `manage_pair`/`queue_when_due`) is then the only actuator,
   and the two never act on the same pass; with the switch on, `settle` acts
@@ -1495,9 +1495,9 @@ into pure tables. Their answers actuate today; the old code path stays in
 - **`features/drone_suits.py`**: `settle(want, urgent, blocked)` applies the
   protocol's pair at once (owner 2026-12-16: no hold, no interval); only a
   failed visit waits 120 s, repeated failures double to a 30 min cap, a
-  pair in place is checked again after 30 min, and the golden clear passes
-  `urgent=True` (it skips the failure wait; the clear follows within a
-  second). Two or three slots: the count comes from the grid ("Capped!" on
+  pair in place is checked again after 30 min; `urgent=True` skips the failure
+  wait, and no caller sets it. Two or three slots: the count comes from the
+  grid ("Capped!" on
   the other owned tiles = all full, `slots_full`), not from the header. One
   slot changes at a time, a failed equip puts the freed suit back once, and an owned-but-
   locked target is skipped with a notice. The reader is the whole grid
@@ -1520,8 +1520,8 @@ into pure tables. Their answers actuate today; the old code path stays in
   the in-memory normalization drops them before the settings module loads.
 ## Activity Claims and the Floor Actuator (phases 4a and 4b)
 
-Phase 4a (proposal section 6) asks "who owns the miner?" as nine pure
-activities in one fixed order: `prestige`, `rainbow`, `star_park`,
+Phase 4a (proposal section 6) asks "who owns the miner?" as eight pure
+activities in one fixed order: `prestige`, `star_park`,
 `target_farm`, `vein_spend`, `star_follow`, `delve`, `hold`, `climb`.
 `features/policy/activities.py` returns a `Claim(activity, floor, expires,
 why)` for each; `arbiter.decide()` runs them on the same beliefs as the
@@ -1556,7 +1556,8 @@ journal as the legacy reverse-shadow value.
   or no claim) and no list has been read yet, and `_sign_floors_ts` is older
   than `SIGN_RECHECK_S` (600 s; `SIGN_RETRY_S`, 60 s, after an incomplete read:
   a discovered star below its cap whose `zodiac.SIGHTING_FLOORS` are all
-  reached was not on the panel even after `SIGN_REREADS` more passes), the
+  reached was not on the panel even after `SIGN_REREADS` more passes, and no
+  other known star floor is worth going to), the
   `star_floor` step makes one verified `_open_panel` visit, closes the panel,
   takes a fresh beliefs snapshot and decides again. A failed frame leaves the
   remembered list alone. Before any tap, the refresh checks for a fresh frame

@@ -169,8 +169,7 @@ SUIT_PROTOCOLS = {
     },
     # Owner 2026-12-23: Elixir + Bomb Bear always; the third suit follows the
     # activity (Starburst on a star, Veinseeker on a vein target, else Frogger).
-    # No Plenty row on purpose: the bomb in use does not change the suits, and a
-    # golden clear wears no Plenty pair.
+    # No Plenty row on purpose: the bomb in use does not change the suits.
     "el_bear_plus": {
         "label": "Star parked: Elixir + Bomb Bear + Starburst; vein farm: Elixir + Bomb Bear + Veinseeker; "
                  "otherwise: Elixir + Bomb Bear + Frogger",
@@ -355,11 +354,11 @@ FIELDS = (
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not
     # optimal to switch). I request a new toggle that turns such switching on
     # and off." Off: no suit changes from either actuator (the interim pair
-    # switcher and the protocol), golden clears included; the protocol choice
-    # is kept for when it is switched back on.
+    # switcher and the protocol); the protocol choice is kept for when it is
+    # switched back on.
     Field("drones.switching", "Suit switching", "bool",
-          "On: the drone suits are swapped as the suit protocol says. Off: no suit changes at all "
-          "(also not for golden clears), e.g. while there is no drone fuel; the protocol choice is "
+          "On: the drone suits are swapped as the suit protocol says. Off: no suit changes at all, "
+          "e.g. while there is no drone fuel; the protocol choice is "
           "kept for when it is back on.",
           "Drones"),
     Field("drones.pause_below_floor", "Pause all drones below", "int",

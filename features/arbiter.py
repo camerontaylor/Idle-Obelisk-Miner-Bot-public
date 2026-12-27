@@ -58,7 +58,7 @@ class Decision:
     drone_mode: object = None         # off | None (leave): the drone table
     drone_because: object = None      # the pause-mode row that decided
     suit: object = None               # the wanted suit pair, or None (no change)
-    suit_urgent: bool = False         # the golden-clear row: no hold
+    suit_urgent: bool = False         # urgent suit change: skips the failure wait
     suit_because: object = None       # the suit row that decided
     toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
     toggles_because: object = None
@@ -458,9 +458,14 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
     # The combo rows are the same every check until a setting, preset or row
     # changes: write them on change only, like the claim memory below.
     beliefs_json.pop("combo_rows", None)
+    # `decision.combo` carries the whole row for the pulse worker; the journal
+    # has the rows already (`combo_rows`).
+    decision_json = decision.to_json()
+    if isinstance(decision_json.get("combo"), dict):
+        decision_json["combo"].pop("row_value", None)
     record = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
               "stage": stage, "mode": mode, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
-              "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
+              "decision": decision_json, "differs": diffs, "repeat": count, "notes": notes,
               "beliefs": beliefs_json,
               "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
     if isinstance(legacy, dict) and "legacy_bomb" in legacy:
@@ -499,9 +504,8 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
     if _last_claim_memory is None or memory != _last_claim_memory:
         record["claim_memory"] = memory
     _last_claim_memory = memory
-    # PR 2 of docs/COMBO_ROWS_PLAN.md: the combo answer beside the actuated
-    # one, and the rows it used (only when they change).
-    record["combo"] = getattr(decision, "combo", None)
+    # PR 2 of docs/COMBO_ROWS_PLAN.md: the rows behind `decision.combo`, only
+    # when they change.
     rows_belief = snap.get("combo_rows")
     combo_rows = rows_belief.value if rows_belief is not None else None
     if combo_rows is not None and combo_rows != _last_combo_rows:

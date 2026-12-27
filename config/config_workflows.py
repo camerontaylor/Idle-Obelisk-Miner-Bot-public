@@ -1133,7 +1133,7 @@ WORKFLOWS = {
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
             dict(_AUTOFIRE_STEP),
             # 2026-12-04: a Floor Select read when the tracked floor has been unknown or stale for 60 s
-            # (features/detect_floor.py; skipped on a possibly drone-paused rainbow floor)
+            # (features/detect_floor.py)
             {'type': 'floor_confirm', 'min_stale_s': 60},
         ],
     },
@@ -1149,7 +1149,7 @@ WORKFLOWS = {
         'steps': [{'type': 'build_targets'}],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain, Infinity, Basic and Mega above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': True,
         'triggers': [{'every_s': 600}],
@@ -2359,30 +2359,47 @@ def _retire_target_steps(data):
 
 
 RETIRED_STEPS = ("grainbow", "farm_pulse")
+# Workflows that went with Grainbow hunting: a `call_workflow` or
+# `trigger_workflow` step that names one is dropped too, or validation would
+# reject the whole collection ("unknown workflow") and load the defaults.
+# No other field names a workflow: a trigger holds a watcher name or `every_s`
+# (`check_watcher_names` checks watchers), a condition holds a leaf kind
+# (config/validation.CONDITION_LEAF_KINDS), `order` is a number, and a
+# `temp/workflow_auto.json` entry for a removed slug is inert (features/workflows
+# reads that map only by the slug of a workflow it has).
+RETIRED_WORKFLOWS = ("grainbow_fire",)
+_NAME_FIELD = {"call_workflow": "target", "trigger_workflow": "target"}
 
 
-def _drop_retired_steps(steps, types=RETIRED_STEPS):
-    """(steps without the retired `types`, how many were dropped). An `if`
-    step stays and its branches, else_steps are searched too."""
+def _drop_retired_steps(steps, types=RETIRED_STEPS, workflows=RETIRED_WORKFLOWS):
+    """(steps without the retired `types` or naming a retired `workflows` slug,
+    how many were dropped). Disabled steps are dropped too; an `if` step stays
+    and its branches, else_steps are searched too."""
     out, dropped = [], 0
     for step in steps if isinstance(steps, list) else []:
-        if isinstance(step, dict) and step.get("type") in types:
-            dropped += 1
-            continue
-        if isinstance(step, dict) and step.get("type") == "if":
-            for holder, key in [(b, "steps") for b in step.get("branches") or [] if isinstance(b, dict)] \
-                    + [(step, "else_steps")]:
-                if holder.get(key):
-                    holder[key], n = _drop_retired_steps(holder[key], types)
-                    dropped += n
+        if isinstance(step, dict):
+            if step.get("type") in types:
+                dropped += 1
+                continue
+            field = _NAME_FIELD.get(step.get("type"))
+            if field and step.get(field) in workflows:
+                dropped += 1
+                continue
+            if step.get("type") == "if":
+                for holder, key in [(b, "steps") for b in step.get("branches") or [] if isinstance(b, dict)] \
+                        + [(step, "else_steps")]:
+                    if holder.get(key):
+                        holder[key], n = _drop_retired_steps(holder[key], types, workflows)
+                        dropped += n
         out.append(step)
     return out, dropped
 
 
 def _retire_grainbow_steps(data):
-    """The `grainbow` and `farm_pulse` steps went with Grainbow hunting and the
-    farm pulse (docs/COMBO_ROWS_PLAN.md PR 1). A saved workflow that still has
-    one loses only that step; everything else stays as saved."""
+    """The `grainbow` and `farm_pulse` steps, and steps that call the removed
+    `grainbow_fire` workflow, went with Grainbow hunting and the farm pulse
+    (docs/COMBO_ROWS_PLAN.md PR 1). A saved workflow that still has one loses
+    only that step; everything else stays as saved."""
     for slug, workflow in data.items():
         if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
             continue

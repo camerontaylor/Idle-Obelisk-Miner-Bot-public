@@ -15,11 +15,10 @@ a white border (about 560 px on its ring, 0 on any other tile). Tapping an
 equipped suit frees its slot; tapping another owned suit fills a free slot.
 With all slots full every other owned tile shows "Capped!" and ignores taps.
 
-Before 4d the reader found only row 1 and the Chain Bomber path replaced one
-named suit for a golden clear (GRAINBOW_CHAIN_SUIT). The reader is now the
-whole grid anchored on the panel's top border (the live interim since
-2026-12-12 ~20:07); the protocol's pair replaces the single suit, so Elixir
-in row 2 can no longer be mistaken for a free slot.
+Before 4d the reader found only row 1 and one suit was swapped by name. The
+reader is now the whole grid anchored on the panel's top border (the live
+interim since 2026-12-12 ~20:07); the protocol's pair replaces the single
+suit, so Elixir in row 2 can no longer be mistaken for a free slot.
 
 Two actuators, never both on one pass: the live interim pair switcher
 (`manage_pair` / `queue_when_due`, SUIT_SWITCH) acts while
@@ -593,12 +592,10 @@ def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
     leave the suits as they are) and return the record for the journal:
     {"status", "want", "hold_s", "fails", "why"}.
 
-    `urgent` skips the failure back-off check (the golden clear that used it
-    is gone, PR 1 of docs/COMBO_ROWS_PLAN.md; no caller passes it now).
-    `blocked` names why the menu
-    must not open (paused, prestige); the pair keeps its clock meanwhile, and
-    it is honoured for an urgent call too (a golden clear during a prestige
-    leaves the suits alone). An exception inside the visit is a failure like
+    `urgent` skips the failure back-off check; no caller passes it.
+    `blocked` names why the menu must not open (paused, prestige); the pair
+    keeps its clock meanwhile, and it is honoured for an urgent call too. An
+    exception inside the visit is a failure like
     any other: the back-off is stamped and nothing propagates."""
     now = time.time() if now is None else now
     if want is not None:
