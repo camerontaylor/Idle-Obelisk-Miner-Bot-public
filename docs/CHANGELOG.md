@@ -61,15 +61,33 @@ Local, unversioned changes (`config/user_workflows.json`,
   scrollbar"` and takes no warning. **P3 (optional)**, urgent work arriving
   during the last step raises no `_Yield`, so the restore checks `urgent`
   itself and skips.
-- Verified: `tests/test_agent_jobs.py` `ListRestore` (twelve tests: the list
+- Second review pass (automator, 2026-12-27): the per-drag page check read
+  ONE frame, and the new-floor banner covers a page marker for about a second
+  (which is why `_list_frame` polls `SCROLL_MARKER_S`), so the restore would
+  have ended "page closed" on Contracts and every other marked page. The check
+  now polls the same way, and the opening check before the first drag goes
+  through it too — a job that ended while the banner was up skipped the
+  restore outright. The deadline extension moved ahead of that first read: the
+  poll calls `check()`, and a job that ran out of time mid-scan is exactly the
+  dirty state the restore is for, so it gets `RESTORE_TOP_S` rather than
+  "failed: out of time". `restore_list` is now a thin wrapper and
+  `_restore_top` holds everything that reads the screen or the queue, so
+  `urgent()` sits inside the try that answers in words (review nit).
+- Verified: `tests/test_agent_jobs.py` `ListRestore` (fourteen tests: the list
   back at the top, no drag when nothing scrolled, no drag when the job ends on
   the mine, no drag when an unmarked page goes dark (Workshop, the incident
   page) before the teardown, a failed job still restores, a throwing restore
   leaves the job `done` and warns, a restore that drags but cannot confirm the
   top is false and warns, and the status switch), plus the existing scroll
-  tests updated for the restore drags. Four probes, engine edited and put
-  back: with the whole change reverted all eight fail (missing `restored`),
-  with only the restore call disabled six fail, with the page and screen
+  tests updated for the restore drags, and the banner over a marker: one
+  capture of it does not end the restore, a marker that never comes back
+  does. The banner fixture had to target the guard's own capture: the first
+  version put it on the post-drag frame, where `_list_frame`'s poll absorbed
+  it, and the test passed with the fix reverted. Five probes, engine edited
+  and put back: with the poll removed the banner test fails with exactly the
+  message the review predicted ("the page 'cards' closed during the restore
+  after 1 drag(s)"); with the whole change reverted all eight fail (missing
+  `restored`), with only the restore call disabled six fail, with the page and screen
   checks disabled the mine test fails on `restored` and the dark-page test on
   the drags reaching the device (`['down', 'down', 'up', 'up', 'down',
   'down']`). Offline fixture tests only; not yet seen live.

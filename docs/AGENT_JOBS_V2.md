@@ -776,9 +776,15 @@ stronger and different thing.
 - **a job leaves the list where a reader expects it**: a job that dragged a
   list puts it back at its top before it ends, wherever it ended (done,
   inconclusive, failed, yielded; a cancelled job does not act), and the top is
-  the target (not the offset the job found). Nothing is dragged unless a
-  fresh frame confirms the same page is still up; the restore never raises,
-  is bounded, and is reported in `restored` (§4.5);
+  the target (not the offset the job found). Nothing is dragged unless the
+  same page is still up, checked before **every** drag and not only the first
+  (a page with no marker is held up by `ui_nav.where` alone, and once it
+  closes the drags land on whatever replaced it) — and one missed frame is not
+  an answer: the new-floor banner covers a page marker for about a second (it
+  does on Contracts), so the check polls `SCROLL_MARKER_S` exactly as
+  `_list_frame` does, or the restore would report "page closed" on a page that
+  never closed. The restore never raises, is bounded, and is reported in
+  `restored` (§4.5);
 - jobs wait out an owner pause rather than interrupting it;
 - the Auto switch remains the off switch;
 - `why` required on every tap;

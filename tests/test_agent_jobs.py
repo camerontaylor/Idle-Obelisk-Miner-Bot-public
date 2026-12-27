@@ -3066,6 +3066,86 @@ class ListRestore(JobTestCase):
                              {"type": "scroll_capture", "name": "list", "max_frames": 3}])
         return self.run_job(game, **io)
 
+    def banner_slider(self, views, at=1, after=5, hidden=1, delay=1):
+        """A MARKED page (cards) whose page marker is covered for `hidden`
+        captures, starting `delay` captures after scroll number `after`. That
+        is the new-floor banner: it sits over the page marker for about a
+        second, which is why `_list_frame` polls instead of calling the page
+        gone. Only the marker's own ROI is blanked, so `ui_nav.where` still
+        reads a menu page -- the page never closed, it was briefly unreadable.
+
+        `delay` matters: `_scroll_to_top` reads a frame AFTER each drag
+        (`_list_frame`, which polls) and the guard reads its own frame BEFORE
+        the next one. A banner arriving with the post-drag frame is polled away
+        by `_list_frame` and never reaches the guard; one capture later it
+        lands on the guard, which is the frame this is about."""
+        x1, y1, x2, y2 = screens.get("cards")["marker"][1]
+
+        class BannerGame(ThumbGame):
+            def __init__(game, *a, **k):
+                super().__init__(*a, **k)
+                game.hide = 0
+                game.skip = 0
+                game.armed = False
+
+            def scroll(game, direction, **kwargs):
+                game.scrolls.append(direction)
+                game.at = min(max(game.at + (1 if direction == "up" else -1), 0),
+                              len(game.frames) - 1)
+                if len(game.scrolls) == after:
+                    game.skip, game.armed = delay, True
+                return True
+
+            def screen(game):
+                img = ThumbGame.screen(game)
+                if game.skip:
+                    game.skip -= 1
+                    if not game.skip:
+                        game.hide = hidden
+                    return img
+                if game.hide and img is not None:
+                    game.hide -= 1
+                    img = img.copy()
+                    img[y1:y2, x1:x2] = 30      # the banner over the marker
+                return img
+        game = BannerGame(views, state=CARDS)
+        game.at = at
+        return game
+
+    def test_the_new_floor_banner_over_a_marker_does_not_end_the_restore(self):
+        """Review of PR #252 (second pass). The per-drag guard read ONE frame,
+        so the banner that covers a page marker for about a second ended the
+        restore with "page closed" on a page that never closed -- Contracts and
+        every other marked page. `_list_frame` already looks again for exactly
+        this reason; the guard now does too."""
+        warned = []
+        game = self.banner_slider(self.views())   # on the guard's frame, 2nd restore drag
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIs(record["restored"], True)
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up",
+                                         "down", "down", "down"])
+        self.assertEqual(game.at, 0)                 # the list really is back at its top
+        self.assertFalse([line for line in self.logged if "closed during the restore" in line],
+                         self.logged)
+        self.assertFalse([m for m in warned if "NOT put back" in m], warned)
+
+    def test_a_marker_that_stays_hidden_past_the_poll_ends_the_restore(self):
+        """The other input class: the banner is the reason for the poll, not a
+        licence to drag blind. A marker that never comes back is a page that
+        went away, and the drags stop. The guard polls SCROLL_MARKER_S and then
+        answers no, and the job still ends done."""
+        warned = []
+        game = self.banner_slider(self.views(), hidden=99)
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game)
+        self.assertEqual(record["status"], "done", record["error"])   # never fails the job
+        self.assertEqual(record["restored"],
+                         "failed: the page 'cards' closed during the restore after 1 drag(s)")
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up", "down"])  # stops at the 1st
+        self.assertTrue(any("NOT put back" in m for m in warned), warned)
+
     def broken_restore(self):
         """`_scroll_to_top` breaks on its second call: the scan's top check
         runs, the restore raises RuntimeError."""

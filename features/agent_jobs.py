@@ -2058,10 +2058,22 @@ class _Run:
         """A fresh frame says the page the restore is dragging on is still
         there. Used before EVERY restore drag, not only before the first: a
         page with no marker is held up by `ui_nav.where` alone, and once it
-        closes the drags land on whatever replaced it."""
+        closes the drags land on whatever replaced it.
+
+        One miss is not an answer. The new-floor banner covers a page marker
+        for about a second (it does on Contracts), which is why `_list_frame`
+        looks again instead of calling the page gone -- the restore drags on
+        those same pages, so a single frame would end it with "page closed" on
+        a page that never closed (review of PR #252). Costs one frame while
+        the page is up and polls only on a miss."""
         from features import ui_nav
-        frame = self.screen()
-        return self._same_page(frame, page, ui_nav.where(frame))
+
+        def up(frame):
+            return bool(frame is not None
+                        and self._same_page(frame, page, ui_nav.where(frame)))
+        if up(self.screen()):
+            return True
+        return bool(self.poll(up, SCROLL_MARKER_S)[1])
 
     def restore_list(self, yielded=False):
         """Put a list this job dragged back at its top before the job ends
@@ -2086,6 +2098,25 @@ class _Run:
         if page is None:
             return "not needed"
         self.record["restored_on"] = page     # named in the warning `_finish` logs on a failure
+        self.top_drags = 0
+        try:
+            return self._restore_top(page, yielded, ui_nav)
+        except JobStop as stop:
+            word = "skipped" if str(stop) == "cancelled" else "failed"
+            self.log(f"[JOB] list restore: {word} on {page} after {self.top_drags} drag(s) "
+                     f"({stop})")
+            return f"{word}: {stop}"
+        except Exception as exc:     # never break the run or the workflow engine
+            self.log(f"[JOB] list restore failed on {page} after {self.top_drags} drag(s) "
+                     f"({type(exc).__name__}: {exc})")
+            return f"failed: {type(exc).__name__}: {exc}"
+
+    def _restore_top(self, page, yielded, ui_nav):
+        """`restore_list` with its JobStop handling and its "not needed" answer
+        already dealt with. Everything that reads the screen or the queue is in
+        here, inside the caller's try: `urgent()` sat outside it (review of
+        PR #252), and a JobStop from it is the restore's to report, not the
+        job's to fail on."""
         urgent = self.io.get("urgent")
         if not yielded and urgent and urgent():
             # Urgent work that arrived during the LAST step raises no _Yield --
@@ -2103,40 +2134,34 @@ class _Run:
             # so loudly rather than quietly: the list is dirty meanwhile.
             self.log(f"[JOB] list restore: skipped on {page}, gave way to urgent work")
             return "skipped: gave way to urgent work"
-        self.top_drags = 0
-        try:
-            if self.page != page:
-                self.log(f"[JOB] list restore: skipped, the job ended on '{self.page}', "
-                         f"not '{page}'")
-                return f"skipped: the job ended on '{self.page}', not '{page}'"
-            frame = self.screen()
-            now = ui_nav.where(frame)
-            if not self._same_page(frame, page, now):
-                self.log(f"[JOB] list restore: skipped, the screen is now {now}, "
-                         f"not '{page}'")
-                return f"skipped: the screen is now {now}, not '{page}'"
-            self.deadline = time.monotonic() + RESTORE_TOP_S
-            result = self._scroll_to_top(guard=lambda: self._page_still_up(page))
-            self.log(f"[JOB] list restore: {page} at_top {_json_word(result['at_top'])} "
-                     f"({result['why']}, {result['drags']} drag(s))")
-            if result["at_top"] is None:
-                # A page with no track, or no thumb seen: the drags went up and
-                # the list is at or near its top, but nothing can prove it.
-                # Recorded, NOT warned about -- a page like Workshop has no
-                # track, so warning here would fire on every single job and the
-                # warning that matters would stop meaning anything (review of
-                # PR #252).
-                return f"unconfirmed: {result['why']} ({result['drags']} drag(s))"
-            return result["at_top"] is True
-        except JobStop as stop:
-            word = "skipped" if str(stop) == "cancelled" else "failed"
-            self.log(f"[JOB] list restore: {word} on {page} after {self.top_drags} drag(s) "
-                     f"({stop})")
-            return f"{word}: {stop}"
-        except Exception as exc:     # never break the run or the workflow engine
-            self.log(f"[JOB] list restore failed on {page} after {self.top_drags} drag(s) "
-                     f"({type(exc).__name__}: {exc})")
-            return f"failed: {type(exc).__name__}: {exc}"
+        if self.page != page:
+            self.log(f"[JOB] list restore: skipped, the job ended on '{self.page}', "
+                     f"not '{page}'")
+            return f"skipped: the job ended on '{self.page}', not '{page}'"
+        # Before the first screen read, not after it: `_page_still_up` polls,
+        # `poll` calls `check()`, and a job that ran out of time mid-scan is
+        # exactly the dirty state this restore exists for -- it gets
+        # RESTORE_TOP_S of its own rather than "failed: out of time".
+        self.deadline = time.monotonic() + RESTORE_TOP_S
+        if not self._page_still_up(page):
+            # The same check the drags get, banner poll and all: a job that
+            # ended while the new-floor banner was up would otherwise skip the
+            # restore outright.
+            now = ui_nav.where(self.screen())
+            self.log(f"[JOB] list restore: skipped, the screen is now {now}, "
+                     f"not '{page}'")
+            return f"skipped: the screen is now {now}, not '{page}'"
+        result = self._scroll_to_top(guard=lambda: self._page_still_up(page))
+        self.log(f"[JOB] list restore: {page} at_top {_json_word(result['at_top'])} "
+                 f"({result['why']}, {result['drags']} drag(s))")
+        if result["at_top"] is None:
+            # A page with no track, or no thumb seen: the drags went up and the
+            # list is at or near its top, but nothing can prove it. Recorded,
+            # NOT warned about -- a page like Workshop has no track, so warning
+            # here would fire on every single job and the warning that matters
+            # would stop meaning anything (review of PR #252).
+            return f"unconfirmed: {result['why']} ({result['drags']} drag(s))"
+        return result["at_top"] is True
 
     # -- the run ----------------------------------------------------------
     def go(self):
