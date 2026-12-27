@@ -196,12 +196,14 @@ class ArbiterComboTest(unittest.TestCase):
                                      snap, ["autofire"], None)
             with open(os.path.join(tmp, arbiter.JOURNAL), encoding="utf-8") as fh:
                 lines = [json.loads(line) for line in fh if line.strip()]
-        self.assertEqual(first["combo"], decision.combo)
+        journaled = {key: value for key, value in decision.combo.items() if key != "row_value"}
+        self.assertEqual(first["decision"]["combo"], journaled)
+        self.assertIn("row_value", decision.combo)      # the worker still gets the row
         self.assertEqual(first["combo_rows"], rows)
         self.assertNotIn("combo_rows", first["beliefs"])
         self.assertNotIn("combo_rows", second)
-        self.assertEqual(lines[0]["combo"]["row_value"], rows["other"])
-        self.assertEqual(lines[1]["combo"]["row_value"], rows["other"])
+        for line in lines[:2]:
+            self.assertNotIn("row_value", line["decision"]["combo"])
 
 
 class FloorsClaimMemoryTest(unittest.TestCase):
