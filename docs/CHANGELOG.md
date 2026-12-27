@@ -530,6 +530,104 @@ Local, unversioned changes (`config/user_workflows.json`,
   Not verified in the game yet; after the deploy, "wants floor N" and "floor
   claim: target_farm -> moved to floor N" should be a second or two apart.
 
+### Stars: an abandoned star move no longer publishes its claim
+
+- Problem (review of PR #245, confirmed here; a defect in the same day's
+  star-park fix): the buff re-check sat after `_remember(claim, action)`, so a
+  move that was abandoned had already published the claim. `_remember` sets
+  `state.floor_claim_hold` for any non-Auto action, and
+  `features/floor_auto.py` reads it to report "holding the floor for
+  star_park" and keep the floor Auto guard blocked, while
+  `features/targets.py` reads it to make a target's provisional claim stand
+  down. Both for a move that never happened, until the next floor manager run
+  recomputed -- up to about 30 s of Auto held off after every abandoned move,
+  and abandoned moves are now the expected behaviour rather than a rarity.
+- Change: the check moved above `_remember` and is gated on `action.kind ==
+  MOVE`, so a `star_park` hold (holding a star floor the miner is already on)
+  is unaffected -- only a move is abandoned. The DELVE branch a few lines
+  above already states the rule this follows: "do not publish a hold that
+  cannot be acted on".
+- Verified: `tests/test_floor_actuator.py` 41 OK. The abandoned-move test now
+  also asserts `floor_claim_hold` false, `floor_claim_activity` empty and
+  `floor_claim` None. Mutation-checked: publishing anyway in the abandon
+  branch fails exactly that test.
+- Note: the earlier changelog line claiming the abandon "is the existing
+  failed-move path, so Auto is left alone" was true of `_auto` but wrong about
+  the published claim, and is corrected above.
+
+### Stars: a target no longer yields its floor when no star activity is on
+
+- Problem (owner 2026-12-27: "Targets don't need to yield to star buff when
+  star follow is not toggled on"): with `activities.star_park` and
+  `activities.star_follow` both off in the strategy, `target_upgrade` still
+  logged "yielding the floor (the star buff is on; still armed)" -- seen live
+  at 17:15:32 and 17:15:34, after both were switched off at 17:12:01.
+  `floors.target_yield()` gated only on `star_floor_ready()`, which asks
+  whether a star floor COULD take the miner (the sign list and
+  STAR_CHASE_MAXED) and not whether anything is allowed to move it there. The
+  target gave up its farm floor for the whole buff to nobody.
+- Change: `target_yield()` returns "" unless `star_park` or `star_follow` is
+  in the current strategy's activities.
+- Why both and not `star_follow` alone, as the request was worded: `star_park`
+  outranks `target_farm` in the claim table, so while it is on the target
+  cannot farm regardless, and gating on `star_follow` alone would make the
+  workflow-side yield disagree with the claim table. With both off -- the
+  state that prompted the request -- the behaviour is the same either way.
+- Note: the claim table already had this gate (`features/policy/activities.py`
+  target_farm, "the buff counts only while a star activity can use it",
+  commit 633c76cf). This was the second, workflow-side yield, which that
+  commit did not reach. Two yields, one of them gated.
+- Verified: `tests/test_star_parity.py` 41 OK, with two new tests (neither
+  activity on -> no yield, for an activity list without them and for an empty
+  one; either alone -> still yields). Mutation-checked: removing the gate
+  fails exactly the first, both subtests. `test_build_targets`,
+  `test_challenges`, `test_game_data`, `test_upgrade_targets`,
+  `test_policy_facts`, `test_destruct_switch` all OK.
+- Unverified: not yet seen live. With both activities off the next star buff
+  should leave the target farming instead of logging the yield.
+
+### Bombs: the table cfg lost the deep floor, which switched the mine holds off
+
+- Problem (CodeRabbit on PR #244, confirmed here): `floors._table_cfg()` passed
+  `destruct_floor` but not `deep_floor`, while `features/beliefs.py` passes
+  both. `facts.deep_floor` falls back to `destruct_floor` when the key is
+  missing, and `floors.destruct_floor()` is `DESTRUCT_OFF` (1_000_000) while
+  `BOMB_DESTRUCT_ON` is off. `mine_holds.allowed` reads `deep_floor` whenever
+  `MINE_HOLDS_MIN_FLOOR` is 0, which is the default, so with the Mega-bomb
+  toggle off the mine holds were refused on every floor -- exactly what the
+  comment at `features/policy/mine_holds.py:33` says must not happen. That cfg
+  is what builds `state.mine_holds_allowed` on every floor check (the panel
+  branch of the floor check), so this was the field the hold worker reads, not
+  only a consistency check. A regression from the BOMB_DESTRUCT_ON work
+  earlier the same day.
+- Change: `_table_cfg()` now passes `deep_floor` too, with a comment saying
+  why both numbers are needed.
+- Not live when found: `BOMB_DESTRUCT_ON` is True, `MINE_HOLDS` is off and
+  `MINE_HOLDS_MIN_FLOOR` is 55, so three separate things had to change before
+  the bot would have behaved differently. It was a trap waiting on the
+  toggle the owner was given on the Home card, not an active fault.
+- Verified: `tests/test_destruct_switch.py` 17 OK, with two new tests -- the
+  table cfg carries both numbers and its consumer keeps its threshold with the
+  switch off, and the table cfg and the beliefs agree on both numbers with the
+  switch on and off. Both use floor 77, not 90, because a fixture where the two
+  numbers agree cannot tell the fallback from a hard-coded default (the same
+  trap the existing beliefs test documents). Mutation-checked: removing the new
+  cfg line errors exactly those two tests.
+- Open, not fixed here (CodeRabbit's other finding worth keeping, rated major,
+  in code this session does not own): `features/workflows.py note_pause_change`
+  drops the `arch_crosshairs` trigger only when its state is `"queued"`, so an
+  entry already reserved as `"running"` and waiting for the action lock
+  survives a pause. It also clears `state.arch_crosshairs_resuming`, which
+  disarms the `resuming and not until` guard in `_step_arch_crosshairs` that
+  was added for this very case. After the unpause the reserved run then finds
+  `resuming` false, `until` None and `automation_paused` false, and starts a
+  FRESH full-length crosshair window -- the bot leaves the mine for up to
+  MAX_MINUTES unasked. The in-flight case is genuinely safe
+  (`arch_crosshairs.why_stop` returns "paused" before the frame wait, after it
+  and before every tap); it is the reserved-but-not-started case that is open.
+  Needs an answer first on what the engine does with a `"running"` entry
+  removed before its run completes, which is shared trigger machinery.
+
 ### Stars: a star park no longer moves after the buff ended
 
 - Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst
@@ -546,10 +644,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   would not have stopped the incident above:
   1. The floor actuator re-checks `floors.star_buff_active(now)` immediately
      before a `star_park` move and abandons it if the buff is gone, returning
-     "star buff ended before the move to floor N". That is the existing
-     failed-move path, so Auto is left alone, nothing is marked farmed and the
-     next tick re-decides without the buff. The check is a timestamp
-     comparison, so it costs no capture.
+     "star buff ended before the move to floor N". Nothing is marked farmed and
+     the next tick re-decides without the buff. The check is a timestamp
+     comparison, so it costs no capture. The check sits BEFORE `_remember`, so
+     an abandoned move publishes no claim at all -- see the correction below.
   2. `buff_zone.star_buff_start_detect` now clears `state.star_buff_seen_ts`
      on an ordinary (non-gap) falling edge. Without this, part 1 is a no-op
      for the 15:17:15 case: the fall edge logged the end but left the last
