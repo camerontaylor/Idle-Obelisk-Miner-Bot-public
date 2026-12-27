@@ -368,6 +368,35 @@ class ArbiterComboCutoverTest(unittest.TestCase):
         self.assertNotIn("bomb table:", forced_text)
         self.assertIn("Prestige: Exp Bomb (forced)", forced_text)
 
+    def test_the_suit_line_uses_the_row_reason_and_leave_says_left_alone(self):
+        rows = self.rows()
+        rows["other"].update({"drones": "leave", "auto": "plenty",
+                              "pulse": "transmuter"})
+        claim = activities.Claim("climb", "free")
+        counts = dict(floor=30, applied="plenty", plenty=500, exp=500,
+                      veinmorph=500, transmuter=500)
+        on = self.decide(rows, claim=claim, **counts)
+        off = self.decide(rows, claim=claim, actuate=False, **counts)
+        text = " | ".join(on.because)
+        self.assertIsNone(on.suit)
+        self.assertIn("suits left alone", text)
+        self.assertIn(on.suit_because, text)
+        self.assertNotIn(f"({off.suit_because})", text)
+        # floor, Chain, drone pause and right-toggle lines are kept
+        self.assertEqual(on.because[:3], off.because[:3])
+        self.assertEqual(on.because[4], off.because[4])
+        self.assertIn("Chain ", text)
+        self.assertIn("drone pause mode", text)
+        self.assertIn("right toggle", text)
+
+        rows = self.rows()
+        on = self.decide(rows, claim=claim, **counts)
+        off = self.decide(rows, claim=claim, actuate=False, **counts)
+        text = " | ".join(on.because)
+        self.assertEqual(on.suit, ("elixir", "void"))
+        self.assertIn(f"({on.suit_because})", text)
+        self.assertNotIn(f"({off.suit_because})", text)
+
     def test_a_step_only_pulse_still_holds_the_transmuter(self):
         rows = self.rows()
         rows["other"].update({"pulse": "off", "auto": "plenty",
@@ -500,6 +529,88 @@ class ArbiterComboCutoverTest(unittest.TestCase):
         self.assertIn("no combo_rows belief", d.combo["error"])
         self.assertEqual(d.bomb, old.bomb)
         self.assertEqual(d.suit, old.suit)
+
+    def test_the_fallback_equals_the_whole_switch_off_answer_for_random_beliefs(self):
+        import random
+        rng = random.Random(27122026)
+
+        def make_variant(rows, actuate, spec):
+            b = combo_beliefs(rows, actuate=actuate, **copy.deepcopy(spec["kwargs"]))
+            record = copy.deepcopy(b["strategy"].value)
+            record["floor_mode"] = spec["mode"]
+            if spec["switching_off"]:
+                record["drones"]["switching"] = False
+            b["strategy"] = Belief(record, "test", None)
+            return b
+
+        def spec_for_case():
+            kwargs = {
+                "floor": rng.choice([5, 20, 29, 38, 43, 55, 64, 71, 85, None]),
+                "exact": rng.choice([True, True, False]),
+                "guess": rng.choice([None, 20, 38, 64, 85]),
+                "applied": rng.choice([None, "plenty", "exp", "mega",
+                                       "infinity", "transmuter", "veinmorph", "off"]),
+                "exp": rng.choice([None, 0, 100, 500, 1200]),
+                "plenty": rng.choice([None, 0, 100, 500, 1200]),
+                "transmuter": rng.choice([None, 0, 50, 500, 1200]),
+                "mega": rng.choice([None, 0, 500, 1200]),
+                "infinity": rng.choice([None, 0, 500, 1200]),
+                "veinmorph": rng.choice([0, 50, 500, 1200]),
+                "star": rng.choice([False, True]),
+                "parked": rng.choice([None, 29, 64]),
+                "target_floor": rng.choice([None, 30, 55]),
+                "target_hold": rng.choice(["", "target"]),
+                "hold_until": rng.choice([0.0, NOW + 30]),
+                "delve_live": rng.choice([False, True]),
+                "wf": {"contracts_delve": rng.choice([False, True]),
+                       "target_upgrade": rng.choice([False, True]),
+                       "auto_prestige": rng.choice([False, True])},
+                "cfg": {"climb_floor": rng.choice([0, 48, 60]),
+                        "deep_hold_floor": rng.choice([0, 70]),
+                        "vein_excess": rng.choice([True, False, None]),
+                        "star_floors": rng.choice([(), (30, 64)]),
+                        "star_max_floor": rng.choice([None, 75]),
+                        "excess": rng.choice([500, 1050]),
+                        "excess_range": 100,
+                        "delve_hold_s": rng.choice([0, 45])},
+                "paused": rng.choice([False, True]),
+                "stale_counts": rng.choice([False, True]),
+                "slot": rng.choice([None, "plenty", "mega", "exp"]),
+                "memory": rng.choice([None, "plenty", "mega"]),
+            }
+            if rng.choice([False, True]):
+                kwargs["target_veins"] = Belief("veins", "test", NOW)
+            return {"kwargs": kwargs,
+                    "mode": rng.choice(["contracts", "veinmorph", "delve_stars",
+                                        "progression", "leveling"]),
+                    "switching_off": rng.choice([False, True])}
+
+        def assert_same(label, fallback, off, expected_error):
+            self.assertFalse(fallback.combo["actuated"], label)
+            self.assertIn(expected_error, fallback.combo["error"], label)
+            on_json, off_json = fallback.to_json(), off.to_json()
+            self.assertEqual(on_json.keys(), off_json.keys(), label)
+            for key in off_json:
+                if key == "combo":
+                    continue
+                self.assertEqual(on_json[key], off_json[key], f"{label}: {key}")
+
+        with mock.patch("core.file_logger.bot_log"):
+            for index in range(30):
+                spec = spec_for_case()
+                label = f"missing rows #{index} {spec}"
+                fallback = arbiter.decide(make_variant(None, True, spec), NOW)
+                off = arbiter.decide(make_variant(None, False, spec), NOW)
+                assert_same(label, fallback, off, "no combo_rows belief")
+
+                spec = spec_for_case()
+                label = f"row error #{index} {spec}"
+                rows = rows_for_cutover()
+                off = arbiter.decide(make_variant(rows, False, spec), NOW)
+                with mock.patch.object(arbiter.combos, "decide",
+                                       side_effect=RuntimeError("row failed")):
+                    fallback = arbiter.decide(make_variant(rows, True, spec), NOW)
+                assert_same(label, fallback, off, "RuntimeError: row failed")
 
 
 class HoldAndSuitCutoverTest(unittest.TestCase):

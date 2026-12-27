@@ -123,6 +123,16 @@ def _switching_on(strategy):
     return True
 
 
+def _suit_reason_line(d):
+    """The suit line in Decision.because, with the combo row's reason."""
+    if d.suit:
+        head = f"suit {'+'.join(d.suit)}"
+    else:
+        head = "suits left alone"
+    return (f"{head}{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); "
+            f"mine holds {'allowed' if d.mine_holds else 'blocked'}")
+
+
 def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied,
                         table_facts=None):
     """Set the actuated fields from one combo answer (plan 11.4)."""
@@ -146,7 +156,7 @@ def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied
     elif not _switching_on(strategy):
         d.suit, d.suit_urgent, d.suit_because = None, False, "suit switching off: suits left as is"
     elif answer.drones is None:
-        d.suit, d.suit_urgent, d.suit_because = None, False, f"{label}: suits left as is"
+        d.suit, d.suit_urgent, d.suit_because = None, False, f"{label}: suits left alone"
     else:
         d.suit = tuple(answer.drones)
         d.suit_urgent = False
@@ -213,6 +223,7 @@ def decide(beliefs, now, claim_memory=None):
         d.suit_because = d.toggles_because = d.right_because = reason
     why.append(f"Chain {d.chain or 'left as is'} ({d.chain_because})")
     why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})")
+    suit_why_at = len(why)
     why.append(f"suit {'+'.join(d.suit) if d.suit else 'unchanged'}"
                f"{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); mine holds "
                f"{'allowed' if d.mine_holds else 'blocked'}")
@@ -289,20 +300,37 @@ def decide(beliefs, now, claim_memory=None):
                                 table_facts=table_facts)
             # While a row is in charge its reason replaces the retired bomb
             # table's lines (the table answer, the hand and the old
-            # inverted-hold Chain pause); the floor, Chain, drone pause and
-            # suit lines stay above `bomb_why_at`.
+            # inverted-hold Chain pause), and the suit line above the bomb
+            # lines is replaced by the row's suit reason; the floor, Chain and
+            # drone pause lines stay.
             d.because[bomb_why_at:] = d.because[because_len:]
+            d.because[suit_why_at] = _suit_reason_line(d)
             # The Chain table's answer stands (rows have no inverted hold):
             # undo a legacy inverted hand's pause from the old answer above.
             d.chain = chain_table_answer
             d.combo = combo
         except Exception as exc:
-            (d.bomb, d.bomb_because, d.hand, d.suit, d.suit_urgent,
-             d.suit_because, d.chain, because_len) = old_fields
-            del d.because[because_len:]
             message = f"{type(exc).__name__}: {exc}"
             _combo_error(f"[COMBO] decision unavailable: {message}")
-            d.combo = {"error": message, "actuated": False}
+            # Recompute the whole old answer with the switch off on a copy of
+            # the beliefs: the fields above were computed with it on, so they
+            # can differ from the switch-off answer (vein spend and excess
+            # rules). The off belief makes this recursion stop after one call.
+            try:
+                from features.beliefs import Belief
+                off_beliefs = dict(beliefs)
+                current = beliefs.get("combo_actuate")
+                off_beliefs["combo_actuate"] = Belief(
+                    False, "combo row failure fallback",
+                    getattr(current, "ts", None), bool(getattr(current, "exact", True)))
+                fallback = decide(off_beliefs, now, claim_memory)
+                fallback.combo = {"error": message, "actuated": False}
+                return fallback
+            except Exception:
+                (d.bomb, d.bomb_because, d.hand, d.suit, d.suit_urgent,
+                 d.suit_because, d.chain, because_len) = old_fields
+                del d.because[because_len:]
+                d.combo = {"error": message, "actuated": False}
     elif rows_belief is not None:
         try:
             rows = rows_belief.value
