@@ -377,6 +377,69 @@ class WorkflowValidationTests(unittest.TestCase):
         self.assertTrue(any("grainbow_fire" in m for m in messages), messages)
         self.assertTrue(any("3 grainbow/farm_pulse step(s) dropped" in m for m in messages), messages)
 
+    def test_a_step_calling_the_removed_workflow_is_dropped_and_owner_edits_survive(self):
+        """Review of PR 1: a `call_workflow` or `trigger_workflow` step naming
+        `grainbow_fire` failed validation ("unknown workflow") and the loader
+        fell back to the defaults, losing every edit. It is dropped like the
+        removed steps are, wherever it sits and even when disabled; the owner's
+        other edits in the same collection load untouched."""
+        module = helpers.load_module("workflow_loader_grainbow_call", "config/config_workflows.py")
+        call = {"type": "call_workflow", "target": "grainbow_fire", "note": "the hunt"}
+        trigger = {"type": "trigger_workflow", "target": "grainbow_fire", "priority": "urgent"}
+        saved = {
+            "my_run": {"name": "My run", "description": "owner copy", "order": 7,
+                       "enabled_default": True, "yield_urgent": False,
+                       "log_level": "TXT", "log_level_step": "FULL",
+                       "triggers": [{"every_s": 45}],
+                       "steps": [
+                           {"type": "tap_xy", "x": 10, "y": 20, "note": "keep me", "sleep_after": 0.5},
+                           call,
+                           {"type": "tap_xy", "x": 30, "y": 40},
+                           trigger,
+                           dict(call, _disabled=True),                      # a disabled one too
+                           {"type": "if", "on_missing_template": "false",
+                            "branches": [{"condition": {"kind": "star_floor_active"},
+                                          "steps": [{"type": "click_template", "template": "menu/x_tpl.png"},
+                                                    trigger]},
+                                         {"condition": {"kind": "floor_gte", "value": 30},
+                                          "steps": [call]}],
+                            "else_steps": [{"type": "wait", "seconds": 2},
+                                           {"type": "trigger_workflow",
+                                            "target": "bomb_rotation_fire"}]},
+                           {"type": "call_workflow", "target": "bomb_rotation_fire"},
+                       ]},
+            "kept": {"triggers": [{"every_s": 30}], "steps": [{"type": "wait", "seconds": 1}]},
+            "bomb_rotation_fire": {"triggers": [{"every_s": 60}],
+                                   "steps": [{"type": "wait", "seconds": 1}]},
+        }
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_workflows.json").write_text(json.dumps(saved), encoding="utf-8")
+            with warnings.catch_warnings(record=True) as caught, patch.object(module, "BASE_DIR", root):
+                warnings.simplefilter("always", RuntimeWarning)
+                loaded = module.load_workflow_definitions()
+        run = loaded["my_run"]
+        self.assertEqual((run["name"], run["order"], run["enabled_default"]), ("My run", 7, True))
+        self.assertEqual(run["log_level_step"], "FULL")
+        self.assertEqual(run["triggers"], [{"every_s": 45}])
+        steps = run["steps"]
+        self.assertEqual([st["type"] for st in steps], ["tap_xy", "tap_xy", "if", "call_workflow"])
+        self.assertEqual(steps[0], {"type": "tap_xy", "x": 10, "y": 20, "note": "keep me",
+                                    "sleep_after": 0.5})
+        self.assertEqual(steps[3]["target"], "bomb_rotation_fire")   # a live target stays
+        branch0, branch1 = steps[2]["branches"]
+        self.assertEqual([st["type"] for st in branch0["steps"]], ["click_template"])
+        self.assertEqual(branch0["steps"][0]["template"], "menu/x_tpl.png")
+        self.assertEqual(branch1["steps"], [])
+        self.assertEqual([st["type"] for st in steps[2]["else_steps"]], ["wait", "trigger_workflow"])
+        self.assertEqual(steps[2]["else_steps"][1]["target"], "bomb_rotation_fire")
+        self.assertIn("kept", loaded)
+        self.assertEqual(loaded["kept"]["steps"], [{"type": "wait", "seconds": 1}])
+        messages = [str(w.message) for w in caught]
+        self.assertTrue(any("my_run" in m and "5 grainbow/farm_pulse step(s) dropped" in m
+                            for m in messages), messages)
+
 
 class AtomicStorageTests(unittest.TestCase):
     def test_briefly_locked_target_is_retried_and_persistent_lock_raises(self):
