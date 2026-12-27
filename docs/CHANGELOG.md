@@ -11,6 +11,55 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### PR 2 review follow-up: combo rules, predicates, replay and journal
+
+- Problem: the second PR 2 review found the backup and unknown-count rules
+  incomplete, expected-difference predicates too broad, replay click
+  comparison missing, journal rotation dropping carried rows, and no journal
+  copy of the click settings. Point 11 of the follow-up is the journaled
+  click settings.
+- Change (commits `abf5080b`, `00976bf7`, `80bb454d`, `cb63a9f6`, branch
+  `feat/combo-2-shadow`):
+  - `features/policy/combos.py`: rule 1 never keeps an empty bomb when another
+    has charges, keeps the applied fullest-group backup until empty or a
+    bomb ranked before it is usable, fires the most-charged bomb when nothing
+    is usable (all-empty keeps applied), and excludes Veinmorpher from every
+    backup below the last vein floor except `target_veins`; rule 2's unknown
+    counts keep the applied bomb (also fixed the top docstring).
+  - `features/policy/combo_diffs.py`: every predicate now requires the row's
+    resolved bomb and suits; naming checks old counts and stock; guessed
+    floors cover suits even when every step names the same suits; suits are
+    `None` only when the row says leave.
+  - `tools/strategy_replay.py`: compares clicks from `--settings` or the
+    record's own click settings, reports records with neither as not
+    compared, makes `older_build` a JSON-safe list, and reports invalid click
+    settings as errors. `--combos --json` works with old records.
+  - `features/arbiter.py`: `write_journal` returns success; carried
+    `claim_memory` and `combo_rows` are rewritten after rotation; failed
+    writes do not advance the checkpoints; every record's `settings` now
+    carries `TRANSMUTE_HOLD_CLICKS` and `TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`.
+  - `features/policy/combos_legacy.py` and `tests/test_combos_grid.py`:
+    `legacy_cfg` uses the shared Default Delve hold; parity test against
+    `config_belief`; forced and paused tests; ~25,000-charge stock fixture
+    with `BOMB_EXCESS` 10,000.
+  - `docs/PROJECT_CONTEXT.md`: combo rows modules and shadow behavior added.
+- Verified: `tests.test_combos` (58), `tests.test_combo_shadow` (39),
+  `tests.test_combos_grid` (8), plus `tests.test_strategy_replay`,
+  `tests.test_arbiter`, `tests.test_arbiter_cutover`,
+  `tests.test_policy_journal`, `tests.test_policy_activities`,
+  `tests.test_floor_actuator`, `tests.test_prestige_safety`,
+  `tests.test_policy_buy`, `tests.test_policy_prestige` and
+  `tests.test_policy_facts`: all OK. Replay on the three old 16:22 journal
+  copies with `--settings`: 622 records, 396 compared, 350 equal, 40
+  expected differences, 0 unexpected, 226 older build, 6 slot lag, clicks
+  compared for 396, 0 errors. Fresh 17:24 copy: 717 records, 491 compared,
+  434 equal, 50 expected differences, 0 unexpected, 226 older build, 7 slot
+  lag, clicks compared for 491, 0 errors. Fresh copy with `combo_rows` and
+  no `--settings`: 717 records, carried=713/recorded=4, 16 expected
+  differences, 0 unexpected, clicks reported not compared for 491 (old
+  records have no click settings).
+- Not verified: nothing was run on the device or in the game; live journals
+  gain the click settings only after the next bot restart; no push.
 ### PR 2 follow-up: rules-versus-rows replay and predicate scoping
 
 - Problem: the combo replay trusted the recorded decision, observed slot and
