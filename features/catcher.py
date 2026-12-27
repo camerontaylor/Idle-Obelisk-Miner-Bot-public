@@ -574,26 +574,6 @@ def rainbow_detect(frame):
     return "rainbow start" if started else "rainbow burst"
 
 
-def field_motion(frames, roi=BURST_ROI):
-    """Most pixels changed (any channel > 30) between consecutive frames in
-    `roi`. A drone-paused Golden Rainbow floor is frozen: 0-150 px on 51 of 62
-    saved sets (2026-12-04 02:55-05:05); rainbow floors with the drones
-    running moved 443 px or more on all 98 later sets."""
-    x1, y1, x2, y2 = roi
-    crops = [f[y1:y2, x1:x2].astype(np.int16) for f in frames if f is not None]
-    if len(crops) < 2:
-        return None
-    return max(int((np.abs(a - b).max(axis=2) > 30).sum()) for a, b in zip(crops, crops[1:]))
-
-
-def paused_rainbow(frames, frozen_px=150):
-    """(True when every frame is rainbow and the field is frozen, motion px)."""
-    if not frames or not all(rainbow_burst(img)[0] for img in frames):
-        return False, None
-    motion = field_motion(frames)
-    return motion is not None and motion <= frozen_px, motion
-
-
 def rainbow_lasting():
     """Seconds the newest three frames have been rainbow (0 when not now)."""
     return 0.0 if _rainbow_since is None else time.time() - _rainbow_since

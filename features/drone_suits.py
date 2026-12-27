@@ -1,4 +1,4 @@
-# features/drone_suits.py - swap drone suits (Chain Bomber for golden clears)
+# features/drone_suits.py - swap the drone suits the strategy's protocol names
 """Main menu -> Drones -> Suits tab: read the suit grid and wear the pair the
 strategy's protocol names (phase 4d, docs/DRONE_SUIT_PROTOCOL.md).
 
@@ -374,11 +374,11 @@ def queue_when_due(queue, now=None, timer=None):
 strategy's protocol row names the wanted pair (features/policy/drones.suit);
 this module only applies it. Owner 2026-12-16: a changed pair is swapped at
 once, in the same floor check (no hold before a swap, no wait after a
-successful one: holds belong to exceptional cases such as Grainbow). Only a
-failed visit waits RETRY_S, and repeated failures back off to BACKOFF_MAX_S,
-so a broken menu is not reopened on every floor check. A pair already in
-place is checked again after RECHECK_S. The golden clear passes urgent=True:
-it skips the failure wait as well.
+successful one). Only a failed visit waits RETRY_S, and repeated failures
+back off to BACKOFF_MAX_S, so a broken menu is not reopened on every floor
+check. A pair already in place is checked again after RECHECK_S. The golden
+clear that passed urgent=True (to skip the failure wait) went with Grainbow
+(PR 1 of docs/COMBO_ROWS_PLAN.md), so no caller is urgent today.
 
 The actuator is a shadow until SUIT_PROTOCOL_ACTUATE (Tuning, default off) is
 on: the decision is journaled, the menu stays closed, and the interim pair
@@ -584,8 +584,9 @@ def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
     leave the suits as they are) and return the record for the journal:
     {"status", "want", "hold_s", "fails", "why"}.
 
-    `urgent` is the golden clear: no failure retry or back-off check (the
-    pair must be worn before the clear fires). `blocked` names why the menu
+    `urgent` skips the failure back-off check (the golden clear that used it
+    is gone, PR 1 of docs/COMBO_ROWS_PLAN.md; no caller passes it now).
+    `blocked` names why the menu
     must not open (paused, prestige); the pair keeps its clock meanwhile, and
     it is honoured for an urgent call too (a golden clear during a prestige
     leaves the suits alone). An exception inside the visit is a failure like

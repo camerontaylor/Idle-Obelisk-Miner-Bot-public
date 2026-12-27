@@ -142,6 +142,12 @@ RETIRED = {
     ("detect_level", "DETECT_LEVEL_ACCEPT_SLOTS"),
     ("detect_floor", "DETECT_FLOOR_CACHE_MAX_AGE_S"),
     ("detect_floor", "DETECT_FLOOR_ACCEPT_SLOTS"),
+    # PR 1 of docs/COMBO_ROWS_PLAN.md (owner 2026-12-27): Grainbow hunting and the
+    # farm pulse are gone, with the settings only they read.
+    ("bombs", "BOMB_GRAINBOW_MAX_FLOOR"),
+    ("bombs", "BOMB_GRAINBOW_PAUSE_MODE"),
+    ("bombs", "BOMB_GRAINBOW_FROZEN_PX"),
+    ("bombs", "BOMB_FARM_PULSE"),
 }
 
 def has_legacy(document) -> bool:

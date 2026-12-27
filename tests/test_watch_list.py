@@ -361,7 +361,6 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (floors, "_buff_miss_since", 0.0),
                     (floors, "_buff_eval_ts", 0.0),
                     (floors, "bot_log", lambda *a, **k: None),
-                    (lootbug, "_grainbow_floor", lambda: False),
                     (freebies, "_gauge_failures", 0),
                     (freebies, "_gauge_fail_log_ts", 0.0),
                     (freebies, "_gauge_full_episode", False),

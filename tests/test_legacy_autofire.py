@@ -146,15 +146,6 @@ class ReverseShadowTest(unittest.TestCase):
         # a vein farm is not a pulse: the Veinmorpher fires on auto-fire
         self.assertEqual(legacy.decide(obs(farming=62, vein_farm=True, vein=1600))[0], "veinmorph")
 
-    def test_hunting_no_longer_changes_the_decision(self):
-        """Grainbow hunting is gone (PR 1 of docs/COMBO_ROWS_PLAN.md): the
-        `hunting` field is still accepted and ignored, so a cheap floor fires
-        a resource bomb where the hunt used to answer off."""
-        early = {"plenty": 300, "transmuter": 100}
-        bomb = legacy.decide(obs(floor=20, exact=20, hunting=True, early=early))[0]
-        self.assertEqual(bomb, legacy.decide(obs(floor=20, exact=20, early=early))[0])
-        self.assertNotEqual(bomb, "off")
-
     def test_a_prestige_run_keeps_the_exp_bomb_first(self):
         # prestige.bombs.exp.first: the destruct floor does not apply to Exp.
         bomb, _reasons = legacy.decide(obs(floor=65, exact=65, exp=1200,

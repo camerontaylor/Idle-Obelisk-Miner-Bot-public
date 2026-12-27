@@ -1,8 +1,8 @@
 # features/bomb_policy.py - the auto-fire policy as pure functions
 """One home for the auto-fire rules, shared by the table
 (features/policy/autofire.py) and the floors.py wrappers it still calls
-(farm_bomb, hunt_bomb, pick_destruct, delve_on, grainbow_hunting,
-exp_min_floor take their inputs from this module's memory).
+(farm_bomb, pick_destruct, delve_on, exp_min_floor take their inputs from
+this module's memory).
 
 `wanted()` and the helpers only it uses (`deep_early`, `early_or_exp`,
 `contract_hold`, `deep_pick`, `deep_category`, `transmute_hold_pick`,
@@ -436,23 +436,11 @@ def exp_floor_block(want, floor, min_floor, *, vein, early_ok, unknown_blocks=Fa
 def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):
     """Owner 2026-12-06: while star hunting (parked on a star floor) from
     `min_floor` (STAR_EXP_MIN_FLOOR, 0 = never), Exp charges in excess
-    (`ex`, down to `ex` - `ex_range` once firing) go on auto-fire, also while
-    Grainbow hunting (instead of the Transmuter: the Grainbow run stops
-    auto-fire before its own bombs). Needs an exact floor and a known count."""
+    (`ex`, down to `ex` - `ex_range` once firing) go on auto-fire. Needs an
+    exact floor and a known count."""
     if not parked or not min_floor or floor is None or exp_count is None:
         return False
     return floor >= min_floor and exp_count >= (ex - ex_range if applied == "exp" else ex)
-
-
-def hunt_bomb(early, applied, ex, ex_range):
-    """While Grainbow hunting: the Transmuter while in excess, else off.
-
-    # TODO 1b: features/floors.hunt_bomb still calls this; delete the function
-    # with that caller (nothing in features/policy/ calls it any more)."""
-    count = early.get("transmuter")
-    if count is None:
-        return "transmuter" if applied == "transmuter" else "off"
-    return "transmuter" if count >= (ex - ex_range if applied == "transmuter" else ex) else "off"
 
 
 def pick_destruct(applied, destruct, mn):
@@ -512,18 +500,6 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range, min_floor=0):
     if min_floor and floor < min_floor:
         return False
     return in_prefer(prefer, floor) and buffered(count, on, ex_range)
-
-
-def hunting(enabled, released, exact_floor, max_floor):
-    """False: Grainbow hunting is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
-    The fact reads False, never None, while its last reader is still here
-    (plan section 6, the trap): a guessed floor must not block anything.
-
-    # TODO 1b: features/floors.grainbow_hunting still calls this; delete the
-    # function with that caller. Nothing in features/policy/ calls it (PR 1 of
-    # docs/COMBO_ROWS_PLAN.md removed the rainbow activity and the hunting
-    # fact)."""
-    return False
 
 
 def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_range):

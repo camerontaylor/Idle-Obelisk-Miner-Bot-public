@@ -929,7 +929,7 @@ class EventCorruptedStageTest(unittest.TestCase):
 
         def tap(x, y, **k):
             holds.append((x, y))
-            state.workflows_waiting_urgent = frozenset({"grainbow_fire"})   # queued during the first hold
+            state.workflows_waiting_urgent = frozenset({"lootbug"})   # queued during the first hold
             return True
 
         lines = []
@@ -943,7 +943,7 @@ class EventCorruptedStageTest(unittest.TestCase):
             event_collect.collect(mode="hold", hold_ms=1, max_hold_ms=1, max_holds=6, max_passes=8,
                                   log=lines.append)
         self.assertEqual(len(holds), 1)
-        self.assertTrue(any("urgent workflow(s) waiting ['grainbow_fire']" in line for line in lines))
+        self.assertTrue(any("urgent workflow(s) waiting ['lootbug']" in line for line in lines))
 
     def test_time_budget_ends_the_visit(self):
         full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
@@ -1193,15 +1193,34 @@ class BombFireModeTest(unittest.TestCase):
         self.assertIn("bomb_fire_mode_all", [s.get("target") for s in cherry[1]["else_steps"]])
 
 
-    def test_basic_and_mega_fire_above_excess_without_the_clear_switch(self):
-        # Owner 2026-12-15: Basic and Mega back in the rotation like Chain and
-        # Infinity, above BOMB_EXCESS without needing BOMB_EXCESS_CLEAR.
+    def _rotation_conds(self):
         from config import config_workflows as cw
         steps = cw.WORKFLOWS["bomb_rotation_fire"]["steps"]
-        conds = {s["branches"][0]["condition"]["bomb"]: s["branches"][0]["condition"]
-                 for s in steps if s["type"] == "if" and "bomb" in s["branches"][0]["condition"]}
-        for bomb in ("chain", "infinity", "basic", "mega"):
+        return {s["branches"][0]["condition"]["bomb"]: s["branches"][0]["condition"]
+                for s in steps if s["type"] == "if" and "bomb" in s["branches"][0]["condition"]}
+
+    def test_chain_and_basic_fire_above_excess_without_the_clear_switch(self):
+        # Owner 2026-12-15: Basic back in the rotation like Chain, above
+        # BOMB_EXCESS without needing BOMB_EXCESS_CLEAR. Mega and Infinity were
+        # here too until owner 2026-12-27 (see the test below).
+        conds = self._rotation_conds()
+        for bomb in ("chain", "basic"):
             self.assertEqual(conds[bomb].get("value"), "excess", bomb)
+
+    def test_mega_and_infinity_are_not_in_the_rotation(self):
+        # Owner 2026-12-27: "Please disable mega and infinity on the bomb
+        # rotation." They are still auto-fired by the floor manager from
+        # BOMB_DESTRUCT_FLOOR upward; what stops is the panel pass emptying
+        # them on every run.
+        conds = self._rotation_conds()
+        self.assertNotIn("mega", conds)
+        self.assertNotIn("infinity", conds)
+        # and no step selects their tiles any more
+        from config import config_workflows as cw
+        import json
+        blob = json.dumps(cw.WORKFLOWS["bomb_rotation_fire"])
+        self.assertNotIn("mega_bomb_tpl", blob)
+        self.assertNotIn("infinity_bomb_tpl", blob)
 
     def test_chain_fires_after_the_gem_chain(self):
         # Owner 2026-12-08: Battery first spends any free Cherry charges,
@@ -2084,7 +2103,6 @@ class AutofireAndXpTest(unittest.TestCase):
                 with mock.patch.object(floors.s, "CRAFT_BUY_UPGRADES", buy, create=True), \
                         mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
-                        mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
@@ -2111,7 +2129,6 @@ class AutofireAndXpTest(unittest.TestCase):
             for actuate in (False, True):
                 with mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=20), \
-                        mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles"), \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch.object(floors, "pick_destruct", return_value="founders"), \
@@ -2151,7 +2168,6 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "current_floor", return_value=20), \
                     mock.patch("features.detect_floor.known_floor", return_value=20), \
-                    mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
@@ -2210,7 +2226,6 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "current_floor", return_value=20), \
                     mock.patch("features.detect_floor.known_floor", return_value=20), \
-                    mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                     mock.patch.object(floors, "prestige_runs", return_value=False), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \

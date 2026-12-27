@@ -61,6 +61,57 @@ Local, unversioned changes (`config/user_workflows.json`,
   (0 when unchanged).
 - Not verified: one live hour with the new journal fields; no PR was opened
   and nothing was pushed (per the task).
+### Grainbow hunting, the farm pulse and the rainbow hold are gone from the runtime (PR 1, runtime side)
+
+- Problem: the other half of the PR 1 entry below. The policy side already
+  stopped deciding anything for Grainbow; the runtime still had the hunting
+  hooks, the `grainbow_fire` workflow and its two steps, the star stream's
+  rainbow hold, the drone pause modes, the report section and the dashboard
+  entries.
+- Change (`features/floors.py`): the Grainbow block (`GRAINBOW_WORKFLOW`...
+  `AF_BUTTON`, `_rainbow_gone`... `exp_floor_min()`, `_rainbow_pause_mode`,
+  `farm_pulse` and its constants), `_manage_drone_mode` is now always "off"
+  (no rainbow skip; it logs `[DRONE]`), `_table_fallback` and `_table_cfg`
+  lost the hunting keys, `off_reason` takes four arguments, `legacy_obs` and
+  `legacy_bomb` lost `hunting`/`farm_pulse`, `_settle_suits`,
+  `_manage_autofire` (including its `_applied != "pulse"` branch) and
+  `_suit_pending` no longer hunt, and `refresh_sign_floors` no longer skips
+  while a rainbow floor is up. `last_decision` is set on every table check.
+- Change (the hold and the hurry): `features/action_hold.py` is deleted (only
+  the star stream's rainbow hold used it), with its `expire()` calls in
+  `features/workflows.py` and `features/watch_loop.py`; the workflow lock is
+  taken in one line without the reserved branch; `watch_loop.hurry()` and
+  `_hurry_evt` are gone.
+- Change (the rest): `bomb_policy.hunt_bomb` and `hunting`;
+  `facts.live(..., hunting, golden_clear)`; `legacy_autofire.Obs.hunting` and
+  `.farm_pulse`; `lootbug._grainbow_floor` and the `rainbow_paused` outcome (and
+  its allowed return in `_step_buy_lootbug`); the paused-rainbow guard in
+  `_step_floor_confirm`; `catcher.field_motion` and `catcher.paused_rainbow`;
+  `drone_pause`'s `[GRAINBOW]` log prefix is now `[DRONE]` (the game's four mode
+  names stay); `stuck_guard.EXCLUDED_SCOPES` lost `grainbow` and `farm_pulse`;
+  the report section with `report.py`, `tools/report.py` and
+  `dashboard-report.js`; the `grainbow_fire` workflow with its `grainbow` and
+  `farm_pulse` steps in `config/config_workflows.py`, the step executors in
+  `features/workflows.py` and the editor's step options.
+- Migration: `config/config_workflows.py` drops a saved `grainbow_fire`
+  workflow and any `grainbow`/`farm_pulse` step (recursively inside `if`
+  branches and `else_steps`) with one `RuntimeWarning` each; the rest of the
+  saved file loads. The four `bombs` settings (`BOMB_GRAINBOW_*`) and
+  `floors.GRAINBOW_CHAIN_SUIT*` stay retired (`test_settings_migration`).
+- Verified: 1748 Python tests OK in three parallel groups (the policy group
+  plus `test_star_parity`, `test_drone_pause`, `test_stars`, `test_floor_actuator`,
+  `test_detect_floor`, `test_autoplay`, `test_targets`, `test_lootbug`,
+  `test_stuck_guard`, `test_mine_holds`, `test_workflow_engine`,
+  `test_workflow_safety`, `test_registry`, `test_settings_migration`,
+  `test_settings_patch_api`, `test_report`, `test_watch_list`, `test_ui_nav`,
+  `test_prestige_safety`, `test_config_safety` and the hold/policy files) and
+  139 JavaScript tests (`node --test tests/*.cjs`). New tests: a saved
+  `grainbow_fire` step and workflow are dropped and the rest loads
+  (`test_config_safety`), and a target and a deep check through
+  `floors.manage_autofire` publish a decision, with the Transmuter hand on
+  `deep` (`test_arbiter_cutover.GrainbowGoneCutoverTest`).
+- Not verified: the live hour the plan asks for; only the simulated tests
+  cover the removal.
 
 ### Grainbow hunting and the farm pulse are gone from the policy (PR 1, policy side)
 
@@ -85,7 +136,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `grainbow_fire` workflow and its steps, the star stream's rainbow hold,
   `drone_pause`'s extra modes, the report section, the dashboard entries).
   `facts.live()`, `legacy_autofire.Obs`, `bp.hunt_bomb` and `bp.hunting`
-  carry `# TODO 1b` stubs for the call sites that still read them.
+  carried `# TODO 1b` stubs; the runtime half (entry above) deleted them and
+  their call sites.
 - Verified: 478 tests OK in the policy group (`test_policy_activities`,
   `_facts`, `_chain_drones`, `_autofire`, `test_arbiter`,
   `test_arbiter_cutover`, `test_strategy_store`, `_adapter`, `_api`,
@@ -93,6 +145,145 @@ Local, unversioned changes (`config/user_workflows.json`,
   hold tests); an old journal record with a `rainbow` claim still replays.
 - Not verified: the live hour the plan asks for, which needs the runtime
   half.
+
+### Stars: a star park no longer moves after the buff ended
+
+- Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst
+  came on at 15:17:12 and the buff ended at 15:17:15 ("star buff ended after
+  9s; zodiac box never seen"). In the same second `star_park -> moved to
+  floor 59 (was None)` took the miner off the run floor (72) for a maxed
+  Scorpio, with no buff left to use there; `target_farm` pulled it back to 72
+  at 15:18:47. The activity checks `star_buff` when it claims
+  (`features/policy/activities.py:334`), but the move happens later
+  (`features/actuators/floor.py`, `targets.move_to`), and a sign read or a
+  slow panel open fits inside that gap.
+- Change (owner 2026-12-27, chose option 1 of two: "only move to a star while
+  the star buff is still running"), in two parts, because the first alone
+  would not have stopped the incident above:
+  1. The floor actuator re-checks `floors.star_buff_active(now)` immediately
+     before a `star_park` move and abandons it if the buff is gone, returning
+     "star buff ended before the move to floor N". That is the existing
+     failed-move path, so Auto is left alone, nothing is marked farmed and the
+     next tick re-decides without the buff. The check is a timestamp
+     comparison, so it costs no capture.
+  2. `buff_zone.star_buff_start_detect` now clears `state.star_buff_seen_ts`
+     on an ordinary (non-gap) falling edge. Without this, part 1 is a no-op
+     for the 15:17:15 case: the fall edge logged the end but left the last
+     sighting in place, and `star_buff_active` keeps a `BUFF_SEEN_S` (10 s)
+     grace for a missed look, so it still answered "running" one second after
+     the end -- the same test the claim had already passed.
+     `floors.release_buff_park` has always cleared the sighting for exactly
+     this reason (its comment describes the same 10 s problem), but only when
+     the bot was parked; the unparked path, which is what 15:17:15 was
+     ("was None"), had nobody to clear it. A gap fall is deliberately left
+     alone: there the icon's absence is unobserved menu time, not an observed
+     end, and the bot may return to the mine with the buff still running.
+- Credit: the stale-floor session read part 1 against the log and pointed out
+  that it could not have stopped the incident it cited, before the claim
+  reached the owner.
+- Other readers of the sighting checked before changing its meaning:
+  `features/prestige_hold.py:148`, `features/floors.py:334,398`,
+  `features/workflows.py:2122,2148,2221`, `features/beliefs.py:223`. All of
+  them ask "is a star buff running now", and all of them want "no" once it has
+  genuinely ended; the grace is only there to survive a missed frame, and an
+  ordinary fall edge already needs four frames without either icon over 1.5 s.
+- Not changed: `star_follow` (following a star floor without a buff is its
+  own activity and was not in scope), and no "the zodiac box must have been
+  seen" condition was added -- the owner was never asked about that one.
+- Verified: `tests/test_floor_actuator.py` 40 OK, with three new tests for
+  part 1 (buff gone -> no move, buff running -> move, another activity ->
+  move regardless). `tests/test_buff_zone.py` 65 OK, with two new tests for
+  part 2 (an ordinary fall clears a sighting from 1 s ago and
+  `star_buff_active` is false at once; a gap fall keeps it). Both parts
+  mutation-checked: removing each fails exactly its own test and nothing
+  else, and both restores are byte-identical. `test_prestige_hold`,
+  `test_veinmorph`, `test_star_parity`, `test_buff_no_park_log`,
+  `test_policy_facts`, `test_autoplay` all OK.
+- Note for test authors: the actuator test helper now takes `buff=True/False`
+  and leaves `state.star_buff_seen_ts` alone by default. A live buff makes
+  `floors.floor_waiter()` report a waiting park, which `_cond_delve_active`
+  branches on, so a blanket default broke an unrelated delve test.
+- Unverified: not yet seen in the live game. The next star buff that ends
+  while a park move is in flight should log "star buff ended before the move
+  to floor N" instead of moving. Also unverified: whether clearing the
+  sighting on the fall edge makes anything else react sooner than wanted --
+  the prestige hold and the floor waiter now see the buff end up to 10 s
+  earlier than before, which is the intent, but only live running will show
+  whether any of them depended on the grace.
+
+### Bombs: Mega and Infinity leave the bomb rotation
+
+- Problem (owner 2026-12-27): "Please disable mega and infinity on the bomb
+  rotation." The rotation's panel pass emptied Mega and Infinity on every run
+  whenever they were above `BOMB_EXCESS`, which spends them away from the
+  depths where the floor rules want them.
+- Change (commit pending): the two `bomb_count_gt` branches are removed from
+  `bomb_rotation_fire` in `config/config_workflows.py`. The pass is now
+  Battery, Gem, Cherry, Battery, D20, then Chain and Basic above the excess
+  count. The workflow description records why, so the next reader does not
+  put them back.
+- Not changed: the floor manager still puts Mega/Infinity on auto-fire from
+  `BOMB_DESTRUCT_FLOOR` (90) upward, which is where the owner wants them used.
+  Removing them here only stops the panel pass from emptying them; depth
+  clearing is unaffected. `BOMB_EXCESS` and `BOMB_EXCESS_CLEAR` are untouched.
+- Verified: `load_workflow_definitions()` parses and the gated bombs are now
+  `['chain', 'basic']`. `tests/test_workflow*.py` 89 OK,
+  `tests/test_config_workflows.py` + `test_bomb*.py` 7 OK. The old test
+  `test_basic_and_mega_fire_above_excess_without_the_clear_switch` specified
+  the removed behaviour and was split: one test keeps Chain and Basic pinned
+  at `excess`, a new `test_mega_and_infinity_are_not_in_the_rotation` asserts
+  both are gone and that no step selects their tiles. Mutation-checked: adding
+  a `mega` branch back makes the new test fail, and the file was restored to
+  the committed state afterwards (empty `git diff`).
+- Unverified: not yet seen in the live log; the rotation runs often (183 times
+  today), so the next runs should show no Mega/Infinity selection.
+### A blocked floor move reads the panel instead of waiting for the picture
+
+- Problem (owner 2026-12-27): "There was a delay between when the bot thought
+  it was farming floor 85 for cognite and when it actually moved there."
+  15:57:23 the target claimed floor 85; 15:57:26 the picture of floor 73
+  stopped matching, so the tracked floor became a guess; the actuator held at
+  15:57:45 and 15:58:16 ("guessed floor: holding instead of moving to 85") and
+  moved at 15:58:47, only because a look had matched again at 15:58:36. 84 s.
+  Meanwhile the target reported "farming floor 85". `floor_confirm`, which
+  would have read the panel, waits for 60 s of staleness and runs after the
+  actuator, so even its read only served the next tick (31 s later). The same
+  hold is in `bot.log` 15 times between 13:30 and 15:58.
+- Change: when the claim wants a move and only the exact floor is missing, the
+  `star_floor` step reads the floor panel at once, decides again on the read
+  floor and moves in the same pass (`workflows._floor_for_move`). A guess still
+  never moves the miner; a failed read holds as before. Not on a drone-paused
+  rainbow floor, while paused, on a Smart Craft trip or in a resume re-read.
+- The target status says "waiting to move to floor 85 (miner on 73)" until the
+  miner is there, and `floor_confirm` no longer logs "floor known" for a stale
+  floor.
+- Not changed: from 15:50:57 to 15:57:14 the star buff kept the miner on floor
+  73. That is the owner rule (targets yield to a usable star floor).
+- Verified: `tests.test_star_parity`, `tests.test_detect_floor`,
+  `tests.test_floor_actuator`, `tests.test_targets`,
+  `tests.test_upgrade_targets`, `tests.test_challenges`.
+
+### Star floors: an incomplete sign read no longer hides Orion
+
+- Problem (owner 2026-12-27): "star park was recently on the wrong level."
+  Orion is the only star below its cap. Three sign reads that day listed 13
+  signs instead of 14, each without Orion, and `STAR_CHASE_MAXED` then parked
+  on the deepest maxed star.
+  - 13:01:34 and 15:42:21, right after a restart: `_max_floor` was unknown, so
+    the World 3 tab was skipped (Orion on 73). `sync_max_floor` ran only after
+    the read. About 1 min each on floor 60.
+  - 15:17:15: Orion on 67 was not seen. Most likely a popup covered its box:
+    the saved crop of floor 23, one row above on the screen, is cut off by a
+    dark element. No full frame was kept and the popup is not identified. The
+    list was used until 15:27:28.
+- Change: `_read_sign_panel` restores the deepest floor from the run state
+  first. When a discovered star below its cap is missing although all its
+  floors (`zodiac.SIGHTING_FLOORS`) are reached, the tabs are read up to
+  `SIGN_REREADS` (2) more times, 1 s apart; if it is still missing the next
+  look is due after `SIGN_RETRY_S` (60 s) instead of 600 s. The World 2 and 3
+  tabs of such a read are kept as `temp/floor_panel_world{2,3}_missing.png`.
+- Verified: new tests in `tests/test_star_parity.py` (`IncompleteSignReadTest`).
+- Not verified in game: the extra passes on a covered panel.
 
 ### The Archaeology Upgrades list is left at the top after a read
 

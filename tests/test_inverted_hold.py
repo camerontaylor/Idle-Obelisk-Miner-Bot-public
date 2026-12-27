@@ -444,7 +444,6 @@ class TableAgreementTest(unittest.TestCase):
 
     def wants(self, floor, **env):
         with _FloorsEnv(**env) as floors, \
-                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                 mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
             return floors.hold_fact(floor), floors.hold_table_wants(floor)
 
@@ -475,7 +474,6 @@ class TableAgreementTest(unittest.TestCase):
         hold reads "inverted" and the Chain table pauses the Chain, except on
         a crit floor; without assume_ready a not-ready worker reads "off"."""
         with _FloorsEnv(pressing=False, bands="1:inverted") as floors, \
-                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                 mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
             self.assertEqual(floors.hold_fact(2), "off")
             self.assertEqual(floors.hold_fact(2, assume_ready=True), "inverted")

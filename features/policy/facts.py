@@ -523,19 +523,11 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
 def live(floor=None, exact=False, applied=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
          plenty_firing=None, activity="climb", away=False, hold_mode="off",
-         pulse_bomb=None, parked=False, auto_floor=False, hunting=None,
-         golden_clear=None):
+         pulse_bomb=None, parked=False, auto_floor=False):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/actuators/floor.py, features/floors.py).
     The auto-fire table keeps `build()`; this factory is for actuators that
-    hold the screen themselves and must not read beliefs again.
-
-    `hunting` and `golden_clear` are accepted and ignored: Grainbow hunting
-    and the golden-clear suit row are gone (PR 1 of docs/COMBO_ROWS_PLAN.md),
-    and the hunting fact reads False, never None.
-
-    # TODO 1b: features/floors.py still passes hunting=... and golden_clear=...
-    # here; delete the arguments with those call sites."""
+    hold the screen themselves and must not read beliefs again."""
     view = strategy_view(strategy)
     cfg = dict(cfg or {})
     exact = bool(exact and floor is not None)

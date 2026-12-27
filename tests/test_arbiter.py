@@ -212,17 +212,9 @@ class LegacyAgreementTest(unittest.TestCase):
 
 class GrainbowGoneTest(unittest.TestCase):
     """PR 1 of docs/COMBO_ROWS_PLAN.md: Grainbow and the farm pulse are gone.
-    The plan's trap: the pulse runs only while `hunting` is False, so the fact
-    must read False, never None, until its last reader is gone; a deep
-    decision on an exact floor still carries the Transmuter hand."""
-
-    def test_the_hunting_fact_reads_false_never_none(self):
-        from features import bomb_policy as bp
-        for floor in (1, 20, 30, 90, None):
-            for enabled in (True, False):
-                for released in (True, False):
-                    self.assertIs(bp.hunting(enabled, released, floor, 30), False,
-                                  (enabled, released, floor))
+    The plan's trap: the pulse ran only while `hunting` was False; the hunting
+    fact and its readers are gone now, and a deep decision on an exact floor
+    still carries the Transmuter hand."""
 
     def test_a_deep_decision_still_carries_the_transmuter_hand(self):
         b = make(floor=30, plenty=300, transmuter=400, wf={"auto_prestige": False},

@@ -57,10 +57,6 @@ class ReportTest(unittest.TestCase):
             fh.write("\n".join(json.dumps(x) for x in lines) + "\n{broken\n")
         os.makedirs(os.path.join(self.temp, "incidents", "20261204_235000123_manual"))
         os.makedirs(os.path.join(self.temp, "incidents", "20261201_000000000_old"))
-        os.makedirs(os.path.join(self.temp, "grainbow"))
-        for n in ("20261204_235000_1_detect.png", "20261204_235000_2_after.png", "20261204_235100_1_detect.png"):
-            open(os.path.join(self.temp, "grainbow", n), "w").close()
-
     def tearDown(self):
         shutil.rmtree(self.base, ignore_errors=True)
 
@@ -75,11 +71,9 @@ class ReportTest(unittest.TestCase):
         r = self.build()
         self.assertEqual(r["window"]["log_files"], ["bot.log"])
         self.assertEqual(r["restarts"]["count"], 2)
-        gb = {o[0]: o[1] for o in r["grainbow"]["by_outcome"]}
-        self.assertEqual(gb["cleared by Plenty"], 5)
-        self.assertEqual(gb["cleared by Infinity + holds"], 2)
-        self.assertEqual(gb["lost the rainbow"], 1)       # unknown outcome text is kept
-        self.assertEqual(r["grainbow"]["capture_sets"], 2)
+        # The Grainbow section went with Grainbow (docs/COMBO_ROWS_PLAN.md
+        # PR 1); the old [GRAINBOW] lines in the excerpt are simply not read.
+        self.assertNotIn("grainbow", r)
         self.assertEqual(r["stars"]["taps"], 2)
         self.assertEqual(r["targets"]["armed"], "Gild Statue 4")
         self.assertEqual(r["targets"]["bought_total"], {"Workshop Bomb Damage": 15})
@@ -126,7 +120,7 @@ class ReportTest(unittest.TestCase):
     def test_markdown_and_json(self):
         r = self.build()
         md = report.render_markdown(r)
-        for head in ("## Runs and prestiges", "## Grainbow", "## Arbiter (shadow)", "## Errors and restarts"):
+        for head in ("## Runs and prestiges", "## Arbiter (shadow)", "## Errors and restarts"):
             self.assertIn(head, md)
         json.dumps(r)
 

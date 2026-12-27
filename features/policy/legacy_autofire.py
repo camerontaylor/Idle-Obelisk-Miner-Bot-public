@@ -54,8 +54,6 @@ class Obs:
     farming: object = None         # state.target_floor
     vein_farm: bool = False
     target_ore: bool = False
-    hunting: object = None         # ignored: Grainbow hunting is gone (PR 1 of docs/COMBO_ROWS_PLAN.md)
-    farm_pulse: bool = False       # ignored: the farm pulse is gone (PR 1 of docs/COMBO_ROWS_PLAN.md)
     saving: str = ""
     held: bool = False             # a contract floor hold runs (state.floor_hold_until)
     delve: bool = False            # Deep Delve live (the latch, peeked)

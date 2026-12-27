@@ -7,10 +7,10 @@ core.frames.Frame and runs the watch list (features/watch_list.py). It always
 runs, also with stars switched off, while paused and while the game is not
 running; only an emulator restart stops the captures.
 
-The rainbow hold asks for the next frame at once with hurry(). A failed
-capture publishes nothing and the next one starts 2 s later, as the old star
-stream did. No lock is held here; action_hold.expire() runs on every pass so
-a hold cannot stay past its deadline (also after a failed capture).
+A failed capture publishes nothing and the next one starts 2 s later, as the
+old star stream did. No lock is held here. The action lock hold and the
+hurry() the rainbow hold used to take and ask for went with Grainbow (PR 1 of
+docs/COMBO_ROWS_PLAN.md).
 """
 import threading
 import time
@@ -22,7 +22,7 @@ from core import frames
 from core.file_logger import bot_log
 from core.frames import Frame
 from core.screen_cache import get_screen
-from features import action_hold, floors, watch_list
+from features import floors, watch_list
 
 PERIOD_S = 0.43        # capture start to capture start: the labelled sets' spacing
 SLOT = "star_stream_scr"
@@ -31,12 +31,6 @@ START_DELAY_S = 5.0    # let the emulator settle after the bot starts (as before
 
 _thread = None
 _stop_evt = threading.Event()
-_hurry_evt = threading.Event()
-
-
-def hurry():
-    """Ask for the next frame at once (the rainbow hold is confirming)."""
-    _hurry_evt.set()
 
 
 def _capture():
@@ -59,10 +53,9 @@ def _capture():
 def tick() -> float:
     """One pass: capture, publish, run the consumer. Returns seconds to wait
     before the next capture start."""
-    action_hold.expire()
     frame = None if getattr(state, "emulator_restarting", False) else _capture()
     if frame is None:
-        watch_list.run(None)       # on_gap ends a hold at once and resets star state
+        watch_list.run(None)       # on_gap resets the star state at once
         return RETRY_S
     frames.publish(frame)
     try:
@@ -72,9 +65,6 @@ def tick() -> float:
         wait = RETRY_S
     else:
         wait = PERIOD_S - (time.time() - frame.before)
-    if _hurry_evt.is_set():
-        _hurry_evt.clear()
-        wait = 0.0
     return max(0.0, wait)
 
 

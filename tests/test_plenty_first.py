@@ -133,7 +133,7 @@ class LegacyParityTest(unittest.TestCase):
         from tests.test_legacy_autofire import deep as legacy_deep
         o = legacy.Obs(floor=floor, exact=floor, exp=0, exp_mem=0, applied="plenty",
                        early={"plenty": plenty, "transmuter": 0}, vein=vein, destruct={},
-                       world1_done=True, hunting=False, tiers=None, resource_min=None,
+                       world1_done=True, tiers=None, resource_min=None,
                        ex=2000, ex_range=100, strategy=legacy_deep(), deep_choice="plenty",
                        prefer=prefer, star_cap=60, plenty_first=on)
         return legacy.decide(o)[0]
@@ -158,7 +158,7 @@ class LegacyParityTest(unittest.TestCase):
         from tests.test_legacy_autofire import deep as legacy_deep
         base = dict(floor=46, exact=46, exp=0, exp_mem=0, applied="plenty",
                     early={"plenty": 600, "transmuter": 0}, vein=1867, destruct={},
-                    world1_done=True, hunting=False, tiers=None, resource_min=None,
+                    world1_done=True, tiers=None, resource_min=None,
                     ex=2000, ex_range=100, strategy=legacy_deep(), deep_choice="plenty",
                     prefer=[[1, 8], [45, 50]], star_cap=60, plenty_first=True)
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**base)))
@@ -179,7 +179,7 @@ class LegacyParityTest(unittest.TestCase):
         from tests.test_legacy_autofire import deep as legacy_deep
         o = legacy.Obs(floor=41, exact=41, exp=0, exp_mem=0, applied="veinmorph",
                        early={"plenty": 3600, "transmuter": 0}, vein=2400, destruct={},
-                       world1_done=True, hunting=False, tiers=None, resource_min=None,
+                       world1_done=True, tiers=None, resource_min=None,
                        ex=2000, ex_range=100, strategy=legacy_deep(), deep_choice="plenty",
                        star_cap=60, plenty_first=True, resource_bombs=False)
         self.assertEqual(legacy.decide(o)[0], "veinmorph")

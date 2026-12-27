@@ -351,7 +351,9 @@ conditions read these values.
   from their banners. A tap on the contract floor button (`click_template`
   with `contract_floor_btn`) reads the button's floor number and notes it.
   Workflow step `floor_confirm` (`min_stale_s`) opens Floor Select only
-  when the floor has been unknown or stale that long; a resume forces one
+  when the floor has been unknown or stale that long; the `star_floor` step
+  runs the same read at once when its claim wants a move and only the exact
+  floor is missing, then decides again and moves (2026-12-27). A resume forces one
   read at once, and five consecutive failed post-resume reads log one
   `[FLOOR] WARNING` and set `state.floor_recheck_warning` for the floor
   tile's tooltip (cleared by a successful read; an unreadable panel counts
@@ -871,7 +873,7 @@ rationale is not documented:
   once a minute per watcher, with the latest error and skipped count). A
   failed frame or a pass while
   the game is not running calls watcher `on_gap` hooks instead; `stars.on_gap()`
-  resets the stream and releases a rainbow hold. The store keeps the latest frame, the
+  resets the stream. The store keeps the latest frame, the
   newest three published frames (`frames.recent(3)`, for the `rainbow` watcher) and the
   newest off-mine timestamp so `transmute_hold` can share the same frames
   (`frames.wait_after`, `frames.off_mine_since`). Off the mine (menus, the
@@ -901,10 +903,10 @@ rationale is not documented:
   owns the rainbow time. The
   tile shows the last catch instead of a countdown; the
   watcher tooltip lists each watcher's last hit, hits per hour and last
-  error. Rainbow hold (`features/action_hold.py`) spans from the first
-  rainbow frame to a frame without rainbow, at most 1.5 s
-  (`HOLD_CONFIRM_MAX_S`); on three rainbow frames it reserves the action lock
-  for `grainbow_fire` for up to 3 s (`HOLD_RESERVE_S`).
+  error. The rainbow hold and its reserved action lock
+  (`features/action_hold.py`) went with Grainbow hunting (PR 1 of
+  `docs/COMBO_ROWS_PLAN.md`), and so did `watch_loop.hurry()`: the frame loop
+  only captures and hands over.
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
   a watcher on the frame loop's frames reads the top-right collected-resources
@@ -1110,7 +1112,7 @@ rationale is not documented:
   for follow-up work that may run later.
 - `yield_urgent` (workflow flag, 2026-12-05): before each step, including
   inside called helpers, the run ends early while an urgent trigger is queued
-  (`state.workflows_waiting_urgent`, e.g. `grainbow_fire`) and releases the
+  (`state.workflows_waiting_urgent`, e.g. the lootbug run) and releases the
   lock. A queued feature or manual run stays in the queue and starts again
   from step 1 after the urgent one, at most twice more and until its expiry;
   only then (or for a timer or watcher run, whose next run does the rest)
@@ -1208,9 +1210,10 @@ decision cannot combine two presets.
   `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`). A save from the new WebUI
   writes the new names only, so a rollback after a settings change restores
   the backup file.
-- **Policy switches**: `auto_prestige`, `contracts_delve`, `grainbow_fire`,
-  `target_upgrade`, `contracts_buy` and `exp_gain_rush` are views of strategy
-  fields. Scheduling reads the strategy (fail closed); their Auto button in
+- **Policy switches**: `auto_prestige`, `contracts_delve`, `target_upgrade`,
+  `contracts_buy` and `exp_gain_rush` are views of strategy fields
+  (`grainbow_fire` went with Grainbow hunting, PR 1 of
+  `docs/COMBO_ROWS_PLAN.md`). Scheduling reads the strategy (fail closed); their Auto button in
   the Workflows card writes the field and logs `[STRATEGY] owner: ...`. Every
   change also mirrors the derived on/off into `temp/workflow_auto.json` and
   the runtime entries (the rollback mirror). The Auto-Prestige switch on a
@@ -1336,8 +1339,8 @@ from it; the cutover is phase 3c. There is no behaviour change and no new
 setting.
 
 - **`features/policy/facts.py`**: the named facts the rows read (floor and
-  its exactness, applied bomb, counts, Grainbow hunting, the 3x Experience
-  buff, crit floor, the claiming activity, the strategy's bomb data) and the
+  its exactness, applied bomb, counts, the 3x Experience buff, crit floor,
+  the claiming activity, the strategy's bomb data) and the
   four stock levels `unknown` / `empty` / `available` / `excess`. The levels
   come from `stocks.excess`, `stocks.start` and `stocks.band` (read through
   the `BOMB_EXCESS*` attributes for one release; `stocks.excess_overrides`
@@ -1359,8 +1362,9 @@ setting.
   and Exp Gain gate, Veinmorpher floor/cap/preference, the resource bombs
   and mine holds, destructive bombs from `BOMB_DESTRUCT_FLOOR`), then one
   ordered table: prestige forced bomb (an input, not an actuation), target
-  farming, Grainbow hunting, the 3x buff, the contract floor (Deep Delve
-  next), a star floor's park order, the strategy's value order, else `off`.
+  farming, the 3x buff, the contract floor (Deep Delve next), a star floor's
+  park order, the strategy's value order, else `off`. The Grainbow hunting
+  rows and the farm pulse went in PR 1 of `docs/COMBO_ROWS_PLAN.md`.
   The adopted `TRANSMUTE_HOLD=long` rule is an input after the rows: a
   resource pick with both stocks charged puts Plenty on auto-fire and holds
   the Transmuter. The trial variants (`pulse`, `alternate`) and
@@ -1403,22 +1407,22 @@ into pure tables. Their answers actuate today; the old code path stays in
 `legacy_drone`, `legacy_suit` and `legacy_right` (the reverse shadow).
 
 - **`features/policy/chain.py`**: guard 6 (paused), guard 2 (uncertain
-  floor), the crit floor (`facts.crit_floor`, a game fact), Grainbow hunting,
-  then the strategy rows `chain.always_running`, `chain.run_floor` and
+  floor), the crit floor (`facts.crit_floor`, a game fact), then the strategy
+  rows `chain.always_running`, `chain.run_floor` and
   `chain.default` (running unless the preset sets paused). Owner decision f:
   Chain runs by default; the old `CRAFT_BUY_UPGRADES` coupling is only a
   migrated row.
-- **`features/policy/drones.py`**: the pause mode (hunting -> the strategy's
-  `grainbow_pause_mode`, else off; a guessed floor leaves it), the right
+- **`features/policy/drones.py`**: the pause mode ("off" everywhere except
+  while paused, where guard 6 leaves it; a guessed floor decides nothing),
+  the right
   toggle rows: "leaving the mine" first (a workflow is about to leave the
   mine screen -> running; owner 2026-12-12, the Transmuter only wastes
   charges away from the mine), then the inverted-hold row (paused, because
   hand-fired Plenty clears; `facts.hold_mode` is "off" or the configured kind
   today, so it is inert) and the Transmuter-on-auto row (running: it does no
   damage, so paused drones would clear nothing), then
-  `drones.pause_below_floor` (paused on an
-  exact floor below it while Grainbow is off, running from it or with
-  Grainbow on, left alone on a guessed floor; 0 keeps the old always-running
+  `drones.pause_below_floor` (paused on an exact floor below it, running
+  from it, left alone on a guessed floor; 0 keeps the old always-running
   rule). The away input comes from `core.tapper`'s leave hook through
   `floors.resume_drones_for_leaving`, which asks the table with
   `facts.live(away=True)` and acts only on "running"; guard 6 keeps the
@@ -1427,7 +1431,8 @@ into pure tables. Their answers actuate today; the old code path stays in
   2026-12-12: "Cherry should always be paused. There is no reason for that
   feature to even exist." It is a constant, not a strategy field, setting or
   dashboard control, and the next active tick re-enforces it) and the
-  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
+  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`; the golden-clear
+  and Grainbow rows went in PR 1 of `docs/COMBO_ROWS_PLAN.md`): a golden
   clear -> the Plenty suits, urgent; `vein_farm` -> Veinseeker + Void +
   Elixir; `plenty_in_use` -> Chain Bomber + Midas + Elixir (`stars_gold`) or
   Chain Bomber + Void + Elixir (`stars_bars`); `star_parked` -> Elixir +
@@ -1456,9 +1461,10 @@ into pure tables. Their answers actuate today; the old code path stays in
   and the two never act on the same pass; with the switch on, `settle` acts
   and every caller skips the interim. Each keeps its own clock.
 - **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
-  allowed only with the setting on, an exact floor at or under
-  `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow
-  hunts in its range. `floors.manage_autofire` publishes it on
+  allowed only with the setting on and an exact floor at or under
+  `MINE_HOLDS_MIN_FLOOR` (or the destruct floor); the Grainbow range that used
+  to block a hold went with Grainbow hunting (PR 1 of `docs/COMBO_ROWS_PLAN.md`).
+  `floors.manage_autofire` publishes it on
   `state.mine_holds_allowed`, with the floor it judged on
   `state.mine_holds_floor`; no shadow or pre-step decision publishes it.
   `features/mine_holds.py` reads only that plus its operational guards
@@ -1476,8 +1482,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   anchored on the panel's top border (`read_grid`: equipped ring, padlock,
   "Capped!"), so a row-2 suit is never mistaken for a free slot.
 - **Strategy rows and store version 4**: `chain.run_floor`,
-  `chain.default`, `chain.always_running`, `drones.protocol`,
-  `drones.chain_clear` and `drones.pause_below_floor`. A missing store uses
+  `chain.default`, `chain.always_running`, `drones.protocol` and
+  `drones.pause_below_floor` (`drones.chain_clear` went with Grainbow hunting,
+  PR 1 of `docs/COMBO_ROWS_PLAN.md`). A missing store uses
   the new preset defaults (the drones row 55, owner 2026-12-12); a migration
   or an older store seeds explicit old keys (`CHAIN_RUN_FLOOR` 0 -> destruct
   floor with paused above, `GRAINBOW_CHAIN_SUIT` off -> protocol off,
@@ -1525,15 +1532,16 @@ journal as the legacy reverse-shadow value.
   refreshes that list through `floors.refresh_sign_floors()`: while a
   `star_park`/`star_follow` claim is active, or the floor is free (`climb`,
   or no claim) and no list has been read yet, and `_sign_floors_ts` is older
-  than `SIGN_RECHECK_S` (600 s), the
+  than `SIGN_RECHECK_S` (600 s; `SIGN_RETRY_S`, 60 s, after an incomplete read:
+  a discovered star below its cap whose `zodiac.SIGHTING_FLOORS` are all
+  reached was not on the panel even after `SIGN_REREADS` more passes), the
   `star_floor` step makes one verified `_open_panel` visit, closes the panel,
   takes a fresh beliefs snapshot and decides again. A failed frame leaves the
-  remembered list alone. Before any tap, the refresh repeats the live star
-  step's guards: a possible drone pause (`drone_pause._last_mode` not
-  `None`/`"off"` and `catcher.rainbow_lasting() > 0`, the Grainbow floor) and
-  a fresh frame on the mine (`floors.on_mine(gray)`); either skips without
-  opening the panel. A floor-owning claim (rainbow/grainbow, target, delve,
-  contract, prestige, hold) never refreshes; `climb` is the free-floor
+  remembered list alone. Before any tap, the refresh checks for a fresh frame
+  on the mine (`floors.on_mine(gray)`) and skips without opening the panel
+  otherwise; the paused-rainbow skip it used to make went with Grainbow
+  hunting (PR 1 of `docs/COMBO_ROWS_PLAN.md`). A floor-owning claim (target,
+  delve, contract, prestige, hold) never refreshes; `climb` is the free-floor
   fallback, not an owner, so a cold start with no signs reads on the first
   pass and claims `star_follow` in `stars` mode, but only while the resolved
   mode follows stars (`floors.active_priority()` stars/platinize, or
