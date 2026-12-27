@@ -11,6 +11,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The farm status marks a guessed floor as a guess
+
+- Finding (CodeRabbit on PR #245, routed by the automator): the "miner on N"
+  status added earlier today reads `state.current_floor` even when it is
+  stale, so a guessed floor was named as fact.
+- Change: a stale floor keeps the "waiting to move" wording (it is still a
+  reason not to claim "farming"), but is written "miner on 94?", the marker
+  the `[FLOOR]` log lines and the dashboard floor tile already use for an
+  approximate floor. An exact floor is unchanged.
+- Verified: `tests.test_floor_actuator`, `tests.test_targets`,
+  `tests.test_challenges`, `tests.test_upgrade_targets`. Removing the marker
+  fails the new case only.
+
 ### Bombs: the table cfg lost the deep floor, which switched the mine holds off
 
 - Problem (CodeRabbit on PR #244, confirmed here): `floors._table_cfg()` passed

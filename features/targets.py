@@ -1717,10 +1717,15 @@ def move_to(screen, tap, sleep, floor):
 def _farm_status(floor):
     """"farming floor 85" only while the miner is not known to be elsewhere:
     `target_floor` is the wanted floor, set before the actuator moves there
-    (live 2026-12-27 15:58:03: "farming floor 85" with the miner on 73)."""
+    (live 2026-12-27 15:58:03: "farming floor 85" with the miner on 73).
+
+    A stale floor is still a reason not to claim "farming", but it is a guess,
+    so it is named as one: "miner on 94?", as the [FLOOR] log lines and the
+    dashboard floor tile mark an approximate floor (CodeRabbit, PR #245)."""
     current = getattr(state, "current_floor", None)
     if current is not None and int(current) != int(floor):
-        return f"waiting to move to floor {floor} (miner on {current})"
+        guess = "?" if getattr(state, "current_floor_stale", False) else ""
+        return f"waiting to move to floor {floor} (miner on {current}{guess})"
     return f"farming floor {floor}"
 
 

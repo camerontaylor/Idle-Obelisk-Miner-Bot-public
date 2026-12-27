@@ -155,9 +155,16 @@ class ReconcileTest(unittest.TestCase):
 
     def test_the_target_status_says_farming_only_on_the_farm_floor(self):
         # Live 2026-12-27 15:58:03: "farming floor 85" with the miner on 73.
-        for current, want in ((73, "waiting to move to floor 85 (miner on 73)"),
-                              (85, "farming floor 85"), (None, "farming floor 85")):
-            with self.subTest(current), mock.patch.object(state, "current_floor", current):
+        for current, stale, want in (
+                (73, False, "waiting to move to floor 85 (miner on 73)"),
+                # a stale floor is a guess: named as one, as the log and the
+                # dashboard tile do (CodeRabbit, PR #245)
+                (73, True, "waiting to move to floor 85 (miner on 73?)"),
+                (85, False, "farming floor 85"), (85, True, "farming floor 85"),
+                (None, False, "farming floor 85"), (None, True, "farming floor 85")):
+            with self.subTest(current=current, stale=stale), \
+                    mock.patch.object(state, "current_floor", current), \
+                    mock.patch.object(state, "current_floor_stale", stale):
                 self.assertEqual(targets._farm_status(85), want)
 
     def test_a_resume_with_an_unread_floor_takes_no_floor_action(self):
