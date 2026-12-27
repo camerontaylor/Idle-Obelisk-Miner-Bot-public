@@ -530,6 +530,48 @@ Local, unversioned changes (`config/user_workflows.json`,
   Not verified in the game yet; after the deploy, "wants floor N" and "floor
   claim: target_farm -> moved to floor N" should be a second or two apart.
 
+### Bombs: the table cfg lost the deep floor, which switched the mine holds off
+
+- Problem (CodeRabbit on PR #244, confirmed here): `floors._table_cfg()` passed
+  `destruct_floor` but not `deep_floor`, while `features/beliefs.py` passes
+  both. `facts.deep_floor` falls back to `destruct_floor` when the key is
+  missing, and `floors.destruct_floor()` is `DESTRUCT_OFF` (1_000_000) while
+  `BOMB_DESTRUCT_ON` is off. `mine_holds.allowed` reads `deep_floor` whenever
+  `MINE_HOLDS_MIN_FLOOR` is 0, which is the default, so with the Mega-bomb
+  toggle off the mine holds were refused on every floor -- exactly what the
+  comment at `features/policy/mine_holds.py:33` says must not happen. That cfg
+  is what builds `state.mine_holds_allowed` on every floor check (the panel
+  branch of the floor check), so this was the field the hold worker reads, not
+  only a consistency check. A regression from the BOMB_DESTRUCT_ON work
+  earlier the same day.
+- Change: `_table_cfg()` now passes `deep_floor` too, with a comment saying
+  why both numbers are needed.
+- Not live when found: `BOMB_DESTRUCT_ON` is True, `MINE_HOLDS` is off and
+  `MINE_HOLDS_MIN_FLOOR` is 55, so three separate things had to change before
+  the bot would have behaved differently. It was a trap waiting on the
+  toggle the owner was given on the Home card, not an active fault.
+- Verified: `tests/test_destruct_switch.py` 17 OK, with two new tests -- the
+  table cfg carries both numbers and its consumer keeps its threshold with the
+  switch off, and the table cfg and the beliefs agree on both numbers with the
+  switch on and off. Both use floor 77, not 90, because a fixture where the two
+  numbers agree cannot tell the fallback from a hard-coded default (the same
+  trap the existing beliefs test documents). Mutation-checked: removing the new
+  cfg line errors exactly those two tests.
+- Open, not fixed here (CodeRabbit's other finding worth keeping, rated major,
+  in code this session does not own): `features/workflows.py note_pause_change`
+  drops the `arch_crosshairs` trigger only when its state is `"queued"`, so an
+  entry already reserved as `"running"` and waiting for the action lock
+  survives a pause. It also clears `state.arch_crosshairs_resuming`, which
+  disarms the `resuming and not until` guard in `_step_arch_crosshairs` that
+  was added for this very case. After the unpause the reserved run then finds
+  `resuming` false, `until` None and `automation_paused` false, and starts a
+  FRESH full-length crosshair window -- the bot leaves the mine for up to
+  MAX_MINUTES unasked. The in-flight case is genuinely safe
+  (`arch_crosshairs.why_stop` returns "paused" before the frame wait, after it
+  and before every tap); it is the reserved-but-not-started case that is open.
+  Needs an answer first on what the engine does with a `"running"` entry
+  removed before its run completes, which is shared trigger machinery.
+
 ### Stars: a star park no longer moves after the buff ended
 
 - Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst
