@@ -3072,11 +3072,11 @@ class ListRestore(JobTestCase):
         real = aj._Run._scroll_to_top
         calls = [0]
 
-        def broken(run):
+        def broken(run, **kwargs):
             calls[0] += 1
             if calls[0] > 1:
                 raise RuntimeError("burst")
-            return real(run)
+            return real(run, **kwargs)
         return broken
 
     def test_a_job_that_scrolled_leaves_the_list_at_the_top(self):
@@ -3193,6 +3193,94 @@ class ListRestore(JobTestCase):
         self.assertEqual(record["restored_on"], "workshop")
         self.assertTrue(any("list restore: skipped, the screen is now unknown, not 'workshop'"
                             in line for line in self.logged), self.logged)
+
+    def workshop_game(self, dark_from=None):
+        """The incident page: Workshop has no marker and no scrollbar track
+        (config/screens.py:179), so `ui_nav.where` is the only thing holding it
+        up. `dark_from`, when set, is the scroll number after which the screen
+        stops being the page."""
+        shop = "targets/workshop_page.png"
+        dark = np.full((1600, 900, 3), 40, np.uint8)
+        outer = self
+
+        class WorkshopGame(FakeGame):
+            def __init__(self):
+                super().__init__()
+                self.BUTTONS = {**FakeGame.BUTTONS, ("main_menu", (333, 400)): shop}
+                self.PLACES = {**FakeGame.PLACES, shop: "workshop"}
+                self.dark = False
+
+            def scroll(self, direction, **kwargs):
+                self.scrolls.append(direction)
+                if dark_from is not None and len(self.scrolls) >= dark_from:
+                    self.dark = True
+                return True
+
+            def screen(self):
+                self.captures += 1
+                return dark if self.dark else frame(self.name)
+        del outer
+        return WorkshopGame()
+
+    def workshop_steps(self):
+        return [{"type": "goto", "page": "workshop"},
+                {"type": "scroll_capture", "name": "list", "max_frames": 3}]
+
+    def test_a_page_that_closes_during_the_restore_stops_dragging(self):
+        """Review of PR #252 (P2). The page is there when the restore starts,
+        so the one up-front check passes, and then it closes. Without a check
+        before EVERY drag the restore keeps dragging on whatever replaced the
+        page -- reproduced by the reviewer as two drags into the mine. Workshop
+        has no marker, so `ui_nav.where` is the only thing that can tell."""
+        warned = []
+        game = self.workshop_game(dark_from=4)   # the restore's first drag closes it
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game, self.workshop_steps())
+        # 2 down for the scan's top check, 1 up for the scan (a still view ends
+        # it), then ONE restore drag and no more: the guard stops the second
+        self.assertEqual(game.scrolls, ["down", "down", "up", "down"])
+        self.assertEqual(self.scrolled, ["down", "down", "up", "down"])
+        self.assertEqual(record["restored"],
+                         "failed: the page 'workshop' closed during the restore after 1 drag(s)")
+        self.assertEqual(record["status"], "done", record["error"])   # never fails the job
+        self.assertTrue(any("NOT put back" in m for m in warned), warned)
+
+    def test_a_page_with_no_scrollbar_is_recorded_but_not_warned_about(self):
+        """Review of PR #252 (P3). Workshop has no track, so `_scroll_to_top`
+        can only ever answer at_top null. Treating that as a failure would fire
+        the loud warning on EVERY job on such a page, and the warning that
+        matters would stop meaning anything."""
+        warned = []
+        game = self.workshop_game()
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game, self.workshop_steps())
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertTrue(str(record["restored"]).startswith("unconfirmed: no scrollbar"),
+                        record["restored"])
+        self.assertEqual(record["restored_on"], "workshop")
+        self.assertIn("down", game.scrolls[4:])        # it did drag the list back up
+        # recorded, and NOT cried wolf about
+        self.assertFalse([m for m in warned if "NOT put back" in m], warned)
+        self.assertTrue(any("list restore: workshop at_top null" in line
+                            for line in self.logged), self.logged)
+
+    def test_urgent_work_arriving_at_the_last_step_skips_the_restore(self):
+        """Review of PR #252 (P3, optional). Urgent work that arrives during
+        the LAST step raises no _Yield -- there is no next step to check it at
+        -- so without this it would wait out the whole restore."""
+        seen = [0]
+
+        def urgent():
+            seen[0] += 1
+            return seen[0] > 2          # false for both steps, true at the teardown
+
+        game = self.slider(self.views(), at=1)
+        record = self.scan(game, urgent=urgent)
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up"])   # no restore drag
+        self.assertEqual(record["restored"], "skipped: urgent work is waiting")
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertTrue(any("urgent work is waiting" in line for line in self.logged),
+                        self.logged)
 
     def test_a_failed_job_still_puts_the_list_back(self):
         game = self.slider(self.views(), at=1)

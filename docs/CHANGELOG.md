@@ -48,7 +48,19 @@ Local, unversioned changes (`config/user_workflows.json`,
   urgent work"` and takes the loud warning path. Confirmed real rather than
   theoretical by removing the guard: `restored` came back `true`, so the
   restore had dragged on the urgent path.
-- Verified: `tests/test_agent_jobs.py` `ListRestore` (nine tests: the list
+- Review fixes (automator, ITERATE on e03937b3): **P2**, the page was checked
+  once before the restore and not again, so on a page with no marker a page
+  that closed mid-restore kept being dragged -- reproduced by the reviewer as
+  two drags into the mine, and by a revert probe here as two extra blind drags
+  (`['down','down','up','down','down','down']` against `['down','down','up','down']`).
+  `_scroll_to_top` now takes a `guard` checked before every drag. **P3**, a
+  page with no scrollbar track (Workshop, the incident page itself) can only
+  answer `at_top` null, which was recorded as a failure and fired the loud
+  "NOT put back" warning on every such job; it is now `"unconfirmed: no
+  scrollbar"` and takes no warning. **P3 (optional)**, urgent work arriving
+  during the last step raises no `_Yield`, so the restore checks `urgent`
+  itself and skips.
+- Verified: `tests/test_agent_jobs.py` `ListRestore` (twelve tests: the list
   back at the top, no drag when nothing scrolled, no drag when the job ends on
   the mine, no drag when an unmarked page goes dark (Workshop, the incident
   page) before the teardown, a failed job still restores, a throwing restore

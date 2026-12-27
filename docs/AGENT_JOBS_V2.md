@@ -487,7 +487,22 @@ log connects the two. Two things hold now:
   job's own last page. The mine, the main menu, a dialog (`unknown`) and a
   missing frame are never dragged on. A cancelled job does not drag
   (`self.check()` runs before every drag). The restore never raises: a failure
-  is logged and recorded, never turned into a failed job.
+  is logged and recorded, never turned into a failed job. The page check runs
+  before **every** drag, not only before the first: a page with no marker
+  (Workshop, Prestige, Drones) is held up by `ui_nav.where` alone, and
+  `_list_frame` does not re-check it, so a page that closes mid-restore was
+  dragged on twice more before the blind-drag bound stopped it (review of
+  PR #252, reproduced as two drags into the mine).
+
+  A page with **no scrollbar track** (Workshop is one) can only ever answer
+  `at_top` null, so the restore records `"unconfirmed: no scrollbar"` and does
+  NOT take the warning path. Treating it as a failure would fire the loud
+  warning on every job on such a page, and the warning that matters would stop
+  meaning anything -- including on the very page the incident happened on.
+
+  Urgent work that arrives during the **last** step raises no `_Yield` -- there
+  is no next step to check it at -- so the restore checks `urgent` itself and
+  skips for the same reason.
 
   A job that **yielded to urgent work** does not drag either, and this is the
   one case where leaving the list dirty is the right trade. A job yields so
