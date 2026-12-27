@@ -2068,6 +2068,7 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
     now = time.time() if now is None else now
     try:
         from features import arbiter, beliefs
+        from features.policy import activities as claims_policy
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
         snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True)
         b = beliefs.Belief
@@ -2082,7 +2083,7 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
             snap["saving"] = b(saving, "targets.saving() (this check)", now)
         if force:
             snap["forced"] = b(force, "workflow step (forced bomb)", now, True)
-        decision = arbiter.decide(snap, now)
+        decision = arbiter.decide(snap, now, claim_memory=claims_policy.memory())
         if decision is None or decision.bomb is None:
             raise ValueError("no bomb decision")
         if decision.bomb not in ("early", "off") + tuple(AF_BOMBS):

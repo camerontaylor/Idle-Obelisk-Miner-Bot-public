@@ -336,6 +336,296 @@ def replay_one(record, memory=None):
             "recompute_agree": recompute_agree}
 
 
+def _flatten_settings(raw):
+    """A user_settings.json-shaped document as a plain setting dict.
+
+    Sections are flattened and a registry key is also stored under its
+    config.settings attribute name (for example `veins_unlocked_to` becomes
+    also `STAR_MAX_FLOOR`), which is what `rows_from_legacy` reads."""
+    from config import registry
+    flat = {}
+    if not isinstance(raw, dict):
+        return flat
+
+    def add(key, value, section=None):
+        flat[key] = value
+        setting = registry.by_key(key)
+        if setting is None:
+            matches = [item for item in registry.SETTINGS
+                       if item.name == key or item.key == key]
+            if len(matches) == 1:
+                setting = matches[0]
+        if setting is not None and (section is None or setting.section == section):
+            flat[setting.name] = value
+
+    for key, value in raw.items():
+        if key == "strategy":
+            continue
+        if isinstance(value, dict):
+            for subkey, item in value.items():
+                add(subkey, item, key)
+        else:
+            add(key, value)
+    return flat
+
+
+def load_settings_file(path):
+    """The plain setting dict from a user_settings.json-shaped file."""
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    return _flatten_settings(raw)
+
+
+def _rows_from_record(record):
+    rows = record.get("combo_rows")
+    if isinstance(rows, dict):
+        return rows
+    item = (record.get("beliefs") or {}).get("combo_rows")
+    if isinstance(item, dict) and isinstance(item.get("value"), dict):
+        return item["value"]
+    return None
+
+
+def _store_from_strategy(strategy):
+    """(store section, preset) from a journaled strategy record."""
+    from config import strategies
+    if not isinstance(strategy, dict):
+        return {"active": "deep", "overrides": {}}, "deep"
+    preset = strategy.get("name")
+    if preset not in strategies.PRESETS:
+        preset = "deep"
+    fields = {}
+    activities = set(strategy.get("activities") or ())
+    for key, activity in (("activities.target_farm", "target_farm"),
+                          ("activities.delve", "delve"),
+                          ("activities.star_park", "star_park"),
+                          ("activities.star_follow", "star_follow"),
+                          ("activities.vein_spend", "vein_spend"),
+                          ("activities.hold", "hold")):
+        fields[key] = activity in activities
+    drones = strategy.get("drones")
+    if isinstance(drones, dict):
+        if drones.get("protocol") in strategies.SUIT_PROTOCOL_CHOICES:
+            fields["drones.protocol"] = drones["protocol"]
+        if "switching" in drones:
+            fields["drones.switching"] = drones.get("switching") is not False
+        if "pause_below_floor" in drones:
+            fields["drones.pause_below_floor"] = drones.get("pause_below_floor")
+    bombs = strategy.get("bombs")
+    if isinstance(bombs, dict):
+        for key in ("order", "park"):
+            if key in bombs:
+                fields[f"bombs.{key}"] = bombs[key]
+        if isinstance(bombs.get("exp"), dict):
+            fields["bombs.exp"] = bombs["exp"]
+    prestige = strategy.get("prestige")
+    if isinstance(prestige, dict):
+        for key in ("rule", "at_level", "mode_level", "latest_level"):
+            if key in prestige:
+                fields[f"prestige.{key}"] = prestige[key]
+    floor_mode = strategy.get("floor_mode")
+    if isinstance(floor_mode, str) and floor_mode:
+        fields["floor_mode"] = floor_mode
+    store = {"active": preset, "overrides": {preset: fields}}
+    return store, preset
+
+
+def _hand_pulse(hand):
+    if isinstance(hand, dict):
+        return hand.get("bomb") == "transmuter"
+    if isinstance(hand, str):
+        return hand == "transmuter"
+    return False
+
+
+def _switching_on(strategy):
+    drones = strategy.get("drones") if isinstance(strategy, dict) else None
+    if not isinstance(drones, dict):
+        return True
+    return drones.get("switching") is not False
+
+
+def _old_suits(record, beliefs, strategy, now, forced):
+    """(tuple or None, reason) for the old suit table, switching treated as on."""
+    decision = record.get("decision") or {}
+    if "suit_table" in record:
+        recorded = record.get("suit_table")
+        if recorded is not None:
+            return (tuple(recorded) if isinstance(recorded, (list, tuple)) else recorded,
+                    decision.get("suit_because") or "journaled suit_table")
+        if _switching_on(strategy):
+            return None, decision.get("suit_because") or "journaled suit_table"
+    elif "suit" in decision and decision.get("suit") is not None:
+        recorded = decision.get("suit")
+        return (tuple(recorded) if isinstance(recorded, (list, tuple)) else recorded,
+                decision.get("suit_because") or "journaled decision.suit")
+    # Suit switching was off for much of the record (PR 2): replay the old
+    # suit table with switching on.
+    from features.policy import drones as drone_policy, facts
+    if isinstance(strategy, dict):
+        drones_cfg = strategy.get("drones") if isinstance(strategy.get("drones"), dict) else {}
+        strategy = {**strategy, "drones": {**drones_cfg, "switching": True}}
+    facts_now = facts.build(beliefs, strategy, now=now, forced=forced)
+    want, _urgent, why = drone_policy.suit(facts_now)
+    return (tuple(want) if want else None), why
+
+
+def replay_combo_one(record, *, rows, claim_memory, settings, rows_source):
+    """One exp_autofire record's combo replay result, or None when not one."""
+    from features.policy import activities, combo_diffs, combos, facts
+    beliefs = _record_facts(beliefs_from(record), record)
+    strategy = _strategy(record, beliefs)
+    if strategy is None:
+        return {"skipped": "no_strategy", "rows_source": rows_source}
+    now = float(record.get("ts") or 0.0)
+    forced = record.get("forced")
+    memory = claim_memory
+    try:
+        params = activities.params_from(strategy, beliefs, now=now, memory=memory)
+        found = activities.claims(beliefs, params)
+        claim = found[0].to_json() if found else None
+        table_facts = facts.build(beliefs, strategy, now=now, forced=forced)
+        paused = bool((beliefs.get("automation_paused") and beliefs["automation_paused"].value))
+        answer = combos.decide(table_facts, claim, rows, forced=forced, paused=paused)
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}", "rows_source": rows_source}
+
+    decision = record.get("decision") or {}
+    actuated = record.get("actuated")
+    old_auto = actuated
+    hand = decision.get("hand")
+    if hand is None:
+        hand = (record.get("legacy") or {}).get("hand")
+    old_pulse = _hand_pulse(hand)
+    old_drones, suit_why = _old_suits(record, beliefs, strategy, now, forced)
+    new_auto = answer.auto if answer.auto is not None else table_facts.applied
+    new_pulse = bool(answer.pulse)
+    new_drones = tuple(answer.drones) if answer.drones is not None else None
+    pairs = {"auto": (old_auto, new_auto), "pulse": (old_pulse, new_pulse),
+             "drones": (old_drones, new_drones)}
+    diffs = {key for key, (left, right) in pairs.items() if left != right}
+    claim_activity = (claim or {}).get("activity") if isinstance(claim, dict) else None
+    if not diffs:
+        return {"equal": True, "row": answer.row, "claim": claim, "rows_source": rows_source}
+    row_obj = rows.get(answer.row) if isinstance(rows, dict) and answer.row is not None else None
+    old = {"auto": old_auto, "pulse": old_pulse, "clicks": 0,
+           "drones": old_drones, "activity": table_facts.activity}
+    new = {"auto": new_auto, "raw_auto": answer.auto, "pulse": new_pulse,
+           "clicks": int((answer.extra or {}).get("clicks") or 0),
+           "drones": new_drones}
+    ctx = {"preset": preset_from_strategy(strategy),
+           "situation": claim_activity,
+           "floor": table_facts.floor, "exact": table_facts.floor_exact,
+           "claim_activity": claim_activity, "row": answer.row, "row_obj": row_obj}
+    left, hits, covered = combo_diffs.classify(ctx, old, new, diffs)
+    result = {
+        "equal": False,
+        "row": answer.row,
+        "claim": claim,
+        "floor": table_facts.floor,
+        "exact": table_facts.floor_exact,
+        "rows_source": rows_source,
+        "diffs": {key: {"actuated": pairs[key][0], "combo": pairs[key][1]}
+                  for key in sorted(diffs)},
+        "left": sorted(left),
+        "hits": hits,
+        "covered": covered,
+        "combo_why": answer.why,
+        "actuated_why": {
+            "bomb": decision.get("bomb_because"),
+            "hand": hand,
+            "suits": suit_why,
+            "claim": (record.get("claim") or {}).get("why"),
+        },
+    }
+    return result
+
+
+def preset_from_strategy(strategy):
+    from config import strategies
+    if isinstance(strategy, dict) and strategy.get("name") in strategies.PRESETS:
+        return strategy["name"]
+    return "deep"
+
+
+def replay_combos(records, settings=None, examples=5):
+    """Replay the combo rows over exp_autofire records (PR 2)."""
+    from features.policy import combos_legacy
+    settings = settings if isinstance(settings, dict) else {}
+    out = {"records": 0, "compared": 0, "equal": 0, "differences": 0,
+           "skipped_no_strategy": 0, "errors": 0,
+           "expected": {}, "unexpected": [], "unexpected_count": 0,
+           "rows_sources": {}, "examples": []}
+    carried_rows = None
+    claim_memory = {}
+    for record in records:
+        if "claim_memory" in record:
+            claim_memory = dict(record.get("claim_memory") or {})
+        record_rows = _rows_from_record(record)
+        if record_rows is not None:
+            carried_rows = record_rows
+        if record.get("stage") != "exp_autofire":
+            continue
+        out["records"] += 1
+        rows = record_rows if record_rows is not None else carried_rows
+        source = "record" if record_rows is not None else ("carried" if rows is not None else "fallback")
+        if rows is None:
+            try:
+                beliefs = _record_facts(beliefs_from(record), record)
+                strategy = _strategy(record, beliefs)
+                if strategy is None:
+                    out["skipped_no_strategy"] += 1
+                    continue
+                store, preset = _store_from_strategy(strategy)
+                rows = combos_legacy.rows_from_legacy(settings, store, preset)
+                carried_rows = rows
+            except Exception as exc:
+                out["errors"] += 1
+                out["unexpected_count"] += 1
+                out["unexpected"].append({
+                    "time": record.get("time"),
+                    "error": f"rows: {type(exc).__name__}: {exc}"})
+                continue
+        result = replay_combo_one(record, rows=rows, claim_memory=claim_memory,
+                                  settings=settings, rows_source=source)
+        if result is None:
+            continue
+        out["rows_sources"][source] = out["rows_sources"].get(source, 0) + 1
+        if result.get("skipped") == "no_strategy":
+            out["skipped_no_strategy"] += 1
+            continue
+        if result.get("error"):
+            out["errors"] += 1
+            out["unexpected_count"] += 1
+            out["unexpected"].append({"time": record.get("time"),
+                                      "error": result["error"], **(
+                                          {"combo_why": result.get("combo_why")}
+                                          if result.get("combo_why") else {})})
+            continue
+        out["compared"] += 1
+        if result.get("equal"):
+            out["equal"] += 1
+            continue
+        out["differences"] += 1
+        if result.get("left"):
+            out["unexpected_count"] += 1
+            item = {"time": record.get("time"), "floor": result.get("floor"),
+                    "exact": result.get("exact"),
+                    "diffs": result["diffs"], "combo_why": result["combo_why"],
+                    "actuated_why": result["actuated_why"],
+                    "row": result.get("row"), "claim": result.get("claim"),
+                    "rows_source": result.get("rows_source")}
+            out["unexpected"].append(item)
+        else:
+            for name in result.get("hits") or ():
+                group = out["expected"].setdefault(name, {"count": 0, "first": record.get("time")})
+                group["count"] += 1
+        if len(out["examples"]) < examples:
+            out["examples"].append({"time": record.get("time"), **result})
+    out["unexpected_count"] = len(out["unexpected"])
+    return out
+
+
 def replay(records, examples=5):
     out = {"records": 0, "replayed": 0, "skipped_trial": 0, "errors": 0,
            "skipped_no_strategy": 0, "groups": {},
@@ -420,14 +710,40 @@ def main(argv=None):
     ap.add_argument("paths", nargs="*", default=[str(DEFAULT)])
     ap.add_argument("--examples", type=int, default=5)
     ap.add_argument("--json", action="store_true", help="print the result as one JSON object")
+    ap.add_argument("--combos", action="store_true",
+                    help="replay the combo rows against the actuated bomb, pulse and suits")
+    ap.add_argument("--settings", metavar="FILE",
+                    help="user_settings.json-shaped file for the combo rows fallback")
     args = ap.parse_args(argv)
     paths = args.paths or [str(DEFAULT)]
     opened = []
-    out = replay(sorted(read(paths, opened), key=lambda r: r.get("ts") or 0),
-                 examples=args.examples)
+    records = sorted(read(paths, opened), key=lambda r: r.get("ts") or 0)
     if not opened:
         print(f"no journal could be opened: {', '.join(paths)}", file=sys.stderr)
         return 2
+    if args.combos:
+        settings = {}
+        if args.settings:
+            try:
+                settings = load_settings_file(args.settings)
+            except (OSError, ValueError) as exc:
+                print(f"cannot read settings {args.settings}: {exc}", file=sys.stderr)
+                return 2
+        out = replay_combos(records, settings=settings, examples=args.examples)
+        if args.json:
+            print(json.dumps(out, indent=2, default=str))
+        else:
+            print(f"combo records compared: {out['compared']}/{out['records']} "
+                  f"(equal: {out['equal']}; differences: {out['differences']}; "
+                  f"no strategy: {out['skipped_no_strategy']}; errors: {out['errors']})")
+            print("  rows sources: " + ", ".join(
+                f"{key}={value}" for key, value in sorted(out["rows_sources"].items())))
+            for name, group in sorted(out["expected"].items()):
+                print(f"  expected {name}: {group['count']} (first {group['first']})")
+            for item in out["unexpected"]:
+                print("  unexpected " + json.dumps(item, default=str))
+        return 1 if out["unexpected"] else 0
+    out = replay(records, examples=args.examples)
     if args.json:
         print(json.dumps(out, indent=2, default=str))
         return 0

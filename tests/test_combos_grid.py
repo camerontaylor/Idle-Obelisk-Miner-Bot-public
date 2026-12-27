@@ -12,6 +12,7 @@ import unittest
 
 from config import strategies
 from features.policy import autofire, combos
+from features.policy import combo_diffs
 from features.policy import combos_legacy as cl
 from features.policy import drones as pd
 from features.policy import facts as pf
@@ -62,7 +63,6 @@ STORE_LIVE_STARS_BARS = {
 }
 
 PRESETS = ("deep", "prestige", "pets", "happybot", "platinize", "leveling")
-PRESTIGE_FAMILY = ("prestige", "pets", "happybot")
 STAR_SITUATIONS = ("star_park", "star_follow_on", "star_follow_way")
 TARGET_SITUATIONS = ("target_ore", "target_veins")
 SITUATIONS = ("climb",) + STAR_SITUATIONS + TARGET_SITUATIONS + ("hold",)
@@ -187,70 +187,6 @@ def _new_values(ans, applied="plenty"):
     }
 
 
-def _part_values(row, part):
-    key = "extra" if part == "clicks" else part
-    values = [row[key]]
-    for step in row.get("steps") or ():
-        if key in step:
-            values.append(step[key])
-    return values
-
-
-def _same(values):
-    return len({repr(v) for v in values}) <= 1
-
-
-def _guessed_covers(row, field, new):
-    """Rule 4: a step-varying part collapses on a guessed floor."""
-    values = _part_values(row, field)
-    if field == "auto":
-        return not _same(values) and new["raw_auto"] is None
-    if field == "pulse":
-        return not _same(values) and new["pulse"] is False
-    if field == "clicks":
-        return not _same(values) and new["clicks"] == 0
-    if field == "drones":
-        return not _same(values) and new["drones"] is None
-    return False
-
-
-def _classify(ctx, old, new, diffs):
-    """Covered difference fields and the names of the predicates that fired."""
-    left = set(diffs)
-    hits = []
-    if old["auto"] == "infinity" and new["auto"] == "mega":
-        left.discard("auto")
-        hits.append("naming")
-    old_drones, new_drones = old["drones"], new["drones"]
-    if (old_drones and new_drones and "frogger" in old_drones
-            and tuple("veinseeker" if s == "frogger" else s for s in old_drones) == new_drones):
-        left.discard("drones")
-        hits.append("frogger")
-    if (ctx["preset"] in PRESTIGE_FAMILY and ctx["situation"] in STAR_SITUATIONS
-            and 19 <= ctx["floor"] <= 21
-            and old["auto"] == "veinmorph" and new["auto"] == "plenty"):
-        left.discard("auto")
-        left.discard("drones")
-        hits.append("prestige_star_19_21")
-    if old["activity"] == "vein_spend" and ctx["claim_activity"] == "climb":
-        left.clear()
-        hits.append("vein_spend_claim")
-    if (old["activity"] == "target_farm"
-            and ctx["claim_activity"] in ("star_park", "star_follow")
-            and ctx["row"] == "star"):
-        left.clear()
-        hits.append("target_star")
-    covered = []
-    if not ctx["exact"]:
-        for field in ("auto", "pulse", "clicks", "drones"):
-            if field in left and _guessed_covers(ctx["row_obj"], field, new):
-                left.discard(field)
-                covered.append(field)
-    if covered:
-        hits.append("guessed")
-    return left, hits, covered
-
-
 def _scenario_runs(record, cfg):
     floors = list(range(1, LAST_FLOOR + 1))
     star_floors = [f for f in floors if f >= 19]
@@ -310,7 +246,7 @@ def _run_grid(fixture):
         }
         if not diffs:
             return
-        left, fired, covered = _classify(ctx, old, new, diffs)
+        left, fired, covered = combo_diffs.classify(ctx, old, new, diffs)
         for name in fired:
             hits.setdefault(name, []).append((label, preset, sit, floor, exact))
         if left:
