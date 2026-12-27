@@ -777,6 +777,28 @@ def _log_change(record):
         pass
 
 
+def current_snapshot():
+    """`(record, section)` for one check, from one store read.
+
+    `section` is the strategy section matching the record (the saved section,
+    the conservative fallback while the store is unavailable, or None before
+    the store exists). The combo rows read their preset and `rows` key from
+    this same snapshot, never from a second read."""
+    try:
+        section = _read_store()
+        if section is not None:
+            return _record(section), section
+        fallback = _fallback_for_root()
+        if fallback is not None:
+            return _record(fallback), fallback
+        if store_initialized():
+            section = dict(_fallback_store_section())
+            return Strategy(), section
+        return _build(), None
+    except Exception:
+        return Strategy(), None
+
+
 def current():
     """The strategy record for this moment. Cheap; the parsed store is cached
     by the file's identity, inode change time, mtime and size, so dashboard
@@ -787,20 +809,7 @@ def current():
     the phase 1 adapter answers, so a dev host and the pre-migration bot keep
     today's behaviour. Once `ensure_store` ran, a corrupt file yields the
     migration fallback (deep, prestige never), never the old toggles."""
-    try:
-        section = _read_store()
-        if section is not None:
-            record = _record(section)
-        elif _fallback_for_root() is not None:
-            record = _record(_fallback_for_root())
-        elif store_initialized():
-            # ensure_store ran and the store is gone or unreadable: fail
-            # closed to deep/never, never back to the legacy adapter.
-            record = Strategy()
-        else:
-            record = _build()
-    except Exception:
-        record = Strategy()
+    record, _section = current_snapshot()
     _log_change(record)
     return record
 
@@ -1604,8 +1613,13 @@ def payload(section=None):
     flat = strategies.resolve(name, overrides)
     record = _record(section)
     fields_out = []
+    combo_actuate = combo_rows_actuate()
     for field in strategies.FIELDS:
         if not field.editable:
+            continue
+        if combo_actuate and field.key == "drones.protocol":
+            # Replaced by the combo rows' drones while the switch is on; the
+            # store and the API still accept it when it is shown again.
             continue
         value = flat[field.key]
         fields_out.append({**field.field_dict(), "value": value, "preset_value": base[field.key],
@@ -1625,6 +1639,7 @@ def payload(section=None):
         # Derived from the floor mode; shown beside buy.buy_all_passes so the
         # stored limit and the pets/happybot "every pass" are not confused.
         "buy_all_unlimited": record.buy.buy_all_unlimited,
+        "combo_actuate": combo_actuate,
         "fields": fields_out,
         "changed": any(f["changed"] for f in fields_out),
         "store_unavailable": unavailable,
@@ -1737,6 +1752,13 @@ class ComboNotFound(KeyError):
     """No saved combo has this name (the API answers 404)."""
 
 
+def combo_rows_actuate():
+    """COMBO_ROWS_ACTUATE (Tuning, live, default off): the combo rows decide
+    bombs, pulse and suits and the old rules are the reverse shadow
+    (docs/COMBO_ROWS_PLAN.md PR 3). Read at call time, never at import."""
+    return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
+
+
 def _combo_section(section=None):
     if section is not None:
         return section
@@ -1758,20 +1780,41 @@ def _default_combo_row(preset, row):
 
 def _combo_value(section, preset, row):
     from features.policy import combos
+    if not rows_stored(section):
+        return combo_rows_from_legacy(section, preset)[row]
     stored = ((section.get("rows") or {}).get(preset) or {}).get(row)
     if stored is not None:
         return combos.validate_row(stored)
     return _default_combo_row(preset, row)
 
 
+def combo_rows_from_legacy(section=None, preset=None):
+    """The rows carried over from the live old settings for one preset
+    (docs/COMBO_ROWS_PLAN.md section 4). Used while `rows` is absent so the
+    read-only card and effective_rows show what the bot would do."""
+    from config import settings as s
+    from features.policy import combos_legacy
+    section = _combo_section(section)
+    name = section["active"] if preset is None else preset
+    settings = {}
+    for setting_name in combos_legacy.SETTING_NAMES:
+        value = getattr(s, setting_name, None)
+        if value is not None:
+            settings[setting_name] = value
+    return combos_legacy.rows_from_legacy(settings, section, name)
+
+
 def effective_rows(preset=None, section=None):
     """{row: value} for one preset: the stored row where one exists, else the
-    preset's default from config.strategies.COMBO_ROWS."""
+    preset's default from config.strategies.COMBO_ROWS. While `rows` itself
+    is absent the old settings are carried over (section 11.2)."""
     from features.policy import combos
     section = _combo_section(section)
     name = section["active"] if preset is None else preset
     if name not in strategies.COMBO_ROWS:
         raise ValueError(f"preset: unknown combo row preset {name!r}")
+    if not rows_stored(section):
+        return combo_rows_from_legacy(section, name)
     stored = ((section.get("rows") or {}).get(name) or {})
     return {row_id: combos.validate_row(stored[row_id] if row_id in stored
                                        else strategies.COMBO_ROWS[name][row_id])
@@ -1784,6 +1827,7 @@ def payload_rows(preset=None, section=None):
     from features.policy import combos
     section = _combo_section(section)
     name = section["active"] if preset is None else preset
+    stored_rows = rows_stored(section)
     effective = effective_rows(name, section)
     previous = ((section.get("rows_previous") or {}).get(name) or {})
     out = []
@@ -1796,7 +1840,7 @@ def payload_rows(preset=None, section=None):
             "label": combos.ROW_LABELS[row_id],
             "value": value,
             "preset_value": preset_value,
-            "changed": value != preset_value,
+            "changed": bool(stored_rows and value != preset_value),
             "previous": combos.validate_row(prev) if prev is not None else None,
         })
     return out

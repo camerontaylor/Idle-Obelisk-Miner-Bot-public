@@ -1490,10 +1490,25 @@ def _hold_cfg():
             "transmute_hold_min_floor": getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0}
 
 
+def _combo_hold_row(now=None):
+    """The combo row the fresh decision actuates, or None (old settings
+    decide). One shared reader for every floors hold branch: it is
+    features.transmute_hold._row, so the worker and the floor check agree."""
+    try:
+        from features import transmute_hold
+        return transmute_hold._row(now)
+    except Exception:
+        return None
+
+
 def transmute_hold_on():
     """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py): the
     master switch of every band."""
     from features.policy import hold_bands
+    row = _combo_hold_row()
+    if row is not None:
+        from features import transmute_hold
+        return transmute_hold.mode(row) != "off"
     return hold_bands.canon(getattr(s, "TRANSMUTE_HOLD", "off")) in hold_bands.MODES
 
 
@@ -1505,6 +1520,10 @@ def transmute_hold_mode(exact):
     TRANSMUTE_HOLD_MIN_FLOOR (owner 2026-12-12, 60: "60:long"; the live
     value is "1:pulse" since owner 2026-12-26)."""
     from features.policy import hold_bands
+    row = _combo_hold_row()
+    if row is not None:
+        from features import transmute_hold
+        return transmute_hold.row_mode_for(row, exact, exact is not None)
     return hold_bands.hold_mode_for(exact, exact is not None, _hold_cfg())
 
 
@@ -1963,7 +1982,11 @@ def _settle_suits(screen, tap, sleep, log, p):
                       suit_actuate=drone_suits.protocol_actuate_enabled(),
                       suit_switch=drone_suits.switch_enabled(),
                       suit_interim=drone_suits.interim_pair(applied))
-    if suit_want and not getattr(state, "automation_paused", False):
+    combo = getattr(decision, "combo", None) if decision is not None else None
+    combo_actuated = isinstance(combo, dict) and combo.get("actuated") is True
+    action_want = tuple(decision.suit) if combo_actuated and decision.suit else (
+        None if combo_actuated else suit_want)
+    if action_want and not getattr(state, "automation_paused", False):
         # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
         # is off, when the interim is the one acting) and opens no menu then.
         # This is the ONE suit decision per auto-fire check (audit B2): the
@@ -1971,7 +1994,8 @@ def _settle_suits(screen, tap, sleep, log, p):
         # floor keeps the suits) is honoured. `urgent` is a row that admits no
         # hold. `force` is the prestige's forced bomb: a forced step never
         # opens the Drones menu, whatever the strategy's prestige rule says.
-        rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
+        rec = drone_suits.settle(screen, tap, sleep, log, action_want,
+                                 urgent=False if combo_actuated else bool(suit_urgent),
                                  blocked=("prestige" if p["force"] or prestige_runs() else ""))
         last_trace["suit_status"] = rec["status"]
         if "not back on the mine" in str(rec.get("why") or ""):

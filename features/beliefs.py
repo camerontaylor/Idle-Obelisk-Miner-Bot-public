@@ -373,19 +373,23 @@ def saving_belief(r, resource_min):
     return r.memory("saving", value, "targets.saving()")
 
 
-def strategy_belief():
+_MISSING = object()
+
+
+def strategy_belief(record=_MISSING):
     """The strategy record as plain data (features/policy/strategy.py). The
     arbiter decides from this; the wf.* beliefs stay for the dashboard."""
     try:
         from features.policy import strategy
-        return Belief(strategy.current().as_dict(), "features.policy.strategy.current()", None)
+        if record is _MISSING:
+            record = strategy.current()
+        return Belief(record.as_dict(), "features.policy.strategy.current()", None)
     except Exception as exc:
         return Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
 
 
-_combo_cache = {}       # cache key -> ("ok", rows) | ("error", message)
+_combo_cache = {}       # cache key -> ("ok", rows)
 _combo_errors = set()   # distinct error messages already logged
-_MISSING = object()
 
 
 def _freeze(value):
@@ -409,53 +413,88 @@ def _combo_error(message):
             pass
 
 
-def combo_rows_belief():
+def combo_actuate():
+    """COMBO_ROWS_ACTUATE read once for this snapshot (live)."""
+    try:
+        from features.policy import strategy
+        return bool(strategy.combo_rows_actuate())
+    except Exception:
+        return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
+
+
+def _combo_settings_snapshot(combos_legacy):
+    """The old settings the carry-over reads, taken once and frozen for the
+    cache key. Missing attributes count as absent, not registry defaults."""
+    settings, frozen = {}, []
+    for name in combos_legacy.SETTING_NAMES:
+        value = getattr(s, name, _MISSING)
+        if value is _MISSING:
+            frozen.append((name, False, None))
+        else:
+            settings[name] = value
+            frozen.append((name, True, _freeze(value)))
+    return settings, tuple(frozen)
+
+
+def combo_rows_belief(actuate=None, migrate=True, record=_MISSING, section=_MISSING):
     """The combo rows for the active preset and where they came from.
 
-    PR 2 of docs/COMBO_ROWS_PLAN.md: the rows come from the live legacy
-    settings (`rows_from_legacy`). The builder probes every floor, so its
-    result is cached on the settings values it reads, the active preset and
-    that preset's overrides. An error yields no belief and one log line per
-    distinct error, never an exception."""
+    Stored rows win whenever the store has the `rows` key, even empty
+    (docs/COMBO_ROWS_PLAN.md section 11.2). Without it the rows are carried
+    over from the live legacy settings: the shadow path while the switch is
+    off, and with COMBO_ROWS_ACTUATE on the first write of every preset's
+    rows into the store (`store_rows`, only while `rows` is absent). A
+    failed carry-over or store writes no belief, logs one line per distinct
+    error, falls back to the old rules for this check and is retried on the
+    next call. `actuate` is the switch read once by snapshot(); direct
+    callers may omit it. `migrate=False` (the read-only card) derives the
+    active preset's rows without writing the store."""
+    if actuate is None:
+        actuate = combo_actuate()
     try:
+        from config import strategies
         from features.policy import combos_legacy, strategy
-        record = strategy.current()
-        section = strategy._store_section()
-        preset = record.name
-        overrides = section.get("overrides") if isinstance(section, dict) else None
-        if not isinstance(overrides, dict):
-            overrides = {}
-        settings = {}
-        frozen = []
-        for name in combos_legacy.SETTING_NAMES:
-            value = getattr(s, name, _MISSING)
-            if value is _MISSING:
-                frozen.append((name, False, None))
-            else:
-                settings[name] = value
-                frozen.append((name, True, _freeze(value)))
-        key = (preset, _freeze(overrides.get(preset)), tuple(frozen))
+        if record is _MISSING:
+            record = strategy.current()
+            section = strategy._store_section()
+        elif section is _MISSING:
+            section = None
+        if not isinstance(section, dict):
+            section = {}
+        preset = getattr(record, "name", None)
+        if preset not in strategies.COMBO_ROWS:
+            raise ValueError(f"unknown combo row preset {preset!r}")
+        if strategy.rows_stored(section):
+            return Belief(strategy.effective_rows(preset, section),
+                          "stored rows", None)
+        overrides = section.get("overrides")
+        overrides = overrides if isinstance(overrides, dict) else {}
+        settings, frozen = _combo_settings_snapshot(combos_legacy)
+        key = (preset, _freeze(overrides.get(preset)), frozen,
+               bool(actuate), bool(migrate))
         entry = _combo_cache.get(key)
-        if entry is None:
+        if entry is not None:
+            return Belief(entry[1], "legacy settings", None)
+        rows = combos_legacy.rows_from_legacy(settings, section, preset)
+        if actuate and migrate:
+            rows_by_preset = {}
+            for name in strategies.PRESET_NAMES:
+                rows_by_preset[name] = (rows if name == preset else
+                                        combos_legacy.rows_from_legacy(settings, section, name))
             try:
-                rows = combos_legacy.rows_from_legacy(settings, section, preset)
+                strategy.store_rows(rows_by_preset)
             except Exception as exc:
-                message = f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}"
-                _combo_cache.clear()
-                _combo_cache[key] = ("error", message)
+                message = f"[COMBO] rows not stored: {type(exc).__name__}: {exc}"
                 _combo_error(message)
                 return None
             _combo_cache.clear()
-            entry = ("ok", rows)
-            _combo_cache[key] = entry
-        if entry[0] == "error":
-            _combo_error(entry[1])
-            return None
-        return Belief(entry[1], "legacy settings", None)
+            return Belief(rows, "stored rows", None)
+        _combo_cache.clear()
+        _combo_cache[key] = ("ok", rows)
+        return Belief(rows, "legacy settings", None)
     except Exception as exc:
         _combo_error(f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}")
         return None
-
 
 def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False):
     """All beliefs as {key: Belief}. `step`: the exp_autofire step parameters
@@ -473,10 +512,18 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     out.update(flag_beliefs(r))
     out.update(drone_beliefs(r))
     out.update(workflow_beliefs(r))
-    out["strategy"] = strategy_belief()
+    actuate = combo_actuate()
+    out["combo_actuate"] = Belief(actuate, "settings.COMBO_ROWS_ACTUATE", None, True)
+    try:
+        from features.policy import strategy
+        record, section = strategy.current_snapshot()
+        out["strategy"] = strategy_belief(record)
+    except Exception as exc:
+        record, section = None, None
+        out["strategy"] = Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
     out["cfg"] = config_belief(step)
     out["saving"] = saving_belief(r, out["cfg"].value["resource_min"])
-    rows = combo_rows_belief()
+    rows = combo_rows_belief(actuate, record=record, section=section)
     if rows is not None:
         out["combo_rows"] = rows
     if memory_from:

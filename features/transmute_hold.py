@@ -309,6 +309,24 @@ def floor_mode(floor, row=_UNSET, now=None):
     return floors.transmute_hold_mode(floor)
 
 
+def row_mode_for(row, floor=None, exact=True):
+    """The hold mode a combo row gives this floor: "pulse" or "off".
+    A guessed/unknown floor uses the row's stable pulse answer (combos.resolve
+    with exact False: pulse only when every floor in the row uses it), matching
+    the old hold bands' stable-band rule. Malformed rows read "off"."""
+    if row is None or row is _ROW_MALFORMED:
+        return "off"
+    if exact and floor is not None:
+        parts = _row_parts(row, floor)
+    else:
+        from features.policy import combos
+        try:
+            parts = combos.resolve(row, None, False)
+        except Exception:
+            return "off"
+    return "pulse" if parts is not None and parts.get("pulse") == "transmuter" else "off"
+
+
 def _known_floor():
     from features import detect_floor
     return detect_floor.known_floor()

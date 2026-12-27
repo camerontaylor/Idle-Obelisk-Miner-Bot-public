@@ -403,6 +403,8 @@ def vein_spend(beliefs, p):
     (owner 2026-12-11, decision i)."""
     if "vein_spend" not in p.activities or p.vein_excess is not True:
         return None
+    if facts.combo_actuate_on(beliefs):
+        return None
     if _plenty_first(beliefs, p):
         return None                       # Plenty fires first: no move for the veins
     count = _fresh(beliefs, "bombs.veinmorph")
@@ -493,7 +495,7 @@ def _higher_claim_waiting(beliefs, p):
         return True
     if _v(beliefs, "star_buff", False):
         return True
-    return p.vein_excess is True
+    return p.vein_excess is True and not facts.combo_actuate_on(beliefs)
 
 
 def delve(beliefs, p):
@@ -513,7 +515,7 @@ def delve(beliefs, p):
                          f"contract hold remembered, {expiry - p.now:.0f}s left")
         return Claim("delve", floor, expiry,
                      f"contract floor hold, {expiry - p.now:.0f}s left")
-    if p.vein_excess is True:
+    if p.vein_excess is True and not facts.combo_actuate_on(beliefs):
         # Owner 2026-12-12: the pre-emption is in every preset with both
         # activities, latched, not a delve_stars rule. Even with no known
         # spend floor, the next contract hold must not start.

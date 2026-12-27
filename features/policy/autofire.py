@@ -495,8 +495,10 @@ def _lower_rows(f):
     pick, reason = _exp_gain_plenty_row(f)
     if pick is not None:
         return pick, reason
-    if f.activity == "vein_spend" and _vein_eligible(f, facts.EXCESS) \
-            and not (f.prestige and _exp_eligible(f, None)) and not _plenty_first(f):
+    if (not f.combo_actuate and f.activity == "vein_spend"
+            and _vein_eligible(f, facts.EXCESS)
+            and not (f.prestige and _exp_eligible(f, None))
+            and not _plenty_first(f)):
         # Owner c / 2026-12-09: an excess Veinmorpher pre-empts the contract
         # hold and the value order (also a prestige order whose Exp is first),
         # except after Exp Gain was reached (owner 2026-12-10: Exp replaces

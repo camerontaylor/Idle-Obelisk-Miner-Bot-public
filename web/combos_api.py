@@ -133,6 +133,12 @@ def _payload():
         pause_below = max(0, int(pause_below))
     except (TypeError, ValueError):
         pause_below = 0
+    rows = strategy.payload_rows(preset)
+    if not strategy.rows_stored():
+        # Carried over from the old settings: no stored row has changed
+        # from what the bot would do today.
+        for row in rows:
+            row["changed"] = False
     return {
         "ok": True,
         "actuate": _actuate(),
@@ -143,7 +149,7 @@ def _payload():
         "clicks_max": combos.CLICKS_MAX,
         "max_suits": strategies.MAX_SUITS,
         "max_steps": combos.MAX_STEPS,
-        "rows": strategy.payload_rows(preset),
+        "rows": rows,
         "saved": strategy.saved_combos(),
         "now": _now_payload(record),
         "vein_last_floor": _vein_last_floor(),
