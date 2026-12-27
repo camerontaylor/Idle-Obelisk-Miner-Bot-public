@@ -11,6 +11,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The Home "Bombs & drones" card (combo rows task 3c)
+
+- Problem: the combo rows contract (`docs/COMBO_ROWS_PLAN.md` 5 and 11.3)
+  needs a Home card to edit the four situations, with drafts, floor steps,
+  saved combos and the one Drone swapping switch. The card was requested on
+  branch `feat/combo-3-card` against the mocked API.
+- Change (commit `10f6ed5`): new `web/static/js/dashboard-combos.js` with the
+  card, pure helpers, a portal bomb listbox (icons, ARIA listbox keyboard and
+  outside tap close), draft editing with Save/Cancel/Reset, Copy from, save
+  and delete combos, inline Veinmorpher/Veinseeker and drone-pause warnings,
+  read-only "Old rules in use" when `actuate` is false, NOW badge from `now`,
+  and one Drone swapping switch posting `drones.switching` through
+  `/api/strategy/field` with the existing confirm flow. `web/templates/index.html`
+  places the card below Strategy and loads the script; `web/static/css/dashboard.css`
+  adds phone-first styles with at least 44 px touch targets. `tools/dashboard_preview.py`
+  serves a stateful fake `/api/combos` (GET, row PUT/DELETE, reset all, saved
+  PUT/DELETE, 400 validation and 409 stale answers). New `tests/test_dashboard_combos.cjs`
+  covers the helpers, rendering and save flows.
+- Verified: `node --test --test-concurrency=3 tests/test_dashboard_combos.cjs`
+  17 pass; `PYTHON=/home/ctaylor/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python node
+  --test --test-concurrency=3 tests/*.cjs` 156 pass. Preview checked with curl
+  (GET, 400 invalid, 200 valid PUT, 409 stale, reset, saved delete) and
+  `tools/dashboard_shots.mjs` at 390 px (Chrome via Playwright): screenshots in
+  `/home/ctaylor/.jcode/scratch/shots/` (not committed), `scrollWidth` 390 on
+  the full Home and expanded card, listbox fully in viewport, keyboard
+  ArrowDown/Escape focus return/Enter save confirmed in the preview. Python
+  `py_compile` on `tools/dashboard_preview.py`.
+- Not verified: the real server `/api/combos` endpoint (another agent's work)
+  and live bot/dashboard; no live controls were touched. Draft edits are kept
+  on a clean refresh and discarded on a stale 409; closing an open row discards
+  its unsaved draft. No local `config/user_*.json` changes.
+
 ### The Archaeology Upgrades list is left at the top after a read
 
 - Problem (owner 2026-12-27): "please add a scroll to top at the end of the
