@@ -1476,5 +1476,53 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         self.assertIn(targets.TABS["stargazing_upgrades"], taps)
         self.assertEqual(cur[0], "mine")             # closed with the shared X
 
+class RomanJurassicAndWorkshopW3TargetsTest(unittest.TestCase):
+    """Owner 2026-12-27: Hamburger Bonus, Plenty Bomb Multi, Jurassic Vein Spawn
+    Rate and Unlock Roman Zone Veins. Frames captured 17:31 on saturn."""
+    SHOP = "workshop_w3_hamburger_plenty_0_35.png"
+    RESEARCH = "research_roman_veins_jurassic_spawn_unmet.png"
+    ROWS = {"workshop_w3_hamburger_bonus": (SHOP, 898), "workshop_w3_plenty_bomb_multi": (SHOP, 1090),
+            "unlock_roman_veins": (RESEARCH, 550), "jurassic_vein_spawn_rate": (RESEARCH, 850)}
+    NEEDS = {"unlock_roman_veins": [20.5e6, 7.5e12, 7.5e12],
+             "jurassic_vein_spawn_rate": [1500.0, 25.5e12, 25.5e12]}
+
+    def test_each_row_reads_with_its_own_buy_button(self):
+        for upgrade_id, (frame, buy_y) in self.ROWS.items():
+            with self.subTest(upgrade_id):
+                up, img = targets.catalog.BY_ID[upgrade_id], _img(frame)
+                row = targets.read_row(img, up.template, up.page, up.label_dy)
+                self.assertIsNotNone(row)
+                self.assertLess(abs(row["buy"][1] - buy_y), 6)
+                self.assertEqual(row["met"], [False] * 3)
+                self.assertFalse(row["lit"])
+                if upgrade_id in self.NEEDS:
+                    self.assertEqual(targets.read_needs(img, row, up.page), self.NEEDS[upgrade_id])
+
+    def test_a_label_is_not_found_on_the_other_pages(self):
+        for upgrade_id, (frame, _y) in self.ROWS.items():
+            up = targets.catalog.BY_ID[upgrade_id]
+            for other in ("workshop_page.png", "workshop_w3_bomb_damage_3_29.png", "workshop_w3_pickaxe_damage_0_33.png",
+                          "research_jurassic_veins_unmet.png", "research_volcano_spawn_rate_unmet.png",
+                          "research_jungle_spawn_rate_unmet.png", self.SHOP, self.RESEARCH):
+                if other != frame:
+                    with self.subTest(upgrade_id, other=other):
+                        self.assertIsNone(targets.read_row(_img(other), up.template, up.page))
+
+    def test_the_label_names_the_zone(self):
+        """The whole title "Unlock Roman Zone Veins" scored 0.92 on "Unlock Beach
+        Zone Veins" (same length), so the crop is the zone's name only."""
+        img = _img("research_after_deepsea.png")
+        for upgrade_id in ("unlock_roman_veins", "jurassic_vein_spawn_rate"):
+            up = targets.catalog.BY_ID[upgrade_id]
+            self.assertIsNone(targets.read_row(img, up.template, up.page), upgrade_id)
+        jurassic = targets.catalog.BY_ID["unlock_jurassic_veins"]
+        self.assertIsNone(targets.read_row(_img(self.RESEARCH), jurassic.template, jurassic.page))
+
+    def test_short_jurassic_veins_are_farmed_on_floor_78(self):
+        cfg = {"costs": list(targets.catalog.BY_ID["unlock_roman_veins"].costs)}
+        self.assertEqual(targets.pick_resource(cfg, [False, True, True]), ("veins", "Jurassic", 78))
+        self.assertEqual(targets.pick_resource(cfg, [False, False, False]), ("bar", "Arcusite"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,14 +30,16 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(zones.zone_of(42), "atomic")
         self.assertEqual(zones.zone_of(43), "deepsea")
         self.assertEqual(zones.zone_of(72), "volcano")
-        self.assertIsNone(zones.zone_of(73))
+        self.assertEqual(zones.zone_of(73), "jurassic")
+        self.assertEqual(zones.zone_of(78), "jurassic")
+        self.assertIsNone(zones.zone_of(79))
         self.assertEqual(zones.zone_floors("Space"), (25, 30))
         self.assertEqual(zones.zone_floors(" Valley "), (55, 60))
         self.assertIsNone(zones.zone_floors("nowhere"))
 
-    def test_every_floor_1_to_72_is_in_exactly_one_zone(self):
+    def test_every_floor_1_to_78_is_in_exactly_one_zone(self):
         seen = []
-        for floor in range(1, 73):
+        for floor in range(1, 79):
             zone = zones.zone_of(floor)
             self.assertIsNotNone(zone, floor)
             self.assertEqual(zones.VEIN_ZONES[zone][0] <= floor <= zones.VEIN_ZONES[zone][1], True)
@@ -49,7 +51,9 @@ class ZonesTest(unittest.TestCase):
         self.assertFalse(zones.has_veins(61, 60))
         self.assertTrue(zones.has_veins(61, 66))
         self.assertTrue(zones.has_veins(61, 0))      # 0 = no limit
-        self.assertFalse(zones.has_veins(73, 66))    # outside the vein table
+        self.assertFalse(zones.has_veins(73, 66))    # Jurassic, not unlocked
+        self.assertTrue(zones.has_veins(73, 78))
+        self.assertFalse(zones.has_veins(79, 0))     # outside the vein table
 
 
 class BombsTest(unittest.TestCase):

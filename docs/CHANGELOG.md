@@ -11,6 +11,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Targets: Hamburger Bonus, Plenty Bomb Multi, Jurassic Vein Spawn Rate, Roman veins
+
+- Request (owner): targets for the new Workshop rows and the two Construct
+  veins rows, Jurassic first.
+- Change: four catalog entries (`workshop_w3_hamburger_bonus`,
+  `workshop_w3_plenty_bomb_multi`, `jurassic_vein_spawn_rate`,
+  `unlock_roman_veins`) with their label images, and the same four in the
+  default list. The two Workshop rows use `skip_if_floor_locked`: Vaporium
+  first drops on floor 97 and MVPD-1988 on 101.
+- Behaviour change: `VEIN_ZONES` now has Jurassic (73-78), because Roman costs
+  Jurassic veins and a zone outside the table is never farmed. Short Jurassic
+  veins are farmed on floor 78.
+- Labels: the whole title "Unlock Roman Zone Veins" scored 0.92 on "Unlock
+  Beach Zone Veins" (same length), so the crop is "Roman" only.
+- Verified: rows, costs and Buy positions on frames captured by agent jobs at
+  17:31; named test files. Not verified: a purchase in game, and the Jurassic
+  spawn export value 12 (inferred from Jungle 10 and Volcano 11).
+
 ### PR 1 review fixes: a collection naming the removed workflow loads, copy and docs tell the truth
 
 - Problem (independent check of PR #245): a saved workflow with a
