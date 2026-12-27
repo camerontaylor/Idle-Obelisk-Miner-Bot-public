@@ -388,7 +388,7 @@ class FixedRuleTest(unittest.TestCase):
         answer = self.decide(f, rows=rows_for(other=row(auto="transmuter")))
         self.assertEqual(answer.auto, "plenty")
         self.assertTrue(answer.backup)
-        self.assertIn("the Transmuter is empty", answer.why)
+        self.assertIn("the Transmuter Bomb is empty", answer.why)
 
     def test_when_plenty_has_none_either_the_fullest_of_the_three_fires(self):
         f = make_facts(counts_map=counts(exp=0, plenty=0, veinmorph=200,
@@ -398,7 +398,39 @@ class FixedRuleTest(unittest.TestCase):
         self.assertTrue(answer.backup)
         self.assertFalse(answer.pulse)                 # rule 5: slot is Transmuter
         self.assertEqual(answer.extra, {"clicks": 0})  # rule 6: extra needs pulse
-        self.assertIn("Plenty has none either", answer.why)
+        self.assertIn("the Bomb of Plenty has none either", answer.why)
+
+    def test_the_fullest_backup_keeps_the_applied_candidate_with_charges(self):
+        # nearly equal stocks do not flip: Exp is applied and still has charges
+        f = make_facts(counts_map=counts(plenty=0, exp=500, veinmorph=510,
+                                         transmuter=300), applied="exp")
+        answer = self.decide(f)
+        self.assertEqual(answer.auto, "exp")
+        self.assertTrue(answer.backup)
+        # without charges the fullest candidate is chosen
+        f = make_facts(counts_map=counts(plenty=0, exp=0, veinmorph=510,
+                                         transmuter=300), applied="exp")
+        self.assertEqual(self.decide(f).auto, "veinmorph")
+        # an applied bomb outside the three is not kept
+        f = make_facts(counts_map=counts(plenty=0, exp=500, veinmorph=510,
+                                         transmuter=300, mega=900), applied="mega")
+        self.assertEqual(self.decide(f).auto, "veinmorph")
+
+    def test_the_fullest_backup_never_returns_veinmorpher_below_the_last_vein_floor(self):
+        f = make_facts(floor=79, exact=True,
+                       counts_map=counts(plenty=0, exp=100, veinmorph=1000,
+                                         transmuter=200), applied="veinmorph")
+        answer = self.decide(f, rows=rows_for(other=row(auto="veinmorph")))
+        self.assertEqual(answer.auto, "transmuter")
+        self.assertTrue(answer.backup)
+        self.assertIn("the Veinmorpher Bomb is below the last vein floor", answer.why)
+        self.assertIn("the Bomb of Plenty has none either", answer.why)
+        # an applied candidate with charges is still kept
+        f = make_facts(floor=79, exact=True,
+                       counts_map=counts(plenty=0, exp=300, veinmorph=1000,
+                                         transmuter=200), applied="exp")
+        answer = self.decide(f, rows=rows_for(other=row(auto="veinmorph")))
+        self.assertEqual(answer.auto, "exp")
 
     def test_veinmorpher_below_the_last_vein_floor_backs_up_to_plenty(self):
         f = make_facts(floor=79, exact=True,
@@ -406,7 +438,7 @@ class FixedRuleTest(unittest.TestCase):
         answer = self.decide(f, rows=rows_for(other=row(auto="veinmorph")))
         self.assertEqual(answer.auto, "plenty")
         self.assertTrue(answer.backup)
-        self.assertIn("the Veinmorpher is below the last vein floor", answer.why)
+        self.assertIn("the Veinmorpher Bomb is below the last vein floor", answer.why)
         # at the last vein floor itself, and with no known last floor, no backup
         for floor, last in ((78, 78), (79, None), (79, 0)):
             f = make_facts(floor=floor, exact=True,
@@ -442,7 +474,8 @@ class FixedRuleTest(unittest.TestCase):
         answer = self.decide(f, {"activity": "target_farm", "floor": 18}, rows)
         self.assertEqual(answer.auto, "plenty")
         self.assertTrue(answer.backup)
-        self.assertEqual(answer.why, "Target veins: Bomb of Plenty, the Veinmorpher is empty")
+        self.assertEqual(answer.why,
+                         "Target veins: Bomb of Plenty, the Veinmorpher Bomb is empty")
         self.assertEqual(answer.drones, ("veinseeker", "void", "elixir"))
 
     def test_an_unknown_count_is_not_empty_and_keeps_what_is_applied(self):
@@ -517,12 +550,30 @@ class FixedRuleTest(unittest.TestCase):
             self.assertEqual(combos.pick_named("infinity", applied,
                                                {"mega": None, "infinity": None}, 50),
                              "infinity", applied)
-        # a single unknown count is still unknown stock
+        # named unknown keeps the applied trio bomb even when the other is known
         self.assertEqual(combos.pick_named("mega", "infinity",
                                            {"mega": None, "infinity": 900}, 50),
                          "infinity")
+        # a known good enough named bomb wins even when the other is unknown
+        self.assertEqual(combos.pick_named("mega", "mega",
+                                           {"mega": 50, "infinity": None}, 50),
+                         "mega")
+        self.assertEqual(combos.pick_named("mega", "infinity",
+                                           {"mega": 150, "infinity": None}, 50),
+                         "mega")
         self.assertEqual(combos.pick_named("mega", "founders",
-                                           {"mega": 900, "infinity": None}, 50),
+                                           {"mega": 150, "infinity": None}, 50),
+                         "mega")
+        # a known low named bomb with an unknown other gives the other
+        self.assertEqual(combos.pick_named("mega", "mega",
+                                           {"mega": 49, "infinity": None}, 50),
+                         "infinity")
+        self.assertEqual(combos.pick_named("mega", "infinity",
+                                           {"mega": 149, "infinity": None}, 50),
+                         "infinity")
+        # unless Founders is applied
+        self.assertEqual(combos.pick_named("mega", "founders",
+                                           {"mega": 149, "infinity": None}, 50),
                          "founders")
 
     def test_rule_2_never_backs_up_to_plenty(self):
@@ -685,6 +736,18 @@ class DefaultsTest(unittest.TestCase):
                     self.assertEqual(combos.validate_row(value), value)
                     self.assertEqual(value["pulse"], "transmuter")
                     self.assertEqual(value["extra"], {"clicks": 0})
+
+    def test_shared_prestige_rows_are_distinct_objects(self):
+        for name in combos.ROWS:
+            rows = [strategies.COMBO_ROWS[preset][name]
+                    for preset in ("prestige", "pets", "happybot")]
+            self.assertEqual(len({id(value) for value in rows}), 3, name)
+            for value in rows[1:]:
+                for i, step in enumerate(value["steps"]):
+                    self.assertIsNot(step, rows[0]["steps"][i], name)
+                    if "drones" in step:
+                        self.assertIsNot(step["drones"],
+                                         rows[0]["steps"][i]["drones"], name)
 
     def test_default_autos_and_steps_match_section_4(self):
         expected = {

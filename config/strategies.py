@@ -693,132 +693,69 @@ PRESETS = {
 # suits where the row's bomb is Plenty. A step that changes the bomb of a
 # stars_* protocol the drones depend on also names the drones it needs.
 # `farm` is intentionally absent (removed by the Grainbow PR).
+_COMBO_PLENTY_SUITS = ("chain", "midas", "elixir")
+_COMBO_STAR_SUITS = ("elixir", "starburst", "void")
+_COMBO_VEIN_SUITS = ("veinseeker", "void", "elixir")
+_COMBO_ALWAYS_SUITS = ("elixir", "void", "veinseeker")
+
+
+def _combo_row(auto, drones, steps=()):
+    """Build one COMBO_ROWS row with its own dict and list objects."""
+    row = {
+        "auto": auto,
+        "pulse": "transmuter",
+        "extra": {"clicks": 0},
+        "drones": list(drones),
+        "steps": [],
+    }
+    for step in steps:
+        clean = {"from": step["from"]}
+        for part in ("auto", "pulse"):
+            if part in step:
+                clean[part] = step[part]
+        if "extra" in step:
+            clean["extra"] = dict(step["extra"])
+        if "drones" in step:
+            clean["drones"] = list(step["drones"])
+        row["steps"].append(clean)
+    return row
+
+
+def _prestige_combo_rows():
+    return {
+        "star": _combo_row("plenty", _COMBO_PLENTY_SUITS, [
+            {"from": 22, "auto": "exp", "drones": _COMBO_STAR_SUITS}]),
+        "target_ore": _combo_row("plenty", _COMBO_PLENTY_SUITS),
+        "target_veins": _combo_row("veinmorph", _COMBO_VEIN_SUITS),
+        "other": _combo_row("plenty", _COMBO_PLENTY_SUITS, [
+            {"from": 22, "auto": "exp", "drones": _COMBO_ALWAYS_SUITS}]),
+    }
+
+
 COMBO_ROWS = {
     "deep": {
-        "star": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_ore": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_veins": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["veinseeker", "void", "elixir"], "steps": [],
-        },
-        "other": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
+        "star": _combo_row("plenty", _COMBO_PLENTY_SUITS),
+        "target_ore": _combo_row("plenty", _COMBO_PLENTY_SUITS),
+        "target_veins": _combo_row("veinmorph", _COMBO_VEIN_SUITS),
+        "other": _combo_row("plenty", _COMBO_PLENTY_SUITS),
     },
-    "prestige": {
-        "star": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"],
-            "steps": [{"from": 22, "auto": "exp",
-                       "drones": ["elixir", "starburst", "void"]}],
-        },
-        "target_ore": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_veins": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["veinseeker", "void", "elixir"], "steps": [],
-        },
-        "other": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"],
-            "steps": [{"from": 22, "auto": "exp",
-                       "drones": ["elixir", "void", "veinseeker"]}],
-        },
-    },
-    "pets": {
-        "star": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"],
-            "steps": [{"from": 22, "auto": "exp",
-                       "drones": ["elixir", "starburst", "void"]}],
-        },
-        "target_ore": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_veins": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["veinseeker", "void", "elixir"], "steps": [],
-        },
-        "other": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"],
-            "steps": [{"from": 22, "auto": "exp",
-                       "drones": ["elixir", "void", "veinseeker"]}],
-        },
-    },
-    "happybot": {
-        "star": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"],
-            "steps": [{"from": 22, "auto": "exp",
-                       "drones": ["elixir", "starburst", "void"]}],
-        },
-        "target_ore": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_veins": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["veinseeker", "void", "elixir"], "steps": [],
-        },
-        "other": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"],
-            "steps": [{"from": 22, "auto": "exp",
-                       "drones": ["elixir", "void", "veinseeker"]}],
-        },
-    },
+    "prestige": _prestige_combo_rows(),
+    "pets": _prestige_combo_rows(),
+    "happybot": _prestige_combo_rows(),
     "platinize": {
-        "star": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["elixir", "starburst", "void"], "steps": [],
-        },
-        "target_ore": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_veins": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["veinseeker", "void", "elixir"], "steps": [],
-        },
-        "other": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["elixir", "void", "veinseeker"], "steps": [],
-        },
+        "star": _combo_row("veinmorph", _COMBO_STAR_SUITS),
+        "target_ore": _combo_row("plenty", _COMBO_PLENTY_SUITS),
+        "target_veins": _combo_row("veinmorph", _COMBO_VEIN_SUITS),
+        "other": _combo_row("veinmorph", _COMBO_ALWAYS_SUITS),
     },
     "leveling": {
-        "star": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_ore": {
-            "auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["chain", "midas", "elixir"], "steps": [],
-        },
-        "target_veins": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["veinseeker", "void", "elixir"], "steps": [],
-        },
-        "other": {
-            "auto": "veinmorph", "pulse": "transmuter", "extra": {"clicks": 0},
-            "drones": ["elixir", "void", "veinseeker"],
-            "steps": [
-                {"from": 79, "auto": "plenty",
-                 "drones": ["chain", "midas", "elixir"]},
-                {"from": 90, "auto": "mega",
-                 "drones": ["elixir", "void", "veinseeker"]},
-            ],
-        },
+        "star": _combo_row("plenty", _COMBO_PLENTY_SUITS),
+        "target_ore": _combo_row("plenty", _COMBO_PLENTY_SUITS),
+        "target_veins": _combo_row("veinmorph", _COMBO_VEIN_SUITS),
+        "other": _combo_row("veinmorph", _COMBO_ALWAYS_SUITS, [
+            {"from": 79, "auto": "plenty", "drones": _COMBO_PLENTY_SUITS},
+            {"from": 90, "auto": "mega", "drones": _COMBO_ALWAYS_SUITS},
+        ]),
     },
 }
 

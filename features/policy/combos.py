@@ -40,6 +40,7 @@ from dataclasses import dataclass
 
 from config import strategies
 from features import bomb_policy as bp
+from game.bombs import BOMB_NAMES
 
 ROWS = ("star", "target_ore", "target_veins", "other")
 AUTO_CHOICES = ("plenty", "exp", "mega", "infinity", "transmuter", "veinmorph")
@@ -68,24 +69,10 @@ ROW_LABELS = {
     "target_veins": "Target veins",
     "other": "Everything else",
 }
-_BOMB_TITLES = {
-    "plenty": "Bomb of Plenty",
-    "exp": "Bomb of Exp",
-    "mega": "Bomb of Mega",
-    "infinity": "Bomb of Infinity",
-    "transmuter": "Transmuter",
-    "veinmorph": "Veinmorpher",
-    "founders": "Founders",
-}
-_BOMB_NAMES = {
-    "plenty": "the Bomb of Plenty",
-    "exp": "the Exp Bomb",
-    "mega": "the Megabomb",
-    "infinity": "the Infinity Bomb",
-    "transmuter": "the Transmuter",
-    "veinmorph": "the Veinmorpher",
-    "founders": "Founders",
-}
+
+
+def _bomb_name(bomb):
+    return BOMB_NAMES.get(bomb, str(bomb))
 
 
 @dataclass(frozen=True)
@@ -287,32 +274,18 @@ def pick_named(want, applied, counts, minimum):
     resume = mn * bp.DESTRUCT_RESUME
     table = counts if isinstance(counts, dict) else {}
     n = table.get(named)
-    o = table.get(other)
-    if n is None or o is None:
+    if n is None:
         if applied in DESTRUCT + ("founders",):
             return applied
         return named
-    if applied == named:
-        if n >= mn:
-            return named
-        if o >= mn:
-            return other
-        return "founders"
-    if applied == other:
-        if n >= resume:
-            return named
-        if o >= mn:
-            return other
-        return "founders"
-    if applied == "founders":
-        if n >= resume:
-            return named
-        if o >= resume:
-            return other
-        return "founders"
-    if n >= mn:
+    need = resume if applied in (other, "founders") else mn
+    if n >= need:
         return named
-    if o >= mn:
+    o = table.get(other)
+    if o is None:
+        return "founders" if applied == "founders" else other
+    other_need = resume if applied == "founders" else mn
+    if o >= other_need:
         return other
     return "founders"
 
@@ -349,10 +322,17 @@ def _below_last_vein(facts):
         return False
 
 
-def _fullest(facts):
-    """The fullest known stock of Exp, Veinmorpher and Transmuter."""
+def _fullest(facts, applied=None, exclude=()):
+    """A stock of Exp, Veinmorpher and Transmuter, keeping the applied one
+    while it is a candidate with charges so nearly equal stocks do not flip."""
+    candidates = [bomb for bomb in ("exp", "veinmorph", "transmuter")
+                  if bomb not in exclude]
+    if applied in candidates:
+        count = facts.count(applied)
+        if count is not None and count > 0:
+            return applied
     best, best_count = None, -1
-    for bomb in ("exp", "veinmorph", "transmuter"):
+    for bomb in candidates:
         count = facts.count(bomb)
         if count is None:
             continue
@@ -363,24 +343,26 @@ def _fullest(facts):
 
 def _backup_choice(want, applied, facts, below_veins):
     """(bomb or None, reason) for fixed rule 1."""
+    exclude = ("veinmorph",) if below_veins else ()
     if want == "plenty":
-        choice = _fullest(facts)
+        choice = _fullest(facts, applied, exclude)
         if choice is None:
             return None, "no other stock is known"
-        return choice, "the Bomb of Plenty is empty"
+        return choice, f"the {_bomb_name('plenty')} is empty"
     plenty = facts.count("plenty")
     if plenty is None:
-        return None, "the Bomb of Plenty stock is unknown"
+        return None, f"the {_bomb_name('plenty')} stock is unknown"
     if _usable("plenty", plenty, applied):
-        reason = ("the Veinmorpher is below the last vein floor"
-                  if below_veins else f"{_BOMB_NAMES[want]} is empty")
+        reason = (f"the {_bomb_name('veinmorph')} is below the last vein floor"
+                  if below_veins else f"the {_bomb_name(want)} is empty")
         return "plenty", reason
-    choice = _fullest(facts)
+    choice = _fullest(facts, applied, exclude)
     if choice is None:
-        return None, "the Bomb of Plenty is empty and no other stock is known"
-    reason = ("the Veinmorpher is below the last vein floor"
-              if below_veins else f"{_BOMB_NAMES[want]} is empty")
-    return choice, f"{reason} and Plenty has none either"
+        return None, (f"the {_bomb_name('plenty')} is empty and no other stock "
+                      "is known")
+    reason = (f"the {_bomb_name('veinmorph')} is below the last vein floor"
+              if below_veins else f"the {_bomb_name(want)} is empty")
+    return choice, f"{reason} and the {_bomb_name('plenty')} has none either"
 
 
 def decide(facts, claim, rows, forced=None, paused=False):
@@ -388,7 +370,7 @@ def decide(facts, claim, rows, forced=None, paused=False):
     if forced:
         return Answer(row=None, auto=forced, pulse=False, extra={"clicks": 0},
                       drones=None, backup=False,
-                      why=f"Prestige: {_BOMB_TITLES.get(forced, str(forced))} (forced)")
+                      why=f"Prestige: {_bomb_name(forced)} (forced)")
     name = row_for(claim, facts)
     row = rows[name]
     if paused or facts.paused:
@@ -433,13 +415,13 @@ def decide(facts, claim, rows, forced=None, paused=False):
         if final_auto is None:
             why = f"{ROW_LABELS[name]}: keeping what is applied, {note}"
         else:
-            why = f"{ROW_LABELS[name]}: {_BOMB_TITLES[final_auto]}, {note}"
+            why = f"{ROW_LABELS[name]}: {_bomb_name(final_auto)}, {note}"
     elif final_auto is None:
         if want_auto is KEEP:
             why = f"{ROW_LABELS[name]}: keeping what is applied (floor is a guess)"
         else:
             why = f"{ROW_LABELS[name]}: keeping what is applied (stock unknown)"
     else:
-        why = f"{ROW_LABELS[name]}: {_BOMB_TITLES[final_auto]}"
+        why = f"{ROW_LABELS[name]}: {_bomb_name(final_auto)}"
     return Answer(row=name, auto=final_auto, pulse=pulse, extra=extra,
                   drones=drones, backup=backup, why=why)
