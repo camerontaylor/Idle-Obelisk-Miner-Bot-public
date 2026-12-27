@@ -847,6 +847,39 @@ class TapTarget(JobTestCase):
     def refused(self, record):
         return [c for c in record["captures"] if c["name"] == "refused"]
 
+    # Colour fixtures cut from the 2026-12-27 Cards scans, as ScrollUntil
+    # builds them: the silver bar and the green look-alike share one grey shape
+    # and differ in colour by 75.0.
+    BARS = "agent_jobs/colour/scan230_bars.png"
+    GREEN = "agent_jobs/colour/scan229_green.png"
+    BARS_AT = (60, 1015)
+    GREEN_AT = (322, 948)
+    SILVER = [90, 1046, 143, 1094]         # the silver bar's sprite in bars_view
+    SPRITE = [340, 966, 393, 1014]         # the green bar's sprite in green_view
+
+    @staticmethod
+    def cards_with(crop, at):
+        """cards_mid with a crop pasted at `at`."""
+        img = frame(CARDS).copy()
+        x, y = at
+        h, w = crop.shape[:2]
+        img[y:y + h, x:x + w] = crop
+        return img
+
+    def bars_view(self):
+        return self.cards_with(frame(self.BARS), self.BARS_AT)
+
+    def green_view(self, cast=None):
+        """cards_mid with the green card pasted in. `cast`, if given, is added
+        to the sprite's channels: the same grey shape in another colour."""
+        img = self.cards_with(frame(self.GREEN), self.GREEN_AT)
+        if cast is not None:
+            x1, y1, x2, y2 = self.SPRITE
+            sprite = img[y1:y2, x1:x2].astype(np.int16)
+            img[y1:y2, x1:x2] = np.clip(sprite + np.array(cast, dtype=np.int16),
+                                        0, 255).astype(np.uint8)
+        return img
+
     def moved_label(self, top):
         """A Cards frame with the Archaeology label pasted at `top` instead of
         where it was, so an anchor really moves."""
@@ -949,6 +982,7 @@ class TapTarget(JobTestCase):
         self.assertIsNone(result["second"])
         self.assertEqual(result["moved"], [0, 0])
         self.assertEqual(result["at"], [450, 800])
+        self.assertIsNone(result["colour_diff"])      # no anchor, so nothing to check
         self.assertIn((450, 800), game.taps)
 
     def test_bare_at_works_on_archaeology_header(self):
@@ -1163,6 +1197,64 @@ class TapTarget(JobTestCase):
             frames_list=[self.section])
         self.assertEqual(record["status"], "done", record["error"])
         self.assertIn((134, 722), game.taps)
+
+    # -- the anchor's colours (2026-12-27) ---------------------------------
+    def test_an_anchor_in_another_row_s_colours_is_refused(self):
+        """Uniqueness inverts for a scrolling list: with the framed row
+        scrolled out of view, ONE look-alike is left, so the grey search looks
+        more confident, not less. The green bar matches the silver one at 0.98
+        with 1.03 times its contrast; only the colours say it is another row
+        (75.0 > 70)."""
+        ref = self.captured(self.bars_view())
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.SILVER},
+                      why="the silver bar's card")],
+            frames_list=[self.green_view()])
+        self.assertEqual(record["status"], "failed")
+        for needle in ("anchor: the shape matches", "colours are those of another row",
+                       "colour difference 75.0 > 70", "scrolled out of view",
+                       "inside the card", "the silver bar's card"):
+            self.assertIn(needle, record["error"])
+        self.assertNotIn((366, 990), game.taps)       # where the green bar's centre is
+        self.assertEqual(len(self.refused(record)), 1)
+
+    def test_an_anchor_within_the_animated_frame_s_drift_is_tapped(self):
+        """The band between scroll_until's 45 and TAP_COLOUR's 70: a whole
+        card's animated frame differs from itself by up to 54.7 between two
+        sightings. 55 must still be tapped; 45, the scroll_until limit, would
+        refuse 7 of 110 real anchors."""
+        ref = self.captured(self.green_view())
+        _job, game, record = self.run_with(
+            [{"type": "goto", "page": "cards"},
+             self.tap(anchor={"capture": ref, "rect": self.SPRITE},
+                      why="a card seen again")],
+            frames_list=[self.green_view(cast=(55, 0, -55))])
+        self.assertEqual(record["status"], "done", record["error"])
+        result = record["results"][0]
+        self.assertEqual(result["moved"], [0, 0])
+        self.assertGreater(result["colour_diff"], aj.SCROLL_UNTIL_COLOUR)
+        self.assertLessEqual(result["colour_diff"], aj.TAP_COLOUR)
+        self.assertIn((366, 990), game.taps)
+        self.assertTrue(any("colour_diff 55.0" in line for line in self.logged))
+
+    def test_an_anchor_without_a_colour_verdict_is_refused(self):
+        """A colour difference that cannot be measured is no verdict, and no
+        verdict must refuse rather than pass."""
+        ref = self.captured(self.SECTION)
+        with mock.patch("core.colour.colour_diff", return_value=None):
+            _job, game, record = self.run_with(
+                [{"type": "goto", "page": "cards"},
+                 self.tap(anchor={"capture": ref, "rect": self.ANCHOR},
+                          why="the section label")],
+                frames_list=[self.section])
+        self.assertEqual(record["status"], "failed")
+        for needle in ("anchor: the shape matches", "colours cannot be checked",
+                       "colour_diff None", "70", "frame something with detail",
+                       "the section label"):
+            self.assertIn(needle, record["error"])
+        self.assertNotIn((134, 722), game.taps)
+        self.assertEqual(len(self.refused(record)), 1)
 
     def test_a_moved_point_in_a_no_tap_box_is_refused_at_run_time(self):
         ref = self.captured(self.SECTION)

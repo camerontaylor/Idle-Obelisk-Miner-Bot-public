@@ -11,6 +11,53 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### `tap`'s anchor must match in colour: a look-alike row can no longer stand in for the framed one
+
+- Problem: `tap`'s anchor path accepted a match whose grey shape fits but which
+  is another row of a scrolled list. Uniqueness guards two alike rows that are
+  both on the screen; when the framed row has scrolled out of view and one
+  look-alike is left, there is no second place, so the search looks more
+  confident, not less, and dx/dy come from the wrong row. Measured offline with
+  the engine's own helpers on two complete Cards scans (106 hand-verified
+  cards): 6 of 116 accepted card-cell anchors (73x106) were a genuinely
+  different card. All six sat in the same grid column (dx = 0, only dy wrong),
+  passed the place check and the contrast ratio (0.95-1.09: a look-alike row
+  has the same grey spread), and scored 0.904-0.942, inside the good matches'
+  own range 0.904-1.000, so no grey threshold separates them.
+- Change (`features/agent_jobs.py`, commit `fix(agent-jobs): check an anchor's
+  colours`): `TAP_COLOUR = 70` and `_Run._tap_colour`, called in `tap` after
+  `_tap_contrast`, refuse an anchor match whose `colour_diff` (core.colour, the
+  measure `scroll_until` already uses) is over 70 or is None: no verdict is not
+  a pass. On 244 accepted anchor matches the same row reached 54.7 and a
+  different row started at 100.3, an empty gap. It is not
+  `SCROLL_UNTIL_COLOUR` (45), which is calibrated for sprite-sized pictures: a
+  whole-card anchor includes the card's animated frame, which alone reaches
+  54.7, so 45 would refuse 7 of 110 legitimate anchors. The refusal names both
+  numbers, says the row it was framed on may have scrolled out of view and
+  says to frame the picture inside the card. The tap result now carries
+  `colour_diff` (rounded to 0.1, None when the anchor path did not run) and the
+  `[JOB] tap` log line prints it; the existing keys keep their order.
+  `tap_seen` is untouched: `SEEN_PAD` (40 px) already keeps the match within
+  40 px of the original rect against a card pitch of 125 px (rows) and 83 px
+  (columns), and it separately requires the near match to be the whole frame's
+  best.
+- Verified: `tests.test_agent_jobs` (318 tests OK), `tests.test_agent_probe`
+  (81 OK) and `tests.test_inspector` (19 OK). With the guard
+  reverted by hand (`git show HEAD:features/agent_jobs.py`),
+  `test_an_anchor_in_another_row_s_colours_is_refused` and
+  `test_an_anchor_without_a_colour_verdict_is_refused` fail (`'done' !=
+  'failed'`), `test_an_anchor_within_the_animated_frame_s_drift_is_tapped` fails
+  on the missing `colour_diff` result key, and so does
+  `test_bare_at_is_the_page_verified_form`; all pass again with the guard
+  restored.
+- Not verified: measured offline on saved frames only; not yet seen live in the
+  game, and no live run has hit the new refusal.
+- Docs: `docs/AGENT_JOBS_V2.md` 4.1 (why uniqueness is not enough for a
+  list), `docs/AGENT_JOBS.md` (the colour rule, the `anchor` table row and the
+  refusal), and the `obelisk-agent-jobs` skill (the animated frame as a second
+  reason to frame inside the card, and that a `tap` now checks its anchor's
+  colours).
+
 ### PR 1 review fixes: a collection naming the removed workflow loads, copy and docs tell the truth
 
 - Problem (independent check of PR #245): a saved workflow with a

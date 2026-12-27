@@ -162,6 +162,29 @@ taps and that file does not exist.)
 - **The page marker is needed for every form**, on the same frame, not only for
   bare `at`. `tap_named` now checks marker and no-tap boxes in both branches; its
   template branch checked neither.
+- **The anchor must match in colour too** (`TAP_COLOUR` 70, 2026-12-27), checked
+  at the match after the contrast rule, and recorded as `colour_diff` in the
+  result. Uniqueness alone is not enough for a scrolling list: when the framed
+  row has scrolled out of view and one look-alike row is left, there is no
+  second place, so the search looks *more* confident, not less, and the
+  displacement comes from the wrong row (`_anchor_problem` only ever refuses two
+  alike rows that are both on the screen). Measured offline on two Cards scans
+  (106 hand-verified cards, 244 accepted anchor matches): 6 of 116 accepted
+  card-cell anchors (73x106) matched a genuinely different card, and in every
+  one the framed card was absent from the frame. All six sat in the same grid
+  column, so dx = 0 and only dy was wrong: the place check passed and the
+  contrast ratio was 0.95-1.09, because a look-alike row has the same grey
+  spread. They scored 0.904-0.942, inside the good matches' own range
+  0.904-1.000, so no grey threshold separates them; `colour_diff` does, with
+  the wrong rows at 100.3-159.6 and the right ones at 0.0-54.7. 70 is the empty
+  gap between them, and it is not `SCROLL_UNTIL_COLOUR` (45), which is
+  calibrated for sprite-sized pictures: a whole-card anchor includes the
+  card's animated frame, which alone reaches 54.7, so 45 would refuse 7 of 110
+  legitimate anchors. A difference that cannot be measured (None) is refused
+  too: no verdict is not a pass. `tap_seen` needs no such rule: `SEEN_PAD`
+  (40 px) requires the match within 40 px of where the rectangle was, against
+  a card pitch of 125 px (rows) and 83 px (columns), and it separately requires
+  the near match to be the whole frame's best.
 
 ### 4.2 Grids: target grammar, not a step type
 

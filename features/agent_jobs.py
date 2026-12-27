@@ -80,6 +80,13 @@ TAP_CONTRAST = (0.8, 1.25)           # grey std of the matched area over the pat
                                      # matches, 0.70 on a page dimmed to 70 %, 1.78 on a tab that is
                                      # selected in one frame only. A difference in mean grey misses dark
                                      # targets (10-13 levels at 70 % in the Archaeology header and tabs)
+TAP_COLOUR = 70                      # colour_diff at the anchor's match: on 244 accepted anchor matches
+                                     # over two Cards scans (2026-12-27) the matches that were the same row
+                                     # reached 54.7 and the ones that were a different row started at
+                                     # 100.3. Not SCROLL_UNTIL_COLOUR (45): that is calibrated for
+                                     # sprite-sized pictures; a whole-card anchor includes the card's
+                                     # animated frame, which alone reaches 54.7, so 45 would refuse 7 of
+                                     # 110 legitimate anchors
 TAP_VERIFY_SLOP = 2                  # in-place verify may be rounded by this many px
 TAP_DEFAULT_VERIFY_HALF = 30         # default verify patch is 60x60 centred on `at`
 TAP_KEYS = {"type", "why", "anchor", "at", "verify", "capture", "min_score", "unique_margin",
@@ -1408,7 +1415,7 @@ class _Run:
         min_score = float(step.get("min_score", SEEN_THRESHOLD))
         unique_margin = float(step.get("unique_margin", SEEN_UNIQUE_MARGIN))
         dx = dy = 0
-        score = second = None
+        score = second = colour = None
         if anchor:
             patch, patch_gray = self._tap_patch(
                 anchor["capture"], anchor["rect"], "anchor", frame, step)
@@ -1420,6 +1427,7 @@ class _Run:
             runner = detail.get("second") or {}
             second = float(runner.get("score", 0.0))
             self._tap_contrast(frame, detail["best"], patch_gray, "anchor", step)
+            colour = self._tap_colour(frame, detail["best"], patch, step)
             dx = detail["best"]["x"] - anchor["rect"][0]
             dy = detail["best"]["y"] - anchor["rect"][1]
             score = detail["score"]
@@ -1478,6 +1486,7 @@ class _Run:
             result["identity"] = identity
         result["score"] = round(score, 3) if score is not None else None
         result["second"] = round(second, 3) if second is not None else None
+        result["colour_diff"] = round(colour, 1) if colour is not None else None
         result["effect"] = effect = "unknown" if expect else "not checked"
         self.record["results"].append(result)     # before the wait, as in tap_seen
         last_frame = None
@@ -1493,6 +1502,8 @@ class _Run:
             line += f" score {score:.2f}"
         if second is not None:
             line += f" second {second:.2f}"
+        if colour is not None:
+            line += f" colour_diff {colour:.1f}"
         if dx or dy:
             line += f", moved {dx:+d},{dy:+d} px"
         if expect:
@@ -1502,6 +1513,30 @@ class _Run:
             self._expect_none(expect, expect_rect, last_frame, frame, step)
         if not expect:
             self.io["sleep"](0.5)
+
+    def _tap_colour(self, frame, best, patch, step):
+        """Refuse an anchor match that has the right shape in another row's
+        colours, and return the colour difference. Uniqueness cannot catch
+        this: when the framed row has scrolled out of view, ONE look-alike is
+        left, so the search looks more confident, not less. A difference that
+        cannot be measured is refused too: no verdict is not a pass."""
+        from core.colour import colour_diff
+        diff = colour_diff(patch, frame, best["x"], best["y"])
+        if diff is None:
+            self._refused(frame, step)
+            raise JobStop(
+                f"anchor: the shape matches at ({best['x']},{best['y']}) but the colours cannot be "
+                f"checked (colour_diff None, limit {TAP_COLOUR}): a patch too flat or too small for a "
+                f"colour verdict matches everywhere — frame something with detail, inside the card "
+                f"rather than the whole card — {step['why']}")
+        if diff > TAP_COLOUR:
+            self._refused(frame, step)
+            raise JobStop(
+                f"anchor: the shape matches at ({best['x']},{best['y']}) but the colours are those "
+                f"of another row (colour difference {diff:.1f} > {TAP_COLOUR}): the row it was "
+                f"framed on may have scrolled out of view — frame the picture inside the card "
+                f"rather than the whole card — {step['why']}")
+        return diff
 
     def _tap_patch(self, capture, rect, which, frame, step, default=False):
         """Cut a patch and refuse one too flat to match meaningfully."""
