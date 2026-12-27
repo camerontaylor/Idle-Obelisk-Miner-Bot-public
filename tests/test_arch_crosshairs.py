@@ -345,3 +345,91 @@ class WorkflowWiringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoldCrosshairTests(unittest.TestCase):
+    """Gold crosshairs, from the 15 min read-only recording of 2026-12-27
+    (temp/digsite_record, not committed; four frames of it are the fixtures).
+    The owner called the sightings out live, which is what made the frames
+    labelled data rather than a colour histogram."""
+
+    def test_finds_the_gold_crosshair(self):
+        for name, cell in (("digsite_gold_lightning", (1, 3)),
+                           ("digsite_gold", (3, 0))):
+            with self.subTest(name):
+                hits = ch.find_gold(frame(DATA / f"{name}.png"))
+                self.assertEqual([(h.col, h.row) for h in hits], [cell])
+                self.assertEqual(hits[0].kind, "gold")
+                # comfortably over the limit, not scraping it
+                self.assertGreater(hits[0].px, 2 * ch.GOLD_MIN_PX)
+
+    def test_the_lightning_badge_does_not_cost_pixels(self):
+        """A gold crosshair with the mod badge overlapping it reads as high as
+        one without. The badge is part of the crosshair: when the crosshair
+        went, the cell dropped to exactly 0 gold px in the same frame."""
+        with_badge = ch.find_gold(frame(DATA / "digsite_gold_lightning.png"))[0]
+        plain = ch.find_gold(frame(DATA / "digsite_gold.png"))[0]
+        self.assertGreater(with_badge.px, plain.px)
+
+    def test_red_and_gold_do_not_poach_each_other(self):
+        img = frame(DATA / "digsite_gold_and_red.png")
+        self.assertEqual([(h.col, h.row) for h in ch.find(img)], [(0, 3)])
+        self.assertEqual([(h.col, h.row) for h in ch.find_gold(img)], [(2, 2)])
+        both = ch.find_all(img)
+        self.assertEqual([(h.col, h.row, h.kind) for h in both],
+                         [(2, 2, "gold"), (0, 3, "red")])
+
+    def test_find_all_returns_at_most_one_hit_per_cell(self):
+        img = frame(DATA / "digsite_gold_and_red.png")
+        at = [(h.col, h.row) for h in ch.find_all(img)]
+        self.assertEqual(len(at), len(set(at)))
+
+    def test_the_stats_screen_chrome_is_refused(self):
+        """THE regression test. On 2026-12-27 the owner opened the stats screen
+        mid-recording: its brown-gold panels and "+" buttons cover all 24 grid
+        cells, and on the Upgrades tab those coordinates are the stat -/+ and
+        the FRAGMENT AND GEM COST buttons. A tap there spends fragments and
+        cannot be undone."""
+        img = frame(DATA / "arch_stats_gold_chrome.png")
+        self.assertFalse(ch.on_digsite(img))
+        self.assertEqual(ch.find_gold(img), [])
+        self.assertEqual(ch.find(img), [])
+        self.assertEqual(ch.find_all(img), [])
+
+    def test_the_chrome_defeats_a_looser_colour_window(self):
+        """Why the tab check is not redundant with the colour limits.
+
+        The final GOLD_* window refuses this frame on colour too (82 px in the
+        worst cell). But the WIDER window these limits were chosen from - the
+        one used while exploring the recording, hue 8-38 with sat >= 100 and
+        val >= 140, itself well inside what a reasonable person might pick -
+        fills every one of the 24 cells past GOLD_MIN_PX. The colour test's
+        safety here is a property of where the limits landed, not of the
+        method; the tab check is what does not depend on that luck."""
+        img = frame(DATA / "arch_stats_gold_chrome.png")
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        loose = ((hsv[:, :, 0] >= 8) & (hsv[:, :, 0] <= 38)
+                 & (hsv[:, :, 1] >= 100) & (hsv[:, :, 2] >= 140))
+        over = sum(1 for x in ch.COLUMNS for y in ch.ROWS
+                   if loose[y - ch.CELL_HALF:y + ch.CELL_HALF,
+                            x - ch.CELL_HALF:x + ch.CELL_HALF].sum() >= ch.GOLD_MIN_PX)
+        self.assertEqual(over, 24)
+        self.assertEqual(ch.find_all(img), [])     # refused anyway, by the tab check
+
+    def test_no_gold_on_the_red_only_frames(self):
+        for name in ("digsite_4red", "digsite_3red", "digsite_1red_tooltip"):
+            with self.subTest(name):
+                self.assertEqual(ch.find_gold(frame(DATA / f"{name}.png")), [])
+
+    def test_gold_window_is_wider_than_the_measured_population(self):
+        """hue 14-22, sat 154-195, val 182-230 measured over 18 crosshairs."""
+        self.assertLess(ch.GOLD_HUE_LOW, 14)
+        self.assertGreater(ch.GOLD_HUE_HIGH, 22)
+        self.assertLess(ch.GOLD_SAT_MIN, 154)
+        self.assertLess(ch.GOLD_VAL_MIN, 182)
+
+    def test_off_frame_inputs(self):
+        self.assertEqual(ch.find_gold(None), [])
+        self.assertEqual(ch.find_all(None), [])
+        grey = cv2.cvtColor(frame(DATA / "digsite_gold.png"), cv2.COLOR_BGR2GRAY)
+        self.assertEqual(ch.find_gold(grey), [])
