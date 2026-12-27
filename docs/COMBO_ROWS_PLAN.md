@@ -486,11 +486,20 @@ preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
 
 ### 11.4 Decision and worker
 
-- `Decision.combo`: the answer as a dict, plus `steps`: the row, whole, for the
-  worker. Journaled as `combo`. In PR 2 it is journaled only.
-- With `COMBO_ROWS_ACTUATE` on: `d.bomb`, `d.hand`, `d.suit` come from it and
-  the hold worker resolves `pulse` and `extra` for its own floor from the row in
-  the last decision. No decision yet, or an old one: pulse and clicks off.
+- `Decision.combo`: the answer of `combos.decide` as a dict, plus `row_value`
+  (the whole row, for the worker) and `actuated` (bool: this decision was made
+  by the rows). Journaled as `combo`; the row itself only when it changes. In
+  PR 2 `actuated` is always False.
+- With `COMBO_ROWS_ACTUATE` on, `d.bomb`, `d.hand` and `d.suit` come from it.
+- `d.hand` is the Transmuter hold whenever the row uses the pulse at any floor
+  (base or step) and the chosen auto bomb is not the Transmuter, even if the
+  pulse is off at the decision's floor. A decision is up to 30 s old, and the
+  worker decides for the floor it stands on.
+- The worker reads the row from its fresh decision, never the setting: with
+  `actuated` true it resolves `pulse` and `extra` with `combos.resolve` on its
+  own exact floor. No decision, an old one or an unknown floor: nothing goes
+  out. With `actuated` false the old settings decide, as today. So one tick
+  never mixes both, and switching over takes effect with the next decision.
 - `COMBO_ROWS_ACTUATE`: bool, Tuning, default False, in `LIVE_KEYS`.
 
 ### 11.5 The card
