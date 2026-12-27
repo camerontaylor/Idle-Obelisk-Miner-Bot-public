@@ -216,6 +216,10 @@ class SessionTests(unittest.TestCase):
             per_cell[(x, y)] = per_cell.get((x, y), 0) + 1
         self.assertEqual(set(per_cell.values()), {ch.MAX_CELL_MISSES})
         self.assertEqual(len(out["blacklisted"]), 4)
+        # One initial tap plus MAX_CELL_MISSES - 1 retries per cell. The
+        # detection that trips the blacklist sends no tap, so it must not
+        # count as a retry (CodeRabbit #241): that would read 12 here.
+        self.assertEqual(out["retapped"], 4 * (ch.MAX_CELL_MISSES - 1))
 
     def test_navigation_failure_still_ends_on_the_mine(self):
         def boom(*a, **k):
@@ -523,17 +527,39 @@ class SliceAndResumeTests(unittest.TestCase):
 
     def test_the_first_frame_must_be_captured_after_the_tab_opened(self):
         """`frames.wait_after` honours max_age (1.5 s), so asking from 0.0 can
-        hand back a frame captured before the navigation finished."""
-        asked = []
+        hand back a frame captured before the navigation finished.
+
+        The clock has to move DURING the navigation, or `last_ts = now()`
+        reads the same either side of it and the assertion cannot tell the
+        fix from the bug (CodeRabbit #241). The stub burns 2 s, longer than
+        FRAME_MAX_AGE_S, which is the window a stale frame comes from.
+        """
+        asked, arrived = [], []
 
         class Records(FakeGame):
             def next_frame(self, after_ts, timeout=None):
                 asked.append(after_ts)
                 return super().next_frame(after_ts, timeout)
 
+            def open_digsite(self, *a, **k):
+                self.t += 2.0
+                arrived.append(self.t)
+                return self.frames[0]
+
+            def run(self, **kw):
+                with mock.patch.object(ch, "_open_digsite", self.open_digsite), \
+                     mock.patch("features.ui_nav.back_to_mine",
+                                lambda *a, **k: "mine"):
+                    return ch.session(lambda: self.frames[0], self.tap,
+                                      lambda s: None, lambda m: None,
+                                      next_frame=self.next_frame,
+                                      now=self.now, **kw)
+
         game = Records([self.digsite()])
         game.run(minutes=5)
-        self.assertTrue(asked and asked[0] > 0.0, asked)
+        self.assertTrue(arrived, "the navigation stub never ran")
+        self.assertTrue(asked, "no frame was ever requested")
+        self.assertGreaterEqual(asked[0], arrived[0], (asked, arrived))
 
     def test_the_time_being_up_is_not_resumable(self):
         game = FakeGame([self.digsite()], endless=True, tick=1.0, gap=0.0)

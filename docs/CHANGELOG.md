@@ -1438,6 +1438,20 @@ Follow-up to PR #252 (merged `390475d9`). Three fixes, one commit each, all in
   and 717) is now tapped at for twelve frames and takes nothing.
 - Not verified: not deployed. No run has yet happened on this code, and what a
   crosshair hit is worth is still unmeasured.
+- CodeRabbit on this PR, two Minor, both real and both reproduced before the
+  fix:
+  1. `retapped` was counted at the *detection*, before the blacklist branch
+     and before `tap` returned. A cell that kept its crosshair therefore
+     reported three retries when two went out, and a failed tap counted one
+     that never left. The increment now sits after a successful `tap`;
+     `misses` stays the detection count, which is what blacklisting needs.
+     Reverting it reads 12 where the test asserts 8.
+  2. The new navigation-boundary test asserted `asked[0] > 0.0`, which the
+     regression also passes: `FakeGame` starts its clock at 1000.0 and its
+     navigation stub did not advance it. The stub now burns 2 s (longer than
+     `FRAME_MAX_AGE_S`) and records the arrival, and the test asserts the
+     first frame was asked for at or after it. Reverting it reads
+     `1000.01 < 1002.01`.
 
 ### The crosshair mode's deadline is the only bound, and a pause ends it
 

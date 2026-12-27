@@ -425,9 +425,9 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     since = ts - tapped_at.get(cell, 0.0)
                     if cell in tapped_at and since < CELL_COOLDOWN_S:
                         continue
-                    if cell in tapped_at:       # still there a cooldown later: the tap did nothing
+                    retry = cell in tapped_at
+                    if retry:                  # still there a cooldown later: the tap did nothing
                         misses[cell] = misses.get(cell, 0) + 1
-                        out["retapped"] += 1
                         if misses[cell] >= MAX_CELL_MISSES:
                             out["blacklisted"].append(f"{hit.x},{hit.y}")
                             log(f"[XHAIR] cell ({hit.x}, {hit.y}) kept its crosshair "
@@ -436,6 +436,13 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     if not tap(hit.x, hit.y, name="arch_crosshair"):
                         stop("the tap failed")   # the input is broken: do not keep firing
                         break
+                    # Counted here, not at the detection: `retapped` is how many
+                    # retries really went out, so the blacklisted cell above and
+                    # a tap that failed must not raise it (CodeRabbit #241).
+                    # `misses` stays the detection count, which is what
+                    # blacklisting needs.
+                    if retry:
+                        out["retapped"] += 1
                     out["seen"] += 1
                     tapped_at[cell] = now()
                     out["taps"] += 1
