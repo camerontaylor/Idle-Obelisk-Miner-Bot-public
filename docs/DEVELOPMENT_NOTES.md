@@ -971,10 +971,49 @@ analysis by the phase-calibration agent, not an owner observation.
   closes the popup normally (seen 2026-12-24 01:27:04). The game remembers ticks.
 - Rewards seen: Game Speed 2x, Star Spawn Rate 2x, Auto-Catch +100%, Vein Spawn
   Rate 3x, Ore Income 2x, Bomb Recharge 10x, Cherry Charges, Item Chest, Relic
-  Chest, Arch Banked Seconds. Never seen here, so not in the settings: Fishing
-  Ticks (Obelisk 37) and 2x Highest Stage (wiki, Lootbugs page, read 2026-12-24).
+  Chest, Arch Banked Seconds, Fishing Ticks +19 (first seen live 2026-12-27,
+  green arrow icon, 32 gems; template `images/Lootbug/rewards/fishing_ticks.png`
+  cut from `tests/data/lootbug/popup_fishing_ticks.png`: own row 1.00, best
+  other icon 0.33, best other reward icon on its row 0.41). Never seen here, so
+  not in the settings: 2x Highest Stage (wiki, Lootbugs page, read 2026-12-24).
   To add one: a `LOOTBUG_REWARDS` row in `config/registry.py` and its 52x52 icon
   in `images/Lootbug/rewards/`.
+- 2026-12-27: before Fishing Ticks had a template, 55 popup reads that day
+  (05:25-15:41, at most one a minute) hit an unknown row: 26 at y=870 (best
+  icon score 0.408), 20 at y=793 (0.398), 8 at y=716 (0.399), 1 at y=947
+  (0.399), all `checked=True`, and each waited out `_TICK_MAX_UNREADABLE` x
+  0.5 s (about 3 s) before buying without it. At 15:07 the popup (frames
+  0108-0116, 15:07:48.4-50.0; rows Ore Income 12, Arch Banked Seconds 22,
+  Fishing Ticks 32, all ticked, Buy Checked 66) **closed between frame 0116
+  (15:07:50.014) and 0118 (50.548)**: 0118 shows the three rewards applied
+  ("+4:58 Double Ore Income", "+959 Archaeology Banked Seconds", "+19 Fishing
+  Ticks"; gems 1521 -> 1455). The old loop read the missing popup as two more
+  "not rows" waits (0118, 0120) and returned False at 15:07:51.608 ("reward
+  checkboxes not as set -> retrying"), though nothing was mis-set. The
+  bundle's `inputs.jsonl` (73 records) ends with the Lootbug tap itself
+  (`swipe 487 809`, `features/lootbug.py:_click:93`, 15:07:46.395; log
+  15:07:46.364 "tap lootbug at (490,805) jitter=+/-4px") and has **no record
+  after it** up to the bundle (15:08:03.7), so the Buy Checked tap that closed
+  the popup was **not this bot's** (source unknown). The bot then spent 4
+  attempts on the empty mine (Buy box score 0.274-0.284) and at 15:08:03.729
+  reported exhausted -> incident + workflow error although the purchase had
+  succeeded. Now the first fresh frame without the popup returns "gone"
+  (`_apply_reward_choices` logs "popup closed while reading reward rows ->
+  nothing left to set") and `_buy_when_visible` ends the run as `no_lootbug`
+  (no Buy retry, no incident).
+- 2026-12-27: the three other failed lootbug runs that day (05:44:08,
+  06:45:58, 10:46:12; their bundles are gone) never saw the popup: attempt 1
+  scored 0.16-0.34 two seconds after the tap and all three sat at a floor
+  change (banners 27->30 at 05:43:46-44:04, 12->16 at 06:45:43-55, 43->44 at
+  10:46:04). The next run bought: 05:44:18 tapped a Lootbug at (488,812),
+  06:46:17 tapped the one still at (490,812) (the watcher had hit it at
+  06:45:59 and 06:46:16), and 10:47:20 found the "open Buy dialog" at
+  (409,617) and bought, so that tap's dialog had opened after the 60 s
+  suppression. The two "exhausted" lines at 14:14:40 and 15:05:17 are the
+  banked-lootbugs path (`loot_all` then a Buy search) and count as `banked`.
+  Not fixed: a Lootbug tap at a floor change still costs 5 Buy attempts and
+  an incident. Open: re-tap the Lootbug when a fresh frame still shows it and
+  no Buy dialog, instead of only retrying the Buy search.
 - Open: more than 9 rewards at once (a large bank) may scroll; only the 9
   visible rows are read. A box that is already right leaves no log line, so the
   log cannot tell "already set" from "not offered".

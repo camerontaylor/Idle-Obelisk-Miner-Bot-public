@@ -25,6 +25,62 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_combo_worker`, `test_strategy_store`.
 
 ## 2026-12-27
+### Lootbug: a popup that closes while its reward rows are read ends the run, and Fishing Ticks is read (branch `fix/lootbug-buy-box`)
+
+- Problem (owner: the lootbug reward selection fails; live 2026-12-27): the
+  15:07:46 Lootbug run logged "reward checkboxes not as set -> retrying"
+  at 15:07:51 after one Buy attempt, then "buy box obscured/not found
+  (score=0.283/0.274/0.283/0.284)" four times, "exhausted", an incident
+  bundle and a workflow error. The incident bundle's frames show what
+  actually happened:
+  - the popup was open on frames 0108-0116, 15:07:48.4-50.0: rows Ore Income
+    12, Arch Banked Seconds 22, Fishing Ticks +19 32, all ticked, Buy Checked
+    66; the Buy Checked template matched **1.000** on it, and the second and
+    third rows read `LOOTBUG_REWARD_ARCH_SECONDS` (0.939) and `None` (best
+    icon 0.407): **Fishing Ticks** had no icon template.
+  - `_apply_reward_choices` treats a row whose icon is not recognised as a
+    loot message that will clear, so it waited `_TICK_MAX_UNREADABLE` x 0.5 s.
+    The popup closed between frame 0116 (50.014) and 0118 (50.548), the three
+    ticked rewards bought: gems 1521 -> 1455 (66 = 12+22+32) and 0118 shows
+    "+4:58 Double Ore Income", "+959 Archaeology Banked Seconds", "+19
+    Fishing Ticks". The bundle's `inputs.jsonl` (73 records) ends with the
+    Lootbug tap itself (`_click`, 15:07:46.395) and records no input after it
+    up to the bundle (15:08:03.7), so **the Buy Checked tap was not this
+    bot's** (source unknown) and the purchase had already succeeded when the
+    bot called it a failure.
+  - with the popup gone, the loop's next frame saw no Buy box and the old
+    code returned False, which `_buy_when_visible` logged as "reward
+    checkboxes not as set" (nothing was mis-set) and retried 4 more times on
+    the empty mine (the ~0.28 scores), then exhausted.
+- Change: `_apply_reward_choices` returns a status ("ok", "blocked", "gone",
+  "cancelled"); a fresh frame without the popup returns "gone" at once with
+  "popup closed while reading reward rows -> nothing left to set", and
+  `_buy_when_visible` ends the run as `no_lootbug` (no Buy retry, no incident
+  bundle, no 60 s dialog suppression). `images/Lootbug/rewards/fishing_ticks.png`
+  and the `LOOTBUG_REWARD_FISHING_TICKS` row in `config/registry.py` add the
+  reward (live setting in `lootbug_rewards`, default `ignore`), so a popup
+  with Fishing Ticks reads every row on its first frame and never enters the
+  wait (55 popup reads that day hit an unknown row at 0.398-0.408 and waited
+  about 3 s each).
+- Verified: `tests.test_lootbug` 44 OK, including the live 15:07 popup frame
+  saved as `tests/data/lootbug/popup_fishing_ticks.png`: all three rows read
+  (Fishing Ticks 1.000, best other reward icon on that row 0.407; its
+  template on other rows at most 0.327) and a replay of the incident (template
+  removed from `LOOTBUG_REWARDS`, popup frames then mine frames) ends
+  `no_lootbug` after one read with no tap. The replayed live sequence before
+  the fix reproduced the exact live log lines and scores. Mutation check: the
+  "gone" branch was reverted in turn and the replay test failed. Registry and
+  settings tests: `test_registry` 31 OK, `test_settings_migration` and
+  `test_settings_patch_api` OK; `test_config_safety` has one pre-existing
+  failure unrelated to this change (the live file's `stars.STAR_CHASE_MAXED`
+  is not on `main`).
+- Not verified live: no deploy or restart was done here. Not explained: who
+  sent the Buy Checked tap at 15:07:50.0-50.5. Not changed: the three other
+  failed runs that day (05:44, 06:45, 10:46) never saw the popup after a
+  Lootbug tap at a floor change (the next run bought, and in 10:46 the dialog
+  was open late at 10:47:20); that path still exhausts. (The 14:14 and 15:05
+  "exhausted" lines are the banked-lootbugs path and count as `banked`.)
+
 ### A settings write no longer drops the combo rows
 
 - Problem (live, 22:07 and 22:35): `config/validation.py` did not list the

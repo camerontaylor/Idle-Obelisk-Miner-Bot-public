@@ -429,6 +429,10 @@ class LootbugRewardChoiceTests(unittest.TestCase):
         self.assertEqual(read("popup_star_spawn.png"), [("STAR_SPAWN", False), ("AUTO_CATCH", False)])
         self.assertEqual(read("popup_two_unchecked.png"), [("ITEM_CHEST", False), ("GAME_SPEED", False)])
         self.assertEqual(read("popup_arch_checked.png"), [("ARCH_SECONDS", True)])
+        # Live 2026-12-27 15:07 popup: the third row is Fishing Ticks (+19), first
+        # seen in game that day; before its template it read as an unknown row.
+        self.assertEqual(read("popup_fishing_ticks.png"),
+                         [("ORE_INCOME", True), ("ARCH_SECONDS", True), ("FISHING_TICKS", True)])
         # A loot message dims the first row: its checkbox is unreadable, not "unticked".
         self.assertEqual(read("bank_popup_overlay.png"), [
             ("ORE_INCOME", None), ("RELIC_CHEST", False), ("ITEM_CHEST", False),
@@ -514,15 +518,67 @@ class LootbugRewardChoiceTests(unittest.TestCase):
     def test_popup_gone_or_cancelled_never_taps(self):
         self._choose(**{self.STAR: "uncheck"})
         self._set(716, True)
-        self.assertFalse(self.f._apply_reward_choices(0.8, lambda: True))
+        self.assertEqual(self.f._apply_reward_choices(0.8, lambda: True), "cancelled")
         self.screen[:] = 0
-        self.assertFalse(self.f._apply_reward_choices(0.8))
+        self.assertEqual(self.f._apply_reward_choices(0.8), "gone")
         self.assertEqual(self.taps, [])
 
     def test_popup_without_reward_rows_still_allows_buy(self):
         self.screen[680:1400, 109:792] = 93
         self._choose(**{self.STAR: "uncheck"})
         self.assertEqual(self._buy(), "bought")
+
+    def _gray(self, name):
+        return cv2.imread(str(self.DATA / name), cv2.IMREAD_GRAYSCALE)
+
+    def _without_fishing_ticks(self):
+        from config import registry
+        patcher = patch.object(self.f.registry, "LOOTBUG_REWARDS", tuple(
+            row for row in registry.LOOTBUG_REWARDS if row[0] != "LOOTBUG_REWARD_FISHING_TICKS"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_1507_popup_reads_all_three_rows_and_buys_on_one_frame(self):
+        """Live frame 2026-12-27 15:07 (tests/data/lootbug/popup_fishing_ticks.png):
+        Ore Income, Arch Banked Seconds and Fishing Ticks +19, all ticked. With
+        the Fishing Ticks template every row is read on the first frame, so the
+        Buy tap follows at once (three frames: Buy search, rows, verification)."""
+        self._choose(**{self.STAR: "uncheck"})
+        popup = self._gray("popup_fishing_ticks.png")
+        self.screen = popup
+        self.frames = [popup.copy(), popup.copy(),
+                       self._gray("../freebies/mine_gauge_empty.png")]
+        self.assertEqual(self._buy(), "bought")
+        self.assertEqual(self.taps, [(409, 617)])
+        self.assertEqual(len(self.frames), 0)
+        messages = [c.args[0] for c in self.f._log.call_args_list]
+        self.assertTrue(any(m.startswith("[LOOTBUG] buy box detected") and "(409,617)" in m
+                            for m in messages))
+        self.assertNotIn("[LOOTBUG] reward row at y=", " ".join(messages))
+
+    def test_popup_closing_while_an_unknown_row_is_waited_out_ends_the_run(self):
+        """Live 2026-12-27 15:07: with Fishing Ticks unknown (no template yet) the
+        loop waited out the row; the popup then closed, its three checked
+        rewards bought (66 gems, 12+22+32). The old code called that "reward
+        checkboxes not as set", retried four times on the empty mine (scores
+        0.283-0.274) and reported exhausted with an incident. It must end the
+        run as "no_lootbug" at the first frame without the popup: no tap, no
+        retry, no "not as set"."""
+        self._without_fishing_ticks()
+        self._choose(**{self.STAR: "uncheck"})
+        popup = self._gray("popup_fishing_ticks.png")
+        mine = self._gray("../freebies/mine_gauge_empty.png")
+        self.screen = popup
+        self.frames = [popup.copy(), popup.copy()] + [mine.copy() for _ in range(12)]
+        self.assertEqual(self._buy(), "no_lootbug")
+        self.assertEqual(self.taps, [])
+        self.assertEqual(len(self.frames), 11)     # Buy search, first read, gone read
+        messages = [c.args[0] for c in self.f._log.call_args_list]
+        self.assertIn("[LOOTBUG] popup closed while reading reward rows -> nothing left to set",
+                      messages)
+        self.assertIn("buy attempt 1/5", " ".join(messages))
+        self.assertNotIn("[LOOTBUG] reward checkboxes not as set -> retrying", messages)
+        self.assertFalse(any("buy attempt 2/" in m for m in messages))
 
 
 class LootbugSettingsTests(unittest.TestCase):

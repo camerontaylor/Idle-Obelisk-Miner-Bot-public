@@ -189,8 +189,9 @@ def _b(key, default, kind, hint, **kw):
 
 # Gem rewards of the lootbug popup (owner 2026-12-24): (key, name in the game). The reader
 # derives the icon template from the key: LOOTBUG_REWARD_STAR_SPAWN ->
-# images/Lootbug/rewards/star_spawn.png. Not listed because never seen here: Fishing Ticks
-# (Obelisk 37) and Highest Stage (wiki, Lootbugs page).
+# images/Lootbug/rewards/star_spawn.png. Fishing Ticks +19 was seen live 2026-12-27
+# (frame tests/data/lootbug/popup_fishing_ticks.png: icon matched 1.00, best other icon
+# 0.33). Not listed because never seen here: Highest Stage (wiki, Lootbugs page).
 LOOTBUG_REWARD_PREFIX = "LOOTBUG_REWARD_"
 LOOTBUG_REWARDS = (
     ("LOOTBUG_REWARD_GAME_SPEED", "Game Speed 2x"),
@@ -203,6 +204,7 @@ LOOTBUG_REWARDS = (
     ("LOOTBUG_REWARD_ITEM_CHEST", "Item Chest"),
     ("LOOTBUG_REWARD_RELIC_CHEST", "Relic Chest"),
     ("LOOTBUG_REWARD_ARCH_SECONDS", "Arch Banked Seconds"),
+    ("LOOTBUG_REWARD_FISHING_TICKS", "Fishing Ticks"),
 )
 
 
