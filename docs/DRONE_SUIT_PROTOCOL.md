@@ -4,6 +4,13 @@
 > with Void instead of Frogger in the `always` row, for the Pinnacle ore card
 > challenge.
 
+> **Update 2026-12-27 (PR 1 of [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)):**
+> Grainbow hunting and the farm pulse are removed, so the golden-clear row,
+> `drones.chain_clear`, the Grainbow suit rows and the `urgent` path (no row
+> answers urgent now; the argument stays in `drone_suits.settle`) are gone.
+> `plenty_in_use` still names the pair worn while Plenty is the auto-fire
+> bomb.
+
 > **Update 2026-12-23 (owner):** new protocol `el_bear_plus`: `star_parked` ->
 > Elixir + Bomb Bear + Starburst, `vein_farm` -> Elixir + Bomb Bear +
 > Veinseeker, `always` -> Elixir + Bomb Bear + Frogger. No Plenty row: the bomb

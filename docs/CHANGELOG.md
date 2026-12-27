@@ -11,6 +11,58 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Grainbow hunting, the farm pulse and the rainbow hold are gone from the runtime (PR 1, runtime side)
+
+- Problem: the other half of the PR 1 entry below. The policy side already
+  stopped deciding anything for Grainbow; the runtime still had the hunting
+  hooks, the `grainbow_fire` workflow and its two steps, the star stream's
+  rainbow hold, the drone pause modes, the report section and the dashboard
+  entries.
+- Change (`features/floors.py`): the Grainbow block (`GRAINBOW_WORKFLOW`...
+  `AF_BUTTON`, `_rainbow_gone`... `exp_floor_min()`, `_rainbow_pause_mode`,
+  `farm_pulse` and its constants), `_manage_drone_mode` is now always "off"
+  (no rainbow skip; it logs `[DRONE]`), `_table_fallback` and `_table_cfg`
+  lost the hunting keys, `off_reason` takes four arguments, `legacy_obs` and
+  `legacy_bomb` lost `hunting`/`farm_pulse`, `_settle_suits`,
+  `_manage_autofire` (including its `_applied != "pulse"` branch) and
+  `_suit_pending` no longer hunt, and `refresh_sign_floors` no longer skips
+  while a rainbow floor is up. `last_decision` is set on every table check.
+- Change (the hold and the hurry): `features/action_hold.py` is deleted (only
+  the star stream's rainbow hold used it), with its `expire()` calls in
+  `features/workflows.py` and `features/watch_loop.py`; the workflow lock is
+  taken in one line without the reserved branch; `watch_loop.hurry()` and
+  `_hurry_evt` are gone.
+- Change (the rest): `bomb_policy.hunt_bomb` and `hunting`;
+  `facts.live(..., hunting, golden_clear)`; `legacy_autofire.Obs.hunting` and
+  `.farm_pulse`; `lootbug._grainbow_floor` and the `rainbow_paused` outcome (and
+  its allowed return in `_step_buy_lootbug`); the paused-rainbow guard in
+  `_step_floor_confirm`; `catcher.field_motion` and `catcher.paused_rainbow`;
+  `drone_pause`'s `[GRAINBOW]` log prefix is now `[DRONE]` (the game's four mode
+  names stay); `stuck_guard.EXCLUDED_SCOPES` lost `grainbow` and `farm_pulse`;
+  the report section with `report.py`, `tools/report.py` and
+  `dashboard-report.js`; the `grainbow_fire` workflow with its `grainbow` and
+  `farm_pulse` steps in `config/config_workflows.py`, the step executors in
+  `features/workflows.py` and the editor's step options.
+- Migration: `config/config_workflows.py` drops a saved `grainbow_fire`
+  workflow and any `grainbow`/`farm_pulse` step (recursively inside `if`
+  branches and `else_steps`) with one `RuntimeWarning` each; the rest of the
+  saved file loads. The four `bombs` settings (`BOMB_GRAINBOW_*`) and
+  `floors.GRAINBOW_CHAIN_SUIT*` stay retired (`test_settings_migration`).
+- Verified: 1748 Python tests OK in three parallel groups (the policy group
+  plus `test_star_parity`, `test_drone_pause`, `test_stars`, `test_floor_actuator`,
+  `test_detect_floor`, `test_autoplay`, `test_targets`, `test_lootbug`,
+  `test_stuck_guard`, `test_mine_holds`, `test_workflow_engine`,
+  `test_workflow_safety`, `test_registry`, `test_settings_migration`,
+  `test_settings_patch_api`, `test_report`, `test_watch_list`, `test_ui_nav`,
+  `test_prestige_safety`, `test_config_safety` and the hold/policy files) and
+  139 JavaScript tests (`node --test tests/*.cjs`). New tests: a saved
+  `grainbow_fire` step and workflow are dropped and the rest loads
+  (`test_config_safety`), and a target and a deep check through
+  `floors.manage_autofire` publish a decision, with the Transmuter hand on
+  `deep` (`test_arbiter_cutover.GrainbowGoneCutoverTest`).
+- Not verified: the live hour the plan asks for; only the simulated tests
+  cover the removal.
+
 ### Grainbow hunting and the farm pulse are gone from the policy (PR 1, policy side)
 
 - Problem: `docs/COMBO_ROWS_PLAN.md` (owner 2026-12-27) replaces the suit
@@ -34,7 +86,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `grainbow_fire` workflow and its steps, the star stream's rainbow hold,
   `drone_pause`'s extra modes, the report section, the dashboard entries).
   `facts.live()`, `legacy_autofire.Obs`, `bp.hunt_bomb` and `bp.hunting`
-  carry `# TODO 1b` stubs for the call sites that still read them.
+  carried `# TODO 1b` stubs; the runtime half (entry above) deleted them and
+  their call sites.
 - Verified: 478 tests OK in the policy group (`test_policy_activities`,
   `_facts`, `_chain_drones`, `_autofire`, `test_arbiter`,
   `test_arbiter_cutover`, `test_strategy_store`, `_adapter`, `_api`,
