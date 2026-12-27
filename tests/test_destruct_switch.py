@@ -140,6 +140,34 @@ class TheFactsAndTheBeliefs(unittest.TestCase):
         self.assertEqual(cfg["destruct_floor"], floors.DESTRUCT_OFF)
         self.assertEqual(cfg["deep_floor"], 90)
 
+    def test_the_table_cfg_carries_both_numbers(self):
+        # CodeRabbit on PR #244: `floors._table_cfg` passed destruct_floor and
+        # not deep_floor, so `facts.deep_floor` fell back to the sentinel while
+        # the switch was off. That cfg builds `state.mine_holds_allowed` on
+        # every floor check (features/floors.py, the panel branch), so turning
+        # the bomb preference off also turned the mine holds off on every
+        # floor -- which features/policy/mine_holds.py says must not happen.
+        # 77, not 90: a fixture where the two numbers agree cannot tell the
+        # fallback from a hard-coded default.
+        with mock.patch.object(floors.s, "BOMB_DESTRUCT_ON", False), \
+             mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 77), \
+             mock.patch.object(floors.s, "MINE_HOLDS", "on"), \
+             mock.patch.object(floors.s, "MINE_HOLDS_MIN_FLOOR", 0):
+            cfg = floors._table_cfg()
+            self.assertEqual(cfg["destruct_floor"], floors.DESTRUCT_OFF)
+            self.assertEqual(cfg["deep_floor"], 77)
+            # and the consumer that reads it keeps its threshold
+            self.assertTrue(mine_holds.allowed(hold_facts(77, **cfg)))
+            self.assertFalse(mine_holds.allowed(hold_facts(76, **cfg)))
+
+    def test_the_table_cfg_and_the_beliefs_agree_on_both_numbers(self):
+        for on in (True, False):
+            with mock.patch.object(floors.s, "BOMB_DESTRUCT_ON", on), \
+                 mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 77):
+                table, belief = floors._table_cfg(), beliefs.config_belief().value
+                for key in ("destruct_floor", "deep_floor"):
+                    self.assertEqual(table[key], belief[key], f"{key} BOMB_DESTRUCT_ON={on}")
+
     def test_the_beliefs_agree_with_the_helpers_when_the_switch_is_on(self):
         with mock.patch.object(floors.s, "BOMB_DESTRUCT_ON", True), \
              mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 90):

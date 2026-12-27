@@ -1925,6 +1925,15 @@ def _table_cfg():
             "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
             "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
             "destruct_floor": destruct_floor(),
+            # `deep_floor` as well, and for the same reason as in
+            # `features/beliefs.py`: without it `facts.deep_floor` falls back to
+            # `destruct_floor`, which is DESTRUCT_OFF while BOMB_DESTRUCT_ON is
+            # off. `mine_holds.allowed` reads `deep_floor` when
+            # MINE_HOLDS_MIN_FLOOR is 0 (the default), so the fallback made
+            # `state.mine_holds_allowed` false on every floor -- switching the
+            # bomb preference off also switched the mine holds off, which is
+            # what mine_holds.py says must not happen (owner 2026-12-27).
+            "deep_floor": deep_floor(),
             "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
             "mine_holds": mine_holds_on(), "mine_holds_min_floor":
                 int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
