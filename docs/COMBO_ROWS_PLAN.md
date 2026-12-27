@@ -117,7 +117,9 @@ Fixed rules, not configurable:
    that depends on the floor keeps what is applied (`auto`) or is off (`pulse`
    and `extra`). Suits change only on an exact floor, as today. Mega no longer
    needs an exact floor of its own: a row that names it everywhere means it.
-5. `pulse` is off while the auto-fire slot shows the Transmuter. The worker
+5. `pulse` starts only when the Transmuter's count is known and at least
+   `stocks.start`; once running it goes on down to 0 (`hold_bands.stocked`, as
+   today). It is off while the auto-fire slot shows the Transmuter. The worker
    reads the slot on its own frame, as it does today.
 6. `extra` needs the pulse: its timing comes from the pulse's clock. The card
    greys it out, with the reason, while the pulse is off.
