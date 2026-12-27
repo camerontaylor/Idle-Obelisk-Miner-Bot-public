@@ -365,6 +365,18 @@ test('a preset change drops drafts, errors, typed names, closes the list and say
   }
 });
 
+test('a preset change with nothing unsaved shows no notice', async () => {
+  const h = actionHarness([{status: 200, data: payload({preset: 'leveling'})}]);
+  await vm.runInContext('cboReloadFresh()', h.ctx);
+  assert.equal(vm.runInContext('comboData.preset', h.ctx), 'leveling');
+  assert.doesNotMatch(h.els['combo-top'].innerHTML, /strategy preset changed/);
+  vm.runInContext(`cboSetData(${JSON.stringify(payload({preset: 'deep'}))});`, h.ctx);
+  assert.equal(vm.runInContext('cboPresetNotice', h.ctx), '');
+  vm.runInContext(`comboDraft('other').auto='exp';
+    cboSetData(${JSON.stringify(payload({preset: 'leveling'}))});`, h.ctx);
+  assert.match(vm.runInContext('cboPresetNotice', h.ctx), /changed to leveling/);
+});
+
 test('the same preset keeps drafts, errors and typed names and shows no notice', () => {
   const h = actionHarness([]);
   vm.runInContext(`cboDrafts.other.auto='exp';

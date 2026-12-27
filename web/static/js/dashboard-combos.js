@@ -23,7 +23,7 @@ const cboErrors = {};               /* row id -> error text shown beside the row
 const cboSavedNames = {};           /* row id -> typed saved-combo name */
 let cboSavedError = '';
 let cboLoadError = '';
-let cboPresetNotice = '';
+let cboPresetNotice = '', cboDropping = false;
 let cboSaving = 0, cboSwitchBusy = false, cboPointerDown = false;
 let cboListbox = null, cboIdSeq = 0;
 let cboLast = Promise.resolve();    /* changes are sent one after the other */
@@ -688,18 +688,24 @@ function cboQueueSticky(){
 function cboRedraw(focusKey){ cboRender(focusKey); }
 
 /* ---------- data updates and refresh ---------- */
+function cboUnsaved(){
+  return Object.keys(cboDrafts).some(id => comboDirty(id))
+    || Object.values(cboSavedNames).some(name => String(name || '').trim());
+}
 function cboSetData(data, clear){
   const oldPreset = comboData && comboData.preset;
   const newPreset = data && data.preset;
   const presetChanged = !!oldPreset && !!newPreset && oldPreset !== newPreset;
   if (presetChanged){
+    const dropped = cboDropping || cboUnsaved();
     cboCloseListbox(false);
     for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
     for (const id of Object.keys(cboDraftPresets)) delete cboDraftPresets[id];
     for (const id of Object.keys(cboErrors)) delete cboErrors[id];
     for (const id of Object.keys(cboSavedNames)) delete cboSavedNames[id];
     cboSavedError = '';
-    cboPresetNotice = `The strategy preset changed to ${newPreset}; unsaved edits were dropped.`;
+    cboPresetNotice = dropped
+      ? `The strategy preset changed to ${newPreset}; unsaved edits were dropped.` : '';
     comboData = data;
     return;
   }
@@ -772,6 +778,7 @@ function loadCombos(){
     });
 }
 function cboReloadFresh(){
+  cboDropping = cboUnsaved();           /* the drafts are gone before the answer comes */
   cboCloseListbox(false);
   for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
   for (const id of Object.keys(cboDraftPresets)) delete cboDraftPresets[id];
@@ -788,6 +795,7 @@ function cboReloadFresh(){
       if (data && data.ok !== false && Array.isArray(data.rows)){
         cboLoadError = '';
         cboSetData(data, 'all');
+        cboDropping = false;
       } else { cboLoadError = (data && typeof data.error === 'string' && data.error.trim())
         || 'Could not load the Bombs & drones card. Retrying.'; }
       cboRender();
@@ -1298,6 +1306,7 @@ function cboClick(event){
       delete cboSavedNames[rowId];
     } else {
       cboOpen.add(rowId);
+      cboPresetNotice = '';               /* read by now: the next edit starts */
       comboDraft(rowId);
     }
     cboRedraw();
